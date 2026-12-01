@@ -1,0 +1,9 @@
+# Store text files with LF in the repository; check them out with the platform's line endings.
+* text=auto
+
+# Shell scripts run on the Ubuntu server (ADR 0006) and must keep LF everywhere.
+*.sh text eol=lf
+
+# Binary assets.
+*.png binary
+*.ico binary
