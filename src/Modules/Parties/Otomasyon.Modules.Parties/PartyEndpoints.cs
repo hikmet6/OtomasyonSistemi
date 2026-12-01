@@ -1,0 +1,202 @@
+using System.Globalization;
+using System.Net.Mail;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.Modules.Parties.Persistence;
+
+namespace Otomasyon.Modules.Parties;
+
+/// <summary>Field limits and rules of a party card.</summary>
+internal static class PartyRules
+{
+    public const int TitleLength = 200;
+    public const int TaxOfficeLength = 100;
+    public const int PhoneLength = 30;
+    public const int EmailLength = 200;
+    public const int AddressLength = 500;
+
+    /// <summary>How many suggestions a search returns, and how many cards the plain list returns.</summary>
+    public const int SuggestionCount = 20;
+    public const int ListCount = 500;
+
+    public static string CodeFor(int number) => string.Create(CultureInfo.InvariantCulture, $"C-{number:D6}");
+}
+
+internal static class PartyEndpoints
+{
+    public static void Map(IEndpointRouteBuilder api)
+    {
+        var parties = api.MapGroup("/parties");
+        parties.MapGet("/", SearchAsync).RequireAuthorization(PermissionPolicy.For(PartiesPermissions.PartiesView));
+        parties.MapGet("/{id:guid}", GetAsync).RequireAuthorization(PermissionPolicy.For(PartiesPermissions.PartiesView));
+
+        var manage = parties.MapGroup("").RequireAuthorization(PermissionPolicy.For(PartiesPermissions.PartiesManage));
+        manage.MapPost("/", CreateAsync);
+        manage.MapPut("/{id:guid}", UpdateAsync);
+    }
+
+    /// <summary>
+    /// Type-ahead search over title, code, tax number and phone; needs <see cref="PartySearch.MinLength"/>
+    /// characters. Without <c>q</c> it lists the cards by code.
+    /// </summary>
+    private static async Task<IResult> SearchAsync(string? q, PartiesDbContext db, CancellationToken cancellationToken)
+    {
+        if (q is null)
+        {
+            return Results.Ok(await Summaries(db.Parties.AsNoTracking().OrderBy(p => p.Code).Take(PartyRules.ListCount), cancellationToken));
+        }
+
+        var text = q.Trim();
+        if (text.Length < PartySearch.MinLength)
+        {
+            return ApiProblems.Validation("q", $"Aramak için en az {PartySearch.MinLength} karakter yazın.");
+        }
+
+        var matches = db.Parties.AsNoTracking()
+            .Where(p => p.Title.Contains(text)
+                || p.Code.Contains(text)
+                || (p.TaxNumber != null && p.TaxNumber.Contains(text))
+                || (p.Phone != null && p.Phone.Contains(text)))
+            .OrderBy(p => p.Title).ThenBy(p => p.Code)
+            .Take(PartyRules.SuggestionCount);
+        return Results.Ok(await Summaries(matches, cancellationToken));
+    }
+
+    private static async Task<IResult> GetAsync(Guid id, PartiesDbContext db, CancellationToken cancellationToken)
+    {
+        var party = await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+        return party is null ? Results.NotFound() : Results.Ok(ToSummary(party));
+    }
+
+    private static async Task<IResult> CreateAsync(
+        SavePartyRequest request, PartiesDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
+    {
+        var party = new Party { Id = Guid.CreateVersion7() };
+        if (Apply(request, party) is { } problem)
+        {
+            return problem;
+        }
+
+        party.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
+        party.Code = await db.NextCodeAsync(cancellationToken);
+        db.Parties.Add(party);
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Created($"/api/parties/{party.Id}", ToSummary(party));
+    }
+
+    private static async Task<IResult> UpdateAsync(Guid id, SavePartyRequest request, PartiesDbContext db, CancellationToken cancellationToken)
+    {
+        var party = await db.Parties.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (party is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (Apply(request, party) is { } problem)
+        {
+            return problem;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(ToSummary(party));
+    }
+
+    /// <summary>Checks the request and, when it is fine, copies it onto the card; otherwise returns the 400.</summary>
+    private static IResult? Apply(SavePartyRequest request, Party party)
+    {
+        var title = request.Title?.Trim() ?? string.Empty;
+        if (title.Length == 0 || title.Length > PartyRules.TitleLength)
+        {
+            return ApiProblems.Validation("title", $"Unvan gerekli ve en fazla {PartyRules.TitleLength} karakter olabilir.");
+        }
+
+        if (!Enum.IsDefined(request.Kind))
+        {
+            return ApiProblems.Validation("kind", "Tür Firma ya da Şahıs olmalı.");
+        }
+
+        var taxNumber = Clean(request.TaxNumber);
+        if (TaxNumberProblem(request.Kind, taxNumber) is { } taxProblem)
+        {
+            return ApiProblems.Validation("taxNumber", taxProblem);
+        }
+
+        var email = Clean(request.Email);
+        if (email is not null && (email.Length > PartyRules.EmailLength || !IsEmail(email)))
+        {
+            return ApiProblems.Validation("email", "Geçerli bir e-posta adresi girin.");
+        }
+
+        var taxOffice = Clean(request.TaxOffice);
+        if (taxOffice?.Length > PartyRules.TaxOfficeLength)
+        {
+            return ApiProblems.Validation("taxOffice", $"Vergi dairesi en fazla {PartyRules.TaxOfficeLength} karakter olabilir.");
+        }
+
+        var phone = Clean(request.Phone);
+        if (phone?.Length > PartyRules.PhoneLength)
+        {
+            return ApiProblems.Validation("phone", $"Telefon en fazla {PartyRules.PhoneLength} karakter olabilir.");
+        }
+
+        var address = Clean(request.Address);
+        if (address?.Length > PartyRules.AddressLength)
+        {
+            return ApiProblems.Validation("address", $"Adres en fazla {PartyRules.AddressLength} karakter olabilir.");
+        }
+
+        party.Title = title;
+        party.Kind = request.Kind;
+        party.TaxNumber = taxNumber;
+        party.TaxOffice = taxOffice;
+        party.Phone = phone;
+        party.Email = email;
+        party.Address = address;
+        party.IsCustomer = request.IsCustomer;
+        party.IsSupplier = request.IsSupplier;
+        party.IsActive = request.IsActive;
+        return null;
+    }
+
+    /// <summary>
+    /// A company (Firma) has a 10-digit VKN. An individual (Şahıs) has an 11-digit TCKN, or a 10-digit VKN
+    /// when working as a sole proprietor. Both are checked by their official check digits.
+    /// </summary>
+    private static string? TaxNumberProblem(PartyKind kind, string? number)
+    {
+        if (number is null)
+        {
+            return null;
+        }
+
+        if (number.Length == TaxNumber.VknLength)
+        {
+            return TaxNumber.IsValidVkn(number) ? null : "VKN geçerli değil: kontrol hanesi tutmuyor.";
+        }
+
+        if (kind == PartyKind.Individual && number.Length == TaxNumber.TcknLength)
+        {
+            return TaxNumber.IsValidTckn(number) ? null : "TCKN geçerli değil: kontrol haneleri tutmuyor.";
+        }
+
+        return kind == PartyKind.Company
+            ? "Firma için 10 haneli, yalnızca rakamlardan oluşan bir VKN girin."
+            : "Şahıs için 11 haneli TCKN ya da 10 haneli VKN girin; yalnızca rakam kullanın.";
+    }
+
+    private static bool IsEmail(string text) => MailAddress.TryCreate(text, out var address) && address.Address == text;
+
+    private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    private static async Task<List<PartySummary>> Summaries(IQueryable<Party> query, CancellationToken cancellationToken) =>
+        [.. (await query.ToListAsync(cancellationToken)).Select(ToSummary)];
+
+    private static PartySummary ToSummary(Party p) =>
+        new(p.Id, p.Code, p.Title, p.Kind, p.TaxNumber, p.TaxOffice, p.Phone, p.Email, p.Address,
+            p.IsCustomer, p.IsSupplier, p.IsActive, p.CreatedAt, p.UpdatedAt);
+}

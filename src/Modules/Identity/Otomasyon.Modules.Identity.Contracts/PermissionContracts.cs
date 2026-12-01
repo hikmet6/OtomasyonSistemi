@@ -14,8 +14,24 @@ public enum Channels
 /// <summary>
 /// One entry of the permission catalog. Each module registers its definitions in DI; the Identity
 /// module syncs them to the database at startup, so only keys the code checks can be granted.
+/// <paramref name="DefaultRoles"/> names the starting roles (see <see cref="StartingRoles"/>) that get the
+/// permission on every channel the first time the permission appears in the catalog; later changes to
+/// the roles are never overwritten.
 /// </summary>
-public sealed record PermissionDefinition(string Key, string Module, string Feature, string Action, string Description);
+public sealed record PermissionDefinition(
+    string Key, string Module, string Feature, string Action, string Description, IReadOnlyList<string>? DefaultRoles = null);
+
+/// <summary>The roles every installation starts with (the administrator role is kept apart: it holds every permission).</summary>
+public static class StartingRoles
+{
+    public const string Administrator = "Yönetici";
+    public const string BranchManager = "Şube Sorumlusu";
+    public const string Sales = "Satış Personeli";
+    public const string Warehouse = "Depo Personeli";
+
+    /// <summary>Every starting role except the administrator.</summary>
+    public static readonly IReadOnlyList<string> NonAdministrators = [BranchManager, Sales, Warehouse];
+}
 
 /// <summary>Permission keys owned by the Identity module.</summary>
 public static class IdentityPermissions

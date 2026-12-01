@@ -13,9 +13,7 @@ namespace Otomasyon.Modules.Identity;
 internal static class IdentitySetup
 {
     /// <summary>Holds every catalog permission on every channel; kept that way at each startup.</summary>
-    public const string AdministratorRole = "Yönetici";
-
-    private static readonly string[] OtherStartingRoles = ["Şube Sorumlusu", "Satış Personeli", "Depo Personeli"];
+    public const string AdministratorRole = StartingRoles.Administrator;
 
     private static readonly Regex KeyFormat = new(@"^[A-Z][A-Za-z]*\.[A-Z][A-Za-z]*\.[A-Z][A-Za-z]*$", RegexOptions.CultureInvariant);
 
@@ -24,12 +22,13 @@ internal static class IdentitySetup
         var db = provider.GetRequiredService<IdentityModuleDbContext>();
         await db.Database.MigrateAsync(cancellationToken);
 
-        await SyncCatalogAsync(db, provider.GetServices<PermissionDefinition>(), cancellationToken);
-        await EnsureStartingRolesAsync(provider.GetRequiredService<RoleManager<AppRole>>(), db, cancellationToken);
+        var added = await SyncCatalogAsync(db, provider.GetServices<PermissionDefinition>(), cancellationToken);
+        await EnsureStartingRolesAsync(provider.GetRequiredService<RoleManager<AppRole>>(), db, added, cancellationToken);
         await EnsureFirstAdministratorAsync(provider, cancellationToken);
     }
 
-    private static async Task SyncCatalogAsync(
+    /// <summary>Syncs the catalog and returns the definitions that were not in it before.</summary>
+    private static async Task<List<PermissionDefinition>> SyncCatalogAsync(
         IdentityModuleDbContext db, IEnumerable<PermissionDefinition> definitions, CancellationToken cancellationToken)
     {
         var wanted = definitions.ToList();
@@ -46,12 +45,14 @@ internal static class IdentitySetup
         }
 
         var stored = await db.Permissions.ToDictionaryAsync(p => p.Key, StringComparer.Ordinal, cancellationToken);
+        var added = new List<PermissionDefinition>();
         foreach (var definition in wanted)
         {
             if (!stored.Remove(definition.Key, out var permission))
             {
                 permission = new Permission { Key = definition.Key };
                 db.Permissions.Add(permission);
+                added.Add(definition);
             }
 
             permission.Module = definition.Module;
@@ -63,10 +64,11 @@ internal static class IdentitySetup
         // Keys the code no longer checks leave the catalog; their grants go with them (cascade).
         db.Permissions.RemoveRange(stored.Values);
         await db.SaveChangesAsync(cancellationToken);
+        return added;
     }
 
     private static async Task EnsureStartingRolesAsync(
-        RoleManager<AppRole> roles, IdentityModuleDbContext db, CancellationToken cancellationToken)
+        RoleManager<AppRole> roles, IdentityModuleDbContext db, IReadOnlyList<PermissionDefinition> added, CancellationToken cancellationToken)
     {
         var administrator = await FindOrCreateRoleAsync(roles, AdministratorRole);
         var catalog = await db.Permissions.Select(p => p.Key).ToListAsync(cancellationToken);
@@ -84,12 +86,27 @@ internal static class IdentitySetup
             }
         }
 
-        foreach (var name in OtherStartingRoles)
+        var others = new Dictionary<string, AppRole>(StringComparer.Ordinal);
+        foreach (var name in StartingRoles.NonAdministrators)
         {
             var (role, created) = await FindOrCreateRoleAsync(roles, name);
+            others[name] = role;
             if (created)
             {
                 db.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionKey = IdentityPermissions.Login, Channels = Channels.All });
+            }
+        }
+
+        // A permission that just entered the catalog goes to the starting roles its definition names. Only
+        // then: an administrator who later takes it from a role is not overruled at the next startup.
+        foreach (var definition in added)
+        {
+            foreach (var name in (definition.DefaultRoles ?? []).Distinct())
+            {
+                if (others.TryGetValue(name, out var role))
+                {
+                    db.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionKey = definition.Key, Channels = Channels.All });
+                }
             }
         }
 

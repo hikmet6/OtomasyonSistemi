@@ -4,6 +4,8 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Otomasyon.SharedKernel\Otomasyon.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Otomasyon.Infrastructure\Otomasyon.Infrastructure.csproj" />
     <ProjectReference Include="..\Otomasyon.Modules.Parties.Contracts\Otomasyon.Modules.Parties.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\Otomasyon.Modules.Organization.Contracts\Otomasyon.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identity\Otomasyon.Modules.Identity.Contracts\Otomasyon.Modules.Identity.Contracts.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -11,5 +13,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="Otomasyon.Modules.Parties.Tests" />
+  </ItemGroup>
 
 </Project>

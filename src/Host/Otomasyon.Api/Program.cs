@@ -1,6 +1,8 @@
 using Otomasyon.Api;
 using Otomasyon.Infrastructure;
 using Otomasyon.Modules.Identity;
+using Otomasyon.Modules.Organization;
+using Otomasyon.Modules.Parties;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.SharedKernel;
 
@@ -10,6 +12,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddOtomasyonInfrastructure();
+builder.Services.AddOrganizationModule(builder.Configuration);
+builder.Services.AddPartiesModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
 builder.Services.AddAuthorization();
 
@@ -35,6 +39,8 @@ app.MapStaticAssets();
 var api = app.MapGroup("/api").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.Login));
 api.MapGet("/health", () => new { status = "ok" }).AllowAnonymous();
 api.MapIdentityEndpoints();
+api.MapOrganizationEndpoints();
+api.MapPartiesEndpoints();
 
 // An unknown API route is a real 404 for API callers, never the client shell.
 app.MapFallback("/api/{**path}", () => Results.NotFound());
@@ -42,6 +48,8 @@ app.MapFallback("/api/{**path}", () => Results.NotFound());
 // Every other route belongs to the Blazor client's router.
 app.MapFallbackToFile("index.html");
 
+await app.Services.InitializeOrganizationModuleAsync();
+await app.Services.InitializePartiesModuleAsync();
 await app.Services.InitializeIdentityModuleAsync();
 
 app.Run();

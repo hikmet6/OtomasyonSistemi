@@ -1,0 +1,299 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
+
+namespace Otomasyon.IntegrationTests;
+
+public sealed class PartyTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    // Check digits worked out by hand from the official algorithms (see the Parties unit tests).
+    private const string ValidVkn = "1111111114";
+    private const string ValidTckn = "10000000146";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_party_card_is_created_with_all_its_fields_and_an_automatic_code()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        using var response = await admin.PostAsJsonAsync("/api/parties", new SavePartyRequest(
+            "  Örnek Makine Sanayi Ltd. Şti.  ", PartyKind.Company, ValidVkn, "Kadıköy", "0216 555 00 00",
+            "satin.alma@ornek.com.tr", "Organize Sanayi Bölgesi 4. Cad. No: 7", IsCustomer: true, IsSupplier: true), Ct);
+        var party = await response.Content.ReadFromJsonAsync<PartySummary>(Ct);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal($"/api/parties/{party!.Id}", response.Headers.Location?.ToString());
+        Assert.Matches(@"^C-\d{6}$", party.Code);
+        Assert.Equal("Örnek Makine Sanayi Ltd. Şti.", party.Title);
+        Assert.Equal(PartyKind.Company, party.Kind);
+        Assert.Equal(ValidVkn, party.TaxNumber);
+        Assert.Equal("Kadıköy", party.TaxOffice);
+        Assert.Equal("0216 555 00 00", party.Phone);
+        Assert.Equal("satin.alma@ornek.com.tr", party.Email);
+        Assert.Equal("Organize Sanayi Bölgesi 4. Cad. No: 7", party.Address);
+        Assert.True(party.IsCustomer);
+        Assert.True(party.IsSupplier);
+        Assert.True(party.IsActive);
+    }
+
+    [Fact]
+    public async Task Codes_count_up_one_by_one()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        var first = await CreateAsync(admin, new("Sıra Bir", PartyKind.Company));
+        var second = await CreateAsync(admin, new("Sıra İki", PartyKind.Company));
+
+        Assert.Equal(Number(first) + 1, Number(second));
+    }
+
+    [Fact]
+    public async Task The_first_party_of_a_new_installation_is_C_000001()
+    {
+        await using var fresh = new OtomasyonApiFactory();
+        using var admin = await fresh.SignedInAsAdministratorAsync();
+
+        var party = await CreateAsync(admin, new("İlk Cari", PartyKind.Individual));
+
+        Assert.Equal("C-000001", party.Code);
+    }
+
+    [Fact]
+    public async Task A_party_without_tax_number_phone_and_the_rest_is_fine()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        var party = await CreateAsync(admin, new("Peşin Müşteri", PartyKind.Individual));
+
+        Assert.Null(party.TaxNumber);
+        Assert.Null(party.Email);
+        Assert.False(party.IsCustomer);
+    }
+
+    [Theory]
+    [InlineData("", "title")]
+    [InlineData("   ", "title")]
+    public async Task A_title_is_required(string title, string field)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        using var response = await admin.PostAsJsonAsync("/api/parties", new SavePartyRequest(title, PartyKind.Company), Ct);
+
+        await BranchTests.AssertValidationAsync(response, field);
+    }
+
+    [Fact]
+    public async Task Over_long_fields_and_a_malformed_email_are_refused()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        using var title = await admin.PostAsJsonAsync("/api/parties", new SavePartyRequest(new string('a', 201), PartyKind.Company), Ct);
+        using var email = await admin.PostAsJsonAsync("/api/parties", new SavePartyRequest("Mail", PartyKind.Company, Email: "mail-degil"), Ct);
+        using var kind = await admin.PostAsJsonAsync("/api/parties", new SavePartyRequest("Tür", (PartyKind)9), Ct);
+
+        await BranchTests.AssertValidationAsync(title, "title");
+        await BranchTests.AssertValidationAsync(email, "email");
+        await BranchTests.AssertValidationAsync(kind, "kind");
+    }
+
+    [Theory]
+    [InlineData(PartyKind.Company, ValidVkn, true)]
+    [InlineData(PartyKind.Company, "1111111115", false)] // wrong VKN check digit
+    [InlineData(PartyKind.Company, "111111111", false)] // 9 digits
+    [InlineData(PartyKind.Company, ValidTckn, false)] // a company has a VKN, not a TCKN
+    [InlineData(PartyKind.Individual, ValidTckn, true)]
+    [InlineData(PartyKind.Individual, "10000000147", false)] // wrong TCKN check digit
+    [InlineData(PartyKind.Individual, ValidVkn, true)] // a sole proprietor may be known by a VKN
+    [InlineData(PartyKind.Individual, "12345", false)]
+    [InlineData(PartyKind.Individual, "1000000014a", false)]
+    public async Task A_tax_number_is_checked_as_a_vkn_or_a_tckn(PartyKind kind, string number, bool accepted)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        using var response = await admin.PostAsJsonAsync("/api/parties", new SavePartyRequest("Vergi Denemesi", kind, number), Ct);
+
+        if (accepted)
+        {
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        }
+        else
+        {
+            await BranchTests.AssertValidationAsync(response, "taxNumber");
+        }
+    }
+
+    [Fact]
+    public async Task A_party_card_changes_and_can_be_made_passive_but_keeps_its_code()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = await CreateAsync(admin, new("Eski Unvan", PartyKind.Company, IsCustomer: true));
+
+        using var update = await admin.PutAsJsonAsync($"/api/parties/{party.Id}", new SavePartyRequest(
+            "Yeni Unvan", PartyKind.Individual, ValidTckn, "Üsküdar", "0532 000 00 00", "yeni@ornek.com.tr", "Yeni adres",
+            IsCustomer: false, IsSupplier: true, IsActive: false), Ct);
+        var updated = await update.Content.ReadFromJsonAsync<PartySummary>(Ct);
+        var fetched = await admin.GetFromJsonAsync<PartySummary>($"/api/parties/{party.Id}", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        Assert.Equal(party.Code, updated!.Code);
+        Assert.Equal("Yeni Unvan", updated.Title);
+        Assert.Equal(PartyKind.Individual, updated.Kind);
+        Assert.Equal(ValidTckn, updated.TaxNumber);
+        Assert.False(updated.IsCustomer);
+        Assert.True(updated.IsSupplier);
+        Assert.False(updated.IsActive);
+        Assert.NotNull(updated.UpdatedAt);
+        Assert.Equal(updated.Title, fetched!.Title);
+    }
+
+    [Fact]
+    public async Task An_unknown_party_is_not_found()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        using var get = await admin.GetAsync($"/api/parties/{Guid.NewGuid()}", Ct);
+        using var put = await admin.PutAsJsonAsync($"/api/parties/{Guid.NewGuid()}", new SavePartyRequest("Yok", PartyKind.Company), Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);
+    }
+
+    [Fact]
+    public async Task Searching_needs_at_least_three_characters()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        using var two = await admin.GetAsync("/api/parties?q=ab", Ct);
+        using var blanks = await admin.GetAsync("/api/parties?q=%20%20%20a", Ct);
+
+        await BranchTests.AssertValidationAsync(two, "q");
+        await BranchTests.AssertValidationAsync(blanks, "q");
+    }
+
+    [Fact]
+    public async Task Searching_finds_by_a_part_of_the_title_ignoring_case_and_by_code_or_tax_number()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var bearing = await CreateAsync(admin, new("Zeta Rulman Dağıtım", PartyKind.Company, ValidVkn, IsSupplier: true));
+        var other = await CreateAsync(admin, new("Başka Firma", PartyKind.Company));
+
+        var byTitle = await SearchAsync(admin, "rULm");
+        var byCode = await SearchAsync(admin, bearing.Code);
+        var byTaxNumber = await SearchAsync(admin, ValidVkn);
+        var nothing = await SearchAsync(admin, "yokboyleisim");
+
+        Assert.Contains(byTitle, p => p.Id == bearing.Id);
+        Assert.DoesNotContain(byTitle, p => p.Id == other.Id);
+        Assert.Contains(byCode, p => p.Id == bearing.Id);
+        Assert.Contains(byTaxNumber, p => p.Id == bearing.Id);
+        Assert.Empty(nothing);
+    }
+
+    [Fact]
+    public async Task Search_text_is_not_a_pattern()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await CreateAsync(admin, new("Yüzde Yüz Firma", PartyKind.Company));
+
+        var wildcard = await SearchAsync(admin, "%%%");
+        var underscores = await SearchAsync(admin, "___");
+
+        Assert.Empty(wildcard);
+        Assert.Empty(underscores);
+    }
+
+    [Fact]
+    public async Task Suggestions_are_capped_and_ordered_by_title()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        for (var i = 0; i < 25; i++)
+        {
+            await CreateAsync(admin, new($"Kalabalik Cari {i:D2}", PartyKind.Company));
+        }
+
+        var suggestions = await SearchAsync(admin, "kalabalik");
+
+        Assert.Equal(20, suggestions.Count);
+        Assert.Equal(suggestions.Select(p => p.Title).Order(StringComparer.Ordinal), suggestions.Select(p => p.Title));
+    }
+
+    [Fact]
+    public async Task Without_a_search_text_the_list_returns_the_cards()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = await CreateAsync(admin, new("Listede Görünür", PartyKind.Company));
+
+        var all = await admin.GetFromJsonAsync<List<PartySummary>>("/api/parties", Ct);
+
+        Assert.Contains(all!, p => p.Id == party.Id);
+    }
+
+    [Fact]
+    public async Task Viewing_needs_the_view_permission_and_changing_needs_the_manage_permission()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (_, viewer) = await factory.SignedInWithAsync(admin, "cari.gorur", PartiesPermissions.PartiesView);
+        var (_, manager) = await factory.SignedInWithAsync(admin, "cari.yoneten", PartiesPermissions.PartiesView, PartiesPermissions.PartiesManage);
+        var (_, nobody) = await factory.SignedInWithAsync(admin, "cari.hicbir");
+        using var viewerClient = viewer;
+        using var managerClient = manager;
+        using var nobodyClient = nobody;
+        var request = new SavePartyRequest("İzin Denemesi", PartyKind.Company);
+
+        using var viewerList = await viewer.GetAsync("/api/parties?q=abc", Ct);
+        using var viewerCreate = await viewer.PostAsJsonAsync("/api/parties", request, Ct);
+        using var managerCreate = await manager.PostAsJsonAsync("/api/parties", request, Ct);
+        using var nobodyList = await nobody.GetAsync("/api/parties?q=abc", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, viewerList.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, viewerCreate.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, managerCreate.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, nobodyList.StatusCode);
+    }
+
+    [Fact]
+    public async Task Every_party_and_location_carries_the_id_of_the_one_company()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await CreateAsync(admin, new("Firma Kimliği", PartyKind.Company));
+        using var branch = await admin.PostAsJsonAsync("/api/branches", new CreateBranchRequest("FIRMAKIM", "Firma kimliği", BranchType.Store), Ct);
+        Assert.Equal(HttpStatusCode.Created, branch.StatusCode);
+
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon");
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        var companies = await ScalarAsync(connection, "SELECT COUNT(*) FROM org.Companies");
+        var strayParties = await ScalarAsync(connection, "SELECT COUNT(*) FROM parties.Parties WHERE CompanyId NOT IN (SELECT Id FROM org.Companies)");
+        var strayBranches = await ScalarAsync(connection, "SELECT COUNT(*) FROM org.Branches WHERE CompanyId NOT IN (SELECT Id FROM org.Companies)");
+        var parties = await ScalarAsync(connection, "SELECT COUNT(*) FROM parties.Parties");
+
+        Assert.Equal(1, companies);
+        Assert.Equal(0, strayParties);
+        Assert.Equal(0, strayBranches);
+        Assert.True(parties > 0);
+    }
+
+    private static async Task<int> ScalarAsync(SqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (int)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    private static int Number(PartySummary party) => int.Parse(party.Code[2..], System.Globalization.CultureInfo.InvariantCulture);
+
+    private static async Task<List<PartySummary>> SearchAsync(HttpClient client, string text) =>
+        (await client.GetFromJsonAsync<List<PartySummary>>($"/api/parties?q={Uri.EscapeDataString(text)}", Ct))!;
+
+    private static async Task<PartySummary> CreateAsync(HttpClient admin, SavePartyRequest request)
+    {
+        using var response = await admin.PostAsJsonAsync("/api/parties", request, Ct);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<PartySummary>(Ct))!;
+    }
+}
