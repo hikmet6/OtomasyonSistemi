@@ -14,7 +14,9 @@ Stock management for a business that supplies bearings, belts, chains, grease an
 ## Conventions
 
 - Modules reach each other only through `*.Contracts` (ADR 0001); `tests/Otomasyon.ArchitectureTests` enforces it, so extend those tests when you add a new kind of project.
-- Pages and layouts go in `src/Web/Otomasyon.Web.Ui`, shared with the future desktop app; `Otomasyon.Web.Client` only hosts the router.
+- Pages and layouts go in `src/Web/Otomasyon.Web.Ui`, shared with the future desktop app; `Otomasyon.Web.Client` only hosts the router and the browser-specific adapters behind Web.Ui interfaces (e.g. the cookie `IAuthClient`).
+- Integration tests use `OtomasyonApiFactory`, which gives each test class its own LocalDB database; a bare `WebApplicationFactory<Program>` would write to the development database.
+- The repo uses SHA-256 object IDs; SourceLink rejects them, so it stays off in `Directory.Build.props`.
 - The API host serves the Blazor client through `MapStaticAssets()` alone; `UseBlazorFrameworkFiles()` next to it makes `_framework` requests fail with a 500.
 - Uppercase product codes with the invariant culture: Turkish culture turns `i` into `İ`.
 

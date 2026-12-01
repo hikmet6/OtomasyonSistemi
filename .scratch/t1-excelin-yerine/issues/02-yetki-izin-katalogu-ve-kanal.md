@@ -12,6 +12,8 @@ Blocked by: 01
 - Uçlarda izin kontrolü (policy) ve lokasyon kapsamı kontrolü; satış fiyatı ve maliyet görme izinleri yoksa bu alanlar yanıtlarda gizlenir.
 - Başlangıç rolleri ve varsayılan izin setleri: Yönetici, Şube Sorumlusu, Satış Personeli, Depo Personeli.
 - Ekranlar: Kullanıcılar, Roller & İzinler, Kişisel İzinler.
+- 01'den devralınan geçici çözüm: `/api/users` uçları şimdilik Identity'nin "Yönetici" rolüyle (`IdentityModule.AdministratorRole`, `RequireRole`) korunuyor. Bu iş, onu `Identity.Users.Manage` gibi katalog izinlerine çevirir; Identity'nin rol tablosunun mu yoksa kendi rol modelimizin mi kullanılacağını burada karara bağlar.
+- Rol atamaları ve rol değişiklikleri kim/ne zaman bilgisiyle kaydedilir (01'de Identity'nin kendi rol tabloları denetim alanı taşımıyor).
 
 ## Kabul ölçütleri
 

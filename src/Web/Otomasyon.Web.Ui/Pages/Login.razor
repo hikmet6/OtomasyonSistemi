@@ -1,0 +1,81 @@
+@page "/giris"
+@using System.ComponentModel.DataAnnotations
+@attribute [AllowAnonymous]
+@inject IAuthClient Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Giriş</PageTitle>
+
+<h1>Giriş</h1>
+
+<EditForm Model="form" OnValidSubmit="SignInAsync">
+    <DataAnnotationsValidator />
+
+    <p>
+        <label>
+            Kullanıcı adı
+            <InputText @bind-Value="form.UserName" autocomplete="username" />
+        </label>
+        <ValidationMessage For="() => form.UserName" />
+    </p>
+    <p>
+        <label>
+            Şifre
+            <InputText type="password" @bind-Value="form.Password" autocomplete="current-password" />
+        </label>
+        <ValidationMessage For="() => form.Password" />
+    </p>
+
+    <button type="submit" disabled="@busy">Giriş yap</button>
+</EditForm>
+
+@if (error is not null)
+{
+    <p role="alert">@error</p>
+}
+
+@code {
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    private readonly LoginForm form = new();
+    private bool busy;
+    private string? error;
+
+    private async Task SignInAsync()
+    {
+        busy = true;
+        error = null;
+
+        var outcome = await Auth.LoginAsync(form.UserName, form.Password);
+        busy = false;
+
+        error = outcome switch
+        {
+            LoginOutcome.Succeeded => null,
+            LoginOutcome.InvalidCredentials => "Kullanıcı adı veya şifre hatalı.",
+            LoginOutcome.LockedOut => "Hesap kilitlendi. Bir süre sonra tekrar deneyin ya da yöneticinize başvurun.",
+            _ => "Giriş yapılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+        };
+
+        if (outcome == LoginOutcome.Succeeded)
+        {
+            Navigation.NavigateTo(SafeReturnUrl());
+        }
+    }
+
+    // Only same-site paths are followed after sign-in, so a crafted link cannot send the user elsewhere.
+    private string SafeReturnUrl() =>
+        ReturnUrl is { Length: > 0 } url && url.StartsWith('/') && !url.StartsWith("//") && !url.StartsWith("/\\")
+            ? url
+            : "/";
+
+    private sealed class LoginForm
+    {
+        [Required(ErrorMessage = "Kullanıcı adı gerekli.")]
+        public string UserName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Şifre gerekli.")]
+        public string Password { get; set; } = string.Empty;
+    }
+}

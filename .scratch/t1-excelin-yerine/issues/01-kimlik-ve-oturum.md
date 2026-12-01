@@ -20,3 +20,14 @@ Status: needs-triage
 ## Bağlam
 
 ADR 0004 · GLOSSARY: Rol
+
+## Comments
+
+**2026-12-01 — uygulandı.** API (`/api/auth/*`, `/api/users/*`) LocalDB'ye karşı 22 entegrasyon testiyle; giriş ekranı tarayıcıda elle doğrulandı (girişe yönlendirme, hatalı şifre mesajı, giriş, çıkış). Bilinçli seçimler:
+- Kullanıcı yönetimi 02'ye kadar geçici "Yönetici" rolüyle korunuyor.
+- İlk yönetici `Bootstrap:Admin` ayarlarından, veritabanında hiç kullanıcı yokken oluşturuluyor; üretimde şifre ortam değişkeniyle verilmeli.
+- 5. hatalı deneme hesabı kilitler ve hemen 423 döner; kilit süresi `Identity:LockoutMinutes` (15), oturum süresi `Identity:SessionHours` (10, kullanıldıkça uzar).
+- Oturum her istekte güvenlik damgasıyla doğrulanıyor; pasife alma ve şifre sıfırlama açık oturumları hemen düşürüyor.
+- Oturumsuz kullanıcıların yaptığı değişiklikler (ör. hatalı giriş sayacı) kim/ne zaman alanlarını değiştirmiyor.
+- Kilit yanıtı (423) kullanıcı adının var olduğunu belli ediyor; 6 kişilik iç sistem için kabul edildi.
+Devredilenler: API çağrısında gelen 401 ile girişe yönlendirme → 16; katalog izinleri ve rol değişikliklerinin kaydı → 02; ters vekil başlıkları → 18.

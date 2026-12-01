@@ -1,3 +1,24 @@
 @inherits LayoutComponentBase
+@inject IAuthClient Auth
+@inject NavigationManager Navigation
 
-@Body
+<header>
+    <AuthorizeView>
+        <Authorized>
+            <span>@context.User.FindFirst(UserClaims.FullName)?.Value</span>
+            <button type="button" @onclick="SignOutAsync">Çıkış</button>
+        </Authorized>
+    </AuthorizeView>
+</header>
+
+<main>
+    @Body
+</main>
+
+@code {
+    private async Task SignOutAsync()
+    {
+        await Auth.LogoutAsync();
+        Navigation.NavigateTo("giris");
+    }
+}

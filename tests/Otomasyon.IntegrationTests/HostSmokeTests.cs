@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -9,7 +8,7 @@ namespace Otomasyon.IntegrationTests;
 /// The API host serves both the HTTP API and the Blazor WebAssembly client from one origin,
 /// so the client can use cookie authentication without CORS.
 /// </summary>
-public sealed class HostSmokeTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public sealed class HostSmokeTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     private const string ClientShellMarker = "<div id=\"app\">";
 

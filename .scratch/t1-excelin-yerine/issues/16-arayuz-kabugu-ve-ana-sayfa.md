@@ -10,6 +10,7 @@ Blocked by: 02
 - Mobilde alt çubuk (Ara / Tara / Görevler / Menü) ve tek "Tara" butonu (zxing-wasm; raf QR'ı → raf içeriği, barkod veya iç kod → ürün).
 - Her belge türü için Liste / Ayrıntılı Liste kalıbı.
 - Türkçe kültür (tarih, sayı biçimi) ve PWA kurulumu.
+- Sayfa açıkken bir API çağrısı 401 alırsa (oturum süresi doldu, kullanıcı pasife alındı, şifresi sıfırlandı) istemci girişe yönlenir. 01, girişe yönlendirmeyi yalnızca sayfa açılırken yapıyor; bu, API çağıran ilk sayfayla birlikte bir HttpClient işleyicisiyle eklenir.
 
 ## Kabul ölçütleri
 
