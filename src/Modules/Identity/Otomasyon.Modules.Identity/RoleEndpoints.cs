@@ -1,0 +1,85 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Identity.Persistence;
+
+namespace Otomasyon.Modules.Identity;
+
+internal static class RoleEndpoints
+{
+    public static void Map(IEndpointRouteBuilder api)
+    {
+        var roles = api.MapGroup("/roles").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.RolesManage));
+
+        roles.MapGet("/", ListAsync);
+        roles.MapPost("/", CreateAsync);
+        roles.MapPut("/{id:guid}/permissions", SetPermissionsAsync);
+    }
+
+    private static async Task<IResult> ListAsync(IdentityModuleDbContext db, CancellationToken cancellationToken)
+    {
+        var roles = await db.Roles.OrderBy(role => role.Name).ToListAsync(cancellationToken);
+        var grants = await db.RolePermissions.ToListAsync(cancellationToken);
+
+        return Results.Ok(roles.Select(role => new RoleSummary(
+            role.Id,
+            role.Name!,
+            [.. grants.Where(g => g.RoleId == role.Id).OrderBy(g => g.PermissionKey).Select(g => new PermissionGrant(g.PermissionKey, g.Channels))])));
+    }
+
+    private static async Task<IResult> CreateAsync(CreateRoleRequest request, RoleManager<AppRole> roles)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            return ApiProblems.Validation("name", "Rol adı gerekli.");
+        }
+
+        var role = new AppRole(request.Name.Trim());
+        var result = await roles.CreateAsync(role);
+        return result.Succeeded
+            ? Results.Created($"/api/roles/{role.Id}", new RoleSummary(role.Id, role.Name!, []))
+            : ApiProblems.From(result);
+    }
+
+    private static async Task<IResult> SetPermissionsAsync(
+        Guid id, SetRolePermissionsRequest request, IdentityModuleDbContext db, CancellationToken cancellationToken)
+    {
+        var role = await db.Roles.FindAsync([id], cancellationToken);
+        if (role is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (role.Name == IdentitySetup.AdministratorRole)
+        {
+            return ApiProblems.Validation("roleId", "Yönetici rolü her zaman tüm izinlere sahiptir; izinleri değiştirilemez.");
+        }
+
+        var problem = await PermissionRequests.ProblemWithRoleGrantsAsync(request.Permissions, db, cancellationToken);
+        if (problem is not null)
+        {
+            return ApiProblems.Validation("permissions", problem);
+        }
+
+        // Only what changed is written, so unchanged grants keep who granted them and when.
+        var stored = await db.RolePermissions.Where(g => g.RoleId == id).ToDictionaryAsync(g => g.PermissionKey, StringComparer.Ordinal, cancellationToken);
+        foreach (var wanted in request.Permissions)
+        {
+            if (stored.Remove(wanted.Key, out var grant))
+            {
+                grant.Channels = wanted.Channels;
+            }
+            else
+            {
+                db.RolePermissions.Add(new RolePermission { RoleId = id, PermissionKey = wanted.Key, Channels = wanted.Channels });
+            }
+        }
+
+        db.RolePermissions.RemoveRange(stored.Values);
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.NoContent();
+    }
+}

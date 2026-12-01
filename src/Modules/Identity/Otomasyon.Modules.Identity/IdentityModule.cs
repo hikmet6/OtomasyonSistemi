@@ -1,21 +1,20 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Modules.Identity.Authorization;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Identity.Persistence;
 
 namespace Otomasyon.Modules.Identity;
 
 public static class IdentityModule
 {
-    /// <summary>Role that may manage users until the permission catalog (issue 02) replaces it.</summary>
-    public const string AdministratorRole = "Yönetici";
-
     public static IServiceCollection AddIdentityModule(this IServiceCollection services, IConfiguration configuration)
     {
         var connectionString = configuration.GetConnectionString("Otomasyon")
@@ -41,7 +40,7 @@ public static class IdentityModule
                 options.Lockout.MaxFailedAccessAttempts = 5;
                 options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(lockoutMinutes);
             })
-            .AddRoles<IdentityRole<Guid>>()
+            .AddRoles<AppRole>()
             .AddEntityFrameworkStores<IdentityModuleDbContext>()
             .AddSignInManager()
             .AddDefaultTokenProviders();
@@ -78,6 +77,21 @@ public static class IdentityModule
 
         services.Configure<BootstrapAdminOptions>(configuration.GetSection(BootstrapAdminOptions.Section));
 
+        services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+        services.AddScoped<IAuthorizationHandler, PermissionHandler>();
+        services.AddScoped<PermissionEvaluator>();
+        services.TryAddScoped<IRequestChannel, DefaultRequestChannel>();
+
+        services.AddSingleton(new PermissionDefinition(
+            IdentityPermissions.Login, "Sistem", "Oturum", "Giriş", "Uygulamaya giriş yapar"));
+        services.AddSingleton(new PermissionDefinition(
+            IdentityPermissions.UsersView, "Kimlik", "Kullanıcılar", "Görüntüle", "Kullanıcı listesini görür"));
+        services.AddSingleton(new PermissionDefinition(
+            IdentityPermissions.UsersManage, "Kimlik", "Kullanıcılar", "Yönet",
+            "Kullanıcı ekler, düzenler, pasife alır, şifre sıfırlar, rol ve kişisel izin atar"));
+        services.AddSingleton(new PermissionDefinition(
+            IdentityPermissions.RolesManage, "Kimlik", "Roller", "Yönet", "Rolleri ve rol izinlerini düzenler"));
+
         return services;
     }
 
@@ -86,62 +100,18 @@ public static class IdentityModule
     {
         AuthEndpoints.Map(api);
         UserEndpoints.Map(api);
+        RoleEndpoints.Map(api);
+        PermissionEndpoints.Map(api);
         return api;
     }
 
     /// <summary>
-    /// Applies the module's migrations and, on an empty database, creates the first administrator
-    /// from the <c>Bootstrap:Admin</c> settings.
+    /// Applies the module's migrations, syncs the permission catalog, ensures the starting roles and,
+    /// on an empty database, creates the first administrator from the <c>Bootstrap:Admin</c> settings.
     /// </summary>
     public static async Task InitializeIdentityModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
-        var provider = scope.ServiceProvider;
-
-        await provider.GetRequiredService<IdentityModuleDbContext>().Database.MigrateAsync(cancellationToken);
-
-        var roles = provider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
-        if (!await roles.RoleExistsAsync(AdministratorRole))
-        {
-            EnsureSucceeded(await roles.CreateAsync(new IdentityRole<Guid>(AdministratorRole)), "create the administrator role");
-        }
-
-        var users = provider.GetRequiredService<UserManager<AppUser>>();
-        if (await users.Users.AnyAsync(cancellationToken))
-        {
-            return;
-        }
-
-        var bootstrap = provider.GetRequiredService<IOptions<BootstrapAdminOptions>>().Value;
-        if (string.IsNullOrWhiteSpace(bootstrap.UserName) || string.IsNullOrWhiteSpace(bootstrap.Password))
-        {
-            provider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentityModule))
-                .LogWarning("No users exist and Bootstrap:Admin is not configured; nobody can sign in yet.");
-            return;
-        }
-
-        var admin = new AppUser { UserName = bootstrap.UserName, FullName = bootstrap.FullName ?? bootstrap.UserName };
-        EnsureSucceeded(await users.CreateAsync(admin, bootstrap.Password), "create the first administrator");
-        EnsureSucceeded(await users.AddToRoleAsync(admin, AdministratorRole), "give the first administrator its role");
+        await IdentitySetup.RunAsync(scope.ServiceProvider, cancellationToken);
     }
-
-    private static void EnsureSucceeded(IdentityResult result, string action)
-    {
-        if (!result.Succeeded)
-        {
-            var errors = string.Join("; ", result.Errors.Select(error => error.Description));
-            throw new InvalidOperationException($"Could not {action}: {errors}");
-        }
-    }
-}
-
-internal sealed class BootstrapAdminOptions
-{
-    public const string Section = "Bootstrap:Admin";
-
-    public string? UserName { get; set; }
-
-    public string? Password { get; set; }
-
-    public string? FullName { get; set; }
 }

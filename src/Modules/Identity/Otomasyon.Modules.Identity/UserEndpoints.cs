@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Identity.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Identity.Persistence;
 
@@ -12,15 +13,83 @@ internal static class UserEndpoints
 {
     public static void Map(IEndpointRouteBuilder api)
     {
-        var users = api.MapGroup("/users")
-            .RequireAuthorization(policy => policy.RequireRole(IdentityModule.AdministratorRole));
+        var users = api.MapGroup("/users");
+        users.MapGet("/", ListAsync).RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersView));
+        users.MapGet("/{id:guid}/effective-permissions", EffectivePermissionsAsync)
+            .RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersView));
 
-        users.MapGet("/", ListAsync);
-        users.MapPost("/", CreateAsync);
-        users.MapPut("/{id:guid}", UpdateAsync);
-        users.MapPut("/{id:guid}/status", SetStatusAsync);
-        users.MapPost("/{id:guid}/password", ResetPasswordAsync);
+        var manage = users.MapGroup("").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersManage));
+        manage.MapPost("/", CreateAsync);
+        manage.MapPut("/{id:guid}", UpdateAsync);
+        manage.MapPut("/{id:guid}/status", SetStatusAsync);
+        manage.MapPost("/{id:guid}/password", ResetPasswordAsync);
+        manage.MapPut("/{id:guid}/roles", SetRolesAsync);
+        manage.MapPut("/{id:guid}/permissions", SetUserPermissionsAsync);
     }
+
+    private static Task<IResult> SetUserPermissionsAsync(
+        Guid id,
+        SetUserPermissionsRequest request,
+        UserManager<AppUser> users,
+        IdentityModuleDbContext db,
+        CancellationToken cancellationToken) =>
+        WithUserAsync(id, users, async user =>
+        {
+            if (request.Permissions.Any(p => p.Effect == UserPermissionEffect.Deny) && await AdministratorGuard.IsAdministratorAsync(users, user))
+            {
+                return ApiProblems.Validation("permissions", "Yönetici rolündeki kullanıcıya kişisel Engelle verilemez.");
+            }
+
+            var problem = await PermissionRequests.ProblemWithUserGrantsAsync(request.Permissions, db, cancellationToken);
+            if (problem is not null)
+            {
+                return ApiProblems.Validation("permissions", problem);
+            }
+
+            // Only what changed is written, so unchanged entries keep who set them and when.
+            var stored = await db.UserPermissions.Where(p => p.UserId == id).ToDictionaryAsync(p => (p.PermissionKey, p.Effect), cancellationToken);
+            foreach (var wanted in request.Permissions)
+            {
+                if (stored.Remove((wanted.Key, wanted.Effect), out var entry))
+                {
+                    entry.Channels = wanted.Channels;
+                }
+                else
+                {
+                    db.UserPermissions.Add(new UserPermission { UserId = id, PermissionKey = wanted.Key, Effect = wanted.Effect, Channels = wanted.Channels });
+                }
+            }
+
+            db.UserPermissions.RemoveRange(stored.Values);
+            await db.SaveChangesAsync(cancellationToken);
+            return Results.NoContent();
+        });
+
+    private static Task<IResult> SetRolesAsync(
+        Guid id, SetUserRolesRequest request, UserManager<AppUser> users, RoleManager<AppRole> roles) =>
+        WithUserAsync(id, users, async user =>
+        {
+            var wanted = await RoleNamesAsync(roles, request.RoleIds);
+            if (wanted is null)
+            {
+                return UnknownRole();
+            }
+
+            if (!wanted.Contains(IdentitySetup.AdministratorRole) && await AdministratorGuard.IsLastActiveAdministratorAsync(users, user))
+            {
+                return ApiProblems.Validation("roleIds", "Son aktif yöneticinin Yönetici rolü kaldırılamaz.");
+            }
+
+            var current = await users.GetRolesAsync(user);
+            var removed = await users.RemoveFromRolesAsync(user, current.Except(wanted));
+            if (!removed.Succeeded)
+            {
+                return ApiProblems.From(removed);
+            }
+
+            var added = await users.AddToRolesAsync(user, wanted.Except(current));
+            return added.Succeeded ? Results.NoContent() : ApiProblems.From(added);
+        });
 
     private static async Task<IResult> ListAsync(UserManager<AppUser> users, CancellationToken cancellationToken)
     {
@@ -28,8 +97,14 @@ internal static class UserEndpoints
         return Results.Ok(ordered.Select(ToSummary));
     }
 
-    private static async Task<IResult> CreateAsync(CreateUserRequest request, UserManager<AppUser> users)
+    private static async Task<IResult> CreateAsync(CreateUserRequest request, UserManager<AppUser> users, RoleManager<AppRole> roles)
     {
+        var roleNames = await RoleNamesAsync(roles, request.RoleIds ?? []);
+        if (roleNames is null)
+        {
+            return UnknownRole();
+        }
+
         var user = new AppUser
         {
             UserName = request.UserName,
@@ -39,10 +114,38 @@ internal static class UserEndpoints
         };
 
         var result = await users.CreateAsync(user, request.Password);
+        if (result.Succeeded && roleNames.Count > 0)
+        {
+            result = await users.AddToRolesAsync(user, roleNames);
+        }
+
         return result.Succeeded
             ? Results.Created($"/api/users/{user.Id}", ToSummary(user))
-            : ValidationProblem(result);
+            : ApiProblems.From(result);
     }
+
+    private static async Task<IResult> EffectivePermissionsAsync(
+        Guid id, Channels channel, UserManager<AppUser> users, PermissionEvaluator permissions, CancellationToken cancellationToken)
+    {
+        // A combined value (e.g. All) would mix channels and mark something granted that holds on only one.
+        if (channel is not (Channels.Phone or Channels.Computer or Channels.DesktopApp))
+        {
+            return ApiProblems.Validation("channel", "Tek bir kanal seçilmeli: Phone, Computer ya da DesktopApp.");
+        }
+
+        return await users.FindByIdAsync(id.ToString()) is null
+            ? Results.NotFound()
+            : Results.Ok(await permissions.ExplainAsync(id, channel, cancellationToken));
+    }
+
+    /// <summary>The names of the given roles, or null when any of them does not exist.</summary>
+    private static async Task<List<string>?> RoleNamesAsync(RoleManager<AppRole> roles, IReadOnlyCollection<Guid> roleIds)
+    {
+        var names = await roles.Roles.Where(role => roleIds.Contains(role.Id)).Select(role => role.Name!).ToListAsync();
+        return names.Count == roleIds.Distinct().Count() ? names : null;
+    }
+
+    private static IResult UnknownRole() => ApiProblems.Validation("roleIds", "Böyle bir rol yok.");
 
     private static Task<IResult> UpdateAsync(Guid id, UpdateUserRequest request, UserManager<AppUser> users) =>
         WithUserAsync(id, users, async user =>
@@ -52,17 +155,22 @@ internal static class UserEndpoints
             user.PhoneNumber = request.PhoneNumber;
 
             var result = await users.UpdateAsync(user);
-            return result.Succeeded ? Results.Ok(ToSummary(user)) : ValidationProblem(result);
+            return result.Succeeded ? Results.Ok(ToSummary(user)) : ApiProblems.From(result);
         });
 
     private static Task<IResult> SetStatusAsync(Guid id, SetUserStatusRequest request, UserManager<AppUser> users) =>
         WithUserAsync(id, users, async user =>
         {
+            if (!request.IsActive && await AdministratorGuard.IsLastActiveAdministratorAsync(users, user))
+            {
+                return ApiProblems.Validation("isActive", "Son aktif yönetici pasife alınamaz.");
+            }
+
             user.IsActive = request.IsActive;
 
             // A new security stamp makes every open session of this user fail its next validation.
             var result = await users.UpdateSecurityStampAsync(user);
-            return result.Succeeded ? Results.Ok(ToSummary(user)) : ValidationProblem(result);
+            return result.Succeeded ? Results.Ok(ToSummary(user)) : ApiProblems.From(result);
         });
 
     private static Task<IResult> ResetPasswordAsync(Guid id, ResetPasswordRequest request, UserManager<AppUser> users) =>
@@ -74,7 +182,7 @@ internal static class UserEndpoints
             var result = await users.ResetPasswordAsync(user, token, request.NewPassword);
             if (!result.Succeeded)
             {
-                return ValidationProblem(result);
+                return ApiProblems.From(result);
             }
 
             // An administrator handing out a new password also lifts a lockout.
@@ -88,11 +196,6 @@ internal static class UserEndpoints
         var user = await users.FindByIdAsync(id.ToString());
         return user is null ? Results.NotFound() : await action(user);
     }
-
-    private static IResult ValidationProblem(IdentityResult result) =>
-        Results.ValidationProblem(result.Errors
-            .GroupBy(error => error.Code)
-            .ToDictionary(group => group.Key, group => group.Select(error => error.Description).ToArray()));
 
     private static UserSummary ToSummary(AppUser user) => new(
         user.Id, user.UserName!, user.FullName, user.Email, user.PhoneNumber, user.IsActive,

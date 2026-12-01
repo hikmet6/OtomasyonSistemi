@@ -19,6 +19,7 @@ Blocked by: 05, 09
 - Sayım kilitli raftan çıkış reddedilir.
 - Açık bir ürün, daha eski tarihli kutulu üründen önce önerilir.
 - Hareket satırları güncellenemez ve silinemez; düzeltme ters hareketle yapılır.
+- Bir lokasyonda yalnızca Görüntüle erişimi olan kullanıcı orada stok hareketi yapamaz (02 ve 04'ten devralındı; erişim Identity.Contracts üzerinden sorulur).
 
 ## Bağlam
 

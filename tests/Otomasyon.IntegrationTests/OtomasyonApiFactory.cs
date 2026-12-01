@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -29,6 +32,7 @@ public sealed class OtomasyonApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Bootstrap:Admin:UserName", AdminUserName);
         builder.UseSetting("Bootstrap:Admin:Password", AdminPassword);
         builder.UseSetting("Bootstrap:Admin:FullName", "Test Yönetici");
+        builder.ConfigureTestServices(services => services.AddScoped<IRequestChannel, HeaderRequestChannel>());
     }
 
     public override async ValueTask DisposeAsync()

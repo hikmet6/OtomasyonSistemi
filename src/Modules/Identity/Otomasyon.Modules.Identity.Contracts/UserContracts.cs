@@ -1,7 +1,12 @@
 namespace Otomasyon.Modules.Identity.Contracts;
 
 public sealed record CreateUserRequest(
-    string UserName, string FullName, string Password, string? Email = null, string? PhoneNumber = null);
+    string UserName,
+    string FullName,
+    string Password,
+    string? Email = null,
+    string? PhoneNumber = null,
+    IReadOnlyList<Guid>? RoleIds = null);
 
 public sealed record UpdateUserRequest(string FullName, string? Email, string? PhoneNumber);
 

@@ -5,7 +5,7 @@ Blocked by: 01
 
 ## Kapsam
 
-- Kodda tanımlı izin kataloğu (`Modül.Özellik.İşlem`), açılışta veritabanına senkronlanır; ekranda Modül › Özellik › İşlem ağacı. Uygulamaya giriş de bir izindir (`System.Login`).
+- Kodda tanımlı izin kataloğu (`Modül.Özellik.İşlem`), açılışta veritabanına senkronlanır; ekranda Modül › Özellik › İşlem ağacı. Uygulamaya giriş de bir izindir (`System.Session.Login`).
 - Rol izinleri ve kişisel izinler (Ver / Engelle), her biri kanal bazında (Telefon / Bilgisayar / Masaüstü uygulaması).
 - Etkin izin = rollerden gelenler + Ver − Engelle (Engelle kazanır); "Etkin izinler" görünümü her iznin kaynağını gösterir.
 - Lokasyon erişimi: Görüntüle / İşlem.
@@ -25,3 +25,13 @@ Blocked by: 01
 ## Bağlam
 
 ADR 0004 · GLOSSARY: Rol, İzin, Kişisel İzin, Kanal
+
+## Comments
+
+**2026-12-01 — uygulandı (API).** İzin motoru, rol ve kişisel izin uçları; LocalDB'ye karşı 15 entegrasyon testi. Kanal testlerde `X-Test-Channel` başlığıyla seçiliyor; canlıda 03 gelene kadar her istek Bilgisayar sayılıyor. Kararlar:
+- Roller Identity'nin rol tablosunda (`AppRole`, `AppUserRole`); izinler kendi tablolarımızda (`Permissions`, `RolePermissions`, `UserPermissions`). Rol, rol ataması ve izin satırları kim/ne zaman taşıyor; kaldırılan atamanın kaydı tutulmuyor (ayrı denetim kaydı yok kararı).
+- Giriş izni `System.Session.Login` (üç parçalı anahtar). Tüm `/api` uçları her istekte bu izni de istiyor; izin geri alınınca açık oturum bir sonraki istekte 403 alır.
+- Kişisel izinde aynı anahtar için bir kanalda Ver, başka kanalda Engelle olabilir; aynı kanalda ikisi birden olamaz.
+- Yönetici rolü her açılışta kataloğun tamamını tüm kanallarda alır, izinleri ekrandan değiştirilemez; yönetici rolündekilere kişisel Engelle verilemez; son aktif yönetici rolünden çıkarılamaz ve pasife alınamaz.
+- Diğer başlangıç rolleri yalnızca giriş izniyle doğar. Yeni modüller izin eklerken varsayılan rol setlerini de tanımlar (mekanizma ilk böyle izinle birlikte, 05'te eklenir).
+Devredilenler: yönetim ekranları → 16; lokasyon erişimi → 04; fiyat/maliyet görünürlüğü → 05/11; lokasyonda işlem yetkisi kontrolü → 10.

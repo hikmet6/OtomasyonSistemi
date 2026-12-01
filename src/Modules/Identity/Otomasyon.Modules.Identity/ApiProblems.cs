@@ -1,0 +1,16 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+
+namespace Otomasyon.Modules.Identity;
+
+/// <summary>The module's 400 responses, in the standard validation-problem shape.</summary>
+internal static class ApiProblems
+{
+    public static IResult Validation(string field, string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
+
+    public static IResult From(IdentityResult result) =>
+        Results.ValidationProblem(result.Errors
+            .GroupBy(error => error.Code)
+            .ToDictionary(group => group.Key, group => group.Select(error => error.Description).ToArray()));
+}

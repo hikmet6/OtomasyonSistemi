@@ -74,6 +74,7 @@ internal sealed class CookieAuthenticationStateProvider(HttpClient http) : Authe
             new(ClaimTypes.Name, user.UserName),
             new(UserClaims.FullName, user.FullName),
             .. user.Roles.Select(role => new Claim(ClaimTypes.Role, role)),
+            .. user.Permissions.Select(permission => new Claim(UserClaims.Permission, permission)),
         ];
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType: "cookie"));

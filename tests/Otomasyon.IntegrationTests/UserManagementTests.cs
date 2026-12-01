@@ -15,8 +15,11 @@ public sealed class UserManagementTests(OtomasyonApiFactory factory) : IClassFix
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
 
+        var roles = await admin.GetFromJsonAsync<List<RoleSummary>>("/api/roles", Ct);
+        var canSignIn = roles!.Single(role => role.Name == "Depo Personeli");
+
         using var create = await admin.PostAsJsonAsync(
-            "/api/users", new CreateUserRequest("depo.bir", "Depo Personeli Bir", Password), Ct);
+            "/api/users", new CreateUserRequest("depo.bir", "Depo Personeli Bir", Password, RoleIds: [canSignIn.Id]), Ct);
         using var user = factory.CreateClient();
         using var login = await user.PostAsJsonAsync("/api/auth/login", new LoginRequest("depo.bir", Password), Ct);
 
@@ -156,8 +159,10 @@ public sealed class UserManagementTests(OtomasyonApiFactory factory) : IClassFix
     private async Task<UserSummary> CreateUserAsync(string userName)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
+        var roles = await admin.GetFromJsonAsync<List<RoleSummary>>("/api/roles", Ct);
+        var canSignIn = roles!.Single(role => role.Name == "Depo Personeli");
         using var response = await admin.PostAsJsonAsync(
-            "/api/users", new CreateUserRequest(userName, $"Test {userName}", Password), Ct);
+            "/api/users", new CreateUserRequest(userName, $"Test {userName}", Password, RoleIds: [canSignIn.Id]), Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<UserSummary>(Ct))!;
     }

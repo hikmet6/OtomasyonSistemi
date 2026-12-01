@@ -31,7 +31,7 @@ Repo boş (yalnızca `CLAUDE.md` ve `docs/agents/*` var), henüz git deposu değ
 
 ### 2. Kimlik ve yetki
 - **Kimlik:** ASP.NET Core Identity (hash'li şifre, kilitleme). Web'de aynı origin cookie; masaüstü gelince token endpoint'i eklenir.
-- **İzin:** `Modül.Özellik.İşlem` biçiminde (ör. `Inventory.PickList.Execute`, `Catalog.Search.View`). İzin kataloğu kodda tanımlı, açılışta veritabanına senkronlanır. Ekranda Modül › Özellik › İşlem ağacı olarak gösterilir. Uygulamaya giriş de bir izindir (`System.Login`).
+- **İzin:** `Modül.Özellik.İşlem` biçiminde (ör. `Inventory.PickList.Execute`, `Catalog.Search.View`). İzin kataloğu kodda tanımlı, açılışta veritabanına senkronlanır. Ekranda Modül › Özellik › İşlem ağacı olarak gösterilir. Uygulamaya giriş de bir izindir (`System.Session.Login`).
 - **Kanal:** Her izin kanal bazında verilir: Telefon / Bilgisayar / Masaüstü uygulaması. Kanal **kayıtlı cihazdan** okunur: yeni cihaz ilk girişte "onay bekliyor" olur, yönetici bir kez onaylar, türünü ve izinli kullanıcılarını seçer. Tarayıcının bildirdiği cihaz türüne güvenilmez (iPhone'da "Masaüstü Web Sitesini İste" ile kendini Mac olarak tanıtır).
 - **Rol + kişisel izin:** Etkin izin = rollerden gelenler + kişiye özel "Ver" − kişiye özel "Engelle". Engelle her zaman kazanır. "Etkin izinler" görünümü her iznin kaynağını gösterir.
 - **Lokasyon erişimi:** Kullanıcı × lokasyon = Görüntüle / İşlem.

@@ -1,6 +1,7 @@
 using Otomasyon.Api;
 using Otomasyon.Infrastructure;
 using Otomasyon.Modules.Identity;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.SharedKernel;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -29,8 +30,9 @@ app.UseAuthorization();
 // matched and fails them with a 500.
 app.MapStaticAssets();
 
-// Every API endpoint needs a session unless it opts out with AllowAnonymous.
-var api = app.MapGroup("/api").RequireAuthorization();
+// Every API endpoint needs a session and the login permission on the request's channel, unless it
+// opts out with AllowAnonymous. Losing the login permission therefore ends open sessions too.
+var api = app.MapGroup("/api").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.Login));
 api.MapGet("/health", () => new { status = "ok" }).AllowAnonymous();
 api.MapIdentityEndpoints();
 
