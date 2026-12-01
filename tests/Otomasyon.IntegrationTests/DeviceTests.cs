@@ -2,6 +2,9 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.IntegrationTests;
@@ -299,6 +302,33 @@ public sealed class DeviceTests(DeviceFlowApiFactory factory) : IClassFixture<De
         Assert.Equal(HttpStatusCode.BadRequest, revoke.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, limit.StatusCode);
         Assert.Equal(HttpStatusCode.OK, stillWorks.StatusCode);
+    }
+
+    [Fact]
+    public async Task With_every_device_revoked_an_administrator_signing_in_on_a_revoked_device_approves_it_again()
+    {
+        // Its own database: revoking every device would take the shared administrator device with it.
+        await using var fresh = new DeviceFlowApiFactory();
+        var admin = await fresh.AdministratorAsync();
+        var device = Assert.Single(await admin.GetFromJsonAsync<List<RegisteredDeviceSummary>>("/api/devices"));
+
+        // No endpoint can revoke the last approved device (the device in hand is guarded), so the test
+        // writes the state straight to the database, as a recovery after a mistake would find it.
+        await using (var connection = new SqlConnection(fresh.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon")))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var revokeAll = connection.CreateCommand();
+            revokeAll.CommandText = $"UPDATE [identity].[RegisteredDevices] SET [Status] = {(int)DeviceStatus.Revoked}";
+            await revokeAll.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var revoked = await admin.GetAsync("/api/auth/me");
+        using var login = await admin.LoginAsync(OtomasyonApiFactory.AdminUserName, OtomasyonApiFactory.AdminPassword);
+
+        Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var again = Assert.Single(await admin.GetFromJsonAsync<List<RegisteredDeviceSummary>>("/api/devices"));
+        Assert.Equal((device.Id, DeviceStatus.Approved, Channels.Computer), (again.Id, again.Status, again.Kind));
     }
 
     [Fact]

@@ -14,8 +14,9 @@ internal sealed class DeviceRegistry(IdentityModuleDbContext db, DeviceCookie co
 
     /// <summary>
     /// The device a sign-in with a correct password comes from. A browser without a genuine device
-    /// cookie gets a new pending device and its cookie. While no device is approved yet, an
-    /// administrator's device is approved at once as a computer open to everyone, so setup can begin.
+    /// cookie gets a new pending device and its cookie. While no device is approved at all, an
+    /// administrator's device, pending or revoked, is approved at once as a computer open to everyone:
+    /// that starts the first setup and recovers a system whose every device was revoked.
     /// </summary>
     public async Task<RegisteredDevice> ForSignInAsync(AppUser user, string? userAgent, CancellationToken cancellationToken)
     {
@@ -34,13 +35,13 @@ internal sealed class DeviceRegistry(IdentityModuleDbContext db, DeviceCookie co
 
         device.LastSeenAt = clock.GetUtcNow();
 
-        if (device.Status == DeviceStatus.Pending
+        if (device.Status != DeviceStatus.Approved
             && !await db.RegisteredDevices.AnyAsync(d => d.Status == DeviceStatus.Approved, cancellationToken)
             && await AdministratorGuard.IsAdministratorAsync(users, user))
         {
             device.Status = DeviceStatus.Approved;
             device.Kind = Channels.Computer;
-            device.Name = FirstDeviceName;
+            device.Name ??= FirstDeviceName;
             device.AllowAllUsers = true;
         }
 
