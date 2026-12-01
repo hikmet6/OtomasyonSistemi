@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0006
+---
+
 # Barındırma: tek Windows VPS, IIS ve SQL Server 2025 Express, İstanbul veri merkezi
 
 Kullanıcı Windows barındırma istedi ve maliyet önemli. Sistem hosting.com.tr VPS Medium'da (4 vCPU, 4 GB RAM, 100 GB NVMe; 24 ay peşin aylık $7,99) çalışacak: Windows Server 2019, IIS, SQL Server 2025 Express ve Let's Encrypt sertifikası (win-acme, otomatik yenileme). Uygulama `stok.<firma>.com.tr` adresinde yayınlanır. Veri merkezi olarak İstanbul seçilir; müşteri ve cari bilgileri yurt içinde kalır (KVKK) ve gecikme düşer. Geliştirmede aynı motorun LocalDB sürümü (SQL Server 2025) kullanılır.

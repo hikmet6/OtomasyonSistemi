@@ -4,7 +4,7 @@
 
 Stok Excel'i bırakılsın ve günlük stok takibi sistemde yapılsın: ürün ve eşdeğer arama, raf bazlı stok, basit giriş/çıkış ve ayırma, raf sayımı, hareket geçmişi. Mal kabul belgesi, toplama listeleri, transfer/ikmal, müşteri siparişi ve satış raporları T2'de gelir.
 
-Kaynaklar: onaylı plan `docs/plan/envanter-mvp-plani.md`, terimler `GLOSSARY.md`, kararlar `docs/adr/0001`–`0005`.
+Kaynaklar: onaylı plan `docs/plan/envanter-mvp-plani.md`, terimler `GLOSSARY.md`, kararlar `docs/adr/0001`–`0006`.
 
 ## İş maddeleri
 

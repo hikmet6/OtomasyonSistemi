@@ -19,11 +19,11 @@ Repo boş (yalnızca `CLAUDE.md` ve `docs/agents/*` var), henüz git deposu değ
 
 ### 1. Mimari ve altyapı
 - **Modüler monolit:** Tek MSSQL veritabanı; her modülün kendi şeması ve DbContext'i var. Modüller birbirine yalnızca `*.Contracts` projeleri ve in-process olaylar (outbox) üzerinden bağlanır.
-- **Teknoloji:** .NET 10 LTS; ASP.NET Core Web API + Blazor WebAssembly PWA (MudBlazor), tek IIS sitesinde. UI bileşenleri bir Razor Class Library'de durur; ileride WPF + BlazorWebView masaüstü uygulaması aynı bileşenleri kullanır.
+- **Teknoloji:** .NET 10 LTS; ASP.NET Core Web API + Blazor WebAssembly PWA (MudBlazor), tek bir ASP.NET Core uygulamasında. UI bileşenleri bir Razor Class Library'de durur; ileride WPF + BlazorWebView masaüstü uygulaması aynı bileşenleri kullanır.
 - **Önce web:** Masaüstü uygulaması sonraki sürümde gelir (uygulama içi sekmelerle). Web'de DIA'daki uygulama içi sekmeler yerine tarayıcı sekmeleri kullanılır.
 - **Barkod:** iPhone kamerasıyla, web üzerinden (HTTPS şart). Ürün barkodu ile iç kod birlikte kullanılır. Raf etiketi QR kod olur, A4 etiket kağıdına basılır.
 - **Anlık güncelleme:** SignalR; bildirimler yalnızca uygulama içinde (zil).
-- **Barındırma:** hosting.com.tr VPS Medium (4 vCPU / 4 GB / 100 GB NVMe), Windows Server 2019, İstanbul veri merkezi, IIS + SQL Server 2025 Express (veritabanı başına 50 GB). Alan adı hosting.com.tr'den `.com.tr`; uygulama `stok.<firma>.com.tr` adresinde, Let's Encrypt sertifikasıyla (win-acme, otomatik yenileme). Gece yedeği şifrelenip sunucu dışına gönderilir. Ayrıntı "Alan adı ve sunucu" bölümünde.
+- **Barındırma:** hosting.com.tr VPS Medium (4 vCPU / 4 GB / 100 GB NVMe), Ubuntu 24.04, İstanbul veri merkezi, Caddy + systemd + SQL Server 2025 Express (veritabanı başına 50 GB). Alan adı hosting.com.tr'den `.com.tr`; uygulama `stok.<firma>.com.tr` adresinde, Caddy'nin kendisi alıp yenilediği Let's Encrypt sertifikasıyla (ADR 0006). Gece yedeği şifrelenip sunucu dışına gönderilir. Ayrıntı "Alan adı ve sunucu" bölümünde.
 - **Çoklu firma:** Veri modeli CompanyId ile hazır; SaaS hedef değil.
 - **Dil ve terimler:** Arayüz Türkçe, kod İngilizce. Terimler `GLOSSARY.md`'de, mimari kararlar `docs/adr/` altında.
 - **Geliştirme süreci:** GitHub özel repo. Stok kuralları TDD ile yazılır; entegrasyon testleri LocalDB (SQL Server 2025) ile gerçek SQL Server motoruna karşı çalışır. Yayın elle yapılır (publish profili).
@@ -185,9 +185,10 @@ tests/
   Otomasyon.IntegrationTests          LocalDB (SQL Server 2025): eşzamanlılık, migration'lar, Excel içe aktarımı
   Otomasyon.ArchitectureTests         Modüller birbirinin yalnızca Contracts projesine bağlanabilir
 deploy/
-  server-setup.ps1                    VPS kurulumu: IIS, .NET Hosting Bundle, SQL Server Express, win-acme, güvenlik duvarı
-  backup.ps1                          Gece yedeği: tam yedek, şifreli arşiv, sunucu dışına gönderim, saklama süresi
-docs/adr/                             0001 modüler monolit · 0002 eşdeğerlik anahtarı ve arama katmanları · 0003 stok bakiyesi anahtarı · 0004 kimlik, izin kataloğu, kanal ve cihaz · 0005 barındırma
+  server-setup.sh                     VPS kurulumu (Ubuntu): .NET çalışma zamanı, systemd servisi, SQL Server Express, Caddy, ufw
+  publish.sh                          Yayın: publish çıktısını sunucuya kopyalar, servisi yeniden başlatır
+  backup.sh                           Gece yedeği: tam yedek, şifreli arşiv, sunucu dışına gönderim, saklama süresi
+docs/adr/                             0001 modüler monolit · 0002 eşdeğerlik anahtarı ve arama katmanları · 0003 stok bakiyesi anahtarı · 0004 kimlik, izin kataloğu, kanal ve cihaz · 0005 barındırma (yerine 0006) · 0006 Ubuntu barındırma
 GLOSSARY.md
 ```
 
@@ -282,7 +283,7 @@ Raporlar 7. bölümde. Tüm listelerde filtre ve Excel'e aktarım (yetkiyle) var
 - **Faz 0 – Altyapı**
   - git init + GitHub özel repo
   - Solution iskeleti ve mimari testleri
-  - GLOSSARY.md ve ADR 0001–0005
+  - GLOSSARY.md ve ADR 0001–0006
   - Geliştirme bilgisayarında iPhone testleri için geçici HTTPS tüneli
   - Alan adı satın alma (kullanıcı)
 - **T1 – "Excel'in yerine geçsin"**
@@ -313,17 +314,19 @@ Raporlar 7. bölümde. Tüm listelerde filtre ve Excel'e aktarım (yetkiyle) var
 Fiyatlar hosting.com.tr'den alındı (Kasım 2026). KDV'nin dahil olup olmadığı sayfada yazmıyor.
 
 1. **Alan adı (şimdi; kullanıcı satın alır):** Domain Sorgulama'da `<firma>.com.tr` aranır, 1 yıllık sepete eklenir, kayıt sahibi olarak firma unvanı ve vergi no girilir. İlk yıl $1,99, yenileme $12,99/yıl. Belge gerekmez; WHOIS gizliliği ve DNS yönetimi ücretsiz. TRABİS, boş görünen bazı adları yine de reddedebilir.
-2. **VPS (T1 canlıya geçmeden yaklaşık 2 hafta önce; kullanıcı satın alır):** VPS Medium, Windows Server 2019, Türkiye (İstanbul). 24 ay peşin $7,99/ay (toplam $191,76) ya da aylık $11,99. Sepette Windows lisansı için ek ücret ve KDV kontrol edilir. Ek yedek paketi gerekmez. Geliştirme süresince iPhone testleri geçici HTTPS tüneliyle yapıldığından VPS'e erken ödeme yapılmaz.
+2. **VPS (T1 canlıya geçmeden yaklaşık 2 hafta önce; kullanıcı satın alır):** VPS Medium, **Ubuntu 24.04**, Türkiye (İstanbul). 24 ay peşin $7,99/ay (toplam 9.779,76 ₺) ya da aylık $11,99. Windows lisansı, kontrol paneli ve ek uygulama seçilmez; KDV sepette kontrol edilir. Ek yedek paketi gerekmez. Geliştirme süresince iPhone testleri geçici HTTPS tüneliyle yapıldığından VPS'e erken ödeme yapılmaz.
 3. **DNS:** `stok` adlı A kaydı VPS'in IP adresine yönlendirilir.
-4. **Kurulum** (`deploy/server-setup.ps1`, kullanıcı RDP ile çalıştırır):
-   - IIS + ASP.NET Core Hosting Bundle (.NET 10)
-   - SQL Server 2025 Express
-   - win-acme: Let's Encrypt sertifikası, otomatik yenileme
-   - Güvenlik duvarı: 80/443 açık, RDP yalnızca işyeri IP'sinden
-   - IIS sitesi ve uygulama havuzu
-   - Gece yedeği (`deploy/backup.ps1`): tam yedek, şifreli arşiv, sunucu dışı hedef (hosting.com.tr FTP Backup ya da bulut depolama; canlıya geçişte seçilir), 30 gün saklama
-5. **Yayın:** Publish profili ile. İlk açılışta yönetici hesabı ve ilk cihaz kaydı yapılır.
-6. **Yaşam döngüsü:** .NET 10 desteği Kasım 2028'de, Windows Server 2019 desteği Ocak 2029'da biter. 2028'de bir sonraki LTS sürümüne ve yeni bir Windows Server'a geçiş planlanır.
+4. **Kurulum** (`deploy/server-setup.sh`, kullanıcı SSH ile bağlanıp çalıştırır):
+   - .NET 10 ASP.NET Core çalışma zamanı ve uygulamanın systemd servisi (yalnızca localhost'ta dinler)
+   - SQL Server 2025 Express (Linux); 1433 dışarı kapalı, yönetim SSH tüneliyle
+   - Caddy: ters vekil, Let's Encrypt sertifikasını kendisi alır ve yeniler
+   - Güvenlik duvarı (ufw): 80/443 açık, SSH yalnızca anahtarla ve işyeri IP'sinden
+   - Otomatik güvenlik güncellemeleri
+   - Gece yedeği (`deploy/backup.sh`, cron): tam yedek, şifreli arşiv, sunucu dışı hedef (hosting.com.tr FTP Backup ya da bulut depolama; canlıya geçişte seçilir), 30 gün saklama
+5. **Yayın:** `dotnet publish` çıktısı sunucuya kopyalanır (`deploy/publish.sh`), servis yeniden başlatılır. İlk açılışta yönetici hesabı ve ilk cihaz kaydı yapılır.
+6. **Yaşam döngüsü:** .NET 10 desteği Kasım 2028'de biter; Ubuntu 24.04'ün standart desteği 2029'a kadar sürer. 2028'de bir sonraki .NET LTS sürümüne geçiş planlanır.
+
+Karar ADR 0006'da (ADR 0005'teki Windows kararının yerine geçti).
 
 ## Doğrulama
 
