@@ -1,0 +1,242 @@
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.SharedKernel;
+
+namespace Otomasyon.Modules.Catalog.Persistence;
+
+/// <summary>A unit of measure (Birim) such as Adet or Metre.</summary>
+internal sealed class Unit : IAuditable
+{
+    public Guid Id { get; set; }
+
+    public Guid CompanyId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Symbol { get; set; } = string.Empty;
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid? CreatedBy { get; set; }
+
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    public Guid? UpdatedBy { get; set; }
+}
+
+/// <summary>A brand (Marka): the maker of a stock card.</summary>
+internal sealed class Brand : IAuditable
+{
+    public Guid Id { get; set; }
+
+    public Guid CompanyId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public bool IsActive { get; set; } = true;
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid? CreatedBy { get; set; }
+
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    public Guid? UpdatedBy { get; set; }
+}
+
+/// <summary>A node of the category tree; its prefix starts the internal codes of its products.</summary>
+internal sealed class Category : IAuditable
+{
+    public Guid Id { get; set; }
+
+    public Guid CompanyId { get; set; }
+
+    public Guid? ParentId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Upper case letters and digits, like <c>RLM</c>.</summary>
+    public string CodePrefix { get; set; } = string.Empty;
+
+    public bool TracksStorageCondition { get; set; }
+
+    public int TargetMonths { get; set; } = 3;
+
+    public EquivalenceMode EquivalenceMode { get; set; } = EquivalenceMode.Automatic;
+
+    public List<AttributeDefinition> Attributes { get; set; } = [];
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid? CreatedBy { get; set; }
+
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    public Guid? UpdatedBy { get; set; }
+}
+
+/// <summary>The last internal-code number given in a category; only ever changed by one atomic UPDATE.</summary>
+internal sealed class CategoryCounter
+{
+    public Guid CategoryId { get; set; }
+
+    public int LastNumber { get; set; }
+}
+
+/// <summary>One attribute of a category template.</summary>
+internal sealed class AttributeDefinition
+{
+    public Guid Id { get; set; }
+
+    public Guid CategoryId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string? Unit { get; set; }
+
+    public AttributeValueType ValueType { get; set; }
+
+    public bool IncludedInBaseCode { get; set; }
+
+    public bool IsSearchable { get; set; }
+
+    public int SortOrder { get; set; }
+}
+
+/// <summary>A base code (Ana Kod): the brand-independent code with its dimensions, kept once.</summary>
+internal sealed class BaseCode : IAuditable
+{
+    public Guid Id { get; set; }
+
+    public Guid CompanyId { get; set; }
+
+    /// <summary>The code as the user wrote it.</summary>
+    public string Code { get; set; } = string.Empty;
+
+    /// <summary>The normalized code; no two base codes of a category share it.</summary>
+    public string CanonicalCode { get; set; } = string.Empty;
+
+    public Guid CategoryId { get; set; }
+
+    public List<BaseCodeValue> Values { get; set; } = [];
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid? CreatedBy { get; set; }
+
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    public Guid? UpdatedBy { get; set; }
+}
+
+/// <summary>The value a base code has for one attribute; numbers are indexed so they can be searched by range.</summary>
+internal sealed class BaseCodeValue
+{
+    public Guid BaseCodeId { get; set; }
+
+    public Guid AttributeId { get; set; }
+
+    public decimal? NumberValue { get; set; }
+
+    public string? TextValue { get; set; }
+}
+
+/// <summary>A stock card (Stok Kartı): one brand-specific product with its internal code.</summary>
+internal sealed class Product : IAuditable
+{
+    public Guid Id { get; set; }
+
+    public Guid CompanyId { get; set; }
+
+    /// <summary>Given by the system from the category prefix, like <c>RLM-000123</c>; never changes.</summary>
+    public string InternalCode { get; set; } = string.Empty;
+
+    public Guid CategoryId { get; set; }
+
+    public Guid? BaseCodeId { get; set; }
+
+    public Guid BrandId { get; set; }
+
+    /// <summary>The full code (Tam Kod) as written, like <c>6004 ZZ C3</c>.</summary>
+    public string Designation { get; set; } = string.Empty;
+
+    public string NormalizedDesignation { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public Guid UnitId { get; set; }
+
+    public TrackingType TrackingType { get; set; }
+
+    public Guid? PreferredSupplierId { get; set; }
+
+    public decimal? ListPrice { get; set; }
+
+    public string? Currency { get; set; }
+
+    public string? Note { get; set; }
+
+    /// <summary>A passive card is still found by searches but closed to new stock entries.</summary>
+    public bool IsActive { get; set; } = true;
+
+    public List<ProductBarcode> Barcodes { get; set; } = [];
+
+    public List<ProductAltCode> AltCodes { get; set; } = [];
+
+    public List<ProductUnitLink> Units { get; set; } = [];
+
+    public List<ProductLocationLevel> LocationLevels { get; set; } = [];
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid? CreatedBy { get; set; }
+
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    public Guid? UpdatedBy { get; set; }
+}
+
+/// <summary>A barcode; it is unique across all cards.</summary>
+internal sealed class ProductBarcode
+{
+    public Guid Id { get; set; }
+
+    public Guid ProductId { get; set; }
+
+    public string Barcode { get; set; } = string.Empty;
+}
+
+/// <summary>An alternative code (OEM, old code, supplier code, inch notation), kept as written and normalized.</summary>
+internal sealed class ProductAltCode
+{
+    public Guid Id { get; set; }
+
+    public Guid ProductId { get; set; }
+
+    public string Code { get; set; } = string.Empty;
+
+    public string NormalizedCode { get; set; } = string.Empty;
+
+    public AltCodeKind Kind { get; set; }
+}
+
+/// <summary>An additional unit of a product with its factor to the base unit.</summary>
+internal sealed class ProductUnitLink
+{
+    public Guid ProductId { get; set; }
+
+    public Guid UnitId { get; set; }
+
+    public decimal Factor { get; set; }
+}
+
+/// <summary>The minimum and maximum stock wanted at one location.</summary>
+internal sealed class ProductLocationLevel
+{
+    public Guid ProductId { get; set; }
+
+    public Guid BranchId { get; set; }
+
+    public decimal? Min { get; set; }
+
+    public decimal? Max { get; set; }
+}

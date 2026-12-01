@@ -1,0 +1,179 @@
+namespace Otomasyon.Modules.Catalog.Contracts;
+
+/// <summary>How the stock of a product is followed: not at all, by lot (Parti) or by serial number.</summary>
+public enum TrackingType
+{
+    None = 0,
+    Lot = 1,
+    Serial = 2,
+}
+
+/// <summary>
+/// Whether the equivalents (Eşdeğer) of a category's products are worked out by rules or listed by hand.
+/// Only kept as a setting for now; its behavior comes with the equivalence work.
+/// </summary>
+public enum EquivalenceMode
+{
+    Automatic = 1,
+    Manual = 2,
+}
+
+/// <summary>Whether a category attribute holds a number (searchable by range) or a text.</summary>
+public enum AttributeValueType
+{
+    Number = 1,
+    Text = 2,
+}
+
+/// <summary>What an alternative code of a product is.</summary>
+public enum AltCodeKind
+{
+    Oem = 1,
+    Old = 2,
+    Supplier = 3,
+    Inch = 4,
+    Other = 5,
+}
+
+/// <summary>Permission keys owned by the Catalog module; the price key belongs to the future Inventory module's namespace.</summary>
+public static class CatalogPermissions
+{
+    public const string ProductsView = "Catalog.Products.View";
+    public const string ProductsManage = "Catalog.Products.Manage";
+
+    /// <summary>Category, brand and unit definitions.</summary>
+    public const string DefinitionsManage = "Catalog.Definitions.Manage";
+
+    /// <summary>Seeing the list price; without it the price comes back as null. Defined here until the Inventory module exists.</summary>
+    public const string PriceView = "Inventory.Price.View";
+}
+
+/// <summary>Currencies a list price can be in.</summary>
+public static class Currencies
+{
+    public static readonly IReadOnlyList<string> All = ["TRY", "USD", "EUR"];
+}
+
+public sealed record UnitSummary(Guid Id, string Name, string Symbol);
+
+public sealed record SaveUnitRequest(string Name, string Symbol);
+
+public sealed record BrandSummary(Guid Id, string Name, bool IsActive);
+
+public sealed record SaveBrandRequest(string Name, bool IsActive = true);
+
+/// <summary>One attribute of a category's template (Özellik Şablonu).</summary>
+public sealed record AttributeDefinitionInfo(
+    Guid Id, string Name, string? Unit, AttributeValueType ValueType, bool IncludedInBaseCode, bool IsSearchable);
+
+/// <summary>An attribute row of a category save: a null <paramref name="Id"/> adds an attribute, a known one keeps (and renames) it.</summary>
+public sealed record SaveAttributeRequest(
+    Guid? Id, string Name, string? Unit, AttributeValueType ValueType, bool IncludedInBaseCode, bool IsSearchable);
+
+public sealed record CategorySummary(
+    Guid Id,
+    Guid? ParentId,
+    string Name,
+    string CodePrefix,
+    bool TracksStorageCondition,
+    int TargetMonths,
+    EquivalenceMode EquivalenceMode,
+    IReadOnlyList<AttributeDefinitionInfo> Attributes);
+
+/// <summary>
+/// Creates or changes a category with its whole attribute template; the attribute list replaces the old one
+/// in the given order. The code prefix (2-6 characters, letters and digits) cannot change once the category has products.
+/// </summary>
+public sealed record SaveCategoryRequest(
+    string Name,
+    string CodePrefix,
+    Guid? ParentId = null,
+    bool TracksStorageCondition = false,
+    int TargetMonths = 3,
+    EquivalenceMode EquivalenceMode = EquivalenceMode.Automatic,
+    IReadOnlyList<SaveAttributeRequest>? Attributes = null);
+
+/// <summary>One attribute value of a base code; a number attribute uses <paramref name="NumberValue"/>, a text one <paramref name="TextValue"/>.</summary>
+public sealed record AttributeValue(Guid AttributeId, decimal? NumberValue, string? TextValue);
+
+public sealed record BaseCodeSummary(
+    Guid Id, string Code, string CanonicalCode, Guid CategoryId, IReadOnlyList<AttributeValue> Values);
+
+public sealed record SaveBaseCodeRequest(string Code, Guid CategoryId, IReadOnlyList<AttributeValue>? Values = null);
+
+public sealed record AltCode(string Code, AltCodeKind Kind);
+
+/// <summary>An additional unit of a product: one of it is <paramref name="Factor"/> of the product's base unit.</summary>
+public sealed record ProductUnit(Guid UnitId, decimal Factor);
+
+/// <summary>The minimum and maximum stock wanted at a location; either can be left out.</summary>
+public sealed record LocationLevel(Guid BranchId, decimal? Min, decimal? Max);
+
+/// <summary>A stock card (Stok Kartı). <paramref name="ListPrice"/> and <paramref name="Currency"/> are null unless the viewer may see prices.</summary>
+public sealed record ProductSummary(
+    Guid Id,
+    string InternalCode,
+    Guid CategoryId,
+    Guid? BaseCodeId,
+    Guid BrandId,
+    string Designation,
+    string NormalizedDesignation,
+    string Name,
+    Guid UnitId,
+    TrackingType TrackingType,
+    Guid? PreferredSupplierId,
+    decimal? ListPrice,
+    string? Currency,
+    string? Note,
+    bool IsActive,
+    IReadOnlyList<string> Barcodes,
+    IReadOnlyList<AltCode> AltCodes,
+    IReadOnlyList<ProductUnit> Units,
+    IReadOnlyList<LocationLevel> LocationLevels,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? UpdatedAt);
+
+/// <summary>
+/// Creates or changes a stock card. The internal code is given by the system and never changes; a blank
+/// <paramref name="Name"/> becomes the designation. Without the price permission the price fields are ignored.
+/// The lists (barcodes, alternative codes, units, location levels) replace the old ones.
+/// </summary>
+public sealed record SaveProductRequest(
+    Guid? CategoryId,
+    Guid? BaseCodeId,
+    Guid BrandId,
+    string Designation,
+    string? Name,
+    Guid UnitId,
+    TrackingType TrackingType = TrackingType.None,
+    Guid? PreferredSupplierId = null,
+    decimal? ListPrice = null,
+    string? Currency = null,
+    string? Note = null,
+    bool IsActive = true,
+    IReadOnlyList<string>? Barcodes = null,
+    IReadOnlyList<AltCode>? AltCodes = null,
+    IReadOnlyList<ProductUnit>? Units = null,
+    IReadOnlyList<LocationLevel>? LocationLevels = null);
+
+/// <summary>What other modules need to know about a stock card; they never read the module's tables (ADR 0001).</summary>
+public sealed record ProductInfo(
+    Guid Id, string InternalCode, string Designation, string Name, Guid BrandId, Guid BaseUnitId, TrackingType TrackingType, bool IsActive);
+
+/// <summary>
+/// The read side other modules use. A passive card (<see cref="ProductInfo.IsActive"/> false) is still found,
+/// but stock entries must refuse it.
+/// </summary>
+public interface IProductCatalog
+{
+    Task<ProductInfo?> FindAsync(Guid productId, CancellationToken cancellationToken = default);
+
+    /// <summary>True only for a card that exists and is active.</summary>
+    Task<bool> IsActiveAsync(Guid productId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// How many base units one <paramref name="unitId"/> of the product is: 1 for the base unit, the factor for
+    /// an additional unit, null when the product does not use that unit (or does not exist).
+    /// </summary>
+    Task<decimal?> GetUnitFactorAsync(Guid productId, Guid unitId, CancellationToken cancellationToken = default);
+}

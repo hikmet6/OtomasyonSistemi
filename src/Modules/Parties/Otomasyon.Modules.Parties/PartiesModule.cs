@@ -21,6 +21,8 @@ public static class PartiesModule
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", PartiesDbContext.Schema))
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
 
+        services.AddScoped<IPartyDirectory, PartyDirectory>();
+
         services.AddSingleton(new PermissionDefinition(
             PartiesPermissions.PartiesView, "Cari", "Cari Kartlar", "Görüntüle",
             "Cari kartlarını listeler ve arar", StartingRoles.NonAdministrators));

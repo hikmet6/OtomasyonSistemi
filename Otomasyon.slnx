@@ -39,6 +39,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Otomasyon.ArchitectureTests/Otomasyon.ArchitectureTests.csproj" />
     <Project Path="tests/Otomasyon.IntegrationTests/Otomasyon.IntegrationTests.csproj" />
+    <Project Path="tests/Otomasyon.Modules.Catalog.Tests/Otomasyon.Modules.Catalog.Tests.csproj" />
     <Project Path="tests/Otomasyon.Modules.Organization.Tests/Otomasyon.Modules.Organization.Tests.csproj" />
     <Project Path="tests/Otomasyon.Modules.Parties.Tests/Otomasyon.Modules.Parties.Tests.csproj" />
   </Folder>

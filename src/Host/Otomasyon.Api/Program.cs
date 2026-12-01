@@ -1,5 +1,6 @@
 using Otomasyon.Api;
 using Otomasyon.Infrastructure;
+using Otomasyon.Modules.Catalog;
 using Otomasyon.Modules.Identity;
 using Otomasyon.Modules.Organization;
 using Otomasyon.Modules.Parties;
@@ -14,6 +15,7 @@ builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddOtomasyonInfrastructure();
 builder.Services.AddOrganizationModule(builder.Configuration);
 builder.Services.AddPartiesModule(builder.Configuration);
+builder.Services.AddCatalogModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
 builder.Services.AddAuthorization();
 
@@ -41,6 +43,7 @@ api.MapGet("/health", () => new { status = "ok" }).AllowAnonymous();
 api.MapIdentityEndpoints();
 api.MapOrganizationEndpoints();
 api.MapPartiesEndpoints();
+api.MapCatalogEndpoints();
 
 // An unknown API route is a real 404 for API callers, never the client shell.
 app.MapFallback("/api/{**path}", () => Results.NotFound());
@@ -50,6 +53,7 @@ app.MapFallbackToFile("index.html");
 
 await app.Services.InitializeOrganizationModuleAsync();
 await app.Services.InitializePartiesModuleAsync();
+await app.Services.InitializeCatalogModuleAsync();
 await app.Services.InitializeIdentityModuleAsync();
 
 app.Run();

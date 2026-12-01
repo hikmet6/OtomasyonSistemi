@@ -197,7 +197,7 @@ internal static class PartyEndpoints
     private static async Task<List<PartySummary>> Summaries(IQueryable<Party> query, CancellationToken cancellationToken) =>
         [.. (await query.ToListAsync(cancellationToken)).Select(ToSummary)];
 
-    private static PartySummary ToSummary(Party p) =>
+    internal static PartySummary ToSummary(Party p) =>
         new(p.Id, p.Code, p.Title, p.Kind, p.TaxNumber, p.TaxOffice, p.Phone, p.Email, p.Address,
             p.IsCustomer, p.IsSupplier, p.IsActive, p.CreatedAt, p.UpdatedAt);
 }

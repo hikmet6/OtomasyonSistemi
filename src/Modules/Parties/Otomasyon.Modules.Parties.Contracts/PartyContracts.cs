@@ -52,3 +52,11 @@ public static class PartySearch
     /// <summary>The search answers only for this many characters or more.</summary>
     public const int MinLength = 3;
 }
+
+/// <summary>What other modules ask about parties (ADR 0001); they never read the module's tables.</summary>
+public interface IPartyDirectory
+{
+    Task<PartySummary?> FindAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default);
+}

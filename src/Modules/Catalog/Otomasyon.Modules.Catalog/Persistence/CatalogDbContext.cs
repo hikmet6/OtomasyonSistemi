@@ -1,0 +1,175 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+
+namespace Otomasyon.Modules.Catalog.Persistence;
+
+internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : DbContext(options)
+{
+    public const string Schema = "catalog";
+
+    public DbSet<Unit> Units => Set<Unit>();
+
+    public DbSet<Brand> Brands => Set<Brand>();
+
+    public DbSet<Category> Categories => Set<Category>();
+
+    public DbSet<CategoryCounter> CategoryCounters => Set<CategoryCounter>();
+
+    public DbSet<AttributeDefinition> AttributeDefinitions => Set<AttributeDefinition>();
+
+    public DbSet<BaseCode> BaseCodes => Set<BaseCode>();
+
+    public DbSet<BaseCodeValue> BaseCodeValues => Set<BaseCodeValue>();
+
+    public DbSet<Product> Products => Set<Product>();
+
+    /// <summary>
+    /// The next internal-code number of a category. One UPDATE ... OUTPUT takes the row lock and reads the new
+    /// value in a single statement, so however many requests race, each gets a different number.
+    /// </summary>
+    public async Task<int> NextNumberAsync(Guid categoryId, CancellationToken cancellationToken)
+    {
+        await Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await using var command = Database.GetDbConnection().CreateCommand();
+            command.CommandText =
+                $"UPDATE [{Schema}].[CategoryCounters] SET [LastNumber] = [LastNumber] + 1 OUTPUT inserted.[LastNumber] WHERE [CategoryId] = @id";
+            var id = command.CreateParameter();
+            id.ParameterName = "@id";
+            id.Value = categoryId;
+            command.Parameters.Add(id);
+            var number = await command.ExecuteScalarAsync(cancellationToken)
+                ?? throw new InvalidOperationException($"Category {categoryId} has no counter row.");
+            return Convert.ToInt32(number, CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            await Database.CloseConnectionAsync();
+        }
+    }
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        builder.HasDefaultSchema(Schema);
+
+        builder.Entity<Unit>(unit =>
+        {
+            unit.HasKey(u => u.Id);
+            unit.Property(u => u.Id).ValueGeneratedNever();
+            unit.Property(u => u.Name).HasMaxLength(DefinitionRules.NameLength).IsRequired();
+            unit.Property(u => u.Symbol).HasMaxLength(DefinitionRules.SymbolLength).IsRequired();
+            unit.HasIndex(u => new { u.CompanyId, u.Name }).IsUnique();
+        });
+
+        builder.Entity<Brand>(brand =>
+        {
+            brand.HasKey(b => b.Id);
+            brand.Property(b => b.Id).ValueGeneratedNever();
+            brand.Property(b => b.Name).HasMaxLength(DefinitionRules.NameLength).IsRequired();
+            brand.HasIndex(b => new { b.CompanyId, b.Name }).IsUnique();
+        });
+
+        builder.Entity<Category>(category =>
+        {
+            category.HasKey(c => c.Id);
+            category.Property(c => c.Id).ValueGeneratedNever();
+            category.Property(c => c.Name).HasMaxLength(DefinitionRules.NameLength).IsRequired();
+            category.Property(c => c.CodePrefix).HasMaxLength(CategoryRules.PrefixMaxLength).IsRequired();
+            category.HasIndex(c => new { c.CompanyId, c.CodePrefix }).IsUnique();
+            category.HasOne<Category>().WithMany().HasForeignKey(c => c.ParentId).OnDelete(DeleteBehavior.Restrict);
+            category.HasMany(c => c.Attributes).WithOne().HasForeignKey(a => a.CategoryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<CategoryCounter>(counter =>
+        {
+            counter.HasKey(c => c.CategoryId);
+            counter.HasOne<Category>().WithOne().HasForeignKey<CategoryCounter>(c => c.CategoryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<AttributeDefinition>(attribute =>
+        {
+            attribute.HasKey(a => a.Id);
+            attribute.Property(a => a.Id).ValueGeneratedNever();
+            attribute.Property(a => a.Name).HasMaxLength(DefinitionRules.NameLength).IsRequired();
+            attribute.Property(a => a.Unit).HasMaxLength(DefinitionRules.SymbolLength);
+        });
+
+        builder.Entity<BaseCode>(baseCode =>
+        {
+            baseCode.HasKey(b => b.Id);
+            baseCode.Property(b => b.Id).ValueGeneratedNever();
+            baseCode.Property(b => b.Code).HasMaxLength(BaseCodeRules.CodeLength).IsRequired();
+            baseCode.Property(b => b.CanonicalCode).HasMaxLength(BaseCodeRules.CodeLength).IsRequired();
+            baseCode.HasIndex(b => new { b.CompanyId, b.CategoryId, b.CanonicalCode }).IsUnique();
+            baseCode.HasOne<Category>().WithMany().HasForeignKey(b => b.CategoryId).OnDelete(DeleteBehavior.Restrict);
+            baseCode.HasMany(b => b.Values).WithOne().HasForeignKey(v => v.BaseCodeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<BaseCodeValue>(value =>
+        {
+            value.HasKey(v => new { v.BaseCodeId, v.AttributeId });
+            value.Property(v => v.NumberValue).HasPrecision(18, 4);
+            value.Property(v => v.TextValue).HasMaxLength(BaseCodeRules.TextValueLength);
+            value.HasOne<AttributeDefinition>().WithMany().HasForeignKey(v => v.AttributeId).OnDelete(DeleteBehavior.Restrict);
+            // Numeric values are searched by range, attribute by attribute.
+            value.HasIndex(v => new { v.AttributeId, v.NumberValue });
+        });
+
+        builder.Entity<Product>(product =>
+        {
+            product.HasKey(p => p.Id);
+            product.Property(p => p.Id).ValueGeneratedNever();
+            product.Property(p => p.InternalCode).HasMaxLength(ProductRules.InternalCodeLength).IsRequired();
+            product.Property(p => p.Designation).HasMaxLength(ProductRules.DesignationLength).IsRequired();
+            product.Property(p => p.NormalizedDesignation).HasMaxLength(ProductRules.DesignationLength).IsRequired();
+            product.Property(p => p.Name).HasMaxLength(ProductRules.NameLength).IsRequired();
+            product.Property(p => p.ListPrice).HasPrecision(18, 4);
+            product.Property(p => p.Currency).HasMaxLength(3);
+            product.Property(p => p.Note).HasMaxLength(ProductRules.NoteLength);
+            product.HasIndex(p => new { p.CompanyId, p.InternalCode }).IsUnique();
+            product.HasIndex(p => p.NormalizedDesignation);
+            product.HasIndex(p => p.BaseCodeId);
+            product.HasOne<Category>().WithMany().HasForeignKey(p => p.CategoryId).OnDelete(DeleteBehavior.Restrict);
+            product.HasOne<BaseCode>().WithMany().HasForeignKey(p => p.BaseCodeId).OnDelete(DeleteBehavior.Restrict);
+            product.HasOne<Brand>().WithMany().HasForeignKey(p => p.BrandId).OnDelete(DeleteBehavior.Restrict);
+            product.HasOne<Unit>().WithMany().HasForeignKey(p => p.UnitId).OnDelete(DeleteBehavior.Restrict);
+            product.HasMany(p => p.Barcodes).WithOne().HasForeignKey(b => b.ProductId).OnDelete(DeleteBehavior.Cascade);
+            product.HasMany(p => p.AltCodes).WithOne().HasForeignKey(a => a.ProductId).OnDelete(DeleteBehavior.Cascade);
+            product.HasMany(p => p.Units).WithOne().HasForeignKey(u => u.ProductId).OnDelete(DeleteBehavior.Cascade);
+            product.HasMany(p => p.LocationLevels).WithOne().HasForeignKey(l => l.ProductId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // A barcode belongs to one card only: the unique index is what makes two simultaneous saves safe.
+        builder.Entity<ProductBarcode>(barcode =>
+        {
+            barcode.HasKey(b => b.Id);
+            barcode.Property(b => b.Id).ValueGeneratedNever();
+            barcode.Property(b => b.Barcode).HasMaxLength(ProductRules.BarcodeLength).IsRequired();
+            barcode.HasIndex(b => b.Barcode).IsUnique();
+        });
+
+        builder.Entity<ProductAltCode>(altCode =>
+        {
+            altCode.HasKey(a => a.Id);
+            altCode.Property(a => a.Id).ValueGeneratedNever();
+            altCode.Property(a => a.Code).HasMaxLength(ProductRules.AltCodeLength).IsRequired();
+            altCode.Property(a => a.NormalizedCode).HasMaxLength(ProductRules.AltCodeLength).IsRequired();
+            altCode.HasIndex(a => a.NormalizedCode);
+        });
+
+        builder.Entity<ProductUnitLink>(link =>
+        {
+            link.HasKey(u => new { u.ProductId, u.UnitId });
+            link.Property(u => u.Factor).HasPrecision(18, 6);
+            link.HasOne<Unit>().WithMany().HasForeignKey(u => u.UnitId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<ProductLocationLevel>(level =>
+        {
+            level.HasKey(l => new { l.ProductId, l.BranchId });
+            level.Property(l => l.Min).HasPrecision(18, 4);
+            level.Property(l => l.Max).HasPrecision(18, 4);
+        });
+    }
+}

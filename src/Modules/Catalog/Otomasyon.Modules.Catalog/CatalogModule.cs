@@ -1,0 +1,57 @@
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Identity.Contracts;
+
+namespace Otomasyon.Modules.Catalog;
+
+public static class CatalogModule
+{
+    public static IServiceCollection AddCatalogModule(this IServiceCollection services, IConfiguration configuration)
+    {
+        var connectionString = configuration.GetConnectionString("Otomasyon")
+            ?? throw new InvalidOperationException("ConnectionStrings:Otomasyon is not configured.");
+
+        services.AddDbContext<CatalogDbContext>((provider, options) => options
+            .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", CatalogDbContext.Schema))
+            .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
+
+        services.AddScoped<IProductCatalog, ProductCatalog>();
+
+        services.AddSingleton(new PermissionDefinition(
+            CatalogPermissions.ProductsView, "Katalog", "Stok Kartları", "Görüntüle",
+            "Stok kartlarını, ana kodları, kategorileri, markaları ve birimleri listeler ve arar", StartingRoles.NonAdministrators));
+        services.AddSingleton(new PermissionDefinition(
+            CatalogPermissions.ProductsManage, "Katalog", "Stok Kartları", "Yönet",
+            "Stok kartı ve ana kod ekler, düzenler, pasife alır; barkod, alternatif kod ve lokasyon min/maks girer"));
+        services.AddSingleton(new PermissionDefinition(
+            CatalogPermissions.DefinitionsManage, "Katalog", "Tanımlar", "Yönet",
+            "Kategori ve özellik şablonu, marka ve birim ekler ve düzenler"));
+        services.AddSingleton(new PermissionDefinition(
+            CatalogPermissions.PriceView, "Stok", "Satış Fiyatı", "Görüntüle",
+            "Stok kartlarının liste fiyatını görür; izin yoksa fiyat boş döner", [StartingRoles.BranchManager, StartingRoles.Sales]));
+
+        return services;
+    }
+
+    /// <summary>Maps the module's endpoints under the host's <c>/api</c> group.</summary>
+    public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder api)
+    {
+        DefinitionEndpoints.Map(api);
+        CategoryEndpoints.Map(api);
+        BaseCodeEndpoints.Map(api);
+        ProductEndpoints.Map(api);
+        return api;
+    }
+
+    /// <summary>Applies the module's migrations.</summary>
+    public static async Task InitializeCatalogModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Database.MigrateAsync(cancellationToken);
+    }
+}
