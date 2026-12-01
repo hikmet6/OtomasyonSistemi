@@ -1,0 +1,43 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/Otomasyon.Infrastructure/Otomasyon.Infrastructure.csproj" />
+    <Project Path="src/BuildingBlocks/Otomasyon.SharedKernel/Otomasyon.SharedKernel.csproj" />
+  </Folder>
+  <Folder Name="/src/Host/">
+    <Project Path="src/Host/Otomasyon.Api/Otomasyon.Api.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/" />
+  <Folder Name="/src/Modules/Catalog/">
+    <Project Path="src/Modules/Catalog/Otomasyon.Modules.Catalog.Contracts/Otomasyon.Modules.Catalog.Contracts.csproj" />
+    <Project Path="src/Modules/Catalog/Otomasyon.Modules.Catalog/Otomasyon.Modules.Catalog.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Identity/">
+    <Project Path="src/Modules/Identity/Otomasyon.Modules.Identity.Contracts/Otomasyon.Modules.Identity.Contracts.csproj" />
+    <Project Path="src/Modules/Identity/Otomasyon.Modules.Identity/Otomasyon.Modules.Identity.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Inventory/">
+    <Project Path="src/Modules/Inventory/Otomasyon.Modules.Inventory.Contracts/Otomasyon.Modules.Inventory.Contracts.csproj" />
+    <Project Path="src/Modules/Inventory/Otomasyon.Modules.Inventory/Otomasyon.Modules.Inventory.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Organization/">
+    <Project Path="src/Modules/Organization/Otomasyon.Modules.Organization.Contracts/Otomasyon.Modules.Organization.Contracts.csproj" />
+    <Project Path="src/Modules/Organization/Otomasyon.Modules.Organization/Otomasyon.Modules.Organization.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Parties/">
+    <Project Path="src/Modules/Parties/Otomasyon.Modules.Parties.Contracts/Otomasyon.Modules.Parties.Contracts.csproj" />
+    <Project Path="src/Modules/Parties/Otomasyon.Modules.Parties/Otomasyon.Modules.Parties.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Reporting/">
+    <Project Path="src/Modules/Reporting/Otomasyon.Modules.Reporting.Contracts/Otomasyon.Modules.Reporting.Contracts.csproj" />
+    <Project Path="src/Modules/Reporting/Otomasyon.Modules.Reporting/Otomasyon.Modules.Reporting.csproj" />
+  </Folder>
+  <Folder Name="/src/Web/">
+    <Project Path="src/Web/Otomasyon.Web.Client/Otomasyon.Web.Client.csproj" />
+    <Project Path="src/Web/Otomasyon.Web.Ui/Otomasyon.Web.Ui.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Otomasyon.ArchitectureTests/Otomasyon.ArchitectureTests.csproj" />
+    <Project Path="tests/Otomasyon.IntegrationTests/Otomasyon.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

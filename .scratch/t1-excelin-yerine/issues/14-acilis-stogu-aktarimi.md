@@ -1,0 +1,23 @@
+# 14 – Açılış stoğu aktarımı
+
+Status: needs-triage
+Blocked by: 10, 13
+
+## Kapsam
+
+- Mevcut stok Excel'inden açılış. Kolonlar: Ürün Kodu → Ana Kod, Ürün Adı → Tam Kod, Tür → Kategori, Marka, Stok, Birim, Muhafaza_Durumu, Raf Kodu, Lokasyon.
+- Her (Marka + Ürün Adı) bir Stok Kartı olur (iç kod otomatik).
+- Aynı kart + raf + muhafaza + giriş tarihi satırları birleşir; eksik raflar açılır; tanımsız ekler raporlanır; boş muhafaza Belirtilmemiş olur.
+- Parti giriş tarihi şablondaki opsiyonel "Giriş Tarihi" kolonundan alınır, yoksa açılış tarihi olur. Excel'deki Üretim Tarihi kullanılmaz.
+- Deneme modu: oluşacak kart, raf ve parti sayıları ile hatalar.
+- Triage'da netleşecek: açılış ikinci kez çalıştırılırsa reddedilsin mi, yoksa önceki açılış ters kayıtla geri alınabilsin mi?
+
+## Kabul ölçütleri (kullanıcının örnek satırlarıyla entegrasyon testi)
+
+- AA07'deki ORS `6004 ZZ C3` satırları (2 + 16) tek bakiyede 18 olur.
+- GG01'deki iki satır (üretim tarihleri farklı) tek partide 20 olur.
+- `6004 ZZ G100 C3` kartı tanımsız ek raporuna düşmez (G100 nötr).
+
+## Bağlam
+
+ADR 0003 · GLOSSARY: Parti, Giriş Tarihi, Muhafaza Durumu

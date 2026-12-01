@@ -1,0 +1,178 @@
+# Otomasyon – Envanter
+
+Rulman, kayış, zincir, gres, kaplin ve keçe tedarik edip satan bir işletmenin mağaza ve depolarındaki stoğu raf bazında yöneten sistemin dili. Arayüz Türkçe, kod İngilizce olduğu için her terimin kodda kullanılan İngilizce karşılığı parantez içinde verilir.
+
+## Ürün ve eşdeğerlik
+
+**Stok Kartı** (Product):
+Bir ürünün markaya özgü kaydı; bir **Ana Kod**, bir **Marka** ve bir **Tam Kod** taşır.
+_Avoid_: ürün detayı, varyant, malzeme kartı
+
+**Ana Kod** (Base code):
+Ürünü markadan bağımsız tanımlayan kod; ölçüler ve teknik özellikler bu kodda bir kez tutulur (ör. `6004`, `SPC 5300 Lw`).
+_Avoid_: ürün kodu, seri
+
+**Tam Kod** (Designation):
+**Stok Kartı**'nın eklerle birlikte yazılmış kodu (ör. `6004 ZZ C3`).
+_Avoid_: ürün adı, açıklama
+
+**İç Kod** (Internal code):
+Sistemin her **Stok Kartı**'na verdiği, kategori önekli benzersiz kod (ör. `RLM-000123`).
+_Avoid_: stok kodu, SKU
+
+**Marka** (Brand):
+**Stok Kartı**'nın üreticisi; fiyat ve kalite farkı yüzünden aynı ürünün her markası ayrı bir **Stok Kartı**'dır.
+
+**Ek Kod** (Affix):
+**Ana Kod**'un önüne (önek) veya arkasına (sonek) gelen ve ürünün bir özelliğini belirten kod parçası (ör. `2RS`, `ZZ`, `C3`).
+_Avoid_: suffix, varyasyon kodu
+
+**Ek Kod Sözlüğü** (Affix dictionary):
+Her **Ek Kod**'un hangi ürün grubunda, hangi konumda ve hangi **Marka**'da ne anlama geldiğini ve hangi **Eşdeğerlik Sınıfı**'na girdiğini tutan tablo.
+
+**Eşdeğerlik Sınıfı** (Equivalence class):
+Farklı yazılsa da aynı anlama gelen **Ek Kod**'ların ortak adı (ör. `2RS`, `DDU`, `LLU` → MUHUR-2).
+
+**Belirleyici Ek** (Determining affix):
+Ürünün kendisini değiştirdiği için **Eşdeğer**liği etkileyen **Ek Kod** (ör. `C3`, `ZZ`).
+
+**Nötr Ek** (Neutral affix):
+**Eşdeğer**liği etkilemeyen **Ek Kod** (ör. gres ve kafes ekleri, `G100`).
+
+**Tanımsız Ek** (Unclassified affix):
+**Ek Kod Sözlüğü**'nde karşılığı olmadığı için bir **Stok Kartı**'nın **Eşdeğer**liğini belirsiz bırakan ek.
+
+**Ana Kod Eşi** (Base code alias):
+Farklı yazılan ama aynı ürünü gösteren **Ana Kod**lar (ör. `6806` = `61806`, `3206` = `5206`).
+
+**Eşdeğer** (Equivalent):
+**Ana Kod**'u ve **Belirleyici Ek**lerinin anlamı aynı olduğu için birbirinin yerine satılabilen **Stok Kartı**'ları.
+_Avoid_: muadil, alternatif
+
+**Koşullu Eşdeğer** (Conditional equivalent):
+Genelde yerine kullanılabilen ama kullanım koşuluna dikkat isteyen **Stok Kartı** (ör. temassız keçeli `2RSL` ile `2RS`).
+
+**Eşdeğer Grubu** (Equivalence group):
+**Ek Kod** mantığı olmayan ürünler (gres, kaplin…) için yöneticinin elle kurduğu, içindeki **Stok Kartı**'ları **Eşdeğer** sayılan grup.
+_Avoid_: muadil grubu
+
+**Kayış Profili** (Belt profile):
+V kayışın kesit tipi (ör. `B`, `BX`, `SPC`); üst genişliği, düz ya da dişli yapısı ve varsayılan **Uzunluk Tipi** ile tanımlanır.
+
+**Uzunluk Tipi** (Length type):
+Kayış uzunluğunun ölçüldüğü referans: iç (Li), etkin (Lw/Ld) veya dış (La).
+
+## Stok ve yerleşim
+
+**Lokasyon** (Branch):
+Stok tutulan fiziksel yer; Mağaza (Merkez) veya Depo.
+_Avoid_: şube, warehouse
+
+**Raf** (Bin):
+Bir **Lokasyon** içinde kodla adreslenen stok yeri (ör. `AB01`).
+_Avoid_: göz, adres, shelf
+
+**Alan** (Area):
+Raf olmayan ama stok tutan özel yer: **Gelenler**, **Gidecekler**, **Ayrılanlar**, **Hasarlı**, **Yoldaki**.
+
+**Gelenler** (Incoming):
+Kontrolü bitmiş, raflanmayı bekleyen malın durduğu **Alan**.
+_Avoid_: bekleme alanı
+
+**Gidecekler** (Outgoing):
+**Lokasyon**'dan çıkmaya hazır, her biri bir **Müşteri Siparişi**'ne veya **Transfer**'e bağlı malın durduğu **Alan**.
+
+**Ayrılanlar** (Reserved):
+**Ayırma**'ların durduğu **Alan**.
+
+**Hasarlı** (Damaged):
+Satılamayan malın, fire, iade ya da rafa dönüş kararı verilene kadar durduğu **Alan**.
+_Avoid_: bozuk alanı
+
+**Yoldaki** (In transit):
+**Lokasyon**lar arasında araçta olan malı gösteren sanal **Alan**.
+
+**Tedarikte** (On order):
+Satın alınmış ama henüz gelmemiş miktar; bir **Alan** değildir ve stok sayılmaz.
+
+**Muhafaza Durumu** (Storage condition):
+Malın ambalaj ve koruma hali (Kutulu, Açık, Poşetli…); stok kaydının parçasıdır ve tüketim önceliğini belirler.
+_Avoid_: ambalaj, paketleme
+
+**Parti** (Batch):
+Aynı girişle gelen ve aynı **Giriş Tarihi**'ni taşıyan stok miktarı.
+_Avoid_: lot
+
+**Giriş Tarihi** (Receipt date):
+Malın işletmeye kabul edildiği tarih; ilk giren ilk çıkar (FIFO) bu tarihe göre uygulanır.
+_Avoid_: üretim tarihi
+
+**Satılabilir Stok** (Available stock):
+Raflar ve **Gelenler**'deki miktardan **Tahsis**'in düşülmüş hali.
+
+**Tahsis** (Allocation):
+Bir **Sipariş**'e yazılmış ama henüz toplanmamış miktar; **Satılabilir Stok**'tan düşülür.
+
+**Hareket** (Stock movement):
+Stoğu değiştiren ve sonradan değiştirilemeyen kayıt; hata ancak ters **Hareket**le düzeltilir.
+
+## Belgeler ve işlemler
+
+**Cari** (Party):
+Müşteri, tedarikçi ya da ikisi birden olabilen firma veya kişi kaydı.
+_Avoid_: müşteri kartı, tedarikçi kartı
+
+**Mal Kabul** (Goods receipt):
+Tedarikçiden gelen malın sayılıp kontrol edildiği ve **Gelenler** üzerinden stoğa alındığı belge.
+
+**Uyuşmazlık** (Discrepancy):
+Belgedeki miktarla sayılan miktar arasındaki eksik, fazla ya da hasarlı fark.
+
+**Raflama Listesi** (Putaway list):
+**Gelenler**'deki malın hangi **Raf**lara konacağını öneren, çalışanın gerçekleşeni girdiği liste.
+
+**Toplama Listesi** (Pick list):
+Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağını öneren ve çalışanın değiştirebildiği liste.
+_Avoid_: picklist
+
+**Müşteri Siparişi** (Customer order):
+Bir müşteri için ayrılan ya da hazırlanan ürünleri tutan belge; türü **Ayırma** veya **Sipariş**'tir.
+
+**Ayırma** (Reservation):
+Müşterisi belli ama satışı yapılmamış, **Ayrılanlar**'da bekleyen **Müşteri Siparişi**.
+_Avoid_: rezervasyon
+
+**Sipariş** (Order):
+Toplanıp **Gidecekler**'e konan ve teslim edilecek **Müşteri Siparişi**.
+
+**Teslim** (Delivery):
+**Müşteri Siparişi**'ndeki malın müşteriye verilmesi; teslim edilen miktar satış olarak stoktan düşer.
+
+**Transfer**:
+Malın bir **Lokasyon**'dan diğerine **Yoldaki** üzerinden taşınması.
+
+**İkmal** (Replenishment):
+Mağazada azalan ürünlerin depodan **Transfer**le tamamlanması.
+
+**Sayım** (Count):
+Bir **Raf**ın ya da **Lokasyon**'un sistem miktarı gösterilmeden sayılması; fark onaydan sonra **Hareket**e dönüşür.
+
+**Sayım Görevi** (Count task):
+Toplamada "bulunamadı" gibi bir durumdan sonra bir **Raf**ın sayılması için açılan iş.
+
+## Yetki
+
+**Rol** (Role):
+Bir işi yapan kullanıcılara birlikte verilen **İzin**lerin adı (ör. Depo Personeli).
+
+**İzin** (Permission):
+Bir modüldeki bir özelliğin bir işlemini yapma yetkisi; **Kanal** bazında verilir.
+
+**Kişisel İzin** (User permission):
+**Rol**den bağımsız olarak bir kullanıcıya verilen (Ver) ya da ondan alınan (Engelle) **İzin**; Engelle her zaman kazanır.
+
+**Kanal** (Channel):
+Kullanıcının sisteme bağlandığı cihaz türü: Telefon, Bilgisayar veya Masaüstü uygulaması.
+
+**Kayıtlı Cihaz** (Registered device):
+Yönetici onayıyla tanınan ve türü belirlenen cihaz; **Kanal** buradan belirlenir.

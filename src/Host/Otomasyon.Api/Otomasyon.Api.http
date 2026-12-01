@@ -1,0 +1,6 @@
+@Otomasyon.Api_HostAddress = http://localhost:5070
+
+GET {{Otomasyon.Api_HostAddress}}/api/health
+Accept: application/json
+
+###

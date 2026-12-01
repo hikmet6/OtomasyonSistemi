@@ -1,0 +1,33 @@
+# Otomasyon
+
+Stock management for a business that supplies bearings, belts, chains, grease and seals. UI text is Turkish, code is English; domain terms and their code names are in `GLOSSARY.md`.
+
+- Plan (approved): `docs/plan/envanter-mvp-plani.md` — read before designing a feature.
+- Current work: `.scratch/t1-excelin-yerine/` (spec + numbered issues).
+
+## Build and test
+
+- `dotnet test` runs every test project on Microsoft.Testing.Platform (`global.json`). One project: `dotnet test --project <path>`; VSTest-style arguments fail.
+- Integration tests target LocalDB (`(localdb)\MSSQLLocalDB`, SQL Server 2025), not Testcontainers.
+- Package versions live only in `Directory.Packages.props`. Warnings fail the build.
+
+## Conventions
+
+- Modules reach each other only through `*.Contracts` (ADR 0001); `tests/Otomasyon.ArchitectureTests` enforces it, so extend those tests when you add a new kind of project.
+- Pages and layouts go in `src/Web/Otomasyon.Web.Ui`, shared with the future desktop app; `Otomasyon.Web.Client` only hosts the router.
+- The API host serves the Blazor client through `MapStaticAssets()` alone; `UseBlazorFrameworkFiles()` next to it makes `_framework` requests fail with a 500.
+- Uppercase product codes with the invariant culture: Turkish culture turns `i` into `İ`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
