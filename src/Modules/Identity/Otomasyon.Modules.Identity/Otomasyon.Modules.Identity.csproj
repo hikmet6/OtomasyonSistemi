@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Otomasyon.SharedKernel\Otomasyon.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Otomasyon.Infrastructure\Otomasyon.Infrastructure.csproj" />
     <ProjectReference Include="..\Otomasyon.Modules.Identity.Contracts\Otomasyon.Modules.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\Otomasyon.Modules.Organization.Contracts\Otomasyon.Modules.Organization.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

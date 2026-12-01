@@ -29,6 +29,9 @@ internal sealed class BrowserClient : IDisposable
 
     public string? UserAgent { get; set; }
 
+    /// <summary>The address the server sees this browser connecting from (see <see cref="TestRemoteIpStartupFilter"/>); none by default.</summary>
+    public string? RemoteIp { get; set; }
+
     /// <summary>The full <c>Set-Cookie</c> line the server last sent for each cookie.</summary>
     public Dictionary<string, string> SetCookieLines { get; } = new(StringComparer.Ordinal);
 
@@ -69,6 +72,11 @@ internal sealed class BrowserClient : IDisposable
         if (_cookies.Count > 0)
         {
             request.Headers.Add("Cookie", string.Join("; ", _cookies.Select(c => $"{c.Key}={c.Value}")));
+        }
+
+        if (RemoteIp is not null)
+        {
+            request.Headers.TryAddWithoutValidation(TestRemoteIpStartupFilter.Header, RemoteIp);
         }
 
         if (UserAgent is not null)

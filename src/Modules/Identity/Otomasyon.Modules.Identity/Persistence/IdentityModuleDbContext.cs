@@ -20,6 +20,8 @@ internal sealed class IdentityModuleDbContext(DbContextOptions<IdentityModuleDbC
 
     public DbSet<RegisteredDevice> RegisteredDevices => Set<RegisteredDevice>();
 
+    public DbSet<UserBranchAccess> BranchAccess => Set<UserBranchAccess>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -68,6 +70,12 @@ internal sealed class IdentityModuleDbContext(DbContextOptions<IdentityModuleDbC
             // Users are deactivated, never deleted; NO ACTION also keeps a single cascade path to the allowed-user rows.
             device.HasOne<AppUser>().WithMany().HasForeignKey(d => d.RequestedByUserId).OnDelete(DeleteBehavior.Restrict);
             device.HasMany(d => d.AllowedUsers).WithOne().HasForeignKey(u => u.DeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<UserBranchAccess>(access =>
+        {
+            access.HasKey(a => new { a.UserId, a.BranchId });
+            access.HasOne<AppUser>().WithMany().HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<RegisteredDeviceUser>(allowed =>

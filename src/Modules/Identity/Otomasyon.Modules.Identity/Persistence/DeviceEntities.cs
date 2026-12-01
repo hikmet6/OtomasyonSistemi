@@ -17,7 +17,7 @@ internal sealed class RegisteredDevice : IAuditable
     /// <summary>Phone or Computer once approved; None while pending.</summary>
     public Channels Kind { get; set; }
 
-    /// <summary>The location (Lokasyon) the device stands in; checked against the location list once it exists (issue 04).</summary>
+    /// <summary>The location (Lokasyon) the device stands in; checked against the Organization module's locations when the device is approved.</summary>
     public Guid? BranchId { get; set; }
 
     public DeviceStatus Status { get; set; }

@@ -88,6 +88,7 @@ public static class IdentityModule
         services.AddHttpContextAccessor();
         services.AddScoped<DeviceCookie>();
         services.AddScoped<DeviceRegistry>();
+        services.AddScoped<IBranchAccess, BranchAccess>();
         services.TryAddScoped<IRequestChannel, DeviceRequestChannel>();
 
         services.AddSingleton(new PermissionDefinition(
@@ -116,6 +117,7 @@ public static class IdentityModule
         RoleEndpoints.Map(api);
         PermissionEndpoints.Map(api);
         DeviceEndpoints.Map(api);
+        BranchAccessEndpoints.Map(api);
         return api;
     }
 

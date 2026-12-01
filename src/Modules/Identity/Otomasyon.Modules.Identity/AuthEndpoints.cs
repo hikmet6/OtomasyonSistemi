@@ -7,6 +7,7 @@ using Otomasyon.Modules.Identity.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Identity.Devices;
 using Otomasyon.Modules.Identity.Persistence;
+using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Identity;
 
@@ -29,6 +30,7 @@ internal static class AuthEndpoints
         PermissionEvaluator permissions,
         IRequestChannel channel,
         DeviceRegistry devices,
+        IBranchDirectory branches,
         HttpContext http,
         CancellationToken cancellationToken)
     {
@@ -62,6 +64,17 @@ internal static class AuthEndpoints
                     ? "Bu cihazın kaydı iptal edildi. Yöneticinize başvurun."
                     : "Bu cihaz yönetici onayı bekliyor. Onaylandıktan sonra tekrar giriş yapın.",
                 extensions: new Dictionary<string, object?> { [LoginProblem.DeviceStatus] = device.Status.ToString() });
+        }
+
+        // The device cookie is a bearer token someone could copy to a home browser, so a user flagged
+        // "Yalnızca işyeri ağından" must also come from a location's network. Fails closed: an unknown
+        // address, or no location with a range at all, refuses the sign-in.
+        if (user.WorkNetworkOnly
+            && !await branches.IsInAnyAllowedNetworkAsync(http.Connection.RemoteIpAddress, cancellationToken))
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "Bu kullanıcı yalnızca işyeri ağından giriş yapabilir.");
         }
 
         // The login permission decides whether this channel may open a session.

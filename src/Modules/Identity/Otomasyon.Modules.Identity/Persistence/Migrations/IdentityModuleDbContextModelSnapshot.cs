@@ -225,6 +225,9 @@ namespace Otomasyon.Modules.Identity.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<bool>("WorkNetworkOnly")
+                        .HasColumnType("bit");
+
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedEmail")
@@ -407,6 +410,34 @@ namespace Otomasyon.Modules.Identity.Persistence.Migrations
                     b.ToTable("RolePermissions", "identity");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.UserBranchAccess", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId", "BranchId");
+
+                    b.ToTable("BranchAccess", "identity");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.UserPermission", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -526,6 +557,15 @@ namespace Otomasyon.Modules.Identity.Persistence.Migrations
                     b.HasOne("Otomasyon.Modules.Identity.Persistence.AppRole", null)
                         .WithMany()
                         .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.UserBranchAccess", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Identity.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

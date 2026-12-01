@@ -37,6 +37,8 @@ public class OtomasyonApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Bootstrap:Admin:UserName", AdminUserName);
         builder.UseSetting("Bootstrap:Admin:Password", AdminPassword);
         builder.UseSetting("Bootstrap:Admin:FullName", "Test Yönetici");
+        // Tests name the client address in a header, as TestServer has no network connection.
+        builder.ConfigureTestServices(services => services.AddSingleton<IStartupFilter, TestRemoteIpStartupFilter>());
         if (ChannelFromTestHeader)
         {
             builder.ConfigureTestServices(services => services.AddScoped<IRequestChannel, HeaderRequestChannel>());

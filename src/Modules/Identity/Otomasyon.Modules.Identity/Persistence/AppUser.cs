@@ -10,6 +10,11 @@ internal sealed class AppUser : IdentityUser<Guid>, IAuditable
     /// <summary>A passive user cannot sign in; their history stays.</summary>
     public bool IsActive { get; set; } = true;
 
+    /// <summary>
+    /// "Yalnızca işyeri ağından": the user may sign in only from an allowed IP range of some location.
+    /// </summary>
+    public bool WorkNetworkOnly { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public Guid? CreatedBy { get; set; }

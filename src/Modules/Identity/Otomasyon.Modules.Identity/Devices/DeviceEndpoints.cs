@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Identity.Persistence;
+using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Identity.Devices;
 
@@ -71,6 +72,7 @@ internal static class DeviceEndpoints
         ClaimsPrincipal principal,
         DeviceCookie cookie,
         IdentityModuleDbContext db,
+        IBranchDirectory branches,
         CancellationToken cancellationToken)
     {
         var device = await db.RegisteredDevices.Include(d => d.AllowedUsers).SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
@@ -93,6 +95,11 @@ internal static class DeviceEndpoints
         if (request.Kind is not (Channels.Phone or Channels.Computer))
         {
             return ApiProblems.Validation("kind", "Cihaz türü Telefon ya da Bilgisayar olmalı.");
+        }
+
+        if (request.BranchId is { } branchId && !await branches.ExistsAsync(branchId, cancellationToken))
+        {
+            return ApiProblems.Validation("branchId", "Böyle bir lokasyon yok.");
         }
 
         List<Guid> allowed = request.AllowAllUsers ? [] : [.. (request.AllowedUserIds ?? []).Distinct()];
