@@ -42,6 +42,24 @@ public sealed class BranchTests(OtomasyonApiFactory factory) : IClassFixture<Oto
         await AssertValidationAsync(duplicate, "code");
     }
 
+    [Fact]
+    public async Task Two_simultaneous_creations_of_the_same_code_give_one_created_and_one_validation_error()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var request = new CreateBranchRequest("YARIS-1", "Yarış", BranchType.Store);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => admin.PostAsJsonAsync("/api/branches", request, Ct)));
+        var statuses = responses.Select(r => r.StatusCode).ToList();
+        foreach (var r in responses)
+        {
+            r.Dispose();
+        }
+
+        Assert.Equal(1, statuses.Count(s => s == HttpStatusCode.Created));
+        Assert.DoesNotContain(HttpStatusCode.InternalServerError, statuses);
+        Assert.Equal(7, statuses.Count(s => s == HttpStatusCode.BadRequest));
+    }
+
     [Theory]
     [InlineData("", "Ad", "code")]
     [InlineData("A B", "Ad", "code")]

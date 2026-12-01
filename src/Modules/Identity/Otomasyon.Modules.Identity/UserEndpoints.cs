@@ -158,7 +158,7 @@ internal static class UserEndpoints
         Guid id, UpdateUserRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken) =>
         WithUserAsync(id, users, async user =>
         {
-            if (request.WorkNetworkOnly && !user.WorkNetworkOnly && await AdministratorGuard.IsLastActiveAdministratorAsync(users, user))
+            if (request.WorkNetworkOnly is true && !user.WorkNetworkOnly && await AdministratorGuard.IsLastActiveAdministratorAsync(users, user))
             {
                 return ApiProblems.Validation("workNetworkOnly", "Son aktif yönetici yalnızca işyeri ağına kısıtlanamaz.");
             }
@@ -166,7 +166,7 @@ internal static class UserEndpoints
             user.FullName = request.FullName;
             user.Email = request.Email;
             user.PhoneNumber = request.PhoneNumber;
-            user.WorkNetworkOnly = request.WorkNetworkOnly;
+            user.WorkNetworkOnly = request.WorkNetworkOnly ?? user.WorkNetworkOnly;
 
             var result = await users.UpdateAsync(user);
             return result.Succeeded ? Results.Ok((await ToSummariesAsync([user], db, cancellationToken))[0]) : ApiProblems.From(result);

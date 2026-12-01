@@ -22,8 +22,16 @@ internal static class IdentitySetup
         var db = provider.GetRequiredService<IdentityModuleDbContext>();
         await db.Database.MigrateAsync(cancellationToken);
 
-        var added = await SyncCatalogAsync(db, provider.GetServices<PermissionDefinition>(), cancellationToken);
-        await EnsureStartingRolesAsync(provider.GetRequiredService<RoleManager<AppRole>>(), db, added, cancellationToken);
+        // One transaction: a new permission and its default-role grants land together. Otherwise a failure
+        // between the two saves would leave the permission in the catalog, so the next startup would no
+        // longer see it as new and the default grants would be lost for good.
+        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        {
+            var added = await SyncCatalogAsync(db, provider.GetServices<PermissionDefinition>(), cancellationToken);
+            await EnsureStartingRolesAsync(provider.GetRequiredService<RoleManager<AppRole>>(), db, added, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
         await EnsureFirstAdministratorAsync(provider, cancellationToken);
     }
 

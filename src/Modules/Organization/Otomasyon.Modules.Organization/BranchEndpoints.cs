@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
@@ -60,7 +61,16 @@ internal static class BranchEndpoints
 
         branch.HasReservedArea = request.HasReservedArea;
         db.Branches.Add(branch);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
+        {
+            // Another request created the same code between the check above and the save.
+            return ApiProblems.Validation("code", "Bu kodlu bir lokasyon zaten var.");
+        }
+
         return Results.Created($"/api/branches/{branch.Id}", BranchDirectory.ToInfo(branch));
     }
 

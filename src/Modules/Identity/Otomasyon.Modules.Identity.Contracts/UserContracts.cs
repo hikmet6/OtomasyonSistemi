@@ -13,8 +13,8 @@ public sealed record CreateUserRequest(
     IReadOnlyList<Guid>? RoleIds = null,
     bool WorkNetworkOnly = false);
 
-/// <summary>Changes the user card; <see cref="WorkNetworkOnly"/> is set to the value given, so send the current one to keep it.</summary>
-public sealed record UpdateUserRequest(string FullName, string? Email, string? PhoneNumber, bool WorkNetworkOnly = false);
+/// <summary>Changes the user card. <see cref="WorkNetworkOnly"/>: null leaves the flag as it is, true or false sets it.</summary>
+public sealed record UpdateUserRequest(string FullName, string? Email, string? PhoneNumber, bool? WorkNetworkOnly = null);
 
 public sealed record ResetPasswordRequest(string NewPassword);
 

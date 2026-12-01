@@ -130,6 +130,21 @@ public sealed class WorkNetworkTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task An_update_that_leaves_the_flag_out_keeps_it()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var user = await TestUsers.CreateAsync(admin, "bayrak.kalir", [], workNetworkOnly: true);
+
+        using var update = await admin.PutAsJsonAsync(
+            $"/api/users/{user.Id}", new UpdateUserRequest("Yeni Ad", null, null), Ct);
+        var updated = await update.Content.ReadFromJsonAsync<UserSummary>(Ct);
+
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        Assert.Equal("Yeni Ad", updated!.FullName);
+        Assert.True(updated.WorkNetworkOnly);
+    }
+
+    [Fact]
     public async Task The_last_active_administrator_cannot_be_restricted_to_the_work_network()
     {
         await using var own = new OtomasyonApiFactory();

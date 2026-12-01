@@ -102,6 +102,32 @@ public sealed class PartyTests(OtomasyonApiFactory factory) : IClassFixture<Otom
     }
 
     [Theory]
+    [InlineData("12345abcde", "rakam")]
+    [InlineData("123456789", "rakam")]
+    [InlineData("11111111111", "rakam")]
+    public async Task A_malformed_tax_number_gets_the_shape_message_and_a_wrong_check_digit_the_check_message(string number, string expectedPart)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        using var shape = await admin.PostAsJsonAsync("/api/parties", new SavePartyRequest("Şekil", PartyKind.Individual, number), Ct);
+        using var digit = await admin.PostAsJsonAsync("/api/parties", new SavePartyRequest("Hane", PartyKind.Company, "1111111115"), Ct);
+
+        var shapeText = await shape.Content.ReadAsStringAsync(Ct);
+        var digitText = await digit.Content.ReadAsStringAsync(Ct);
+        if (number == "11111111111")
+        {
+            // Well-shaped 11 digits: only the check digits are wrong.
+            Assert.DoesNotContain("yalnızca rakam", shapeText, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Contains("yalnızca " + expectedPart, shapeText, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("kontrol hanesi", digitText, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(PartyKind.Company, ValidVkn, true)]
     [InlineData(PartyKind.Company, "1111111115", false)] // wrong VKN check digit
     [InlineData(PartyKind.Company, "111111111", false)] // 9 digits
@@ -303,6 +329,19 @@ public sealed class PartyTests(OtomasyonApiFactory factory) : IClassFixture<Otom
 
         Assert.Equal(20, found.Count);
         Assert.True(watch.ElapsedMilliseconds < 300, $"The search took {watch.ElapsedMilliseconds} ms.");
+    }
+
+    [Fact]
+    public async Task The_code_sequence_does_not_cache_numbers_so_a_restart_leaves_no_jump()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon");
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+
+        var cached = await ScalarAsync(connection, "SELECT CAST(is_cached AS int) FROM sys.sequences WHERE name = 'PartyCodes' AND SCHEMA_NAME(schema_id) = 'parties'");
+
+        Assert.Equal(0, cached);
     }
 
     private static async Task<int> ScalarAsync(SqlConnection connection, string sql)

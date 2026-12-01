@@ -174,19 +174,20 @@ internal static class PartyEndpoints
             return null;
         }
 
+        var wellShaped = number.All(c => c is >= '0' and <= '9')
+            && (number.Length == TaxNumber.VknLength || (kind == PartyKind.Individual && number.Length == TaxNumber.TcknLength));
+        if (!wellShaped)
+        {
+            return "Vergi numarası yalnızca rakamlardan oluşmalı (VKN 10, TCKN 11 hane)"
+                + (kind == PartyKind.Company ? "; firma için VKN girin." : ".");
+        }
+
         if (number.Length == TaxNumber.VknLength)
         {
             return TaxNumber.IsValidVkn(number) ? null : "VKN geçerli değil: kontrol hanesi tutmuyor.";
         }
 
-        if (kind == PartyKind.Individual && number.Length == TaxNumber.TcknLength)
-        {
-            return TaxNumber.IsValidTckn(number) ? null : "TCKN geçerli değil: kontrol haneleri tutmuyor.";
-        }
-
-        return kind == PartyKind.Company
-            ? "Firma için 10 haneli, yalnızca rakamlardan oluşan bir VKN girin."
-            : "Şahıs için 11 haneli TCKN ya da 10 haneli VKN girin; yalnızca rakam kullanın.";
+        return TaxNumber.IsValidTckn(number) ? null : "TCKN geçerli değil: kontrol haneleri tutmuyor.";
     }
 
     private static bool IsEmail(string text) => MailAddress.TryCreate(text, out var address) && address.Address == text;
