@@ -123,6 +123,21 @@ public sealed class UserManagementTests(OtomasyonApiFactory factory) : IClassFix
     }
 
     [Fact]
+    public async Task User_list_shows_the_roles_of_each_user()
+    {
+        var created = await CreateUserAsync("rol.gosterim");
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        var list = await admin.GetFromJsonAsync<List<UserSummary>>("/api/users", Ct);
+
+        var row = Assert.Single(list!, user => user.Id == created.Id);
+        Assert.Equal(["Depo Personeli"], row.Roles.Select(role => role.Name));
+        Assert.Equal(["Depo Personeli"], created.Roles.Select(role => role.Name));
+        var administrator = Assert.Single(list!, user => user.UserName == OtomasyonApiFactory.AdminUserName);
+        Assert.Equal(["Yönetici"], administrator.Roles.Select(role => role.Name));
+    }
+
+    [Fact]
     public async Task User_list_shows_who_created_and_who_last_changed_each_user()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

@@ -1,0 +1,42 @@
+@inject IIdentityAdminClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="name" Label="Rol adı" AutoFocus="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Oluştur</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private string name = string.Empty;
+    private bool busy;
+    private string? error;
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        error = null;
+        var result = await Client.CreateRoleAsync(name);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

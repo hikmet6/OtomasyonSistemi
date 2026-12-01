@@ -1,0 +1,85 @@
+@inject IIdentityAdminClient Client
+
+<MudDialog>
+    <DialogContent>
+        @if (loading)
+        {
+            <MudProgressCircular Indeterminate="true" />
+        }
+        else if (roles is null)
+        {
+            <MudAlert Severity="Severity.Warning">Roller listelenemedi: @error</MudAlert>
+        }
+        else
+        {
+            @foreach (var role in roles)
+            {
+                <div>
+                    <MudCheckBox T="bool" Value="selected.Contains(role.Id)" ValueChanged="@(on => Toggle(role.Id, on))"
+                                 Label="@role.Name" Color="Color.Primary" />
+                </div>
+            }
+
+            @if (error is not null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || roles is null)" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public UserSummary User { get; set; } = default!;
+
+    private IReadOnlyList<RoleSummary>? roles;
+    private readonly HashSet<Guid> selected = [];
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        selected.UnionWith(User.Roles.Select(role => role.Id));
+        var result = await Client.GetRolesAsync();
+        roles = result.Succeeded ? result.Value : null;
+        error = result.Succeeded ? null : result.ErrorText;
+        loading = false;
+    }
+
+    private void Toggle(Guid roleId, bool on)
+    {
+        if (on)
+        {
+            selected.Add(roleId);
+        }
+        else
+        {
+            selected.Remove(roleId);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        error = null;
+        var result = await Client.SetUserRolesAsync(User.Id, [.. selected]);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

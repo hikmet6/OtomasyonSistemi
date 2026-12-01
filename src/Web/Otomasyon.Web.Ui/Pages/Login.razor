@@ -6,33 +6,28 @@
 
 <PageTitle>Giriş</PageTitle>
 
-<h1>Giriş</h1>
+<MudPaper Class="pa-6" Elevation="2">
+    <MudText Typo="Typo.h4" Class="mb-4">Giriş</MudText>
 
-<EditForm Model="form" OnValidSubmit="SignInAsync">
-    <DataAnnotationsValidator />
+    <EditForm Model="form" OnValidSubmit="SignInAsync">
+        <DataAnnotationsValidator />
 
-    <p>
-        <label>
-            Kullanıcı adı
-            <InputText @bind-Value="form.UserName" autocomplete="username" />
-        </label>
-        <ValidationMessage For="() => form.UserName" />
-    </p>
-    <p>
-        <label>
-            Şifre
-            <InputText type="password" @bind-Value="form.Password" autocomplete="current-password" />
-        </label>
-        <ValidationMessage For="() => form.Password" />
-    </p>
+        <MudTextField @bind-Value="form.UserName" For="() => form.UserName" Label="Kullanıcı adı"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true"
+                      UserAttributes="@(new Dictionary<string, object?> { ["autocomplete"] = "username" })" />
+        <MudTextField @bind-Value="form.Password" For="() => form.Password" Label="Şifre"
+                      InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
+                      UserAttributes="@(new Dictionary<string, object?> { ["autocomplete"] = "current-password" })" />
 
-    <button type="submit" disabled="@busy">Giriş yap</button>
-</EditForm>
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3" role="alert">@error</MudAlert>
+        }
 
-@if (error is not null)
-{
-    <p role="alert">@error</p>
-}
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                   Class="mt-4" Disabled="busy">Giriş yap</MudButton>
+    </EditForm>
+</MudPaper>
 
 @code {
     [SupplyParameterFromQuery]

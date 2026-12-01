@@ -1,0 +1,23 @@
+@using Otomasyon.Modules.Identity.Contracts
+
+<AuthorizeView>
+    <MudNavMenu>
+        <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Ana Sayfa</MudNavLink>
+
+        @if (context.User.HasPermission(IdentityPermissions.UsersView)
+            || context.User.HasPermission(IdentityPermissions.RolesManage))
+        {
+            <MudNavGroup Title="Yönetim" Icon="@Icons.Material.Filled.AdminPanelSettings" Expanded="true">
+                @if (context.User.HasPermission(IdentityPermissions.UsersView))
+                {
+                    <MudNavLink Href="/kullanicilar" Icon="@Icons.Material.Filled.People">Kullanıcılar</MudNavLink>
+                    <MudNavLink Href="/kisisel-izinler" Icon="@Icons.Material.Filled.PersonPin">Kişisel İzinler</MudNavLink>
+                }
+                @if (context.User.HasPermission(IdentityPermissions.RolesManage))
+                {
+                    <MudNavLink Href="/roller" Icon="@Icons.Material.Filled.Security">Roller &amp; İzinler</MudNavLink>
+                }
+            </MudNavGroup>
+        }
+    </MudNavMenu>
+</AuthorizeView>

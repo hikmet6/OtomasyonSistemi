@@ -1,0 +1,134 @@
+@page "/kullanicilar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + IdentityPermissions.UsersView)]
+@inject IIdentityAdminClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Kullanıcılar</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.h4">Kullanıcılar</MudText>
+        <MudSpacer />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd"
+                       OnClick="CreateAsync">Yeni kullanıcı</MudButton>
+        }
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="users" Loading="loading" Hover="true" Dense="true" T="UserSummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Kullanıcı adı</MudTh>
+            <MudTh>Ad soyad</MudTh>
+            <MudTh>E-posta</MudTh>
+            <MudTh>Telefon</MudTh>
+            <MudTh>Roller</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh>İşlemler</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Kullanıcı adı">@context.UserName</MudTd>
+            <MudTd DataLabel="Ad soyad">@context.FullName</MudTd>
+            <MudTd DataLabel="E-posta">@context.Email</MudTd>
+            <MudTd DataLabel="Telefon">@context.PhoneNumber</MudTd>
+            <MudTd DataLabel="Roller">
+                @foreach (var role in context.Roles)
+                {
+                    <MudChip T="string" Size="Size.Small">@role.Name</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Durum">
+                @if (context.IsActive)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success">Aktif</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Default">Pasif</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="İşlemler">
+                <MudIconButton Icon="@Icons.Material.Filled.PersonPin" Size="Size.Small" title="Kişisel izinler"
+                               Href="@($"/kisisel-izinler?kullanici={context.Id}")" />
+                @if (canManage(auth.User))
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Kartı düzenle"
+                                   OnClick="() => EditAsync(context)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.AdminPanelSettings" Size="Size.Small" title="Rolleri ata"
+                                   OnClick="() => AssignRolesAsync(context)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.LockReset" Size="Size.Small" title="Şifre sıfırla"
+                                   OnClick="() => ResetPasswordAsync(context)" />
+                    <MudIconButton Icon="@(context.IsActive ? Icons.Material.Filled.PersonOff : Icons.Material.Filled.HowToReg)"
+                                   Size="Size.Small" title="@(context.IsActive ? "Pasife al" : "Aktif yap")"
+                                   OnClick="() => ToggleActiveAsync(context)" />
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Kullanıcı yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(IdentityPermissions.UsersManage);
+
+    private List<UserSummary> users = [];
+    private bool loading = true;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetUsersAsync();
+        error = result.Succeeded ? null : result.ErrorText;
+        users = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private async Task CreateAsync() => await ShowAsync<UserFormDialog>("Yeni kullanıcı", new(), "Kullanıcı oluşturuldu.");
+
+    private async Task EditAsync(UserSummary user) =>
+        await ShowAsync<UserFormDialog>("Kartı düzenle", new() { [nameof(UserFormDialog.User)] = user }, "Kullanıcı güncellendi.");
+
+    private async Task AssignRolesAsync(UserSummary user) =>
+        await ShowAsync<UserRolesDialog>($"Roller: {user.UserName}", new() { [nameof(UserRolesDialog.User)] = user }, "Roller güncellendi.");
+
+    private async Task ResetPasswordAsync(UserSummary user) =>
+        await ShowAsync<ResetPasswordDialog>($"Şifre sıfırla: {user.UserName}", new() { [nameof(ResetPasswordDialog.User)] = user }, "Şifre sıfırlandı.");
+
+    private async Task ToggleActiveAsync(UserSummary user)
+    {
+        var result = await Client.SetUserStatusAsync(user.Id, !user.IsActive);
+        if (result.Succeeded)
+        {
+            Snackbar.Add(user.IsActive ? "Kullanıcı pasife alındı." : "Kullanıcı aktif yapıldı.", Severity.Success);
+            await LoadAsync();
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+    }
+
+    private async Task ShowAsync<TDialog>(string title, DialogParameters parameters, string successMessage)
+        where TDialog : Microsoft.AspNetCore.Components.IComponent
+    {
+        var dialog = await Dialogs.ShowAsync<TDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+            await LoadAsync();
+        }
+    }
+}

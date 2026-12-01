@@ -1,0 +1,165 @@
+@page "/roller"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + IdentityPermissions.RolesManage)]
+@inject IIdentityAdminClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Roller &amp; İzinler</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudText Typo="Typo.h4">Roller &amp; İzinler</MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+               OnClick="CreateRoleAsync">Yeni rol</MudButton>
+</MudStack>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+}
+
+@if (loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudGrid>
+        <MudItem xs="12" md="3">
+            <MudPaper Elevation="1">
+                <MudList T="Guid" SelectedValue="selected?.Id ?? Guid.Empty" SelectedValueChanged="SelectRole">
+                    @foreach (var role in roles)
+                    {
+                        <MudListItem T="Guid" Value="role.Id" Text="@role.Name" />
+                    }
+                </MudList>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="9">
+            @if (selected is null)
+            {
+                <MudText>Soldan bir rol seçin.</MudText>
+            }
+            else
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                    <MudText Typo="Typo.h6">@selected.Name</MudText>
+                    <MudSpacer />
+                    @if (!isAdministrator)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!dirty || saving)"
+                                   OnClick="SaveAsync">Kaydet</MudButton>
+                    }
+                </MudStack>
+
+                @if (isAdministrator)
+                {
+                    <MudAlert Severity="Severity.Info" Class="mb-2">
+                        Yönetici rolü her zaman tüm izinlere sahiptir; izinleri değiştirilemez.
+                    </MudAlert>
+                }
+
+                <PermissionTreeTable Tree="tree">
+                    <Cell>
+                        <MudCheckBox T="bool" Value="Has(context)" ValueChanged="@(on => Set(context, on))"
+                                     Disabled="isAdministrator" Color="Color.Primary" Dense="true" />
+                    </Cell>
+                </PermissionTreeTable>
+            }
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private const string AdministratorRole = "Yönetici";
+
+    private List<RoleSummary> roles = [];
+    private IReadOnlyList<PermissionModule> tree = [];
+    private RoleSummary? selected;
+    private Dictionary<string, Channels> working = new(StringComparer.Ordinal);
+    private bool loading = true;
+    private bool saving;
+    private bool dirty;
+    private string? error;
+
+    private bool isAdministrator => selected?.Name == AdministratorRole;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var catalog = await Client.GetPermissionCatalogAsync();
+        if (!catalog.Succeeded)
+        {
+            error = catalog.ErrorText;
+            loading = false;
+            return;
+        }
+
+        tree = PermissionTree.Build(catalog.Value!);
+        await LoadRolesAsync(selectId: null);
+        loading = false;
+    }
+
+    private async Task LoadRolesAsync(Guid? selectId)
+    {
+        var result = await Client.GetRolesAsync();
+        error = result.Succeeded ? null : result.ErrorText;
+        roles = result.Succeeded ? [.. result.Value!] : [];
+        Select(roles.FirstOrDefault(r => r.Id == selectId) ?? roles.FirstOrDefault(r => r.Id == selected?.Id) ?? roles.FirstOrDefault());
+    }
+
+    private void SelectRole(Guid id) => Select(roles.FirstOrDefault(r => r.Id == id));
+
+    private void Select(RoleSummary? role)
+    {
+        selected = role;
+        working = role is null
+            ? new(StringComparer.Ordinal)
+            : role.Permissions.ToDictionary(g => g.Key, g => g.Channels, StringComparer.Ordinal);
+        dirty = false;
+    }
+
+    private bool Has(PermissionTreeTable.PermissionCell cell) =>
+        working.TryGetValue(cell.Permission.Key, out var channels) && channels.HasFlag(cell.Channel);
+
+    private void Set(PermissionTreeTable.PermissionCell cell, bool on)
+    {
+        working.TryGetValue(cell.Permission.Key, out var channels);
+        channels = on ? channels | cell.Channel : channels & ~cell.Channel;
+        working[cell.Permission.Key] = channels;
+        dirty = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (selected is null)
+        {
+            return;
+        }
+
+        saving = true;
+        var grants = working.Where(entry => entry.Value != Channels.None).Select(entry => new PermissionGrant(entry.Key, entry.Value)).ToList();
+        var result = await Client.SetRolePermissionsAsync(selected.Id, grants);
+        saving = false;
+
+        if (result.Succeeded)
+        {
+            Snackbar.Add("Rol izinleri kaydedildi.", Severity.Success);
+            await LoadRolesAsync(selected.Id);
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+    }
+
+    private async Task CreateRoleAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<NewRoleDialog>("Yeni rol", new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false, Data: RoleSummary created })
+        {
+            Snackbar.Add("Rol oluşturuldu.", Severity.Success);
+            await LoadRolesAsync(created.Id);
+        }
+    }
+}

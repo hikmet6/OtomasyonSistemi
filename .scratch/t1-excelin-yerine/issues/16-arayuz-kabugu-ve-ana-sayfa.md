@@ -20,3 +20,7 @@ Blocked by: 02
 ## Bağlam
 
 ADR 0004 · GLOSSARY: Kanal
+
+## Comments
+
+**2026-12-01 — 16a uygulandı (kabuk ve kimlik/yetki ekranları).** MudBlazor 9.14.0; düzen, gezinme (yalnızca `permission` iddiası olan ekranlar), Giriş, Kullanıcılar, Roller & İzinler, Kişisel İzinler ve `tr-TR` kültürü eklendi; 401 işleyicisi (`SessionExpiryHandler`) `/api/auth/*` dışında 401 alınca oturumu düşürür. Kararlar: `/api/users` yanıtı `UserSummary.Roles` (id + ad) taşıyor (rol atama ekranı mevcut rolleri bilmek zorundaydı; entegrasyon testiyle eklendi). Sayfa yetkisi `[Authorize(Policy = "permission:<anahtar>")]` ile, `PermissionPolicyProvider` iddiaya bakar. Tipli istemci arayüzü `IIdentityAdminClient` Web.Ui içinde, HTTP uygulaması Web.Client içinde. Rol atama/seçme `GET /api/roles` (Identity.Roles.Manage) gerektirir; yalnızca Users.Manage olan kullanıcı rol listesini göremez. 16b: ana sayfa kutucukları, favoriler, kamera, mobil alt çubuk, PWA.

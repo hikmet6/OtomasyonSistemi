@@ -91,13 +91,14 @@ internal static class UserEndpoints
             return added.Succeeded ? Results.NoContent() : ApiProblems.From(added);
         });
 
-    private static async Task<IResult> ListAsync(UserManager<AppUser> users, CancellationToken cancellationToken)
+    private static async Task<IResult> ListAsync(UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken)
     {
         var ordered = await users.Users.OrderBy(user => user.UserName).ToListAsync(cancellationToken);
-        return Results.Ok(ordered.Select(ToSummary));
+        return Results.Ok(await ToSummariesAsync(ordered, db, cancellationToken));
     }
 
-    private static async Task<IResult> CreateAsync(CreateUserRequest request, UserManager<AppUser> users, RoleManager<AppRole> roles)
+    private static async Task<IResult> CreateAsync(
+        CreateUserRequest request, UserManager<AppUser> users, RoleManager<AppRole> roles, IdentityModuleDbContext db, CancellationToken cancellationToken)
     {
         var roleNames = await RoleNamesAsync(roles, request.RoleIds ?? []);
         if (roleNames is null)
@@ -120,7 +121,7 @@ internal static class UserEndpoints
         }
 
         return result.Succeeded
-            ? Results.Created($"/api/users/{user.Id}", ToSummary(user))
+            ? Results.Created($"/api/users/{user.Id}", (await ToSummariesAsync([user], db, cancellationToken))[0])
             : ApiProblems.From(result);
     }
 
@@ -147,7 +148,8 @@ internal static class UserEndpoints
 
     private static IResult UnknownRole() => ApiProblems.Validation("roleIds", "Böyle bir rol yok.");
 
-    private static Task<IResult> UpdateAsync(Guid id, UpdateUserRequest request, UserManager<AppUser> users) =>
+    private static Task<IResult> UpdateAsync(
+        Guid id, UpdateUserRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken) =>
         WithUserAsync(id, users, async user =>
         {
             user.FullName = request.FullName;
@@ -155,10 +157,11 @@ internal static class UserEndpoints
             user.PhoneNumber = request.PhoneNumber;
 
             var result = await users.UpdateAsync(user);
-            return result.Succeeded ? Results.Ok(ToSummary(user)) : ApiProblems.From(result);
+            return result.Succeeded ? Results.Ok((await ToSummariesAsync([user], db, cancellationToken))[0]) : ApiProblems.From(result);
         });
 
-    private static Task<IResult> SetStatusAsync(Guid id, SetUserStatusRequest request, UserManager<AppUser> users) =>
+    private static Task<IResult> SetStatusAsync(
+        Guid id, SetUserStatusRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken) =>
         WithUserAsync(id, users, async user =>
         {
             if (!request.IsActive && await AdministratorGuard.IsLastActiveAdministratorAsync(users, user))
@@ -170,7 +173,7 @@ internal static class UserEndpoints
 
             // A new security stamp makes every open session of this user fail its next validation.
             var result = await users.UpdateSecurityStampAsync(user);
-            return result.Succeeded ? Results.Ok(ToSummary(user)) : ApiProblems.From(result);
+            return result.Succeeded ? Results.Ok((await ToSummariesAsync([user], db, cancellationToken))[0]) : ApiProblems.From(result);
         });
 
     private static Task<IResult> ResetPasswordAsync(Guid id, ResetPasswordRequest request, UserManager<AppUser> users) =>
@@ -197,7 +200,20 @@ internal static class UserEndpoints
         return user is null ? Results.NotFound() : await action(user);
     }
 
-    private static UserSummary ToSummary(AppUser user) => new(
-        user.Id, user.UserName!, user.FullName, user.Email, user.PhoneNumber, user.IsActive,
-        user.CreatedAt, user.CreatedBy, user.UpdatedAt, user.UpdatedBy);
+    private static async Task<List<UserSummary>> ToSummariesAsync(
+        IReadOnlyCollection<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken)
+    {
+        var ids = users.Select(user => user.Id).ToList();
+        var memberships = await (
+            from membership in db.UserRoles
+            join role in db.Roles on membership.RoleId equals role.Id
+            where ids.Contains(membership.UserId)
+            orderby role.Name
+            select new { membership.UserId, Role = new RoleReference(role.Id, role.Name!) }).ToListAsync(cancellationToken);
+
+        return [.. users.Select(user => new UserSummary(
+            user.Id, user.UserName!, user.FullName, user.Email, user.PhoneNumber, user.IsActive,
+            user.CreatedAt, user.CreatedBy, user.UpdatedAt, user.UpdatedBy,
+            [.. memberships.Where(m => m.UserId == user.Id).Select(m => m.Role)]))];
+    }
 }

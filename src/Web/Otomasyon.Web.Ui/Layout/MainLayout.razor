@@ -2,20 +2,45 @@
 @inject IAuthClient Auth
 @inject NavigationManager Navigation
 
-<header>
-    <AuthorizeView>
-        <Authorized>
-            <span>@context.User.FindFirst(UserClaims.FullName)?.Value</span>
-            <button type="button" @onclick="SignOutAsync">Çıkış</button>
-        </Authorized>
-    </AuthorizeView>
-</header>
+<MudThemeProvider />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
 
-<main>
-    @Body
-</main>
+<AuthorizeView>
+    <Authorized>
+        <MudLayout>
+            <MudAppBar Elevation="1">
+                <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                               aria-label="Menü" OnClick="() => drawerOpen = !drawerOpen" />
+                <MudText Typo="Typo.h6">Otomasyon</MudText>
+                <MudSpacer />
+                <MudMenu StartIcon="@Icons.Material.Filled.AccountCircle" Label="@context.User.FindFirst(UserClaims.FullName)?.Value"
+                         Color="Color.Inherit" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="SignOutAsync">Çıkış</MudMenuItem>
+                </MudMenu>
+            </MudAppBar>
+            <MudDrawer @bind-Open="drawerOpen" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md" Elevation="1">
+                <NavMenu />
+            </MudDrawer>
+            <MudMainContent>
+                <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="my-4">
+                    @Body
+                </MudContainer>
+            </MudMainContent>
+        </MudLayout>
+    </Authorized>
+    <NotAuthorized>
+        @* Sign-in and the redirect to it have no shell around them. *@
+        <MudContainer MaxWidth="MaxWidth.Small" Class="my-8">
+            @Body
+        </MudContainer>
+    </NotAuthorized>
+</AuthorizeView>
 
 @code {
+    private bool drawerOpen = true;
+
     private async Task SignOutAsync()
     {
         await Auth.LogoutAsync();

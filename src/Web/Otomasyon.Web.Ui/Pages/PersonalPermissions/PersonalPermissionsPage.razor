@@ -1,0 +1,247 @@
+@page "/kisisel-izinler"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + IdentityPermissions.UsersView)]
+@inject IIdentityAdminClient Client
+@inject ISnackbar Snackbar
+
+<PageTitle>Kişisel İzinler</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-3">Kişisel İzinler</MudText>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+}
+
+@if (loadingUsers)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudSelect T="Guid?" Value="userId" ValueChanged="SelectUserAsync" Label="Kullanıcı"
+               Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" Style="max-width: 420px;">
+        @foreach (var user in users)
+        {
+            <MudSelectItem T="Guid?" Value="user.Id">@user.FullName (@user.UserName)</MudSelectItem>
+        }
+    </MudSelect>
+
+    @if (loadingPermissions)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else if (userId is not null && tree.Count > 0)
+    {
+        <MudTabs Elevation="1" Rounded="true" TabPanelsClass="pa-3">
+            <MudTabPanel Text="Kişisel izinler">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                    <MudText Typo="Typo.body2">
+                        Ver: rollerin vermediği bir izni bu kullanıcıya açar. Engelle: roller verse bile izni kapatır.
+                    </MudText>
+                    <MudSpacer />
+                    @if (canManage)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!dirty || saving)"
+                                   OnClick="SaveAsync">Kaydet</MudButton>
+                    }
+                </MudStack>
+
+                @if (isAdministrator)
+                {
+                    <MudAlert Severity="Severity.Info" Class="mb-2">
+                        Yönetici rolündeki kullanıcıya kişisel Engelle verilemez.
+                    </MudAlert>
+                }
+
+                <PermissionTreeTable Tree="tree">
+                    <Cell>
+                        <MudSelect T="UserPermissionEffect?" Value="EffectOf(context)" ValueChanged="@(effect => SetEffect(context, effect))"
+                                   Variant="Variant.Text" Margin="Margin.Dense" Dense="true" Disabled="@(!canManage)" Style="min-width: 110px;">
+                            <MudSelectItem T="UserPermissionEffect?" Value="@((UserPermissionEffect?)null)">—</MudSelectItem>
+                            <MudSelectItem T="UserPermissionEffect?" Value="@((UserPermissionEffect?)UserPermissionEffect.Grant)">Ver</MudSelectItem>
+                            <MudSelectItem T="UserPermissionEffect?" Value="@((UserPermissionEffect?)UserPermissionEffect.Deny)" Disabled="isAdministrator">Engelle</MudSelectItem>
+                        </MudSelect>
+                    </Cell>
+                </PermissionTreeTable>
+            </MudTabPanel>
+
+            <MudTabPanel Text="Etkin izinler">
+                <MudRadioGroup T="Channels" @bind-Value="effectiveChannel">
+                    @foreach (var channel in ChannelNames.Single)
+                    {
+                        <MudRadio T="Channels" Value="channel" Color="Color.Primary">@ChannelNames.Of(channel)</MudRadio>
+                    }
+                </MudRadioGroup>
+
+                <MudSimpleTable Dense="true" Hover="true" Class="mt-2" Style="overflow-x: auto;">
+                    <thead>
+                        <tr>
+                            <th>İzin</th>
+                            <th>Durum</th>
+                            <th>Kaynak</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var permission in effective[effectiveChannel])
+                        {
+                            <tr>
+                                <td>@permission.Key</td>
+                                <td>@(permission.Granted ? "Var" : "Yok")</td>
+                                <td>@(permission.Sources.Count == 0 ? "—" : string.Join(", ", permission.Sources.Select(SourceText)))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudTabPanel>
+        </MudTabs>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "kullanici")]
+    public Guid? InitialUserId { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private List<UserSummary> users = [];
+    private Guid? userId;
+    private IReadOnlyList<PermissionModule> tree = [];
+    private readonly Dictionary<Channels, IReadOnlyList<EffectivePermission>> effective = [];
+    private Dictionary<(string Key, Channels Channel), UserPermissionEffect> working = [];
+    private Channels effectiveChannel = Channels.Computer;
+    private bool canManage;
+    private bool loadingUsers = true;
+    private bool loadingPermissions;
+    private bool saving;
+    private bool dirty;
+    private string? error;
+
+    private bool isAdministrator => users.FirstOrDefault(u => u.Id == userId)?.Roles.Any(r => r.Name == "Yönetici") == true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canManage = (await AuthState).User.HasPermission(IdentityPermissions.UsersManage);
+
+        var result = await Client.GetUsersAsync();
+        error = result.Succeeded ? null : result.ErrorText;
+        users = result.Succeeded ? [.. result.Value!] : [];
+        loadingUsers = false;
+
+        if (InitialUserId is { } id && users.Any(u => u.Id == id))
+        {
+            await SelectUserAsync(id);
+        }
+    }
+
+    private async Task SelectUserAsync(Guid? id)
+    {
+        userId = id;
+        if (id is null)
+        {
+            return;
+        }
+
+        loadingPermissions = true;
+        error = null;
+        var loaded = new Dictionary<Channels, IReadOnlyList<EffectivePermission>>();
+        foreach (var channel in ChannelNames.Single)
+        {
+            var result = await Client.GetEffectivePermissionsAsync(id.Value, channel);
+            if (!result.Succeeded)
+            {
+                error = result.ErrorText;
+                loadingPermissions = false;
+                return;
+            }
+
+            loaded[channel] = result.Value!;
+        }
+
+        effective.Clear();
+        foreach (var (channel, permissions) in loaded)
+        {
+            effective[channel] = permissions;
+        }
+
+        // The effective view lists every catalog permission, so it also gives the tree and the stored personal
+        // entries. Descriptions come from the catalog when this user may read it.
+        var catalog = await Client.GetPermissionCatalogAsync();
+        var described = catalog.Succeeded ? catalog.Value!.ToDictionary(p => p.Key, StringComparer.Ordinal) : [];
+        tree = PermissionTree.Build(effective[Channels.Computer].Select(p => described.GetValueOrDefault(p.Key) ?? PermissionTree.FromKey(p.Key)));
+        working = [];
+        foreach (var (channel, permissions) in effective)
+        {
+            foreach (var permission in permissions)
+            {
+                foreach (var source in permission.Sources)
+                {
+                    if (source.Kind == PermissionSourceKind.UserGrant)
+                    {
+                        working[(permission.Key, channel)] = UserPermissionEffect.Grant;
+                    }
+                    else if (source.Kind == PermissionSourceKind.UserDeny)
+                    {
+                        working[(permission.Key, channel)] = UserPermissionEffect.Deny;
+                    }
+                }
+            }
+        }
+
+        dirty = false;
+        loadingPermissions = false;
+    }
+
+    private UserPermissionEffect? EffectOf(PermissionTreeTable.PermissionCell cell) =>
+        working.TryGetValue((cell.Permission.Key, cell.Channel), out var effect) ? effect : null;
+
+    private void SetEffect(PermissionTreeTable.PermissionCell cell, UserPermissionEffect? effect)
+    {
+        if (effect is { } value)
+        {
+            working[(cell.Permission.Key, cell.Channel)] = value;
+        }
+        else
+        {
+            working.Remove((cell.Permission.Key, cell.Channel));
+        }
+
+        dirty = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (userId is not { } id)
+        {
+            return;
+        }
+
+        var grants = working
+            .GroupBy(entry => (entry.Key.Key, entry.Value))
+            .Select(group => new UserPermissionGrant(
+                group.Key.Key, group.Aggregate(Channels.None, (all, entry) => all | entry.Key.Channel), group.Key.Value))
+            .ToList();
+
+        saving = true;
+        var result = await Client.SetUserPermissionsAsync(id, grants);
+        saving = false;
+
+        if (result.Succeeded)
+        {
+            Snackbar.Add("Kişisel izinler kaydedildi.", Severity.Success);
+            await SelectUserAsync(id);
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+    }
+
+    private static string SourceText(PermissionSource source) => source.Kind switch
+    {
+        PermissionSourceKind.Role => $"Rol: {source.RoleName}",
+        PermissionSourceKind.UserGrant => "Kişisel: Ver",
+        PermissionSourceKind.UserDeny => "Kişisel: Engelle",
+        _ => string.Empty,
+    };
+}

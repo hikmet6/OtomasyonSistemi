@@ -1,0 +1,129 @@
+@inject IIdentityAdminClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form" @bind-IsValid="valid">
+            @if (!isEdit)
+            {
+                <MudTextField @bind-Value="userName" Label="Kullanıcı adı" Required="true" RequiredError="Kullanıcı adı gerekli."
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            }
+            else
+            {
+                <MudTextField Value="User!.UserName" Label="Kullanıcı adı" ReadOnly="true" Disabled="true"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            }
+            <MudTextField @bind-Value="fullName" Label="Ad soyad" Required="true" RequiredError="Ad soyad gerekli."
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            <MudTextField @bind-Value="email" Label="E-posta" InputType="InputType.Email"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            <MudTextField @bind-Value="phone" Label="Telefon" InputType="InputType.Telephone"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            @if (!isEdit)
+            {
+                <MudTextField @bind-Value="password" Label="Şifre" InputType="InputType.Password" Required="true"
+                              RequiredError="Şifre gerekli." HelperText="En az 8 karakter; en az bir rakam ve bir küçük harf."
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+                @if (roles is not null)
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-3">Roller</MudText>
+                    @foreach (var role in roles)
+                    {
+                        <div>
+                            <MudCheckBox T="bool" Value="selectedRoles.Contains(role.Id)" ValueChanged="@(on => Toggle(role.Id, on))"
+                                         Label="@role.Name" Color="Color.Primary" Dense="true" />
+                        </div>
+                    }
+                }
+            }
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The user to edit; null creates a new one.</summary>
+    [Parameter]
+    public UserSummary? User { get; set; }
+
+    private MudForm form = default!;
+    private bool valid;
+    private bool busy;
+    private string? error;
+
+    private string userName = string.Empty;
+    private string fullName = string.Empty;
+    private string? email;
+    private string? phone;
+    private string password = string.Empty;
+    private IReadOnlyList<RoleSummary>? roles;
+    private readonly HashSet<Guid> selectedRoles = [];
+
+    private bool isEdit => User is not null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (User is not null)
+        {
+            fullName = User.FullName;
+            email = User.Email;
+            phone = User.PhoneNumber;
+            return;
+        }
+
+        // Picking roles needs the role list; without that permission the user is created without roles.
+        var result = await Client.GetRolesAsync();
+        roles = result.Succeeded ? result.Value : null;
+    }
+
+    private void Toggle(Guid roleId, bool on)
+    {
+        if (on)
+        {
+            selectedRoles.Add(roleId);
+        }
+        else
+        {
+            selectedRoles.Remove(roleId);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        await form.ValidateAsync();
+        if (!valid)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var emailOrNull = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+        var phoneOrNull = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
+
+        ApiResult result = User is null
+            ? await Client.CreateUserAsync(new CreateUserRequest(userName.Trim(), fullName.Trim(), password, emailOrNull, phoneOrNull, [.. selectedRoles]))
+            : await Client.UpdateUserAsync(User.Id, new UpdateUserRequest(fullName.Trim(), emailOrNull, phoneOrNull));
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

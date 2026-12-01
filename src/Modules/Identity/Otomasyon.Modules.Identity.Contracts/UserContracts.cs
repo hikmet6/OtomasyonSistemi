@@ -25,4 +25,8 @@ public sealed record UserSummary(
     DateTimeOffset CreatedAt,
     Guid? CreatedBy,
     DateTimeOffset? UpdatedAt,
-    Guid? UpdatedBy);
+    Guid? UpdatedBy,
+    IReadOnlyList<RoleReference> Roles);
+
+/// <summary>A role by id and name, as shown on a user.</summary>
+public sealed record RoleReference(Guid Id, string Name);

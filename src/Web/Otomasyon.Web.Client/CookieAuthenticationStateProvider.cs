@@ -63,8 +63,11 @@ internal sealed class CookieAuthenticationStateProvider(HttpClient http) : Authe
     public async Task LogoutAsync()
     {
         using var _ = await http.PostAsync("api/auth/logout", content: null);
-        NotifyAuthenticationStateChanged(Task.FromResult(Anonymous));
+        MarkSignedOut();
     }
+
+    /// <summary>Called when the API rejects the session mid-use, so screens and the router see the user as signed out.</summary>
+    public void MarkSignedOut() => NotifyAuthenticationStateChanged(Task.FromResult(Anonymous));
 
     private static ClaimsPrincipal ToPrincipal(CurrentUserResponse user)
     {

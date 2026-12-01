@@ -1,0 +1,53 @@
+@* The Modül › Özellik › İşlem tree with one cell per channel; the caller decides what a cell holds. *@
+
+<MudSimpleTable Dense="true" Hover="true" Style="overflow-x: auto;">
+    <thead>
+        <tr>
+            <th>Modül › Özellik › İşlem</th>
+            @foreach (var channel in ChannelNames.Single)
+            {
+                <th style="text-align: center;">@ChannelNames.Of(channel)</th>
+            }
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var module in Tree)
+        {
+            <tr>
+                <td colspan="@(ChannelNames.Single.Count + 1)"><strong>@module.Name</strong></td>
+            </tr>
+            @foreach (var feature in module.Features)
+            {
+                <tr>
+                    <td colspan="@(ChannelNames.Single.Count + 1)" style="padding-left: 24px;"><em>@feature.Name</em></td>
+                </tr>
+                @foreach (var action in feature.Actions)
+                {
+                    <tr>
+                        <td style="padding-left: 48px;">
+                            @action.Action
+                            @if (action.Description.Length > 0)
+                            {
+                                <MudText Typo="Typo.caption" Style="display: block; opacity: 0.7;">@action.Description</MudText>
+                            }
+                        </td>
+                        @foreach (var channel in ChannelNames.Single)
+                        {
+                            <td style="text-align: center;">@Cell(new PermissionCell(action, channel))</td>
+                        }
+                    </tr>
+                }
+            }
+        }
+    </tbody>
+</MudSimpleTable>
+
+@code {
+    public sealed record PermissionCell(PermissionDefinition Permission, Channels Channel);
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<PermissionModule> Tree { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public RenderFragment<PermissionCell> Cell { get; set; } = default!;
+}
