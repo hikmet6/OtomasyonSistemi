@@ -249,6 +249,40 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal(HttpStatusCode.OK, fromPhone.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, fromComputer.StatusCode);
     }
+    [Fact]
+    public async Task Assignable_roles_and_the_permission_catalog_are_readable_without_managing_roles()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var manager = await CreateUserAsync(admin, "kullanici.yoneticisi");
+        var viewer = await CreateUserAsync(admin, "sadece.goruntuler");
+        using var created = await admin.PostAsJsonAsync("/api/roles", new CreateRoleRequest("Atanabilir Rol Deneme"), Ct);
+        var managerRole = (await created.Content.ReadFromJsonAsync<RoleSummary>(Ct))!;
+        using var created2 = await admin.PostAsJsonAsync("/api/roles", new CreateRoleRequest("Sadece Goruntule Rolu"), Ct);
+        var viewerRole = (await created2.Content.ReadFromJsonAsync<RoleSummary>(Ct))!;
+        await SetRolePermissionsAsync(admin, managerRole, new(IdentityPermissions.Login, Channels.All), new(IdentityPermissions.UsersManage, Channels.Computer));
+        await SetRolePermissionsAsync(admin, viewerRole, new(IdentityPermissions.Login, Channels.All), new(IdentityPermissions.UsersView, Channels.Computer));
+        await SetRolesAsync(admin, manager, managerRole);
+        await SetRolesAsync(admin, viewer, viewerRole);
+        using var managerClient = await factory.SignedInAsync("kullanici.yoneticisi", Password);
+        using var viewerClient = await factory.SignedInAsync("sadece.goruntuler", Password);
+        using var anonymous = factory.CreateClient();
+
+        var roles = await managerClient.GetFromJsonAsync<List<RoleReference>>("/api/users/assignable-roles", Ct);
+        using var asViewer = await viewerClient.GetAsync("/api/users/assignable-roles", Ct);
+        using var asAnonymous = await anonymous.GetAsync("/api/users/assignable-roles", Ct);
+        using var rolesEndpoint = await managerClient.GetAsync("/api/roles", Ct);
+        using var catalogForViewer = await viewerClient.GetAsync("/api/permissions", Ct);
+        using var catalogAnonymous = await anonymous.GetAsync("/api/permissions", Ct);
+
+        Assert.Contains(roles!, role => role.Id == managerRole.Id && role.Name == "Atanabilir Rol Deneme");
+        Assert.Contains(roles!, role => role.Name == "Yönetici");
+        Assert.Equal(HttpStatusCode.Forbidden, asViewer.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, asAnonymous.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, rolesEndpoint.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, catalogForViewer.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, catalogAnonymous.StatusCode);
+    }
+
 
     private static async Task SetUserPermissionsAsync(HttpClient admin, UserSummary user, params UserPermissionGrant[] permissions)
     {

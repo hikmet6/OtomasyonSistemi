@@ -19,6 +19,7 @@ internal static class UserEndpoints
             .RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersView));
 
         var manage = users.MapGroup("").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersManage));
+        manage.MapGet("/assignable-roles", AssignableRolesAsync);
         manage.MapPost("/", CreateAsync);
         manage.MapPut("/{id:guid}", UpdateAsync);
         manage.MapPut("/{id:guid}/status", SetStatusAsync);
@@ -90,6 +91,10 @@ internal static class UserEndpoints
             var added = await users.AddToRolesAsync(user, wanted.Except(current));
             return added.Succeeded ? Results.NoContent() : ApiProblems.From(added);
         });
+
+    /// <summary>Every role by id and name, so whoever manages users can pick roles without managing the roles themselves.</summary>
+    private static async Task<IResult> AssignableRolesAsync(RoleManager<AppRole> roles, CancellationToken cancellationToken) =>
+        Results.Ok(await roles.Roles.OrderBy(role => role.Name).Select(role => new RoleReference(role.Id, role.Name!)).ToListAsync(cancellationToken));
 
     private static async Task<IResult> ListAsync(UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken)
     {

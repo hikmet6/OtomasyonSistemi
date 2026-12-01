@@ -39,7 +39,7 @@
     [Parameter, EditorRequired]
     public UserSummary User { get; set; } = default!;
 
-    private IReadOnlyList<RoleSummary>? roles;
+    private IReadOnlyList<RoleReference>? roles;
     private readonly HashSet<Guid> selected = [];
     private bool loading = true;
     private bool busy;
@@ -48,7 +48,7 @@
     protected override async Task OnInitializedAsync()
     {
         selected.UnionWith(User.Roles.Select(role => role.Id));
-        var result = await Client.GetRolesAsync();
+        var result = await Client.GetAssignableRolesAsync();
         roles = result.Succeeded ? result.Value : null;
         error = result.Succeeded ? null : result.ErrorText;
         loading = false;

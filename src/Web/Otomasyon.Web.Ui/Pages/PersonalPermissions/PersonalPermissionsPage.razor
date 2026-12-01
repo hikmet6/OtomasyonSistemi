@@ -30,7 +30,7 @@ else
     {
         <MudProgressLinear Indeterminate="true" />
     }
-    else if (userId is not null && tree.Count > 0)
+    else if (userId is not null && loadedUserId == userId && tree.Count > 0)
     {
         <MudTabs Elevation="1" Rounded="true" TabPanelsClass="pa-3">
             <MudTabPanel Text="Kişisel izinler">
@@ -85,7 +85,7 @@ else
                         @foreach (var permission in effective[effectiveChannel])
                         {
                             <tr>
-                                <td>@permission.Key</td>
+                                <td>@NameOf(permission.Key)</td>
                                 <td>@(permission.Granted ? "Var" : "Yok")</td>
                                 <td>@(permission.Sources.Count == 0 ? "—" : string.Join(", ", permission.Sources.Select(SourceText)))</td>
                             </tr>
@@ -106,6 +106,8 @@ else
 
     private List<UserSummary> users = [];
     private Guid? userId;
+    private Guid? loadedUserId;
+    private Dictionary<string, PermissionDefinition> described = [];
     private IReadOnlyList<PermissionModule> tree = [];
     private readonly Dictionary<Channels, IReadOnlyList<EffectivePermission>> effective = [];
     private Dictionary<(string Key, Channels Channel), UserPermissionEffect> working = [];
@@ -142,6 +144,11 @@ else
             return;
         }
 
+        // Nothing of the previously shown user may stay on screen or be saved onto this one.
+        loadedUserId = null;
+        tree = [];
+        working = [];
+        effective.Clear();
         loadingPermissions = true;
         error = null;
         var loaded = new Dictionary<Channels, IReadOnlyList<EffectivePermission>>();
@@ -164,11 +171,17 @@ else
             effective[channel] = permissions;
         }
 
-        // The effective view lists every catalog permission, so it also gives the tree and the stored personal
-        // entries. Descriptions come from the catalog when this user may read it.
+        // The catalog carries the Turkish names and descriptions; it is readable by every signed-in user.
         var catalog = await Client.GetPermissionCatalogAsync();
-        var described = catalog.Succeeded ? catalog.Value!.ToDictionary(p => p.Key, StringComparer.Ordinal) : [];
-        tree = PermissionTree.Build(effective[Channels.Computer].Select(p => described.GetValueOrDefault(p.Key) ?? PermissionTree.FromKey(p.Key)));
+        if (!catalog.Succeeded)
+        {
+            error = catalog.ErrorText;
+            loadingPermissions = false;
+            return;
+        }
+
+        described = catalog.Value!.ToDictionary(p => p.Key, StringComparer.Ordinal);
+        tree = PermissionTree.Build(catalog.Value!);
         working = [];
         foreach (var (channel, permissions) in effective)
         {
@@ -188,6 +201,7 @@ else
             }
         }
 
+        loadedUserId = id;
         dirty = false;
         loadingPermissions = false;
     }
@@ -211,7 +225,7 @@ else
 
     private async Task SaveAsync()
     {
-        if (userId is not { } id)
+        if (userId is not { } id || loadedUserId != id)
         {
             return;
         }
@@ -236,6 +250,8 @@ else
             Snackbar.Add(result.ErrorText, Severity.Error);
         }
     }
+
+    private string NameOf(string key) => described.TryGetValue(key, out var p) ? $"{p.Module} › {p.Feature} › {p.Action}" : key;
 
     private static string SourceText(PermissionSource source) => source.Kind switch
     {

@@ -9,9 +9,11 @@ namespace Otomasyon.Modules.Identity;
 
 internal static class PermissionEndpoints
 {
-    /// <summary>The catalog feeds the permission tree on the role and user screens.</summary>
-    public static void Map(IEndpointRouteBuilder api) =>
-        api.MapGet("/permissions", CatalogAsync).RequireAuthorization(PermissionPolicy.For(IdentityPermissions.RolesManage));
+    /// <summary>
+    /// The catalog feeds the permission tree on the role and user screens. It only names and describes
+    /// permissions, so any signed-in user may read it; the screens need it to show Turkish names.
+    /// </summary>
+    public static void Map(IEndpointRouteBuilder api) => api.MapGet("/permissions", CatalogAsync);
 
     private static async Task<IResult> CatalogAsync(IdentityModuleDbContext db, CancellationToken cancellationToken)
     {

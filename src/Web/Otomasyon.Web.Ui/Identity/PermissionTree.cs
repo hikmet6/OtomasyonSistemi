@@ -22,13 +22,4 @@ public static class PermissionTree
                     .OrderBy(feature => feature.Key, StringComparer.Ordinal)
                     .Select(feature => new PermissionFeature(feature.Key, [.. feature.OrderBy(p => p.Action, StringComparer.Ordinal)]))])),
     ];
-
-    /// <summary>A catalog entry rebuilt from a three-part key, for screens that only know keys.</summary>
-    public static PermissionDefinition FromKey(string key)
-    {
-        var parts = key.Split('.');
-        return parts.Length == 3
-            ? new PermissionDefinition(key, parts[0], parts[1], parts[2], string.Empty)
-            : new PermissionDefinition(key, key, string.Empty, string.Empty, string.Empty);
-    }
 }

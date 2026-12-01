@@ -20,6 +20,9 @@ public interface IIdentityAdminClient
 
     Task<ApiResult> SetUserRolesAsync(Guid id, IReadOnlyList<Guid> roleIds);
 
+    /// <summary>Roles by id and name for pickers; needs only the right to manage users.</summary>
+    Task<ApiResult<IReadOnlyList<RoleReference>>> GetAssignableRolesAsync();
+
     Task<ApiResult<IReadOnlyList<RoleSummary>>> GetRolesAsync();
 
     Task<ApiResult<RoleSummary>> CreateRoleAsync(string name);

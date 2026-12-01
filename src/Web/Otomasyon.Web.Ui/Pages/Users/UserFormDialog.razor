@@ -2,7 +2,7 @@
 
 <MudDialog>
     <DialogContent>
-        <MudForm @ref="form" @bind-IsValid="valid">
+        <MudForm @ref="form">
             @if (!isEdit)
             {
                 <MudTextField @bind-Value="userName" Label="Kullanıcı adı" Required="true" RequiredError="Kullanıcı adı gerekli."
@@ -24,6 +24,10 @@
                 <MudTextField @bind-Value="password" Label="Şifre" InputType="InputType.Password" Required="true"
                               RequiredError="Şifre gerekli." HelperText="En az 8 karakter; en az bir rakam ve bir küçük harf."
                               Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+                @if (rolesError is not null)
+                {
+                    <MudAlert Severity="Severity.Warning" Class="mt-3">Roller listelenemedi, kullanıcı rolsüz oluşturulur: @rolesError</MudAlert>
+                }
                 @if (roles is not null)
                 {
                     <MudText Typo="Typo.subtitle2" Class="mt-3">Roller</MudText>
@@ -58,16 +62,16 @@
     public UserSummary? User { get; set; }
 
     private MudForm form = default!;
-    private bool valid;
     private bool busy;
     private string? error;
+    private string? rolesError;
 
     private string userName = string.Empty;
     private string fullName = string.Empty;
     private string? email;
     private string? phone;
     private string password = string.Empty;
-    private IReadOnlyList<RoleSummary>? roles;
+    private IReadOnlyList<RoleReference>? roles;
     private readonly HashSet<Guid> selectedRoles = [];
 
     private bool isEdit => User is not null;
@@ -82,9 +86,9 @@
             return;
         }
 
-        // Picking roles needs the role list; without that permission the user is created without roles.
-        var result = await Client.GetRolesAsync();
+        var result = await Client.GetAssignableRolesAsync();
         roles = result.Succeeded ? result.Value : null;
+        rolesError = result.Succeeded ? null : result.ErrorText;
     }
 
     private void Toggle(Guid roleId, bool on)
@@ -102,7 +106,7 @@
     private async Task SaveAsync()
     {
         await form.ValidateAsync();
-        if (!valid)
+        if (!form.IsValid)
         {
             return;
         }

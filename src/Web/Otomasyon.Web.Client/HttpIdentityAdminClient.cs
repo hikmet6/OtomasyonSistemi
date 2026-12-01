@@ -26,6 +26,8 @@ internal sealed class HttpIdentityAdminClient(HttpClient http) : IIdentityAdminC
     public Task<ApiResult> SetUserRolesAsync(Guid id, IReadOnlyList<Guid> roleIds) =>
         SendAsync(HttpMethod.Put, $"api/users/{id}/roles", new SetUserRolesRequest(roleIds));
 
+    public Task<ApiResult<IReadOnlyList<RoleReference>>> GetAssignableRolesAsync() => GetAsync<RoleReference>("api/users/assignable-roles");
+
     public Task<ApiResult<IReadOnlyList<RoleSummary>>> GetRolesAsync() => GetAsync<RoleSummary>("api/roles");
 
     public Task<ApiResult<RoleSummary>> CreateRoleAsync(string name) =>
