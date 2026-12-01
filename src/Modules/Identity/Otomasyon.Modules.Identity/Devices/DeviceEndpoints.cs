@@ -1,0 +1,155 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Identity.Persistence;
+
+namespace Otomasyon.Modules.Identity.Devices;
+
+internal static class DeviceEndpoints
+{
+    private const int NameLength = 100;
+
+    public static void Map(IEndpointRouteBuilder api)
+    {
+        var devices = api.MapGroup("/devices");
+        devices.MapGet("/", ListAsync).RequireAuthorization(PermissionPolicy.For(IdentityPermissions.DevicesView));
+
+        var manage = devices.MapGroup("").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.DevicesManage));
+        manage.MapGet("/assignable-users", AssignableUsersAsync);
+        manage.MapPost("/{id:guid}/approve", ApproveAsync);
+        manage.MapPost("/{id:guid}/revoke", RevokeAsync);
+    }
+
+    /// <summary>Active users by id and names, so whoever manages devices can limit one to some users without seeing the user list.</summary>
+    private static async Task<IResult> AssignableUsersAsync(IdentityModuleDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await db.Users
+            .Where(u => u.IsActive)
+            .OrderBy(u => u.FullName).ThenBy(u => u.UserName)
+            .Select(u => new UserReference(u.Id, u.UserName!, u.FullName))
+            .ToListAsync(cancellationToken));
+
+    /// <summary>Pending devices first (newest on top), then approved, then revoked ones.</summary>
+    private static async Task<IResult> ListAsync(IdentityModuleDbContext db, CancellationToken cancellationToken)
+    {
+        var devices = await db.RegisteredDevices
+            .AsNoTracking()
+            .Include(d => d.AllowedUsers)
+            .OrderBy(d => d.Status).ThenBy(d => d.Name).ThenByDescending(d => d.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        var userIds = devices.SelectMany(d => d.AllowedUsers.Select(u => u.UserId))
+            .Concat(devices.Where(d => d.RequestedByUserId is not null).Select(d => d.RequestedByUserId!.Value))
+            .Distinct()
+            .ToList();
+        var people = await db.Users
+            .Where(u => userIds.Contains(u.Id))
+            .Select(u => new UserReference(u.Id, u.UserName!, u.FullName))
+            .ToDictionaryAsync(u => u.Id, cancellationToken);
+
+        return Results.Ok(devices.Select(d => new RegisteredDeviceSummary(
+            d.Id,
+            d.Name,
+            d.Kind,
+            d.BranchId,
+            d.Status,
+            d.AllowAllUsers,
+            [.. d.AllowedUsers.Select(u => people[u.UserId]).OrderBy(u => u.UserName, StringComparer.Ordinal)],
+            d.RequestedByUserId is { } requester ? people[requester] : null,
+            d.UserAgent,
+            d.CreatedAt,
+            d.LastSeenAt,
+            d.UpdatedAt)));
+    }
+
+    /// <summary>Approves a pending or revoked device, or changes an approved one.</summary>
+    private static async Task<IResult> ApproveAsync(
+        Guid id,
+        ApproveDeviceRequest request,
+        ClaimsPrincipal principal,
+        DeviceCookie cookie,
+        IdentityModuleDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var device = await db.RegisteredDevices.Include(d => d.AllowedUsers).SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
+        if (device is null)
+        {
+            return Results.NotFound();
+        }
+
+        var name = request.Name?.Trim() ?? string.Empty;
+        if (name.Length == 0)
+        {
+            return ApiProblems.Validation("name", "Cihaz adı gerekli.");
+        }
+
+        if (name.Length > NameLength)
+        {
+            return ApiProblems.Validation("name", $"Cihaz adı en fazla {NameLength} karakter olabilir.");
+        }
+
+        if (request.Kind is not (Channels.Phone or Channels.Computer))
+        {
+            return ApiProblems.Validation("kind", "Cihaz türü Telefon ya da Bilgisayar olmalı.");
+        }
+
+        List<Guid> allowed = request.AllowAllUsers ? [] : [.. (request.AllowedUserIds ?? []).Distinct()];
+        if (!request.AllowAllUsers)
+        {
+            if (allowed.Count == 0)
+            {
+                return ApiProblems.Validation("allowedUserIds", "Cihazı kullanacak en az bir kullanıcı seçilmeli ya da cihaz tüm kullanıcılara açılmalı.");
+            }
+
+            if (await db.Users.CountAsync(u => allowed.Contains(u.Id), cancellationToken) != allowed.Count)
+            {
+                return ApiProblems.Validation("allowedUserIds", "Böyle bir kullanıcı yok.");
+            }
+
+            // Limiting the device in hand to others would lock its administrator out mid-session.
+            if (cookie.DeviceId == id && CurrentUserId(principal) is { } self && !allowed.Contains(self))
+            {
+                return ApiProblems.Validation("allowedUserIds", "Kullandığınız cihazda kendinizi izinli kullanıcılardan çıkaramazsınız.");
+            }
+        }
+
+        device.Status = DeviceStatus.Approved;
+        device.Name = name;
+        device.Kind = request.Kind;
+        device.BranchId = request.BranchId;
+        device.AllowAllUsers = request.AllowAllUsers;
+
+        // Only what changed is written, so unchanged entries keep who added them and when.
+        device.AllowedUsers.RemoveAll(u => !allowed.Contains(u.UserId));
+        device.AllowedUsers.AddRange(allowed
+            .Where(userId => device.AllowedUsers.All(u => u.UserId != userId))
+            .Select(userId => new RegisteredDeviceUser { DeviceId = id, UserId = userId }));
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.NoContent();
+    }
+
+    /// <summary>Takes a device out of use; its open sessions fail their next request.</summary>
+    private static async Task<IResult> RevokeAsync(Guid id, DeviceCookie cookie, IdentityModuleDbContext db, CancellationToken cancellationToken)
+    {
+        var device = await db.RegisteredDevices.FindAsync([id], cancellationToken);
+        if (device is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (cookie.DeviceId == id)
+        {
+            return ApiProblems.Validation("id", "Kullandığınız cihazı iptal edemezsiniz; başka bir cihazdan iptal edin.");
+        }
+
+        device.Status = DeviceStatus.Revoked;
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static Guid? CurrentUserId(ClaimsPrincipal principal) =>
+        Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+}

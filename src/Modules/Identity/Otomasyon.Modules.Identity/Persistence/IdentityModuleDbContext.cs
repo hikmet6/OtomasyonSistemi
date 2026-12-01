@@ -18,6 +18,8 @@ internal sealed class IdentityModuleDbContext(DbContextOptions<IdentityModuleDbC
 
     public DbSet<UserPermission> UserPermissions => Set<UserPermission>();
 
+    public DbSet<RegisteredDevice> RegisteredDevices => Set<RegisteredDevice>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -54,6 +56,25 @@ internal sealed class IdentityModuleDbContext(DbContextOptions<IdentityModuleDbC
             grant.Property(g => g.PermissionKey).HasMaxLength(100);
             grant.HasOne<AppUser>().WithMany().HasForeignKey(g => g.UserId).OnDelete(DeleteBehavior.Cascade);
             grant.HasOne<Permission>().WithMany().HasForeignKey(g => g.PermissionKey).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<RegisteredDevice>(device =>
+        {
+            device.HasKey(d => d.Id);
+            device.Property(d => d.Name).HasMaxLength(100);
+            device.Property(d => d.UserAgent).HasMaxLength(512);
+            device.HasIndex(d => d.Status);
+
+            // Users are deactivated, never deleted; NO ACTION also keeps a single cascade path to the allowed-user rows.
+            device.HasOne<AppUser>().WithMany().HasForeignKey(d => d.RequestedByUserId).OnDelete(DeleteBehavior.Restrict);
+            device.HasMany(d => d.AllowedUsers).WithOne().HasForeignKey(u => u.DeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<RegisteredDeviceUser>(allowed =>
+        {
+            allowed.ToTable("RegisteredDeviceUsers");
+            allowed.HasKey(u => new { u.DeviceId, u.UserId });
+            allowed.HasOne<AppUser>().WithMany().HasForeignKey(u => u.UserId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

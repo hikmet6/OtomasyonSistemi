@@ -9,8 +9,10 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// Runs the real API host against its own throwaway LocalDB database, which is dropped on dispose.
+/// By default the request channel comes from the <see cref="HeaderRequestChannel"/> test header;
+/// <see cref="DeviceFlowApiFactory"/> keeps the production device cookie instead.
 /// </summary>
-public sealed class OtomasyonApiFactory : WebApplicationFactory<Program>
+public class OtomasyonApiFactory : WebApplicationFactory<Program>
 {
     public const string AdminUserName = "yonetici";
     public const string AdminPassword = "Test-sifre-123";
@@ -23,6 +25,9 @@ public sealed class OtomasyonApiFactory : WebApplicationFactory<Program>
         ClientOptions.BaseAddress = new Uri("https://localhost");
     }
 
+    /// <summary>Whether requests name their channel in a test header instead of coming from a registered device.</summary>
+    protected virtual bool ChannelFromTestHeader => true;
+
     private string ConnectionString(string database) =>
         $"Server=(localdb)\\MSSQLLocalDB;Database={database};Trusted_Connection=True;TrustServerCertificate=True";
 
@@ -32,7 +37,10 @@ public sealed class OtomasyonApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Bootstrap:Admin:UserName", AdminUserName);
         builder.UseSetting("Bootstrap:Admin:Password", AdminPassword);
         builder.UseSetting("Bootstrap:Admin:FullName", "Test Yönetici");
-        builder.ConfigureTestServices(services => services.AddScoped<IRequestChannel, HeaderRequestChannel>());
+        if (ChannelFromTestHeader)
+        {
+            builder.ConfigureTestServices(services => services.AddScoped<IRequestChannel, HeaderRequestChannel>());
+        }
     }
 
     public override async ValueTask DisposeAsync()

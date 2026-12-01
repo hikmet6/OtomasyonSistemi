@@ -1,0 +1,57 @@
+namespace Otomasyon.Modules.Identity.Contracts;
+
+/// <summary>Where a registered device stands (GLOSSARY: Kayıtlı Cihaz).</summary>
+public enum DeviceStatus
+{
+    /// <summary>Signed in once with a valid password; waits for an administrator.</summary>
+    Pending = 1,
+
+    /// <summary>An administrator chose its kind; its channel applies to its users' requests.</summary>
+    Approved = 2,
+
+    /// <summary>Taken out of use; its sessions fail their next request.</summary>
+    Revoked = 3,
+}
+
+/// <summary>A user by id and names, as shown on a device.</summary>
+public sealed record UserReference(Guid Id, string UserName, string FullName);
+
+/// <summary>
+/// A registered device as administrators see it. <see cref="Kind"/> is the channel its requests count
+/// as once approved (Phone or Computer; None while pending). <see cref="UserAgent"/> only helps people
+/// recognise the device; it never decides the channel.
+/// </summary>
+public sealed record RegisteredDeviceSummary(
+    Guid Id,
+    string? Name,
+    Channels Kind,
+    Guid? BranchId,
+    DeviceStatus Status,
+    bool AllowAllUsers,
+    IReadOnlyList<UserReference> AllowedUsers,
+    UserReference? RequestedBy,
+    string? UserAgent,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? LastSeenAt,
+    DateTimeOffset? UpdatedAt);
+
+/// <summary>
+/// Approves a device, or changes an approved one: its name, kind (Phone or Computer), optional
+/// location and who may use it (everyone, or only <see cref="AllowedUserIds"/>).
+/// </summary>
+public sealed record ApproveDeviceRequest(
+    string Name,
+    Channels Kind,
+    Guid? BranchId,
+    bool AllowAllUsers,
+    IReadOnlyList<Guid>? AllowedUserIds = null);
+
+/// <summary>Extra members of the sign-in endpoint's 403 problem response.</summary>
+public static class LoginProblem
+{
+    /// <summary>
+    /// Present when the device is not approved: the <see cref="DeviceStatus"/> name (<c>Pending</c> or
+    /// <c>Revoked</c>), so the client can show the "Cihaz onay bekliyor" screen.
+    /// </summary>
+    public const string DeviceStatus = "deviceStatus";
+}

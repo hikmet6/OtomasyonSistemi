@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Components.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Web.Ui.Auth;
@@ -44,6 +45,7 @@ internal sealed class CookieAuthenticationStateProvider(HttpClient http) : Authe
                 HttpStatusCode.OK => LoginOutcome.Succeeded,
                 HttpStatusCode.Unauthorized => LoginOutcome.InvalidCredentials,
                 HttpStatusCode.Locked => LoginOutcome.LockedOut,
+                HttpStatusCode.Forbidden => await DeviceOutcomeAsync(response),
                 _ => LoginOutcome.Failed,
             };
 
@@ -68,6 +70,31 @@ internal sealed class CookieAuthenticationStateProvider(HttpClient http) : Authe
 
     /// <summary>Called when the API rejects the session mid-use, so screens and the router see the user as signed out.</summary>
     public void MarkSignedOut() => NotifyAuthenticationStateChanged(Task.FromResult(Anonymous));
+
+    /// <summary>A refused sign-in with the right password: the device waits, was revoked, or is not for this user.</summary>
+    private static async Task<LoginOutcome> DeviceOutcomeAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            if (problem.RootElement.ValueKind == JsonValueKind.Object
+                && problem.RootElement.TryGetProperty(LoginProblem.DeviceStatus, out var status))
+            {
+                return status.GetString() switch
+                {
+                    nameof(DeviceStatus.Pending) => LoginOutcome.DevicePending,
+                    nameof(DeviceStatus.Revoked) => LoginOutcome.DeviceRevoked,
+                    _ => LoginOutcome.Failed,
+                };
+            }
+        }
+        catch (JsonException)
+        {
+            // Not the API's problem response; fall through.
+        }
+
+        return LoginOutcome.NotAllowedOnDevice;
+    }
 
     private static ClaimsPrincipal ToPrincipal(CurrentUserResponse user)
     {

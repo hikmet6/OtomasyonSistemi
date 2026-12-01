@@ -30,18 +30,9 @@ internal sealed class PermissionHandler(PermissionEvaluator evaluator, IRequestC
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
     {
         if (Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
-            && await evaluator.HasAsync(userId, requirement.PermissionKey, channel.Current))
+            && await evaluator.HasAsync(userId, requirement.PermissionKey, await channel.ForUserAsync(userId)))
         {
             context.Succeed(requirement);
         }
     }
-}
-
-/// <summary>
-/// Until registered devices (issue 03) tell phones from computers, every request counts as coming
-/// from a computer.
-/// </summary>
-internal sealed class DefaultRequestChannel : IRequestChannel
-{
-    public Channels Current => Channels.Computer;
 }

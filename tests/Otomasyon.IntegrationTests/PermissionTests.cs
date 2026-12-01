@@ -119,7 +119,8 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
         var catalog = await admin.GetFromJsonAsync<List<PermissionDefinition>>("/api/permissions", Ct);
 
         string[] expected =
-            [IdentityPermissions.UsersManage, IdentityPermissions.RolesManage, IdentityPermissions.UsersView, IdentityPermissions.Login];
+            [IdentityPermissions.UsersManage, IdentityPermissions.RolesManage, IdentityPermissions.UsersView, IdentityPermissions.Login,
+             IdentityPermissions.DevicesView, IdentityPermissions.DevicesManage];
         Assert.Equal(expected.Order(StringComparer.Ordinal), catalog!.Select(p => p.Key).Order(StringComparer.Ordinal));
     }
 

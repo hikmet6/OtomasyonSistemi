@@ -4,30 +4,59 @@
 @inject IAuthClient Auth
 @inject NavigationManager Navigation
 
-<PageTitle>Giriş</PageTitle>
+<PageTitle>@(devicePending ? "Cihaz onay bekliyor" : "Giriş")</PageTitle>
 
-<MudPaper Class="pa-6" Elevation="2">
-    <MudText Typo="Typo.h4" Class="mb-4">Giriş</MudText>
+@if (devicePending)
+{
+    @* The password was right; this browser is registered and waits for an administrator. *@
+    <MudPaper Class="pa-6" Elevation="2">
+        <MudStack AlignItems="AlignItems.Center" Spacing="3">
+            <MudIcon Icon="@Icons.Material.Filled.HourglassTop" Color="Color.Warning" Size="Size.Large" />
+            <MudText Typo="Typo.h4" Align="Align.Center">Cihaz onay bekliyor</MudText>
+            <MudText Align="Align.Center">
+                Bu cihaz ilk kez kullanılıyor ve yönetici onayı bekliyor. Yöneticiniz Cihazlar ekranından
+                onayladıktan sonra tekrar giriş yapın.
+            </MudText>
+            <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
+                Telefonda tarayıcı ve ana ekrana eklenen uygulama ayrı cihaz sayılır; her biri ayrıca onaylanır.
+            </MudText>
 
-    <EditForm Model="form" OnValidSubmit="SignInAsync">
-        <DataAnnotationsValidator />
+            @if (error is not null)
+            {
+                <MudAlert Severity="Severity.Warning" role="alert">@error</MudAlert>
+            }
 
-        <MudTextField @bind-Value="form.UserName" For="() => form.UserName" Label="Kullanıcı adı"
-                      Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true"
-                      UserAttributes="@(new Dictionary<string, object?> { ["autocomplete"] = "username" })" />
-        <MudTextField @bind-Value="form.Password" For="() => form.Password" Label="Şifre"
-                      InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
-                      UserAttributes="@(new Dictionary<string, object?> { ["autocomplete"] = "current-password" })" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Disabled="busy"
+                       OnClick="SignInAsync">Onaylandı, tekrar dene</MudButton>
+            <MudButton Variant="Variant.Text" FullWidth="true" Disabled="busy" OnClick="BackToForm">Başka kullanıcıyla giriş</MudButton>
+        </MudStack>
+    </MudPaper>
+}
+else
+{
+    <MudPaper Class="pa-6" Elevation="2">
+        <MudText Typo="Typo.h4" Class="mb-4">Giriş</MudText>
 
-        @if (error is not null)
-        {
-            <MudAlert Severity="Severity.Error" Class="mt-3" role="alert">@error</MudAlert>
-        }
+        <EditForm Model="form" OnValidSubmit="SignInAsync">
+            <DataAnnotationsValidator />
 
-        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
-                   Class="mt-4" Disabled="busy">Giriş yap</MudButton>
-    </EditForm>
-</MudPaper>
+            <MudTextField @bind-Value="form.UserName" For="() => form.UserName" Label="Kullanıcı adı"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true"
+                          UserAttributes="@(new Dictionary<string, object?> { ["autocomplete"] = "username" })" />
+            <MudTextField @bind-Value="form.Password" For="() => form.Password" Label="Şifre"
+                          InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
+                          UserAttributes="@(new Dictionary<string, object?> { ["autocomplete"] = "current-password" })" />
+
+            @if (error is not null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3" role="alert">@error</MudAlert>
+            }
+
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                       Class="mt-4" Disabled="busy">Giriş yap</MudButton>
+        </EditForm>
+    </MudPaper>
+}
 
 @code {
     [SupplyParameterFromQuery]
@@ -35,6 +64,7 @@
 
     private readonly LoginForm form = new();
     private bool busy;
+    private bool devicePending;
     private string? error;
 
     private async Task SignInAsync()
@@ -45,11 +75,22 @@
         var outcome = await Auth.LoginAsync(form.UserName, form.Password);
         busy = false;
 
+        if (outcome == LoginOutcome.DevicePending)
+        {
+            // A retry from the waiting screen that is still waiting says so; the first time, the screen says it all.
+            error = devicePending ? "Cihaz henüz onaylanmadı." : null;
+            devicePending = true;
+            return;
+        }
+
+        devicePending = false;
         error = outcome switch
         {
             LoginOutcome.Succeeded => null,
             LoginOutcome.InvalidCredentials => "Kullanıcı adı veya şifre hatalı.",
             LoginOutcome.LockedOut => "Hesap kilitlendi. Bir süre sonra tekrar deneyin ya da yöneticinize başvurun.",
+            LoginOutcome.DeviceRevoked => "Bu cihazın kaydı iptal edildi. Yöneticinize başvurun.",
+            LoginOutcome.NotAllowedOnDevice => "Bu cihazdan giriş yetkiniz yok. Yöneticinize başvurun.",
             _ => "Giriş yapılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
         };
 
@@ -57,6 +98,13 @@
         {
             Navigation.NavigateTo(SafeReturnUrl());
         }
+    }
+
+    private void BackToForm()
+    {
+        devicePending = false;
+        error = null;
+        form.Password = string.Empty;
     }
 
     // Only same-site paths are followed after sign-in, so a crafted link cannot send the user elsewhere.

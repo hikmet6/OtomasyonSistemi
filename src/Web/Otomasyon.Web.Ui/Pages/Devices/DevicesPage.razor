@@ -1,0 +1,181 @@
+@page "/cihazlar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + IdentityPermissions.DevicesView)]
+@inject IIdentityAdminClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Cihazlar</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudText Typo="Typo.h4" Class="mb-3">Cihazlar</MudText>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudText Typo="Typo.h6" Class="mb-2">Onay bekleyenler</MudText>
+    <MudTable Items="pending" Loading="loading" Hover="true" Dense="true" T="RegisteredDeviceSummary" Class="mb-6"
+              LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Cihaz</MudTh>
+            <MudTh>İlk giriş yapan</MudTh>
+            <MudTh>İlk giriş</MudTh>
+            <MudTh>Son deneme</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Cihaz">
+                <MudText Typo="Typo.body2">@DeviceNames.HintFrom(context.UserAgent)</MudText>
+                <MudText Typo="Typo.caption" Style="word-break: break-all;">@context.UserAgent</MudText>
+            </MudTd>
+            <MudTd DataLabel="İlk giriş yapan">@PersonOf(context.RequestedBy)</MudTd>
+            <MudTd DataLabel="İlk giriş">@When(context.CreatedAt)</MudTd>
+            <MudTd DataLabel="Son deneme">@When(context.LastSeenAt)</MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Check"
+                               OnClick="() => ApproveAsync(context)">Onayla</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                               OnClick="() => RevokeAsync(context)">Reddet</MudButton>
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Onay bekleyen cihaz yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+
+    <MudText Typo="Typo.h6" Class="mb-2">Kayıtlı cihazlar</MudText>
+    <MudTable Items="registered" Loading="loading" Hover="true" Dense="true" T="RegisteredDeviceSummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Ad</MudTh>
+            <MudTh>Tür</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh>Kullanıcılar</MudTh>
+            <MudTh>Cihaz</MudTh>
+            <MudTh>Son giriş</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ad">@context.Name</MudTd>
+            <MudTd DataLabel="Tür">@ChannelNames.Of(context.Kind)</MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@(context.Status == DeviceStatus.Approved ? Color.Success : Color.Default)">
+                    @DeviceNames.StatusOf(context.Status)
+                </MudChip>
+            </MudTd>
+            <MudTd DataLabel="Kullanıcılar">
+                @if (context.AllowAllUsers)
+                {
+                    <MudText Typo="Typo.body2">Tümü</MudText>
+                }
+                else
+                {
+                    @foreach (var user in context.AllowedUsers)
+                    {
+                        <MudChip T="string" Size="Size.Small">@user.FullName</MudChip>
+                    }
+                }
+            </MudTd>
+            <MudTd DataLabel="Cihaz">
+                <MudText Typo="Typo.body2" title="@context.UserAgent">@DeviceNames.HintFrom(context.UserAgent)</MudText>
+            </MudTd>
+            <MudTd DataLabel="Son giriş">@When(context.LastSeenAt)</MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    @if (context.Status == DeviceStatus.Approved)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle"
+                                       OnClick="() => ApproveAsync(context)" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Block" Size="Size.Small" Color="Color.Error" title="İptal et"
+                                       OnClick="() => RevokeAsync(context)" />
+                    }
+                    else
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                   OnClick="() => ApproveAsync(context)">Yeniden onayla</MudButton>
+                    }
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Kayıtlı cihaz yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(IdentityPermissions.DevicesManage);
+
+    private List<RegisteredDeviceSummary> pending = [];
+    private List<RegisteredDeviceSummary> registered = [];
+    private bool loading = true;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetDevicesAsync();
+        error = result.Succeeded ? null : result.ErrorText;
+        var devices = result.Succeeded ? result.Value! : [];
+        pending = [.. devices.Where(d => d.Status == DeviceStatus.Pending)];
+        registered = [.. devices.Where(d => d.Status != DeviceStatus.Pending)];
+        loading = false;
+    }
+
+    private async Task ApproveAsync(RegisteredDeviceSummary device)
+    {
+        var title = device.Status == DeviceStatus.Approved ? $"Cihazı düzenle: {device.Name}" : "Cihazı onayla";
+        var dialog = await Dialogs.ShowAsync<ApproveDeviceDialog>(
+            title, new DialogParameters { [nameof(ApproveDeviceDialog.Device)] = device }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(device.Status == DeviceStatus.Approved ? "Cihaz güncellendi." : "Cihaz onaylandı.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task RevokeAsync(RegisteredDeviceSummary device)
+    {
+        var rejecting = device.Status == DeviceStatus.Pending;
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            rejecting ? "Cihazı reddet" : $"Cihazı iptal et: {device.Name}",
+            rejecting
+                ? "Bu cihazdan giriş yapılamayacak. Gerekirse daha sonra Kayıtlı cihazlar listesinden onaylayabilirsiniz."
+                : "Bu cihazdaki açık oturumlar bir sonraki işlemde kapanır ve cihazdan giriş yapılamaz.",
+            yesText: rejecting ? "Reddet" : "İptal et",
+            cancelText: "Vazgeç");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var result = await Client.RevokeDeviceAsync(device.Id);
+        if (result.Succeeded)
+        {
+            Snackbar.Add(rejecting ? "Cihaz reddedildi." : "Cihaz iptal edildi.", Severity.Success);
+            await LoadAsync();
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+    }
+
+    private static string PersonOf(UserReference? user) => user is null ? "—" : $"{user.FullName} ({user.UserName})";
+
+    private static string When(DateTimeOffset? moment) => moment?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—";
+}

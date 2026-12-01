@@ -1,0 +1,130 @@
+@inject IIdentityAdminClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            @DeviceNames.HintFrom(Device.UserAgent)
+            @if (Device.RequestedBy is { } requester)
+            {
+                <span> · ilk giriş: @requester.FullName (@requester.UserName)</span>
+            }
+        </MudText>
+
+        <MudTextField @bind-Value="name" Label="Cihaz adı" Placeholder="ör. Depo telefonu, Mağaza kasa bilgisayarı"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" MaxLength="100" />
+
+        <MudText Typo="Typo.subtitle2" Class="mt-4">Tür</MudText>
+        <MudText Typo="Typo.caption">Bu cihazdan gelen her istek bu kanalın izinleriyle değerlendirilir.</MudText>
+        <MudRadioGroup T="Channels" @bind-Value="kind">
+            @foreach (var option in DeviceNames.Kinds)
+            {
+                <MudRadio T="Channels" Value="option" Color="Color.Primary">@ChannelNames.Of(option)</MudRadio>
+            }
+        </MudRadioGroup>
+
+        <MudText Typo="Typo.subtitle2" Class="mt-4">Kullanıcılar</MudText>
+        <MudSwitch T="bool" @bind-Value="allowAllUsers" Color="Color.Primary"
+                   Label="@(allowAllUsers ? "Tüm kullanıcılar kullanabilir" : "Yalnızca seçilen kullanıcılar kullanabilir")" />
+
+        @if (!allowAllUsers)
+        {
+            @if (users is null)
+            {
+                <MudAlert Severity="Severity.Warning">Kullanıcılar listelenemedi: @usersError</MudAlert>
+            }
+            else
+            {
+                <MudPaper Outlined="true" Class="pa-2" Style="max-height: 240px; overflow-y: auto;">
+                    @foreach (var user in users)
+                    {
+                        <div>
+                            <MudCheckBox T="bool" Value="selected.Contains(user.Id)" ValueChanged="@(on => Toggle(user.Id, on))"
+                                         Label="@($"{user.FullName} ({user.UserName})")" Color="Color.Primary" Dense="true" />
+                        </div>
+                    }
+                </MudPaper>
+            }
+        }
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">
+            @(Device.Status == DeviceStatus.Approved ? "Kaydet" : "Onayla")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public RegisteredDeviceSummary Device { get; set; } = default!;
+
+    private string name = string.Empty;
+    private Channels kind = Channels.None;
+    private bool allowAllUsers = true;
+    private readonly HashSet<Guid> selected = [];
+    private IReadOnlyList<UserReference>? users;
+    private string? usersError;
+    private bool busy;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        name = Device.Name ?? string.Empty;
+        kind = Device.Kind;
+        allowAllUsers = Device.Status == DeviceStatus.Pending || Device.AllowAllUsers;
+        selected.UnionWith(Device.AllowedUsers.Select(user => user.Id));
+        if (selected.Count == 0 && Device.RequestedBy is { } requester)
+        {
+            // Limiting a new device usually means to the person who asked for it.
+            selected.Add(requester.Id);
+        }
+
+        var result = await Client.GetDeviceAssignableUsersAsync();
+        users = result.Succeeded ? result.Value : null;
+        usersError = result.Succeeded ? null : result.ErrorText;
+    }
+
+    private void Toggle(Guid userId, bool on)
+    {
+        if (on)
+        {
+            selected.Add(userId);
+        }
+        else
+        {
+            selected.Remove(userId);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (kind == Channels.None)
+        {
+            error = "Cihazın türünü seçin: Telefon ya da Bilgisayar.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new ApproveDeviceRequest(name, kind, Device.BranchId, allowAllUsers, allowAllUsers ? null : [.. selected]);
+        var result = await Client.ApproveDeviceAsync(Device.Id, request);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

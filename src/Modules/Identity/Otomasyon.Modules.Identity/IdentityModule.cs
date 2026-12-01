@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Modules.Identity.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Identity.Devices;
 using Otomasyon.Modules.Identity.Persistence;
 
 namespace Otomasyon.Modules.Identity;
@@ -80,7 +82,13 @@ public static class IdentityModule
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         services.AddScoped<IAuthorizationHandler, PermissionHandler>();
         services.AddScoped<PermissionEvaluator>();
-        services.TryAddScoped<IRequestChannel, DefaultRequestChannel>();
+
+        // The device cookie is protected with the same Data Protection key ring as the session cookie.
+        services.AddDataProtection();
+        services.AddHttpContextAccessor();
+        services.AddScoped<DeviceCookie>();
+        services.AddScoped<DeviceRegistry>();
+        services.TryAddScoped<IRequestChannel, DeviceRequestChannel>();
 
         services.AddSingleton(new PermissionDefinition(
             IdentityPermissions.Login, "Sistem", "Oturum", "Giriş", "Uygulamaya giriş yapar"));
@@ -91,6 +99,11 @@ public static class IdentityModule
             "Kullanıcı ekler, düzenler, pasife alır, şifre sıfırlar, rol ve kişisel izin atar"));
         services.AddSingleton(new PermissionDefinition(
             IdentityPermissions.RolesManage, "Kimlik", "Roller", "Yönet", "Rolleri ve rol izinlerini düzenler"));
+        services.AddSingleton(new PermissionDefinition(
+            IdentityPermissions.DevicesView, "Kimlik", "Cihazlar", "Görüntüle", "Cihaz listesini ve onay bekleyen cihazları görür"));
+        services.AddSingleton(new PermissionDefinition(
+            IdentityPermissions.DevicesManage, "Kimlik", "Cihazlar", "Yönet",
+            "Cihazları onaylar; adını, türünü ve izinli kullanıcılarını seçer; iptal eder"));
 
         return services;
     }
@@ -102,6 +115,7 @@ public static class IdentityModule
         UserEndpoints.Map(api);
         RoleEndpoints.Map(api);
         PermissionEndpoints.Map(api);
+        DeviceEndpoints.Map(api);
         return api;
     }
 

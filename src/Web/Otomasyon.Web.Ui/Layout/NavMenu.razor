@@ -5,7 +5,8 @@
         <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Ana Sayfa</MudNavLink>
 
         @if (context.User.HasPermission(IdentityPermissions.UsersView)
-            || context.User.HasPermission(IdentityPermissions.RolesManage))
+            || context.User.HasPermission(IdentityPermissions.RolesManage)
+            || context.User.HasPermission(IdentityPermissions.DevicesView))
         {
             <MudNavGroup Title="Yönetim" Icon="@Icons.Material.Filled.AdminPanelSettings" Expanded="true">
                 @if (context.User.HasPermission(IdentityPermissions.UsersView))
@@ -16,6 +17,10 @@
                 @if (context.User.HasPermission(IdentityPermissions.RolesManage))
                 {
                     <MudNavLink Href="/roller" Icon="@Icons.Material.Filled.Security">Roller &amp; İzinler</MudNavLink>
+                }
+                @if (context.User.HasPermission(IdentityPermissions.DevicesView))
+                {
+                    <MudNavLink Href="/cihazlar" Icon="@Icons.Material.Filled.Devices">Cihazlar</MudNavLink>
                 }
             </MudNavGroup>
         }

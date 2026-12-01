@@ -34,4 +34,14 @@ public interface IIdentityAdminClient
     Task<ApiResult<IReadOnlyList<EffectivePermission>>> GetEffectivePermissionsAsync(Guid userId, Channels channel);
 
     Task<ApiResult> SetUserPermissionsAsync(Guid id, IReadOnlyList<UserPermissionGrant> permissions);
+
+    /// <summary>Registered devices, pending ones first.</summary>
+    Task<ApiResult<IReadOnlyList<RegisteredDeviceSummary>>> GetDevicesAsync();
+
+    /// <summary>Active users for limiting a device to some of them; needs only the right to manage devices.</summary>
+    Task<ApiResult<IReadOnlyList<UserReference>>> GetDeviceAssignableUsersAsync();
+
+    Task<ApiResult> ApproveDeviceAsync(Guid id, ApproveDeviceRequest request);
+
+    Task<ApiResult> RevokeDeviceAsync(Guid id);
 }

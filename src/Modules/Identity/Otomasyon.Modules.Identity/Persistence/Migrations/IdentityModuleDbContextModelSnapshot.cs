@@ -296,6 +296,86 @@ namespace Otomasyon.Modules.Identity.Persistence.Migrations
                     b.ToTable("Permissions", "identity");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.RegisteredDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("AllowAllUsers")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("LastSeenAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid?>("RequestedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("RegisteredDevices", "identity");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.RegisteredDeviceUser", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("DeviceId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("RegisteredDeviceUsers", "identity");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.RolePermission", b =>
                 {
                     b.Property<Guid>("RoleId")
@@ -412,6 +492,29 @@ namespace Otomasyon.Modules.Identity.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.RegisteredDevice", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Identity.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.RegisteredDeviceUser", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Identity.Persistence.RegisteredDevice", null)
+                        .WithMany("AllowedUsers")
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Identity.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.RolePermission", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Identity.Persistence.Permission", null)
@@ -440,6 +543,11 @@ namespace Otomasyon.Modules.Identity.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.RegisteredDevice", b =>
+                {
+                    b.Navigation("AllowedUsers");
                 });
 #pragma warning restore 612, 618
         }

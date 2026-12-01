@@ -45,6 +45,15 @@ internal sealed class HttpIdentityAdminClient(HttpClient http) : IIdentityAdminC
     public Task<ApiResult> SetUserPermissionsAsync(Guid id, IReadOnlyList<UserPermissionGrant> permissions) =>
         SendAsync(HttpMethod.Put, $"api/users/{id}/permissions", new SetUserPermissionsRequest(permissions));
 
+    public Task<ApiResult<IReadOnlyList<RegisteredDeviceSummary>>> GetDevicesAsync() => GetAsync<RegisteredDeviceSummary>("api/devices");
+
+    public Task<ApiResult<IReadOnlyList<UserReference>>> GetDeviceAssignableUsersAsync() => GetAsync<UserReference>("api/devices/assignable-users");
+
+    public Task<ApiResult> ApproveDeviceAsync(Guid id, ApproveDeviceRequest request) =>
+        SendAsync(HttpMethod.Post, $"api/devices/{id}/approve", request);
+
+    public Task<ApiResult> RevokeDeviceAsync(Guid id) => SendAsync(HttpMethod.Post, $"api/devices/{id}/revoke", new { });
+
     private async Task<ApiResult<IReadOnlyList<T>>> GetAsync<T>(string url)
     {
         try

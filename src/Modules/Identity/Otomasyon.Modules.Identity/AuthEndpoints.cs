@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Otomasyon.Modules.Identity.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Identity.Devices;
 using Otomasyon.Modules.Identity.Persistence;
 
 namespace Otomasyon.Modules.Identity;
@@ -26,7 +27,10 @@ internal static class AuthEndpoints
         UserManager<AppUser> users,
         SignInManager<AppUser> signIn,
         PermissionEvaluator permissions,
-        IRequestChannel channel)
+        IRequestChannel channel,
+        DeviceRegistry devices,
+        HttpContext http,
+        CancellationToken cancellationToken)
     {
         var user = await users.FindByNameAsync(request.UserName);
         if (user is null || !user.IsActive)
@@ -47,8 +51,21 @@ internal static class AuthEndpoints
             return InvalidCredentials();
         }
 
-        // The password is right; the login permission decides whether this channel may open a session.
-        if (!await permissions.HasAsync(user.Id, IdentityPermissions.Login, channel.Current))
+        // The password is right, so the device becomes known: a new one is registered as pending.
+        var device = await devices.ForSignInAsync(user, http.Request.Headers.UserAgent.ToString(), cancellationToken);
+        var current = await channel.ForUserAsync(user.Id, cancellationToken);
+        if (current == Channels.None && device.Status != DeviceStatus.Approved)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: device.Status == DeviceStatus.Revoked
+                    ? "Bu cihazın kaydı iptal edildi. Yöneticinize başvurun."
+                    : "Bu cihaz yönetici onayı bekliyor. Onaylandıktan sonra tekrar giriş yapın.",
+                extensions: new Dictionary<string, object?> { [LoginProblem.DeviceStatus] = device.Status.ToString() });
+        }
+
+        // The login permission decides whether this channel may open a session.
+        if (!await permissions.HasAsync(user.Id, IdentityPermissions.Login, current, cancellationToken))
         {
             return Results.Problem(
                 statusCode: StatusCodes.Status403Forbidden,
@@ -84,5 +101,5 @@ internal static class AuthEndpoints
             user.UserName!,
             user.FullName,
             [.. await users.GetRolesAsync(user)],
-            await permissions.EffectiveAsync(user.Id, channel.Current));
+            await permissions.EffectiveAsync(user.Id, await channel.ForUserAsync(user.Id)));
 }

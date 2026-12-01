@@ -24,6 +24,8 @@ public static class IdentityPermissions
     public const string UsersView = "Identity.Users.View";
     public const string UsersManage = "Identity.Users.Manage";
     public const string RolesManage = "Identity.Roles.Manage";
+    public const string DevicesView = "Identity.Devices.View";
+    public const string DevicesManage = "Identity.Devices.Manage";
 }
 
 /// <summary>Builds the authorization policy name for a permission key: <c>.RequireAuthorization(PermissionPolicy.For(key))</c>.</summary>
@@ -34,10 +36,14 @@ public static class PermissionPolicy
     public static string For(string permissionKey) => Prefix + permissionKey;
 }
 
-/// <summary>The channel the current request comes from.</summary>
+/// <summary>
+/// The channel the current request comes from, for a given user (ADR 0004): the kind of the approved
+/// device the request names, or <see cref="Channels.None"/> when the device is unknown, not approved
+/// or not open to that user. None holds no permission, the login permission included.
+/// </summary>
 public interface IRequestChannel
 {
-    Channels Current { get; }
+    Task<Channels> ForUserAsync(Guid userId, CancellationToken cancellationToken = default);
 }
 
 public sealed record PermissionGrant(string Key, Channels Channels);
