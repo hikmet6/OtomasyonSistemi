@@ -51,6 +51,8 @@ public sealed class IpRangeTests
     [InlineData("192.168.1.5/24")] // host bits set
     [InlineData("2001:db8::/129")]
     [InlineData("300.1.1.1")]
+    [InlineData("192.168.1")] // short forms are not read as 192.168.0.1
+    [InlineData("3232235777")]
     [InlineData("abc")]
     [InlineData("")]
     [InlineData("  ")]

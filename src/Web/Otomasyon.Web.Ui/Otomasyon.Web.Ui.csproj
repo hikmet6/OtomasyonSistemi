@@ -19,6 +19,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Modules\Identity\Otomasyon.Modules.Identity.Contracts\Otomasyon.Modules.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Modules\Organization\Otomasyon.Modules.Organization.Contracts\Otomasyon.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\Modules\Parties\Otomasyon.Modules.Parties.Contracts\Otomasyon.Modules.Parties.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

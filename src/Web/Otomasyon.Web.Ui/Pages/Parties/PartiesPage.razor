@@ -1,0 +1,142 @@
+@page "/cari-kartlar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + PartiesPermissions.PartiesView)]
+@inject IPartiesClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Cari Kartlar</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.h4">Cari Kartlar</MudText>
+        <MudSpacer />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="CreateAsync">Yeni cari</MudButton>
+        }
+    </MudStack>
+
+    <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250"
+                  Label="Ara" Placeholder="Unvan, kod, vergi no ya da telefon"
+                  HelperText="@($"Aramak için en az {PartySearch.MinLength} karakter yazın.")"
+                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                  Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-3" />
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="parties" Loading="loading" Hover="true" Dense="true" T="PartySummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Kod</MudTh>
+            <MudTh>Unvan</MudTh>
+            <MudTh>Tür</MudTh>
+            <MudTh>VKN / TCKN</MudTh>
+            <MudTh>Telefon</MudTh>
+            <MudTh>Cari türü</MudTh>
+            <MudTh>Durum</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Kod">@context.Code</MudTd>
+            <MudTd DataLabel="Unvan">@context.Title</MudTd>
+            <MudTd DataLabel="Tür">@PartyNames.KindOf(context.Kind)</MudTd>
+            <MudTd DataLabel="VKN / TCKN">@context.TaxNumber</MudTd>
+            <MudTd DataLabel="Telefon">@context.Phone</MudTd>
+            <MudTd DataLabel="Cari türü">
+                @if (context.IsCustomer)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info">Müşteri</MudChip>
+                }
+                @if (context.IsSupplier)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Secondary">Tedarikçi</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">
+                    @(context.IsActive ? "Aktif" : "Pasif")
+                </MudChip>
+            </MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Kartı düzenle"
+                                   OnClick="() => EditAsync(context)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>@(searching ? "Aramaya uyan cari yok." : "Cari kartı yok.")</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(PartiesPermissions.PartiesManage);
+
+    private List<PartySummary> parties = [];
+    private string? query;
+    private bool loading = true;
+    private bool searching;
+    private string? error;
+
+    // Answers can arrive out of order while typing; only the newest request may update the table.
+    private int latestRequest;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task OnQueryChangedAsync(string? text)
+    {
+        query = text;
+        var trimmed = text?.Trim() ?? string.Empty;
+
+        // One or two characters are not searched (the API would refuse them): keep what is shown.
+        if (trimmed.Length is > 0 and < PartySearch.MinLength)
+        {
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var trimmed = query?.Trim() ?? string.Empty;
+        searching = trimmed.Length > 0;
+        var request = ++latestRequest;
+        loading = true;
+
+        var result = await Client.SearchAsync(searching ? trimmed : null);
+        if (request != latestRequest)
+        {
+            return;
+        }
+
+        error = result.Succeeded ? null : result.ErrorText;
+        parties = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private Task CreateAsync() => ShowAsync("Yeni cari", new(), "Cari kartı oluşturuldu.");
+
+    private Task EditAsync(PartySummary party) =>
+        ShowAsync($"Kartı düzenle: {party.Code}", new() { [nameof(PartyFormDialog.Party)] = party }, "Cari kartı güncellendi.");
+
+    private async Task ShowAsync(string title, DialogParameters parameters, string successMessage)
+    {
+        var dialog = await Dialogs.ShowAsync<PartyFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+            await LoadAsync();
+        }
+    }
+}

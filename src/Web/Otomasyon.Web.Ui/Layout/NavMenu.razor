@@ -1,8 +1,25 @@
 @using Otomasyon.Modules.Identity.Contracts
+@using Otomasyon.Modules.Organization.Contracts
+@using Otomasyon.Modules.Parties.Contracts
 
 <AuthorizeView>
     <MudNavMenu>
         <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Ana Sayfa</MudNavLink>
+
+        @if (context.User.HasPermission(OrganizationPermissions.BranchesView)
+            || context.User.HasPermission(PartiesPermissions.PartiesView))
+        {
+            <MudNavGroup Title="Tanımlar" Icon="@Icons.Material.Filled.Category" Expanded="true">
+                @if (context.User.HasPermission(OrganizationPermissions.BranchesView))
+                {
+                    <MudNavLink Href="/lokasyonlar" Icon="@Icons.Material.Filled.Store">Lokasyonlar</MudNavLink>
+                }
+                @if (context.User.HasPermission(PartiesPermissions.PartiesView))
+                {
+                    <MudNavLink Href="/cari-kartlar" Icon="@Icons.Material.Filled.Business">Cari Kartlar</MudNavLink>
+                }
+            </MudNavGroup>
+        }
 
         @if (context.User.HasPermission(IdentityPermissions.UsersView)
             || context.User.HasPermission(IdentityPermissions.RolesManage)

@@ -1,0 +1,129 @@
+@inject IPartiesClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form">
+            @if (isEdit)
+            {
+                <MudTextField Value="Party!.Code" Label="Kod" ReadOnly="true" Disabled="true"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            }
+            <MudTextField @bind-Value="title" Label="Unvan" Required="true" RequiredError="Unvan gerekli." MaxLength="200"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="@(isEdit ? "mt-3" : null)" AutoFocus="@(!isEdit)" />
+
+            <MudText Typo="Typo.subtitle2" Class="mt-3">Tür</MudText>
+            <MudRadioGroup T="PartyKind" @bind-Value="kind">
+                @foreach (var option in PartyNames.Kinds)
+                {
+                    <MudRadio T="PartyKind" Value="option" Color="Color.Primary">@PartyNames.KindOf(option)</MudRadio>
+                }
+            </MudRadioGroup>
+
+            <MudTextField @bind-Value="taxNumber" Label="@(kind == PartyKind.Company ? "VKN" : "TCKN / VKN")" MaxLength="11"
+                          HelperText="@(kind == PartyKind.Company ? "10 hane; kontrol hanesi doğrulanır." : "11 haneli TCKN ya da 10 haneli VKN; kontrol hanesi doğrulanır.")"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            <MudTextField @bind-Value="taxOffice" Label="Vergi dairesi" MaxLength="100"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            <MudTextField @bind-Value="phone" Label="Telefon" InputType="InputType.Telephone" MaxLength="30"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            <MudTextField @bind-Value="email" Label="E-posta" InputType="InputType.Email" MaxLength="200"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            <MudTextField @bind-Value="address" Label="Adres" Lines="2" Sizing="InputSizing.Auto" MaxLength="500"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+
+            <MudStack Row="true" Class="mt-2">
+                <MudCheckBox T="bool" @bind-Value="isCustomer" Label="Müşteri" Color="Color.Primary" />
+                <MudCheckBox T="bool" @bind-Value="isSupplier" Label="Tedarikçi" Color="Color.Primary" />
+            </MudStack>
+
+            @if (isEdit)
+            {
+                <MudSwitch T="bool" @bind-Value="isActive" Color="Color.Primary"
+                           Label="@(isActive ? "Aktif" : "Pasif (yeni işlemlerde önerilmez)")" />
+            }
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The card to edit; null creates a new one.</summary>
+    [Parameter]
+    public PartySummary? Party { get; set; }
+
+    private MudForm form = default!;
+    private bool busy;
+    private string? error;
+
+    private string title = string.Empty;
+    private PartyKind kind = PartyKind.Company;
+    private string? taxNumber;
+    private string? taxOffice;
+    private string? phone;
+    private string? email;
+    private string? address;
+    private bool isCustomer = true;
+    private bool isSupplier;
+    private bool isActive = true;
+
+    private bool isEdit => Party is not null;
+
+    protected override void OnInitialized()
+    {
+        if (Party is not null)
+        {
+            title = Party.Title;
+            kind = Party.Kind;
+            taxNumber = Party.TaxNumber;
+            taxOffice = Party.TaxOffice;
+            phone = Party.Phone;
+            email = Party.Email;
+            address = Party.Address;
+            isCustomer = Party.IsCustomer;
+            isSupplier = Party.IsSupplier;
+            isActive = Party.IsActive;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        await form.ValidateAsync();
+        if (!form.IsValid)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new SavePartyRequest(
+            title.Trim(), kind, Blank(taxNumber), Blank(taxOffice), Blank(phone), Blank(email), Blank(address),
+            isCustomer, isSupplier, isActive);
+
+        ApiResult result = Party is null
+            ? await Client.CreateAsync(request)
+            : await Client.UpdateAsync(Party.Id, request);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+
+    private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+}

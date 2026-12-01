@@ -6,6 +6,8 @@ using Otomasyon.Web.Client;
 using Otomasyon.Web.Ui;
 using Otomasyon.Web.Ui.Auth;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Organization;
+using Otomasyon.Web.Ui.Parties;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -22,6 +24,8 @@ CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.DefaultT
 builder.Services.AddAuthorizationCore();
 builder.Services.AddOtomasyonUi();
 builder.Services.AddScoped<IIdentityAdminClient, HttpIdentityAdminClient>();
+builder.Services.AddScoped<IOrganizationClient, HttpOrganizationClient>();
+builder.Services.AddScoped<IPartiesClient, HttpPartiesClient>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<CookieAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<CookieAuthenticationStateProvider>());

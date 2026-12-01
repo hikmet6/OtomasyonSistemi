@@ -29,6 +29,12 @@ internal readonly record struct IpRange(IPAddress Network, int PrefixLength)
             return false;
         }
 
+        // IPAddress also reads short forms ("192.168.1", "3232235777"); only the full dotted form counts.
+        if (address.AddressFamily == AddressFamily.InterNetwork && addressText.Count(c => c == '.') != 3)
+        {
+            return false;
+        }
+
         address = Normalize(address);
         var maxPrefix = address.AddressFamily == AddressFamily.InterNetwork ? 32 : 128;
         var prefix = maxPrefix;

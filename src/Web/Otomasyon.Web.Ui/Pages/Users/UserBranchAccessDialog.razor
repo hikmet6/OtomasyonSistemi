@@ -1,0 +1,117 @@
+@inject IIdentityAdminClient Identity
+@inject IOrganizationClient Organization
+
+<MudDialog>
+    <DialogContent>
+        @if (loading)
+        {
+            <MudProgressCircular Indeterminate="true" />
+        }
+        else if (branches is null || access is null)
+        {
+            <MudAlert Severity="Severity.Warning">Lokasyon erişimi yüklenemedi: @loadError</MudAlert>
+        }
+        else
+        {
+            @if (isAdministrator)
+            {
+                <MudAlert Severity="Severity.Info" Class="mb-3">
+                    Yönetici rolündeki kullanıcılar her lokasyonda işlem yapabilir; aşağıdaki seçimler onlar için bir şeyi değiştirmez.
+                </MudAlert>
+            }
+
+            <MudText Typo="Typo.caption" Class="mb-2">
+                Görüntüle: lokasyondaki stoğu görür. İşlem: görüntülemenin yanında stok hareketi de yapabilir.
+            </MudText>
+
+            @if (branches.Count == 0)
+            {
+                <MudText>Henüz lokasyon tanımlı değil.</MudText>
+            }
+
+            @foreach (var branch in branches)
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+                    <MudText Style="min-width: 14rem;">@branch.Name <MudText Typo="Typo.caption" Inline="true">(@branch.Code)</MudText></MudText>
+                    <MudSelect T="BranchAccessLevel?" Value="LevelOf(branch.Id)" ValueChanged="@(level => SetLevel(branch.Id, level))"
+                               Label="Erişim" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Clearable="true"
+                               Placeholder="Yok">
+                        <MudSelectItem T="BranchAccessLevel?" Value="BranchAccessLevel.View">Görüntüle</MudSelectItem>
+                        <MudSelectItem T="BranchAccessLevel?" Value="BranchAccessLevel.Operate">İşlem</MudSelectItem>
+                    </MudSelect>
+                </MudStack>
+            }
+
+            @if (error is not null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || branches is null || access is null)" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public UserSummary User { get; set; } = default!;
+
+    private IReadOnlyList<BranchInfo>? branches;
+    private Dictionary<Guid, BranchAccessLevel>? access;
+    private bool loading = true;
+    private bool busy;
+    private string? loadError;
+    private string? error;
+
+    private bool isAdministrator => User.Roles.Any(role => role.Name == StartingRoles.Administrator);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var branchResult = await Organization.GetBranchesAsync();
+        var accessResult = await Identity.GetUserBranchAccessAsync(User.Id);
+        branches = branchResult.Succeeded ? branchResult.Value : null;
+        access = accessResult.Succeeded ? accessResult.Value!.ToDictionary(entry => entry.BranchId, entry => entry.Level) : null;
+        loadError = !branchResult.Succeeded ? branchResult.ErrorText : accessResult.Succeeded ? null : accessResult.ErrorText;
+        loading = false;
+    }
+
+    private BranchAccessLevel? LevelOf(Guid branchId) => access!.TryGetValue(branchId, out var level) ? level : null;
+
+    private void SetLevel(Guid branchId, BranchAccessLevel? level)
+    {
+        if (level is { } value)
+        {
+            access![branchId] = value;
+        }
+        else
+        {
+            access!.Remove(branchId);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        error = null;
+
+        // Only locations that exist are sent; access to a location that has since gone is dropped.
+        var known = branches!.Select(branch => branch.Id).ToHashSet();
+        var entries = access!.Where(pair => known.Contains(pair.Key)).Select(pair => new UserBranchAccessEntry(pair.Key, pair.Value)).ToList();
+        var result = await Identity.SetUserBranchAccessAsync(User.Id, entries);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

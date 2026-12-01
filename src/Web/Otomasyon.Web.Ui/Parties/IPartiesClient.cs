@@ -1,0 +1,31 @@
+using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.Web.Ui.Identity;
+
+namespace Otomasyon.Web.Ui.Parties;
+
+/// <summary>
+/// The Parties module's API as the screens use it. The web client implements it over HTTP; the future
+/// desktop app supplies its own. Every call returns a result instead of throwing.
+/// </summary>
+public interface IPartiesClient
+{
+    /// <summary>The cards by code when <paramref name="query"/> is null, otherwise the suggestions for it (at least 3 characters).</summary>
+    Task<ApiResult<IReadOnlyList<PartySummary>>> SearchAsync(string? query);
+
+    Task<ApiResult<PartySummary>> CreateAsync(SavePartyRequest request);
+
+    Task<ApiResult<PartySummary>> UpdateAsync(Guid id, SavePartyRequest request);
+}
+
+/// <summary>Turkish names for the party kinds.</summary>
+public static class PartyNames
+{
+    public static readonly IReadOnlyList<PartyKind> Kinds = [PartyKind.Company, PartyKind.Individual];
+
+    public static string KindOf(PartyKind kind) => kind switch
+    {
+        PartyKind.Company => "Firma",
+        PartyKind.Individual => "Şahıs",
+        _ => string.Empty,
+    };
+}

@@ -278,6 +278,33 @@ public sealed class PartyTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         Assert.True(parties > 0);
     }
 
+    [Fact]
+    public async Task Suggestions_come_back_within_300_ms_after_three_characters_among_thousands_of_cards()
+    {
+        await using var own = new OtomasyonApiFactory();
+        using var admin = await own.SignedInAsAdministratorAsync();
+        var connectionString = own.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon");
+        await using (var connection = new SqlConnection(connectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var insert = connection.CreateCommand();
+            insert.CommandText =
+                "INSERT INTO parties.Parties (Id, CompanyId, Code, Title, Kind, IsCustomer, IsSupplier, IsActive, CreatedAt) " +
+                "SELECT NEWID(), (SELECT TOP 1 Id FROM org.Companies), 'C-' + RIGHT('00000' + CAST(n AS varchar(10)), 6), " +
+                "'Cari ' + CAST(n AS varchar(10)) + ' Rulman Dagitim', 1, 1, 0, 1, SYSDATETIMEOFFSET() " +
+                "FROM (SELECT TOP 5000 ROW_NUMBER() OVER (ORDER BY a.object_id) AS n FROM sys.all_objects a CROSS JOIN sys.all_objects b) t";
+            await insert.ExecuteNonQueryAsync(Ct);
+        }
+
+        await SearchAsync(admin, "rulman"); // warms the host up
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var found = await SearchAsync(admin, "rulm");
+        watch.Stop();
+
+        Assert.Equal(20, found.Count);
+        Assert.True(watch.ElapsedMilliseconds < 300, $"The search took {watch.ElapsedMilliseconds} ms.");
+    }
+
     private static async Task<int> ScalarAsync(SqlConnection connection, string sql)
     {
         await using var command = connection.CreateCommand();

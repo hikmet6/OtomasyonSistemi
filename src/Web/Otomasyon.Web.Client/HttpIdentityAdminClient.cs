@@ -1,6 +1,3 @@
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Web.Ui.Identity;
 
@@ -9,6 +6,8 @@ namespace Otomasyon.Web.Client;
 /// <summary>The Identity administration API over the browser's HTTP stack.</summary>
 internal sealed class HttpIdentityAdminClient(HttpClient http) : IIdentityAdminClient
 {
+    private readonly ApiHttp api = new(http);
+
     public Task<ApiResult<IReadOnlyList<UserSummary>>> GetUsersAsync() => GetAsync<UserSummary>("api/users");
 
     public Task<ApiResult<UserSummary>> CreateUserAsync(CreateUserRequest request) =>
@@ -54,91 +53,16 @@ internal sealed class HttpIdentityAdminClient(HttpClient http) : IIdentityAdminC
 
     public Task<ApiResult> RevokeDeviceAsync(Guid id) => SendAsync(HttpMethod.Post, $"api/devices/{id}/revoke", new { });
 
-    private async Task<ApiResult<IReadOnlyList<T>>> GetAsync<T>(string url)
-    {
-        try
-        {
-            using var response = await http.GetAsync(url);
-            return response.IsSuccessStatusCode
-                ? ApiResult<IReadOnlyList<T>>.Success(await response.Content.ReadFromJsonAsync<List<T>>() ?? [])
-                : ApiResult<IReadOnlyList<T>>.Failed(await ErrorsAsync(response));
-        }
-        catch (HttpRequestException)
-        {
-            return ApiResult<IReadOnlyList<T>>.Failed([ConnectionError]);
-        }
-    }
+    public Task<ApiResult<IReadOnlyList<UserBranchAccessEntry>>> GetUserBranchAccessAsync(Guid userId) =>
+        GetAsync<UserBranchAccessEntry>($"api/users/{userId}/branch-access");
 
-    private async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string url, object body)
-    {
-        try
-        {
-            using var response = await SendRequestAsync(method, url, body);
-            if (!response.IsSuccessStatusCode)
-            {
-                return ApiResult<T>.Failed(await ErrorsAsync(response));
-            }
+    public Task<ApiResult> SetUserBranchAccessAsync(Guid userId, IReadOnlyList<UserBranchAccessEntry> access) =>
+        SendAsync(HttpMethod.Put, $"api/users/{userId}/branch-access", new SetUserBranchAccessRequest(access));
 
-            var value = await response.Content.ReadFromJsonAsync<T>();
-            return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
-        }
-        catch (HttpRequestException)
-        {
-            return ApiResult<T>.Failed([ConnectionError]);
-        }
-    }
 
-    private async Task<ApiResult> SendAsync(HttpMethod method, string url, object body)
-    {
-        try
-        {
-            using var response = await SendRequestAsync(method, url, body);
-            return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await ErrorsAsync(response));
-        }
-        catch (HttpRequestException)
-        {
-            return ApiResult.Failed([ConnectionError]);
-        }
-    }
+    private Task<ApiResult<IReadOnlyList<T>>> GetAsync<T>(string url) => api.GetListAsync<T>(url);
 
-    private Task<HttpResponseMessage> SendRequestAsync(HttpMethod method, string url, object body) =>
-        http.SendAsync(new HttpRequestMessage(method, url) { Content = JsonContent.Create(body, body.GetType()) });
+    private Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string url, object body) => api.SendAsync<T>(method, url, body);
 
-    private const string ConnectionError = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
-
-    /// <summary>The API's Turkish validation messages when it sent them, otherwise a message for the status.</summary>
-    private static async Task<List<string>> ErrorsAsync(HttpResponseMessage response)
-    {
-        if (response.StatusCode == HttpStatusCode.BadRequest)
-        {
-            try
-            {
-                using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-                if (document.RootElement.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Object)
-                {
-                    var messages = errors.EnumerateObject()
-                        .SelectMany(field => field.Value.EnumerateArray())
-                        .Select(message => message.GetString())
-                        .OfType<string>()
-                        .ToList();
-                    if (messages.Count > 0)
-                    {
-                        return messages;
-                    }
-                }
-            }
-            catch (JsonException)
-            {
-                // Fall through to the generic message.
-            }
-        }
-
-        return [response.StatusCode switch
-        {
-            HttpStatusCode.Unauthorized => "Oturumunuz sona erdi. Lütfen yeniden giriş yapın.",
-            HttpStatusCode.Forbidden => "Bu işlem için yetkiniz yok.",
-            HttpStatusCode.NotFound => "Kayıt bulunamadı.",
-            _ => "İşlem tamamlanamadı. Tekrar deneyin.",
-        }];
-    }
+    private Task<ApiResult> SendAsync(HttpMethod method, string url, object body) => api.SendAsync(method, url, body);
 }

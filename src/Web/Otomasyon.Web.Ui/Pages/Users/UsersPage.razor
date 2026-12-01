@@ -52,6 +52,10 @@
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Default">Pasif</MudChip>
                 }
+                @if (context.WorkNetworkOnly)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" title="Yalnızca işyeri ağından giriş yapabilir">İşyeri ağı</MudChip>
+                }
             </MudTd>
             <MudTd DataLabel="İşlemler">
                 <MudIconButton Icon="@Icons.Material.Filled.PersonPin" Size="Size.Small" title="Kişisel izinler"
@@ -62,6 +66,8 @@
                                    OnClick="() => EditAsync(context)" />
                     <MudIconButton Icon="@Icons.Material.Filled.AdminPanelSettings" Size="Size.Small" title="Rolleri ata"
                                    OnClick="() => AssignRolesAsync(context)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Store" Size="Size.Small" title="Lokasyon erişimi"
+                                   OnClick="() => AssignBranchAccessAsync(context)" />
                     <MudIconButton Icon="@Icons.Material.Filled.LockReset" Size="Size.Small" title="Şifre sıfırla"
                                    OnClick="() => ResetPasswordAsync(context)" />
                     <MudIconButton Icon="@(context.IsActive ? Icons.Material.Filled.PersonOff : Icons.Material.Filled.HowToReg)"
@@ -102,6 +108,9 @@
 
     private async Task AssignRolesAsync(UserSummary user) =>
         await ShowAsync<UserRolesDialog>($"Roller: {user.UserName}", new() { [nameof(UserRolesDialog.User)] = user }, "Roller güncellendi.");
+
+    private async Task AssignBranchAccessAsync(UserSummary user) =>
+        await ShowAsync<UserBranchAccessDialog>($"Lokasyon erişimi: {user.UserName}", new() { [nameof(UserBranchAccessDialog.User)] = user }, "Lokasyon erişimi güncellendi.");
 
     private async Task ResetPasswordAsync(UserSummary user) =>
         await ShowAsync<ResetPasswordDialog>($"Şifre sıfırla: {user.UserName}", new() { [nameof(ResetPasswordDialog.User)] = user }, "Şifre sıfırlandı.");

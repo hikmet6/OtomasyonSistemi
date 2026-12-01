@@ -1,6 +1,7 @@
 @page "/cihazlar"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + IdentityPermissions.DevicesView)]
 @inject IIdentityAdminClient Client
+@inject IOrganizationClient Organization
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 
@@ -55,6 +56,7 @@
         <HeaderContent>
             <MudTh>Ad</MudTh>
             <MudTh>Tür</MudTh>
+            <MudTh>Lokasyon</MudTh>
             <MudTh>Durum</MudTh>
             <MudTh>Kullanıcılar</MudTh>
             <MudTh>Cihaz</MudTh>
@@ -67,6 +69,7 @@
         <RowTemplate>
             <MudTd DataLabel="Ad">@context.Name</MudTd>
             <MudTd DataLabel="Tür">@ChannelNames.Of(context.Kind)</MudTd>
+            <MudTd DataLabel="Lokasyon">@BranchOf(context.BranchId)</MudTd>
             <MudTd DataLabel="Durum">
                 <MudChip T="string" Size="Size.Small" Color="@(context.Status == DeviceStatus.Approved ? Color.Success : Color.Default)">
                     @DeviceNames.StatusOf(context.Status)
@@ -119,6 +122,7 @@
 
     private List<RegisteredDeviceSummary> pending = [];
     private List<RegisteredDeviceSummary> registered = [];
+    private Dictionary<Guid, string> branchNames = [];
     private bool loading = true;
     private string? error;
 
@@ -127,6 +131,10 @@
     private async Task LoadAsync()
     {
         loading = true;
+        // Only to show names; without the right to view locations the column falls back to a plain mark.
+        var branchResult = await Organization.GetBranchesAsync();
+        branchNames = branchResult.Succeeded ? branchResult.Value!.ToDictionary(b => b.Id, b => b.Name) : [];
+
         var result = await Client.GetDevicesAsync();
         error = result.Succeeded ? null : result.ErrorText;
         var devices = result.Succeeded ? result.Value! : [];
@@ -174,6 +182,8 @@
             Snackbar.Add(result.ErrorText, Severity.Error);
         }
     }
+
+    private string BranchOf(Guid? id) => id is not { } value ? "—" : branchNames.GetValueOrDefault(value, "(lokasyon)");
 
     private static string PersonOf(UserReference? user) => user is null ? "—" : $"{user.FullName} ({user.UserName})";
 

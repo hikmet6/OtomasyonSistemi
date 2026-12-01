@@ -1,0 +1,104 @@
+@inject IOrganizationClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form">
+            @if (!isEdit)
+            {
+                <MudTextField @bind-Value="code" Label="Kod" Required="true" RequiredError="Kod gerekli." MaxLength="20"
+                              HelperText="Harf (A-Z), rakam ve tire; sonradan değişmez. ör. MAGAZA, DEPO1"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            }
+            else
+            {
+                <MudTextField Value="Branch!.Code" Label="Kod" ReadOnly="true" Disabled="true"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            }
+            <MudTextField @bind-Value="name" Label="Ad" Required="true" RequiredError="Ad gerekli." MaxLength="100"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+
+            <MudText Typo="Typo.subtitle2" Class="mt-3">Tür</MudText>
+            <MudRadioGroup T="BranchType" @bind-Value="type">
+                @foreach (var option in BranchNames.Types)
+                {
+                    <MudRadio T="BranchType" Value="option" Color="Color.Primary">@BranchNames.TypeOf(option)</MudRadio>
+                }
+            </MudRadioGroup>
+
+            <MudTextField @bind-Value="ranges" Label="İzinli IP aralıkları" Lines="3" Sizing="InputSizing.Auto"
+                          HelperText="Her satıra bir aralık. ör. 192.168.1.0/24 ya da tek adres 203.0.113.7. “Yalnızca işyeri ağından” işaretli kullanıcılar yalnızca bu aralıklardan giriş yapabilir."
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+
+            <MudSwitch T="bool" @bind-Value="hasReservedArea" Color="Color.Primary" Class="mt-2"
+                       Label="@(hasReservedArea ? "Ayrılanlar alanı açık" : "Ayrılanlar alanı kapalı")" />
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The location to edit; null creates a new one.</summary>
+    [Parameter]
+    public BranchInfo? Branch { get; set; }
+
+    private MudForm form = default!;
+    private bool busy;
+    private string? error;
+
+    private string code = string.Empty;
+    private string name = string.Empty;
+    private BranchType type = BranchType.Store;
+    private string ranges = string.Empty;
+    private bool hasReservedArea;
+
+    private bool isEdit => Branch is not null;
+
+    protected override void OnInitialized()
+    {
+        if (Branch is not null)
+        {
+            name = Branch.Name;
+            type = Branch.Type;
+            ranges = string.Join(Environment.NewLine, Branch.AllowedIpRanges);
+            hasReservedArea = Branch.HasReservedArea;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        await form.ValidateAsync();
+        if (!form.IsValid)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var parsed = BranchNames.ParseRanges(ranges);
+
+        ApiResult result = Branch is null
+            ? await Client.CreateBranchAsync(new CreateBranchRequest(code.Trim(), name.Trim(), type, parsed, hasReservedArea))
+            : await Client.UpdateBranchAsync(Branch.Id, new UpdateBranchRequest(name.Trim(), type, parsed, hasReservedArea));
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

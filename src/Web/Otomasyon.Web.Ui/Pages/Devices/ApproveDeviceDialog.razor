@@ -1,4 +1,5 @@
 @inject IIdentityAdminClient Client
+@inject IOrganizationClient Organization
 
 <MudDialog>
     <DialogContent>
@@ -21,6 +22,22 @@
                 <MudRadio T="Channels" Value="option" Color="Color.Primary">@ChannelNames.Of(option)</MudRadio>
             }
         </MudRadioGroup>
+
+        <MudText Typo="Typo.subtitle2" Class="mt-4">Lokasyon</MudText>
+        @if (branchesError is not null)
+        {
+            <MudAlert Severity="Severity.Warning">Lokasyonlar listelenemedi, mevcut seçim korunur: @branchesError</MudAlert>
+        }
+        else
+        {
+            <MudSelect T="Guid?" @bind-Value="branchId" Label="Cihazın bulunduğu lokasyon (isteğe bağlı)" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="Belirtilmedi">
+                @foreach (var branch in branches)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name (@branch.Code)</MudSelectItem>
+                }
+            </MudSelect>
+        }
 
         <MudText Typo="Typo.subtitle2" Class="mt-4">Kullanıcılar</MudText>
         <MudSwitch T="bool" @bind-Value="allowAllUsers" Color="Color.Primary"
@@ -70,6 +87,9 @@
     private Channels kind = Channels.None;
     private bool allowAllUsers = true;
     private readonly HashSet<Guid> selected = [];
+    private Guid? branchId;
+    private IReadOnlyList<BranchInfo> branches = [];
+    private string? branchesError;
     private IReadOnlyList<UserReference>? users;
     private string? usersError;
     private bool busy;
@@ -79,6 +99,7 @@
     {
         name = Device.Name ?? string.Empty;
         kind = Device.Kind;
+        branchId = Device.BranchId;
         allowAllUsers = Device.Status == DeviceStatus.Pending || Device.AllowAllUsers;
         selected.UnionWith(Device.AllowedUsers.Select(user => user.Id));
         if (selected.Count == 0 && Device.RequestedBy is { } requester)
@@ -86,6 +107,10 @@
             // Limiting a new device usually means to the person who asked for it.
             selected.Add(requester.Id);
         }
+
+        var branchResult = await Organization.GetBranchesAsync();
+        branches = branchResult.Succeeded ? branchResult.Value! : [];
+        branchesError = branchResult.Succeeded ? null : branchResult.ErrorText;
 
         var result = await Client.GetDeviceAssignableUsersAsync();
         users = result.Succeeded ? result.Value : null;
@@ -114,7 +139,7 @@
 
         busy = true;
         error = null;
-        var request = new ApproveDeviceRequest(name, kind, Device.BranchId, allowAllUsers, allowAllUsers ? null : [.. selected]);
+        var request = new ApproveDeviceRequest(name, kind, branchId, allowAllUsers, allowAllUsers ? null : [.. selected]);
         var result = await Client.ApproveDeviceAsync(Device.Id, request);
         busy = false;
 

@@ -1,0 +1,100 @@
+@page "/lokasyonlar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + OrganizationPermissions.BranchesView)]
+@inject IOrganizationClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Lokasyonlar</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.h4">Lokasyonlar</MudText>
+        <MudSpacer />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="CreateAsync">Yeni lokasyon</MudButton>
+        }
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="branches" Loading="loading" Hover="true" Dense="true" T="BranchInfo" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Kod</MudTh>
+            <MudTh>Ad</MudTh>
+            <MudTh>Tür</MudTh>
+            <MudTh>İzinli IP aralıkları</MudTh>
+            <MudTh>Ayrılanlar alanı</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Kod">@context.Code</MudTd>
+            <MudTd DataLabel="Ad">@context.Name</MudTd>
+            <MudTd DataLabel="Tür">@BranchNames.TypeOf(context.Type)</MudTd>
+            <MudTd DataLabel="İzinli IP aralıkları">
+                @if (context.AllowedIpRanges.Count == 0)
+                {
+                    <MudText Typo="Typo.body2">—</MudText>
+                }
+                @foreach (var range in context.AllowedIpRanges)
+                {
+                    <MudChip T="string" Size="Size.Small">@range</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Ayrılanlar alanı">@(context.HasReservedArea ? "Açık" : "Kapalı")</MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle"
+                                   OnClick="() => EditAsync(context)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Lokasyon yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(OrganizationPermissions.BranchesManage);
+
+    private List<BranchInfo> branches = [];
+    private bool loading = true;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetBranchesAsync();
+        error = result.Succeeded ? null : result.ErrorText;
+        branches = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private Task CreateAsync() => ShowAsync("Yeni lokasyon", new(), "Lokasyon oluşturuldu.");
+
+    private Task EditAsync(BranchInfo branch) =>
+        ShowAsync($"Lokasyonu düzenle: {branch.Name}", new() { [nameof(BranchFormDialog.Branch)] = branch }, "Lokasyon güncellendi.");
+
+    private async Task ShowAsync(string title, DialogParameters parameters, string successMessage)
+    {
+        var dialog = await Dialogs.ShowAsync<BranchFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+            await LoadAsync();
+        }
+    }
+}

@@ -44,4 +44,10 @@ public interface IIdentityAdminClient
     Task<ApiResult> ApproveDeviceAsync(Guid id, ApproveDeviceRequest request);
 
     Task<ApiResult> RevokeDeviceAsync(Guid id);
+
+    /// <summary>The locations a user may view or operate at; needs the right to view users.</summary>
+    Task<ApiResult<IReadOnlyList<UserBranchAccessEntry>>> GetUserBranchAccessAsync(Guid userId);
+
+    /// <summary>Replaces the user's location access with the given list.</summary>
+    Task<ApiResult> SetUserBranchAccessAsync(Guid userId, IReadOnlyList<UserBranchAccessEntry> access);
 }

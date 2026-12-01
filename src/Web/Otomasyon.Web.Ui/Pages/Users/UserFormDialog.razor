@@ -19,6 +19,10 @@
                           Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
             <MudTextField @bind-Value="phone" Label="Telefon" InputType="InputType.Telephone"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            <MudCheckBox T="bool" @bind-Value="workNetworkOnly" Color="Color.Primary" Class="mt-2"
+                         Label="Yalnızca işyeri ağından giriş yapabilir"
+                         />
+            <MudText Typo="Typo.caption">İşaretliyse kullanıcı yalnızca bir lokasyonun izinli IP aralığından giriş yapabilir; hiç aralık tanımlı değilse giriş yapamaz.</MudText>
             @if (!isEdit)
             {
                 <MudTextField @bind-Value="password" Label="Şifre" InputType="InputType.Password" Required="true"
@@ -70,6 +74,7 @@
     private string fullName = string.Empty;
     private string? email;
     private string? phone;
+    private bool workNetworkOnly;
     private string password = string.Empty;
     private IReadOnlyList<RoleReference>? roles;
     private readonly HashSet<Guid> selectedRoles = [];
@@ -83,6 +88,7 @@
             fullName = User.FullName;
             email = User.Email;
             phone = User.PhoneNumber;
+            workNetworkOnly = User.WorkNetworkOnly;
             return;
         }
 
@@ -117,8 +123,8 @@
         var phoneOrNull = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
 
         ApiResult result = User is null
-            ? await Client.CreateUserAsync(new CreateUserRequest(userName.Trim(), fullName.Trim(), password, emailOrNull, phoneOrNull, [.. selectedRoles]))
-            : await Client.UpdateUserAsync(User.Id, new UpdateUserRequest(fullName.Trim(), emailOrNull, phoneOrNull));
+            ? await Client.CreateUserAsync(new CreateUserRequest(userName.Trim(), fullName.Trim(), password, emailOrNull, phoneOrNull, [.. selectedRoles], workNetworkOnly))
+            : await Client.UpdateUserAsync(User.Id, new UpdateUserRequest(fullName.Trim(), emailOrNull, phoneOrNull, workNetworkOnly));
         busy = false;
 
         if (result.Succeeded)
