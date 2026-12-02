@@ -18,7 +18,7 @@
     </MudStack>
 
     <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250"
-                  Label="Ara" Placeholder="Unvan, kod, vergi no ya da telefon"
+                  Label="Ara" Placeholder="@(canSeeDetails(auth.User) ? "Unvan, kod, vergi no ya da telefon" : "Unvan ya da kod")"
                   HelperText="@($"Aramak için en az {PartySearch.MinLength} karakter yazın.")"
                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                   Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-3" />
@@ -28,13 +28,16 @@
         <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
     }
 
-    <MudTable Items="parties" Loading="loading" Hover="true" Dense="true" T="PartySummary" LoadingProgressColor="Color.Primary">
+    <MudTable Items="parties" Loading="loading" Hover="true" Dense="true" T="PartyListItem" LoadingProgressColor="Color.Primary">
         <HeaderContent>
             <MudTh>Kod</MudTh>
             <MudTh>Unvan</MudTh>
             <MudTh>Tür</MudTh>
-            <MudTh>VKN / TCKN</MudTh>
-            <MudTh>Telefon</MudTh>
+            @if (canSeeDetails(auth.User))
+            {
+                <MudTh>VKN / TCKN</MudTh>
+                <MudTh>Telefon</MudTh>
+            }
             <MudTh>Cari türü</MudTh>
             <MudTh>Durum</MudTh>
             @if (canManage(auth.User))
@@ -46,8 +49,11 @@
             <MudTd DataLabel="Kod">@context.Code</MudTd>
             <MudTd DataLabel="Unvan">@context.Title</MudTd>
             <MudTd DataLabel="Tür">@PartyNames.KindOf(context.Kind)</MudTd>
-            <MudTd DataLabel="VKN / TCKN">@context.TaxNumber</MudTd>
-            <MudTd DataLabel="Telefon">@context.Phone</MudTd>
+            @if (canSeeDetails(auth.User))
+            {
+                <MudTd DataLabel="VKN / TCKN">@context.TaxNumber</MudTd>
+                <MudTd DataLabel="Telefon">@context.Phone</MudTd>
+            }
             <MudTd DataLabel="Cari türü">
                 @if (context.IsCustomer)
                 {
@@ -81,7 +87,11 @@
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(PartiesPermissions.PartiesManage);
 
-    private List<PartySummary> parties = [];
+    // Tax number and phone are personal data (KVKK); the API leaves them empty for everyone else anyway.
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canSeeDetails =
+        user => user.HasPermission(PartiesPermissions.PartiesDetails) || user.HasPermission(PartiesPermissions.PartiesManage);
+
+    private List<PartyListItem> parties = [];
     private string? query;
     private bool loading = true;
     private bool searching;
@@ -126,8 +136,18 @@
 
     private Task CreateAsync() => ShowAsync("Yeni cari", new(), "Cari kartı oluşturuldu.");
 
-    private Task EditAsync(PartySummary party) =>
-        ShowAsync($"Kartı düzenle: {party.Code}", new() { [nameof(PartyFormDialog.Party)] = party }, "Cari kartı güncellendi.");
+    /// <summary>The list carries only a few fields; the dialog edits the full card, read fresh from the API.</summary>
+    private async Task EditAsync(PartyListItem row)
+    {
+        var card = await Client.GetAsync(row.Id);
+        if (!card.Succeeded)
+        {
+            Snackbar.Add($"Cari kartı okunamadı. {card.ErrorText}", Severity.Error);
+            return;
+        }
+
+        await ShowAsync($"Kartı düzenle: {row.Code}", new() { [nameof(PartyFormDialog.Party)] = card.Value }, "Cari kartı güncellendi.");
+    }
 
     private async Task ShowAsync(string title, DialogParameters parameters, string successMessage)
     {

@@ -7,7 +7,10 @@ public enum PartyKind
     Individual = 2,
 }
 
-/// <summary>A party card (Cari) as the screens and search suggestions show it.</summary>
+/// <summary>
+/// A full party card (Cari). Callers without <see cref="PartiesPermissions.PartiesDetails"/> or
+/// <see cref="PartiesPermissions.PartiesManage"/> get it with the tax number, tax office, phone, e-mail and address null.
+/// </summary>
 public sealed record PartySummary(
     Guid Id,
     string Code,
@@ -23,6 +26,22 @@ public sealed record PartySummary(
     bool IsActive,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt);
+
+/// <summary>
+/// A party as lists and search suggestions show it. <see cref="TaxNumber"/> and <see cref="Phone"/> are personal
+/// data (KVKK): they are filled only for callers holding <see cref="PartiesPermissions.PartiesDetails"/> or
+/// <see cref="PartiesPermissions.PartiesManage"/>, and null for everyone else.
+/// </summary>
+public sealed record PartyListItem(
+    Guid Id,
+    string Code,
+    string Title,
+    PartyKind Kind,
+    bool IsCustomer,
+    bool IsSupplier,
+    bool IsActive,
+    string? TaxNumber = null,
+    string? Phone = null);
 
 /// <summary>
 /// Creates or changes a party card. <see cref="TaxNumber"/> is a 10-digit VKN or an 11-digit TCKN, both
@@ -44,6 +63,9 @@ public sealed record SavePartyRequest(
 public static class PartiesPermissions
 {
     public const string PartiesView = "Parties.Parties.View";
+
+    /// <summary>Sees and searches by the tax number, tax office, phone, e-mail and address of a party (personal data under KVKK).</summary>
+    public const string PartiesDetails = "Parties.Parties.Details";
     public const string PartiesManage = "Parties.Parties.Manage";
 }
 

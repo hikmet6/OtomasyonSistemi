@@ -254,7 +254,7 @@ public sealed class PartyTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         using var admin = await factory.SignedInAsAdministratorAsync();
         var party = await CreateAsync(admin, new("Listede Görünür", PartyKind.Company));
 
-        var all = await admin.GetFromJsonAsync<List<PartySummary>>("/api/parties", Ct);
+        var all = await admin.GetFromJsonAsync<List<PartyListItem>>("/api/parties", Ct);
 
         Assert.Contains(all!, p => p.Id == party.Id);
     }
@@ -353,8 +353,8 @@ public sealed class PartyTests(OtomasyonApiFactory factory) : IClassFixture<Otom
 
     private static int Number(PartySummary party) => int.Parse(party.Code[2..], System.Globalization.CultureInfo.InvariantCulture);
 
-    private static async Task<List<PartySummary>> SearchAsync(HttpClient client, string text) =>
-        (await client.GetFromJsonAsync<List<PartySummary>>($"/api/parties?q={Uri.EscapeDataString(text)}", Ct))!;
+    private static async Task<List<PartyListItem>> SearchAsync(HttpClient client, string text) =>
+        (await client.GetFromJsonAsync<List<PartyListItem>>($"/api/parties?q={Uri.EscapeDataString(text)}", Ct))!;
 
     private static async Task<PartySummary> CreateAsync(HttpClient admin, SavePartyRequest request)
     {

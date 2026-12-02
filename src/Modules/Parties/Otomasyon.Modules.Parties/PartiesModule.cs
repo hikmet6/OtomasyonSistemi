@@ -25,7 +25,10 @@ public static class PartiesModule
 
         services.AddSingleton(new PermissionDefinition(
             PartiesPermissions.PartiesView, "Cari", "Cari Kartlar", "Görüntüle",
-            "Cari kartlarını listeler ve arar", StartingRoles.NonAdministrators));
+            "Cari kartlarını listeler ve unvan ya da kodla arar", StartingRoles.NonAdministrators));
+        services.AddSingleton(new PermissionDefinition(
+            PartiesPermissions.PartiesDetails, "Cari", "Cari Kartlar", "Cari detaylarını görme",
+            "VKN/TCKN, vergi dairesi, telefon, e-posta ve adresi görür ve bunlarla arar (KVKK)", [StartingRoles.BranchManager, StartingRoles.Sales]));
         services.AddSingleton(new PermissionDefinition(
             PartiesPermissions.PartiesManage, "Cari", "Cari Kartlar", "Yönet",
             "Cari kartı ekler, düzenler ve pasife alır", [StartingRoles.BranchManager, StartingRoles.Sales]));

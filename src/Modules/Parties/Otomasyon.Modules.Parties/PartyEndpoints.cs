@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Net.Mail;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -41,14 +43,17 @@ internal static class PartyEndpoints
     }
 
     /// <summary>
-    /// Type-ahead search over title, code, tax number and phone; needs <see cref="PartySearch.MinLength"/>
-    /// characters. Without <c>q</c> it lists the cards by code.
+    /// Type-ahead search over title and code, and for holders of the details permission also over tax number
+    /// and phone; needs <see cref="PartySearch.MinLength"/> characters. Without <c>q</c> it lists the cards by
+    /// code. Rows are <see cref="PartyListItem"/>s; their tax number and phone are null without the details permission.
     /// </summary>
-    private static async Task<IResult> SearchAsync(string? q, PartiesDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> SearchAsync(
+        string? q, ClaimsPrincipal user, IAuthorizationService authorization, PartiesDbContext db, CancellationToken cancellationToken)
     {
+        var showDetails = await CanSeeDetailsAsync(user, authorization);
         if (q is null)
         {
-            return Results.Ok(await Summaries(db.Parties.AsNoTracking().OrderBy(p => p.Code).Take(PartyRules.ListCount), cancellationToken));
+            return Results.Ok(await ListItems(db.Parties.AsNoTracking().OrderBy(p => p.Code).Take(PartyRules.ListCount), showDetails, cancellationToken));
         }
 
         var text = q.Trim();
@@ -60,18 +65,36 @@ internal static class PartyEndpoints
         var matches = db.Parties.AsNoTracking()
             .Where(p => p.Title.Contains(text)
                 || p.Code.Contains(text)
-                || (p.TaxNumber != null && p.TaxNumber.Contains(text))
-                || (p.Phone != null && p.Phone.Contains(text)))
+                || (showDetails && p.TaxNumber != null && p.TaxNumber.Contains(text))
+                || (showDetails && p.Phone != null && p.Phone.Contains(text)))
             .OrderBy(p => p.Title).ThenBy(p => p.Code)
             .Take(PartyRules.SuggestionCount);
-        return Results.Ok(await Summaries(matches, cancellationToken));
+        return Results.Ok(await ListItems(matches, showDetails, cancellationToken));
     }
 
-    private static async Task<IResult> GetAsync(Guid id, PartiesDbContext db, CancellationToken cancellationToken)
+    /// <summary>The full card; without the details permission its personal fields come back null.</summary>
+    private static async Task<IResult> GetAsync(
+        Guid id, ClaimsPrincipal user, IAuthorizationService authorization, PartiesDbContext db, CancellationToken cancellationToken)
     {
         var party = await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
-        return party is null ? Results.NotFound() : Results.Ok(ToSummary(party));
+        if (party is null)
+        {
+            return Results.NotFound();
+        }
+
+        var card = ToSummary(party);
+        return Results.Ok(await CanSeeDetailsAsync(user, authorization)
+            ? card
+            : card with { TaxNumber = null, TaxOffice = null, Phone = null, Email = null, Address = null });
     }
+
+    /// <summary>
+    /// Whether the caller may see a party's personal data (KVKK): the details permission, or the manage
+    /// permission since a manager edits those fields. Checked per request, so the device's channel counts.
+    /// </summary>
+    private static async Task<bool> CanSeeDetailsAsync(ClaimsPrincipal user, IAuthorizationService authorization) =>
+        (await authorization.AuthorizeAsync(user, PermissionPolicy.For(PartiesPermissions.PartiesDetails))).Succeeded
+        || (await authorization.AuthorizeAsync(user, PermissionPolicy.For(PartiesPermissions.PartiesManage))).Succeeded;
 
     private static async Task<IResult> CreateAsync(
         SavePartyRequest request, PartiesDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
@@ -194,8 +217,11 @@ internal static class PartyEndpoints
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
-    private static async Task<List<PartySummary>> Summaries(IQueryable<Party> query, CancellationToken cancellationToken) =>
-        [.. (await query.ToListAsync(cancellationToken)).Select(ToSummary)];
+    private static Task<List<PartyListItem>> ListItems(IQueryable<Party> query, bool showDetails, CancellationToken cancellationToken) =>
+        query.Select(p => new PartyListItem(
+                p.Id, p.Code, p.Title, p.Kind, p.IsCustomer, p.IsSupplier, p.IsActive,
+                showDetails ? p.TaxNumber : null, showDetails ? p.Phone : null))
+            .ToListAsync(cancellationToken);
 
     internal static PartySummary ToSummary(Party p) =>
         new(p.Id, p.Code, p.Title, p.Kind, p.TaxNumber, p.TaxOffice, p.Phone, p.Email, p.Address,

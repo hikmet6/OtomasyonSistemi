@@ -40,6 +40,20 @@ public sealed class DefaultRolePermissionTests(OtomasyonApiFactory factory) : IC
         Assert.Equal(granted, role.Permissions.Any(g => g.Key == PartiesPermissions.PartiesManage));
     }
 
+    [Theory]
+    [InlineData(StartingRoles.BranchManager, true)]
+    [InlineData(StartingRoles.Sales, true)]
+    [InlineData(StartingRoles.Warehouse, false)]
+    [InlineData(StartingRoles.Administrator, true)]
+    public async Task Seeing_party_details_reaches_the_branch_manager_sales_and_the_administrator_only(string roleName, bool granted)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        var role = await RoleAsync(admin, roleName);
+
+        Assert.Equal(granted, role.Permissions.Any(g => g.Key == PartiesPermissions.PartiesDetails && g.Channels == Channels.All));
+    }
+
     [Fact]
     public async Task Managing_locations_is_left_to_the_administrator()
     {

@@ -9,9 +9,13 @@ namespace Otomasyon.Web.Ui.Parties;
 /// </summary>
 public interface IPartiesClient
 {
-    /// <summary>The cards by code when <paramref name="query"/> is null, otherwise the suggestions for it (at least 3 characters).</summary>
-    Task<ApiResult<IReadOnlyList<PartySummary>>> SearchAsync(string? query);
+    /// <summary>
+    /// The cards by code when <paramref name="query"/> is null, otherwise the suggestions for it (at least 3 characters).
+    /// Tax number and phone are filled only for holders of the details or manage permission.
+    /// </summary>
+    Task<ApiResult<IReadOnlyList<PartyListItem>>> SearchAsync(string? query);
 
+    /// <summary>The full card; without the details or manage permission its personal fields are null.</summary>
     Task<ApiResult<PartySummary>> GetAsync(Guid id);
 
     Task<ApiResult<PartySummary>> CreateAsync(SavePartyRequest request);
