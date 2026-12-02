@@ -157,6 +157,27 @@ public sealed class BranchTests(OtomasyonApiFactory factory) : IClassFixture<Oto
         Assert.Equal(HttpStatusCode.Forbidden, nobodyList.StatusCode);
     }
 
+    [Fact]
+    public async Task Only_whoever_manages_locations_sees_their_ip_ranges()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var branch = await CreateAsync(admin, new("ARALIK-GIZLI", "Aralık Gizli", BranchType.Store, ["10.20.30.0/24"]));
+        using var viewer = (await factory.SignedInWithAsync(admin, "aralik.gormez", OrganizationPermissions.BranchesView)).Client;
+        using var manager = (await factory.SignedInWithAsync(
+            admin, "aralik.gorur", OrganizationPermissions.BranchesView, OrganizationPermissions.BranchesManage)).Client;
+
+        var asViewer = (await viewer.GetFromJsonAsync<List<BranchInfo>>("/api/branches", Ct))!.Single(b => b.Id == branch.Id);
+        var asManager = (await manager.GetFromJsonAsync<List<BranchInfo>>("/api/branches", Ct))!.Single(b => b.Id == branch.Id);
+        using var update = await manager.PutAsJsonAsync(
+            $"/api/branches/{branch.Id}", new UpdateBranchRequest("Aralık Gizli", BranchType.Store, ["10.20.31.0/24"]), Ct);
+        var updated = (await update.Content.ReadFromJsonAsync<BranchInfo>(Ct))!;
+
+        Assert.Equal(("ARALIK-GIZLI", "Aralık Gizli"), (asViewer.Code, asViewer.Name));
+        Assert.Empty(asViewer.AllowedIpRanges);
+        Assert.Equal(["10.20.30.0/24"], asManager.AllowedIpRanges);
+        Assert.Equal(["10.20.31.0/24"], updated.AllowedIpRanges);
+    }
+
     private static async Task<BranchInfo> CreateAsync(HttpClient admin, CreateBranchRequest request)
     {
         using var response = await admin.PostAsJsonAsync("/api/branches", request, Ct);

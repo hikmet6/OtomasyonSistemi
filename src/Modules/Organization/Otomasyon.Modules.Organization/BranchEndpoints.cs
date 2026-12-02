@@ -1,4 +1,6 @@
+using System.Security.Claims;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -33,11 +35,37 @@ internal static class BranchEndpoints
         manage.MapPut("/{id:guid}", UpdateAsync);
     }
 
-    private static async Task<IResult> ListAsync(IBranchDirectory directory, CancellationToken cancellationToken) =>
-        Results.Ok(await directory.ListAsync(cancellationToken));
+    private static async Task<IResult> ListAsync(
+        IBranchDirectory directory, ClaimsPrincipal user, IAuthorizationService authorization, CancellationToken cancellationToken)
+    {
+        var branches = await directory.ListAsync(cancellationToken);
+        IReadOnlyList<BranchInfo> visible = await CanSeeRangesAsync(user, authorization) ? branches : [.. branches.Select(WithoutRanges)];
+        return Results.Ok(visible);
+    }
+
+    /// <summary>
+    /// Whether the caller may see the locations' IP ranges, which map the work network; without the
+    /// manage permission they come back empty. <see cref="IBranchDirectory"/> keeps them for other modules.
+    /// </summary>
+    private static async Task<bool> CanSeeRangesAsync(ClaimsPrincipal user, IAuthorizationService authorization) =>
+        (await authorization.AuthorizeAsync(user, PermissionPolicy.For(OrganizationPermissions.BranchesManage))).Succeeded;
+
+    private static BranchInfo WithoutRanges(BranchInfo branch) => branch with { AllowedIpRanges = [] };
+
+    /// <summary>The saved location as the caller may see it (create and update already need the manage permission).</summary>
+    private static async Task<BranchInfo> ForCallerAsync(Branch branch, ClaimsPrincipal user, IAuthorizationService authorization)
+    {
+        var info = BranchDirectory.ToInfo(branch);
+        return await CanSeeRangesAsync(user, authorization) ? info : WithoutRanges(info);
+    }
 
     private static async Task<IResult> CreateAsync(
-        CreateBranchRequest request, OrganizationDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
+        CreateBranchRequest request,
+        OrganizationDbContext db,
+        ICompanyDirectory company,
+        ClaimsPrincipal user,
+        IAuthorizationService authorization,
+        CancellationToken cancellationToken)
     {
         // The invariant culture keeps an i an i; Turkish casing would turn it into İ.
         var code = (request.Code ?? string.Empty).Trim().ToUpperInvariant();
@@ -71,11 +99,16 @@ internal static class BranchEndpoints
             return ApiProblems.Validation("code", "Bu kodlu bir lokasyon zaten var.");
         }
 
-        return Results.Created($"/api/branches/{branch.Id}", BranchDirectory.ToInfo(branch));
+        return Results.Created($"/api/branches/{branch.Id}", await ForCallerAsync(branch, user, authorization));
     }
 
     private static async Task<IResult> UpdateAsync(
-        Guid id, UpdateBranchRequest request, OrganizationDbContext db, CancellationToken cancellationToken)
+        Guid id,
+        UpdateBranchRequest request,
+        OrganizationDbContext db,
+        ClaimsPrincipal user,
+        IAuthorizationService authorization,
+        CancellationToken cancellationToken)
     {
         var branch = await db.Branches.SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
         if (branch is null)
@@ -90,7 +123,7 @@ internal static class BranchEndpoints
 
         branch.HasReservedArea = request.HasReservedArea;
         await db.SaveChangesAsync(cancellationToken);
-        return Results.Ok(BranchDirectory.ToInfo(branch));
+        return Results.Ok(await ForCallerAsync(branch, user, authorization));
     }
 
     /// <summary>Checks the shared fields and, when they are fine, copies them onto the location.</summary>

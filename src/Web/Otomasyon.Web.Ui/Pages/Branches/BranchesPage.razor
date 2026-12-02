@@ -27,7 +27,11 @@
             <MudTh>Kod</MudTh>
             <MudTh>Ad</MudTh>
             <MudTh>Tür</MudTh>
-            <MudTh>İzinli IP aralıkları</MudTh>
+            @* The API sends the ranges only to whoever manages locations; the column would read "none" for anyone else. *@
+            @if (canManage(auth.User))
+            {
+                <MudTh>İzinli IP aralıkları</MudTh>
+            }
             <MudTh>Ayrılanlar alanı</MudTh>
             @if (canManage(auth.User))
             {
@@ -38,16 +42,19 @@
             <MudTd DataLabel="Kod">@context.Code</MudTd>
             <MudTd DataLabel="Ad">@context.Name</MudTd>
             <MudTd DataLabel="Tür">@BranchNames.TypeOf(context.Type)</MudTd>
-            <MudTd DataLabel="İzinli IP aralıkları">
-                @if (context.AllowedIpRanges.Count == 0)
-                {
-                    <MudText Typo="Typo.body2">—</MudText>
-                }
-                @foreach (var range in context.AllowedIpRanges)
-                {
-                    <MudChip T="string" Size="Size.Small">@range</MudChip>
-                }
-            </MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İzinli IP aralıkları">
+                    @if (context.AllowedIpRanges.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2">—</MudText>
+                    }
+                    @foreach (var range in context.AllowedIpRanges)
+                    {
+                        <MudChip T="string" Size="Size.Small">@range</MudChip>
+                    }
+                </MudTd>
+            }
             <MudTd DataLabel="Ayrılanlar alanı">@(context.HasReservedArea ? "Açık" : "Kapalı")</MudTd>
             @if (canManage(auth.User))
             {
