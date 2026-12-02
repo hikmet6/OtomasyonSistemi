@@ -45,12 +45,17 @@ internal static class RoleEndpoints
     }
 
     private static async Task<IResult> SetPermissionsAsync(
-        Guid id, SetRolePermissionsRequest request, IdentityModuleDbContext db, CancellationToken cancellationToken)
+        Guid id, SetRolePermissionsRequest request, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken)
     {
         var role = await db.Roles.FindAsync([id], cancellationToken);
         if (role is null)
         {
             return Results.NotFound();
+        }
+
+        if (await guard.ProtectAdministratorRoleAsync(role) is { } refused)
+        {
+            return refused;
         }
 
         if (role.Name == IdentitySetup.AdministratorRole)
@@ -66,6 +71,15 @@ internal static class RoleEndpoints
 
         // Only what changed is written, so unchanged grants keep who granted them and when.
         var stored = await db.RolePermissions.Where(g => g.RoleId == id).ToDictionaryAsync(g => g.PermissionKey, StringComparer.Ordinal, cancellationToken);
+
+        // Only what the request adds (a new key or a new channel) is checked against what the caller holds.
+        var added = request.Permissions.Select(wanted =>
+            (wanted.Key, wanted.Channels & ~(stored.TryGetValue(wanted.Key, out var grant) ? grant.Channels : Channels.None)));
+        if (await guard.CheckGrantsAsync(added, cancellationToken) is { } notHeld)
+        {
+            return notHeld;
+        }
+
         foreach (var wanted in request.Permissions)
         {
             if (stored.Remove(wanted.Key, out var grant))

@@ -33,9 +33,15 @@ internal static class UserEndpoints
         SetUserPermissionsRequest request,
         UserManager<AppUser> users,
         IdentityModuleDbContext db,
+        EscalationGuard guard,
         CancellationToken cancellationToken) =>
         WithUserAsync(id, users, async user =>
         {
+            if (await guard.ProtectAdministratorAsync(user) is { } refused)
+            {
+                return refused;
+            }
+
             if (request.Permissions.Any(p => p.Effect == UserPermissionEffect.Deny) && await AdministratorGuard.IsAdministratorAsync(users, user))
             {
                 return ApiProblems.Validation("permissions", "Yönetici rolündeki kullanıcıya kişisel Engelle verilemez.");
@@ -49,6 +55,11 @@ internal static class UserEndpoints
 
             // Only what changed is written, so unchanged entries keep who set them and when.
             var stored = await db.UserPermissions.Where(p => p.UserId == id).ToDictionaryAsync(p => (p.PermissionKey, p.Effect), cancellationToken);
+            if (await guard.CheckGrantsAsync(Handed(stored, request.Permissions), cancellationToken) is { } notHeld)
+            {
+                return notHeld;
+            }
+
             foreach (var wanted in request.Permissions)
             {
                 if (stored.Remove((wanted.Key, wanted.Effect), out var entry))
@@ -66,10 +77,44 @@ internal static class UserEndpoints
             return Results.NoContent();
         });
 
+    /// <summary>
+    /// What a change of personal permissions hands out: new Grant channels, and Deny channels taken
+    /// away, which give back whatever the roles grant there.
+    /// </summary>
+    private static IEnumerable<(string Key, Channels Channels)> Handed(
+        Dictionary<(string Key, UserPermissionEffect Effect), UserPermission> stored, IReadOnlyList<UserPermissionGrant> wanted)
+    {
+        Channels ChannelsOf(IEnumerable<(string Key, Channels Channels, UserPermissionEffect Effect)> entries, string key, UserPermissionEffect effect) =>
+            entries.Where(e => e.Key == key && e.Effect == effect).Aggregate(Channels.None, (all, e) => all | e.Channels);
+
+        var before = stored.Values.Select(p => (p.PermissionKey, p.Channels, p.Effect)).ToList();
+        var after = wanted.Select(p => (p.Key, p.Channels, p.Effect)).ToList();
+
+        foreach (var grant in after.Where(p => p.Effect == UserPermissionEffect.Grant))
+        {
+            yield return (grant.Key, grant.Channels & ~ChannelsOf(before, grant.Key, UserPermissionEffect.Grant));
+        }
+
+        foreach (var deny in before.Where(p => p.Effect == UserPermissionEffect.Deny))
+        {
+            yield return (deny.PermissionKey, deny.Channels & ~ChannelsOf(after, deny.PermissionKey, UserPermissionEffect.Deny));
+        }
+    }
+
     private static Task<IResult> SetRolesAsync(
-        Guid id, SetUserRolesRequest request, UserManager<AppUser> users, RoleManager<AppRole> roles) =>
+        Guid id,
+        SetUserRolesRequest request,
+        UserManager<AppUser> users,
+        RoleManager<AppRole> roles,
+        EscalationGuard guard,
+        CancellationToken cancellationToken) =>
         WithUserAsync(id, users, async user =>
         {
+            if (await guard.ProtectAdministratorAsync(user) is { } refused)
+            {
+                return refused;
+            }
+
             var wanted = await RoleNamesAsync(roles, request.RoleIds);
             if (wanted is null)
             {
@@ -82,6 +127,11 @@ internal static class UserEndpoints
             }
 
             var current = await users.GetRolesAsync(user);
+            if (await guard.CheckRoleChangeAsync([.. current], wanted, cancellationToken) is { } notAllowed)
+            {
+                return notAllowed;
+            }
+
             var removed = await users.RemoveFromRolesAsync(user, current.Except(wanted));
             if (!removed.Succeeded)
             {
@@ -92,9 +142,12 @@ internal static class UserEndpoints
             return added.Succeeded ? Results.NoContent() : ApiProblems.From(added);
         });
 
-    /// <summary>Every role by id and name, so whoever manages users can pick roles without managing the roles themselves.</summary>
-    private static async Task<IResult> AssignableRolesAsync(RoleManager<AppRole> roles, CancellationToken cancellationToken) =>
-        Results.Ok(await roles.Roles.OrderBy(role => role.Name).Select(role => new RoleReference(role.Id, role.Name!)).ToListAsync(cancellationToken));
+    /// <summary>
+    /// The roles the caller may assign, by id and name, so whoever manages users can pick roles without
+    /// managing the roles themselves: every role for an administrator, otherwise those holding nothing the caller lacks.
+    /// </summary>
+    private static async Task<IResult> AssignableRolesAsync(EscalationGuard guard, CancellationToken cancellationToken) =>
+        Results.Ok(await guard.AssignableRolesAsync(cancellationToken));
 
     private static async Task<IResult> ListAsync(UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken)
     {
@@ -103,12 +156,22 @@ internal static class UserEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        CreateUserRequest request, UserManager<AppUser> users, RoleManager<AppRole> roles, IdentityModuleDbContext db, CancellationToken cancellationToken)
+        CreateUserRequest request,
+        UserManager<AppUser> users,
+        RoleManager<AppRole> roles,
+        IdentityModuleDbContext db,
+        EscalationGuard guard,
+        CancellationToken cancellationToken)
     {
         var roleNames = await RoleNamesAsync(roles, request.RoleIds ?? []);
         if (roleNames is null)
         {
             return UnknownRole();
+        }
+
+        if (await guard.CheckRoleChangeAsync([], roleNames, cancellationToken) is { } notAllowed)
+        {
+            return notAllowed;
         }
 
         var user = new AppUser
@@ -155,9 +218,14 @@ internal static class UserEndpoints
     private static IResult UnknownRole() => ApiProblems.Validation("roleIds", "Böyle bir rol yok.");
 
     private static Task<IResult> UpdateAsync(
-        Guid id, UpdateUserRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken) =>
+        Guid id, UpdateUserRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken) =>
         WithUserAsync(id, users, async user =>
         {
+            if (await guard.ProtectAdministratorAsync(user) is { } refused)
+            {
+                return refused;
+            }
+
             if (request.WorkNetworkOnly is true && !user.WorkNetworkOnly && await AdministratorGuard.IsLastActiveAdministratorAsync(users, user))
             {
                 return ApiProblems.Validation("workNetworkOnly", "Son aktif yönetici yalnızca işyeri ağına kısıtlanamaz.");
@@ -173,9 +241,14 @@ internal static class UserEndpoints
         });
 
     private static Task<IResult> SetStatusAsync(
-        Guid id, SetUserStatusRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken) =>
+        Guid id, SetUserStatusRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken) =>
         WithUserAsync(id, users, async user =>
         {
+            if (await guard.ProtectAdministratorAsync(user) is { } refused)
+            {
+                return refused;
+            }
+
             if (!request.IsActive && await AdministratorGuard.IsLastActiveAdministratorAsync(users, user))
             {
                 return ApiProblems.Validation("isActive", "Son aktif yönetici pasife alınamaz.");
@@ -188,9 +261,14 @@ internal static class UserEndpoints
             return result.Succeeded ? Results.Ok((await ToSummariesAsync([user], db, cancellationToken))[0]) : ApiProblems.From(result);
         });
 
-    private static Task<IResult> ResetPasswordAsync(Guid id, ResetPasswordRequest request, UserManager<AppUser> users) =>
+    private static Task<IResult> ResetPasswordAsync(Guid id, ResetPasswordRequest request, UserManager<AppUser> users, EscalationGuard guard) =>
         WithUserAsync(id, users, async user =>
         {
+            if (await guard.ProtectAdministratorAsync(user) is { } refused)
+            {
+                return refused;
+            }
+
             // The token route validates the new password before touching the old one and renews the
             // security stamp, which ends the user's open sessions.
             var token = await users.GeneratePasswordResetTokenAsync(user);

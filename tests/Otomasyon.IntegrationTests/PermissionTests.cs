@@ -282,7 +282,7 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
         using var catalogAnonymous = await anonymous.GetAsync("/api/permissions", Ct);
 
         Assert.Contains(roles!, role => role.Id == managerRole.Id && role.Name == "Atanabilir Rol Deneme");
-        Assert.Contains(roles!, role => role.Name == "Yönetici");
+        Assert.DoesNotContain(roles!, role => role.Name == "Yönetici");
         Assert.Equal(HttpStatusCode.Forbidden, asViewer.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, asAnonymous.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, rolesEndpoint.StatusCode);

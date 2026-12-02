@@ -85,12 +85,14 @@ internal sealed class ApiHttp(HttpClient http)
     /// <summary>The API's Turkish validation messages when it sent them, otherwise a message for the status.</summary>
     private static async Task<List<string>> ErrorsAsync(HttpResponseMessage response)
     {
-        if (response.StatusCode == HttpStatusCode.Conflict)
+        // A 409 says why in its detail; a 403 the API explains (e.g. an administrator-only change) in its title.
+        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden)
         {
             try
             {
+                var member = response.StatusCode == HttpStatusCode.Conflict ? "detail" : "title";
                 using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-                if (document.RootElement.TryGetProperty("detail", out var detail) && detail.GetString() is { Length: > 0 } text)
+                if (document.RootElement.TryGetProperty(member, out var detail) && detail.GetString() is { Length: > 0 } text)
                 {
                     return [text];
                 }

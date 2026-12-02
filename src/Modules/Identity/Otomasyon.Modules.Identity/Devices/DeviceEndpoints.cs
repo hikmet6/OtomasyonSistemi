@@ -73,12 +73,18 @@ internal static class DeviceEndpoints
         DeviceCookie cookie,
         IdentityModuleDbContext db,
         IBranchDirectory branches,
+        EscalationGuard guard,
         CancellationToken cancellationToken)
     {
         var device = await db.RegisteredDevices.Include(d => d.AllowedUsers).SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
         if (device is null)
         {
             return Results.NotFound();
+        }
+
+        if (await guard.ProtectAdministratorDeviceAsync(device, revoking: false, request.AllowAllUsers, request.AllowedUserIds ?? []) is { } refused)
+        {
+            return refused;
         }
 
         var name = request.Name?.Trim() ?? string.Empty;
@@ -139,12 +145,18 @@ internal static class DeviceEndpoints
     }
 
     /// <summary>Takes a device out of use; its open sessions fail their next request.</summary>
-    private static async Task<IResult> RevokeAsync(Guid id, DeviceCookie cookie, IdentityModuleDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> RevokeAsync(
+        Guid id, DeviceCookie cookie, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken)
     {
-        var device = await db.RegisteredDevices.FindAsync([id], cancellationToken);
+        var device = await db.RegisteredDevices.Include(d => d.AllowedUsers).SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
         if (device is null)
         {
             return Results.NotFound();
+        }
+
+        if (await guard.ProtectAdministratorDeviceAsync(device, revoking: true) is { } refused)
+        {
+            return refused;
         }
 
         if (cookie.DeviceId == id)

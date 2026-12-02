@@ -39,11 +39,18 @@ internal static class BranchAccessEndpoints
         SetUserBranchAccessRequest request,
         IdentityModuleDbContext db,
         IBranchDirectory branches,
+        EscalationGuard guard,
         CancellationToken cancellationToken)
     {
-        if (!await db.Users.AnyAsync(u => u.Id == id, cancellationToken))
+        var user = await db.Users.FindAsync([id], cancellationToken);
+        if (user is null)
         {
             return Results.NotFound();
+        }
+
+        if (await guard.ProtectAdministratorAsync(user) is { } refused)
+        {
+            return refused;
         }
 
         var wanted = request.Access ?? [];

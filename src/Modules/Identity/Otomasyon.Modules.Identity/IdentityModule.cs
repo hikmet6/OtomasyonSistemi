@@ -82,6 +82,7 @@ public static class IdentityModule
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         services.AddScoped<IAuthorizationHandler, PermissionHandler>();
         services.AddScoped<PermissionEvaluator>();
+        services.AddScoped<EscalationGuard>();
 
         // The device cookie is protected with the same Data Protection key ring as the session cookie.
         services.AddDataProtection();
