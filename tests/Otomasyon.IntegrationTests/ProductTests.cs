@@ -348,6 +348,83 @@ public sealed class ProductTests(OtomasyonApiFactory factory) : IClassFixture<Ot
         await BranchTests.AssertValidationAsync(notSupplier, "preferredSupplierId");
     }
 
+
+    [Fact]
+    public async Task An_inactive_supplier_cannot_be_chosen_as_the_preferred_supplier()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var supplier = await admin.CreatePartyAsync(isSupplier: true);
+        using var passive = await admin.PutAsJsonAsync($"/api/parties/{supplier.Id}", new Otomasyon.Modules.Parties.Contracts.SavePartyRequest(
+            supplier.Title, supplier.Kind, IsSupplier: true, IsActive: false), Ct);
+        Assert.Equal(HttpStatusCode.OK, passive.StatusCode);
+
+        using var response = await admin.PostAsJsonAsync("/api/products", setup.ProductRequest("TED-PASIF") with { PreferredSupplierId = supplier.Id }, Ct);
+
+        await BranchTests.AssertValidationAsync(response, "preferredSupplierId");
+    }
+
+    [Fact]
+    public async Task A_clash_on_the_internal_code_is_not_reported_as_a_barcode_problem()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon");
+        await using (var connection = new Microsoft.Data.SqlClient.SqlConnection(connectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var insert = connection.CreateCommand();
+            // A card already holds the code the counter will hand out next.
+            insert.CommandText =
+                "INSERT INTO catalog.Products (Id, CompanyId, InternalCode, CategoryId, BrandId, Designation, NormalizedDesignation, Name, UnitId, TrackingType, IsActive, CreatedAt) " +
+                $"SELECT NEWID(), CompanyId, '{setup.Category.CodePrefix}-000001', Id, '{setup.Brand.Id}', 'X', 'X', 'X', '{setup.Unit.Id}', 0, 1, SYSDATETIMEOFFSET() " +
+                $"FROM catalog.Categories WHERE Id = '{setup.Category.Id}'";
+            await insert.ExecuteNonQueryAsync(Ct);
+        }
+
+        using var response = await admin.PostAsJsonAsync("/api/products", setup.ProductRequest("CLASH-1") with { Barcodes = ["777" + Guid.NewGuid().ToString("N")[..8]] }, Ct);
+
+        await BranchTests.AssertValidationAsync(response, "internalCode");
+    }
+
+    [Fact]
+    public async Task A_stale_update_is_refused_with_a_conflict_and_the_other_users_changes_survive()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var product = await admin.CreateProductAsync(setup.ProductRequest("RV-1") with { Barcodes = ["rv" + Guid.NewGuid().ToString("N")[..8]] });
+        Assert.NotEmpty(product.RowVersion);
+
+        using var first = await admin.PutAsJsonAsync($"/api/products/{product.Id}", setup.ProductRequest("RV-1", "Birinci") with { RowVersion = product.RowVersion }, Ct);
+        var firstSaved = await first.Content.ReadFromJsonAsync<ProductSummary>(Ct);
+        using var stale = await admin.PutAsJsonAsync($"/api/products/{product.Id}", setup.ProductRequest("RV-1", "İkinci") with { RowVersion = product.RowVersion }, Ct);
+        var staleText = await stale.Content.ReadAsStringAsync(Ct);
+        using var fresh = await admin.PutAsJsonAsync($"/api/products/{product.Id}", setup.ProductRequest("RV-1", "Üçüncü") with { RowVersion = firstSaved!.RowVersion }, Ct);
+        var kept = await admin.GetFromJsonAsync<ProductSummary>($"/api/products/{product.Id}", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.NotEqual(product.RowVersion, firstSaved!.RowVersion);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Contains("başka biri tarafından değiştirildi", staleText, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
+        Assert.Equal("Üçüncü", kept!.Name);
+    }
+
+    [Fact]
+    public async Task A_stale_update_that_only_changes_the_children_is_refused_too()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var product = await admin.CreateProductAsync(setup.ProductRequest("RV-2"));
+        var barcode = "rw" + Guid.NewGuid().ToString("N")[..8];
+        using var other = await admin.PutAsJsonAsync($"/api/products/{product.Id}", setup.ProductRequest("RV-2") with { Barcodes = [barcode], RowVersion = product.RowVersion }, Ct);
+
+        using var stale = await admin.PutAsJsonAsync($"/api/products/{product.Id}", setup.ProductRequest("RV-2") with { RowVersion = product.RowVersion }, Ct);
+        var kept = await admin.GetFromJsonAsync<ProductSummary>($"/api/products/{product.Id}", Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal([barcode], kept!.Barcodes);
+    }
     [Fact]
     public async Task Minimum_and_maximum_are_kept_per_location_and_checked_against_the_locations()
     {

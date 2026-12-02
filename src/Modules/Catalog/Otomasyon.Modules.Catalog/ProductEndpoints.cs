@@ -118,7 +118,7 @@ internal static class ProductEndpoints
         var prefix = await db.Categories.AsNoTracking().Where(c => c.Id == product.CategoryId).Select(c => c.CodePrefix).SingleAsync(cancellationToken);
         product.InternalCode = ProductRules.InternalCodeFor(prefix, await db.NextNumberAsync(product.CategoryId, cancellationToken));
         db.Products.Add(product);
-        return await ApiProblems.SaveUniqueAsync(db, "barcodes", "Bu barkod başka bir kartta kayıtlı.", cancellationToken)
+        return await SaveAsync(db, cancellationToken)
             ?? Results.Created($"/api/products/{product.Id}", ToSummary(product, showPrice));
     }
 
@@ -140,9 +140,29 @@ internal static class ProductEndpoints
 
         // Even when only a barcode or a level changed, the card itself counts as changed (who and when).
         db.Entry(product).State = EntityState.Modified;
-        return await ApiProblems.SaveUniqueAsync(db, "barcodes", "Bu barkod başka bir kartta kayıtlı.", cancellationToken)
-            ?? Results.Ok(ToSummary(product, showPrice));
+        if (request.RowVersion is { } version)
+        {
+            db.Entry(product).Property(p => p.RowVersion).OriginalValue = version;
+        }
+
+        try
+        {
+            return await SaveAsync(db, cancellationToken) ?? Results.Ok(ToSummary(product, showPrice));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: StaleMessage);
+        }
     }
+
+    private const string StaleMessage = "Kart siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
+    /// <summary>Only a barcode taken by another card and a clash of the generated internal code are reported as validation errors.</summary>
+    private static Task<IResult?> SaveAsync(CatalogDbContext db, CancellationToken cancellationToken) =>
+        ApiProblems.SaveUniqueAsync(
+            db, cancellationToken,
+            new ApiProblems.UniqueIndex("IX_ProductBarcode_Barcode", "barcodes", "Bu barkod başka bir kartta kayıtlı."),
+            new ApiProblems.UniqueIndex("IX_Products_CompanyId_InternalCode", "internalCode", "İç kod başka bir kartla çakıştı; tekrar deneyin."));
 
     private sealed record Context(CatalogDbContext Db, IBranchDirectory Branches, IPartyDirectory Parties, bool ShowPrice);
 
@@ -229,9 +249,9 @@ internal static class ProductEndpoints
         }
 
         if (request.PreferredSupplierId is { } supplierId && supplierId != product.PreferredSupplierId
-            && await context.Parties.FindAsync(supplierId, cancellationToken) is not { IsSupplier: true })
+            && await context.Parties.FindAsync(supplierId, cancellationToken) is not { IsSupplier: true, IsActive: true })
         {
-            return ApiProblems.Validation("preferredSupplierId", "Tercih edilen tedarikçi, tedarikçi olarak işaretli bir cari olmalı.");
+            return ApiProblems.Validation("preferredSupplierId", "Tercih edilen tedarikçi, tedarikçi olarak işaretli, aktif bir cari olmalı.");
         }
 
         var barcodes = await BarcodesAsync(request.Barcodes, product.Id, db, cancellationToken);
@@ -519,5 +539,5 @@ internal static class ProductEndpoints
             [.. p.AltCodes.OrderBy(a => a.Kind).ThenBy(a => a.Code, StringComparer.Ordinal).Select(a => new AltCode(a.Code, a.Kind))],
             [.. p.Units.OrderBy(u => u.UnitId).Select(u => new ProductUnit(u.UnitId, u.Factor))],
             [.. p.LocationLevels.OrderBy(l => l.BranchId).Select(l => new LocationLevel(l.BranchId, l.Min, l.Max))],
-            p.CreatedAt, p.UpdatedAt);
+            p.CreatedAt, p.UpdatedAt, p.RowVersion);
 }

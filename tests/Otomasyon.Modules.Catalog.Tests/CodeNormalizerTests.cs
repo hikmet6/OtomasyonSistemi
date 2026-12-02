@@ -61,4 +61,15 @@ public sealed class CodeNormalizerTests
 
     [Fact]
     public void A_null_code_is_empty() => Assert.Equal(string.Empty, CodeNormalizer.Normalize(null));
+
+    [Theory]
+    [InlineData("62/", "62")] // a trailing slash has no digit after it
+    [InlineData("/62", "62")] // a leading slash has no digit before it
+    [InlineData("62//22", "6222")] // neither slash sits between two digits
+    [InlineData("1/2\"", "1/2\"")] // an inch fraction keeps its slash and the inch mark
+    [InlineData("", "")]
+    [InlineData("   \t ", "")]
+    [InlineData("/", "")]
+    public void Edge_cases_of_slashes_and_blank_input(string input, string expected) =>
+        Assert.Equal(expected, CodeNormalizer.Normalize(input));
 }

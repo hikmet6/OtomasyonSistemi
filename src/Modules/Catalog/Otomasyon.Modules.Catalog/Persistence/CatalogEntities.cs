@@ -178,6 +178,9 @@ internal sealed class Product : IAuditable
     /// <summary>A passive card is still found by searches but closed to new stock entries.</summary>
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Changes on every save; an editor that opened an older version is refused.</summary>
+    public byte[] RowVersion { get; set; } = [];
+
     public List<ProductBarcode> Barcodes { get; set; } = [];
 
     public List<ProductAltCode> AltCodes { get; set; } = [];

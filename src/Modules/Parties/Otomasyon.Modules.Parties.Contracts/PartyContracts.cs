@@ -53,10 +53,11 @@ public static class PartySearch
     public const int MinLength = 3;
 }
 
+/// <summary>The few facts other modules may know about a party; no tax number, phone or address.</summary>
+public sealed record PartyReference(Guid Id, string Code, string Name, bool IsSupplier, bool IsActive);
+
 /// <summary>What other modules ask about parties (ADR 0001); they never read the module's tables.</summary>
 public interface IPartyDirectory
 {
-    Task<PartySummary?> FindAsync(Guid id, CancellationToken cancellationToken = default);
-
-    Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<PartyReference?> FindAsync(Guid id, CancellationToken cancellationToken = default);
 }

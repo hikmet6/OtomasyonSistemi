@@ -131,12 +131,14 @@ public sealed record ProductSummary(
     IReadOnlyList<ProductUnit> Units,
     IReadOnlyList<LocationLevel> LocationLevels,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt,
+    byte[] RowVersion);
 
 /// <summary>
 /// Creates or changes a stock card. The internal code is given by the system and never changes; a blank
 /// <paramref name="Name"/> becomes the designation. Without the price permission the price fields are ignored.
-/// The lists (barcodes, alternative codes, units, location levels) replace the old ones.
+/// The lists (barcodes, alternative codes, units, location levels) replace the old ones. On an update,
+/// <paramref name="RowVersion"/> is the version the editor opened; when the card has changed since, the update is refused with 409.
 /// </summary>
 public sealed record SaveProductRequest(
     Guid? CategoryId,
@@ -154,7 +156,8 @@ public sealed record SaveProductRequest(
     IReadOnlyList<string>? Barcodes = null,
     IReadOnlyList<AltCode>? AltCodes = null,
     IReadOnlyList<ProductUnit>? Units = null,
-    IReadOnlyList<LocationLevel>? LocationLevels = null);
+    IReadOnlyList<LocationLevel>? LocationLevels = null,
+    byte[]? RowVersion = null);
 
 /// <summary>What other modules need to know about a stock card; they never read the module's tables (ADR 0001).</summary>
 public sealed record ProductInfo(

@@ -120,6 +120,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
         {
             product.HasKey(p => p.Id);
             product.Property(p => p.Id).ValueGeneratedNever();
+            product.Property(p => p.RowVersion).IsRowVersion();
             product.Property(p => p.InternalCode).HasMaxLength(ProductRules.InternalCodeLength).IsRequired();
             product.Property(p => p.Designation).HasMaxLength(ProductRules.DesignationLength).IsRequired();
             product.Property(p => p.NormalizedDesignation).HasMaxLength(ProductRules.DesignationLength).IsRequired();

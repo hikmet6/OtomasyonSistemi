@@ -287,6 +287,12 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.Property<Guid?>("PreferredSupplierId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<int>("TrackingType")
                         .HasColumnType("int");
 

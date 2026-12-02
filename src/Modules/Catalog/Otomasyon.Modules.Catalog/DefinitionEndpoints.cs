@@ -16,6 +16,28 @@ internal static class ApiProblems
     public static IResult Validation(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 
+    /// <summary>One unique index and the validation error its violation stands for.</summary>
+    public sealed record UniqueIndex(string Name, string Field, string Message);
+
+    /// <summary>
+    /// Saves, turning a violation of one of the named unique indexes into its validation error; a violation
+    /// of any other index is a bug or a race that should not be dressed up, so it is rethrown.
+    /// </summary>
+    public static async Task<IResult?> SaveUniqueAsync(DbContext db, CancellationToken cancellationToken, params UniqueIndex[] indexes)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return null;
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 } sql
+            && indexes.Any(i => sql.Message.Contains(i.Name, StringComparison.Ordinal)))
+        {
+            var index = indexes.First(i => ((SqlException)exception.InnerException).Message.Contains(i.Name, StringComparison.Ordinal));
+            return Validation(index.Field, index.Message);
+        }
+    }
+
     /// <summary>
     /// Saves, turning a unique-index violation (another request took the same value between the check and the
     /// save) into the validation error for <paramref name="field"/>; null when the save worked.
