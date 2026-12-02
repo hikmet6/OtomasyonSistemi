@@ -24,3 +24,7 @@ Blocked by: 05, 09
 ## Bağlam
 
 ADR 0003 · GLOSSARY: Muhafaza Durumu, Parti, Giriş Tarihi, Satılabilir Stok, Tahsis, Hareket
+
+## Comments
+
+**2026-12-02 — son incelemeden devralınanlar (05 sonrası).** (1) Stok oluşunca kartın temel birimi, ek birim katsayıları ve takip tipi (yok/lot/seri) serbestçe değişmemeli: aksi halde bakiyelerin anlamı sessizce değişir. Inventory.Contracts'a bir sorgu (ör. `IStockUsage.HasStockOrMovementsAsync`) eklenir, Catalog güncellemesi bu değişikliklerden önce sorar ve 400 döner. Hareket miktarları temel birimde saklanır. (2) `ProductInfo` sözleşmesine `CategoryId` ve kategorinin muhafaza takibi bilgisi eklenmeli (muhafaza takibi kategori bazında). (3) `IBranchAccess` tek lokasyon soruyor; stok listeleri için "kullanıcının görebildiği/işlem yapabildiği tüm lokasyonlar" tek çağrıda dönmeli. (4) Varsayılan bir sınama: hareket sırasında pasif kart reddi `IProductCatalog.IsActiveAsync` ile yapılır.

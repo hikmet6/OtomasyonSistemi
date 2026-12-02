@@ -27,3 +27,7 @@ Blocked by: 05, 06
 ADR 0002 · GLOSSARY: Ek Kod, Ek Kod Sözlüğü, Eşdeğerlik Sınıfı, Belirleyici Ek, Nötr Ek, Tanımsız Ek, Ana Kod Eşi, Eşdeğer, Koşullu Eşdeğer, Eşdeğer Grubu
 
 Kaynak dosyalar kullanıcıda: `ek-kodlar-SuffixListesi.xlsx` (146 ek, grup ve eşdeğerlik sınıfıyla) ve `Rulman_Kod_Esdegerlik_Tablosu.xlsx` (kurallar ve örnekler). Repoya alınmadı; bu iş başlarken istenir.
+
+## Comments
+
+**2026-12-02 — son incelemeden devralınanlar (05 sonrası).** (1) Kart kaydetme kuralları şu an `ProductEndpoints` içinde özel kod; bu iş başlamadan önce iç bir `ProductWriter`/`CategoryWriter` servisine çıkarılmalı ki eşdeğerlik anahtarı her kart kaydında tek yerde hesaplansın ve arama (08) için olay tek yerden çıksın. Endpoint dışında açılan bir kategorinin sayaç satırı olmazsa iç kod üretimi 500 verir; yazıcı servis bunu da kapsamalı. (2) 05'te kartın Ana Kodu elle seçiliyor ve tam kodla tutarlılığı denetlenmiyor; ADR 0002 ana kodun tam koddan ayrıştırılmasını söylüyor. Bu işte karar: `BaseCodeId` ayrıştırmadan türetilir, elle seçim işaretli bir istisna olarak kalır mı? (3) Kanonik kod şu an (firma, kategori) bazında benzersiz; "6204" iki kategoride olabilir. Sözlük kategori ağacında yukarı doğru çözülecekse benzersizliğin firma ya da kök kategori bazında olup olmayacağı bu işte karara bağlanır.

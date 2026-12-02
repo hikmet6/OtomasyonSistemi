@@ -18,3 +18,7 @@ Blocked by: 04, 05, 07, 09
 ## Bağlam
 
 PDF/Excel kütüphaneleri: ClosedXML (MIT). QuestPDF lisans riski nedeniyle kullanılmaz.
+
+## Comments
+
+**2026-12-02 — son incelemeden devralınanlar (05 sonrası).** Ürün içe aktarımı kartları endpoint'ten geçirmeden yazmamalı; 07'de çıkarılacak `ProductWriter`/`CategoryWriter` servisini (doğrulama, iç kod sayacı, normalize, eşdeğerlik anahtarı) kullanmalı. Yaklaşık 50 bin kart için sayaç tek tek `UPDATE ... OUTPUT` yerine kategori başına blok ayırma ile çalıştırılabilir; ölçülerek karar verilir.

@@ -24,3 +24,7 @@ Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17
 ## Bağlam
 
 ADR 0006
+
+## Comments
+
+**2026-12-02 — son incelemeden devralınanlar (go-live kapısı).** (1) Data Protection anahtarları kalıcı olmalı, ama yalnız bu yetmez: anahtarlar kaybolursa tüm cihaz çerezleri okunamaz, onaylı cihaz satırları durduğu için ilk yönetici otomatik onayı da çalışmaz ve herkes kilitlenir. Runbook'a kurtarma adımı (tüm cihazları İptal'e çekmek, otomatik onayı yeniden açar) ya da bir host komutu eklenir. (2) Caddy arkasında uzak adres 127.0.0.1 görünür; ForwardedHeaders yalnızca loopback vekilden güvenilir, izinli IP aralığı olarak 127.0.0.1/::1 girilmesi reddedilir, ikisi de testli. (3) SQL Server collation kararı (Türkçe İ/i araması) kurulumda uygulanır. (4) Yalnızca işyeri ağı bayraklı iki yönetici yanlış bir aralıkla herkesi kilitleyebilir; runbook'a SQL ile bayrak kaldırma adımı yazılır.
