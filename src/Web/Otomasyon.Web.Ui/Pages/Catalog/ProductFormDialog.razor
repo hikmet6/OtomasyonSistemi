@@ -4,7 +4,7 @@
 
 <MudDialog>
     <DialogContent>
-        <MudForm @ref="form">
+        <MudForm>
             <MudGrid Spacing="2">
                 @if (isEdit)
                 {
@@ -14,8 +14,8 @@
                     </MudItem>
                 }
                 <MudItem xs="12" sm="@(isEdit ? 4 : 6)">
-                    <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Label="Kategori" Required="true"
-                               RequiredError="Kategori seçin." Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Label="Kategori"
+                               Error="@(submitted && categoryId is null)" ErrorText="Kategori seçin." Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var (category, depth) in categoryRows)
                         {
                             <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(new string('—', depth) + (depth > 0 ? " " : string.Empty))@category.Name (@category.CodePrefix)</MudSelectItem>
@@ -33,7 +33,7 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudSelect T="Guid?" @bind-Value="brandId" Label="Marka" Required="true" RequiredError="Marka seçin."
+                    <MudSelect T="Guid?" @bind-Value="brandId" Label="Marka" Error="@(submitted && brandId is null)" ErrorText="Marka seçin."
                                Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var brand in Brands.Where(b => b.IsActive || b.Id == Product?.BrandId))
                         {
@@ -42,7 +42,7 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudTextField @bind-Value="designation" Label="Tam kod" Required="true" RequiredError="Tam kod gerekli." MaxLength="100"
+                    <MudTextField @bind-Value="designation" Label="Tam kod" Error="@(submitted && string.IsNullOrWhiteSpace(designation))" ErrorText="Tam kod gerekli." MaxLength="100"
                                   HelperText="ör. 6004 ZZ C3"
                                   AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
@@ -51,7 +51,7 @@
                                   Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 <MudItem xs="6" sm="2">
-                    <MudSelect T="Guid?" @bind-Value="unitId" Label="Temel birim" Required="true" RequiredError="Birim seçin."
+                    <MudSelect T="Guid?" @bind-Value="unitId" Label="Temel birim" Error="@(submitted && unitId is null)" ErrorText="Birim seçin."
                                Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var unit in Units)
                         {
@@ -69,18 +69,15 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudSelect T="Guid?" @bind-Value="supplierId" Label="Tercih edilen tedarikçi" Clearable="true"
-                               Variant="Variant.Outlined" Margin="Margin.Dense">
-                        @foreach (var supplier in suppliers)
-                        {
-                            <MudSelectItem T="Guid?" Value="@((Guid?)supplier.Id)">@supplier.Title (@supplier.Code)</MudSelectItem>
-                        }
-                    </MudSelect>
+                    <MudAutocomplete T="SupplierItem" @bind-Value="supplier" Label="Tercih edilen tedarikçi" Clearable="true"
+                                   SearchFunc="SearchSuppliersAsync" ToStringFunc="@(s => s?.Text ?? string.Empty)" MinCharacters="PartySearch.MinLength"
+                                   HelperText="@($"Aramak için en az {PartySearch.MinLength} karakter yazın (unvan, kod, vergi no).")"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 @if (CanSeePrice)
                 {
                     <MudItem xs="7" sm="3">
-                        <MudNumericField T="decimal?" @bind-Value="listPrice" Label="Liste fiyatı" Min="0" HideSpinButtons="true"
+                        <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="listPrice" Label="Liste fiyatı" Min="0" HideSpinButtons="true"
                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
                     </MudItem>
                     <MudItem xs="5" sm="3">
@@ -152,7 +149,7 @@
                             <MudSelectItem T="Guid?" Value="@((Guid?)unit.Id)">@unit.Name</MudSelectItem>
                         }
                     </MudSelect>
-                    <MudNumericField T="decimal?" @bind-Value="row.Factor" Label="Katsayı" Min="0" HideSpinButtons="true" Style="max-width: 140px"
+                    <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="row.Factor" Label="Katsayı" Min="0" HideSpinButtons="true" Style="max-width: 140px"
                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
                     <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Çıkar"
                                    OnClick="() => unitRows.Remove(row)" />
@@ -173,9 +170,9 @@
                             <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name</MudSelectItem>
                         }
                     </MudSelect>
-                    <MudNumericField T="decimal?" @bind-Value="row.Min" Label="Min" Min="0" HideSpinButtons="true" Style="max-width: 120px"
+                    <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="row.Min" Label="Min" Min="0" HideSpinButtons="true" Style="max-width: 120px"
                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
-                    <MudNumericField T="decimal?" @bind-Value="row.Max" Label="Maks" Min="0" HideSpinButtons="true" Style="max-width: 120px"
+                    <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="row.Max" Label="Maks" Min="0" HideSpinButtons="true" Style="max-width: 120px"
                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
                     <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Çıkar"
                                    OnClick="() => levelRows.Remove(row)" />
@@ -240,7 +237,7 @@
         public decimal? Max { get; set; }
     }
 
-    private MudForm form = default!;
+    private bool submitted;
     private bool busy;
     private string? error;
 
@@ -251,7 +248,7 @@
     private string? name;
     private Guid? unitId;
     private TrackingType trackingType = TrackingType.None;
-    private Guid? supplierId;
+    private SupplierItem? supplier;
     private decimal? listPrice;
     private string? currency;
     private string? note;
@@ -264,7 +261,6 @@
 
     private IReadOnlyList<(CategorySummary Category, int Depth)> categoryRows = [];
     private List<BaseCodeSummary> baseCodes = [];
-    private List<PartySummary> suppliers = [];
     private List<BranchInfo> branches = [];
 
     private bool isEdit => Product is not null;
@@ -281,7 +277,7 @@
             name = product.Name;
             unitId = product.UnitId;
             trackingType = product.TrackingType;
-            supplierId = product.PreferredSupplierId;
+
             listPrice = product.ListPrice;
             currency = product.Currency;
             note = product.Note;
@@ -296,10 +292,31 @@
 
         // The pickers fill from other modules; a user without access to them just gets empty choices
         // (the API still refuses what the user may not do).
-        var parties = await Parties.SearchAsync(null);
-        suppliers = parties.Succeeded ? [.. parties.Value!.Where(p => p.IsSupplier || p.Id == supplierId)] : [];
+        if (Product?.PreferredSupplierId is { } currentSupplier)
+        {
+            // The current supplier is shown by name; when the party cannot be read the choice is kept as it is.
+            var party = await Parties.GetAsync(currentSupplier);
+            supplier = new SupplierItem(currentSupplier, party.Succeeded ? $"{party.Value!.Title} ({party.Value.Code})" : "(cari bilgisi alınamadı)");
+        }
+
         var locations = await Organization.GetBranchesAsync();
         branches = locations.Succeeded ? [.. locations.Value!] : [];
+    }
+
+    private sealed record SupplierItem(Guid Id, string Text);
+
+    /// <summary>Searches the parties (at least 3 characters) and keeps the active suppliers.</summary>
+    private async Task<IEnumerable<SupplierItem>> SearchSuppliersAsync(string? text, CancellationToken cancellationToken)
+    {
+        if (text is null || text.Trim().Length < PartySearch.MinLength)
+        {
+            return [];
+        }
+
+        var result = await Parties.SearchAsync(text.Trim());
+        return result.Succeeded
+            ? result.Value!.Where(p => p.IsSupplier && p.IsActive).Select(p => new SupplierItem(p.Id, $"{p.Title} ({p.Code})")).ToList()
+            : [];
     }
 
     private async Task OnCategoryChangedAsync(Guid? id)
@@ -343,8 +360,8 @@
     private async Task SaveAsync()
     {
         AddBarcode(); // A typed but not yet added barcode is not lost.
-        await form.ValidateAsync();
-        if (!form.IsValid || brandId is not { } brand || unitId is not { } unit)
+        submitted = true;
+        if (string.IsNullOrWhiteSpace(designation) || categoryId is null || brandId is not { } brand || unitId is not { } unit)
         {
             return;
         }
@@ -353,12 +370,13 @@
         error = null;
         var request = new SaveProductRequest(
             categoryId, baseCodeId, brand, designation.Trim(), string.IsNullOrWhiteSpace(name) ? null : name.Trim(), unit, trackingType,
-            supplierId, CanSeePrice ? listPrice : null, CanSeePrice ? currency : null,
+            supplier?.Id, CanSeePrice ? listPrice : null, CanSeePrice ? currency : null,
             string.IsNullOrWhiteSpace(note) ? null : note.Trim(), isActive,
             [.. barcodes],
             [.. altCodes.Where(a => !string.IsNullOrWhiteSpace(a.Code)).Select(a => new AltCode(a.Code.Trim(), a.Kind))],
             [.. unitRows.Where(r => r.UnitId is not null).Select(r => new ProductUnit(r.UnitId!.Value, r.Factor ?? 0))],
-            [.. levelRows.Where(r => r.BranchId is not null).Select(r => new LocationLevel(r.BranchId!.Value, r.Min, r.Max))]);
+            [.. levelRows.Where(r => r.BranchId is not null).Select(r => new LocationLevel(r.BranchId!.Value, r.Min, r.Max))],
+            Product?.RowVersion);
 
         ApiResult result = Product is null
             ? await Client.CreateProductAsync(request)

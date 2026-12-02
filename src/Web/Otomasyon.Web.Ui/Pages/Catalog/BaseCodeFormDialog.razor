@@ -2,15 +2,15 @@
 
 <MudDialog>
     <DialogContent>
-        <MudForm @ref="form">
-            <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChanged" Label="Kategori" Required="true"
-                       RequiredError="Kategori seçin." Variant="Variant.Outlined" Margin="Margin.Dense">
+        <MudForm>
+            <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChanged" Label="Kategori"
+                       Error="@(submitted && categoryId is null)" ErrorText="Kategori seçin." Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var (category, depth) in categoryRows)
                 {
                     <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(new string('—', depth) + (depth > 0 ? " " : string.Empty))@category.Name</MudSelectItem>
                 }
             </MudSelect>
-            <MudTextField @bind-Value="code" Label="Ana kod" Required="true" RequiredError="Ana kod gerekli." MaxLength="60"
+            <MudTextField @bind-Value="code" Label="Ana kod" Error="@(submitted && string.IsNullOrWhiteSpace(code))" ErrorText="Ana kod gerekli." MaxLength="60"
                           HelperText="ör. 6004, SPC 5300 Lw. Boşluk, tire ve nokta karşılaştırmada önemsizdir."
                           AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
 
@@ -22,7 +22,7 @@
                     var row = values[attribute.Id];
                     if (attribute.ValueType == AttributeValueType.Number)
                     {
-                        <MudNumericField T="decimal?" @bind-Value="row.Number" Label="@Label(attribute)" HideSpinButtons="true"
+                        <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="row.Number" Label="@Label(attribute)" HideSpinButtons="true"
                                          HelperText="@(attribute.IncludedInBaseCode ? "Ana kodu oluşturan özellik" : null)"
                                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
                     }
@@ -73,7 +73,7 @@
         public string? Text { get; set; }
     }
 
-    private MudForm form = default!;
+    private bool submitted;
     private bool busy;
     private string? error;
     private string code = string.Empty;
@@ -122,8 +122,8 @@
 
     private async Task SaveAsync()
     {
-        await form.ValidateAsync();
-        if (!form.IsValid || categoryId is not { } category)
+        submitted = true;
+        if (string.IsNullOrWhiteSpace(code) || categoryId is not { } category)
         {
             return;
         }

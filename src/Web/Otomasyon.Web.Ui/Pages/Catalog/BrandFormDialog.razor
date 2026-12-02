@@ -2,8 +2,8 @@
 
 <MudDialog>
     <DialogContent>
-        <MudForm @ref="form">
-            <MudTextField @bind-Value="name" Label="Ad" Required="true" RequiredError="Ad gerekli." MaxLength="100"
+        <MudForm>
+            <MudTextField @bind-Value="name" Label="Ad" Error="@(submitted && string.IsNullOrWhiteSpace(name))" ErrorText="Ad gerekli." MaxLength="100"
                           AutoFocus="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
             @if (Brand is not null)
             {
@@ -31,7 +31,7 @@
     [Parameter]
     public BrandSummary? Brand { get; set; }
 
-    private MudForm form = default!;
+    private bool submitted;
     private bool busy;
     private string? error;
     private string name = string.Empty;
@@ -48,8 +48,8 @@
 
     private async Task SaveAsync()
     {
-        await form.ValidateAsync();
-        if (!form.IsValid)
+        submitted = true;
+        if (string.IsNullOrWhiteSpace(name))
         {
             return;
         }

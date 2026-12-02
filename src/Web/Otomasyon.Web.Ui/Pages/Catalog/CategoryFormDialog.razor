@@ -2,14 +2,14 @@
 
 <MudDialog>
     <DialogContent>
-        <MudForm @ref="form">
+        <MudForm>
             <MudGrid Spacing="2">
                 <MudItem xs="12" sm="8">
-                    <MudTextField @bind-Value="name" Label="Ad" Required="true" RequiredError="Ad gerekli." MaxLength="100"
+                    <MudTextField @bind-Value="name" Label="Ad" Error="@(submitted && string.IsNullOrWhiteSpace(name))" ErrorText="Ad gerekli." MaxLength="100"
                                   AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 <MudItem xs="12" sm="4">
-                    <MudTextField @bind-Value="codePrefix" Label="Kod öneki" Required="true" RequiredError="Kod öneki gerekli." MaxLength="6"
+                    <MudTextField @bind-Value="codePrefix" Label="Kod öneki" Error="@(submitted && string.IsNullOrWhiteSpace(codePrefix))" ErrorText="Kod öneki gerekli." MaxLength="6"
                                   HelperText="2-6 harf/rakam, ör. RLM"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
@@ -23,7 +23,7 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="6" sm="3">
-                    <MudNumericField T="int" @bind-Value="targetMonths" Label="Hedef ay" Min="1" Max="120"
+                    <MudNumericField T="int" Culture="CatalogNames.Culture" @bind-Value="targetMonths" Label="Hedef ay" Min="1" Max="120"
                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 <MudItem xs="6" sm="3">
@@ -109,7 +109,7 @@
         public bool IsSearchable { get; set; }
     }
 
-    private MudForm form = default!;
+    private bool submitted;
     private bool busy;
     private string? error;
 
@@ -171,8 +171,8 @@
 
     private async Task SaveAsync()
     {
-        await form.ValidateAsync();
-        if (!form.IsValid)
+        submitted = true;
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(codePrefix))
         {
             return;
         }

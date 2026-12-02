@@ -70,7 +70,7 @@
             <MudTd DataLabel="Birim">@units.FirstOrDefault(u => u.Id == context.UnitId)?.Symbol</MudTd>
             @if (canSeePrice(auth.User))
             {
-                <MudTd DataLabel="Liste fiyatı">@(context.ListPrice is { } price ? $"{price:N2} {context.Currency}" : "—")</MudTd>
+                <MudTd DataLabel="Liste fiyatı">@(context.ListPrice is { } price ? $"{price.ToString("N2", CatalogNames.Culture)} {context.Currency}" : "—")</MudTd>
             }
             <MudTd DataLabel="Durum">
                 <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">

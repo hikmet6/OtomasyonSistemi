@@ -26,6 +26,25 @@ internal sealed class ApiHttp(HttpClient http)
         }
     }
 
+    public async Task<ApiResult<T>> GetAsync<T>(string url)
+    {
+        try
+        {
+            using var response = await http.GetAsync(url);
+            if (!response.IsSuccessStatusCode)
+            {
+                return ApiResult<T>.Failed(await ErrorsAsync(response));
+            }
+
+            var value = await response.Content.ReadFromJsonAsync<T>();
+            return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
+        }
+        catch (HttpRequestException)
+        {
+            return ApiResult<T>.Failed([ConnectionError]);
+        }
+    }
+
     public async Task<ApiResult<T>> SendAsync<T>(HttpMethod method, string url, object body)
     {
         try
@@ -66,6 +85,22 @@ internal sealed class ApiHttp(HttpClient http)
     /// <summary>The API's Turkish validation messages when it sent them, otherwise a message for the status.</summary>
     private static async Task<List<string>> ErrorsAsync(HttpResponseMessage response)
     {
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            try
+            {
+                using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+                if (document.RootElement.TryGetProperty("detail", out var detail) && detail.GetString() is { Length: > 0 } text)
+                {
+                    return [text];
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall through to the generic message.
+            }
+        }
+
         if (response.StatusCode == HttpStatusCode.BadRequest)
         {
             try
@@ -95,6 +130,7 @@ internal sealed class ApiHttp(HttpClient http)
             HttpStatusCode.Unauthorized => "Oturumunuz sona erdi. Lütfen yeniden giriş yapın.",
             HttpStatusCode.Forbidden => "Bu işlem için yetkiniz yok.",
             HttpStatusCode.NotFound => "Kayıt bulunamadı.",
+            HttpStatusCode.Conflict => "Kayıt siz düzenlerken değişti; yeniden açın.",
             _ => "İşlem tamamlanamadı. Tekrar deneyin.",
         }];
     }

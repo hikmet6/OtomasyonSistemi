@@ -12,6 +12,8 @@ public interface IPartiesClient
     /// <summary>The cards by code when <paramref name="query"/> is null, otherwise the suggestions for it (at least 3 characters).</summary>
     Task<ApiResult<IReadOnlyList<PartySummary>>> SearchAsync(string? query);
 
+    Task<ApiResult<PartySummary>> GetAsync(Guid id);
+
     Task<ApiResult<PartySummary>> CreateAsync(SavePartyRequest request);
 
     Task<ApiResult<PartySummary>> UpdateAsync(Guid id, SavePartyRequest request);

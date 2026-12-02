@@ -2,11 +2,11 @@
 
 <MudDialog>
     <DialogContent>
-        <MudForm @ref="form">
-            <MudTextField @bind-Value="name" Label="Ad" Required="true" RequiredError="Ad gerekli." MaxLength="100"
+        <MudForm>
+            <MudTextField @bind-Value="name" Label="Ad" Error="@(submitted && string.IsNullOrWhiteSpace(name))" ErrorText="Ad gerekli." MaxLength="100"
                           HelperText="ör. Adet, Metre, Kilogram" AutoFocus="true"
                           Variant="Variant.Outlined" Margin="Margin.Dense" />
-            <MudTextField @bind-Value="symbol" Label="Simge" Required="true" RequiredError="Simge gerekli." MaxLength="20"
+            <MudTextField @bind-Value="symbol" Label="Simge" Error="@(submitted && string.IsNullOrWhiteSpace(symbol))" ErrorText="Simge gerekli." MaxLength="20"
                           HelperText="ör. ad, m, kg"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
         </MudForm>
@@ -30,7 +30,7 @@
     [Parameter]
     public UnitSummary? Unit { get; set; }
 
-    private MudForm form = default!;
+    private bool submitted;
     private bool busy;
     private string? error;
     private string name = string.Empty;
@@ -47,8 +47,8 @@
 
     private async Task SaveAsync()
     {
-        await form.ValidateAsync();
-        if (!form.IsValid)
+        submitted = true;
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(symbol))
         {
             return;
         }

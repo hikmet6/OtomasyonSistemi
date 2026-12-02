@@ -40,9 +40,9 @@
             </MudSelect>
             @if (attributeId is not null)
             {
-                <MudNumericField T="decimal?" Value="min" ValueChanged="OnMinChangedAsync" Label="En az" HideSpinButtons="true"
+                <MudNumericField T="decimal?" Culture="CatalogNames.Culture" Value="min" ValueChanged="OnMinChangedAsync" Label="En az" HideSpinButtons="true"
                                  Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
-                <MudNumericField T="decimal?" Value="max" ValueChanged="OnMaxChangedAsync" Label="En çok" HideSpinButtons="true"
+                <MudNumericField T="decimal?" Culture="CatalogNames.Culture" Value="max" ValueChanged="OnMaxChangedAsync" Label="En çok" HideSpinButtons="true"
                                  Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
             }
         }
@@ -125,7 +125,7 @@
             var value = baseCode.Values.FirstOrDefault(v => v.AttributeId == attribute.Id);
             if (value is not null)
             {
-                var text = value.NumberValue is { } number ? number.ToString("0.####") : value.TextValue;
+                var text = value.NumberValue is { } number ? number.ToString("0.####", CatalogNames.Culture) : value.TextValue;
                 yield return $"{attribute.Name}: {text}{(attribute.Unit is null ? string.Empty : " " + attribute.Unit)}";
             }
         }
