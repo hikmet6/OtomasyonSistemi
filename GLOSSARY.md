@@ -122,6 +122,9 @@ Stoğu değiştiren ve sonradan değiştirilemeyen kayıt; hata ancak ters **Har
 Müşteri, tedarikçi ya da ikisi birden olabilen firma veya kişi kaydı.
 _Avoid_: müşteri kartı, tedarikçi kartı
 
+**Cari Detayları** (Party details):
+Bir **Cari**'nin VKN/TCKN, vergi dairesi, telefon, e-posta ve adresi; KVKK kapsamında kişisel veri olduğu için yalnızca ayrı bir **İzin**le görülür ve aranır.
+
 **Mal Kabul** (Goods receipt):
 Tedarikçiden gelen malın sayılıp kontrol edildiği ve **Gelenler** üzerinden stoğa alındığı belge.
 
