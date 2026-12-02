@@ -26,6 +26,9 @@ internal static partial class CategoryRules
 /// <summary>The category tree with its attribute template (Özellik Şablonu).</summary>
 internal static class CategoryEndpoints
 {
+    private static readonly ApiProblems.UniqueIndex DuplicatePrefix =
+        new("IX_Categories_CompanyId_CodePrefix", "codePrefix", "Bu önekle bir kategori zaten var.");
+
     public static void Map(IEndpointRouteBuilder api)
     {
         var categories = api.MapGroup("/categories");
@@ -54,7 +57,7 @@ internal static class CategoryEndpoints
         category.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
         db.Categories.Add(category);
         db.CategoryCounters.Add(new CategoryCounter { CategoryId = category.Id });
-        return await ApiProblems.SaveUniqueAsync(db, "codePrefix", "Bu önekle bir kategori zaten var.", cancellationToken)
+        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicatePrefix)
             ?? Results.Created($"/api/categories/{category.Id}", ToSummary(category));
     }
 
@@ -71,7 +74,7 @@ internal static class CategoryEndpoints
             return problem;
         }
 
-        return await ApiProblems.SaveUniqueAsync(db, "codePrefix", "Bu önekle bir kategori zaten var.", cancellationToken)
+        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicatePrefix)
             ?? Results.Ok(ToSummary(category));
     }
 

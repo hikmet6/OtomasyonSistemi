@@ -220,4 +220,38 @@ public sealed class CatalogDefinitionTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(HttpStatusCode.Created, definerBrand.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, nobodyCategories.StatusCode);
     }
+
+    [Theory]
+    [InlineData("units", "name")]
+    [InlineData("brands", "name")]
+    [InlineData("categories", "codePrefix")]
+    [InlineData("base-codes", "code")]
+    public async Task Simultaneous_creations_of_the_same_definition_give_one_created_and_validation_errors(string path, string field)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        object body = path switch
+        {
+            "units" => new SaveUnitRequest(CatalogTestData.NewName("Yarış Birim"), "yb"),
+            "brands" => new SaveBrandRequest(CatalogTestData.NewName("Yarış Marka")),
+            "categories" => new SaveCategoryRequest("Yarış Kategori", CatalogTestData.NewPrefix()),
+            _ => new SaveBaseCodeRequest("YARIS-6204", (await admin.CreateCategoryAsync()).Id),
+        };
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => admin.PostAsJsonAsync($"/api/{path}", body, Ct)));
+        var refused = responses.Where(r => r.StatusCode == HttpStatusCode.BadRequest).ToList();
+        var statuses = responses.Select(r => r.StatusCode).ToList();
+
+        Assert.Equal(1, statuses.Count(s => s == HttpStatusCode.Created));
+        Assert.DoesNotContain(HttpStatusCode.InternalServerError, statuses);
+        Assert.Equal(7, refused.Count);
+        foreach (var response in refused)
+        {
+            await BranchTests.AssertValidationAsync(response, field);
+        }
+
+        foreach (var response in responses)
+        {
+            response.Dispose();
+        }
+    }
 }

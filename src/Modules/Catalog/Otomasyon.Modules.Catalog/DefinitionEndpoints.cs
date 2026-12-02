@@ -37,23 +37,6 @@ internal static class ApiProblems
             return Validation(index.Field, index.Message);
         }
     }
-
-    /// <summary>
-    /// Saves, turning a unique-index violation (another request took the same value between the check and the
-    /// save) into the validation error for <paramref name="field"/>; null when the save worked.
-    /// </summary>
-    public static async Task<IResult?> SaveUniqueAsync(DbContext db, string field, string message, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            return null;
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
-        {
-            return Validation(field, message);
-        }
-    }
 }
 
 /// <summary>Field limits shared by the definitions (units, brands, categories, attributes).</summary>
@@ -73,6 +56,9 @@ internal static class DefinitionRules
 /// <summary>Units (Birim) and brands (Marka).</summary>
 internal static class DefinitionEndpoints
 {
+    private static readonly ApiProblems.UniqueIndex DuplicateUnitName = new("IX_Units_CompanyId_Name", "name", "Bu adla bir birim zaten var.");
+    private static readonly ApiProblems.UniqueIndex DuplicateBrandName = new("IX_Brands_CompanyId_Name", "name", "Bu adla bir marka zaten var.");
+
     public static void Map(IEndpointRouteBuilder api)
     {
         var view = PermissionPolicy.For(CatalogPermissions.ProductsView);
@@ -103,7 +89,7 @@ internal static class DefinitionEndpoints
 
         unit.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
         db.Units.Add(unit);
-        return await ApiProblems.SaveUniqueAsync(db, "name", "Bu adla bir birim zaten var.", cancellationToken)
+        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateUnitName)
             ?? Results.Created($"/api/units/{unit.Id}", ToSummary(unit));
     }
 
@@ -120,7 +106,7 @@ internal static class DefinitionEndpoints
             return problem;
         }
 
-        return await ApiProblems.SaveUniqueAsync(db, "name", "Bu adla bir birim zaten var.", cancellationToken)
+        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateUnitName)
             ?? Results.Ok(ToSummary(unit));
     }
 
@@ -159,7 +145,7 @@ internal static class DefinitionEndpoints
 
         brand.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
         db.Brands.Add(brand);
-        return await ApiProblems.SaveUniqueAsync(db, "name", "Bu adla bir marka zaten var.", cancellationToken)
+        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateBrandName)
             ?? Results.Created($"/api/brands/{brand.Id}", ToSummary(brand));
     }
 
@@ -176,7 +162,7 @@ internal static class DefinitionEndpoints
             return problem;
         }
 
-        return await ApiProblems.SaveUniqueAsync(db, "name", "Bu adla bir marka zaten var.", cancellationToken)
+        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateBrandName)
             ?? Results.Ok(ToSummary(brand));
     }
 

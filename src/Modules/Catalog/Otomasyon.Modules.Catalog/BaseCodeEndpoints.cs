@@ -22,6 +22,9 @@ internal static class BaseCodeRules
 /// <summary>Base codes (Ana Kod): the brand-independent code of a category with its attribute values.</summary>
 internal static class BaseCodeEndpoints
 {
+    private static readonly ApiProblems.UniqueIndex DuplicateCode =
+        new("IX_BaseCodes_CompanyId_CategoryId_CanonicalCode", "code", "Bu kategoride bu ana kod zaten var.");
+
     public static void Map(IEndpointRouteBuilder api)
     {
         var baseCodes = api.MapGroup("/base-codes");
@@ -87,7 +90,7 @@ internal static class BaseCodeEndpoints
 
         baseCode.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
         db.BaseCodes.Add(baseCode);
-        return await ApiProblems.SaveUniqueAsync(db, "code", "Bu kategoride bu ana kod zaten var.", cancellationToken)
+        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
             ?? Results.Created($"/api/base-codes/{baseCode.Id}", ToSummary(baseCode));
     }
 
@@ -109,7 +112,7 @@ internal static class BaseCodeEndpoints
             return problem;
         }
 
-        return await ApiProblems.SaveUniqueAsync(db, "code", "Bu kategoride bu ana kod zaten var.", cancellationToken)
+        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
             ?? Results.Ok(ToSummary(baseCode));
     }
 
