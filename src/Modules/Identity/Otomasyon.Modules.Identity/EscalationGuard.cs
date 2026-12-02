@@ -19,6 +19,7 @@ internal sealed class EscalationGuard(
 {
     public const string AdministratorsOnly = "Bu işlem için yönetici olmanız gerekir.";
     public const string NotHeld = "Sahip olmadığınız bir yetkiyi veremezsiniz.";
+    public const string BranchNotHeld = "Sahip olmadığınız bir lokasyon erişimini veremezsiniz.";
 
     private static readonly Channels[] SingleChannels = [Channels.Phone, Channels.Computer, Channels.DesktopApp];
 
@@ -105,8 +106,9 @@ internal sealed class EscalationGuard(
     }
 
     /// <summary>
-    /// Refuses a non-administrator who revokes a device open to a member of the Yönetici role, or who
-    /// changes such an approved device so that it is no longer open to that member.
+    /// Refuses a non-administrator who revokes a device open to all users or to an active member of the
+    /// Yönetici role, or who changes such an approved device so that it no longer is. A device open to all
+    /// users stays an administrator's call even while no active administrator exists.
     /// </summary>
     public async Task<IResult?> ProtectAdministratorDeviceAsync(
         RegisteredDevice device, bool revoking, bool allowAllUsers = false, IReadOnlyCollection<Guid>? allowedUserIds = null)
@@ -116,18 +118,47 @@ internal sealed class EscalationGuard(
             return null;
         }
 
-        var administrators = (await users.GetUsersInRoleAsync(IdentitySetup.AdministratorRole)).Select(u => u.Id).ToList();
-        var openTo = administrators.Where(id => device.AllowAllUsers || device.AllowedUsers.Any(u => u.UserId == id)).ToList();
-        if (openTo.Count == 0)
+        var administrators = (await users.GetUsersInRoleAsync(IdentitySetup.AdministratorRole)).Where(u => u.IsActive).Select(u => u.Id).ToList();
+        var listedFor = administrators.Where(id => device.AllowedUsers.Any(u => u.UserId == id)).ToList();
+        if (!device.AllowAllUsers && listedFor.Count == 0)
         {
             return null;
         }
 
         var stillOpen = !revoking && (device.Status != DeviceStatus.Approved
             || allowAllUsers
-            || openTo.All(id => allowedUserIds?.Contains(id) == true));
+            || (!device.AllowAllUsers && listedFor.All(id => allowedUserIds?.Contains(id) == true)));
         return stillOpen ? null : ApiProblems.Forbidden(AdministratorsOnly);
     }
+
+    /// <summary>
+    /// Refuses a non-administrator who gives location access beyond their own: a location they have no
+    /// access to, or Operate where they only View. Keeping, lowering and removing access stay free.
+    /// </summary>
+    public async Task<IResult?> CheckBranchAccessAsync(
+        Dictionary<Guid, BranchAccessLevel> current, IReadOnlyList<UserBranchAccessEntry> wanted, CancellationToken cancellationToken)
+    {
+        if (await CallerIsAdministratorAsync())
+        {
+            return null;
+        }
+
+        var callerId = CallerId();
+        var own = await db.BranchAccess.Where(a => a.UserId == callerId).ToDictionaryAsync(a => a.BranchId, a => a.Level, cancellationToken);
+        var beyondOwn = wanted.Any(entry =>
+            (!current.TryGetValue(entry.BranchId, out var before) || entry.Level > before)
+            && (!own.TryGetValue(entry.BranchId, out var held) || entry.Level > held));
+        return beyondOwn ? ApiProblems.Forbidden(BranchNotHeld) : null;
+    }
+
+    /// <summary>Refuses a non-administrator who changes the "Yalnızca işyeri ağından" flag on their own account.</summary>
+    public async Task<IResult?> ProtectOwnWorkNetworkFlagAsync(AppUser target, bool? wanted) =>
+        wanted is { } flag && flag != target.WorkNetworkOnly && target.Id == CallerId() && !await CallerIsAdministratorAsync()
+            ? ApiProblems.Forbidden(AdministratorsOnly)
+            : null;
+
+    private Guid CallerId() =>
+        Guid.TryParse(http.HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
 
     private static bool Covers(Dictionary<Channels, HashSet<string>> held, string key, Channels channels) =>
         SingleChannels.Where(channel => (channels & channel) != 0).All(channel => held[channel].Contains(key));
@@ -137,7 +168,7 @@ internal sealed class EscalationGuard(
     {
         if (_held is null)
         {
-            var id = Guid.TryParse(http.HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed) ? parsed : Guid.Empty;
+            var id = CallerId();
             _held = [];
             foreach (var channel in SingleChannels)
             {

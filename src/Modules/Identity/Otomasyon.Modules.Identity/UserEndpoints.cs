@@ -226,6 +226,12 @@ internal static class UserEndpoints
                 return refused;
             }
 
+            // A flagged user could otherwise lift their own restriction, or a user manager impose one on themselves by mistake.
+            if (await guard.ProtectOwnWorkNetworkFlagAsync(user, request.WorkNetworkOnly) is { } ownFlag)
+            {
+                return ownFlag;
+            }
+
             if (request.WorkNetworkOnly is true && !user.WorkNetworkOnly && await AdministratorGuard.IsLastActiveAdministratorAsync(users, user))
             {
                 return ApiProblems.Validation("workNetworkOnly", "Son aktif yönetici yalnızca işyeri ağına kısıtlanamaz.");

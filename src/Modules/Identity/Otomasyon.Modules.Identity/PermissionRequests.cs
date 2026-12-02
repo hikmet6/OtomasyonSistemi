@@ -38,6 +38,12 @@ internal static class PermissionRequests
         IEnumerable<(string Key, Channels Channels)> grants, IdentityModuleDbContext db, CancellationToken cancellationToken)
     {
         var requested = grants.ToList();
+        var unknownChannel = requested.FirstOrDefault(g => (g.Channels & ~Channels.All) != Channels.None);
+        if (unknownChannel != default)
+        {
+            return $"'{unknownChannel.Key}' izni için geçersiz kanal: yalnızca Telefon, Bilgisayar ve Masaüstü Uygulaması seçilebilir.";
+        }
+
         var withoutChannel = requested.FirstOrDefault(g => (g.Channels & Channels.All) == Channels.None);
         if (withoutChannel != default)
         {

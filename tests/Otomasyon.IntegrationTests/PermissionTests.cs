@@ -101,6 +101,25 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
     }
 
     [Fact]
+    public async Task A_channel_value_outside_the_known_channels_is_refused()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var user = await CreateUserAsync(admin, "bilinmez.kanal");
+        using var created = await admin.PostAsJsonAsync("/api/roles", new CreateRoleRequest("Bilinmez Kanal Rolu"), Ct);
+        var role = (await created.Content.ReadFromJsonAsync<RoleSummary>(Ct))!;
+        var unknown = (Channels)8;
+
+        using var toRole = await admin.PutAsJsonAsync($"/api/roles/{role.Id}/permissions",
+            new SetRolePermissionsRequest([new(IdentityPermissions.UsersView, Channels.Computer | unknown)]), Ct);
+        using var toUser = await admin.PutAsJsonAsync($"/api/users/{user.Id}/permissions", new SetUserPermissionsRequest(
+            [new(IdentityPermissions.UsersView, unknown, UserPermissionEffect.Grant)]), Ct);
+
+        await BranchTests.AssertValidationAsync(toRole, "permissions");
+        await BranchTests.AssertValidationAsync(toUser, "permissions");
+        Assert.Contains("geçersiz kanal", await toRole.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Administrator_can_add_a_role_and_give_it_permissions()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

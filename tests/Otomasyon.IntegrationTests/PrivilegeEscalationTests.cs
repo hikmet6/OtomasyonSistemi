@@ -14,6 +14,7 @@ public sealed class PrivilegeEscalationTests(OtomasyonApiFactory factory) : ICla
 {
     private const string AdministratorsOnly = "Bu işlem için yönetici olmanız gerekir.";
     private const string NotHeld = "Sahip olmadığınız bir yetkiyi veremezsiniz.";
+    private const string BranchNotHeld = "Sahip olmadığınız bir lokasyon erişimini veremezsiniz.";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -219,6 +220,91 @@ public sealed class PrivilegeEscalationTests(OtomasyonApiFactory factory) : ICla
         Assert.Equal(HttpStatusCode.NoContent, adminNarrows.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, adminRevokes.StatusCode);
     }
+
+    [Fact]
+    public async Task A_user_manager_gives_location_access_only_up_to_their_own_level_there()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var operated = await admin.CreateBranchAsync();
+        var viewed = await admin.CreateBranchAsync();
+        var foreign = await admin.CreateBranchAsync();
+        var manager = await TestUsers.CreateAsync(admin, "yukseltici.lokasyon", [IdentityPermissions.UsersManage]);
+        using var setManager = await SetAccessAsync(admin, manager.Id, new(operated.Id, BranchAccessLevel.Operate), new(viewed.Id, BranchAccessLevel.View));
+        Assert.Equal(HttpStatusCode.NoContent, setManager.StatusCode);
+        using var managerClient = await factory.SignedInAsync("yukseltici.lokasyon", TestUsers.Password);
+        var target = await TestUsers.CreateAsync(admin, "hedef.lokasyon", []);
+
+        using var foreignLocation = await SetAccessAsync(managerClient, target.Id, new UserBranchAccessEntry(foreign.Id, BranchAccessLevel.View));
+        using var raisedPastOwn = await SetAccessAsync(managerClient, target.Id, new UserBranchAccessEntry(viewed.Id, BranchAccessLevel.Operate));
+        using var selfRaise = await SetAccessAsync(
+            managerClient, manager.Id, new(operated.Id, BranchAccessLevel.Operate), new(viewed.Id, BranchAccessLevel.Operate));
+        using var ownLevels = await SetAccessAsync(
+            managerClient, target.Id, new(operated.Id, BranchAccessLevel.Operate), new(viewed.Id, BranchAccessLevel.View));
+        using var lowered = await SetAccessAsync(managerClient, target.Id, new UserBranchAccessEntry(operated.Id, BranchAccessLevel.View));
+        using var removed = await SetAccessAsync(managerClient, target.Id);
+        using var adminGrants = await SetAccessAsync(admin, target.Id, new UserBranchAccessEntry(foreign.Id, BranchAccessLevel.Operate));
+
+        await AssertForbiddenAsync(foreignLocation, BranchNotHeld);
+        await AssertForbiddenAsync(raisedPastOwn, BranchNotHeld);
+        await AssertForbiddenAsync(selfRaise, BranchNotHeld);
+        Assert.Equal(HttpStatusCode.NoContent, ownLevels.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, lowered.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, adminGrants.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_user_manager_who_is_not_an_administrator_cannot_change_their_own_work_network_flag()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var manager = await TestUsers.CreateAsync(admin, "yukseltici.ag", [IdentityPermissions.UsersManage]);
+        using var managerClient = await factory.SignedInAsync("yukseltici.ag", TestUsers.Password);
+        var other = await TestUsers.CreateAsync(admin, "hedef.ag", []);
+
+        using var setOwn = await managerClient.PutAsJsonAsync(
+            $"/api/users/{manager.Id}", new UpdateUserRequest(manager.FullName, null, null, WorkNetworkOnly: true), Ct);
+        using var flagged = await admin.PutAsJsonAsync(
+            $"/api/users/{manager.Id}", new UpdateUserRequest(manager.FullName, null, null, WorkNetworkOnly: true), Ct);
+        using var clearOwn = await managerClient.PutAsJsonAsync(
+            $"/api/users/{manager.Id}", new UpdateUserRequest(manager.FullName, null, null, WorkNetworkOnly: false), Ct);
+        using var renameOwn = await managerClient.PutAsJsonAsync(
+            $"/api/users/{manager.Id}", new UpdateUserRequest("Yeni Ad", null, null), Ct);
+        using var sameValue = await managerClient.PutAsJsonAsync(
+            $"/api/users/{manager.Id}", new UpdateUserRequest("Yeni Ad", null, null, WorkNetworkOnly: true), Ct);
+        using var flagOther = await managerClient.PutAsJsonAsync(
+            $"/api/users/{other.Id}", new UpdateUserRequest(other.FullName, null, null, WorkNetworkOnly: true), Ct);
+        var stored = (await admin.GetFromJsonAsync<List<UserSummary>>("/api/users", Ct))!.Single(u => u.Id == manager.Id);
+
+        await AssertForbiddenAsync(setOwn, AdministratorsOnly);
+        Assert.Equal(HttpStatusCode.OK, flagged.StatusCode);
+        await AssertForbiddenAsync(clearOwn, AdministratorsOnly);
+        Assert.Equal(HttpStatusCode.OK, renameOwn.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, sameValue.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, flagOther.StatusCode);
+        Assert.True(stored.WorkNetworkOnly);
+    }
+
+    [Fact]
+    public async Task A_device_manager_may_revoke_a_device_listed_only_for_an_inactive_administrator()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        using var manager = (await factory.SignedInWithAsync(admin, "yukseltici.pasif", IdentityPermissions.DevicesManage, IdentityPermissions.DevicesView)).Client;
+        var inactive = await CreateAdministratorAsync(admin, "pasif.yonetici");
+        await TestUsers.CreateAsync(admin, "pasif.herkes", []);
+        var forInactive = await ApprovedDeviceOfAsync(admin, "pasif.yonetici", allowAllUsers: false, [inactive.Id]);
+        var forEveryone = await ApprovedDeviceOfAsync(admin, "pasif.herkes", allowAllUsers: true, []);
+        using var deactivate = await admin.PutAsJsonAsync($"/api/users/{inactive.Id}/status", new SetUserStatusRequest(false), Ct);
+        Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+
+        using var revokeForInactive = await manager.PostAsJsonAsync($"/api/devices/{forInactive}/revoke", new { }, Ct);
+        using var revokeForEveryone = await manager.PostAsJsonAsync($"/api/devices/{forEveryone}/revoke", new { }, Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, revokeForInactive.StatusCode);
+        await AssertForbiddenAsync(revokeForEveryone, AdministratorsOnly);
+    }
+
+    private static Task<HttpResponseMessage> SetAccessAsync(HttpClient client, Guid userId, params UserBranchAccessEntry[] access) =>
+        client.PutAsJsonAsync($"/api/users/{userId}/branch-access", new SetUserBranchAccessRequest(access), Ct);
 
     private static async Task AssertForbiddenAsync(HttpResponseMessage response, string message)
     {

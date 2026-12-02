@@ -72,6 +72,10 @@ internal static class BranchAccessEndpoints
 
         // Only what changed is written, so unchanged entries keep who granted them and when.
         var stored = await db.BranchAccess.Where(a => a.UserId == id).ToDictionaryAsync(a => a.BranchId, cancellationToken);
+        if (await guard.CheckBranchAccessAsync(stored.ToDictionary(a => a.Key, a => a.Value.Level), wanted, cancellationToken) is { } beyondOwn)
+        {
+            return beyondOwn;
+        }
         foreach (var entry in wanted)
         {
             if (stored.Remove(entry.BranchId, out var current))
