@@ -65,6 +65,11 @@ internal static class PartyEndpoints
 
         // Titles are matched by their folded key, so "istanbul" finds "İSTANBUL RULMAN" whatever the collation.
         var folded = SearchText.Fold(text);
+        if (folded.Length == 0)
+        {
+            // Only marks or invisible characters: nothing to look for, rather than every card.
+            return Results.Ok(Array.Empty<PartyListItem>());
+        }
 
         var matches = db.Parties.AsNoTracking()
             .Where(p => p.TitleSearchKey.Contains(folded)
@@ -140,6 +145,11 @@ internal static class PartyEndpoints
         if (title.Length == 0 || title.Length > PartyRules.TitleLength)
         {
             return ApiProblems.Validation("title", $"Unvan gerekli ve en fazla {PartyRules.TitleLength} karakter olabilir.");
+        }
+
+        if (SearchText.Fold(title).Length == 0)
+        {
+            return ApiProblems.Validation("title", "Unvan yalnızca işaretlerden oluşamaz.");
         }
 
         if (!Enum.IsDefined(request.Kind))

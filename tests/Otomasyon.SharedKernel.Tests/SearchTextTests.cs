@@ -51,12 +51,11 @@ public sealed class SearchTextTests
     [InlineData("İSTANBUL RULMAN")]
     [InlineData("Şahin Çağ")]
     [InlineData("한국 베어링")]
-    public void Folding_twice_changes_nothing_and_never_makes_the_text_longer(string text)
+    public void Folding_twice_changes_nothing(string text)
     {
         var once = SearchText.Fold(text);
 
         Assert.Equal(once, SearchText.Fold(once));
-        Assert.True(once.Length <= text.Length);
     }
 
     [Fact]
@@ -73,4 +72,47 @@ public sealed class SearchTextTests
             System.Globalization.CultureInfo.CurrentCulture = previous;
         }
     }
+
+    [Theory]
+    [InlineData("Rul­man", "RULMAN")]
+    [InlineData("tim​ken", "TIMKEN")]
+    [InlineData("﻿İstanbul", "ISTANBUL")]
+    [InlineData("Çağ‍ Rulman⁠", "CAG RULMAN")]
+    [InlineData("a ​ b", "A B")]
+    public void Drops_format_characters_like_zero_width_spaces_and_soft_hyphens(string text, string expected) =>
+        Assert.Equal(expected, SearchText.Fold(text));
+
+    [Theory]
+    [InlineData("́̈")]
+    [InlineData("​​​")]
+    [InlineData(" ­ ̇ ")]
+    public void Text_made_only_of_marks_or_format_characters_folds_to_an_empty_text(string text) =>
+        Assert.Equal(string.Empty, SearchText.Fold(text));
+
+    [Fact]
+    public void A_few_symbols_decompose_into_more_characters_so_the_key_can_grow() =>
+        Assert.Equal(4, SearchText.Fold("\U0001D15E").Length);
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(101)]
+    [InlineData(5)]
+    public void A_clamped_key_never_exceeds_the_column_and_never_cuts_a_surrogate_pair(int maxLength)
+    {
+        var text = string.Concat(Enumerable.Repeat("\U0001D15E", 60));
+
+        var key = SearchText.Fold(text, maxLength);
+
+        Assert.True(key.Length <= maxLength);
+        Assert.False(char.IsHighSurrogate(key[^1]));
+        Assert.StartsWith(key, SearchText.Fold(text), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_clamped_key_that_fits_is_the_plain_fold() =>
+        Assert.Equal("SAHIN CAG", SearchText.Fold("  Şahin   Çağ ", 9));
+
+    [Fact]
+    public void A_clamped_key_drops_a_blank_left_at_the_cut() =>
+        Assert.Equal("SAHIN", SearchText.Fold("Şahin Çağ", 6));
 }

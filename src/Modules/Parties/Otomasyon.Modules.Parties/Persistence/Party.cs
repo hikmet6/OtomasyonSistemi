@@ -15,18 +15,21 @@ internal sealed class Party : IAuditable
     /// <summary>Given automatically, like <c>C-000001</c>; never changes.</summary>
     public string Code { get; set; } = string.Empty;
 
-    /// <summary>Setting the title also sets <see cref="TitleSearchKey"/>.</summary>
+    /// <summary>
+    /// Setting the title also sets <see cref="TitleSearchKey"/>. A bulk update (ExecuteUpdate or raw SQL) bypasses this
+    /// setter and must set the search key too.
+    /// </summary>
     public string Title
     {
         get => title;
         set
         {
             title = value;
-            TitleSearchKey = SearchText.Fold(value);
+            TitleSearchKey = SearchText.Fold(value, PartyRules.TitleLength);
         }
     }
 
-    /// <summary>The folded title (<see cref="SearchText.Fold"/>) that name searches compare.</summary>
+    /// <summary>The folded title (<see cref="SearchText.Fold(string?, int)"/>) that name searches compare.</summary>
     public string TitleSearchKey { get; private set; } = string.Empty;
 
     public PartyKind Kind { get; set; }

@@ -90,6 +90,11 @@ internal static class CategoryEndpoints
             return ApiProblems.Validation("name", $"Ad gerekli ve en fazla {DefinitionRules.NameLength} karakter olabilir.");
         }
 
+        if (DefinitionRules.IsOnlyMarks(name))
+        {
+            return ApiProblems.Validation("name", DefinitionRules.OnlyMarksMessage);
+        }
+
         // The invariant culture keeps an i an I; Turkish casing would turn it into İ.
         var prefix = (request.CodePrefix ?? string.Empty).Trim().ToUpperInvariant();
         if (prefix.Length is < CategoryRules.PrefixMinLength or > CategoryRules.PrefixMaxLength || !CategoryRules.PrefixFormat().IsMatch(prefix))

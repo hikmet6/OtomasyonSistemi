@@ -83,6 +83,12 @@ internal static class ProductEndpoints
             var normalized = CodeNormalizer.Normalize(text);
             var upper = text.ToUpperInvariant();
             var folded = SearchText.Fold(text);
+            if (folded.Length == 0)
+            {
+                // Only marks or invisible characters: nothing to look for, rather than every card.
+                return Results.Ok(Array.Empty<ProductSummary>());
+            }
+
             var hasCode = normalized.Length > 0;
             query = query.Where(p =>
                 (hasCode && p.NormalizedDesignation.Contains(normalized))
@@ -183,6 +189,11 @@ internal static class ProductEndpoints
         if (name is null)
         {
             return ApiProblems.Validation("name", $"Ad en fazla {ProductRules.NameLength} karakter olabilir.");
+        }
+
+        if (DefinitionRules.IsOnlyMarks(name))
+        {
+            return ApiProblems.Validation("name", DefinitionRules.OnlyMarksMessage);
         }
 
         if (!Enum.IsDefined(request.TrackingType))

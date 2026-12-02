@@ -11,7 +11,7 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             // Existing rows get an empty key here: SQL cannot run SearchText.Fold, so the module's startup
-            // initializer folds them (SearchKeyBackfill). The unique indexes skip the empty key until then.
+            // initializer folds them (SearchKeyBackfill). The title search key has no unique index, so empty keys never collide.
             migrationBuilder.AddColumn<string>(
                 name: "TitleSearchKey",
                 schema: "parties",

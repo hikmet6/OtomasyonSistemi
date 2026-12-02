@@ -12,18 +12,21 @@ internal sealed class Unit : IAuditable
 
     public Guid CompanyId { get; set; }
 
-    /// <summary>Setting the name also sets <see cref="NameSearchKey"/>.</summary>
+    /// <summary>
+    /// Setting the name also sets <see cref="NameSearchKey"/>. A bulk update (ExecuteUpdate or raw SQL) bypasses this
+    /// setter and must set the search key too.
+    /// </summary>
     public string Name
     {
         get => name;
         set
         {
             name = value;
-            NameSearchKey = SearchText.Fold(value);
+            NameSearchKey = SearchText.Fold(value, DefinitionRules.NameLength);
         }
     }
 
-    /// <summary>The folded name (<see cref="SearchText.Fold"/>) that name searches and name uniqueness compare.</summary>
+    /// <summary>The folded name (<see cref="SearchText.Fold(string?, int)"/>) that name searches and name uniqueness compare.</summary>
     public string NameSearchKey { get; private set; } = string.Empty;
 
     public string Symbol { get; set; } = string.Empty;
@@ -46,18 +49,21 @@ internal sealed class Brand : IAuditable
 
     public Guid CompanyId { get; set; }
 
-    /// <summary>Setting the name also sets <see cref="NameSearchKey"/>.</summary>
+    /// <summary>
+    /// Setting the name also sets <see cref="NameSearchKey"/>. A bulk update (ExecuteUpdate or raw SQL) bypasses this
+    /// setter and must set the search key too.
+    /// </summary>
     public string Name
     {
         get => name;
         set
         {
             name = value;
-            NameSearchKey = SearchText.Fold(value);
+            NameSearchKey = SearchText.Fold(value, DefinitionRules.NameLength);
         }
     }
 
-    /// <summary>The folded name (<see cref="SearchText.Fold"/>) that name searches and name uniqueness compare.</summary>
+    /// <summary>The folded name (<see cref="SearchText.Fold(string?, int)"/>) that name searches and name uniqueness compare.</summary>
     public string NameSearchKey { get; private set; } = string.Empty;
 
     public bool IsActive { get; set; } = true;
@@ -82,18 +88,21 @@ internal sealed class Category : IAuditable
 
     public Guid? ParentId { get; set; }
 
-    /// <summary>Setting the name also sets <see cref="NameSearchKey"/>.</summary>
+    /// <summary>
+    /// Setting the name also sets <see cref="NameSearchKey"/>. A bulk update (ExecuteUpdate or raw SQL) bypasses this
+    /// setter and must set the search key too.
+    /// </summary>
     public string Name
     {
         get => name;
         set
         {
             name = value;
-            NameSearchKey = SearchText.Fold(value);
+            NameSearchKey = SearchText.Fold(value, DefinitionRules.NameLength);
         }
     }
 
-    /// <summary>The folded name (<see cref="SearchText.Fold"/>) that name searches and name uniqueness compare.</summary>
+    /// <summary>The folded name (<see cref="SearchText.Fold(string?, int)"/>) that name searches and name uniqueness compare.</summary>
     public string NameSearchKey { get; private set; } = string.Empty;
 
     /// <summary>Upper case letters and digits, like <c>RLM</c>.</summary>
@@ -205,18 +214,21 @@ internal sealed class Product : IAuditable
 
     public string NormalizedDesignation { get; set; } = string.Empty;
 
-    /// <summary>Setting the name also sets <see cref="NameSearchKey"/>.</summary>
+    /// <summary>
+    /// Setting the name also sets <see cref="NameSearchKey"/>. A bulk update (ExecuteUpdate or raw SQL) bypasses this
+    /// setter and must set the search key too.
+    /// </summary>
     public string Name
     {
         get => name;
         set
         {
             name = value;
-            NameSearchKey = SearchText.Fold(value);
+            NameSearchKey = SearchText.Fold(value, ProductRules.NameLength);
         }
     }
 
-    /// <summary>The folded name (<see cref="SearchText.Fold"/>) that name searches and name uniqueness compare.</summary>
+    /// <summary>The folded name (<see cref="SearchText.Fold(string?, int)"/>) that name searches and name uniqueness compare.</summary>
     public string NameSearchKey { get; private set; } = string.Empty;
 
     public Guid UnitId { get; set; }

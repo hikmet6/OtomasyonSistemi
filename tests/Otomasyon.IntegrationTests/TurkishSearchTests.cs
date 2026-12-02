@@ -133,7 +133,7 @@ public sealed class TurkishSearchTests(OtomasyonApiFactory factory) : IClassFixt
     }
 
     [Fact]
-    public async Task Two_old_brands_that_fold_to_the_same_name_do_not_stop_the_startup()
+    public async Task Two_old_brands_that_fold_to_the_same_name_do_not_stop_the_startup_and_the_older_keeps_the_key()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
         var first = await admin.CreateBrandAsync("Eski Bir");
@@ -144,8 +144,9 @@ public sealed class TurkishSearchTests(OtomasyonApiFactory factory) : IClassFixt
             await connection.OpenAsync(Ct);
             await using var command = connection.CreateCommand();
             command.CommandText =
+                // The second card is made the older one: the oldest card keeps the key, whatever the ids say.
                 "UPDATE catalog.Brands SET Name = N'ÇELİKSAN', NameSearchKey = N'' WHERE Id = @first; " +
-                "UPDATE catalog.Brands SET Name = N'Celiksan', NameSearchKey = N'' WHERE Id = @second;";
+                "UPDATE catalog.Brands SET Name = N'Celiksan', NameSearchKey = N'', CreatedAt = DATEADD(day, -1, CreatedAt) WHERE Id = @second;";
             command.Parameters.AddWithValue("@first", first.Id);
             command.Parameters.AddWithValue("@second", second.Id);
             await command.ExecuteNonQueryAsync(Ct);
@@ -154,8 +155,69 @@ public sealed class TurkishSearchTests(OtomasyonApiFactory factory) : IClassFixt
         await factory.Services.InitializeCatalogModuleAsync(Ct);
 
         var found = await admin.GetFromJsonAsync<List<BrandSummary>>("/api/brands?q=celiksan", Ct);
-        var single = Assert.Single(found!);
-        Assert.Contains(single.Id, new[] { first.Id, second.Id });
+        var keyLeftEmpty = await BrandKeyAsync(first.Id);
+        using var newcomer = await admin.PostAsJsonAsync("/api/brands", new SaveBrandRequest("CELİKSAN"), Ct);
+        using var unchanged = await admin.PutAsJsonAsync($"/api/brands/{first.Id}", new SaveBrandRequest("ÇELİKSAN"), Ct);
+        using var renamed = await admin.PutAsJsonAsync($"/api/brands/{first.Id}", new SaveBrandRequest("Çeliksan İkinci"), Ct);
+
+        Assert.Equal(second.Id, Assert.Single(found!).Id);
+        Assert.Equal(string.Empty, keyLeftEmpty);
+        await BranchTests.AssertValidationAsync(newcomer, "name");
+        await BranchTests.AssertValidationAsync(unchanged, "name");
+        Assert.True(renamed.IsSuccessStatusCode);
+        Assert.Equal("CELIKSAN IKINCI", await BrandKeyAsync(first.Id));
+    }
+
+    [Theory]
+    [InlineData("/api/brands")]
+    [InlineData("/api/units")]
+    [InlineData("/api/categories")]
+    [InlineData("/api/parties")]
+    [InlineData("/api/products")]
+    public async Task A_name_made_only_of_marks_is_refused(string url)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        const string marks = "́̈​";
+        object body = url switch
+        {
+            "/api/brands" => new SaveBrandRequest(marks),
+            "/api/units" => new SaveUnitRequest(marks, "x"),
+            "/api/categories" => new SaveCategoryRequest(marks, CatalogTestData.NewPrefix()),
+            "/api/parties" => new SavePartyRequest(marks, PartyKind.Company),
+            _ => (await admin.CreateSetupAsync()).ProductRequest("6205-2RS", marks),
+        };
+
+        using var response = await admin.PostAsJsonAsync(url, body, Ct);
+
+        await BranchTests.AssertValidationAsync(response, url == "/api/parties" ? "title" : "name");
+    }
+
+    [Theory]
+    [InlineData("/api/brands?q=%E2%80%8B")]
+    [InlineData("/api/units?q=%CC%81")]
+    [InlineData("/api/categories?q=%CC%81%CC%88")]
+    [InlineData("/api/parties?q=%CC%81%CC%81%CC%81")]
+    [InlineData("/api/products?q=%CC%81")]
+    public async Task A_search_text_made_only_of_marks_finds_nothing(string url)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await admin.CreateSetupAsync();
+        await PartyAsync(admin, "İşaretsiz Cari");
+
+        var found = await admin.GetFromJsonAsync<List<System.Text.Json.JsonElement>>(url, Ct);
+
+        Assert.Empty(found!);
+    }
+
+    private async Task<string> BrandKeyAsync(Guid id)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon");
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT NameSearchKey FROM catalog.Brands WHERE Id = @id";
+        command.Parameters.AddWithValue("@id", id);
+        return (string)(await command.ExecuteScalarAsync(Ct))!;
     }
 
     private static Task<PartySummary> PartyAsync(HttpClient admin, string title) =>

@@ -71,7 +71,7 @@
                 <MudItem xs="12" sm="6">
                     <MudAutocomplete T="SupplierItem" @bind-Value="supplier" Label="Tercih edilen tedarikçi" Clearable="true"
                                    SearchFunc="SearchSuppliersAsync" ToStringFunc="@(s => s?.Text ?? string.Empty)" MinCharacters="PartySearch.MinLength"
-                                   HelperText="@($"Aramak için en az {PartySearch.MinLength} karakter yazın (unvan, kod, vergi no).")"
+                                   HelperText="@($"Aramak için en az {PartySearch.MinLength} karakter yazın ({(CanSeePartyDetails ? "unvan, kod, vergi no" : "unvan ya da kod")}).")"
                                    Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 @if (CanSeePrice)
@@ -213,6 +213,10 @@
     /// <summary>Whether the user may see and enter list prices.</summary>
     [Parameter]
     public bool CanSeePrice { get; set; }
+
+    /// <summary>Whether the user holds the party details or manage permission, so the supplier search also matches tax numbers.</summary>
+    [Parameter]
+    public bool CanSeePartyDetails { get; set; }
 
     private sealed class AltRow
     {

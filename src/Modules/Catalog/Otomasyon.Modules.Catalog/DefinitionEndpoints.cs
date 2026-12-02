@@ -46,6 +46,12 @@ internal static class DefinitionRules
     public const int NameLength = 100;
     public const int SymbolLength = 20;
 
+    /// <summary>The 400 message for a name whose search key would be empty (combining marks or invisible characters only).</summary>
+    public const string OnlyMarksMessage = "Ad yalnızca işaretlerden oluşamaz.";
+
+    /// <summary>Whether <paramref name="name"/> folds to an empty search key, so it could never be found or kept unique.</summary>
+    public static bool IsOnlyMarks(string name) => SearchText.Fold(name).Length == 0;
+
     /// <summary>The trimmed text, or null when it is empty or longer than <paramref name="maxLength"/>.</summary>
     public static string? Text(string? text, int maxLength)
     {
@@ -54,14 +60,19 @@ internal static class DefinitionRules
     }
 
     /// <summary>
-    /// The rows whose name search key contains the folded <paramref name="q"/> (<see cref="SearchText.Fold"/>), so
-    /// "timken" finds "TİMKEN"; all rows when <paramref name="q"/> is blank.
+    /// The rows whose name search key contains the folded <paramref name="q"/> (<see cref="SearchText.Fold(string?)"/>), so
+    /// "timken" finds "TİMKEN"; all rows when <paramref name="q"/> is blank, none when it is made only of marks.
     /// </summary>
     public static IQueryable<T> NameContains<T>(IQueryable<T> rows, string? q)
         where T : class
     {
+        if (string.IsNullOrWhiteSpace(q))
+        {
+            return rows;
+        }
+
         var folded = SearchText.Fold(q);
-        return folded.Length == 0 ? rows : rows.Where(r => EF.Property<string>(r, nameof(Brand.NameSearchKey)).Contains(folded));
+        return folded.Length == 0 ? rows.Where(_ => false) : rows.Where(r => EF.Property<string>(r, nameof(Brand.NameSearchKey)).Contains(folded));
     }
 }
 
@@ -131,6 +142,11 @@ internal static class DefinitionEndpoints
             return ApiProblems.Validation("name", $"Ad gerekli ve en fazla {DefinitionRules.NameLength} karakter olabilir.");
         }
 
+        if (DefinitionRules.IsOnlyMarks(name))
+        {
+            return ApiProblems.Validation("name", DefinitionRules.OnlyMarksMessage);
+        }
+
         var symbol = DefinitionRules.Text(request.Symbol, DefinitionRules.SymbolLength);
         if (symbol is null)
         {
@@ -186,6 +202,11 @@ internal static class DefinitionEndpoints
         if (name is null)
         {
             return ApiProblems.Validation("name", $"Ad gerekli ve en fazla {DefinitionRules.NameLength} karakter olabilir.");
+        }
+
+        if (DefinitionRules.IsOnlyMarks(name))
+        {
+            return ApiProblems.Validation("name", DefinitionRules.OnlyMarksMessage);
         }
 
         brand.Name = name;
