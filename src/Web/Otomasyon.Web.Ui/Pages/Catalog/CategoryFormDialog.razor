@@ -1,0 +1,201 @@
+@inject ICatalogClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="8">
+                    <MudTextField @bind-Value="name" Label="Ad" Required="true" RequiredError="Ad gerekli." MaxLength="100"
+                                  AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudTextField @bind-Value="codePrefix" Label="Kod öneki" Required="true" RequiredError="Kod öneki gerekli." MaxLength="6"
+                                  HelperText="2-6 harf/rakam, ör. RLM"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid?" @bind-Value="parentId" Label="Üst kategori" Clearable="true"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var (candidate, depth) in parentChoices)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)candidate.Id)">@(new string('—', depth) + (depth > 0 ? " " : string.Empty))@candidate.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudNumericField T="int" @bind-Value="targetMonths" Label="Hedef ay" Min="1" Max="120"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudSelect T="EquivalenceMode" @bind-Value="equivalenceMode" Label="Eşdeğerlik modu"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var mode in CatalogNames.EquivalenceModes)
+                        {
+                            <MudSelectItem T="EquivalenceMode" Value="mode">@CatalogNames.Of(mode)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+            <MudSwitch T="bool" @bind-Value="tracksStorageCondition" Color="Color.Primary"
+                       Label="@(tracksStorageCondition ? "Muhafaza durumu takip edilir" : "Muhafaza durumu takip edilmez")" />
+
+            <MudText Typo="Typo.h6" Class="mt-3">Özellik şablonu</MudText>
+            <MudText Typo="Typo.body2" Class="mb-2">
+                Kategorideki ana kodların taşıdığı özellikler. “Ana kodu oluşturur” işaretliler ana kodun kimliğinin parçasıdır;
+                “Aranır” işaretli sayısal özellikler aralıkla sorgulanır.
+            </MudText>
+            @foreach (var attribute in attributes)
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1" Wrap="Wrap.Wrap">
+                    <MudTextField @bind-Value="attribute.Name" Label="Özellik" MaxLength="100" Style="min-width: 160px"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField @bind-Value="attribute.Unit" Label="Birim" MaxLength="20" Style="width: 90px"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudSelect T="AttributeValueType" @bind-Value="attribute.ValueType" Label="Tip" Style="width: 120px"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var type in CatalogNames.ValueTypes)
+                        {
+                            <MudSelectItem T="AttributeValueType" Value="type">@CatalogNames.Of(type)</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudCheckBox T="bool" @bind-Value="attribute.IncludedInBaseCode" Label="Ana kodu oluşturur" Color="Color.Primary" />
+                    <MudCheckBox T="bool" @bind-Value="attribute.IsSearchable" Label="Aranır" Color="Color.Primary" />
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" title="Yukarı"
+                                   Disabled="@(attributes.IndexOf(attribute) == 0)" OnClick="() => Move(attribute, -1)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" title="Aşağı"
+                                   Disabled="@(attributes.IndexOf(attribute) == attributes.Count - 1)" OnClick="() => Move(attribute, 1)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Özelliği çıkar"
+                                   OnClick="() => attributes.Remove(attribute)" />
+                </MudStack>
+            }
+            <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAttribute">Özellik ekle</MudButton>
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The category to edit; null creates a new one.</summary>
+    [Parameter]
+    public CategorySummary? Category { get; set; }
+
+    /// <summary>Every category, for choosing the parent.</summary>
+    [Parameter]
+    public IReadOnlyList<CategorySummary> Categories { get; set; } = [];
+
+    private sealed class AttributeRow
+    {
+        public Guid? Id { get; init; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public string? Unit { get; set; }
+
+        public AttributeValueType ValueType { get; set; } = AttributeValueType.Number;
+
+        public bool IncludedInBaseCode { get; set; }
+
+        public bool IsSearchable { get; set; }
+    }
+
+    private MudForm form = default!;
+    private bool busy;
+    private string? error;
+
+    private string name = string.Empty;
+    private string codePrefix = string.Empty;
+    private Guid? parentId;
+    private int targetMonths = 3;
+    private EquivalenceMode equivalenceMode = EquivalenceMode.Automatic;
+    private bool tracksStorageCondition;
+    private readonly List<AttributeRow> attributes = [];
+    private IReadOnlyList<(CategorySummary Category, int Depth)> parentChoices = [];
+
+    private bool isEdit => Category is not null;
+
+    protected override void OnInitialized()
+    {
+        // A category cannot move under itself or one of its own descendants.
+        var blocked = new HashSet<Guid>();
+        if (Category is not null)
+        {
+            blocked.Add(Category.Id);
+            for (var grew = true; grew;)
+            {
+                grew = false;
+                foreach (var candidate in Categories.Where(c => c.ParentId is { } p && blocked.Contains(p)))
+                {
+                    grew |= blocked.Add(candidate.Id);
+                }
+            }
+
+            name = Category.Name;
+            codePrefix = Category.CodePrefix;
+            parentId = Category.ParentId;
+            targetMonths = Category.TargetMonths;
+            equivalenceMode = Category.EquivalenceMode;
+            tracksStorageCondition = Category.TracksStorageCondition;
+            attributes.AddRange(Category.Attributes.Select(a => new AttributeRow
+            {
+                Id = a.Id, Name = a.Name, Unit = a.Unit, ValueType = a.ValueType,
+                IncludedInBaseCode = a.IncludedInBaseCode, IsSearchable = a.IsSearchable,
+            }));
+        }
+
+        parentChoices = [.. CatalogNames.InTreeOrder(Categories).Where(row => !blocked.Contains(row.Category.Id))];
+    }
+
+    private void AddAttribute() => attributes.Add(new AttributeRow());
+
+    private void Move(AttributeRow attribute, int direction)
+    {
+        var index = attributes.IndexOf(attribute);
+        var target = index + direction;
+        if (target >= 0 && target < attributes.Count)
+        {
+            attributes.RemoveAt(index);
+            attributes.Insert(target, attribute);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        await form.ValidateAsync();
+        if (!form.IsValid)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new SaveCategoryRequest(
+            name.Trim(), codePrefix.Trim(), parentId, tracksStorageCondition, targetMonths, equivalenceMode,
+            [.. attributes.Select(a => new SaveAttributeRequest(
+                a.Id, a.Name.Trim(), string.IsNullOrWhiteSpace(a.Unit) ? null : a.Unit.Trim(), a.ValueType, a.IncludedInBaseCode, a.IsSearchable))]);
+
+        ApiResult result = Category is null
+            ? await Client.CreateCategoryAsync(request)
+            : await Client.UpdateCategoryAsync(Category.Id, request);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

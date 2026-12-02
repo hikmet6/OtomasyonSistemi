@@ -1,0 +1,71 @@
+@inject ICatalogClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form">
+            <MudTextField @bind-Value="name" Label="Ad" Required="true" RequiredError="Ad gerekli." MaxLength="100"
+                          HelperText="ör. Adet, Metre, Kilogram" AutoFocus="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField @bind-Value="symbol" Label="Simge" Required="true" RequiredError="Simge gerekli." MaxLength="20"
+                          HelperText="ör. ad, m, kg"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The unit to edit; null creates a new one.</summary>
+    [Parameter]
+    public UnitSummary? Unit { get; set; }
+
+    private MudForm form = default!;
+    private bool busy;
+    private string? error;
+    private string name = string.Empty;
+    private string symbol = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        if (Unit is not null)
+        {
+            name = Unit.Name;
+            symbol = Unit.Symbol;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        await form.ValidateAsync();
+        if (!form.IsValid)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new SaveUnitRequest(name.Trim(), symbol.Trim());
+        ApiResult result = Unit is null ? await Client.CreateUnitAsync(request) : await Client.UpdateUnitAsync(Unit.Id, request);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

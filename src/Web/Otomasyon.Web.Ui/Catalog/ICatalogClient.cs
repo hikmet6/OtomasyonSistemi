@@ -1,0 +1,112 @@
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Web.Ui.Identity;
+
+namespace Otomasyon.Web.Ui.Catalog;
+
+/// <summary>
+/// The Catalog module's API as the screens use it. The web client implements it over HTTP; the future
+/// desktop app supplies its own. Every call returns a result instead of throwing.
+/// </summary>
+public interface ICatalogClient
+{
+    Task<ApiResult<IReadOnlyList<UnitSummary>>> GetUnitsAsync();
+
+    Task<ApiResult<UnitSummary>> CreateUnitAsync(SaveUnitRequest request);
+
+    Task<ApiResult<UnitSummary>> UpdateUnitAsync(Guid id, SaveUnitRequest request);
+
+    Task<ApiResult<IReadOnlyList<BrandSummary>>> GetBrandsAsync();
+
+    Task<ApiResult<BrandSummary>> CreateBrandAsync(SaveBrandRequest request);
+
+    Task<ApiResult<BrandSummary>> UpdateBrandAsync(Guid id, SaveBrandRequest request);
+
+    Task<ApiResult<IReadOnlyList<CategorySummary>>> GetCategoriesAsync();
+
+    Task<ApiResult<CategorySummary>> CreateCategoryAsync(SaveCategoryRequest request);
+
+    Task<ApiResult<CategorySummary>> UpdateCategoryAsync(Guid id, SaveCategoryRequest request);
+
+    /// <summary>Base codes by code text, category and the range of one number attribute; every filter is optional.</summary>
+    Task<ApiResult<IReadOnlyList<BaseCodeSummary>>> SearchBaseCodesAsync(
+        string? query = null, Guid? categoryId = null, Guid? attributeId = null, decimal? min = null, decimal? max = null);
+
+    Task<ApiResult<BaseCodeSummary>> CreateBaseCodeAsync(SaveBaseCodeRequest request);
+
+    Task<ApiResult<BaseCodeSummary>> UpdateBaseCodeAsync(Guid id, SaveBaseCodeRequest request);
+
+    /// <summary>Stock cards, passive ones included; every filter is optional.</summary>
+    Task<ApiResult<IReadOnlyList<ProductSummary>>> SearchProductsAsync(string? query = null, Guid? categoryId = null, Guid? brandId = null);
+
+    Task<ApiResult<ProductSummary>> CreateProductAsync(SaveProductRequest request);
+
+    Task<ApiResult<ProductSummary>> UpdateProductAsync(Guid id, SaveProductRequest request);
+}
+
+/// <summary>Turkish names for the catalog enums.</summary>
+public static class CatalogNames
+{
+    public static readonly IReadOnlyList<TrackingType> TrackingTypes = [TrackingType.None, TrackingType.Lot, TrackingType.Serial];
+
+    public static readonly IReadOnlyList<EquivalenceMode> EquivalenceModes = [EquivalenceMode.Automatic, EquivalenceMode.Manual];
+
+    public static readonly IReadOnlyList<AttributeValueType> ValueTypes = [AttributeValueType.Number, AttributeValueType.Text];
+
+    public static readonly IReadOnlyList<AltCodeKind> AltCodeKinds =
+        [AltCodeKind.Oem, AltCodeKind.Old, AltCodeKind.Supplier, AltCodeKind.Inch, AltCodeKind.Other];
+
+    public static string Of(TrackingType type) => type switch
+    {
+        TrackingType.None => "Yok",
+        TrackingType.Lot => "Lot",
+        TrackingType.Serial => "Seri",
+        _ => string.Empty,
+    };
+
+    public static string Of(EquivalenceMode mode) => mode switch
+    {
+        EquivalenceMode.Automatic => "Otomatik",
+        EquivalenceMode.Manual => "Elle",
+        _ => string.Empty,
+    };
+
+    public static string Of(AttributeValueType type) => type switch
+    {
+        AttributeValueType.Number => "Sayı",
+        AttributeValueType.Text => "Metin",
+        _ => string.Empty,
+    };
+
+    public static string Of(AltCodeKind kind) => kind switch
+    {
+        AltCodeKind.Oem => "OEM",
+        AltCodeKind.Old => "Eski kod",
+        AltCodeKind.Supplier => "Tedarikçi kodu",
+        AltCodeKind.Inch => "İnç gösterimi",
+        AltCodeKind.Other => "Diğer",
+        _ => string.Empty,
+    };
+
+    /// <summary>The categories in tree order (parents before their children, siblings by name) with their depth.</summary>
+    public static IReadOnlyList<(CategorySummary Category, int Depth)> InTreeOrder(IReadOnlyList<CategorySummary> categories)
+    {
+        var ids = categories.Select(c => c.Id).ToHashSet();
+        var ordered = new List<(CategorySummary, int)>();
+
+        void Add(CategorySummary category, int depth)
+        {
+            ordered.Add((category, depth));
+            foreach (var child in categories.Where(c => c.ParentId == category.Id).OrderBy(c => c.Name, StringComparer.CurrentCulture))
+            {
+                Add(child, depth + 1);
+            }
+        }
+
+        foreach (var root in categories.Where(c => c.ParentId is null || !ids.Contains(c.ParentId.Value)).OrderBy(c => c.Name, StringComparer.CurrentCulture))
+        {
+            Add(root, 0);
+        }
+
+        return ordered;
+    }
+}

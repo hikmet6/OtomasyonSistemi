@@ -1,0 +1,89 @@
+@page "/markalar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.ProductsView)]
+@inject ICatalogClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Markalar</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.h4">Markalar</MudText>
+        <MudSpacer />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="CreateAsync">Yeni marka</MudButton>
+        }
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="brands" Loading="loading" Hover="true" Dense="true" T="BrandSummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Ad</MudTh>
+            <MudTh>Durum</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ad">@context.Name</MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">
+                    @(context.IsActive ? "Aktif" : "Pasif")
+                </MudChip>
+            </MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle"
+                                   OnClick="() => EditAsync(context)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Marka yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.DefinitionsManage);
+
+    private List<BrandSummary> brands = [];
+    private bool loading = true;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetBrandsAsync();
+        error = result.Succeeded ? null : result.ErrorText;
+        brands = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private Task CreateAsync() => ShowAsync("Yeni marka", new(), "Marka oluşturuldu.");
+
+    private Task EditAsync(BrandSummary brand) =>
+        ShowAsync($"Markayı düzenle: {brand.Name}", new() { [nameof(BrandFormDialog.Brand)] = brand }, "Marka güncellendi.");
+
+    private async Task ShowAsync(string title, DialogParameters parameters, string successMessage)
+    {
+        var dialog = await Dialogs.ShowAsync<BrandFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+            await LoadAsync();
+        }
+    }
+}

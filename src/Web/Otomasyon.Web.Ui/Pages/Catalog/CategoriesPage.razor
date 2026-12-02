@@ -1,0 +1,117 @@
+@page "/kategoriler"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.ProductsView)]
+@inject ICatalogClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Kategoriler &amp; Özellik Şablonları</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.h4">Kategoriler &amp; Özellik Şablonları</MudText>
+        <MudSpacer />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="CreateAsync">Yeni kategori</MudButton>
+        }
+    </MudStack>
+
+    <MudText Typo="Typo.body2" Class="mb-3">
+        Kategorinin kod öneki iç kodları başlatır (ör. RLM-000123). Özellik şablonu, kategoriye ait ana kodlarda hangi ölçülerin tutulduğunu,
+        hangilerinin ana kodu oluşturduğunu ve hangilerinin aranabildiğini belirler.
+    </MudText>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="rows" Loading="loading" Hover="true" Dense="true" T="(CategorySummary Category, int Depth)" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Kategori</MudTh>
+            <MudTh>Önek</MudTh>
+            <MudTh>Özellikler</MudTh>
+            <MudTh>Muhafaza takibi</MudTh>
+            <MudTh>Hedef ay</MudTh>
+            <MudTh>Eşdeğerlik</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Kategori">
+                <span style="@($"padding-left: {context.Depth * 20}px")">@context.Category.Name</span>
+            </MudTd>
+            <MudTd DataLabel="Önek">@context.Category.CodePrefix</MudTd>
+            <MudTd DataLabel="Özellikler">
+                @foreach (var attr in context.Category.Attributes)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="@(attr.IncludedInBaseCode ? Color.Primary : Color.Default)"
+                             title="@AttributeHint(attr)">@attr.Name@(attr.Unit is null ? string.Empty : $" ({attr.Unit})")</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Muhafaza takibi">@(context.Category.TracksStorageCondition ? "Var" : "Yok")</MudTd>
+            <MudTd DataLabel="Hedef ay">@context.Category.TargetMonths</MudTd>
+            <MudTd DataLabel="Eşdeğerlik">@CatalogNames.Of(context.Category.EquivalenceMode)</MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle"
+                                   OnClick="() => EditAsync(context.Category)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Kategori yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.DefinitionsManage);
+
+    private List<CategorySummary> categories = [];
+    private List<(CategorySummary Category, int Depth)> rows = [];
+    private bool loading = true;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetCategoriesAsync();
+        error = result.Succeeded ? null : result.ErrorText;
+        categories = result.Succeeded ? [.. result.Value!] : [];
+        rows = [.. CatalogNames.InTreeOrder(categories)];
+        loading = false;
+    }
+
+    private static string AttributeHint(AttributeDefinitionInfo attribute) =>
+        $"{CatalogNames.Of(attribute.ValueType)}"
+        + (attribute.IncludedInBaseCode ? "; ana kodu oluşturur" : string.Empty)
+        + (attribute.IsSearchable ? "; aranır" : string.Empty);
+
+    private Task CreateAsync() =>
+        ShowAsync("Yeni kategori", new() { [nameof(CategoryFormDialog.Categories)] = categories }, "Kategori oluşturuldu.");
+
+    private Task EditAsync(CategorySummary category) =>
+        ShowAsync(
+            $"Kategoriyi düzenle: {category.Name}",
+            new() { [nameof(CategoryFormDialog.Category)] = category, [nameof(CategoryFormDialog.Categories)] = categories },
+            "Kategori güncellendi.");
+
+    private async Task ShowAsync(string title, DialogParameters parameters, string successMessage)
+    {
+        var dialog = await Dialogs.ShowAsync<CategoryFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+            await LoadAsync();
+        }
+    }
+}

@@ -1,0 +1,159 @@
+@inject ICatalogClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form">
+            <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChanged" Label="Kategori" Required="true"
+                       RequiredError="Kategori seçin." Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var (category, depth) in categoryRows)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(new string('—', depth) + (depth > 0 ? " " : string.Empty))@category.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField @bind-Value="code" Label="Ana kod" Required="true" RequiredError="Ana kod gerekli." MaxLength="60"
+                          HelperText="ör. 6004, SPC 5300 Lw. Boşluk, tire ve nokta karşılaştırmada önemsizdir."
+                          AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+
+            @if (CurrentAttributes.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-3">Özellikler</MudText>
+                @foreach (var attribute in CurrentAttributes)
+                {
+                    var row = values[attribute.Id];
+                    if (attribute.ValueType == AttributeValueType.Number)
+                    {
+                        <MudNumericField T="decimal?" @bind-Value="row.Number" Label="@Label(attribute)" HideSpinButtons="true"
+                                         HelperText="@(attribute.IncludedInBaseCode ? "Ana kodu oluşturan özellik" : null)"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+                    }
+                    else
+                    {
+                        <MudTextField T="string" @bind-Value="row.Text" Label="@Label(attribute)" MaxLength="100"
+                                      HelperText="@(attribute.IncludedInBaseCode ? "Ana kodu oluşturan özellik" : null)"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+                    }
+                }
+            }
+            else if (categoryId is not null)
+            {
+                <MudText Typo="Typo.body2" Class="mt-3">Bu kategorinin özellik şablonu boş.</MudText>
+            }
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The base code to edit; null creates a new one.</summary>
+    [Parameter]
+    public BaseCodeSummary? BaseCode { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<CategorySummary> Categories { get; set; } = [];
+
+    /// <summary>The category a new base code starts in (the one the list is filtered by).</summary>
+    [Parameter]
+    public Guid? DefaultCategoryId { get; set; }
+
+    private sealed class ValueRow
+    {
+        public decimal? Number { get; set; }
+
+        public string? Text { get; set; }
+    }
+
+    private MudForm form = default!;
+    private bool busy;
+    private string? error;
+    private string code = string.Empty;
+    private Guid? categoryId;
+    private readonly Dictionary<Guid, ValueRow> values = [];
+    private IReadOnlyList<(CategorySummary Category, int Depth)> categoryRows = [];
+
+    private bool isEdit => BaseCode is not null;
+
+    private IReadOnlyList<AttributeDefinitionInfo> CurrentAttributes =>
+        Categories.FirstOrDefault(c => c.Id == categoryId)?.Attributes ?? [];
+
+    protected override void OnInitialized()
+    {
+        categoryRows = CatalogNames.InTreeOrder(Categories);
+        categoryId = BaseCode?.CategoryId ?? DefaultCategoryId;
+        code = BaseCode?.Code ?? string.Empty;
+        ResetValues();
+        foreach (var value in BaseCode?.Values ?? [])
+        {
+            if (values.TryGetValue(value.AttributeId, out var row))
+            {
+                row.Number = value.NumberValue;
+                row.Text = value.TextValue;
+            }
+        }
+    }
+
+    private void OnCategoryChanged(Guid? id)
+    {
+        categoryId = id;
+        ResetValues();
+    }
+
+    private void ResetValues()
+    {
+        values.Clear();
+        foreach (var attribute in CurrentAttributes)
+        {
+            values[attribute.Id] = new ValueRow();
+        }
+    }
+
+    private static string Label(AttributeDefinitionInfo attribute) =>
+        attribute.Unit is null ? attribute.Name : $"{attribute.Name} ({attribute.Unit})";
+
+    private async Task SaveAsync()
+    {
+        await form.ValidateAsync();
+        if (!form.IsValid || categoryId is not { } category)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+
+        // Only the attributes that were filled in are sent.
+        var filled = CurrentAttributes
+            .Select(a => (Attribute: a, Row: values[a.Id]))
+            .Where(x => x.Attribute.ValueType == AttributeValueType.Number ? x.Row.Number is not null : !string.IsNullOrWhiteSpace(x.Row.Text))
+            .Select(x => new AttributeValue(
+                x.Attribute.Id,
+                x.Attribute.ValueType == AttributeValueType.Number ? x.Row.Number : null,
+                x.Attribute.ValueType == AttributeValueType.Text ? x.Row.Text!.Trim() : null))
+            .ToList();
+        var request = new SaveBaseCodeRequest(code.Trim(), category, filled);
+
+        ApiResult result = BaseCode is null
+            ? await Client.CreateBaseCodeAsync(request)
+            : await Client.UpdateBaseCodeAsync(BaseCode.Id, request);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

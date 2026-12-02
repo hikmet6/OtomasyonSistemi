@@ -1,0 +1,377 @@
+@inject ICatalogClient Client
+@inject IPartiesClient Parties
+@inject IOrganizationClient Organization
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form">
+            <MudGrid Spacing="2">
+                @if (isEdit)
+                {
+                    <MudItem xs="12" sm="4">
+                        <MudTextField Value="Product!.InternalCode" Label="İç kod" ReadOnly="true" Disabled="true"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                }
+                <MudItem xs="12" sm="@(isEdit ? 4 : 6)">
+                    <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Label="Kategori" Required="true"
+                               RequiredError="Kategori seçin." Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var (category, depth) in categoryRows)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(new string('—', depth) + (depth > 0 ? " " : string.Empty))@category.Name (@category.CodePrefix)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="@(isEdit ? 4 : 6)">
+                    <MudSelect T="Guid?" @bind-Value="baseCodeId" Label="Ana kod" Clearable="true"
+                               HelperText="İsteğe bağlı; seçilen kategoriye ait ana kodlar"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var baseCode in baseCodes)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)baseCode.Id)">@baseCode.Code</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid?" @bind-Value="brandId" Label="Marka" Required="true" RequiredError="Marka seçin."
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var brand in Brands.Where(b => b.IsActive || b.Id == Product?.BrandId))
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)brand.Id)">@brand.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="designation" Label="Tam kod" Required="true" RequiredError="Tam kod gerekli." MaxLength="100"
+                                  HelperText="ör. 6004 ZZ C3"
+                                  AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" sm="8">
+                    <MudTextField @bind-Value="name" Label="Ad" MaxLength="200" HelperText="Boş bırakılırsa tam kod kullanılır"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" sm="2">
+                    <MudSelect T="Guid?" @bind-Value="unitId" Label="Temel birim" Required="true" RequiredError="Birim seçin."
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var unit in Units)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)unit.Id)">@unit.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="2">
+                    <MudSelect T="TrackingType" @bind-Value="trackingType" Label="Takip tipi"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var type in CatalogNames.TrackingTypes)
+                        {
+                            <MudSelectItem T="TrackingType" Value="type">@CatalogNames.Of(type)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid?" @bind-Value="supplierId" Label="Tercih edilen tedarikçi" Clearable="true"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var supplier in suppliers)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)supplier.Id)">@supplier.Title (@supplier.Code)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                @if (CanSeePrice)
+                {
+                    <MudItem xs="7" sm="3">
+                        <MudNumericField T="decimal?" @bind-Value="listPrice" Label="Liste fiyatı" Min="0" HideSpinButtons="true"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="5" sm="3">
+                        <MudSelect T="string" @bind-Value="currency" Label="Döviz" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var option in Currencies.All)
+                            {
+                                <MudSelectItem T="string" Value="option">@option</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                }
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="note" Label="Not" Lines="2" Sizing="InputSizing.Auto" MaxLength="500"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+            </MudGrid>
+
+            @if (isEdit)
+            {
+                <MudSwitch T="bool" @bind-Value="isActive" Color="Color.Primary" Class="mt-2"
+                           Label="@(isActive ? "Aktif" : "Pasif (aramada görünür, yeni girişe kapalı)")" />
+            }
+
+            <MudDivider Class="my-3" />
+            <MudText Typo="Typo.h6">Barkodlar</MudText>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                <MudTextField @bind-Value="newBarcode" Label="Barkod" MaxLength="50" Style="max-width: 260px"
+                              OnKeyDown="OnBarcodeKeyDown" HelperText="Bir barkod yalnızca bir kartta olabilir"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddBarcode">Ekle</MudButton>
+            </MudStack>
+            @foreach (var barcode in barcodes)
+            {
+                <MudChip T="string" Size="Size.Small" OnClose="() => barcodes.Remove(barcode)">@barcode</MudChip>
+            }
+
+            <MudDivider Class="my-3" />
+            <MudText Typo="Typo.h6">Alternatif kodlar</MudText>
+            @foreach (var alt in altCodes)
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
+                    <MudTextField @bind-Value="alt.Code" Label="Kod" MaxLength="60" Style="max-width: 260px"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudSelect T="AltCodeKind" @bind-Value="alt.Kind" Label="Tür" Style="max-width: 200px"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var kind in CatalogNames.AltCodeKinds)
+                        {
+                            <MudSelectItem T="AltCodeKind" Value="kind">@CatalogNames.Of(kind)</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Çıkar"
+                                   OnClick="() => altCodes.Remove(alt)" />
+                </MudStack>
+            }
+            <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="() => altCodes.Add(new AltRow())">Alternatif kod ekle</MudButton>
+
+            <MudDivider Class="my-3" />
+            <MudText Typo="Typo.h6">Ek birimler</MudText>
+            <MudText Typo="Typo.body2" Class="mb-1">Bir ek birimin kaç temel birim ettiği (ör. 1 koli = 12 adet).</MudText>
+            @foreach (var row in unitRows)
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
+                    <MudSelect T="Guid?" @bind-Value="row.UnitId" Label="Birim" Style="max-width: 220px"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var unit in Units.Where(u => u.Id != unitId))
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)unit.Id)">@unit.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudNumericField T="decimal?" @bind-Value="row.Factor" Label="Katsayı" Min="0" HideSpinButtons="true" Style="max-width: 140px"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Çıkar"
+                                   OnClick="() => unitRows.Remove(row)" />
+                </MudStack>
+            }
+            <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="() => unitRows.Add(new UnitRow())">Ek birim ekle</MudButton>
+
+            <MudDivider Class="my-3" />
+            <MudText Typo="Typo.h6">Lokasyon bazlı min / maks</MudText>
+            @foreach (var row in levelRows)
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
+                    <MudSelect T="Guid?" @bind-Value="row.BranchId" Label="Lokasyon" Style="max-width: 240px"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var branch in branches)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudNumericField T="decimal?" @bind-Value="row.Min" Label="Min" Min="0" HideSpinButtons="true" Style="max-width: 120px"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudNumericField T="decimal?" @bind-Value="row.Max" Label="Maks" Min="0" HideSpinButtons="true" Style="max-width: 120px"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Çıkar"
+                                   OnClick="() => levelRows.Remove(row)" />
+                </MudStack>
+            }
+            <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="() => levelRows.Add(new LevelRow())">Lokasyon ekle</MudButton>
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The card to edit; null creates a new one.</summary>
+    [Parameter]
+    public ProductSummary? Product { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<CategorySummary> Categories { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<BrandSummary> Brands { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<UnitSummary> Units { get; set; } = [];
+
+    /// <summary>Whether the user may see and enter list prices.</summary>
+    [Parameter]
+    public bool CanSeePrice { get; set; }
+
+    private sealed class AltRow
+    {
+        public string Code { get; set; } = string.Empty;
+
+        public AltCodeKind Kind { get; set; } = AltCodeKind.Oem;
+    }
+
+    private sealed class UnitRow
+    {
+        public Guid? UnitId { get; set; }
+
+        public decimal? Factor { get; set; }
+    }
+
+    private sealed class LevelRow
+    {
+        public Guid? BranchId { get; set; }
+
+        public decimal? Min { get; set; }
+
+        public decimal? Max { get; set; }
+    }
+
+    private MudForm form = default!;
+    private bool busy;
+    private string? error;
+
+    private Guid? categoryId;
+    private Guid? baseCodeId;
+    private Guid? brandId;
+    private string designation = string.Empty;
+    private string? name;
+    private Guid? unitId;
+    private TrackingType trackingType = TrackingType.None;
+    private Guid? supplierId;
+    private decimal? listPrice;
+    private string? currency;
+    private string? note;
+    private bool isActive = true;
+    private string? newBarcode;
+    private readonly List<string> barcodes = [];
+    private readonly List<AltRow> altCodes = [];
+    private readonly List<UnitRow> unitRows = [];
+    private readonly List<LevelRow> levelRows = [];
+
+    private IReadOnlyList<(CategorySummary Category, int Depth)> categoryRows = [];
+    private List<BaseCodeSummary> baseCodes = [];
+    private List<PartySummary> suppliers = [];
+    private List<BranchInfo> branches = [];
+
+    private bool isEdit => Product is not null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        categoryRows = CatalogNames.InTreeOrder(Categories);
+        if (Product is { } product)
+        {
+            categoryId = product.CategoryId;
+            baseCodeId = product.BaseCodeId;
+            brandId = product.BrandId;
+            designation = product.Designation;
+            name = product.Name;
+            unitId = product.UnitId;
+            trackingType = product.TrackingType;
+            supplierId = product.PreferredSupplierId;
+            listPrice = product.ListPrice;
+            currency = product.Currency;
+            note = product.Note;
+            isActive = product.IsActive;
+            barcodes.AddRange(product.Barcodes);
+            altCodes.AddRange(product.AltCodes.Select(a => new AltRow { Code = a.Code, Kind = a.Kind }));
+            unitRows.AddRange(product.Units.Select(u => new UnitRow { UnitId = u.UnitId, Factor = u.Factor }));
+            levelRows.AddRange(product.LocationLevels.Select(l => new LevelRow { BranchId = l.BranchId, Min = l.Min, Max = l.Max }));
+        }
+
+        await LoadBaseCodesAsync();
+
+        // The pickers fill from other modules; a user without access to them just gets empty choices
+        // (the API still refuses what the user may not do).
+        var parties = await Parties.SearchAsync(null);
+        suppliers = parties.Succeeded ? [.. parties.Value!.Where(p => p.IsSupplier || p.Id == supplierId)] : [];
+        var locations = await Organization.GetBranchesAsync();
+        branches = locations.Succeeded ? [.. locations.Value!] : [];
+    }
+
+    private async Task OnCategoryChangedAsync(Guid? id)
+    {
+        categoryId = id;
+        baseCodeId = null;
+        await LoadBaseCodesAsync();
+    }
+
+    private async Task LoadBaseCodesAsync()
+    {
+        if (categoryId is null)
+        {
+            baseCodes = [];
+            return;
+        }
+
+        var result = await Client.SearchBaseCodesAsync(categoryId: categoryId);
+        baseCodes = result.Succeeded ? [.. result.Value!] : [];
+    }
+
+    private void AddBarcode()
+    {
+        var barcode = newBarcode?.Trim();
+        if (!string.IsNullOrEmpty(barcode) && !barcodes.Contains(barcode, StringComparer.OrdinalIgnoreCase))
+        {
+            barcodes.Add(barcode);
+        }
+
+        newBarcode = null;
+    }
+
+    private void OnBarcodeKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+        {
+            AddBarcode();
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        AddBarcode(); // A typed but not yet added barcode is not lost.
+        await form.ValidateAsync();
+        if (!form.IsValid || brandId is not { } brand || unitId is not { } unit)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new SaveProductRequest(
+            categoryId, baseCodeId, brand, designation.Trim(), string.IsNullOrWhiteSpace(name) ? null : name.Trim(), unit, trackingType,
+            supplierId, CanSeePrice ? listPrice : null, CanSeePrice ? currency : null,
+            string.IsNullOrWhiteSpace(note) ? null : note.Trim(), isActive,
+            [.. barcodes],
+            [.. altCodes.Where(a => !string.IsNullOrWhiteSpace(a.Code)).Select(a => new AltCode(a.Code.Trim(), a.Kind))],
+            [.. unitRows.Where(r => r.UnitId is not null).Select(r => new ProductUnit(r.UnitId!.Value, r.Factor ?? 0))],
+            [.. levelRows.Where(r => r.BranchId is not null).Select(r => new LocationLevel(r.BranchId!.Value, r.Min, r.Max))]);
+
+        ApiResult result = Product is null
+            ? await Client.CreateProductAsync(request)
+            : await Client.UpdateProductAsync(Product.Id, request);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

@@ -1,0 +1,72 @@
+@inject ICatalogClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form">
+            <MudTextField @bind-Value="name" Label="Ad" Required="true" RequiredError="Ad gerekli." MaxLength="100"
+                          AutoFocus="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            @if (Brand is not null)
+            {
+                <MudSwitch T="bool" @bind-Value="isActive" Color="Color.Primary" Class="mt-2"
+                           Label="@(isActive ? "Aktif" : "Pasif (yeni kartlarda seçilemez)")" />
+            }
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The brand to edit; null creates a new one.</summary>
+    [Parameter]
+    public BrandSummary? Brand { get; set; }
+
+    private MudForm form = default!;
+    private bool busy;
+    private string? error;
+    private string name = string.Empty;
+    private bool isActive = true;
+
+    protected override void OnInitialized()
+    {
+        if (Brand is not null)
+        {
+            name = Brand.Name;
+            isActive = Brand.IsActive;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        await form.ValidateAsync();
+        if (!form.IsValid)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new SaveBrandRequest(name.Trim(), isActive);
+        ApiResult result = Brand is null ? await Client.CreateBrandAsync(request) : await Client.UpdateBrandAsync(Brand.Id, request);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

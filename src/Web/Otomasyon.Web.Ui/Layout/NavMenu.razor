@@ -1,3 +1,4 @@
+@using Otomasyon.Modules.Catalog.Contracts
 @using Otomasyon.Modules.Identity.Contracts
 @using Otomasyon.Modules.Organization.Contracts
 @using Otomasyon.Modules.Parties.Contracts
@@ -20,6 +21,17 @@
                 }
             </MudNavGroup>
         }
+        @if (context.User.HasPermission(CatalogPermissions.ProductsView))
+        {
+            <MudNavGroup Title="Katalog" Icon="@Icons.Material.Filled.Inventory2" Expanded="true">
+                <MudNavLink Href="/urun-kartlari" Icon="@Icons.Material.Filled.QrCode2">Ürün Kartları</MudNavLink>
+                <MudNavLink Href="/ana-kodlar" Icon="@Icons.Material.Filled.Tag">Ana Kodlar</MudNavLink>
+                <MudNavLink Href="/kategoriler" Icon="@Icons.Material.Filled.AccountTree">Kategoriler &amp; Özellik Şablonları</MudNavLink>
+                <MudNavLink Href="/markalar" Icon="@Icons.Material.Filled.Label">Markalar</MudNavLink>
+                <MudNavLink Href="/birimler" Icon="@Icons.Material.Filled.Straighten">Birimler</MudNavLink>
+            </MudNavGroup>
+        }
+
 
         @if (context.User.HasPermission(IdentityPermissions.UsersView)
             || context.User.HasPermission(IdentityPermissions.RolesManage)

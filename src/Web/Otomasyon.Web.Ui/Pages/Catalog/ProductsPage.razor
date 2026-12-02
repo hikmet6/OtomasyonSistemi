@@ -1,0 +1,189 @@
+@page "/urun-kartlari"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.ProductsView)]
+@inject ICatalogClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Ürün Kartları</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.h4">Ürün Kartları</MudText>
+        <MudSpacer />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="() => CreateAsync(auth.User)">Yeni kart</MudButton>
+        }
+    </MudStack>
+
+    <MudStack Row="true" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+        <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250"
+                      Label="Ara" Placeholder="Tam kod, iç kod, ad, barkod ya da alternatif kod"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="min-width: 300px" />
+        <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Label="Kategori" Clearable="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 200px">
+            @foreach (var (category, depth) in categoryRows)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(new string('—', depth) + (depth > 0 ? " " : string.Empty))@category.Name</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="Guid?" Value="brandId" ValueChanged="OnBrandChangedAsync" Label="Marka" Clearable="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 180px">
+            @foreach (var brand in brands)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)brand.Id)">@brand.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="products" Loading="loading" Hover="true" Dense="true" T="ProductSummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>İç kod</MudTh>
+            <MudTh>Tam kod</MudTh>
+            <MudTh>Ad</MudTh>
+            <MudTh>Marka</MudTh>
+            <MudTh>Kategori</MudTh>
+            <MudTh>Birim</MudTh>
+            @if (canSeePrice(auth.User))
+            {
+                <MudTh>Liste fiyatı</MudTh>
+            }
+            <MudTh>Durum</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="İç kod">@context.InternalCode</MudTd>
+            <MudTd DataLabel="Tam kod">@context.Designation</MudTd>
+            <MudTd DataLabel="Ad">@context.Name</MudTd>
+            <MudTd DataLabel="Marka">@brands.FirstOrDefault(b => b.Id == context.BrandId)?.Name</MudTd>
+            <MudTd DataLabel="Kategori">@categories.FirstOrDefault(c => c.Id == context.CategoryId)?.Name</MudTd>
+            <MudTd DataLabel="Birim">@units.FirstOrDefault(u => u.Id == context.UnitId)?.Symbol</MudTd>
+            @if (canSeePrice(auth.User))
+            {
+                <MudTd DataLabel="Liste fiyatı">@(context.ListPrice is { } price ? $"{price:N2} {context.Currency}" : "—")</MudTd>
+            }
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">
+                    @(context.IsActive ? "Aktif" : "Pasif")
+                </MudChip>
+            </MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Kartı düzenle"
+                                   OnClick="() => EditAsync(context, auth.User)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>@(searching ? "Aramaya uyan kart yok." : "Stok kartı yok.")</MudText>
+        </NoRecordsContent>
+    </MudTable>
+
+    @if (products.Count >= 200)
+    {
+        <MudText Typo="Typo.caption" Class="mt-2">İlk 200 kart gösteriliyor; aramayı daraltın.</MudText>
+    }
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.ProductsManage);
+
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canSeePrice =
+        user => user.HasPermission(CatalogPermissions.PriceView);
+
+    private List<ProductSummary> products = [];
+    private List<CategorySummary> categories = [];
+    private IReadOnlyList<(CategorySummary Category, int Depth)> categoryRows = [];
+    private List<BrandSummary> brands = [];
+    private List<UnitSummary> units = [];
+    private string? query;
+    private Guid? categoryId;
+    private Guid? brandId;
+    private bool loading = true;
+    private bool searching;
+    private string? error;
+
+    // Answers can arrive out of order while typing; only the newest request may update the table.
+    private int latestRequest;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var categoryResult = await Client.GetCategoriesAsync();
+        var brandResult = await Client.GetBrandsAsync();
+        var unitResult = await Client.GetUnitsAsync();
+        categories = categoryResult.Succeeded ? [.. categoryResult.Value!] : [];
+        categoryRows = CatalogNames.InTreeOrder(categories);
+        brands = brandResult.Succeeded ? [.. brandResult.Value!] : [];
+        units = unitResult.Succeeded ? [.. unitResult.Value!] : [];
+        await LoadAsync();
+    }
+
+    private Task OnQueryChangedAsync(string? text)
+    {
+        query = text;
+        return LoadAsync();
+    }
+
+    private Task OnCategoryChangedAsync(Guid? id)
+    {
+        categoryId = id;
+        return LoadAsync();
+    }
+
+    private Task OnBrandChangedAsync(Guid? id)
+    {
+        brandId = id;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var text = query?.Trim();
+        searching = !string.IsNullOrEmpty(text) || categoryId is not null || brandId is not null;
+        var request = ++latestRequest;
+        loading = true;
+
+        var result = await Client.SearchProductsAsync(text, categoryId, brandId);
+        if (request != latestRequest)
+        {
+            return;
+        }
+
+        error = result.Succeeded ? null : result.ErrorText;
+        products = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private Task CreateAsync(System.Security.Claims.ClaimsPrincipal user) =>
+        ShowAsync("Yeni stok kartı", new(), user, "Stok kartı oluşturuldu.");
+
+    private Task EditAsync(ProductSummary product, System.Security.Claims.ClaimsPrincipal user) =>
+        ShowAsync($"Kartı düzenle: {product.InternalCode}", new() { [nameof(ProductFormDialog.Product)] = product }, user, "Stok kartı güncellendi.");
+
+    private async Task ShowAsync(string title, DialogParameters parameters, System.Security.Claims.ClaimsPrincipal user, string successMessage)
+    {
+        parameters[nameof(ProductFormDialog.Categories)] = categories;
+        parameters[nameof(ProductFormDialog.Brands)] = brands;
+        parameters[nameof(ProductFormDialog.Units)] = units;
+        parameters[nameof(ProductFormDialog.CanSeePrice)] = canSeePrice(user);
+        var dialog = await Dialogs.ShowAsync<ProductFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+            await LoadAsync();
+        }
+    }
+}

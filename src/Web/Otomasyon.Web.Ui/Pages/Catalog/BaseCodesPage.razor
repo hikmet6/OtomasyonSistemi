@@ -1,0 +1,202 @@
+@page "/ana-kodlar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.ProductsView)]
+@inject ICatalogClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Ana Kodlar</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.h4">Ana Kodlar</MudText>
+        <MudSpacer />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="CreateAsync">Yeni ana kod</MudButton>
+        }
+    </MudStack>
+
+    <MudStack Row="true" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+        <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250"
+                      Label="Ara" Placeholder="Ana kod (boşluk, tire ve nokta önemsiz)"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="min-width: 260px" />
+        <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Label="Kategori" Clearable="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 220px">
+            @foreach (var (category, depth) in categoryRows)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(new string('—', depth) + (depth > 0 ? " " : string.Empty))@category.Name</MudSelectItem>
+            }
+        </MudSelect>
+        @if (SelectedNumberAttributes.Count > 0)
+        {
+            <MudSelect T="Guid?" Value="attributeId" ValueChanged="OnAttributeChangedAsync" Label="Ölçü" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 160px">
+                @foreach (var numberAttribute in SelectedNumberAttributes)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)numberAttribute.Id)">@numberAttribute.Name</MudSelectItem>
+                }
+            </MudSelect>
+            @if (attributeId is not null)
+            {
+                <MudNumericField T="decimal?" Value="min" ValueChanged="OnMinChangedAsync" Label="En az" HideSpinButtons="true"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
+                <MudNumericField T="decimal?" Value="max" ValueChanged="OnMaxChangedAsync" Label="En çok" HideSpinButtons="true"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
+            }
+        }
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="baseCodes" Loading="loading" Hover="true" Dense="true" T="BaseCodeSummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Ana kod</MudTh>
+            <MudTh>Kategori</MudTh>
+            <MudTh>Özellikler</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ana kod">@context.Code</MudTd>
+            <MudTd DataLabel="Kategori">@CategoryName(context.CategoryId)</MudTd>
+            <MudTd DataLabel="Özellikler">
+                @foreach (var text in ValueTexts(context))
+                {
+                    <MudChip T="string" Size="Size.Small">@text</MudChip>
+                }
+            </MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle"
+                                   OnClick="() => EditAsync(context)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Ana kod yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.ProductsManage);
+
+    private List<BaseCodeSummary> baseCodes = [];
+    private List<CategorySummary> categories = [];
+    private IReadOnlyList<(CategorySummary Category, int Depth)> categoryRows = [];
+    private string? query;
+    private Guid? categoryId;
+    private Guid? attributeId;
+    private decimal? min;
+    private decimal? max;
+    private bool loading = true;
+    private string? error;
+
+    // Answers can arrive out of order while typing; only the newest request may update the table.
+    private int latestRequest;
+
+    private IReadOnlyList<AttributeDefinitionInfo> SelectedNumberAttributes =>
+        categories.FirstOrDefault(c => c.Id == categoryId)?.Attributes.Where(a => a.ValueType == AttributeValueType.Number).ToList() ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Client.GetCategoriesAsync();
+        categories = result.Succeeded ? [.. result.Value!] : [];
+        categoryRows = CatalogNames.InTreeOrder(categories);
+        await LoadAsync();
+    }
+
+    private string CategoryName(Guid id) => categories.FirstOrDefault(c => c.Id == id)?.Name ?? string.Empty;
+
+    private IEnumerable<string> ValueTexts(BaseCodeSummary baseCode)
+    {
+        var attributes = categories.FirstOrDefault(c => c.Id == baseCode.CategoryId)?.Attributes ?? [];
+        foreach (var attribute in attributes)
+        {
+            var value = baseCode.Values.FirstOrDefault(v => v.AttributeId == attribute.Id);
+            if (value is not null)
+            {
+                var text = value.NumberValue is { } number ? number.ToString("0.####") : value.TextValue;
+                yield return $"{attribute.Name}: {text}{(attribute.Unit is null ? string.Empty : " " + attribute.Unit)}";
+            }
+        }
+    }
+
+    private Task OnQueryChangedAsync(string? text)
+    {
+        query = text;
+        return LoadAsync();
+    }
+
+    private Task OnCategoryChangedAsync(Guid? id)
+    {
+        categoryId = id;
+        attributeId = null;
+        min = max = null;
+        return LoadAsync();
+    }
+
+    private Task OnAttributeChangedAsync(Guid? id)
+    {
+        attributeId = id;
+        min = max = null;
+        return LoadAsync();
+    }
+
+    private Task OnMinChangedAsync(decimal? value)
+    {
+        min = value;
+        return LoadAsync();
+    }
+
+    private Task OnMaxChangedAsync(decimal? value)
+    {
+        max = value;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var request = ++latestRequest;
+        loading = true;
+
+        var result = await Client.SearchBaseCodesAsync(query?.Trim(), categoryId, attributeId, min, max);
+        if (request != latestRequest)
+        {
+            return;
+        }
+
+        error = result.Succeeded ? null : result.ErrorText;
+        baseCodes = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private Task CreateAsync() =>
+        ShowAsync("Yeni ana kod", new() { [nameof(BaseCodeFormDialog.Categories)] = categories, [nameof(BaseCodeFormDialog.DefaultCategoryId)] = categoryId }, "Ana kod oluşturuldu.");
+
+    private Task EditAsync(BaseCodeSummary baseCode) =>
+        ShowAsync(
+            $"Ana kodu düzenle: {baseCode.Code}",
+            new() { [nameof(BaseCodeFormDialog.BaseCode)] = baseCode, [nameof(BaseCodeFormDialog.Categories)] = categories },
+            "Ana kod güncellendi.");
+
+    private async Task ShowAsync(string title, DialogParameters parameters, string successMessage)
+    {
+        var dialog = await Dialogs.ShowAsync<BaseCodeFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+            await LoadAsync();
+        }
+    }
+}
