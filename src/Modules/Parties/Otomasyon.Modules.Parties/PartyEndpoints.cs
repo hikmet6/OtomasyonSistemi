@@ -10,6 +10,7 @@ using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Modules.Parties.Persistence;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Parties;
 
@@ -62,8 +63,11 @@ internal static class PartyEndpoints
             return ApiProblems.Validation("q", $"Aramak için en az {PartySearch.MinLength} karakter yazın.");
         }
 
+        // Titles are matched by their folded key, so "istanbul" finds "İSTANBUL RULMAN" whatever the collation.
+        var folded = SearchText.Fold(text);
+
         var matches = db.Parties.AsNoTracking()
-            .Where(p => p.Title.Contains(text)
+            .Where(p => p.TitleSearchKey.Contains(folded)
                 || p.Code.Contains(text)
                 || (showDetails && p.TaxNumber != null && p.TaxNumber.Contains(text))
                 || (showDetails && p.Phone != null && p.Phone.Contains(text)))

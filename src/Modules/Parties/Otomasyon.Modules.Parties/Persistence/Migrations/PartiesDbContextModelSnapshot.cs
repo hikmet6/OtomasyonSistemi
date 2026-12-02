@@ -82,6 +82,11 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("TitleSearchKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -91,6 +96,8 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Title");
+
+                    b.HasIndex("TitleSearchKey");
 
                     b.HasIndex("CompanyId", "Code")
                         .IsUnique();

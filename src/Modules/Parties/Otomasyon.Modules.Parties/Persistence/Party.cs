@@ -6,6 +6,8 @@ namespace Otomasyon.Modules.Parties.Persistence;
 /// <summary>A party card (Cari): a customer, a supplier or both.</summary>
 internal sealed class Party : IAuditable
 {
+    private string title = string.Empty;
+
     public Guid Id { get; set; }
 
     public Guid CompanyId { get; set; }
@@ -13,7 +15,19 @@ internal sealed class Party : IAuditable
     /// <summary>Given automatically, like <c>C-000001</c>; never changes.</summary>
     public string Code { get; set; } = string.Empty;
 
-    public string Title { get; set; } = string.Empty;
+    /// <summary>Setting the title also sets <see cref="TitleSearchKey"/>.</summary>
+    public string Title
+    {
+        get => title;
+        set
+        {
+            title = value;
+            TitleSearchKey = SearchText.Fold(value);
+        }
+    }
+
+    /// <summary>The folded title (<see cref="SearchText.Fold"/>) that name searches compare.</summary>
+    public string TitleSearchKey { get; private set; } = string.Empty;
 
     public PartyKind Kind { get; set; }
 

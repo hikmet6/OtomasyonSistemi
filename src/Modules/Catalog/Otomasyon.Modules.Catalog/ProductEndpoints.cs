@@ -9,6 +9,7 @@ using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog;
 
@@ -53,7 +54,7 @@ internal static class ProductEndpoints
 
     /// <summary>
     /// Lists cards, passive ones included (each carries <c>isActive</c>). <c>q</c> matches the normalized full code,
-    /// the internal code, the name, an alternative code or a barcode; the other parameters filter by category,
+    /// the internal code, the name (by its folded search key), an alternative code or a barcode; the other parameters filter by category,
     /// brand and base code.
     /// </summary>
     private static async Task<IResult> SearchAsync(
@@ -81,11 +82,12 @@ internal static class ProductEndpoints
         {
             var normalized = CodeNormalizer.Normalize(text);
             var upper = text.ToUpperInvariant();
+            var folded = SearchText.Fold(text);
             var hasCode = normalized.Length > 0;
             query = query.Where(p =>
                 (hasCode && p.NormalizedDesignation.Contains(normalized))
                 || p.InternalCode.Contains(upper)
-                || p.Name.Contains(text)
+                || p.NameSearchKey.Contains(folded)
                 || p.Barcodes.Any(b => b.Barcode == text)
                 || (hasCode && p.AltCodes.Any(a => a.NormalizedCode.Contains(normalized))));
         }

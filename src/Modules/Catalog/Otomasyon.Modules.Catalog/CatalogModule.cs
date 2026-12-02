@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
@@ -48,10 +50,17 @@ public static class CatalogModule
         return api;
     }
 
-    /// <summary>Applies the module's migrations.</summary>
+    /// <summary>Applies the module's migrations, then gives the search key to names saved before it existed.</summary>
     public static async Task InitializeCatalogModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Database.MigrateAsync(cancellationToken);
+        var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+        await db.Database.MigrateAsync(cancellationToken);
+
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(CatalogModule));
+        await SearchKeyBackfill.FoldAsync<Unit>(db, nameof(Unit.Name), nameof(Unit.NameSearchKey), logger, cancellationToken);
+        await SearchKeyBackfill.FoldAsync<Brand>(db, nameof(Brand.Name), nameof(Brand.NameSearchKey), logger, cancellationToken);
+        await SearchKeyBackfill.FoldAsync<Category>(db, nameof(Category.Name), nameof(Category.NameSearchKey), logger, cancellationToken);
+        await SearchKeyBackfill.FoldAsync<Product>(db, nameof(Product.Name), nameof(Product.NameSearchKey), logger, cancellationToken);
     }
 }

@@ -37,6 +37,7 @@ internal sealed class PartiesDbContext(DbContextOptions<PartiesDbContext> option
             party.HasKey(p => p.Id);
             party.Property(p => p.Code).HasMaxLength(20).IsRequired();
             party.Property(p => p.Title).HasMaxLength(PartyRules.TitleLength).IsRequired();
+            party.Property(p => p.TitleSearchKey).HasMaxLength(PartyRules.TitleLength).IsRequired();
             party.Property(p => p.TaxNumber).HasMaxLength(TaxNumber.TcknLength);
             party.Property(p => p.TaxOffice).HasMaxLength(PartyRules.TaxOfficeLength);
             party.Property(p => p.Phone).HasMaxLength(PartyRules.PhoneLength);
@@ -44,6 +45,7 @@ internal sealed class PartiesDbContext(DbContextOptions<PartiesDbContext> option
             party.Property(p => p.Address).HasMaxLength(PartyRules.AddressLength);
             party.HasIndex(p => new { p.CompanyId, p.Code }).IsUnique();
             party.HasIndex(p => p.Title);
+            party.HasIndex(p => p.TitleSearchKey);
         });
     }
 }

@@ -315,9 +315,9 @@ public sealed class PartyTests(OtomasyonApiFactory factory) : IClassFixture<Otom
             await connection.OpenAsync(Ct);
             await using var insert = connection.CreateCommand();
             insert.CommandText =
-                "INSERT INTO parties.Parties (Id, CompanyId, Code, Title, Kind, IsCustomer, IsSupplier, IsActive, CreatedAt) " +
+                "INSERT INTO parties.Parties (Id, CompanyId, Code, Title, TitleSearchKey, Kind, IsCustomer, IsSupplier, IsActive, CreatedAt) " +
                 "SELECT NEWID(), (SELECT TOP 1 Id FROM org.Companies), 'C-' + RIGHT('00000' + CAST(n AS varchar(10)), 6), " +
-                "'Cari ' + CAST(n AS varchar(10)) + ' Rulman Dagitim', 1, 1, 0, 1, SYSDATETIMEOFFSET() " +
+                "'Cari ' + CAST(n AS varchar(10)) + ' Rulman Dagitim', 'CARI ' + CAST(n AS varchar(10)) + ' RULMAN DAGITIM', 1, 1, 0, 1, SYSDATETIMEOFFSET() " +
                 "FROM (SELECT TOP 5000 ROW_NUMBER() OVER (ORDER BY a.object_id) AS n FROM sys.all_objects a CROSS JOIN sys.all_objects b) t";
             await insert.ExecuteNonQueryAsync(Ct);
         }

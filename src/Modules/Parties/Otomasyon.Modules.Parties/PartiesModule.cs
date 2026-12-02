@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Modules.Parties.Persistence;
@@ -43,10 +45,14 @@ public static class PartiesModule
         return api;
     }
 
-    /// <summary>Applies the module's migrations.</summary>
+    /// <summary>Applies the module's migrations, then gives the search key to party cards saved before it existed.</summary>
     public static async Task InitializePartiesModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<PartiesDbContext>().Database.MigrateAsync(cancellationToken);
+        var db = scope.ServiceProvider.GetRequiredService<PartiesDbContext>();
+        await db.Database.MigrateAsync(cancellationToken);
+
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(PartiesModule));
+        await SearchKeyBackfill.FoldAsync<Party>(db, nameof(Party.Title), nameof(Party.TitleSearchKey), logger, cancellationToken);
     }
 }

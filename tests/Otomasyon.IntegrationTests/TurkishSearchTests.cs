@@ -1,0 +1,163 @@
+using System.Net.Http.Json;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Catalog;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Parties;
+using Otomasyon.Modules.Parties.Contracts;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// Names are searched and kept unique by their folded search key (<c>SearchText.Fold</c>), not by the database
+/// collation: "istanbul" finds "İSTANBUL RULMAN", and "timken" typed with a dotted i still finds "TIMKEN".
+/// </summary>
+public sealed class TurkishSearchTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("istanbul")]
+    [InlineData("İSTANBUL")]
+    [InlineData("Istanbul")]
+    [InlineData("ıstanbul rulman")]
+    public async Task A_party_title_is_found_whatever_i_the_search_uses(string query)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = await PartyAsync(admin, "İSTANBUL RULMAN");
+
+        var found = await admin.GetFromJsonAsync<List<PartyListItem>>($"/api/parties?q={Uri.EscapeDataString(query)}", Ct);
+
+        Assert.Contains(found!, p => p.Id == party.Id);
+    }
+
+    [Fact]
+    public async Task A_party_title_is_found_without_its_turkish_letters()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = await PartyAsync(admin, "ÇAĞ Şanzıman Öğütücü");
+
+        var byCag = await admin.GetFromJsonAsync<List<PartyListItem>>("/api/parties?q=cag", Ct);
+        var bySanziman = await admin.GetFromJsonAsync<List<PartyListItem>>("/api/parties?q=sanziman%20ogut", Ct);
+
+        Assert.Contains(byCag!, p => p.Id == party.Id);
+        Assert.Contains(bySanziman!, p => p.Id == party.Id);
+    }
+
+    [Fact]
+    public async Task A_brand_is_found_by_its_name_typed_with_either_i_and_a_second_spelling_is_a_duplicate()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var timken = await admin.CreateBrandAsync("TIMKEN");
+        var other = await admin.CreateBrandAsync("Koyo");
+
+        var byPlain = await admin.GetFromJsonAsync<List<BrandSummary>>("/api/brands?q=timken", Ct);
+        var byDotted = await admin.GetFromJsonAsync<List<BrandSummary>>($"/api/brands?q={Uri.EscapeDataString("tİmken")}", Ct);
+        using var duplicate = await admin.PostAsJsonAsync("/api/brands", new SaveBrandRequest("Timken"), Ct);
+        using var dottedDuplicate = await admin.PostAsJsonAsync("/api/brands", new SaveBrandRequest("TİMKEN"), Ct);
+        using var renamed = await admin.PutAsJsonAsync($"/api/brands/{other.Id}", new SaveBrandRequest(" tımken "), Ct);
+
+        Assert.Equal(timken.Id, Assert.Single(byPlain!).Id);
+        Assert.Equal(timken.Id, Assert.Single(byDotted!).Id);
+        await BranchTests.AssertValidationAsync(duplicate, "name");
+        await BranchTests.AssertValidationAsync(dottedDuplicate, "name");
+        await BranchTests.AssertValidationAsync(renamed, "name");
+    }
+
+    [Fact]
+    public async Task A_unit_name_is_unique_and_searched_by_its_search_key()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var pair = await admin.CreateUnitAsync("Çift");
+
+        var found = await admin.GetFromJsonAsync<List<UnitSummary>>("/api/units?q=cift", Ct);
+        using var duplicate = await admin.PostAsJsonAsync("/api/units", new SaveUnitRequest("CİFT", "çf"), Ct);
+
+        Assert.Equal(pair.Id, Assert.Single(found!).Id);
+        await BranchTests.AssertValidationAsync(duplicate, "name");
+    }
+
+    [Fact]
+    public async Task A_category_is_searched_by_its_search_key()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.PostAsync<CategorySummary>(
+            "/api/categories", new SaveCategoryRequest("Işıklı Göstergeler", CatalogTestData.NewPrefix()));
+
+        var found = await admin.GetFromJsonAsync<List<CategorySummary>>("/api/categories?q=isikli%20goster", Ct);
+
+        Assert.Equal(category.Id, Assert.Single(found!).Id);
+    }
+
+    [Fact]
+    public async Task A_product_name_is_found_without_its_turkish_letters_and_with_either_i()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var product = await admin.CreateProductAsync(setup.ProductRequest("6204-ZZ", "ÇAĞ İstanbul Dişli Takımı"));
+
+        foreach (var query in new[] { "cag", "çağ", "istanbul", "İSTANBUL", "disli tak" })
+        {
+            var found = await admin.GetFromJsonAsync<List<ProductSummary>>($"/api/products?q={Uri.EscapeDataString(query)}", Ct);
+            Assert.Contains(found!, p => p.Id == product.Id);
+        }
+    }
+
+    [Fact]
+    public async Task Rows_written_before_the_search_key_existed_get_it_at_startup()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = await PartyAsync(admin, "Geçici Unvan");
+        var brand = await admin.CreateBrandAsync("Geçici Marka");
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon");
+        await using (var connection = new SqlConnection(connectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "UPDATE parties.Parties SET Title = N'ŞİŞLİ ÖZGÜR TİCARET', TitleSearchKey = N'' WHERE Id = @party; " +
+                "UPDATE catalog.Brands SET Name = N'Ünlü Çelik', NameSearchKey = N'' WHERE Id = @brand;";
+            command.Parameters.AddWithValue("@party", party.Id);
+            command.Parameters.AddWithValue("@brand", brand.Id);
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        await factory.Services.InitializePartiesModuleAsync(Ct);
+        await factory.Services.InitializeCatalogModuleAsync(Ct);
+
+        var parties = await admin.GetFromJsonAsync<List<PartyListItem>>("/api/parties?q=sisli%20ozgur", Ct);
+        var brands = await admin.GetFromJsonAsync<List<BrandSummary>>("/api/brands?q=unlu%20celik", Ct);
+        Assert.Contains(parties!, p => p.Id == party.Id);
+        Assert.Contains(brands!, b => b.Id == brand.Id);
+    }
+
+    [Fact]
+    public async Task Two_old_brands_that_fold_to_the_same_name_do_not_stop_the_startup()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var first = await admin.CreateBrandAsync("Eski Bir");
+        var second = await admin.CreateBrandAsync("Eski İki");
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon");
+        await using (var connection = new SqlConnection(connectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "UPDATE catalog.Brands SET Name = N'ÇELİKSAN', NameSearchKey = N'' WHERE Id = @first; " +
+                "UPDATE catalog.Brands SET Name = N'Celiksan', NameSearchKey = N'' WHERE Id = @second;";
+            command.Parameters.AddWithValue("@first", first.Id);
+            command.Parameters.AddWithValue("@second", second.Id);
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        await factory.Services.InitializeCatalogModuleAsync(Ct);
+
+        var found = await admin.GetFromJsonAsync<List<BrandSummary>>("/api/brands?q=celiksan", Ct);
+        var single = Assert.Single(found!);
+        Assert.Contains(single.Id, new[] { first.Id, second.Id });
+    }
+
+    private static Task<PartySummary> PartyAsync(HttpClient admin, string title) =>
+        admin.PostAsync<PartySummary>("/api/parties", new SavePartyRequest(title, PartyKind.Company, IsCustomer: true));
+}

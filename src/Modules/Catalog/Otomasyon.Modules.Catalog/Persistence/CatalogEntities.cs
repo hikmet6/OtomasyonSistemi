@@ -6,11 +6,25 @@ namespace Otomasyon.Modules.Catalog.Persistence;
 /// <summary>A unit of measure (Birim) such as Adet or Metre.</summary>
 internal sealed class Unit : IAuditable
 {
+    private string name = string.Empty;
+
     public Guid Id { get; set; }
 
     public Guid CompanyId { get; set; }
 
-    public string Name { get; set; } = string.Empty;
+    /// <summary>Setting the name also sets <see cref="NameSearchKey"/>.</summary>
+    public string Name
+    {
+        get => name;
+        set
+        {
+            name = value;
+            NameSearchKey = SearchText.Fold(value);
+        }
+    }
+
+    /// <summary>The folded name (<see cref="SearchText.Fold"/>) that name searches and name uniqueness compare.</summary>
+    public string NameSearchKey { get; private set; } = string.Empty;
 
     public string Symbol { get; set; } = string.Empty;
 
@@ -26,11 +40,25 @@ internal sealed class Unit : IAuditable
 /// <summary>A brand (Marka): the maker of a stock card.</summary>
 internal sealed class Brand : IAuditable
 {
+    private string name = string.Empty;
+
     public Guid Id { get; set; }
 
     public Guid CompanyId { get; set; }
 
-    public string Name { get; set; } = string.Empty;
+    /// <summary>Setting the name also sets <see cref="NameSearchKey"/>.</summary>
+    public string Name
+    {
+        get => name;
+        set
+        {
+            name = value;
+            NameSearchKey = SearchText.Fold(value);
+        }
+    }
+
+    /// <summary>The folded name (<see cref="SearchText.Fold"/>) that name searches and name uniqueness compare.</summary>
+    public string NameSearchKey { get; private set; } = string.Empty;
 
     public bool IsActive { get; set; } = true;
 
@@ -46,13 +74,27 @@ internal sealed class Brand : IAuditable
 /// <summary>A node of the category tree; its prefix starts the internal codes of its products.</summary>
 internal sealed class Category : IAuditable
 {
+    private string name = string.Empty;
+
     public Guid Id { get; set; }
 
     public Guid CompanyId { get; set; }
 
     public Guid? ParentId { get; set; }
 
-    public string Name { get; set; } = string.Empty;
+    /// <summary>Setting the name also sets <see cref="NameSearchKey"/>.</summary>
+    public string Name
+    {
+        get => name;
+        set
+        {
+            name = value;
+            NameSearchKey = SearchText.Fold(value);
+        }
+    }
+
+    /// <summary>The folded name (<see cref="SearchText.Fold"/>) that name searches and name uniqueness compare.</summary>
+    public string NameSearchKey { get; private set; } = string.Empty;
 
     /// <summary>Upper case letters and digits, like <c>RLM</c>.</summary>
     public string CodePrefix { get; set; } = string.Empty;
@@ -143,6 +185,8 @@ internal sealed class BaseCodeValue
 /// <summary>A stock card (Stok Kartı): one brand-specific product with its internal code.</summary>
 internal sealed class Product : IAuditable
 {
+    private string name = string.Empty;
+
     public Guid Id { get; set; }
 
     public Guid CompanyId { get; set; }
@@ -161,7 +205,19 @@ internal sealed class Product : IAuditable
 
     public string NormalizedDesignation { get; set; } = string.Empty;
 
-    public string Name { get; set; } = string.Empty;
+    /// <summary>Setting the name also sets <see cref="NameSearchKey"/>.</summary>
+    public string Name
+    {
+        get => name;
+        set
+        {
+            name = value;
+            NameSearchKey = SearchText.Fold(value);
+        }
+    }
+
+    /// <summary>The folded name (<see cref="SearchText.Fold"/>) that name searches and name uniqueness compare.</summary>
+    public string NameSearchKey { get; private set; } = string.Empty;
 
     public Guid UnitId { get; set; }
 

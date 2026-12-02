@@ -147,6 +147,11 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("NameSearchKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -155,8 +160,9 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CompanyId", "Name")
-                        .IsUnique();
+                    b.HasIndex("CompanyId", "NameSearchKey")
+                        .IsUnique()
+                        .HasFilter("[NameSearchKey] <> N''");
 
                     b.ToTable("Brands", "catalog");
                 });
@@ -188,6 +194,11 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("NameSearchKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<Guid?>("ParentId")
                         .HasColumnType("uniqueidentifier");
 
@@ -204,6 +215,8 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NameSearchKey");
 
                     b.HasIndex("ParentId");
 
@@ -275,6 +288,11 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("NameSearchKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<string>("NormalizedDesignation")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -312,6 +330,8 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.HasIndex("BrandId");
 
                     b.HasIndex("CategoryId");
+
+                    b.HasIndex("NameSearchKey");
 
                     b.HasIndex("NormalizedDesignation");
 
@@ -435,6 +455,11 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("NameSearchKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("Symbol")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -448,8 +473,9 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CompanyId", "Name")
-                        .IsUnique();
+                    b.HasIndex("CompanyId", "NameSearchKey")
+                        .IsUnique()
+                        .HasFilter("[NameSearchKey] <> N''");
 
                     b.ToTable("Units", "catalog");
                 });

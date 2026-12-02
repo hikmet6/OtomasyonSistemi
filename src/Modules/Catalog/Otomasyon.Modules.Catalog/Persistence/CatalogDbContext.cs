@@ -49,6 +49,13 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
         }
     }
 
+    /// <summary>
+    /// A unique search-key index skips the empty key: rows written before the key existed carry it until the
+    /// startup backfill (<see cref="CatalogModule.InitializeCatalogModuleAsync"/>) folds their names. A name is never
+    /// empty, so every saved row is covered.
+    /// </summary>
+    private const string FoldedKeysOnly = "[NameSearchKey] <> N''";
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.HasDefaultSchema(Schema);
@@ -59,7 +66,8 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             unit.Property(u => u.Id).ValueGeneratedNever();
             unit.Property(u => u.Name).HasMaxLength(DefinitionRules.NameLength).IsRequired();
             unit.Property(u => u.Symbol).HasMaxLength(DefinitionRules.SymbolLength).IsRequired();
-            unit.HasIndex(u => new { u.CompanyId, u.Name }).IsUnique();
+            unit.Property(u => u.NameSearchKey).HasMaxLength(DefinitionRules.NameLength).IsRequired();
+            unit.HasIndex(u => new { u.CompanyId, u.NameSearchKey }).IsUnique().HasFilter(FoldedKeysOnly);
         });
 
         builder.Entity<Brand>(brand =>
@@ -67,7 +75,8 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             brand.HasKey(b => b.Id);
             brand.Property(b => b.Id).ValueGeneratedNever();
             brand.Property(b => b.Name).HasMaxLength(DefinitionRules.NameLength).IsRequired();
-            brand.HasIndex(b => new { b.CompanyId, b.Name }).IsUnique();
+            brand.Property(b => b.NameSearchKey).HasMaxLength(DefinitionRules.NameLength).IsRequired();
+            brand.HasIndex(b => new { b.CompanyId, b.NameSearchKey }).IsUnique().HasFilter(FoldedKeysOnly);
         });
 
         builder.Entity<Category>(category =>
@@ -75,6 +84,8 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             category.HasKey(c => c.Id);
             category.Property(c => c.Id).ValueGeneratedNever();
             category.Property(c => c.Name).HasMaxLength(DefinitionRules.NameLength).IsRequired();
+            category.Property(c => c.NameSearchKey).HasMaxLength(DefinitionRules.NameLength).IsRequired();
+            category.HasIndex(c => c.NameSearchKey);
             category.Property(c => c.CodePrefix).HasMaxLength(CategoryRules.PrefixMaxLength).IsRequired();
             category.HasIndex(c => new { c.CompanyId, c.CodePrefix }).IsUnique();
             category.HasOne<Category>().WithMany().HasForeignKey(c => c.ParentId).OnDelete(DeleteBehavior.Restrict);
@@ -125,6 +136,8 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             product.Property(p => p.Designation).HasMaxLength(ProductRules.DesignationLength).IsRequired();
             product.Property(p => p.NormalizedDesignation).HasMaxLength(ProductRules.DesignationLength).IsRequired();
             product.Property(p => p.Name).HasMaxLength(ProductRules.NameLength).IsRequired();
+            product.Property(p => p.NameSearchKey).HasMaxLength(ProductRules.NameLength).IsRequired();
+            product.HasIndex(p => p.NameSearchKey);
             product.Property(p => p.ListPrice).HasPrecision(18, 4);
             product.Property(p => p.Currency).HasMaxLength(3);
             product.Property(p => p.Note).HasMaxLength(ProductRules.NoteLength);

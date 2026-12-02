@@ -39,9 +39,10 @@ internal static class CategoryEndpoints
         manage.MapPut("/{id:guid}", UpdateAsync);
     }
 
-    private static async Task<IResult> ListAsync(CatalogDbContext db, CancellationToken cancellationToken)
+    /// <summary>Lists the categories by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
+    private static async Task<IResult> ListAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken)
     {
-        var categories = await db.Categories.AsNoTracking().Include(c => c.Attributes).OrderBy(c => c.Name).ToListAsync(cancellationToken);
+        var categories = await DefinitionRules.NameContains(db.Categories.AsNoTracking(), q).Include(c => c.Attributes).OrderBy(c => c.Name).ToListAsync(cancellationToken);
         return Results.Ok(categories.Select(ToSummary).ToList());
     }
 

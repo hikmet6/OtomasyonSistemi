@@ -7,6 +7,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog;
 
@@ -51,13 +52,24 @@ internal static class DefinitionRules
         var trimmed = text?.Trim() ?? string.Empty;
         return trimmed.Length == 0 || trimmed.Length > maxLength ? null : trimmed;
     }
+
+    /// <summary>
+    /// The rows whose name search key contains the folded <paramref name="q"/> (<see cref="SearchText.Fold"/>), so
+    /// "timken" finds "TİMKEN"; all rows when <paramref name="q"/> is blank.
+    /// </summary>
+    public static IQueryable<T> NameContains<T>(IQueryable<T> rows, string? q)
+        where T : class
+    {
+        var folded = SearchText.Fold(q);
+        return folded.Length == 0 ? rows : rows.Where(r => EF.Property<string>(r, nameof(Brand.NameSearchKey)).Contains(folded));
+    }
 }
 
 /// <summary>Units (Birim) and brands (Marka).</summary>
 internal static class DefinitionEndpoints
 {
-    private static readonly ApiProblems.UniqueIndex DuplicateUnitName = new("IX_Units_CompanyId_Name", "name", "Bu adla bir birim zaten var.");
-    private static readonly ApiProblems.UniqueIndex DuplicateBrandName = new("IX_Brands_CompanyId_Name", "name", "Bu adla bir marka zaten var.");
+    private static readonly ApiProblems.UniqueIndex DuplicateUnitName = new("IX_Units_CompanyId_NameSearchKey", "name", "Bu adla bir birim zaten var.");
+    private static readonly ApiProblems.UniqueIndex DuplicateBrandName = new("IX_Brands_CompanyId_NameSearchKey", "name", "Bu adla bir marka zaten var.");
 
     public static void Map(IEndpointRouteBuilder api)
     {
@@ -75,8 +87,9 @@ internal static class DefinitionEndpoints
         brands.MapPut("/{id:guid}", UpdateBrandAsync).RequireAuthorization(manage);
     }
 
-    private static async Task<IResult> ListUnitsAsync(CatalogDbContext db, CancellationToken cancellationToken) =>
-        Results.Ok((await db.Units.AsNoTracking().OrderBy(u => u.Name).ToListAsync(cancellationToken)).Select(ToSummary).ToList());
+    /// <summary>Lists the units by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
+    private static async Task<IResult> ListUnitsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok((await DefinitionRules.NameContains(db.Units.AsNoTracking(), q).OrderBy(u => u.Name).ToListAsync(cancellationToken)).Select(ToSummary).ToList());
 
     private static async Task<IResult> CreateUnitAsync(
         SaveUnitRequest request, CatalogDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
@@ -131,8 +144,9 @@ internal static class DefinitionEndpoints
 
     private static UnitSummary ToSummary(Unit unit) => new(unit.Id, unit.Name, unit.Symbol);
 
-    private static async Task<IResult> ListBrandsAsync(CatalogDbContext db, CancellationToken cancellationToken) =>
-        Results.Ok((await db.Brands.AsNoTracking().OrderBy(b => b.Name).ToListAsync(cancellationToken)).Select(ToSummary).ToList());
+    /// <summary>Lists the brands by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
+    private static async Task<IResult> ListBrandsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok((await DefinitionRules.NameContains(db.Brands.AsNoTracking(), q).OrderBy(b => b.Name).ToListAsync(cancellationToken)).Select(ToSummary).ToList());
 
     private static async Task<IResult> CreateBrandAsync(
         SaveBrandRequest request, CatalogDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
