@@ -58,18 +58,19 @@ public sealed class DeviceBranchTests(DeviceFlowApiFactory factory) : IClassFixt
     }
 
     [Fact]
-    public async Task The_device_check_comes_before_the_network_check()
+    public async Task The_network_check_comes_before_the_device_check()
     {
         var admin = await factory.AdministratorAsync();
         await CreateBranchAsync(admin, "CIHAZ-AG2", "192.168.61.0/24");
-        await CreateWorkNetworkUserAsync(admin, "once.cihaz");
+        await CreateWorkNetworkUserAsync(admin, "once.ag");
 
         using var newDevice = new BrowserClient(factory) { RemoteIp = HomeAddress };
-        using var login = await newDevice.LoginAsync("once.cihaz", TestUsers.Password);
+        using var login = await newDevice.LoginAsync("once.ag", TestUsers.Password);
         var body = await login.Content.ReadAsStringAsync(Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
-        Assert.Contains(LoginProblem.DeviceStatus, body, StringComparison.Ordinal);
+        Assert.Contains("işyeri ağı", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(LoginProblem.DeviceStatus, body, StringComparison.Ordinal);
     }
 
     private static async Task CreateWorkNetworkUserAsync(BrowserClient admin, string userName)

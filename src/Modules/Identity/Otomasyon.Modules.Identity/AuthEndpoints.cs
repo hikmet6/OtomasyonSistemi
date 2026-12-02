@@ -53,6 +53,18 @@ internal static class AuthEndpoints
             return InvalidCredentials();
         }
 
+        // The device cookie is a bearer token someone could copy to a home browser, so a user flagged
+        // "Yalnızca işyeri ağından" must also come from a location's network. Fails closed: an unknown
+        // address, or no location with a range at all, refuses the sign-in. Checked before the device
+        // step, so a refused attempt registers no device, issues no device cookie and approves nothing.
+        if (user.WorkNetworkOnly
+            && !await branches.IsInAnyAllowedNetworkAsync(http.Connection.RemoteIpAddress, cancellationToken))
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "Bu kullanıcı yalnızca işyeri ağından giriş yapabilir.");
+        }
+
         // The password is right, so the device becomes known: a new one is registered as pending.
         var device = await devices.ForSignInAsync(user, http.Request.Headers.UserAgent.ToString(), cancellationToken);
         var current = await channel.ForUserAsync(user.Id, cancellationToken);
@@ -64,17 +76,6 @@ internal static class AuthEndpoints
                     ? "Bu cihazın kaydı iptal edildi. Yöneticinize başvurun."
                     : "Bu cihaz yönetici onayı bekliyor. Onaylandıktan sonra tekrar giriş yapın.",
                 extensions: new Dictionary<string, object?> { [LoginProblem.DeviceStatus] = device.Status.ToString() });
-        }
-
-        // The device cookie is a bearer token someone could copy to a home browser, so a user flagged
-        // "Yalnızca işyeri ağından" must also come from a location's network. Fails closed: an unknown
-        // address, or no location with a range at all, refuses the sign-in.
-        if (user.WorkNetworkOnly
-            && !await branches.IsInAnyAllowedNetworkAsync(http.Connection.RemoteIpAddress, cancellationToken))
-        {
-            return Results.Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: "Bu kullanıcı yalnızca işyeri ağından giriş yapabilir.");
         }
 
         // The login permission decides whether this channel may open a session.
