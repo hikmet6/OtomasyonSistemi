@@ -1,0 +1,14 @@
+Key;Name;Prefix;Scheme
+Rulman;Rulman;RLM;Standart
+Rulman/Sabit Bilyalı;Sabit Bilyalı;RSB;Standart
+Rulman/Eğik Bilyalı;Eğik Bilyalı;REB;Standart
+Rulman/Oynak Bilyalı;Oynak Bilyalı;ROB;Standart
+Rulman/Silindirik Makaralı;Silindirik Makaralı;RSM;Standart
+Rulman/Konik Makaralı;Konik Makaralı;RKM;Standart
+Rulman/Oynak Makaralı;Oynak Makaralı;ROM;Standart
+Rulman/İğneli;İğneli;RIG;Standart
+Rulman/Eksenel;Eksenel;REK;Standart
+Rulman/Yataklı Rulman;Yataklı Rulman;RYR;Standart
+RulmanAksesuar;Rulman Aksesuarları;RAK;Standart
+Lineer;Lineer;LIN;Standart
+Kayis;Kayış;KYS;Kayış

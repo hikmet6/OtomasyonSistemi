@@ -80,6 +80,15 @@ public static class CatalogPermissions
 
     /// <summary>Seeing the list price; without it the price comes back as null. Defined here until the Inventory module exists.</summary>
     public const string PriceView = "Inventory.Price.View";
+
+    /// <summary>The equivalence tables, the undefined-affix queue, the parse preview and the recompute status.</summary>
+    public const string EquivalenceView = "Catalog.Equivalence.View";
+
+    /// <summary>Changing the dictionary, class relations, base code aliases and rules; loading the defaults; a full recompute.</summary>
+    public const string EquivalenceManage = "Catalog.Equivalence.Manage";
+
+    /// <summary>Card exceptions and equivalence groups, membership included.</summary>
+    public const string EquivalenceExceptionsManage = "Catalog.EquivalenceExceptions.Manage";
 }
 
 /// <summary>Currencies a list price can be in.</summary>

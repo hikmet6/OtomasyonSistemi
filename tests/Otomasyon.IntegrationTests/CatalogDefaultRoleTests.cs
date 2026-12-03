@@ -52,6 +52,23 @@ public sealed class CatalogDefaultRoleTests(OtomasyonApiFactory factory) : IClas
         Assert.Contains(administrator.Permissions, g => g.Key == CatalogPermissions.PriceView);
     }
 
+    [Theory]
+    [InlineData(CatalogPermissions.EquivalenceView)]
+    [InlineData(CatalogPermissions.EquivalenceManage)]
+    [InlineData(CatalogPermissions.EquivalenceExceptionsManage)]
+    public async Task The_equivalence_permissions_reach_the_branch_manager_only(string key)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        var manager = await RoleAsync(admin, StartingRoles.BranchManager);
+        var sales = await RoleAsync(admin, StartingRoles.Sales);
+        var warehouse = await RoleAsync(admin, StartingRoles.Warehouse);
+
+        Assert.Contains(manager.Permissions, g => g.Key == key && g.Channels == Channels.All);
+        Assert.DoesNotContain(sales.Permissions, g => g.Key == key);
+        Assert.DoesNotContain(warehouse.Permissions, g => g.Key == key);
+    }
+
     private static async Task<RoleSummary> RoleAsync(HttpClient admin, string name)
     {
         var roles = await admin.GetFromJsonAsync<List<RoleSummary>>("/api/roles", Ct);

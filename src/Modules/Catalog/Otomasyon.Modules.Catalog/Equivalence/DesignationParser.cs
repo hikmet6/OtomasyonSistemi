@@ -144,7 +144,10 @@ internal static class DesignationParser
     {
         series = string.Empty;
         var code = text.Code;
-        var starts = Enumerable.Range(0, code.Length).Where(i => char.IsAsciiDigit(code[i]) && (i == 0 || !char.IsAsciiDigit(code[i - 1]))).ToList();
+        // A digit run starts after a letter or a separator: in "E2.6204" the base code starts after the dot.
+        var starts = Enumerable.Range(0, code.Length)
+            .Where(i => char.IsAsciiDigit(code[i]) && (i == 0 || !char.IsAsciiDigit(code[i - 1]) || text.Boundaries.Contains(i)))
+            .ToList();
         if (starts.Count == 0)
         {
             return -1;

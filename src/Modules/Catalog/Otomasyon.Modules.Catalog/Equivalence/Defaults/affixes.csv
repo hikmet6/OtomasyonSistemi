@@ -1,0 +1,223 @@
+Group;Token;Position;Brand;Classes;Effect;Description;Source;Note
+Rulman;2RS;Sonek;;MUHUR-2;Belirleyici;İki taraflı kauçuk mühürlü;Excel;Liste 1
+Rulman;2RS1;Sonek;;MUHUR-2;Belirleyici;İki taraflı RS1 tip mühür;Excel;Liste 2
+Rulman;2RSH;Sonek;;MUHUR-2;Belirleyici;İki taraflı RSH tip mühür;Excel;Liste 3
+Rulman;2RSR;Sonek;;MUHUR-2;Belirleyici;Çift taraflı RSR mühür (FAG, temaslı);Excel;Liste 4; S13
+Rulman;2RSL;Sonek;;MUHUR-2-TEMASSIZ;Belirleyici;Düşük sürtünmeli çift mühür (hafif temaslı);Excel;Liste 5; S2 + S11: temassız sınıfı
+Rulman;DDU;Sonek;;MUHUR-2;Belirleyici;Çift taraflı mühür (NSK);Excel;Liste 6
+Rulman;LLU;Sonek;;MUHUR-2;Belirleyici;Çift mühür (NTN temaslı);Excel;Liste 7
+Rulman;LLB;Sonek;;MUHUR-2-TEMASSIZ;Belirleyici;Çift mühür (NTN temassız);Excel;Liste 8; S2: temassız sınıfı
+Rulman;RS;Sonek;;MUHUR-1;Belirleyici;Tek taraf mühür;Excel;Liste 9
+Rulman;RS1;Sonek;;MUHUR-1;Belirleyici;Tek taraf mühür (SKF);Excel;Liste 10
+Rulman;RSH;Sonek;;MUHUR-1;Belirleyici;Tek taraf mühür (RSH);Excel;Liste 11
+Rulman;DU;Sonek;;MUHUR-1;Belirleyici;Tek taraf mühür (NSK);Excel;Liste 12
+Rulman;VV;Sonek;NSK;MUHUR-2-TEMASSIZ;Belirleyici;Çift temassız mühür (NSK);Excel;Liste 13; S10: yalnızca NSK, temassız (listede Nachi yazıyordu)
+Rulman;EE;Sonek;;MUHUR-2;Belirleyici;FAG çift mühür;Excel;Liste 15
+Rulman;Z;Sonek;;KAPAK-1;Belirleyici;Tek metal kapak;Excel;Liste 16
+Rulman;ZZ;Sonek;;KAPAK-2;Belirleyici;Çift metal kapak;Excel;Liste 17
+Rulman;2Z;Sonek;;KAPAK-2;Belirleyici;Çift kapak (eşdeğer);Excel;Liste 18
+Rulman;ZNR;Sonek;;KAPAK-1,SEGMAN;Belirleyici;Metal kapak + segman;Excel;Liste 19
+Rulman;2ZNR;Sonek;;KAPAK-2,SEGMAN;Belirleyici;Çift kapak + segman;Excel;Liste 20
+Rulman;RSZ;Sonek;;KAPAK-1,MUHUR-1;Belirleyici;Mühür + bir taraf kapak;Excel;Liste 21
+Rulman;2RSZ;Sonek;;KAPAK-1,MUHUR-1;Belirleyici;Bir taraf mühür + bir taraf kapak;Excel;Liste 22
+Rulman;C3;Sonek;;C3;Belirleyici;Büyük iç boşluk;Excel;Liste 23
+Rulman;C4;Sonek;;C4;Belirleyici;Daha büyük iç boşluk;Excel;Liste 24
+Rulman;C2;Sonek;;C2;Belirleyici;Daraltılmış boşluk;Excel;Liste 25
+Rulman;CN;Sonek;;CN;Nötr;Standart boşluk (varsayılan sınıf: eksiz yazımla aynı);Excel;Liste 26
+Rulman;NR;Sonek;;SEGMAN;Belirleyici;Segmanlı;Excel;Liste 27
+Rulman;K;Sonek;;K12;Belirleyici;Konik delik 1:12;Excel;Liste 28
+Rulman;K30;Sonek;;K30;Belirleyici;Konik delik 1:30;Excel;Liste 29
+Rulman;M;Sonek;;;Nötr;Pirinç kafes;Excel;Liste 30
+Rulman;MB;Sonek;;;Nötr;Katı pirinç kafes;Excel;Liste 31
+Rulman;MA;Sonek;;;Nötr;Katı pirinç kafes;Excel;Liste 32
+Rulman;J;Sonek;;;Nötr;Çelik kafes;Excel;Liste 33
+Rulman;TVH;Sonek;;;Nötr;Poliamid kafes;Excel;Liste 34
+Rulman/Sabit Bilyalı;W;Önek;SKF;INOX;Belirleyici;Paslanmaz (SKF öneki);Excel;Liste 35; S8: yalnızca SKF, Önek
+Rulman/Sabit Bilyalı;S;Önek;FAG,INA;INOX;Belirleyici;Paslanmaz (FAG/INA öneki);Excel;Liste 36; S8: yalnızca FAG/INA, Önek (listede SKF yazıyordu)
+Rulman/Sabit Bilyalı;SS;Önek;;INOX;Belirleyici;Tam paslanmaz (piyasa yazımı);Excel;Liste 37; S8: markasız Önek
+RulmanAksesuar;H;Seri;;;Nötr;Adaptör burcu;Excel;Liste 38; S9: paslanmaz değil, adaptör burcu serisi
+Rulman;VA201;Sonek;;VA201;Belirleyici;Yüksek sıcaklık 250°C;Excel;Liste 39
+Rulman;VA208;Sonek;;VA208;Belirleyici;Yüksek sıcaklık 350°C;Excel;Liste 40
+Rulman;MT33;Sonek;;;Nötr;-30/+120°C gres;Excel;Liste 41; gres eki nötr (kural 3)
+Rulman;HT;Sonek;;;Nötr;Yüksek sıcaklık gres;Excel;Liste 42; gres eki nötr (kural 3)
+Rulman;E2;Önek;;E2;Belirleyici;Energy Efficient (SKF);Excel;Liste 43
+Rulman;03;Sonek;PRS;KAPLAMA-CELIK;Belirleyici;Çelik kaplama (PRS);Excel;Liste 44; yalnızca rakam: marka kapsamlı
+Rulman;3;Sonek;PRS;KAPLAMA-PIRINC;Belirleyici;Pirinç kaplama (PRS);Excel;Liste 45; yalnızca rakam: marka kapsamlı
+Lineer;UU;Sonek;;KECE-2;Belirleyici;Çift keçeli;Excel;Liste 46
+Lineer;PP;Sonek;;KECE-2;Belirleyici;Çift keçeli (eşdeğer);Excel;Liste 47
+Lineer;LUU;Sonek;;KECE-2,UZUN;Belirleyici;Uzun tip çift keçeli;Excel;Liste 48
+Lineer;OP;Sonek;;ACIK;Belirleyici;Açık model;Excel;Liste 49
+Lineer;AJ;Sonek;;AYARLI;Belirleyici;Ayarlanabilir boşluk;Excel;Liste 50
+Lineer;LM;Seri;;;Nötr;Standart lineer rulman gövdesi;Excel;Liste 51
+Lineer;LME;Seri;;;Nötr;Avrupa standardı;Excel;Liste 52
+Lineer;LMB;Seri;;;Nötr;Büyük boy seri;Excel;Liste 53
+Lineer;LMK;Seri;;;Nötr;Kare flanşlı;Excel;Liste 54
+Lineer;LMH;Seri;;;Nötr;Yuvarlak flanşlı;Excel;Liste 55
+Lineer;MGN;Seri;;;Nötr;Mini lineer kızak (Hiwin MGN serisi);Excel;Liste 56
+Lineer;HGH;Seri;;;Nötr;Ağır tip araba;Excel;Liste 57
+Lineer;HGW;Seri;;;Nötr;Geniş tip araba;Excel;Liste 58
+Lineer;EGH;Seri;;;Nötr;Kompakt araba;Excel;Liste 59
+Lineer;CA;Sonek;;CA;Belirleyici;Ağır yük sınıfı;Excel;Liste 60
+Lineer;HA;Sonek;;HA;Belirleyici;Sert yük sınıfı;Excel;Liste 61
+Lineer;Z0;Sonek;;Z0;Belirleyici;Hafif tip sınıfı;Excel;Liste 62
+Lineer;Z1;Sonek;;Z1;Belirleyici;Orta yük kızak;Excel;Liste 63
+Lineer;SS;Sonek;;INOX;Belirleyici;Paslanmaz;Excel;Liste 64
+Kayis;PU;Sonek;;PU;Belirleyici;Poliüretan;Excel;Liste 82
+Kayis;PVC;Sonek;;PVC;Belirleyici;PVC kaplamalı;Excel;Liste 83
+Kayis;PAZ;Sonek;;PAZ;Belirleyici;Kaplamalı yüzey;Excel;Liste 84
+Kayis;L;Sonek;;ACIK-UC;Belirleyici;Açık uçlu (Open-End);Excel;Liste 85
+Rulman;2BRS;Sonek;FAG;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı temassız (labirent) mühür (FAG);Excel;Liste 86; S13: temassız (listede temaslı yazıyordu)
+Rulman;2HRS;Sonek;;MUHUR-2;Belirleyici;İki taraflı temaslı mühür (FAG);Excel;Liste 87; S13: temaslı
+Rulman;2RZ;Sonek;;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı temassız mühür (SKF);Excel;Liste 88; S2: temassız sınıfı
+Rulman;RZ;Sonek;;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf temassız mühür (SKF);Excel;Liste 89; S2: temassız sınıfı
+Rulman;RSL;Sonek;;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf düşük sürtünmeli mühür;Excel;Liste 90; S2 + S11: temassız sınıfı
+Rulman;N;Sonek;;SEGMAN-KANAL;Belirleyici;Dış bilezikte segman kanalı;Excel;Liste 91
+Rulman/Eğik Bilyalı;B;Sonek;;B40;Belirleyici;40° temas açısı;Excel;Liste 92; yalnızca Eğik Bilyalı (kayışta B profildir)
+Rulman/Eğik Bilyalı;BE;Sonek;;B40;Belirleyici;40° temas açısı, SKF tasarımı;Excel;Liste 93
+Rulman/Eğik Bilyalı;AC;Sonek;;A25;Belirleyici;25° temas açısı;Excel;Liste 94
+Rulman;P;Sonek;;;Nötr;Cam elyaf takviyeli poliamid kafes;Excel;Liste 95
+Rulman;TN9;Sonek;;;Nötr;Poliamid kafes (SKF);Excel;Liste 96
+Rulman;TN;Sonek;;;Nötr;Poliamid kafes;Excel;Liste 97
+Rulman;TVP;Sonek;;;Nötr;Poliamid kafes (FAG);Excel;Liste 98
+Rulman;TVP2;Sonek;;;Nötr;Poliamid kafes (FAG);Excel;Liste 99
+Rulman;TVPB;Sonek;;;Nötr;Poliamid kafes (FAG);Excel;Liste 100
+Rulman;PH;Sonek;;;Nötr;PEEK kafes;Excel;Liste 101
+Rulman;M1;Sonek;;;Nötr;Pirinç kafes (FAG);Excel;Liste 102
+Rulman;MP;Sonek;;;Nötr;Pirinç kafes (FAG);Excel;Liste 103
+Rulman;ML;Sonek;;;Nötr;Tek parça pirinç kafes (SKF);Excel;Liste 104
+Rulman;Y;Sonek;;;Nötr;Pres pirinç kafes;Excel;Liste 105
+Rulman;JP;Sonek;;;Nötr;Pres çelik kafes (FAG);Excel;Liste 106
+Rulman;JA;Sonek;;;Nötr;Pres çelik kafes (SKF);Excel;Liste 107
+Rulman/Sabit Bilyalı;C;Sonek;FAG;;Nötr;Generation C tasarımı (FAG);Excel;Liste 108; S12: Sabit Bilyalıda nötr
+Rulman/Eğik Bilyalı;C;Sonek;FAG,NSK,NTN,Koyo,Nachi;TEMAS-15;Belirleyici;15° temas açısı;Elle;S12: Eğik Bilyalıda 15°
+Rulman;E;Sonek;;;Nötr;Güçlendirilmiş iç tasarım;Excel;Liste 109
+Rulman;E1;Sonek;;;Nötr;Güçlendirilmiş iç tasarım (FAG);Excel;Liste 110
+Rulman;EC;Sonek;;;Nötr;Güçlendirilmiş iç tasarım (SKF);Excel;Liste 111
+Rulman;XL;Sonek;;;Nötr;X-life yüksek performans (FAG);Excel;Liste 112
+Rulman;CC;Sonek;;;Nötr;Oynak makaralı iç tasarım (SKF);Excel;Liste 113
+Rulman;CA;Sonek;;;Nötr;İç tasarım / eşleştirme (SKF);Excel;Liste 114
+Rulman;CB;Sonek;;;Nötr;Evrensel eşleştirme;Excel;Liste 115; S1: nötr
+Rulman;A;Sonek;;;Nötr;İç tasarım (A);Excel;Liste 116
+Rulman;X;Sonek;;;Nötr;Değiştirilmiş iç tasarım (X);Excel;Liste 117
+Rulman;W33;Sonek;;;Nötr;Dış bilezikte yağlama kanalı ve delikleri;Excel;Liste 118; S1: nötr (sahip ekrandan değiştirebilir)
+Rulman;2RS2;Sonek;;MUHUR-2;Belirleyici;İki taraflı mühür (SKF RS2);Excel;Liste 119
+Rulman;2RS5;Sonek;;MUHUR-2;Belirleyici;İki taraflı mühür (oynak makaralı);Excel;Liste 120
+Rulman;2CS5;Sonek;;MUHUR-2;Belirleyici;İki taraflı mühür (oynak makaralı);Excel;Liste 121
+Rulman;2F;Sonek;;;Nötr;İki taraflı mühür ve savurma halkası (Y rulman);Excel;Liste 122
+Rulman;2RF;Sonek;;;Nötr;İki taraflı mühür (Y rulman);Excel;Liste 123
+Rulman;C5;Sonek;;C5;Belirleyici;Çok büyük iç boşluk;Excel;Liste 124
+Rulman;P6;Sonek;;P6;Belirleyici;Hassasiyet sınıfı P6;Excel;Liste 125
+Rulman;P5;Sonek;;P5;Belirleyici;Hassasiyet sınıfı P5;Excel;Liste 126
+Rulman;B20;Sonek;;B20;Belirleyici;Daraltılmış genişlik toleransı;Excel;Liste 127; S1: belirleyici
+Rulman;Q;Sonek;;;Nötr;Optimize temas geometrisi (konik);Excel;Liste 128
+Rulman;J2;Sonek;;;Nötr;Pres çelik kafes (konik);Excel;Liste 129
+Rulman;CL7C;Sonek;;CL7C;Belirleyici;Konik rulman hassasiyet sınıfı;Excel;Liste 130; S1: belirleyici
+Rulman;DB;Sonek;;DB;Belirleyici;Sırt sırta eşleşmiş çift;Excel;Liste 131
+Rulman;DF;Sonek;;DF;Belirleyici;Yüz yüze eşleşmiş çift;Excel;Liste 132
+Rulman;DT;Sonek;;DT;Belirleyici;Tandem eşleşmiş çift;Excel;Liste 133
+Rulman;GJN;Sonek;;;Nötr;Poliüre esaslı gres (SKF);Excel;Liste 134
+Rulman;WT;Sonek;;;Nötr;Geniş sıcaklık aralıklı gres (SKF);Excel;Liste 135
+Rulman;LHT23;Sonek;;;Nötr;Düşük/yüksek sıcaklık gresi (SKF);Excel;Liste 136
+Rulman;LT;Sonek;;;Nötr;Düşük sıcaklık gresi;Excel;Liste 137
+Rulman;MT47;Sonek;;;Nötr;Gres (SKF MT47);Excel;Liste 138
+Rulman;VT143;Sonek;;;Nötr;Gres (SKF VT143);Excel;Liste 139
+Rulman;GEM9;Sonek;;;Nötr;Gres (SKF GEM9);Excel;Liste 140
+Rulman;GEA9;Sonek;;;Nötr;Gres (SKF GEA9);Excel;Liste 141
+Rulman;W64;Sonek;;W64;Belirleyici;Solid Oil (katı yağ dolgulu);Excel;Liste 142
+Rulman;W64F;Sonek;;W64;Belirleyici;Solid Oil (gıdaya uygun);Excel;Liste 143
+Rulman;VA228;Sonek;;VA228;Belirleyici;Yüksek sıcaklık (SKF VA228);Excel;Liste 144
+Rulman;VL0241;Sonek;;YALITIMLI;Belirleyici;Elektrik yalıtımlı dış bilezik (INSOCOAT);Excel;Liste 145
+Rulman;VL2071;Sonek;;YALITIMLI;Belirleyici;Elektrik yalıtımlı iç bilezik (INSOCOAT);Excel;Liste 146
+Rulman;HRS;Sonek;;MUHUR-1;Belirleyici;Tek taraf temaslı mühür (FAG);Elle;S13: temaslı
+Rulman;RSR;Sonek;;MUHUR-1;Belirleyici;Tek taraf temaslı mühür (FAG, eski);Elle;S13: temaslı
+Rulman;2ELS;Sonek;;MUHUR-2;Belirleyici;İki taraflı temaslı mühür (FAG, eski);Elle;S13: temaslı
+Rulman;ELS;Sonek;;MUHUR-1;Belirleyici;Tek taraf temaslı mühür (FAG, eski);Elle;S13: temaslı
+Rulman;BRS;Sonek;FAG;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf temassız mühür (FAG);Elle;S13: temassız
+Rulman;2RK;Sonek;;MUHUR-2;Belirleyici;İki taraflı temaslı mühür (Koyo);Elle;S10: temaslı
+Rulman;2RU;Sonek;;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı temassız mühür (Koyo);Elle;S10: temassız
+Rulman;RU;Sonek;;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf temassız mühür (Koyo);Elle;S10: temassız
+Rulman;2ZU;Sonek;;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı temassız kapak (Koyo);Elle;S10: temassız
+Rulman;ZU;Sonek;;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf temassız kapak (Koyo);Elle;S10: temassız
+Rulman;2RD;Sonek;;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı çok hafif temaslı mühür (Koyo);Elle;S10 + S11: temassız sınıfı
+Rulman;RD;Sonek;;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf çok hafif temaslı mühür (Koyo);Elle;S10 + S11: temassız sınıfı
+Rulman;LLH;Sonek;;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı hafif temaslı mühür (NTN);Elle;S10 + S11: temassız sınıfı
+Rulman;LU;Sonek;;MUHUR-1;Belirleyici;Tek taraf temaslı mühür (NTN);Elle;LLU'nun tek taraflısı
+Rulman;LB;Sonek;;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf temassız mühür (NTN);Elle;LLB'nin tek taraflısı
+Rulman;2NSE;Sonek;;MUHUR-2;Belirleyici;İki taraflı temaslı mühür (Nachi);Elle;Eşdeğerlik tablosu
+Rulman;NSE;Sonek;;MUHUR-1;Belirleyici;Tek taraf temaslı mühür (Nachi);Elle;Eşdeğerlik tablosu
+Rulman;2NKE;Sonek;;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı temassız mühür (Nachi);Elle;S10: temassız
+Rulman;NKE;Sonek;;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf temassız mühür (Nachi);Elle;S10: temassız
+Rulman;2ZR;Sonek;;KAPAK-2;Belirleyici;Çift metal kapak (FAG yazımı);Elle;Eşdeğerlik tablosu
+Rulman;ZR;Sonek;;KAPAK-1;Belirleyici;Tek metal kapak (FAG yazımı);Elle;Eşdeğerlik tablosu
+Rulman;ZZE;Sonek;;KAPAK-2;Belirleyici;Çift metal kapak (Nachi);Elle;Eşdeğerlik tablosu
+Rulman;ZE;Sonek;;KAPAK-1;Belirleyici;Tek metal kapak (Nachi);Elle;Eşdeğerlik tablosu
+Rulman;P4;Sonek;;P4;Belirleyici;Hassasiyet sınıfı P4;Elle;Eşdeğerlik tablosu
+Rulman;HC;Sonek;;HIBRIT;Belirleyici;Hibrit (seramik bilye);Elle;Eşdeğerlik tablosu
+Rulman;HC5;Sonek;;HIBRIT;Belirleyici;Hibrit (seramik bilye);Elle;Eşdeğerlik tablosu
+Rulman;3NC;Sonek;;HIBRIT;Belirleyici;Hibrit (seramik bilye, NSK);Elle;Eşdeğerlik tablosu
+Rulman;J20AA;Sonek;;YALITIMLI;Belirleyici;Elektrik yalıtımlı dış bilezik (FAG);Elle;Eşdeğerlik tablosu
+Rulman;J20B;Sonek;;YALITIMLI;Belirleyici;Elektrik yalıtımlı dış bilezik (FAG);Elle;Eşdeğerlik tablosu
+Rulman;UA;Sonek;;;Nötr;Evrensel eşleştirme (NSK);Elle;CB gibi nötr (S1)
+Rulman;UO;Sonek;;;Nötr;Evrensel eşleştirme (NSK);Elle;CB gibi nötr (S1)
+Rulman;EA;Sonek;;;Nötr;Tasarım eki (NSK);Elle;Eşdeğerlik tablosu
+Rulman;EW;Sonek;;;Nötr;Tasarım eki (NSK);Elle;Eşdeğerlik tablosu
+Rulman;ET;Sonek;;;Nötr;Tasarım eki (NSK);Elle;Eşdeğerlik tablosu
+Rulman;ET2;Sonek;;;Nötr;Tasarım eki (NTN);Elle;Eşdeğerlik tablosu
+Rulman;R;Sonek;;;Nötr;Tasarım eki (Koyo);Elle;Eşdeğerlik tablosu
+Rulman;RH;Sonek;;;Nötr;Tasarım eki (Koyo);Elle;Eşdeğerlik tablosu
+Rulman;RHR;Sonek;;;Nötr;Tasarım eki (Koyo);Elle;Eşdeğerlik tablosu
+Rulman;RR;Sonek;;;Nötr;Tasarım eki (Koyo);Elle;Eşdeğerlik tablosu
+Rulman;ECP;Sonek;;;Nötr;Tasarım + poliamid kafes (SKF);Elle;Eşdeğerlik tablosu
+Rulman;ECJ;Sonek;;;Nötr;Tasarım + çelik kafes (SKF);Elle;Eşdeğerlik tablosu
+Rulman;ECM;Sonek;;;Nötr;Tasarım + pirinç kafes (SKF);Elle;Eşdeğerlik tablosu
+Rulman;JR;Sonek;;;Nötr;Çelik kafes (Koyo, konik);Elle;Eşdeğerlik tablosu
+Rulman;T;Sonek;;;Nötr;Poliamid kafes;Elle;Eşdeğerlik tablosu
+Rulman;T2;Sonek;;;Nötr;Poliamid kafes;Elle;Eşdeğerlik tablosu
+Rulman;E4;Sonek;;;Nötr;Dış bilezikte yağlama kanalı (NSK);Elle;S1: W33 gibi nötr
+Rulman;G#;Sonek;;;Nötr;Bilye hassasiyet sınıfı (G10, G20, G40, G100);Elle;Kullanıcının düzeltmesi, listede yok
+Rulman;W;Sonek;NSK;;Nötr;Çelik kafes (NSK);Elle;W öneki SKF paslanmaz; NSK'da sonek W kafes
+Rulman;HR;Önek;NSK;;Nötr;Yüksek kapasite öneki (NSK);Elle;Eşdeğerlik tablosu
+Rulman;4T;Önek;NTN;;Nötr;Tasarım öneki (NTN);Elle;Eşdeğerlik tablosu
+Rulman/Konik Makaralı;E;Önek;Nachi;;Nötr;Tasarım öneki (Nachi, konik);Elle;Eşdeğerlik tablosu
+Rulman;5S;Önek;NTN;HIBRIT;Belirleyici;Hibrit öneki (NTN);Elle;Eşdeğerlik tablosu
+Rulman/Eğik Bilyalı;CD;Sonek;;TEMAS-15;Belirleyici;15° temas açısı (SKF hassas);Elle;Eşdeğerlik tablosu
+Rulman/Eğik Bilyalı;ACD;Sonek;;A25;Belirleyici;25° temas açısı (SKF hassas);Elle;Eşdeğerlik tablosu
+Rulman/Eğik Bilyalı;A5;Sonek;;A25;Belirleyici;25° temas açısı (NSK);Elle;Eşdeğerlik tablosu
+Rulman;NU;Seri;;;Nötr;Silindirik makaralı, dış bilezik çift flanşlı;Elle;S15: Silindirik Makaralı serisi
+Rulman;NJ;Seri;;;Nötr;Silindirik makaralı;Elle;S15: Silindirik Makaralı serisi
+Rulman;NUP;Seri;;;Nötr;Silindirik makaralı;Elle;S15: Silindirik Makaralı serisi
+Rulman;N;Seri;;;Nötr;Silindirik makaralı;Elle;S15: Silindirik Makaralı serisi (Sonek N segman kanalıdır)
+Rulman;NF;Seri;;;Nötr;Silindirik makaralı;Elle;S15: Silindirik Makaralı serisi
+Rulman;NH;Seri;;;Nötr;Silindirik makaralı;Elle;S15: Silindirik Makaralı serisi
+Rulman;NN;Seri;;;Nötr;Çift sıra silindirik makaralı;Elle;S15: Silindirik Makaralı serisi
+Rulman;NNU;Seri;;;Nötr;Çift sıra silindirik makaralı;Elle;S15: Silindirik Makaralı serisi
+Rulman;QJ;Seri;;;Nötr;Dört noktadan temaslı;Elle;S15: Eğik Bilyalı serisi
+Rulman;NA;Seri;;;Nötr;İğneli, iç bilezikli;Elle;S15: İğneli serisi
+Rulman;RNA;Seri;;;Nötr;İğneli, iç bileziksiz;Elle;S15: İğneli serisi
+Rulman;NK;Seri;;;Nötr;İğneli;Elle;S15: İğneli serisi
+Rulman;NKI;Seri;;;Nötr;İğneli;Elle;S15: İğneli serisi
+Rulman;HK;Seri;;;Nötr;İğneli burç;Elle;S15: İğneli serisi
+Rulman;BK;Seri;;;Nötr;İğneli burç (kapalı uç);Elle;S15: İğneli serisi
+Rulman;UC;Seri;;;Nötr;Y rulmanı;Elle;S16: Yataklı Rulman serisi
+Rulman;YAR;Seri;;;Nötr;Y rulmanı (SKF);Elle;S16: Yataklı Rulman serisi
+Rulman;YET;Seri;;;Nötr;Y rulmanı (SKF);Elle;S16: Yataklı Rulman serisi
+Rulman;UCP;Seri;;;Nötr;Yataklı ünite (ayaklı);Elle;S16: Yataklı Rulman serisi
+Rulman;UCF;Seri;;;Nötr;Yataklı ünite (kare flanş);Elle;S16: Yataklı Rulman serisi
+Rulman;UCFL;Seri;;;Nötr;Yataklı ünite (oval flanş);Elle;S16: Yataklı Rulman serisi
+Rulman;SY;Seri;;;Nötr;Yataklı ünite (SKF, ayaklı);Elle;S16: Yataklı Rulman serisi
+Rulman;FY;Seri;;;Nötr;Yataklı ünite (SKF, flanşlı);Elle;S16: Yataklı Rulman serisi
+RulmanAksesuar;HE;Seri;;;Nötr;Adaptör burcu (inç mil);Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;HA;Seri;;;Nötr;Adaptör burcu;Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;HS;Seri;;;Nötr;Adaptör burcu;Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;AH;Seri;;;Nötr;Çekme burcu;Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;AHX;Seri;;;Nötr;Çekme burcu;Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;KM;Seri;;;Nötr;Rulman somunu;Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;KML;Seri;;;Nötr;Rulman somunu (hafif);Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;HM;Seri;;;Nötr;Rulman somunu (büyük);Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;HME;Seri;;;Nötr;Rulman somunu (büyük);Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;MB;Seri;;;Nötr;Kilit pulu;Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;MBL;Seri;;;Nötr;Kilit pulu (hafif);Elle;S15: Rulman Aksesuarları
+RulmanAksesuar;SN;Seri;;;Nötr;Yatak gövdesi (ayrılabilir);Elle;S15 + S16: gövde Aksesuarda
+RulmanAksesuar;SNL;Seri;;;Nötr;Yatak gövdesi (ayrılabilir);Elle;S15 + S16: gövde Aksesuarda
+RulmanAksesuar;SAF;Seri;;;Nötr;Yatak gövdesi (ayrılabilir);Elle;S15 + S16: gövde Aksesuarda
+RulmanAksesuar;TSN;Seri;;;Nötr;Yatak gövdesi (ayrılabilir);Elle;S15 + S16: gövde Aksesuarda

@@ -49,3 +49,57 @@ public enum AffixSource
     Excel = 1,
     Manual = 2,
 }
+
+/// <summary>One entry of the affix dictionary (Ek Kod Sözlüğü).</summary>
+public sealed record AffixDefinitionSummary(
+    Guid Id,
+    string Token,
+    AffixPosition Position,
+    Guid CategoryId,
+    string CategoryName,
+    Guid? BrandId,
+    string? BrandName,
+    IReadOnlyList<string> Classes,
+    AffixEffect Effect,
+    string? Description,
+    bool IsActive,
+    AffixSource Source,
+    byte[] RowVersion);
+
+/// <summary>
+/// Adds or changes a dictionary entry. The token may end with one <c>#</c> (one to four digits, <c>G#</c>); a
+/// determining entry needs at least one class; a series is always neutral. <paramref name="RowVersion"/> is the version
+/// the editor opened: a change saved by someone else in between is refused with 409.
+/// </summary>
+public sealed record SaveAffixDefinitionRequest(
+    string Token,
+    AffixPosition Position,
+    Guid CategoryId,
+    Guid? BrandId,
+    IReadOnlyList<string>? Classes,
+    AffixEffect Effect,
+    string? Description = null,
+    bool IsActive = true,
+    byte[]? RowVersion = null);
+
+/// <summary>A group of the default dictionary the owner maps to a category, and the name it gets when it is opened.</summary>
+public sealed record EquivalenceDefaultGroup(string Key, string Name, IReadOnlyList<string> Subcategories);
+
+/// <summary>
+/// Loads the default dictionary. <paramref name="Categories"/> maps each group key (<c>Rulman</c>,
+/// <c>RulmanAksesuar</c>, <c>Lineer</c>, <c>Kayis</c>) to a category; a group without one is skipped, unless
+/// <paramref name="CreateMissingRoots"/> opens it as a new root category. The subcategories of a group are opened
+/// under its category when they are missing.
+/// </summary>
+public sealed record LoadEquivalenceDefaultsRequest(IReadOnlyDictionary<string, Guid>? Categories, bool CreateMissingRoots = false);
+
+/// <summary>What the defaults did not load and why (an unmapped group, a brand the system does not have).</summary>
+public sealed record SkippedDefault(string Group, string Item, string Reason);
+
+public sealed record LoadEquivalenceDefaultsResult(
+    int CategoriesAdded,
+    int AffixesAdded,
+    int ClassRelationsAdded,
+    int BaseRulesAdded,
+    int BaseAliasesAdded,
+    IReadOnlyList<SkippedDefault> Skipped);

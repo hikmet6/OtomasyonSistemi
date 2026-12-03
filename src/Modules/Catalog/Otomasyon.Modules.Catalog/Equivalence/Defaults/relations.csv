@@ -1,0 +1,8 @@
+Kind;Group;From;To;Note
+Sınıf;;MUHUR-2;MUHUR-2-TEMASSIZ;S2: temassız keçe, temaslı keçenin koşullu eşi
+Sınıf;;MUHUR-1;MUHUR-1-TEMASSIZ;S2
+Kural;Rulman;68##;618##;S4: 68xx = 618xx
+Kural;Rulman;69##;619##;S4: 69xx = 619xx
+Koşullu Eş;Rulman;3206;5206;S14: koşullu eş, esas yazım 5206
+Koşullu Eş;Rulman;UC205;YAR205;S4
+Koşullu Eş;Rulman;UCP205;SY25;S4

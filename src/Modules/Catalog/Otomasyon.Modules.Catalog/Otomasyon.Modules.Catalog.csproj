@@ -21,4 +21,8 @@
     <InternalsVisibleTo Include="Otomasyon.IntegrationTests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Equivalence\Defaults\*.csv" />
+  </ItemGroup>
+
 </Project>

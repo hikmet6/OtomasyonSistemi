@@ -7,6 +7,7 @@ using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Identity.Contracts;
@@ -30,6 +31,9 @@ public static class CatalogModule
         services.AddScoped<BaseCodeWriter>();
         services.AddScoped<ProductWriter>();
         services.AddScoped<BeltSearch>();
+        services.AddSingleton<EquivalenceSignal>();
+        services.AddScoped<EquivalenceVersions>();
+        services.AddScoped<EquivalenceDefaultsLoader>();
 
         services.AddSingleton(new PermissionDefinition(
             CatalogPermissions.ProductsView, "Katalog", "Stok Kartları", "Görüntüle",
@@ -43,6 +47,17 @@ public static class CatalogModule
         services.AddSingleton(new PermissionDefinition(
             CatalogPermissions.PriceView, "Stok", "Satış Fiyatı", "Görüntüle",
             "Stok kartlarının liste fiyatını görür; izin yoksa fiyat boş döner", [StartingRoles.BranchManager, StartingRoles.Sales]));
+        services.AddSingleton(new PermissionDefinition(
+            CatalogPermissions.EquivalenceView, "Katalog", "Eşdeğerlik", "Görüntüle",
+            "Ek kod sözlüğünü, sınıf ilişkilerini, ana kod eşlerini, kart istisnalarını, eşdeğer gruplarını ve tanımsız ekleri görür",
+            [StartingRoles.BranchManager]));
+        services.AddSingleton(new PermissionDefinition(
+            CatalogPermissions.EquivalenceManage, "Katalog", "Eşdeğerlik", "Yönet",
+            "Ek kod sözlüğünü, sınıf ilişkilerini, ana kod eşlerini ve kurallarını düzenler; varsayılanları yükler, yeniden hesaplatır",
+            [StartingRoles.BranchManager]));
+        services.AddSingleton(new PermissionDefinition(
+            CatalogPermissions.EquivalenceExceptionsManage, "Katalog", "Eşdeğerlik İstisnaları", "Yönet",
+            "Kart istisnalarını ve eşdeğer gruplarını (üyelikleriyle) düzenler", [StartingRoles.BranchManager]));
 
         return services;
     }
@@ -56,6 +71,8 @@ public static class CatalogModule
         BeltProfileEndpoints.Map(api);
         BeltCodeEndpoints.Map(api);
         ProductEndpoints.Map(api);
+        AffixEndpoints.Map(api);
+        EquivalenceEndpoints.Map(api);
         return api;
     }
 

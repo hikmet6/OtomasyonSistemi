@@ -145,7 +145,8 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
              IdentityPermissions.DevicesView, IdentityPermissions.DevicesManage,
              OrganizationPermissions.BranchesView, OrganizationPermissions.BranchesManage,
              PartiesPermissions.PartiesView, PartiesPermissions.PartiesDetails, PartiesPermissions.PartiesManage,
-             CatalogPermissions.ProductsView, CatalogPermissions.ProductsManage, CatalogPermissions.DefinitionsManage, CatalogPermissions.PriceView];
+             CatalogPermissions.ProductsView, CatalogPermissions.ProductsManage, CatalogPermissions.DefinitionsManage, CatalogPermissions.PriceView,
+             CatalogPermissions.EquivalenceView, CatalogPermissions.EquivalenceManage, CatalogPermissions.EquivalenceExceptionsManage];
         Assert.Equal(expected.Order(StringComparer.Ordinal), catalog!.Select(p => p.Key).Order(StringComparer.Ordinal));
     }
 
