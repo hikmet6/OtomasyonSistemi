@@ -8,6 +8,7 @@ using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.Modules.Catalog;
@@ -25,7 +26,9 @@ public static class CatalogModule
 
         services.AddScoped<IProductCatalog, ProductCatalog>();
         services.AddScoped<BeltProfileSource>();
-        services.AddScoped<BaseCodeCanonicalizer>();
+        services.AddScoped<CategoryWriter>();
+        services.AddScoped<BaseCodeWriter>();
+        services.AddScoped<ProductWriter>();
         services.AddScoped<BeltSearch>();
 
         services.AddSingleton(new PermissionDefinition(

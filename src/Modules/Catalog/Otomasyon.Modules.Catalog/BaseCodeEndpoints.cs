@@ -5,31 +5,14 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Identity.Contracts;
-using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Catalog;
 
-internal static class BaseCodeRules
-{
-    public const int CodeLength = 60;
-    public const int TextValueLength = 100;
-    public const int ListCount = 500;
-
-    /// <summary>The largest absolute number value that fits the column (precision 18, scale 4).</summary>
-    public const decimal MaxNumber = 99_999_999_999_999m;
-}
-
-/// <summary>Base codes (Ana Kod): the brand-independent code of a category with its attribute values.</summary>
+/// <summary>Base codes (Ana Kod): the brand-independent code of a category with its attribute values; the rules live in <see cref="BaseCodeWriter"/>.</summary>
 internal static class BaseCodeEndpoints
 {
-    private static readonly ApiProblems.UniqueIndex DuplicateCode =
-        new("IX_BaseCodes_CompanyId_CategoryId_CanonicalCode", "code", "Bu kategoride bu ana kod zaten var.");
-
-    private const string ProfileForeignKey = "FK_BeltSpecs_BeltProfiles_ProfileId";
-
-    private const string ProfileGoneMessage = "Kayış profili siz kaydederken başka biri tarafından silindi; profili yeniden seçip kaydedin.";
-
     public static void Map(IEndpointRouteBuilder api)
     {
         var baseCodes = api.MapGroup("/base-codes");
@@ -101,169 +84,14 @@ internal static class BaseCodeEndpoints
         return baseCode is null ? Results.NotFound() : Results.Ok(ToSummary(baseCode));
     }
 
-    private static async Task<IResult> CreateAsync(
-        SaveBaseCodeRequest request, CatalogDbContext db, BaseCodeCanonicalizer canonicalizer, ICompanyDirectory company, CancellationToken cancellationToken)
-    {
-        var baseCode = new BaseCode { Id = Guid.CreateVersion7() };
-        if (await ApplyAsync(request, baseCode, db, canonicalizer, cancellationToken) is { } problem)
-        {
-            return problem;
-        }
-
-        baseCode.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
-        db.BaseCodes.Add(baseCode);
-        try
-        {
-            return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
-                ?? Results.Created($"/api/base-codes/{baseCode.Id}", await SummaryAsync(baseCode, db, cancellationToken));
-        }
-        catch (DbUpdateException exception) when (ApiProblems.IsForeignKeyViolation(exception, ProfileForeignKey))
-        {
-            return ApiProblems.Conflict(ProfileGoneMessage);
-        }
-    }
+    private static async Task<IResult> CreateAsync(SaveBaseCodeRequest request, BaseCodeWriter writer, CatalogDbContext db, CancellationToken cancellationToken) =>
+        await (await writer.CreateAsync(request, cancellationToken)).ToHttpAsync(
+            async baseCode => Results.Created($"/api/base-codes/{baseCode.Id}", await SummaryAsync(baseCode, db, cancellationToken)));
 
     private static async Task<IResult> UpdateAsync(
-        Guid id, SaveBaseCodeRequest request, CatalogDbContext db, BaseCodeCanonicalizer canonicalizer, CancellationToken cancellationToken)
-    {
-        var baseCode = await db.BaseCodes.Include(b => b.Values).Include(b => b.Belt).SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
-        if (baseCode is null)
-        {
-            return Results.NotFound();
-        }
-
-        if (request.CategoryId != baseCode.CategoryId && await db.Products.AnyAsync(p => p.BaseCodeId == id, cancellationToken))
-        {
-            return ApiProblems.Validation("categoryId", "Stok kartı olan bir ana kodun kategorisi değiştirilemez.");
-        }
-
-        if (await ApplyAsync(request, baseCode, db, canonicalizer, cancellationToken) is { } problem)
-        {
-            return problem;
-        }
-
-        try
-        {
-            return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
-                ?? Results.Ok(await SummaryAsync(baseCode, db, cancellationToken));
-        }
-        catch (DbUpdateException exception) when (ApiProblems.IsForeignKeyViolation(exception, ProfileForeignKey))
-        {
-            return ApiProblems.Conflict(ProfileGoneMessage);
-        }
-    }
-
-    private static async Task<IResult?> ApplyAsync(
-        SaveBaseCodeRequest request, BaseCode baseCode, CatalogDbContext db, BaseCodeCanonicalizer canonicalizer, CancellationToken cancellationToken)
-    {
-        var code = DefinitionRules.Text(request.Code, BaseCodeRules.CodeLength);
-        if (code is null)
-        {
-            return ApiProblems.Validation("code", $"Ana kod gerekli ve en fazla {BaseCodeRules.CodeLength} karakter olabilir.");
-        }
-
-        var category = await db.Categories.AsNoTracking().Include(c => c.Attributes).SingleOrDefaultAsync(c => c.Id == request.CategoryId, cancellationToken);
-        if (category is null)
-        {
-            return ApiProblems.Validation("categoryId", "Kategori bulunamadı.");
-        }
-
-        var resolved = await canonicalizer.ResolveAsync(category.CodeScheme, code, baseCode.Belt?.ProfileId, cancellationToken);
-        if (resolved.CanonicalCode is not { } canonical)
-        {
-            return ApiProblems.Validation("code", resolved.Problem!);
-        }
-
-        if (resolved.Belt is not null && request.Values is { Count: > 0 })
-        {
-            return ApiProblems.Validation("values", "Kayış kategorisinde ana kod özellik değeri almaz; ölçüler koddan okunur.");
-        }
-
-        var values = new List<BaseCodeValue>();
-        foreach (var value in request.Values ?? [])
-        {
-            var attribute = category.Attributes.SingleOrDefault(a => a.Id == value.AttributeId);
-            if (attribute is null)
-            {
-                return ApiProblems.Validation("values", "Özellik bu kategorinin şablonunda yok.");
-            }
-
-            if (values.Any(v => v.AttributeId == attribute.Id))
-            {
-                return ApiProblems.Validation("values", $"\"{attribute.Name}\" özelliği birden çok kez girilmiş.");
-            }
-
-            if (attribute.ValueType == AttributeValueType.Number)
-            {
-                if (value.NumberValue is not { } number || Math.Abs(number) > BaseCodeRules.MaxNumber)
-                {
-                    return ApiProblems.Validation("values", $"\"{attribute.Name}\" için bir sayı girin.");
-                }
-
-                values.Add(new BaseCodeValue { BaseCodeId = baseCode.Id, AttributeId = attribute.Id, NumberValue = number });
-            }
-            else
-            {
-                var text = DefinitionRules.Text(value.TextValue, BaseCodeRules.TextValueLength);
-                if (text is null)
-                {
-                    return ApiProblems.Validation(
-                        "values", $"\"{attribute.Name}\" için en fazla {BaseCodeRules.TextValueLength} karakterlik bir metin girin.");
-                }
-
-                values.Add(new BaseCodeValue { BaseCodeId = baseCode.Id, AttributeId = attribute.Id, TextValue = text });
-            }
-        }
-
-        baseCode.Code = code;
-        baseCode.CanonicalCode = canonical;
-        baseCode.CategoryId = category.Id;
-
-        // Values are matched by attribute (the key) so an unchanged one is not deleted and inserted again.
-        foreach (var old in baseCode.Values.Where(o => values.All(v => v.AttributeId != o.AttributeId)).ToList())
-        {
-            baseCode.Values.Remove(old);
-            db.BaseCodeValues.Remove(old);
-        }
-
-        foreach (var value in values)
-        {
-            var existing = baseCode.Values.SingleOrDefault(v => v.AttributeId == value.AttributeId);
-            if (existing is null)
-            {
-                baseCode.Values.Add(value);
-            }
-            else
-            {
-                existing.NumberValue = value.NumberValue;
-                existing.TextValue = value.TextValue;
-            }
-        }
-
-        SetBelt(baseCode, resolved.Belt, db);
-        return null;
-    }
-
-    /// <summary>Writes, changes or removes the belt dimensions so they follow the code just read.</summary>
-    private static void SetBelt(BaseCode baseCode, ParsedBeltCode? belt, CatalogDbContext db)
-    {
-        if (belt is null)
-        {
-            if (baseCode.Belt is { } old)
-            {
-                db.BeltSpecs.Remove(old);
-                baseCode.Belt = null;
-            }
-
-            return;
-        }
-
-        baseCode.Belt ??= new BeltSpec { BaseCodeId = baseCode.Id };
-        baseCode.Belt.ProfileId = belt.Profile.Id;
-        baseCode.Belt.ReferenceLengthMm = belt.ReferenceLengthMm;
-        baseCode.Belt.RibCount = belt.RibCount;
-        baseCode.Belt.WidthMm = belt.WidthMm;
-    }
+        Guid id, SaveBaseCodeRequest request, BaseCodeWriter writer, CatalogDbContext db, CancellationToken cancellationToken) =>
+        await (await writer.UpdateAsync(id, request, cancellationToken)).ToHttpAsync(
+            async baseCode => Results.Ok(await SummaryAsync(baseCode, db, cancellationToken)));
 
     /// <summary>The summary of a base code just saved; its profile is read for the belt dimensions.</summary>
     private static async Task<BaseCodeSummary> SummaryAsync(BaseCode baseCode, CatalogDbContext db, CancellationToken cancellationToken)
