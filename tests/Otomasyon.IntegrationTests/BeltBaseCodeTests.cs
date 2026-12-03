@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Otomasyon.Modules.Catalog.Contracts;
 
 namespace Otomasyon.IntegrationTests;
@@ -51,5 +52,226 @@ public sealed class BeltBaseCodeTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal(HttpStatusCode.OK, emptyChange.StatusCode);
         await BranchTests.AssertValidationAsync(usedChange, "codeScheme");
         Assert.Equal(HttpStatusCode.OK, usedRename.StatusCode);
+    }
+
+    [Fact]
+    public async Task Spc_5300_lw_and_spc5300_are_the_same_base_code()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var profiles = await ProfilesAsync(admin);
+        var category = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+
+        var created = await CreateAsync(admin, category, "SPC 5300 Lw");
+        using var compact = await PostAsync(admin, category, "SPC5300");
+        using var inside = await PostAsync(admin, category, "SPC 5244 Li");
+        using var outside = await PostAsync(admin, category, "spc-5338-la");
+
+        Assert.Equal("SPC 5300 Lw", created.Code);
+        Assert.Equal("SPC5300LW", created.CanonicalCode);
+        Assert.Empty(created.Values);
+        Assert.Equal(new BeltSpecSummary(profiles["SPC"].Id, "SPC", BeltKind.Narrow, 5300, BeltLengthType.Lw, 5244, 5300, 5338, null, null), created.Belt);
+        Assert.Contains("zaten var", await CodeErrorAsync(compact), StringComparison.Ordinal);
+        Assert.Contains("zaten var", await CodeErrorAsync(inside), StringComparison.Ordinal);
+        Assert.Contains("zaten var", await CodeErrorAsync(outside), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_same_belt_written_in_another_length_type_is_turned_into_the_same_base_code()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await ProfilesAsync(admin);
+        var category = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+
+        var created = await CreateAsync(admin, category, "B 1390 Lw");
+        using var inside = await PostAsync(admin, category, "B 1350 Li");
+        var fetched = await admin.GetFromJsonAsync<BaseCodeSummary>($"/api/base-codes/{created.Id}", Ct);
+
+        Assert.Equal("B1350LI", created.CanonicalCode);
+        Assert.Equal((1350, BeltLengthType.Li, 1350, 1390, 1419), (fetched!.Belt!.ReferenceLengthMm, fetched.Belt.LengthType!.Value, fetched.Belt.LiMm!.Value, fetched.Belt.LwMm!.Value, fetched.Belt.LaMm!.Value));
+        Assert.Contains("zaten var", await CodeErrorAsync(inside), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Poly_v_and_timing_belts_are_read_into_their_parts()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var profiles = await ProfilesAsync(admin);
+        var category = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+
+        var polyV = await CreateAsync(admin, category, "6 PK 1200");
+        var timing = await CreateAsync(admin, category, "1200-8M-30");
+        using var timingAgain = await PostAsync(admin, category, "HTD 1200 8M 30");
+
+        Assert.Equal("6PK1200", polyV.CanonicalCode);
+        Assert.Equal(new BeltSpecSummary(profiles["PK"].Id, "PK", BeltKind.PolyV, 1200, null, null, null, null, 6, null), polyV.Belt);
+        Assert.Equal("12008M30", timing.CanonicalCode);
+        Assert.Equal(new BeltSpecSummary(profiles["8M"].Id, "8M", BeltKind.Timing, 1200, null, null, null, null, null, 30), timing.Belt);
+        Assert.Contains("zaten var", await CodeErrorAsync(timingAgain), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("QQ 1350", "profil")]
+    [InlineData("B53", "Alternatif Kod")]
+    [InlineData("17x1350", "ölçü sorgusu")]
+    [InlineData("SPB 1350 Li", "farkı girilmemiş")]
+    [InlineData("B 1350 Lx", "uzunluk tipi")]
+    [InlineData("SPC", "uzunluğu eksik")]
+    public async Task A_belt_code_that_cannot_be_read_is_refused_with_the_reason(string code, string reasonPart)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await ProfilesAsync(admin);
+        var category = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+
+        using var response = await PostAsync(admin, category, code);
+
+        Assert.Contains(reasonPart, await CodeErrorAsync(response), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_belt_base_code_takes_no_attribute_values()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await ProfilesAsync(admin);
+        var category = await admin.CreateCategoryAsync(
+            attributes: [new(null, "Malzeme", null, AttributeValueType.Text, false, false)], scheme: CodeScheme.Belt);
+
+        using var response = await admin.PostAsJsonAsync(
+            "/api/base-codes", new SaveBaseCodeRequest("B 1500", category.Id, [new(category.Attributes[0].Id, null, "PU")]), Ct);
+
+        await BranchTests.AssertValidationAsync(response, "values");
+    }
+
+    [Fact]
+    public async Task A_standard_category_reads_its_codes_as_before()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await ProfilesAsync(admin);
+        var category = await admin.CreateCategoryAsync();
+
+        var bearing = await CreateAsync(admin, category, "6004");
+        var beltLike = await CreateAsync(admin, category, "SPC 5300 Lw");
+        using var dashed = await PostAsync(admin, category, "6-004");
+
+        Assert.Equal("6004", bearing.CanonicalCode);
+        Assert.Null(bearing.Belt);
+        Assert.Equal("SPC5300LW", beltLike.CanonicalCode);
+        Assert.Null(beltLike.Belt);
+        await BranchTests.AssertValidationAsync(dashed, "code");
+    }
+
+    [Fact]
+    public async Task A_passive_profile_takes_no_new_base_code_but_keeps_the_ones_it_has()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+        var profile = await admin.CreateBeltProfileAsync(Narrow(CatalogTestData.NewProfileCode()));
+        var existing = await CreateAsync(admin, category, $"{profile.Code} 1000");
+        await SaveProfileAsync(admin, profile.Id, Narrow(profile.Code) with { IsActive = false });
+
+        using var added = await PostAsync(admin, category, $"{profile.Code} 1100");
+        using var kept = await admin.PutAsJsonAsync($"/api/base-codes/{existing.Id}", new SaveBaseCodeRequest($"{profile.Code} 1000 Lw", category.Id), Ct);
+
+        Assert.Contains("pasif", await CodeErrorAsync(added), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, kept.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_used_profile_keeps_its_code_kind_length_type_and_offsets_and_is_not_deleted()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+        var request = Narrow(CatalogTestData.NewProfileCode());
+        var profile = await admin.CreateBeltProfileAsync(request);
+        await CreateAsync(admin, category, $"{profile.Code} 2000");
+
+        using var code = await admin.PutAsJsonAsync($"/api/belt-profiles/{profile.Id}", request with { Code = CatalogTestData.NewProfileCode() }, Ct);
+        using var kind = await admin.PutAsJsonAsync($"/api/belt-profiles/{profile.Id}", request with { Kind = BeltKind.Classic }, Ct);
+        using var type = await admin.PutAsJsonAsync($"/api/belt-profiles/{profile.Id}", request with { DefaultLengthType = BeltLengthType.Li }, Ct);
+        using var effective = await admin.PutAsJsonAsync($"/api/belt-profiles/{profile.Id}", request with { EffectiveOffsetMm = 50 }, Ct);
+        using var outer = await admin.PutAsJsonAsync($"/api/belt-profiles/{profile.Id}", request with { OuterOffsetMm = null }, Ct);
+        using var delete = await admin.DeleteAsync($"/api/belt-profiles/{profile.Id}", Ct);
+        var free = await SaveProfileAsync(admin, profile.Id, request with
+        {
+            Code = profile.Code.ToLowerInvariant(), Structure = BeltStructure.Cogged, TopWidthMm = 21, HeightMm = 17, IsActive = false, Note = "Pasif",
+        });
+
+        await BranchTests.AssertValidationAsync(code, "code");
+        await BranchTests.AssertValidationAsync(kind, "kind");
+        await BranchTests.AssertValidationAsync(type, "defaultLengthType");
+        await BranchTests.AssertValidationAsync(effective, "effectiveOffsetMm");
+        await BranchTests.AssertValidationAsync(outer, "outerOffsetMm");
+        await BranchTests.AssertValidationAsync(delete, "id");
+        Assert.True(free.IsUsed);
+        Assert.False(free.IsActive);
+        Assert.Equal(21m, free.TopWidthMm);
+    }
+
+    [Fact]
+    public async Task A_belt_base_code_changes_with_its_dimensions_and_loses_them_in_a_standard_category()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await ProfilesAsync(admin);
+        var belts = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+        var standard = await admin.CreateCategoryAsync();
+        var created = await CreateAsync(admin, belts, "SPC 5300");
+
+        using var longer = await admin.PutAsJsonAsync($"/api/base-codes/{created.Id}", new SaveBaseCodeRequest("SPC 5400 Lw", belts.Id), Ct);
+        var afterLonger = await longer.Content.ReadFromJsonAsync<BaseCodeSummary>(Ct);
+        using var moved = await admin.PutAsJsonAsync($"/api/base-codes/{created.Id}", new SaveBaseCodeRequest("SPC 5400 Lw", standard.Id), Ct);
+        var fetched = await admin.GetFromJsonAsync<BaseCodeSummary>($"/api/base-codes/{created.Id}", Ct);
+
+        Assert.Equal("SPC5400LW", afterLonger!.CanonicalCode);
+        Assert.Equal(5400, afterLonger.Belt!.ReferenceLengthMm);
+        Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        Assert.Equal("SPC5400LW", fetched!.CanonicalCode);
+        Assert.Null(fetched.Belt);
+    }
+
+    private static SaveBeltProfileRequest Narrow(string code) =>
+        new(code, BeltKind.Narrow, BeltStructure.Plain, 20, 16, BeltLengthType.Lw, 60, 100);
+
+    /// <summary>
+    /// The standard profiles, loaded once per database, with test offsets (not the real ones) on SPC
+    /// (Lw − Li 56, La − Li 94) and B (Lw − Li 40, La − Li 69).
+    /// </summary>
+    private static async Task<Dictionary<string, BeltProfileSummary>> ProfilesAsync(HttpClient admin)
+    {
+        using var load = await admin.PostAsync("/api/belt-profiles/load-defaults", null, Ct);
+        Assert.Equal(HttpStatusCode.OK, load.StatusCode);
+        var profiles = (await admin.GetFromJsonAsync<List<BeltProfileSummary>>("/api/belt-profiles", Ct))!.ToDictionary(p => p.CanonicalCode);
+        foreach (var (code, effective, outer) in new[] { ("SPC", 56m, 94m), ("B", 40m, 69m) })
+        {
+            var profile = profiles[code];
+            if (profile.EffectiveOffsetMm != effective || profile.OuterOffsetMm != outer)
+            {
+                profiles[code] = await SaveProfileAsync(admin, profile.Id, new SaveBeltProfileRequest(
+                    profile.Code, profile.Kind, profile.Structure, profile.TopWidthMm, profile.HeightMm, profile.DefaultLengthType,
+                    effective, outer, profile.IsActive, profile.Note, profile.EquivalentProfileIds));
+            }
+        }
+
+        return profiles;
+    }
+
+    private static async Task<BeltProfileSummary> SaveProfileAsync(HttpClient admin, Guid id, SaveBeltProfileRequest request)
+    {
+        using var response = await admin.PutAsJsonAsync($"/api/belt-profiles/{id}", request, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<BeltProfileSummary>(Ct))!;
+    }
+
+    private static Task<BaseCodeSummary> CreateAsync(HttpClient admin, CategorySummary category, string code) =>
+        admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest(code, category.Id));
+
+    private static Task<HttpResponseMessage> PostAsync(HttpClient admin, CategorySummary category, string code) =>
+        admin.PostAsJsonAsync("/api/base-codes", new SaveBaseCodeRequest(code, category.Id), Ct);
+
+    /// <summary>The Turkish message of the 400 on the <c>code</c> field.</summary>
+    private static async Task<string> CodeErrorAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        return problem.RootElement.GetProperty("errors").EnumerateObject()
+            .Single(e => string.Equals(e.Name, "code", StringComparison.OrdinalIgnoreCase)).Value[0].GetString()!;
     }
 }

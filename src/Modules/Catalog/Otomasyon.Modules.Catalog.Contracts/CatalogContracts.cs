@@ -133,9 +133,31 @@ public sealed record SaveCategoryRequest(
 /// <summary>One attribute value of a base code; a number attribute uses <paramref name="NumberValue"/>, a text one <paramref name="TextValue"/>.</summary>
 public sealed record AttributeValue(Guid AttributeId, decimal? NumberValue, string? TextValue);
 
-public sealed record BaseCodeSummary(
-    Guid Id, string Code, string CanonicalCode, Guid CategoryId, IReadOnlyList<AttributeValue> Values);
+/// <summary>
+/// The belt dimensions of a base code in a belt category. <paramref name="ReferenceLengthMm"/> is in <paramref name="LengthType"/>,
+/// the profile default; Li, Lw and La are the same length in each type (null where the profile's offset is missing,
+/// and for timing and poly-V belts, whose length is not converted).
+/// </summary>
+public sealed record BeltSpecSummary(
+    Guid ProfileId,
+    string ProfileCode,
+    BeltKind Kind,
+    int ReferenceLengthMm,
+    BeltLengthType? LengthType,
+    int? LiMm,
+    int? LwMm,
+    int? LaMm,
+    int? RibCount,
+    int? WidthMm);
 
+/// <summary>A base code (Ana Kod); <paramref name="Belt"/> is set for a base code of a belt category only.</summary>
+public sealed record BaseCodeSummary(
+    Guid Id, string Code, string CanonicalCode, Guid CategoryId, IReadOnlyList<AttributeValue> Values, BeltSpecSummary? Belt = null);
+
+/// <summary>
+/// Creates or changes a base code. In a belt category the code is read as a belt (profile, length, type) and
+/// <paramref name="Values"/> must be empty; elsewhere the code is normalized and the values follow the category template.
+/// </summary>
 public sealed record SaveBaseCodeRequest(string Code, Guid CategoryId, IReadOnlyList<AttributeValue>? Values = null);
 
 public sealed record AltCode(string Code, AltCodeKind Kind);

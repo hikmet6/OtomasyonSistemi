@@ -25,6 +25,7 @@ public static class CatalogModule
 
         services.AddScoped<IProductCatalog, ProductCatalog>();
         services.AddScoped<BeltProfileSource>();
+        services.AddScoped<BaseCodeCanonicalizer>();
 
         services.AddSingleton(new PermissionDefinition(
             CatalogPermissions.ProductsView, "Katalog", "Stok Kartları", "Görüntüle",

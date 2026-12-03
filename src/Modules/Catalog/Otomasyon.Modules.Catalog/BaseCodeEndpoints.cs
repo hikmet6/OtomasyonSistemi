@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
@@ -45,7 +46,7 @@ internal static class BaseCodeEndpoints
     private static async Task<IResult> SearchAsync(
         string? q, Guid? categoryId, Guid? attributeId, decimal? min, decimal? max, CatalogDbContext db, CancellationToken cancellationToken)
     {
-        IQueryable<BaseCode> query = db.BaseCodes.AsNoTracking().Include(b => b.Values);
+        IQueryable<BaseCode> query = WithChildren(db.BaseCodes.AsNoTracking());
         if (categoryId is { } category)
         {
             query = query.Where(b => b.CategoryId == category);
@@ -75,15 +76,15 @@ internal static class BaseCodeEndpoints
 
     private static async Task<IResult> GetAsync(Guid id, CatalogDbContext db, CancellationToken cancellationToken)
     {
-        var baseCode = await db.BaseCodes.AsNoTracking().Include(b => b.Values).SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
+        var baseCode = await WithChildren(db.BaseCodes.AsNoTracking()).SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
         return baseCode is null ? Results.NotFound() : Results.Ok(ToSummary(baseCode));
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveBaseCodeRequest request, CatalogDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
+        SaveBaseCodeRequest request, CatalogDbContext db, BaseCodeCanonicalizer canonicalizer, ICompanyDirectory company, CancellationToken cancellationToken)
     {
         var baseCode = new BaseCode { Id = Guid.CreateVersion7() };
-        if (await ApplyAsync(request, baseCode, db, cancellationToken) is { } problem)
+        if (await ApplyAsync(request, baseCode, db, canonicalizer, cancellationToken) is { } problem)
         {
             return problem;
         }
@@ -91,12 +92,13 @@ internal static class BaseCodeEndpoints
         baseCode.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
         db.BaseCodes.Add(baseCode);
         return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
-            ?? Results.Created($"/api/base-codes/{baseCode.Id}", ToSummary(baseCode));
+            ?? Results.Created($"/api/base-codes/{baseCode.Id}", await SummaryAsync(baseCode, db, cancellationToken));
     }
 
-    private static async Task<IResult> UpdateAsync(Guid id, SaveBaseCodeRequest request, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> UpdateAsync(
+        Guid id, SaveBaseCodeRequest request, CatalogDbContext db, BaseCodeCanonicalizer canonicalizer, CancellationToken cancellationToken)
     {
-        var baseCode = await db.BaseCodes.Include(b => b.Values).SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
+        var baseCode = await db.BaseCodes.Include(b => b.Values).Include(b => b.Belt).SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
         if (baseCode is null)
         {
             return Results.NotFound();
@@ -107,20 +109,20 @@ internal static class BaseCodeEndpoints
             return ApiProblems.Validation("categoryId", "Stok kartı olan bir ana kodun kategorisi değiştirilemez.");
         }
 
-        if (await ApplyAsync(request, baseCode, db, cancellationToken) is { } problem)
+        if (await ApplyAsync(request, baseCode, db, canonicalizer, cancellationToken) is { } problem)
         {
             return problem;
         }
 
         return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
-            ?? Results.Ok(ToSummary(baseCode));
+            ?? Results.Ok(await SummaryAsync(baseCode, db, cancellationToken));
     }
 
-    private static async Task<IResult?> ApplyAsync(SaveBaseCodeRequest request, BaseCode baseCode, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult?> ApplyAsync(
+        SaveBaseCodeRequest request, BaseCode baseCode, CatalogDbContext db, BaseCodeCanonicalizer canonicalizer, CancellationToken cancellationToken)
     {
         var code = DefinitionRules.Text(request.Code, BaseCodeRules.CodeLength);
-        var canonical = CodeNormalizer.Normalize(code);
-        if (code is null || canonical.Length == 0)
+        if (code is null)
         {
             return ApiProblems.Validation("code", $"Ana kod gerekli ve en fazla {BaseCodeRules.CodeLength} karakter olabilir.");
         }
@@ -130,6 +132,18 @@ internal static class BaseCodeEndpoints
         {
             return ApiProblems.Validation("categoryId", "Kategori bulunamadı.");
         }
+
+        var resolved = await canonicalizer.ResolveAsync(category.CodeScheme, code, baseCode.Belt?.ProfileId, cancellationToken);
+        if (resolved.CanonicalCode is not { } canonical)
+        {
+            return ApiProblems.Validation("code", resolved.Problem!);
+        }
+
+        if (resolved.Belt is not null && request.Values is { Count: > 0 })
+        {
+            return ApiProblems.Validation("values", "Kayış kategorisinde ana kod özellik değeri almaz; ölçüler koddan okunur.");
+        }
+
 
         var values = new List<BaseCodeValue>();
         foreach (var value in request.Values ?? [])
@@ -192,9 +206,54 @@ internal static class BaseCodeEndpoints
             }
         }
 
+        SetBelt(baseCode, resolved.Belt, db);
         return null;
     }
 
-    internal static BaseCodeSummary ToSummary(BaseCode b) =>
-        new(b.Id, b.Code, b.CanonicalCode, b.CategoryId, [.. b.Values.Select(v => new AttributeValue(v.AttributeId, v.NumberValue, v.TextValue))]);
+    /// <summary>Writes, changes or removes the belt dimensions so they follow the code just read.</summary>
+    private static void SetBelt(BaseCode baseCode, ParsedBeltCode? belt, CatalogDbContext db)
+    {
+        if (belt is null)
+        {
+            if (baseCode.Belt is { } old)
+            {
+                db.BeltSpecs.Remove(old);
+                baseCode.Belt = null;
+            }
+
+            return;
+        }
+
+        baseCode.Belt ??= new BeltSpec { BaseCodeId = baseCode.Id };
+        baseCode.Belt.ProfileId = belt.Profile.Id;
+        baseCode.Belt.ReferenceLengthMm = belt.ReferenceLengthMm;
+        baseCode.Belt.RibCount = belt.RibCount;
+        baseCode.Belt.WidthMm = belt.WidthMm;
+    }
+
+    /// <summary>The summary of a base code just saved; its profile is read for the belt dimensions.</summary>
+    private static async Task<BaseCodeSummary> SummaryAsync(BaseCode baseCode, CatalogDbContext db, CancellationToken cancellationToken)
+    {
+        var profile = baseCode.Belt is { } belt
+            ? await db.BeltProfiles.AsNoTracking().SingleAsync(p => p.Id == belt.ProfileId, cancellationToken)
+            : null;
+        return ToSummary(baseCode, profile);
+    }
+
+    private static IQueryable<BaseCode> WithChildren(IQueryable<BaseCode> baseCodes) =>
+        baseCodes.Include(b => b.Values).Include(b => b.Belt).ThenInclude(s => s!.Profile);
+
+    internal static BaseCodeSummary ToSummary(BaseCode b) => ToSummary(b, b.Belt?.Profile);
+
+    private static BaseCodeSummary ToSummary(BaseCode b, BeltProfile? profile) =>
+        new(b.Id, b.Code, b.CanonicalCode, b.CategoryId, [.. b.Values.Select(v => new AttributeValue(v.AttributeId, v.NumberValue, v.TextValue))],
+            b.Belt is { } belt && profile is not null ? BeltSummary(belt, BeltProfileSource.Info(profile)) : null);
+
+    private static BeltSpecSummary BeltSummary(BeltSpec belt, BeltProfileInfo profile)
+    {
+        var lengths = BeltLength.AllTypes(belt.ReferenceLengthMm, profile);
+        return new BeltSpecSummary(
+            profile.Id, profile.Code, profile.Kind, belt.ReferenceLengthMm, profile.DefaultLengthType,
+            lengths.LiMm, lengths.LwMm, lengths.LaMm, belt.RibCount, belt.WidthMm);
+    }
 }
