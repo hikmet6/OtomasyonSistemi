@@ -101,13 +101,20 @@ internal static class ProductEndpoints
             var hasCode = normalized.Length > 0;
             var hasBelt = belt is not null;
             var beltIds = belt?.BaseCodeIds ?? db.BeltSpecs.Where(_ => false).Select(s => s.BaseCodeId);
+
+            // A size no V profile has (100*300) is text, found in every spelling of its separator and its blanks.
+            var size = BeltSearch.SizeText(text) ?? string.Empty;
+            var sizeCode = CodeNormalizer.Normalize(size);
+            var hasSize = size.Length > 0;
             query = query.Where(p =>
                 (hasCode && p.NormalizedDesignation.Contains(normalized))
                 || p.InternalCode.Contains(upper)
                 || p.NameSearchKey.Contains(folded)
                 || p.Barcodes.Any(b => b.Barcode == text)
                 || (hasCode && p.AltCodes.Any(a => a.NormalizedCode.Contains(normalized)))
-                || (hasBelt && p.BaseCodeId != null && beltIds.Contains(p.BaseCodeId.Value)));
+                || (hasBelt && p.BaseCodeId != null && beltIds.Contains(p.BaseCodeId.Value))
+                || (hasSize && p.NameSearchKey.Replace(" ", "").Replace("*", "X").Replace("×", "X").Contains(size))
+                || (hasSize && p.NormalizedDesignation.Replace("*", "X").Replace("×", "X").Contains(sizeCode)));
         }
 
         var found = await query.OrderBy(p => p.Designation).ThenBy(p => p.InternalCode).Take(ProductRules.ListCount).ToListAsync(cancellationToken);

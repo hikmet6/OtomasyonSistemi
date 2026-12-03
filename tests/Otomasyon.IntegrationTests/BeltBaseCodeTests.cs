@@ -276,22 +276,42 @@ public sealed class BeltBaseCodeTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal(new[] { plainCard.Id, coggedCard.Id }.Order(), cards.Select(c => c.Id).Order());
     }
 
-    [Fact]
-    public async Task A_size_no_v_belt_profile_has_is_searched_as_text()
+    [Theory]
+    [InlineData("100x300")]
+    [InlineData("100X300")]
+    [InlineData("100*300")]
+    [InlineData("100×300")]
+    [InlineData("100 x 300")]
+    public async Task A_size_no_v_belt_profile_has_is_searched_as_text_in_every_spelling(string q)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
         await ProfilesAsync(admin);
         await admin.CreateBeltProfileAsync(new SaveBeltProfileRequest(CatalogTestData.NewProfileCode(), BeltKind.Timing, TopWidthMm: 100));
         var standard = await admin.CreateCategoryAsync();
         var setup = await admin.CreateSetupAsync();
-        var baseCode = await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest("KUTU 100x300", standard.Id));
-        var card = await admin.CreateProductAsync(setup.ProductRequest("KTU-100", "Rulman kutusu 100x300"));
+        string[] codes = ["KUTU 100x300", "KASA 100*300", "KAPAK 100 × 300", "KOVAN 100X300"];
+        var baseCodes = new List<Guid>();
+        foreach (var code in codes)
+        {
+            baseCodes.Add((await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest(code, standard.Id))).Id);
+        }
 
-        var baseCodes = await GetAsync<BaseCodeSummary>(admin, $"/api/base-codes?categoryId={standard.Id}&q=100x300");
-        var cards = await GetAsync<ProductSummary>(admin, $"/api/products?brandId={setup.Brand.Id}&q=100x300");
+        await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest("KUTU 100x400", standard.Id));
+        var cards = new List<Guid>
+        {
+            (await admin.CreateProductAsync(setup.ProductRequest("KTU-1", "Rulman kutusu 100x300"))).Id,
+            (await admin.CreateProductAsync(setup.ProductRequest("KTU-2", "Kutu 100 X 300"))).Id,
+            (await admin.CreateProductAsync(setup.ProductRequest("KTU-3", "Kapak 100*300"))).Id,
+            (await admin.CreateProductAsync(setup.ProductRequest("KTU-4", "Conta 100 × 300"))).Id,
+            (await admin.CreateProductAsync(setup.ProductRequest("KTU-100×300"))).Id,
+        };
+        await admin.CreateProductAsync(setup.ProductRequest("KTU-6", "Kutu 100x400"));
 
-        Assert.Equal([baseCode.Id], baseCodes.Select(b => b.Id));
-        Assert.Equal([card.Id], cards.Select(c => c.Id));
+        var foundBaseCodes = await GetAsync<BaseCodeSummary>(admin, $"/api/base-codes?categoryId={standard.Id}&q={Uri.EscapeDataString(q)}");
+        var foundCards = await GetAsync<ProductSummary>(admin, $"/api/products?brandId={setup.Brand.Id}&q={Uri.EscapeDataString(q)}");
+
+        Assert.Equal(baseCodes.Order(), foundBaseCodes.Select(b => b.Id).Order());
+        Assert.Equal(cards.Order(), foundCards.Select(c => c.Id).Order());
     }
 
     [Theory]

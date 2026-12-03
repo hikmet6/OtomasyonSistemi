@@ -18,6 +18,17 @@ internal sealed class BeltSearch(CatalogDbContext db, BeltProfileSource profiles
     /// </summary>
     public sealed record Match(bool IsSizeQuery, IQueryable<Guid> BaseCodeIds);
 
+    /// <summary>
+    /// A size written as text in one spelling: blanks dropped and the separator (x, X, *, ×) made an X, so <c>100 * 300</c>
+    /// reads <c>100X300</c>; null when the text is no size. The text search uses it when no classic or narrow profile has
+    /// that width (<see cref="FindAsync"/> gives null): it compares it with the stored name or code after the database
+    /// has dropped the blanks and replaced <c>*</c> and <c>×</c> with X, the same spelling rule on both sides.
+    /// </summary>
+    public static string? SizeText(string? text) =>
+        BeltCodeParser.Parse(text, []) is BeltSizeQuery
+            ? string.Concat(text!.Where(c => !char.IsWhiteSpace(c)).Select(c => c is 'x' or '*' or '×' ? 'X' : char.ToUpperInvariant(c)))
+            : null;
+
     public async Task<Match?> FindAsync(string? text, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text))

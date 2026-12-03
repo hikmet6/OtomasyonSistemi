@@ -72,7 +72,11 @@ internal static class BaseCodeEndpoints
         }
         else if (normalized.Length > 0)
         {
-            query = query.Where(b => b.CanonicalCode.Contains(normalized));
+            // A size no V profile has (100*300) is text, found in every spelling of its separator.
+            var size = CodeNormalizer.Normalize(BeltSearch.SizeText(q));
+            var hasSize = size.Length > 0;
+            query = query.Where(b => b.CanonicalCode.Contains(normalized)
+                || (hasSize && b.CanonicalCode.Replace("*", "X").Replace("×", "X").Contains(size)));
         }
 
         if (attributeId is { } attribute && (min is not null || max is not null))
