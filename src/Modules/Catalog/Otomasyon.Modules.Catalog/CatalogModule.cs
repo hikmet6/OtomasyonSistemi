@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Infrastructure.Persistence;
+using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
@@ -23,6 +24,7 @@ public static class CatalogModule
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
 
         services.AddScoped<IProductCatalog, ProductCatalog>();
+        services.AddScoped<BeltProfileSource>();
 
         services.AddSingleton(new PermissionDefinition(
             CatalogPermissions.ProductsView, "Katalog", "Stok Kartları", "Görüntüle",
@@ -46,6 +48,7 @@ public static class CatalogModule
         DefinitionEndpoints.Map(api);
         CategoryEndpoints.Map(api);
         BaseCodeEndpoints.Map(api);
+        BeltProfileEndpoints.Map(api);
         ProductEndpoints.Map(api);
         return api;
     }

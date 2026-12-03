@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Catalog.Belts;
 
 namespace Otomasyon.Modules.Catalog.Persistence;
 
@@ -20,6 +21,12 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
     public DbSet<BaseCode> BaseCodes => Set<BaseCode>();
 
     public DbSet<BaseCodeValue> BaseCodeValues => Set<BaseCodeValue>();
+
+    public DbSet<BeltProfile> BeltProfiles => Set<BeltProfile>();
+
+    public DbSet<BeltProfileEquivalence> BeltProfileEquivalences => Set<BeltProfileEquivalence>();
+
+    public DbSet<BeltSpec> BeltSpecs => Set<BeltSpec>();
 
     public DbSet<Product> Products => Set<Product>();
 
@@ -184,6 +191,39 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             level.HasKey(l => new { l.ProductId, l.BranchId });
             level.Property(l => l.Min).HasPrecision(18, 4);
             level.Property(l => l.Max).HasPrecision(18, 4);
+        });
+
+        builder.Entity<BeltProfile>(profile =>
+        {
+            profile.HasKey(p => p.Id);
+            profile.Property(p => p.Id).ValueGeneratedNever();
+            profile.Property(p => p.RowVersion).IsRowVersion();
+            profile.Property(p => p.Code).HasMaxLength(BeltProfileRules.CodeLength).IsRequired();
+            profile.Property(p => p.CanonicalCode).HasMaxLength(BeltProfileRules.CodeLength).IsRequired();
+            profile.HasIndex(p => new { p.CompanyId, p.CanonicalCode }).IsUnique();
+            profile.Property(p => p.TopWidthMm).HasPrecision(6, 2);
+            profile.Property(p => p.HeightMm).HasPrecision(6, 2);
+            profile.Property(p => p.EffectiveOffsetMm).HasPrecision(7, 2);
+            profile.Property(p => p.OuterOffsetMm).HasPrecision(7, 2);
+            profile.Property(p => p.Note).HasMaxLength(BeltProfileRules.NoteLength);
+        });
+
+        // Two foreign keys to the same table cannot both cascade in SQL Server; deleting a profile removes its pairs first.
+        builder.Entity<BeltProfileEquivalence>(pair =>
+        {
+            pair.HasKey(e => new { e.ProfileAId, e.ProfileBId });
+            pair.HasOne<BeltProfile>().WithMany().HasForeignKey(e => e.ProfileAId).OnDelete(DeleteBehavior.Restrict);
+            pair.HasOne<BeltProfile>().WithMany().HasForeignKey(e => e.ProfileBId).OnDelete(DeleteBehavior.Restrict);
+            pair.ToTable(t => t.HasCheckConstraint("CK_BeltProfileEquivalences_Ordered", "[ProfileAId] < [ProfileBId]"));
+        });
+
+        builder.Entity<BeltSpec>(spec =>
+        {
+            spec.HasKey(s => s.BaseCodeId);
+            spec.HasOne<BaseCode>().WithOne(b => b.Belt).HasForeignKey<BeltSpec>(s => s.BaseCodeId).OnDelete(DeleteBehavior.Cascade);
+            spec.HasOne(s => s.Profile).WithMany().HasForeignKey(s => s.ProfileId).OnDelete(DeleteBehavior.Restrict);
+            // A size or belt-code search picks the profiles first, then the length.
+            spec.HasIndex(s => new { s.ProfileId, s.ReferenceLengthMm });
         });
     }
 }

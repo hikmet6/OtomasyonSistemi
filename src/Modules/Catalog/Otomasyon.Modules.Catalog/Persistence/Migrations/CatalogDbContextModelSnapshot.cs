@@ -125,6 +125,124 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.ToTable("BaseCodeValues", "catalog");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BeltProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CanonicalCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("DefaultLengthType")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("EffectiveOffsetMm")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("decimal(7,2)");
+
+                    b.Property<decimal?>("HeightMm")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("decimal(6,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<decimal?>("OuterOffsetMm")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("decimal(7,2)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int?>("Structure")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("TopWidthMm")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("decimal(6,2)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "CanonicalCode")
+                        .IsUnique();
+
+                    b.ToTable("BeltProfiles", "catalog");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BeltProfileEquivalence", b =>
+                {
+                    b.Property<Guid>("ProfileAId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProfileBId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ProfileAId", "ProfileBId");
+
+                    b.HasIndex("ProfileBId");
+
+                    b.ToTable("BeltProfileEquivalences", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("CK_BeltProfileEquivalences_Ordered", "[ProfileAId] < [ProfileBId]");
+                        });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BeltSpec", b =>
+                {
+                    b.Property<Guid>("BaseCodeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ReferenceLengthMm")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RibCount")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("WidthMm")
+                        .HasColumnType("int");
+
+                    b.HasKey("BaseCodeId");
+
+                    b.HasIndex("ProfileId", "ReferenceLengthMm");
+
+                    b.ToTable("BeltSpecs", "catalog");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.Brand", b =>
                 {
                     b.Property<Guid>("Id")
@@ -176,6 +294,9 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(6)
                         .HasColumnType("nvarchar(6)");
+
+                    b.Property<int>("CodeScheme")
+                        .HasColumnType("int");
 
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uniqueidentifier");
@@ -513,6 +634,38 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BeltProfileEquivalence", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.BeltProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileAId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.BeltProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileBId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BeltSpec", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.BaseCode", null)
+                        .WithOne("Belt")
+                        .HasForeignKey("Otomasyon.Modules.Catalog.Persistence.BeltSpec", "BaseCodeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.BeltProfile", "Profile")
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Profile");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.Category", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Catalog.Persistence.Category", null)
@@ -600,6 +753,8 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
 
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BaseCode", b =>
                 {
+                    b.Navigation("Belt");
+
                     b.Navigation("Values");
                 });
 

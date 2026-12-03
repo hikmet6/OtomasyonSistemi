@@ -214,3 +214,47 @@ public interface IProductCatalog
     /// </summary>
     Task<decimal?> GetUnitFactorAsync(Guid productId, Guid unitId, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// A belt profile (Kayış Profili). <paramref name="EffectiveOffsetMm"/> is Lw − Li and <paramref name="OuterOffsetMm"/> is La − Li;
+/// timing and poly-V profiles have neither and no <paramref name="DefaultLengthType"/>. <paramref name="EquivalentProfileIds"/> are
+/// the conditionally equivalent profiles (B≈BX), kept as data only. <paramref name="IsUsed"/> is true once a base code
+/// uses the profile: then its code, kind, default length type and offsets are fixed and it can only be made passive.
+/// </summary>
+public sealed record BeltProfileSummary(
+    Guid Id,
+    string Code,
+    string CanonicalCode,
+    BeltKind Kind,
+    BeltStructure? Structure,
+    decimal? TopWidthMm,
+    decimal? HeightMm,
+    BeltLengthType? DefaultLengthType,
+    decimal? EffectiveOffsetMm,
+    decimal? OuterOffsetMm,
+    bool IsActive,
+    string? Note,
+    IReadOnlyList<Guid> EquivalentProfileIds,
+    bool IsUsed,
+    byte[] RowVersion);
+
+/// <summary>
+/// Creates or changes a belt profile. The equivalent profiles replace the old ones (the pairing is symmetric).
+/// On an update, <paramref name="RowVersion"/> is the version the editor opened; when the profile has changed since, the update is refused with 409.
+/// </summary>
+public sealed record SaveBeltProfileRequest(
+    string Code,
+    BeltKind Kind,
+    BeltStructure? Structure = null,
+    decimal? TopWidthMm = null,
+    decimal? HeightMm = null,
+    BeltLengthType? DefaultLengthType = null,
+    decimal? EffectiveOffsetMm = null,
+    decimal? OuterOffsetMm = null,
+    bool IsActive = true,
+    string? Note = null,
+    IReadOnlyList<Guid>? EquivalentProfileIds = null,
+    byte[]? RowVersion = null);
+
+/// <summary>The standard profiles that were missing and have been added; the ones already there are left as they are.</summary>
+public sealed record LoadDefaultBeltProfilesResult(IReadOnlyList<string> AddedCodes);

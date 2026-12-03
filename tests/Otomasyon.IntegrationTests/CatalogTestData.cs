@@ -40,6 +40,12 @@ internal static class CatalogTestData
     public static Task<PartySummary> CreatePartyAsync(this HttpClient client, bool isSupplier) =>
         client.PostAsync<PartySummary>("/api/parties", new SavePartyRequest(NewName("Cari"), PartyKind.Company, IsSupplier: isSupplier, IsCustomer: !isSupplier));
 
+    /// <summary>A belt profile code no other test has used and no standard profile has: Q and five hex digits.</summary>
+    public static string NewProfileCode() => "Q" + Guid.NewGuid().ToString("N")[..5].ToUpperInvariant();
+
+    public static Task<BeltProfileSummary> CreateBeltProfileAsync(this HttpClient client, SaveBeltProfileRequest request) =>
+        client.PostAsync<BeltProfileSummary>("/api/belt-profiles", request);
+
     /// <summary>A category, brand and unit to hang products on.</summary>
     public static async Task<Setup> CreateSetupAsync(this HttpClient client, string? prefix = null) =>
         new(await client.CreateCategoryAsync(prefix), await client.CreateBrandAsync(), await client.CreateUnitAsync());

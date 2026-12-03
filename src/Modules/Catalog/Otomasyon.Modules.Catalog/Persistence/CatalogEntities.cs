@@ -114,6 +114,9 @@ internal sealed class Category : IAuditable
 
     public EquivalenceMode EquivalenceMode { get; set; } = EquivalenceMode.Automatic;
 
+    /// <summary>How the base codes of the category are read; not inherited by subcategories. Fixed once the category has base codes.</summary>
+    public CodeScheme CodeScheme { get; set; }
+
     public List<AttributeDefinition> Attributes { get; set; } = [];
 
     public DateTimeOffset CreatedAt { get; set; }
@@ -169,6 +172,9 @@ internal sealed class BaseCode : IAuditable
     public Guid CategoryId { get; set; }
 
     public List<BaseCodeValue> Values { get; set; } = [];
+
+    /// <summary>The belt dimensions, for a base code of a belt category only.</summary>
+    public BeltSpec? Belt { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 
@@ -310,4 +316,88 @@ internal sealed class ProductLocationLevel
     public decimal? Min { get; set; }
 
     public decimal? Max { get; set; }
+}
+
+/// <summary>
+/// A belt profile (Kayış Profili): the cross-section a belt base code is made of. Once a base code uses it, its code,
+/// kind, default length type and offsets stay fixed, because the base codes' canonical codes and reference lengths come from them.
+/// </summary>
+internal sealed class BeltProfile : IAuditable
+{
+    public Guid Id { get; set; }
+
+    public Guid CompanyId { get; set; }
+
+    /// <summary>The code as written, like <c>SPC</c> or <c>8M</c>.</summary>
+    public string Code { get; set; } = string.Empty;
+
+    /// <summary>The normalized code (<see cref="CodeNormalizer"/>) the parser matches; unique within the company.</summary>
+    public string CanonicalCode { get; set; } = string.Empty;
+
+    public BeltKind Kind { get; set; }
+
+    public BeltStructure? Structure { get; set; }
+
+    public decimal? TopWidthMm { get; set; }
+
+    public decimal? HeightMm { get; set; }
+
+    /// <summary>The length type base codes of this profile are kept in; empty for timing (pitch length) and poly-V (never converted).</summary>
+    public BeltLengthType? DefaultLengthType { get; set; }
+
+    /// <summary>Lw − Li in millimetres; empty until the owner enters it.</summary>
+    public decimal? EffectiveOffsetMm { get; set; }
+
+    /// <summary>La − Li in millimetres; empty until the owner enters it.</summary>
+    public decimal? OuterOffsetMm { get; set; }
+
+    /// <summary>A passive profile is refused for new base codes but still read in searches.</summary>
+    public bool IsActive { get; set; } = true;
+
+    public string? Note { get; set; }
+
+    /// <summary>Changes on every save; an editor that opened an older version is refused.</summary>
+    public byte[] RowVersion { get; set; } = [];
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid? CreatedBy { get; set; }
+
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    public Guid? UpdatedBy { get; set; }
+}
+
+/// <summary>
+/// Two conditionally equivalent belt profiles (B≈BX, SPB≈XPB), kept once as an unordered pair: <see cref="ProfileAId"/>
+/// is the smaller id in SQL Server's uniqueidentifier order. Data only for now; the equivalence work reads it.
+/// A link row like <see cref="BaseCodeValue"/>, so not <see cref="IAuditable"/>.
+/// </summary>
+internal sealed class BeltProfileEquivalence
+{
+    public Guid ProfileAId { get; set; }
+
+    public Guid ProfileBId { get; set; }
+}
+
+/// <summary>
+/// The belt dimensions of a base code in a belt category, read from its code. <see cref="ReferenceLengthMm"/> is in
+/// the profile's default length type; searches by size go through the (profile, reference length) index.
+/// A child row like <see cref="BaseCodeValue"/>, so not <see cref="IAuditable"/>.
+/// </summary>
+internal sealed class BeltSpec
+{
+    public Guid BaseCodeId { get; set; }
+
+    public Guid ProfileId { get; set; }
+
+    public BeltProfile? Profile { get; set; }
+
+    public int ReferenceLengthMm { get; set; }
+
+    /// <summary>Poly-V only.</summary>
+    public int? RibCount { get; set; }
+
+    /// <summary>Timing only.</summary>
+    public int? WidthMm { get; set; }
 }
