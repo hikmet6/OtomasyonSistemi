@@ -43,7 +43,7 @@ Farklı yazılsa da aynı anlama gelen **Ek Kod**'ların ortak adı (ör. `2RS`,
 **Ek Kod Sözlüğü**'nde karşılığı olmadığı için bir **Stok Kartı**'nın **Eşdeğer**liğini belirsiz bırakan ek.
 
 **Ana Kod Eşi** (Base code alias):
-Farklı yazılan ama aynı ürünü gösteren **Ana Kod**lar (ör. `6806` = `61806`, `3206` = `5206`).
+Farklı yazılan ama aynı ürünü gösteren **Ana Kod**lar (ör. `6806` = `61806`); koşullu eşte iki kod yalnızca **Koşullu Eşdeğer** sayılır (ör. `3206` ~ `5206`).
 
 **Eşdeğer** (Equivalent):
 **Ana Kod**'u ve **Belirleyici Ek**lerinin anlamı aynı olduğu için birbirinin yerine satılabilen **Stok Kartı**'ları.
@@ -55,6 +55,20 @@ Genelde yerine kullanılabilen ama kullanım koşuluna dikkat isteyen **Stok Kar
 **Eşdeğer Grubu** (Equivalence group):
 **Ek Kod** mantığı olmayan ürünler (gres, kaplin…) için yöneticinin elle kurduğu, içindeki **Stok Kartı**'ları **Eşdeğer** sayılan grup.
 _Avoid_: muadil grubu
+
+**Eşdeğerlik Anahtarı** (Equivalence key):
+Bir **Stok Kartı**'nın **Tam Kod**'undan hesaplanan değer: kanonik **Ana Kod** ile **Belirleyici Ek**lerin **Eşdeğerlik Sınıfı**'ndan oluşur (ör. `6204|MUHUR-2`). Aynı kök kategoride anahtarı aynı olan kartlar **Eşdeğer**dir.
+_Avoid_: eşdeğer kodu, muadil anahtarı
+
+**Seri Öneki** (Series prefix):
+**Ana Kod**'un parçası olan harfli seri (ör. `NU 206`, `UC 205`, `SN 510`). **Ek Kod** gibi sözlükte durur ama **Eşdeğer**liği değiştirmez.
+
+**Ayrıştırma Durumu** (Parse status):
+Bir **Stok Kartı**'nın **Tam Kod**'unun okunma sonucu. Dört değer alır:
+- Bekliyor: kart henüz hesaplanmadı.
+- Ayrıştı: kod okundu, anahtar hesaplandı.
+- Belirsiz: kodda bir **Tanımsız Ek** var ya da kod iki farklı biçimde okunabiliyor. Kart yalnızca kart istisnasıyla eşleşir.
+- Elle: kart, eşdeğerliği elle tutulan bir kategoride ya da **Ana Kod**'u elle seçilmiş.
 
 **Kayış Profili** (Belt profile):
 V kayışın kesit tipi (ör. `B`, `BX`, `SPC`); üst genişliği, düz ya da dişli yapısı ve varsayılan **Uzunluk Tipi** ile tanımlanır.
