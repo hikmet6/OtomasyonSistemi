@@ -51,6 +51,7 @@ public static class CatalogModule
         CategoryEndpoints.Map(api);
         BaseCodeEndpoints.Map(api);
         BeltProfileEndpoints.Map(api);
+        BeltCodeEndpoints.Map(api);
         ProductEndpoints.Map(api);
         return api;
     }

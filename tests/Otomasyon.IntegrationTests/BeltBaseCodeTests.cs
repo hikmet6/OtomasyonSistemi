@@ -301,6 +301,67 @@ public sealed class BeltBaseCodeTests(OtomasyonApiFactory factory) : IClassFixtu
     private static async Task<List<T>> GetAsync<T>(HttpClient client, string url) =>
         (await client.GetFromJsonAsync<List<T>>(url, Ct))!;
 
+    [Fact]
+    public async Task The_preview_reads_a_belt_code_with_its_lengths_in_every_type()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var profiles = await ProfilesAsync(admin);
+
+        var preview = await PreviewAsync(admin, "SPC 5244 Li");
+        var implicitType = await PreviewAsync(admin, "SPC5300");
+
+        Assert.Equal(
+            new BeltCodePreview(
+                BeltParseKind.Code, "SPC5300LW", profiles["SPC"].Id, "SPC", BeltKind.Narrow, true, 5244, BeltLengthType.Li, true,
+                5300, BeltLengthType.Lw, 5244, 5300, 5338),
+            preview);
+        Assert.False(implicitType.LengthTypeExplicit);
+        Assert.Equal(BeltLengthType.Lw, implicitType.LengthType);
+    }
+
+    [Theory]
+    [InlineData("17*1350", BeltParseKind.SizeQuery, null)]
+    [InlineData("B53", BeltParseKind.InchDesignation, "Alternatif Kod")]
+    [InlineData("QQ 1350", BeltParseKind.Unrecognized, "profil")]
+    [InlineData("", BeltParseKind.Unrecognized, "boş")]
+    public async Task The_preview_says_what_is_not_a_base_code(string text, BeltParseKind kind, string? messagePart)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await ProfilesAsync(admin);
+
+        var preview = await PreviewAsync(admin, text);
+
+        Assert.Equal(kind, preview.Kind);
+        Assert.Null(preview.CanonicalCode);
+        if (kind == BeltParseKind.SizeQuery)
+        {
+            Assert.Equal((17m, 1350), (preview.SizeTopWidthMm!.Value, preview.SizeLengthMm!.Value));
+        }
+        else
+        {
+            Assert.Contains(messagePart!, preview.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task The_preview_needs_the_view_permission()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (_, viewer) = await factory.SignedInWithAsync(admin, "onizleme.gorur", CatalogPermissions.ProductsView);
+        var (_, nobody) = await factory.SignedInWithAsync(admin, "onizleme.yok");
+        using var viewerClient = viewer;
+        using var nobodyClient = nobody;
+
+        using var allowed = await viewer.GetAsync("/api/belt-codes/parse?text=B1350", Ct);
+        using var refused = await nobody.GetAsync("/api/belt-codes/parse?text=B1350", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+    }
+
+    private static async Task<BeltCodePreview> PreviewAsync(HttpClient client, string text) =>
+        (await client.GetFromJsonAsync<BeltCodePreview>($"/api/belt-codes/parse?text={Uri.EscapeDataString(text)}", Ct))!;
+
     private static SaveBeltProfileRequest Narrow(string code) =>
         new(code, BeltKind.Narrow, BeltStructure.Plain, 20, 16, BeltLengthType.Lw, 60, 100);
 

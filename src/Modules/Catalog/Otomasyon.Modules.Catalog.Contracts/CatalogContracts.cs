@@ -283,3 +283,45 @@ public sealed record SaveBeltProfileRequest(
 
 /// <summary>The standard profiles that were missing and have been added; the ones already there are left as they are.</summary>
 public sealed record LoadDefaultBeltProfilesResult(IReadOnlyList<string> AddedCodes);
+
+/// <summary>What a belt text was read as.</summary>
+public enum BeltParseKind
+{
+    /// <summary>A belt base code.</summary>
+    Code = 1,
+
+    /// <summary>Top width × length, such as 17x1350: a search, not a code.</summary>
+    SizeQuery = 2,
+
+    /// <summary>A profile with a short number, such as B53: entered as an alternative code (inch designation).</summary>
+    InchDesignation = 3,
+
+    Unrecognized = 4,
+}
+
+/// <summary>
+/// How a belt text reads, for the live preview of the base-code screen. For a code: the profile, the length and type
+/// as written (<paramref name="LengthTypeExplicit"/> false when the profile default was taken), the reference length
+/// in the profile default type, the same length in Li, Lw and La, and the canonical code. For a size query: its top
+/// width and length. <paramref name="Message"/> says in Turkish why the text is not a base code (or that its profile is passive).
+/// </summary>
+public sealed record BeltCodePreview(
+    BeltParseKind Kind,
+    string? CanonicalCode = null,
+    Guid? ProfileId = null,
+    string? ProfileCode = null,
+    BeltKind? BeltKind = null,
+    bool ProfileIsActive = true,
+    int? LengthMm = null,
+    BeltLengthType? LengthType = null,
+    bool LengthTypeExplicit = false,
+    int? ReferenceLengthMm = null,
+    BeltLengthType? ReferenceLengthType = null,
+    int? LiMm = null,
+    int? LwMm = null,
+    int? LaMm = null,
+    int? RibCount = null,
+    int? WidthMm = null,
+    decimal? SizeTopWidthMm = null,
+    int? SizeLengthMm = null,
+    string? Message = null);

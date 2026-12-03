@@ -24,16 +24,21 @@ internal sealed class BaseCodeCanonicalizer(BeltProfileSource profiles)
         return BeltCodeParser.Parse(code, await profiles.GetAsync(cancellationToken)) switch
         {
             ParsedBeltCode { Profile.IsActive: false } belt when belt.Profile.Id != keptProfileId =>
-                Refuse($"{belt.Profile.Code} profili pasif; yeni ana kodda kullanılamaz."),
+                Refuse(PassiveMessage(belt.Profile)),
             ParsedBeltCode belt => new(belt.CanonicalCode, belt, null),
-            InchDesignation inch =>
-                Refuse($"\"{inch.Text}\" bir inç gösterimi, ana kod olamaz; bunu metrik kartın Alternatif Kod (İnç gösterimi) olarak girin."),
-            BeltSizeQuery =>
-                Refuse("Bu bir ölçü sorgusu (üst genişlik × uzunluk), ana kod değil; profil ve uzunluk yazın (ör. B 1350 Li)."),
+            InchDesignation inch => Refuse(InchMessage(inch)),
+            BeltSizeQuery => Refuse(SizeQueryMessage),
             UnrecognizedBeltCode unrecognized => Refuse(unrecognized.Reason),
             _ => throw new InvalidOperationException("Unknown belt parse result."),
         };
     }
+
+    public const string SizeQueryMessage = "Bu bir ölçü sorgusu (üst genişlik × uzunluk), ana kod değil; profil ve uzunluk yazın (ör. B 1350 Li).";
+
+    public static string InchMessage(InchDesignation inch) =>
+        $"\"{inch.Text}\" bir inç gösterimi, ana kod olamaz; bunu metrik kartın Alternatif Kod (İnç gösterimi) olarak girin.";
+
+    public static string PassiveMessage(BeltProfileInfo profile) => $"{profile.Code} profili pasif; yeni ana kodda kullanılamaz.";
 
     private static Resolution Refuse(string problem) => new(null, null, problem);
 }
