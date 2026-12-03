@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Persistence;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -13,9 +14,20 @@ namespace Otomasyon.IntegrationTests;
 /// A profile deleted while a base code is being saved with it, or a base code saved while its profile is being
 /// deleted: the check before the save passed, the database foreign key refuses the save, and the user gets a 409.
 /// </summary>
-public sealed class BeltRaceTests(BeltRaceTests.RaceFactory factory) : IClassFixture<BeltRaceTests.RaceFactory>
+public sealed class BeltRaceTests : IClassFixture<BeltRaceTests.RaceFactory>, IDisposable
 {
+    private readonly RaceFactory factory;
+
+    /// <summary>Each test starts, and leaves, with the hook disarmed, so a failed test cannot fire it in the next one.</summary>
+    public BeltRaceTests(RaceFactory factory)
+    {
+        this.factory = factory;
+        factory.Hook.Disarm();
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose() => factory.Hook.Disarm();
 
     [Fact]
     public async Task A_base_code_whose_profile_is_deleted_before_it_is_saved_is_a_conflict()
@@ -64,6 +76,8 @@ public sealed class BeltRaceTests(BeltRaceTests.RaceFactory factory) : IClassFix
 
         public void BeforeNextSave(Func<Task> action) => _next = action;
 
+        public void Disarm() => _next = null;
+
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
@@ -76,7 +90,7 @@ public sealed class BeltRaceTests(BeltRaceTests.RaceFactory factory) : IClassFix
         }
     }
 
-    /// <summary>The API with <see cref="Hook"/> on the catalog context (internal to its module, so found by name).</summary>
+    /// <summary>The API with <see cref="Hook"/> on the catalog context.</summary>
     public sealed class RaceFactory : OtomasyonApiFactory
     {
         public SaveHook Hook { get; } = new();
@@ -84,16 +98,7 @@ public sealed class BeltRaceTests(BeltRaceTests.RaceFactory factory) : IClassFix
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
-            builder.ConfigureTestServices(services =>
-            {
-                var context = Type.GetType("Otomasyon.Modules.Catalog.Persistence.CatalogDbContext, Otomasyon.Modules.Catalog", throwOnError: true)!;
-                var configure = typeof(EntityFrameworkServiceCollectionExtensions).GetMethods()
-                    .Single(m => m.Name == nameof(EntityFrameworkServiceCollectionExtensions.ConfigureDbContext)
-                        && m.GetParameters()[1].ParameterType == typeof(Action<IServiceProvider, DbContextOptionsBuilder>))
-                    .MakeGenericMethod(context);
-                Action<IServiceProvider, DbContextOptionsBuilder> addHook = (_, options) => options.AddInterceptors(Hook);
-                configure.Invoke(null, [services, addHook, ServiceLifetime.Scoped]);
-            });
+            builder.ConfigureTestServices(services => services.ConfigureDbContext<CatalogDbContext>((_, options) => options.AddInterceptors(Hook)));
         }
     }
 }
