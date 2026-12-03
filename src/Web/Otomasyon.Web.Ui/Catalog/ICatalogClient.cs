@@ -58,6 +58,40 @@ public static class CatalogNames
     public static readonly IReadOnlyList<AltCodeKind> AltCodeKinds =
         [AltCodeKind.Oem, AltCodeKind.Old, AltCodeKind.Supplier, AltCodeKind.Inch, AltCodeKind.Other];
 
+    public static readonly IReadOnlyList<CodeScheme> CodeSchemes = [CodeScheme.Standard, CodeScheme.Belt];
+
+    public static readonly IReadOnlyList<BeltKind> BeltKinds = [BeltKind.Classic, BeltKind.Narrow, BeltKind.Timing, BeltKind.PolyV];
+
+    public static readonly IReadOnlyList<BeltStructure> BeltStructures = [BeltStructure.Plain, BeltStructure.Cogged];
+
+    public static readonly IReadOnlyList<BeltLengthType> BeltLengthTypes = [BeltLengthType.Li, BeltLengthType.Lw, BeltLengthType.La];
+
+    public static string Of(CodeScheme scheme) => scheme switch
+    {
+        CodeScheme.Standard => "Standart",
+        CodeScheme.Belt => "Kayış",
+        _ => string.Empty,
+    };
+
+    public static string Of(BeltKind kind) => kind switch
+    {
+        BeltKind.Classic => "Klasik",
+        BeltKind.Narrow => "Dar",
+        BeltKind.Timing => "Triger",
+        BeltKind.PolyV => "Poly-V",
+        _ => string.Empty,
+    };
+
+    public static string Of(BeltStructure? structure) => structure switch
+    {
+        BeltStructure.Plain => "Düz",
+        BeltStructure.Cogged => "Dişli",
+        _ => string.Empty,
+    };
+
+    /// <summary>The length type as written in codes (Li, Lw, La); none for timing (pitch length) and poly-V profiles.</summary>
+    public static string Of(BeltLengthType? type) => type?.ToString() ?? string.Empty;
+
     public static string Of(TrackingType type) => type switch
     {
         TrackingType.None => "Yok",

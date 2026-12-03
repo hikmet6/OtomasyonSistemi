@@ -120,6 +120,17 @@ internal static class CategoryEndpoints
             return ApiProblems.Validation("equivalenceMode", "Eşdeğerlik modu Otomatik ya da Elle olmalı.");
         }
 
+        if (!Enum.IsDefined(request.CodeScheme))
+        {
+            return ApiProblems.Validation("codeScheme", "Kod şeması Standart ya da Kayış olmalı.");
+        }
+
+        // A base code's canonical code (and its belt dimensions) were read by the old scheme.
+        if (!isNew && request.CodeScheme != category.CodeScheme && await db.BaseCodes.AnyAsync(b => b.CategoryId == category.Id, cancellationToken))
+        {
+            return ApiProblems.Validation("codeScheme", "Ana kodu olan kategorinin kod şeması değiştirilemez.");
+        }
+
         if (request.ParentId is { } parentId && await ParentProblemAsync(category.Id, parentId, db, cancellationToken) is { } parentProblem)
         {
             return ApiProblems.Validation("parentId", parentProblem);
@@ -181,6 +192,7 @@ internal static class CategoryEndpoints
         category.TracksStorageCondition = request.TracksStorageCondition;
         category.TargetMonths = request.TargetMonths;
         category.EquivalenceMode = request.EquivalenceMode;
+        category.CodeScheme = request.CodeScheme;
 
         foreach (var attribute in removed)
         {
@@ -239,5 +251,6 @@ internal static class CategoryEndpoints
 
     internal static CategorySummary ToSummary(Category c) =>
         new(c.Id, c.ParentId, c.Name, c.CodePrefix, c.TracksStorageCondition, c.TargetMonths, c.EquivalenceMode,
-            [.. c.Attributes.OrderBy(a => a.SortOrder).Select(a => new AttributeDefinitionInfo(a.Id, a.Name, a.Unit, a.ValueType, a.IncludedInBaseCode, a.IsSearchable))]);
+            [.. c.Attributes.OrderBy(a => a.SortOrder).Select(a => new AttributeDefinitionInfo(a.Id, a.Name, a.Unit, a.ValueType, a.IncludedInBaseCode, a.IsSearchable))],
+            c.CodeScheme);
 }

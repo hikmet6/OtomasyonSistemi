@@ -35,6 +35,7 @@
             <MudTh>Muhafaza takibi</MudTh>
             <MudTh>Hedef ay</MudTh>
             <MudTh>Eşdeğerlik</MudTh>
+            <MudTh>Kod şeması</MudTh>
             @if (canManage(auth.User))
             {
                 <MudTh>İşlemler</MudTh>
@@ -55,6 +56,7 @@
             <MudTd DataLabel="Muhafaza takibi">@(context.Category.TracksStorageCondition ? "Var" : "Yok")</MudTd>
             <MudTd DataLabel="Hedef ay">@context.Category.TargetMonths</MudTd>
             <MudTd DataLabel="Eşdeğerlik">@CatalogNames.Of(context.Category.EquivalenceMode)</MudTd>
+            <MudTd DataLabel="Kod şeması">@CatalogNames.Of(context.Category.CodeScheme)</MudTd>
             @if (canManage(auth.User))
             {
                 <MudTd DataLabel="İşlemler">

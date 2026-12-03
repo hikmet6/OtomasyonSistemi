@@ -14,7 +14,7 @@
                                   Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudSelect T="Guid?" @bind-Value="parentId" Label="Üst kategori" Clearable="true"
+                    <MudSelect T="Guid?" Value="parentId" ValueChanged="ParentChanged" Label="Üst kategori" Clearable="true"
                                Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var (candidate, depth) in parentChoices)
                         {
@@ -32,6 +32,16 @@
                         @foreach (var mode in CatalogNames.EquivalenceModes)
                         {
                             <MudSelectItem T="EquivalenceMode" Value="mode">@CatalogNames.Of(mode)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="CodeScheme" @bind-Value="codeScheme" Label="Kod şeması"
+                               HelperText="@(codeScheme == CodeScheme.Belt ? "Ana kod profil ve uzunluktan okunur (SPC 5300 Lw, 6PK1200, 1200-8M-30)" : "Ana kod yazıldığı gibi normalize edilir")"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var scheme in CatalogNames.CodeSchemes)
+                        {
+                            <MudSelectItem T="CodeScheme" Value="scheme">@CatalogNames.Of(scheme)</MudSelectItem>
                         }
                     </MudSelect>
                 </MudItem>
@@ -119,6 +129,7 @@
     private int targetMonths = 3;
     private EquivalenceMode equivalenceMode = EquivalenceMode.Automatic;
     private bool tracksStorageCondition;
+    private CodeScheme codeScheme = CodeScheme.Standard;
     private readonly List<AttributeRow> attributes = [];
     private IReadOnlyList<(CategorySummary Category, int Depth)> parentChoices = [];
 
@@ -146,6 +157,7 @@
             targetMonths = Category.TargetMonths;
             equivalenceMode = Category.EquivalenceMode;
             tracksStorageCondition = Category.TracksStorageCondition;
+            codeScheme = Category.CodeScheme;
             attributes.AddRange(Category.Attributes.Select(a => new AttributeRow
             {
                 Id = a.Id, Name = a.Name, Unit = a.Unit, ValueType = a.ValueType,
@@ -154,6 +166,16 @@
         }
 
         parentChoices = [.. CatalogNames.InTreeOrder(Categories).Where(row => !blocked.Contains(row.Category.Id))];
+    }
+
+    /// <summary>A new subcategory starts with its parent's code scheme; the scheme is not inherited after that.</summary>
+    private void ParentChanged(Guid? value)
+    {
+        parentId = value;
+        if (!isEdit && Categories.FirstOrDefault(c => c.Id == value) is { } parent)
+        {
+            codeScheme = parent.CodeScheme;
+        }
     }
 
     private void AddAttribute() => attributes.Add(new AttributeRow());
@@ -182,7 +204,8 @@
         var request = new SaveCategoryRequest(
             name.Trim(), codePrefix.Trim(), parentId, tracksStorageCondition, targetMonths, equivalenceMode,
             [.. attributes.Select(a => new SaveAttributeRequest(
-                a.Id, a.Name.Trim(), string.IsNullOrWhiteSpace(a.Unit) ? null : a.Unit.Trim(), a.ValueType, a.IncludedInBaseCode, a.IsSearchable))]);
+                a.Id, a.Name.Trim(), string.IsNullOrWhiteSpace(a.Unit) ? null : a.Unit.Trim(), a.ValueType, a.IncludedInBaseCode, a.IsSearchable))],
+            codeScheme);
 
         ApiResult result = Category is null
             ? await Client.CreateCategoryAsync(request)

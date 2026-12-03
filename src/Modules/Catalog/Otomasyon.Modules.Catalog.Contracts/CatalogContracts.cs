@@ -112,11 +112,13 @@ public sealed record CategorySummary(
     bool TracksStorageCondition,
     int TargetMonths,
     EquivalenceMode EquivalenceMode,
-    IReadOnlyList<AttributeDefinitionInfo> Attributes);
+    IReadOnlyList<AttributeDefinitionInfo> Attributes,
+    CodeScheme CodeScheme = CodeScheme.Standard);
 
 /// <summary>
 /// Creates or changes a category with its whole attribute template; the attribute list replaces the old one
-/// in the given order. The code prefix (2-6 characters, letters and digits) cannot change once the category has products.
+/// in the given order. The code prefix (2-6 characters, letters and digits) cannot change once the category has products;
+/// the code scheme cannot change once it has base codes.
 /// </summary>
 public sealed record SaveCategoryRequest(
     string Name,
@@ -125,7 +127,8 @@ public sealed record SaveCategoryRequest(
     bool TracksStorageCondition = false,
     int TargetMonths = 3,
     EquivalenceMode EquivalenceMode = EquivalenceMode.Automatic,
-    IReadOnlyList<SaveAttributeRequest>? Attributes = null);
+    IReadOnlyList<SaveAttributeRequest>? Attributes = null,
+    CodeScheme CodeScheme = CodeScheme.Standard);
 
 /// <summary>One attribute value of a base code; a number attribute uses <paramref name="NumberValue"/>, a text one <paramref name="TextValue"/>.</summary>
 public sealed record AttributeValue(Guid AttributeId, decimal? NumberValue, string? TextValue);

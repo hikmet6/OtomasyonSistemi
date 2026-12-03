@@ -30,9 +30,10 @@ internal static class CatalogTestData
         client.PostAsync<BrandSummary>("/api/brands", new SaveBrandRequest(name ?? NewName("Marka")));
 
     public static Task<CategorySummary> CreateCategoryAsync(
-        this HttpClient client, string? prefix = null, IReadOnlyList<SaveAttributeRequest>? attributes = null, Guid? parentId = null) =>
+        this HttpClient client, string? prefix = null, IReadOnlyList<SaveAttributeRequest>? attributes = null, Guid? parentId = null,
+        CodeScheme scheme = CodeScheme.Standard) =>
         client.PostAsync<CategorySummary>(
-            "/api/categories", new SaveCategoryRequest(NewName("Kategori"), prefix ?? NewPrefix(), parentId, Attributes: attributes));
+            "/api/categories", new SaveCategoryRequest(NewName("Kategori"), prefix ?? NewPrefix(), parentId, Attributes: attributes, CodeScheme: scheme));
 
     public static Task<BranchInfo> CreateBranchAsync(this HttpClient client) =>
         client.PostAsync<BranchInfo>("/api/branches", new CreateBranchRequest("L" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), "Lokasyon", BranchType.Warehouse));
