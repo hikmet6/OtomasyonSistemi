@@ -1,5 +1,7 @@
 using System.Globalization;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Otomasyon.Modules.Catalog.Belts;
 
 namespace Otomasyon.Modules.Catalog.Persistence;
@@ -32,28 +34,65 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
 
     /// <summary>
     /// The next internal-code number of a category. One UPDATE ... OUTPUT takes the row lock and reads the new
-    /// value in a single statement, so however many requests race, each gets a different number.
+    /// value in a single statement, so however many requests race, each gets a different number. A category written
+    /// without its counter row (outside the category writer) gets one first, by one atomic INSERT ... WHERE NOT EXISTS;
+    /// when two requests insert it at once, the loser's primary-key violation is ignored and both go on to the UPDATE.
     /// </summary>
     public async Task<int> NextNumberAsync(Guid categoryId, CancellationToken cancellationToken)
     {
         await Database.OpenConnectionAsync(cancellationToken);
         try
         {
-            await using var command = Database.GetDbConnection().CreateCommand();
-            command.CommandText =
-                $"UPDATE [{Schema}].[CategoryCounters] SET [LastNumber] = [LastNumber] + 1 OUTPUT inserted.[LastNumber] WHERE [CategoryId] = @id";
-            var id = command.CreateParameter();
-            id.ParameterName = "@id";
-            id.Value = categoryId;
-            command.Parameters.Add(id);
-            var number = await command.ExecuteScalarAsync(cancellationToken)
+            if (await TakeNumberAsync(categoryId, cancellationToken) is { } number)
+            {
+                return number;
+            }
+
+            await AddCounterAsync(categoryId, cancellationToken);
+            return await TakeNumberAsync(categoryId, cancellationToken)
                 ?? throw new InvalidOperationException($"Category {categoryId} has no counter row.");
-            return Convert.ToInt32(number, CultureInfo.InvariantCulture);
         }
         finally
         {
             await Database.CloseConnectionAsync();
         }
+    }
+
+    private async Task<int?> TakeNumberAsync(Guid categoryId, CancellationToken cancellationToken)
+    {
+        await using var command = CounterCommand(
+            $"UPDATE [{Schema}].[CategoryCounters] SET [LastNumber] = [LastNumber] + 1 OUTPUT inserted.[LastNumber] WHERE [CategoryId] = @id",
+            categoryId);
+        var number = await command.ExecuteScalarAsync(cancellationToken);
+        return number is null ? null : Convert.ToInt32(number, CultureInfo.InvariantCulture);
+    }
+
+    private async Task AddCounterAsync(Guid categoryId, CancellationToken cancellationToken)
+    {
+        await using var command = CounterCommand(
+            $"INSERT INTO [{Schema}].[CategoryCounters] ([CategoryId], [LastNumber]) SELECT @id, 0 " +
+            $"WHERE NOT EXISTS (SELECT 1 FROM [{Schema}].[CategoryCounters] WITH (UPDLOCK, HOLDLOCK) WHERE [CategoryId] = @id)",
+            categoryId);
+        try
+        {
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        catch (SqlException exception) when (exception.Number is 2601 or 2627)
+        {
+            // Another request opened the counter row between the check and the insert: it is there now.
+        }
+    }
+
+    private System.Data.Common.DbCommand CounterCommand(string sql, Guid categoryId)
+    {
+        var command = Database.GetDbConnection().CreateCommand();
+        command.CommandText = sql;
+        command.Transaction = Database.CurrentTransaction?.GetDbTransaction();
+        var id = command.CreateParameter();
+        id.ParameterName = "@id";
+        id.Value = categoryId;
+        command.Parameters.Add(id);
+        return command;
     }
 
     /// <summary>
