@@ -227,6 +227,80 @@ public sealed class BeltBaseCodeTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Null(fetched.Belt);
     }
 
+    [Theory]
+    [InlineData("17x1350")]
+    [InlineData("17X1350")]
+    [InlineData("17*1350")]
+    [InlineData("17×1350")]
+    [InlineData("17 x 1350")]
+    public async Task A_size_query_finds_the_plain_and_the_cogged_belt_of_that_size_in_base_codes_and_cards(string q)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await ProfilesAsync(admin);
+        var belts = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+        var setup = await admin.CreateSetupAsync();
+        var plain = await CreateAsync(admin, belts, "B 1350 Li");
+        var cogged = await CreateAsync(admin, belts, "BX 1350");
+        var narrow = await CreateAsync(admin, belts, "SPB 1350");
+        var longer = await CreateAsync(admin, belts, "B 1400");
+        var plainCard = await admin.CreateProductAsync(BeltCard(setup, plain, "B 1350 Li"));
+        var coggedCard = await admin.CreateProductAsync(BeltCard(setup, cogged, "BX 1350 Li"));
+        await admin.CreateProductAsync(BeltCard(setup, narrow, "SPB 1350"));
+        await admin.CreateProductAsync(BeltCard(setup, longer, "B 1400"));
+        await admin.CreateProductAsync(setup.ProductRequest("KYS-17X1350", "Kayış 17x1350 (ölçü adı)"));
+
+        var baseCodes = await GetAsync<BaseCodeSummary>(admin, $"/api/base-codes?categoryId={belts.Id}&q={Uri.EscapeDataString(q)}");
+        var cards = await GetAsync<ProductSummary>(admin, $"/api/products?brandId={setup.Brand.Id}&q={Uri.EscapeDataString(q)}");
+
+        Assert.Equal(new[] { plain.Id, cogged.Id }.Order(), baseCodes.Select(b => b.Id).Order());
+        Assert.Equal(new[] { plainCard.Id, coggedCard.Id }.Order(), cards.Select(c => c.Id).Order());
+    }
+
+    [Theory]
+    [InlineData("SPC5300")]
+    [InlineData("SPC 5300 Lw")]
+    [InlineData("SPC 5244 Li")]
+    [InlineData("spc-5338-la")]
+    public async Task A_belt_code_search_finds_the_base_code_and_its_cards_however_the_length_is_written(string q)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await ProfilesAsync(admin);
+        var belts = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+        var setup = await admin.CreateSetupAsync();
+        var spc = await CreateAsync(admin, belts, "SPC 5300 Lw");
+        await CreateAsync(admin, belts, "SPC 5400 Lw");
+        var card = await admin.CreateProductAsync(BeltCard(setup, spc, "SPC 5300"));
+
+        var baseCodes = await GetAsync<BaseCodeSummary>(admin, $"/api/base-codes?categoryId={belts.Id}&q={Uri.EscapeDataString(q)}");
+        var cards = await GetAsync<ProductSummary>(admin, $"/api/products?brandId={setup.Brand.Id}&q={Uri.EscapeDataString(q)}");
+
+        Assert.Equal([spc.Id], baseCodes.Select(b => b.Id));
+        Assert.Equal([card.Id], cards.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task Code_text_that_is_no_belt_is_still_searched_as_text()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await ProfilesAsync(admin);
+        var belts = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+        var spc = await CreateAsync(admin, belts, "SPC 5300 Lw");
+        var other = await CreateAsync(admin, belts, "SPB 2000");
+
+        var partial = await GetAsync<BaseCodeSummary>(admin, $"/api/base-codes?categoryId={belts.Id}&q=SPC53");
+        var everything = await GetAsync<BaseCodeSummary>(admin, $"/api/base-codes?categoryId={belts.Id}");
+
+        Assert.Equal([spc.Id], partial.Select(b => b.Id));
+        Assert.Equal(new[] { spc.Id, other.Id }.Order(), everything.Select(b => b.Id).Order());
+        Assert.Equal("SPC 5300 Lw", everything.Single(b => b.Id == spc.Id).Code);
+    }
+
+    private static SaveProductRequest BeltCard(CatalogTestData.Setup setup, BaseCodeSummary baseCode, string designation) =>
+        new(null, baseCode.Id, setup.Brand.Id, designation, null, setup.Unit.Id);
+
+    private static async Task<List<T>> GetAsync<T>(HttpClient client, string url) =>
+        (await client.GetFromJsonAsync<List<T>>(url, Ct))!;
+
     private static SaveBeltProfileRequest Narrow(string code) =>
         new(code, BeltKind.Narrow, BeltStructure.Plain, 20, 16, BeltLengthType.Lw, 60, 100);
 

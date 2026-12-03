@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
@@ -54,12 +55,13 @@ internal static class ProductEndpoints
 
     /// <summary>
     /// Lists cards, passive ones included (each carries <c>isActive</c>). <c>q</c> matches the normalized full code,
-    /// the internal code, the name (by its folded search key), an alternative code or a barcode; the other parameters filter by category,
-    /// brand and base code.
+    /// the internal code, the name (by its folded search key), an alternative code, a barcode, or (for a belt code such as
+    /// <c>SPC 5244 Li</c>) the belt base code it reads into; a size query (<c>17x1350</c>) finds only the cards of the belts of that
+    /// size. The other parameters filter by category, brand and base code.
     /// </summary>
     private static async Task<IResult> SearchAsync(
         string? q, Guid? categoryId, Guid? brandId, Guid? baseCodeId,
-        ClaimsPrincipal user, IAuthorizationService authorization, CatalogDbContext db, CancellationToken cancellationToken)
+        ClaimsPrincipal user, IAuthorizationService authorization, CatalogDbContext db, BeltSearch beltSearch, CancellationToken cancellationToken)
     {
         IQueryable<Product> query = WithChildren(db.Products.AsNoTracking());
         if (categoryId is { } category)
@@ -78,7 +80,14 @@ internal static class ProductEndpoints
         }
 
         var text = q?.Trim() ?? string.Empty;
-        if (text.Length > 0)
+        var belt = await beltSearch.FindAsync(text, cancellationToken);
+        if (belt is { IsSizeQuery: true })
+        {
+            // A size query is no code text: every spelling of it (17x1350, 17*1350, 17×1350) gives the same cards.
+            var sizeIds = belt.BaseCodeIds;
+            query = query.Where(p => p.BaseCodeId != null && sizeIds.Contains(p.BaseCodeId.Value));
+        }
+        else if (text.Length > 0)
         {
             var normalized = CodeNormalizer.Normalize(text);
             var upper = text.ToUpperInvariant();
@@ -90,12 +99,15 @@ internal static class ProductEndpoints
             }
 
             var hasCode = normalized.Length > 0;
+            var hasBelt = belt is not null;
+            var beltIds = belt?.BaseCodeIds ?? db.BeltSpecs.Where(_ => false).Select(s => s.BaseCodeId);
             query = query.Where(p =>
                 (hasCode && p.NormalizedDesignation.Contains(normalized))
                 || p.InternalCode.Contains(upper)
                 || p.NameSearchKey.Contains(folded)
                 || p.Barcodes.Any(b => b.Barcode == text)
-                || (hasCode && p.AltCodes.Any(a => a.NormalizedCode.Contains(normalized))));
+                || (hasCode && p.AltCodes.Any(a => a.NormalizedCode.Contains(normalized)))
+                || (hasBelt && p.BaseCodeId != null && beltIds.Contains(p.BaseCodeId.Value)));
         }
 
         var found = await query.OrderBy(p => p.Designation).ThenBy(p => p.InternalCode).Take(ProductRules.ListCount).ToListAsync(cancellationToken);

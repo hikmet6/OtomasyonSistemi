@@ -41,10 +41,12 @@ internal static class BaseCodeEndpoints
     /// <summary>
     /// Lists base codes by code text (<c>q</c>, matched on the normalized code), category, and the range of one
     /// number attribute (<c>attributeId</c> with <c>min</c> and/or <c>max</c>), for example every 6200 series
-    /// bearing with an inner diameter from 15 to 25.
+    /// bearing with an inner diameter from 15 to 25. A belt code in <c>q</c> also finds the belt base code it reads
+    /// into (<c>SPC 5244 Li</c> finds <c>SPC5300LW</c>); a size query (<c>17x1350</c>) finds only the belts of that size.
     /// </summary>
     private static async Task<IResult> SearchAsync(
-        string? q, Guid? categoryId, Guid? attributeId, decimal? min, decimal? max, CatalogDbContext db, CancellationToken cancellationToken)
+        string? q, Guid? categoryId, Guid? attributeId, decimal? min, decimal? max, CatalogDbContext db, BeltSearch beltSearch,
+        CancellationToken cancellationToken)
     {
         IQueryable<BaseCode> query = WithChildren(db.BaseCodes.AsNoTracking());
         if (categoryId is { } category)
@@ -52,8 +54,19 @@ internal static class BaseCodeEndpoints
             query = query.Where(b => b.CategoryId == category);
         }
 
+        var belt = await beltSearch.FindAsync(q, cancellationToken);
         var normalized = CodeNormalizer.Normalize(q);
-        if (normalized.Length > 0)
+        if (belt is { IsSizeQuery: true })
+        {
+            var sizeIds = belt.BaseCodeIds;
+            query = query.Where(b => sizeIds.Contains(b.Id));
+        }
+        else if (belt is not null)
+        {
+            var beltIds = belt.BaseCodeIds;
+            query = query.Where(b => (normalized.Length > 0 && b.CanonicalCode.Contains(normalized)) || beltIds.Contains(b.Id));
+        }
+        else if (normalized.Length > 0)
         {
             query = query.Where(b => b.CanonicalCode.Contains(normalized));
         }
