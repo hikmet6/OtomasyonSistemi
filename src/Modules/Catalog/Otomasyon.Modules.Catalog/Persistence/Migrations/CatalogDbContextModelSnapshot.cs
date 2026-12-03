@@ -23,6 +23,82 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.AffixDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("BrandId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ClassCodes")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Effect")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BrandId");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("CompanyId", "CategoryId", "Position", "Token")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AffixDefinitions_CompanyId_CategoryId_Position_Token_NoBrand")
+                        .HasFilter("[BrandId] IS NULL");
+
+                    b.HasIndex("CompanyId", "CategoryId", "Position", "Token", "BrandId")
+                        .IsUnique()
+                        .HasFilter("[BrandId] IS NOT NULL");
+
+                    b.ToTable("AffixDefinitions", "catalog");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.AttributeDefinition", b =>
                 {
                     b.Property<Guid>("Id")
@@ -100,6 +176,103 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("BaseCodes", "catalog");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BaseCodeAlias", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FromCode")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ToCode")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("CompanyId", "CategoryId", "FromCode")
+                        .IsUnique();
+
+                    b.ToTable("BaseCodeAliases", "catalog");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BaseCodeRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FromPattern")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ToPattern")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("CompanyId", "CategoryId", "FromPattern")
+                        .IsUnique();
+
+                    b.ToTable("BaseCodeRules", "catalog");
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BaseCodeValue", b =>
@@ -360,6 +533,165 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.ToTable("CategoryCounters", "catalog");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceClassRelation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ClassA")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("ClassB")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "ClassA", "ClassB")
+                        .IsUnique();
+
+                    b.ToTable("EquivalenceClassRelations", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("CK_EquivalenceClassRelations_Ordered", "[ClassA] < [ClassB]");
+                        });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("NameSearchKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "NameSearchKey")
+                        .IsUnique();
+
+                    b.ToTable("EquivalenceGroups", "catalog");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceOverride", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("ProductAId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProductBId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductBId");
+
+                    b.HasIndex("ProductAId", "ProductBId")
+                        .IsUnique();
+
+                    b.ToTable("EquivalenceOverrides", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("CK_EquivalenceOverrides_Ordered", "[ProductAId] < [ProductBId]");
+                        });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("EquivalenceStates", "catalog");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Version = 0L
+                        });
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.Product", b =>
                 {
                     b.Property<Guid>("Id")
@@ -392,6 +724,20 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("EquivalenceBase")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<Guid?>("EquivalenceGroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EquivalenceKey")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<Guid?>("EquivalenceRootCategoryId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("InternalCode")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -399,6 +745,9 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
+
+                    b.Property<long>("KeyVersion")
+                        .HasColumnType("bigint");
 
                     b.Property<decimal?>("ListPrice")
                         .HasPrecision(18, 4)
@@ -422,6 +771,9 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.Property<string>("Note")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("ParseStatus")
+                        .HasColumnType("int");
 
                     b.Property<Guid?>("PreferredSupplierId")
                         .HasColumnType("uniqueidentifier");
@@ -452,6 +804,10 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
 
                     b.HasIndex("CategoryId");
 
+                    b.HasIndex("EquivalenceGroupId");
+
+                    b.HasIndex("KeyVersion");
+
                     b.HasIndex("NameSearchKey");
 
                     b.HasIndex("NormalizedDesignation");
@@ -461,7 +817,46 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.HasIndex("CompanyId", "InternalCode")
                         .IsUnique();
 
+                    b.HasIndex("CompanyId", "EquivalenceRootCategoryId", "EquivalenceBase");
+
+                    b.HasIndex("CompanyId", "EquivalenceRootCategoryId", "EquivalenceKey")
+                        .HasFilter("[EquivalenceKey] IS NOT NULL");
+
                     b.ToTable("Products", "catalog");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.ProductAffix", b =>
+                {
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("AffixDefinitionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ClassCodes")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int?>("Effect")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.HasKey("ProductId", "Ordinal");
+
+                    b.HasIndex("AffixDefinitionId", "Token");
+
+                    b.ToTable("ProductAffixes", "catalog");
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.ProductAltCode", b =>
@@ -601,6 +996,20 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.ToTable("Units", "catalog");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.AffixDefinition", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.Brand", null)
+                        .WithMany()
+                        .HasForeignKey("BrandId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.Category", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.AttributeDefinition", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Catalog.Persistence.Category", null)
@@ -611,6 +1020,24 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BaseCode", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.Category", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BaseCodeAlias", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.Category", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.BaseCodeRule", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Catalog.Persistence.Category", null)
                         .WithMany()
@@ -683,6 +1110,21 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceOverride", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductAId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductBId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.Product", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Catalog.Persistence.BaseCode", null)
@@ -702,10 +1144,29 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.EquivalenceGroup", null)
+                        .WithMany()
+                        .HasForeignKey("EquivalenceGroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Otomasyon.Modules.Catalog.Persistence.Unit", null)
                         .WithMany()
                         .HasForeignKey("UnitId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.ProductAffix", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.AffixDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("AffixDefinitionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Otomasyon.Modules.Catalog.Persistence.Product", null)
+                        .WithMany("Affixes")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
@@ -765,6 +1226,8 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
 
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.Product", b =>
                 {
+                    b.Navigation("Affixes");
+
                     b.Navigation("AltCodes");
 
                     b.Navigation("Barcodes");

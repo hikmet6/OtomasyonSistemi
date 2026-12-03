@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Otomasyon.Modules.Catalog.Belts;
+using Otomasyon.Modules.Catalog.Equivalence;
 
 namespace Otomasyon.Modules.Catalog.Persistence;
 
@@ -31,6 +32,22 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
     public DbSet<BeltSpec> BeltSpecs => Set<BeltSpec>();
 
     public DbSet<Product> Products => Set<Product>();
+
+    public DbSet<ProductAffix> ProductAffixes => Set<ProductAffix>();
+
+    public DbSet<AffixDefinition> AffixDefinitions => Set<AffixDefinition>();
+
+    public DbSet<EquivalenceClassRelation> EquivalenceClassRelations => Set<EquivalenceClassRelation>();
+
+    public DbSet<BaseCodeAlias> BaseCodeAliases => Set<BaseCodeAlias>();
+
+    public DbSet<BaseCodeRule> CodeRules => Set<BaseCodeRule>();
+
+    public DbSet<EquivalenceOverride> EquivalenceOverrides => Set<EquivalenceOverride>();
+
+    public DbSet<EquivalenceGroup> EquivalenceGroups => Set<EquivalenceGroup>();
+
+    public DbSet<EquivalenceState> EquivalenceStates => Set<EquivalenceState>();
 
     /// <summary>
     /// The next internal-code number of a category. One UPDATE ... OUTPUT takes the row lock and reads the new
@@ -198,6 +215,105 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             product.HasMany(p => p.AltCodes).WithOne().HasForeignKey(a => a.ProductId).OnDelete(DeleteBehavior.Cascade);
             product.HasMany(p => p.Units).WithOne().HasForeignKey(u => u.ProductId).OnDelete(DeleteBehavior.Cascade);
             product.HasMany(p => p.LocationLevels).WithOne().HasForeignKey(l => l.ProductId).OnDelete(DeleteBehavior.Cascade);
+            product.Property(p => p.EquivalenceKey).HasMaxLength(EquivalenceRules.KeyLength);
+            product.Property(p => p.EquivalenceBase).HasMaxLength(EquivalenceRules.BaseLength);
+            product.HasIndex(p => new { p.CompanyId, p.EquivalenceRootCategoryId, p.EquivalenceKey }).HasFilter("[EquivalenceKey] IS NOT NULL");
+            product.HasIndex(p => new { p.CompanyId, p.EquivalenceRootCategoryId, p.EquivalenceBase });
+            // The recompute reads the cards whose key is older than the current version.
+            product.HasIndex(p => p.KeyVersion);
+            product.HasOne<EquivalenceGroup>().WithMany().HasForeignKey(p => p.EquivalenceGroupId).OnDelete(DeleteBehavior.SetNull);
+            product.HasMany(p => p.Affixes).WithOne().HasForeignKey(a => a.ProductId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ProductAffix>(affix =>
+        {
+            affix.HasKey(a => new { a.ProductId, a.Ordinal });
+            affix.Property(a => a.Token).HasMaxLength(EquivalenceRules.ProductTokenLength).IsRequired();
+            affix.Property(a => a.ClassCodes).HasMaxLength(EquivalenceRules.ClassCodesLength).IsRequired();
+            affix.HasOne<AffixDefinition>().WithMany().HasForeignKey(a => a.AffixDefinitionId).OnDelete(DeleteBehavior.SetNull);
+            // The undefined-affix queue groups the rows without a dictionary entry by token.
+            affix.HasIndex(a => new { a.AffixDefinitionId, a.Token });
+        });
+
+        builder.Entity<AffixDefinition>(affix =>
+        {
+            affix.HasKey(a => a.Id);
+            affix.Property(a => a.Id).ValueGeneratedNever();
+            affix.Property(a => a.RowVersion).IsRowVersion();
+            affix.Property(a => a.Token).HasMaxLength(EquivalenceRules.TokenLength).IsRequired();
+            affix.Property(a => a.ClassCodes).HasMaxLength(EquivalenceRules.ClassCodesLength).IsRequired();
+            affix.Property(a => a.Description).HasMaxLength(EquivalenceRules.DescriptionLength);
+            affix.Ignore(a => a.Classes);
+            affix.HasIndex(a => new { a.CompanyId, a.CategoryId, a.Position, a.Token, a.BrandId }).IsUnique().HasFilter("[BrandId] IS NOT NULL");
+            affix.HasIndex(a => new { a.CompanyId, a.CategoryId, a.Position, a.Token })
+                .IsUnique().HasFilter("[BrandId] IS NULL").HasDatabaseName("IX_AffixDefinitions_CompanyId_CategoryId_Position_Token_NoBrand");
+            affix.HasOne<Category>().WithMany().HasForeignKey(a => a.CategoryId).OnDelete(DeleteBehavior.Restrict);
+            affix.HasOne<Brand>().WithMany().HasForeignKey(a => a.BrandId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<EquivalenceClassRelation>(relation =>
+        {
+            relation.HasKey(r => r.Id);
+            relation.Property(r => r.Id).ValueGeneratedNever();
+            relation.Property(r => r.ClassA).HasMaxLength(EquivalenceRules.ClassLength).IsRequired();
+            relation.Property(r => r.ClassB).HasMaxLength(EquivalenceRules.ClassLength).IsRequired();
+            relation.Property(r => r.Note).HasMaxLength(EquivalenceRules.NoteLength);
+            relation.HasIndex(r => new { r.CompanyId, r.ClassA, r.ClassB }).IsUnique();
+            relation.ToTable(t => t.HasCheckConstraint("CK_EquivalenceClassRelations_Ordered", "[ClassA] < [ClassB]"));
+        });
+
+        builder.Entity<BaseCodeAlias>(alias =>
+        {
+            alias.HasKey(a => a.Id);
+            alias.Property(a => a.Id).ValueGeneratedNever();
+            alias.Property(a => a.FromCode).HasMaxLength(BaseCodeRules.CodeLength).IsRequired();
+            alias.Property(a => a.ToCode).HasMaxLength(BaseCodeRules.CodeLength).IsRequired();
+            alias.Property(a => a.Note).HasMaxLength(EquivalenceRules.NoteLength);
+            alias.HasIndex(a => new { a.CompanyId, a.CategoryId, a.FromCode }).IsUnique();
+            alias.HasOne<Category>().WithMany().HasForeignKey(a => a.CategoryId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<BaseCodeRule>(rule =>
+        {
+            rule.ToTable("BaseCodeRules");
+            rule.HasKey(r => r.Id);
+            rule.Property(r => r.Id).ValueGeneratedNever();
+            rule.Property(r => r.FromPattern).HasMaxLength(EquivalenceRules.PatternLength).IsRequired();
+            rule.Property(r => r.ToPattern).HasMaxLength(EquivalenceRules.PatternLength).IsRequired();
+            rule.Property(r => r.Note).HasMaxLength(EquivalenceRules.NoteLength);
+            rule.HasIndex(r => new { r.CompanyId, r.CategoryId, r.FromPattern }).IsUnique();
+            rule.HasOne<Category>().WithMany().HasForeignKey(r => r.CategoryId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Two foreign keys to the same table cannot both cascade in SQL Server; cards are deactivated, never deleted.
+        builder.Entity<EquivalenceOverride>(pair =>
+        {
+            pair.HasKey(o => o.Id);
+            pair.Property(o => o.Id).ValueGeneratedNever();
+            pair.Property(o => o.Note).HasMaxLength(EquivalenceRules.NoteLength);
+            pair.HasIndex(o => new { o.ProductAId, o.ProductBId }).IsUnique();
+            pair.HasIndex(o => o.ProductBId);
+            pair.HasOne<Product>().WithMany().HasForeignKey(o => o.ProductAId).OnDelete(DeleteBehavior.Restrict);
+            pair.HasOne<Product>().WithMany().HasForeignKey(o => o.ProductBId).OnDelete(DeleteBehavior.Restrict);
+            pair.ToTable(t => t.HasCheckConstraint("CK_EquivalenceOverrides_Ordered", "[ProductAId] < [ProductBId]"));
+        });
+
+        builder.Entity<EquivalenceGroup>(group =>
+        {
+            group.HasKey(g => g.Id);
+            group.Property(g => g.Id).ValueGeneratedNever();
+            group.Property(g => g.RowVersion).IsRowVersion();
+            group.Property(g => g.Name).HasMaxLength(EquivalenceRules.GroupNameLength).IsRequired();
+            group.Property(g => g.NameSearchKey).HasMaxLength(EquivalenceRules.GroupNameLength).IsRequired();
+            group.HasIndex(g => new { g.CompanyId, g.NameSearchKey }).IsUnique();
+            group.Property(g => g.Note).HasMaxLength(EquivalenceRules.NoteLength);
+        });
+
+        builder.Entity<EquivalenceState>(state =>
+        {
+            state.HasKey(s => s.Id);
+            state.Property(s => s.Id).ValueGeneratedNever();
+            state.HasData(new EquivalenceState { Id = EquivalenceState.SingleId, Version = 0 });
         });
 
         // A barcode belongs to one card only: the unique index is what makes two simultaneous saves safe.

@@ -42,3 +42,10 @@ public enum EquivalenceOverrideKind
     NotEquivalent = 2,
     Conditional = 3,
 }
+
+/// <summary>Where a dictionary entry came from: the owner's Excel list (loaded with the defaults) or typed in by hand.</summary>
+public enum AffixSource
+{
+    Excel = 1,
+    Manual = 2,
+}

@@ -263,6 +263,25 @@ internal sealed class Product : IAuditable
 
     public List<ProductLocationLevel> LocationLevels { get; set; } = [];
 
+    /// <summary>The equivalence key (Eşdeğerlik Anahtarı), like <c>6204|C3+KAPAK-2</c>; null unless <see cref="ParseStatus"/> is Parsed.</summary>
+    public string? EquivalenceKey { get; set; }
+
+    /// <summary>The canonical base code the key starts with (<c>61806</c> for a card written <c>6806</c>).</summary>
+    public string? EquivalenceBase { get; set; }
+
+    /// <summary>The root of the card's category: the same key is equivalent only under the same root.</summary>
+    public Guid? EquivalenceRootCategoryId { get; set; }
+
+    public ParseStatus ParseStatus { get; set; }
+
+    /// <summary>The <see cref="EquivalenceState.Version"/> the key was computed with; a lower one waits for the recompute.</summary>
+    public long KeyVersion { get; set; }
+
+    /// <summary>The equivalence group (Eşdeğer Grubu) of a card in a category kept by hand; written by the group endpoint only.</summary>
+    public Guid? EquivalenceGroupId { get; set; }
+
+    public List<ProductAffix> Affixes { get; set; } = [];
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public Guid? CreatedBy { get; set; }
