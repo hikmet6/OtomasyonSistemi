@@ -177,7 +177,8 @@ public sealed record ProductUnit(Guid UnitId, decimal Factor);
 /// <summary>The minimum and maximum stock wanted at a location; either can be left out.</summary>
 public sealed record LocationLevel(Guid BranchId, decimal? Min, decimal? Max);
 
-/// <summary>A stock card (Stok Kartı). <paramref name="ListPrice"/> and <paramref name="Currency"/> are null unless the viewer may see prices.</summary>
+/// <summary>A stock card (Stok Kartı). <paramref name="ListPrice"/> and <paramref name="Currency"/> are null unless the viewer may see prices.
+/// <paramref name="EquivalenceKey"/>, <paramref name="ParseStatus"/> and <paramref name="Affixes"/> are how the equivalence engine read its full code.</summary>
 public sealed record ProductSummary(
     Guid Id,
     string InternalCode,
@@ -200,7 +201,10 @@ public sealed record ProductSummary(
     IReadOnlyList<LocationLevel> LocationLevels,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
-    byte[] RowVersion);
+    byte[] RowVersion,
+    string? EquivalenceKey = null,
+    ParseStatus ParseStatus = ParseStatus.Pending,
+    IReadOnlyList<ProductAffixInfo>? Affixes = null);
 
 /// <summary>
 /// Creates or changes a stock card. The internal code is given by the system and never changes; a blank

@@ -32,10 +32,10 @@ internal static class ProductEndpoints
     /// Lists cards, passive ones included (each carries <c>isActive</c>). <c>q</c> matches the normalized full code,
     /// the internal code, the name (by its folded search key), an alternative code, a barcode, or (for a belt code such as
     /// <c>SPC 5244 Li</c>) the belt base code it reads into; a size query (<c>17x1350</c>) finds only the cards of the belts of that
-    /// size. The other parameters filter by category, brand and base code.
+    /// size. The other parameters filter by category, brand, base code and parse status (<c>parseStatus=2</c>: the Belirsiz cards).
     /// </summary>
     private static async Task<IResult> SearchAsync(
-        string? q, Guid? categoryId, Guid? brandId, Guid? baseCodeId,
+        string? q, Guid? categoryId, Guid? brandId, Guid? baseCodeId, ParseStatus? parseStatus,
         ClaimsPrincipal user, IAuthorizationService authorization, CatalogDbContext db, BeltSearch beltSearch, CancellationToken cancellationToken)
     {
         IQueryable<Product> query = WithChildren(db.Products.AsNoTracking());
@@ -52,6 +52,11 @@ internal static class ProductEndpoints
         if (baseCodeId is { } baseCode)
         {
             query = query.Where(p => p.BaseCodeId == baseCode);
+        }
+
+        if (parseStatus is { } status)
+        {
+            query = query.Where(p => p.ParseStatus == status);
         }
 
         var text = q?.Trim() ?? string.Empty;
@@ -133,5 +138,7 @@ internal static class ProductEndpoints
             [.. p.AltCodes.OrderBy(a => a.Kind).ThenBy(a => a.Code, StringComparer.Ordinal).Select(a => new AltCode(a.Code, a.Kind))],
             [.. p.Units.OrderBy(u => u.UnitId).Select(u => new ProductUnit(u.UnitId, u.Factor))],
             [.. p.LocationLevels.OrderBy(l => l.BranchId).Select(l => new LocationLevel(l.BranchId, l.Min, l.Max))],
-            p.CreatedAt, p.UpdatedAt, p.RowVersion);
+            p.CreatedAt, p.UpdatedAt, p.RowVersion, p.EquivalenceKey, p.ParseStatus,
+            [.. p.Affixes.OrderBy(a => a.Ordinal).Select(a => new ProductAffixInfo(
+                a.Token, a.Position, a.AffixDefinitionId is not null, AffixDefinition.SplitClasses(a.ClassCodes), a.Effect))]);
 }

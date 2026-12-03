@@ -40,7 +40,7 @@ internal sealed class EquivalenceSignal
 /// the change's scope that were current are moved to the new version at once, so the recompute reads only the cards
 /// the change can reach.
 /// </summary>
-internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal signal)
+internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal signal, ICatalogChangeFeed feed)
 {
     public async Task<long> CurrentAsync(CancellationToken cancellationToken) =>
         await db.EquivalenceStates.AsNoTracking().Where(s => s.Id == EquivalenceState.SingleId).Select(s => s.Version).SingleAsync(cancellationToken);
@@ -62,6 +62,7 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
         await RaiseAsync(scope, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         signal.Notify();
+        feed.DefinitionsChanged();
         return null;
     }
 

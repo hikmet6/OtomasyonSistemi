@@ -103,3 +103,9 @@ public sealed record LoadEquivalenceDefaultsResult(
     int BaseRulesAdded,
     int BaseAliasesAdded,
     IReadOnlyList<SkippedDefault> Skipped);
+
+/// <summary>
+/// An affix of a card's full code as the engine read it: the text, where it stood, whether the dictionary knows it
+/// (an unknown one is a Tanımsız Ek), its classes and effect.
+/// </summary>
+public sealed record ProductAffixInfo(string Token, AffixPosition Position, bool IsDefined, IReadOnlyList<string> Classes, AffixEffect? Effect);

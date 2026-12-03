@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -11,9 +12,21 @@ namespace Otomasyon.Modules.Catalog.Writing;
 /// location levels, the internal code from the category counter, the row-version check). Reading stays in the endpoints.
 /// </summary>
 internal sealed class ProductWriter(
-    CatalogDbContext db, ICompanyDirectory company, IBranchDirectory branches, IPartyDirectory parties)
+    CatalogDbContext db,
+    ICompanyDirectory company,
+    IBranchDirectory branches,
+    IPartyDirectory parties,
+    BaseCodeWriter baseCodes,
+    ProductEquivalence equivalence,
+    ICatalogChangeFeed feed)
 {
     private const string StaleMessage = "Kart siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
+    /// <summary>The field a lost race to open the same base code is reported under; the save then takes the winner's row.</summary>
+    private const string BaseCodeRace = "baseCodeRace";
+
+    /// <summary>The base code this save opens because the full code points to one the category does not have yet (S3).</summary>
+    private BaseCode? opened;
 
     /// <param name="canSetPrice">Whether the caller may see (and so set) the list price; otherwise the price fields are kept.</param>
     public async Task<WriteResult<Product>> CreateAsync(SaveProductRequest request, bool canSetPrice, CancellationToken cancellationToken)
@@ -28,7 +41,7 @@ internal sealed class ProductWriter(
         var prefix = await db.Categories.AsNoTracking().Where(c => c.Id == product.CategoryId).Select(c => c.CodePrefix).SingleAsync(cancellationToken);
         product.InternalCode = ProductRules.InternalCodeFor(prefix, await db.NextNumberAsync(product.CategoryId, cancellationToken));
         db.Products.Add(product);
-        return await SaveAsync(cancellationToken) is { } saveProblem ? saveProblem : product;
+        return await SaveCardAsync(product, cancellationToken) is { } saveProblem ? saveProblem : Saved(product);
     }
 
     /// <param name="canSetPrice">Whether the caller may see (and so set) the list price; otherwise the price fields are kept.</param>
@@ -54,7 +67,7 @@ internal sealed class ProductWriter(
 
         try
         {
-            return await SaveAsync(cancellationToken) is { } saveProblem ? saveProblem : product;
+            return await SaveCardAsync(product, cancellationToken) is { } saveProblem ? saveProblem : Saved(product);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -64,14 +77,46 @@ internal sealed class ProductWriter(
 
     /// <summary>The cards with their barcodes, alternative codes, units and location levels.</summary>
     public static IQueryable<Product> WithChildren(IQueryable<Product> products) =>
-        products.Include(p => p.Barcodes).Include(p => p.AltCodes).Include(p => p.Units).Include(p => p.LocationLevels).AsSplitQuery();
+        products.Include(p => p.Barcodes).Include(p => p.AltCodes).Include(p => p.Units).Include(p => p.LocationLevels).Include(p => p.Affixes)
+            .AsSplitQuery();
 
     /// <summary>Only a barcode taken by another card and a clash of the generated internal code are reported as validation errors.</summary>
     private Task<WriteError?> SaveAsync(CancellationToken cancellationToken) =>
         WriterSaves.SaveUniqueAsync(
             db, cancellationToken,
             new ApiProblems.UniqueIndex("IX_ProductBarcode_Barcode", "barcodes", "Bu barkod başka bir kartta kayıtlı."),
-            new ApiProblems.UniqueIndex("IX_Products_CompanyId_InternalCode", "internalCode", "İç kod başka bir kartla çakıştı; tekrar deneyin."));
+            new ApiProblems.UniqueIndex("IX_Products_CompanyId_InternalCode", "internalCode", "İç kod başka bir kartla çakıştı; tekrar deneyin."),
+            new ApiProblems.UniqueIndex("IX_BaseCodes_CompanyId_CategoryId_CanonicalCode", BaseCodeRace, "Ana kod aynı anda başka bir kartla açıldı; tekrar deneyin."));
+
+    /// <summary>
+    /// Saves the card. When another card opened the same base code first, the base code this save opened is dropped and
+    /// the card takes the other one.
+    /// </summary>
+    private async Task<WriteError?> SaveCardAsync(Product product, CancellationToken cancellationToken)
+    {
+        var problem = await SaveAsync(cancellationToken);
+        if (problem?.Field == BaseCodeRace && opened is { } lost)
+        {
+            if (lost.Belt is { } belt)
+            {
+                db.Entry(belt).State = EntityState.Detached;
+            }
+
+            db.Entry(lost).State = EntityState.Detached;
+            opened = null;
+            product.BaseCodeId = await db.BaseCodes.AsNoTracking()
+                .Where(b => b.CategoryId == lost.CategoryId && b.CanonicalCode == lost.CanonicalCode).Select(b => (Guid?)b.Id).SingleAsync(cancellationToken);
+            problem = await SaveAsync(cancellationToken);
+        }
+
+        return problem;
+    }
+
+    private Product Saved(Product product)
+    {
+        feed.ProductSaved(product.Id);
+        return product;
+    }
 
     /// <summary>Checks the request and, when it is fine, copies it onto the card; otherwise returns the error.</summary>
     private async Task<WriteError?> ApplyAsync(SaveProductRequest request, Product product, bool canSetPrice, CancellationToken cancellationToken)
@@ -137,6 +182,12 @@ internal sealed class ProductWriter(
             return WriteError.Invalid("unitId", "Birim bulunamadı.");
         }
 
+        var derived = await DeriveBaseCodeAsync(designation, category, request.BrandId, request.BaseCodeId, cancellationToken);
+        if (derived.Problem is { } baseCodeProblem)
+        {
+            return baseCodeProblem;
+        }
+
         decimal? price = product.ListPrice;
         var currency = product.Currency;
         if (canSetPrice)
@@ -190,7 +241,7 @@ internal sealed class ProductWriter(
         }
 
         product.CategoryId = category;
-        product.BaseCodeId = request.BaseCodeId;
+        product.BaseCodeId = derived.BaseCodeId;
         product.BrandId = request.BrandId;
         product.Designation = designation;
         product.NormalizedDesignation = normalized;
@@ -207,8 +258,50 @@ internal sealed class ProductWriter(
         ReplaceAltCodes(product, altCodes);
         ReplaceUnits(product, units.Value);
         ReplaceLevels(product, levels.Value);
+        ProductEquivalence.Apply(product, derived.Parse, derived.Version, db);
         return null;
     }
+
+    /// <summary>
+    /// The base code the full code points to (issue 07, note 2): the one of the card's category with the canonical code
+    /// read from the full code, opened when the category does not have it yet (S3). A chosen base code must be that one.
+    /// When no base code can be read (no digits, an unreadable belt code, an unknown text in front of it, a category
+    /// kept by hand) the chosen one is kept, or none.
+    /// </summary>
+    private async Task<Derivation> DeriveBaseCodeAsync(
+        string designation, Guid categoryId, Guid brandId, Guid? chosenId, CancellationToken cancellationToken)
+    {
+        var (parse, version) = await equivalence.ReadAsync(designation, categoryId, brandId, cancellationToken);
+        if (parse is not { BaseCode: { } canonical, BaseCodeDerivable: true })
+        {
+            return new(chosenId, parse, version, null);
+        }
+
+        var written = parse.BeltCode ?? canonical;
+        var existing = await db.BaseCodes.AsNoTracking()
+            .Where(b => b.CategoryId == categoryId && b.CanonicalCode == canonical).Select(b => (Guid?)b.Id).SingleOrDefaultAsync(cancellationToken);
+        if (chosenId is { } chosen && chosen != existing)
+        {
+            var chosenCode = await db.BaseCodes.AsNoTracking().Where(b => b.Id == chosen).Select(b => b.Code).SingleAsync(cancellationToken);
+            return new(null, parse, version, WriteError.Invalid("baseCodeId", $"Tam kod {written} ana kodunu gösteriyor; seçilen ana kod {chosenCode}."));
+        }
+
+        if (existing is not null)
+        {
+            return new(existing, parse, version, null);
+        }
+
+        var added = await baseCodes.AddAsync(new SaveBaseCodeRequest(written, categoryId), cancellationToken);
+        if (added.Error is { } error)
+        {
+            return new(null, parse, version, WriteError.Invalid("designation", $"Tam koddan okunan ana kod açılamadı: {error.Message}"));
+        }
+
+        opened = added.Value;
+        return new(added.Value!.Id, parse, version, null);
+    }
+
+    private sealed record Derivation(Guid? BaseCodeId, DesignationParse Parse, long Version, WriteError? Problem);
 
     private async Task<(List<string> Value, string? Problem)> BarcodesAsync(
         IReadOnlyList<string>? requested, Guid productId, CancellationToken cancellationToken)

@@ -32,6 +32,13 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
 
     public async Task<WriteResult<BaseCode>> CreateAsync(SaveBaseCodeRequest request, CancellationToken cancellationToken)
     {
+        var added = await AddAsync(request, cancellationToken);
+        return added.Value is { } baseCode ? await SaveAsync(baseCode, cancellationToken) : added;
+    }
+
+    /// <summary>Checks a new base code and adds it to the context without saving: the card writer saves it with the card that needs it.</summary>
+    public async Task<WriteResult<BaseCode>> AddAsync(SaveBaseCodeRequest request, CancellationToken cancellationToken)
+    {
         var baseCode = new BaseCode { Id = Guid.CreateVersion7() };
         if (await ApplyAsync(request, baseCode, cancellationToken) is { } problem)
         {
@@ -40,7 +47,7 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
 
         baseCode.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
         db.BaseCodes.Add(baseCode);
-        return await SaveAsync(baseCode, cancellationToken);
+        return baseCode;
     }
 
     public async Task<WriteResult<BaseCode>> UpdateAsync(Guid id, SaveBaseCodeRequest request, CancellationToken cancellationToken)

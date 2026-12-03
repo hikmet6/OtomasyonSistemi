@@ -23,7 +23,7 @@ public static class CatalogModule
 
         services.AddDbContext<CatalogDbContext>((provider, options) => options
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", CatalogDbContext.Schema))
-            .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
+            .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>(), provider.GetRequiredService<EquivalenceSourceInterceptor>()));
 
         services.AddScoped<IProductCatalog, ProductCatalog>();
         services.AddScoped<BeltProfileSource>();
@@ -34,6 +34,11 @@ public static class CatalogModule
         services.AddSingleton<EquivalenceSignal>();
         services.AddScoped<EquivalenceVersions>();
         services.AddScoped<EquivalenceDefaultsLoader>();
+        services.AddSingleton<EquivalenceSnapshots>();
+        services.AddSingleton<EquivalenceSourceInterceptor>();
+        services.AddSingleton<CatalogChangeFeed>();
+        services.AddSingleton<ICatalogChangeFeed>(provider => provider.GetRequiredService<CatalogChangeFeed>());
+        services.AddScoped<ProductEquivalence>();
 
         services.AddSingleton(new PermissionDefinition(
             CatalogPermissions.ProductsView, "Katalog", "Stok Kartları", "Görüntüle",
