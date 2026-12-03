@@ -43,5 +43,5 @@ internal static class CodeNormalizer
     }
 
     /// <summary>The invariant culture keeps an i an I; the Turkish dotted İ and dotless ı are the plain capital I too.</summary>
-    private static char Upper(char c) => c is 'İ' or 'ı' ? 'I' : char.ToUpperInvariant(c);
+    internal static char Upper(char c) => c is 'İ' or 'ı' ? 'I' : char.ToUpperInvariant(c);
 }

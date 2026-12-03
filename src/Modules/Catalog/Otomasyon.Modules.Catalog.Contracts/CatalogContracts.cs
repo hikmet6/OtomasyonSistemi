@@ -35,6 +35,40 @@ public enum AltCodeKind
     Other = 5,
 }
 
+/// <summary>
+/// How the base codes of a category are read. A standard code is only normalized; a belt code (Kayış) is
+/// parsed into profile and length, and its canonical form comes from that.
+/// </summary>
+public enum CodeScheme
+{
+    Standard = 0,
+    Belt = 1,
+}
+
+/// <summary>The kind of a belt profile (Kayış Profili): classic and narrow V belts, timing (triger) and poly-V belts.</summary>
+public enum BeltKind
+{
+    Classic = 1,
+    Narrow = 2,
+    Timing = 3,
+    PolyV = 4,
+}
+
+/// <summary>Whether a V belt profile is plain (Düz) or cogged (Dişli).</summary>
+public enum BeltStructure
+{
+    Plain = 1,
+    Cogged = 2,
+}
+
+/// <summary>The reference a V belt length is measured on (Uzunluk Tipi): inside (Li), effective (Lw, also written Ld) or outside (La).</summary>
+public enum BeltLengthType
+{
+    Li = 1,
+    Lw = 2,
+    La = 3,
+}
+
 /// <summary>Permission keys owned by the Catalog module; the price key belongs to the future Inventory module's namespace.</summary>
 public static class CatalogPermissions
 {
