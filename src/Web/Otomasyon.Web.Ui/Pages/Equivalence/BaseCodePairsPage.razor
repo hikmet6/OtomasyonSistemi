@@ -1,0 +1,189 @@
+@page "/ana-kod-esleri"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.EquivalenceView)]
+@inject IEquivalenceClient Client
+@inject ICatalogClient Catalog
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Ana Kod Eşleri</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudText Typo="Typo.h4">Ana Kod Eşleri</MudText>
+        <RecomputeBadge @ref="badge" Finished="LoadAsync" />
+        <MudSpacer />
+        <CategorySelect Categories="categories" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Clearable="true" Style="min-width: 220px" />
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTabs Elevation="1" Rounded="true" TabPanelsClass="pa-3">
+        <MudTabPanel Text="Eşler">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                <MudText Typo="Typo.body2">
+                    Tam eş: ana kod anahtarda eş koda çevrilir (eski yazım 6806 = 61806). Koşullu eş: anahtar değişmez, iki kod koşullu eşdeğerdir (3206 ~ 5206).
+                    Eşler zincirlenmez.
+                </MudText>
+                <MudSpacer />
+                @if (canManage(auth.User))
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => ShowAsync(false, null, null)">Yeni eş</MudButton>
+                }
+            </MudStack>
+            <MudTable Items="aliases" Loading="loading" Hover="true" Dense="true" T="BaseCodeAliasSummary">
+                <HeaderContent>
+                    <MudTh>Kategori</MudTh>
+                    <MudTh>Ana kod</MudTh>
+                    <MudTh>Eş kod</MudTh>
+                    <MudTh>Tür</MudTh>
+                    <MudTh>Not</MudTh>
+                    @if (canManage(auth.User))
+                    {
+                        <MudTh>İşlemler</MudTh>
+                    }
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Kategori">@context.CategoryName</MudTd>
+                    <MudTd DataLabel="Ana kod">@context.FromCode</MudTd>
+                    <MudTd DataLabel="Eş kod">@context.ToCode</MudTd>
+                    <MudTd DataLabel="Tür">@EquivalenceNames.Of(context.Kind)</MudTd>
+                    <MudTd DataLabel="Not">@context.Note</MudTd>
+                    @if (canManage(auth.User))
+                    {
+                        <MudTd DataLabel="İşlemler">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle" OnClick="() => ShowAsync(false, context, null)" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Sil"
+                                           OnClick="() => DeleteAliasAsync(context)" />
+                        </MudTd>
+                    }
+                </RowTemplate>
+                <NoRecordsContent><MudText>Ana kod eşi yok.</MudText></NoRecordsContent>
+            </MudTable>
+        </MudTabPanel>
+        <MudTabPanel Text="Kurallar">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                <MudText Typo="Typo.body2">
+                    Desen bütün koda uyar (# bir rakam): 68## → 618## yalnızca dört haneli 68xx kodlarını çevirir; 62/22 ya da 6822A kurala girmez. Açık eş kurala baskındır.
+                </MudText>
+                <MudSpacer />
+                @if (canManage(auth.User))
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => ShowAsync(true, null, null)">Yeni kural</MudButton>
+                }
+            </MudStack>
+            <MudTable Items="rules" Loading="loading" Hover="true" Dense="true" T="BaseCodeRuleSummary">
+                <HeaderContent>
+                    <MudTh>Kategori</MudTh>
+                    <MudTh>Desen</MudTh>
+                    <MudTh>Yeni desen</MudTh>
+                    <MudTh>Not</MudTh>
+                    @if (canManage(auth.User))
+                    {
+                        <MudTh>İşlemler</MudTh>
+                    }
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Kategori">@context.CategoryName</MudTd>
+                    <MudTd DataLabel="Desen">@context.FromPattern</MudTd>
+                    <MudTd DataLabel="Yeni desen">@context.ToPattern</MudTd>
+                    <MudTd DataLabel="Not">@context.Note</MudTd>
+                    @if (canManage(auth.User))
+                    {
+                        <MudTd DataLabel="İşlemler">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle" OnClick="() => ShowAsync(true, null, context)" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Sil"
+                                           OnClick="() => DeleteRuleAsync(context)" />
+                        </MudTd>
+                    }
+                </RowTemplate>
+                <NoRecordsContent><MudText>Kural yok.</MudText></NoRecordsContent>
+            </MudTable>
+        </MudTabPanel>
+    </MudTabs>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.EquivalenceManage);
+
+    private RecomputeBadge? badge;
+    private List<BaseCodeAliasSummary> aliases = [];
+    private List<BaseCodeRuleSummary> rules = [];
+    private List<CategorySummary> categories = [];
+    private Guid? categoryId;
+    private bool loading = true;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var categoryResult = await Catalog.GetCategoriesAsync();
+        categories = categoryResult.Succeeded ? [.. categoryResult.Value!] : [];
+        await LoadAsync();
+    }
+
+    private Task OnCategoryChangedAsync(Guid? id) { categoryId = id; return LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var aliasResult = await Client.GetBaseAliasesAsync(categoryId);
+        var ruleResult = await Client.GetBaseRulesAsync(categoryId);
+        error = aliasResult.Succeeded ? ruleResult.Succeeded ? null : ruleResult.ErrorText : aliasResult.ErrorText;
+        aliases = aliasResult.Succeeded ? [.. aliasResult.Value!] : [];
+        rules = ruleResult.Succeeded ? [.. ruleResult.Value!] : [];
+        loading = false;
+    }
+
+    private async Task ShowAsync(bool isRule, BaseCodeAliasSummary? alias, BaseCodeRuleSummary? rule)
+    {
+        var title = (isRule, alias ?? (object?)rule) switch
+        {
+            (true, null) => "Yeni kural",
+            (true, _) => "Kuralı düzenle",
+            (false, null) => "Yeni ana kod eşi",
+            _ => "Ana kod eşini düzenle",
+        };
+        var parameters = new DialogParameters
+        {
+            [nameof(BaseCodeAliasFormDialog.Categories)] = categories,
+            [nameof(BaseCodeAliasFormDialog.IsRule)] = isRule,
+            [nameof(BaseCodeAliasFormDialog.Alias)] = alias,
+            [nameof(BaseCodeAliasFormDialog.Rule)] = rule,
+        };
+        var dialog = await Dialogs.ShowAsync<BaseCodeAliasFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            Snackbar.Add("Kaydedildi.", Severity.Success);
+            await RefreshAsync();
+        }
+    }
+
+    private Task DeleteAliasAsync(BaseCodeAliasSummary alias) => DeleteAsync($"{alias.FromCode} → {alias.ToCode} eşi", () => Client.DeleteBaseAliasAsync(alias.Id));
+
+    private Task DeleteRuleAsync(BaseCodeRuleSummary rule) => DeleteAsync($"{rule.FromPattern} → {rule.ToPattern} kuralı", () => Client.DeleteBaseRuleAsync(rule.Id));
+
+    private async Task DeleteAsync(string text, Func<Task<ApiResult>> delete)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync("Sil", $"{text} silinir.", yesText: "Sil", cancelText: "Vazgeç");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var result = await delete();
+        Snackbar.Add(result.Succeeded ? "Silindi." : result.ErrorText, result.Succeeded ? Severity.Success : Severity.Error);
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        await LoadAsync();
+        if (badge is not null)
+        {
+            await badge.RefreshAsync();
+        }
+    }
+}

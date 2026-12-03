@@ -1,0 +1,121 @@
+@page "/tanimsiz-ekler"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.EquivalenceView)]
+@inject IEquivalenceClient Client
+@inject ICatalogClient Catalog
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Tanımsız Ekler</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudText Typo="Typo.h4">Tanımsız Ekler</MudText>
+        <RecomputeBadge @ref="badge" Finished="LoadAsync" />
+        <MudSpacer />
+        <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250" Label="Ara" Clearable="true"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 180px" />
+        <CategorySelect Categories="roots" Value="rootId" ValueChanged="OnRootChangedAsync" Label="Kök kategori" Clearable="true" Style="min-width: 200px" />
+    </MudStack>
+
+    <MudText Typo="Typo.body2" Class="mb-3">
+        Kartların tam kodunda geçen ama sözlükte olmayan ekler; en çok geçen üstte. Bu ekleri taşıyan kartlar “Belirsiz” kalır ve yalnızca kart istisnasıyla eşleşir.
+        “Sözlüğe ekle” düğmesi pencereyi jeton, konum ve kategoriyle doldurur; kaydedince kartlar arka planda yeniden okunur.
+    </MudText>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="queue" Loading="loading" Hover="true" Dense="true" T="UndefinedAffix" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Jeton</MudTh>
+            <MudTh>Konum</MudTh>
+            <MudTh>Kök kategori</MudTh>
+            <MudTh>Kart sayısı</MudTh>
+            <MudTh>Örnek tam kodlar</MudTh>
+            <MudTh>Markalar</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh></MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Jeton"><MudText Color="Color.Error"><b>@context.Token</b></MudText></MudTd>
+            <MudTd DataLabel="Konum">@EquivalenceNames.Of(context.Position)</MudTd>
+            <MudTd DataLabel="Kök kategori">@context.RootCategoryName</MudTd>
+            <MudTd DataLabel="Kart sayısı">@context.CardCount</MudTd>
+            <MudTd DataLabel="Örnek tam kodlar">@string.Join(", ", context.Examples)</MudTd>
+            <MudTd DataLabel="Markalar">@string.Join(", ", context.Brands)</MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="() => AddAsync(context)">Sözlüğe ekle</MudButton>
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent><MudText>Tanımsız ek yok.</MudText></NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.EquivalenceManage);
+
+    private RecomputeBadge? badge;
+    private List<UndefinedAffix> queue = [];
+    private List<CategorySummary> categories = [];
+    private List<CategorySummary> roots = [];
+    private List<BrandSummary> brands = [];
+    private string? query;
+    private Guid? rootId;
+    private bool loading = true;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var categoryResult = await Catalog.GetCategoriesAsync();
+        var brandResult = await Catalog.GetBrandsAsync();
+        categories = categoryResult.Succeeded ? [.. categoryResult.Value!] : [];
+        roots = [.. categories.Where(c => c.ParentId is null)];
+        brands = brandResult.Succeeded ? [.. brandResult.Value!] : [];
+        await LoadAsync();
+    }
+
+    private Task OnQueryChangedAsync(string? text) { query = text; return LoadAsync(); }
+
+    private Task OnRootChangedAsync(Guid? id) { rootId = id; return LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetUndefinedAffixesAsync(rootId, query?.Trim());
+        error = result.Succeeded ? null : result.ErrorText;
+        queue = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private async Task AddAsync(UndefinedAffix affix)
+    {
+        var classes = await Client.GetClassesAsync();
+        var parameters = new DialogParameters
+        {
+            [nameof(AffixFormDialog.From)] = affix,
+            [nameof(AffixFormDialog.Categories)] = categories,
+            [nameof(AffixFormDialog.Brands)] = brands,
+            [nameof(AffixFormDialog.Classes)] = classes.Succeeded ? classes.Value!.Select(c => c.Code).ToList() : new List<string>(),
+        };
+        var dialog = await Dialogs.ShowAsync<AffixFormDialog>($"Sözlüğe ekle: {affix.Token}", parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            Snackbar.Add($"{affix.Token} sözlüğe eklendi; kartlar yeniden okunuyor.", Severity.Success);
+            if (badge is not null)
+            {
+                await badge.RefreshAsync();
+            }
+
+            await LoadAsync();
+        }
+    }
+}

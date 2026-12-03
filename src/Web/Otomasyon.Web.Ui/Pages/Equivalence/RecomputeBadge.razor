@@ -1,0 +1,71 @@
+@implements IAsyncDisposable
+@inject IEquivalenceClient Client
+
+@if (status is { PendingCards: > 0 } pending)
+{
+    <MudChip T="string" Color="Color.Warning" Size="Size.Small" Icon="@Icons.Material.Filled.Autorenew"
+             title="Sözlük değişti; etkilenen kartların eşdeğerlik anahtarları arka planda yeniden hesaplanıyor. Bitene dek eski anahtar geçerlidir.">
+        Yeniden hesaplanıyor: @pending.PendingCards.ToString("N0", CatalogNames.Culture) kart
+    </MudChip>
+}
+
+@code {
+    /// <summary>Called when the background recompute has finished, so the page can reload what it shows.</summary>
+    [Parameter]
+    public EventCallback Finished { get; set; }
+
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(3);
+
+    private EquivalenceStatus? status;
+    private CancellationTokenSource? polling;
+
+    protected override Task OnInitializedAsync() => RefreshAsync();
+
+    /// <summary>Reads the status again (after a change) and keeps reading it while cards are pending.</summary>
+    public async Task RefreshAsync()
+    {
+        var result = await Client.GetStatusAsync();
+        status = result.Succeeded ? result.Value : null;
+        if (status is { PendingCards: > 0 } && polling is null)
+        {
+            polling = new CancellationTokenSource();
+            _ = PollAsync(polling.Token);
+        }
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(Interval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                var result = await Client.GetStatusAsync();
+                status = result.Succeeded ? result.Value : null;
+                await InvokeAsync(StateHasChanged);
+                if (status is not { PendingCards: > 0 })
+                {
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        polling?.Dispose();
+        polling = null;
+        await InvokeAsync(() => Finished.InvokeAsync());
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (polling is { } running)
+        {
+            await running.CancelAsync();
+            running.Dispose();
+            polling = null;
+        }
+    }
+}

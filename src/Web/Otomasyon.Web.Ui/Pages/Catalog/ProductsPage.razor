@@ -36,6 +36,13 @@
                 <MudSelectItem T="Guid?" Value="@((Guid?)brand.Id)">@brand.Name</MudSelectItem>
             }
         </MudSelect>
+        <MudSelect T="ParseStatus?" Value="parseStatus" ValueChanged="OnParseStatusChangedAsync" Label="Ayrıştırma" Clearable="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 150px">
+            @foreach (var status in EquivalenceNames.Statuses)
+            {
+                <MudSelectItem T="ParseStatus?" Value="@((ParseStatus?)status)">@EquivalenceNames.Of(status)</MudSelectItem>
+            }
+        </MudSelect>
     </MudStack>
 
     @if (error is not null)
@@ -51,6 +58,7 @@
             <MudTh>Marka</MudTh>
             <MudTh>Kategori</MudTh>
             <MudTh>Birim</MudTh>
+            <MudTh>Ayrıştırma</MudTh>
             @if (canSeePrice(auth.User))
             {
                 <MudTh>Liste fiyatı</MudTh>
@@ -68,6 +76,10 @@
             <MudTd DataLabel="Marka">@brands.FirstOrDefault(b => b.Id == context.BrandId)?.Name</MudTd>
             <MudTd DataLabel="Kategori">@categories.FirstOrDefault(c => c.Id == context.CategoryId)?.Name</MudTd>
             <MudTd DataLabel="Birim">@units.FirstOrDefault(u => u.Id == context.UnitId)?.Symbol</MudTd>
+            <MudTd DataLabel="Ayrıştırma">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@EquivalenceNames.ColorOf(context.ParseStatus)"
+                         title="@(context.EquivalenceKey ?? string.Empty)">@EquivalenceNames.Of(context.ParseStatus)</MudChip>
+            </MudTd>
             @if (canSeePrice(auth.User))
             {
                 <MudTd DataLabel="Liste fiyatı">@(context.ListPrice is { } price ? $"{price.ToString("N2", CatalogNames.Culture)} {context.Currency}" : "—")</MudTd>
@@ -111,6 +123,7 @@
     private string? query;
     private Guid? categoryId;
     private Guid? brandId;
+    private ParseStatus? parseStatus;
     private bool loading = true;
     private bool searching;
     private string? error;
@@ -148,14 +161,20 @@
         return LoadAsync();
     }
 
+    private Task OnParseStatusChangedAsync(ParseStatus? status)
+    {
+        parseStatus = status;
+        return LoadAsync();
+    }
+
     private async Task LoadAsync()
     {
         var text = query?.Trim();
-        searching = !string.IsNullOrEmpty(text) || categoryId is not null || brandId is not null;
+        searching = !string.IsNullOrEmpty(text) || categoryId is not null || brandId is not null || parseStatus is not null;
         var request = ++latestRequest;
         loading = true;
 
-        var result = await Client.SearchProductsAsync(text, categoryId, brandId);
+        var result = await Client.SearchProductsAsync(text, categoryId, brandId, parseStatus);
         if (request != latestRequest)
         {
             return;

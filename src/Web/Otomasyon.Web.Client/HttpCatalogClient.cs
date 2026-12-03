@@ -54,8 +54,10 @@ internal sealed class HttpCatalogClient(HttpClient http) : ICatalogClient
     public Task<ApiResult<BeltCodePreview>> ParseBeltCodeAsync(string text) =>
         api.GetAsync<BeltCodePreview>("api/belt-codes/parse" + Query(("text", text)));
 
-    public Task<ApiResult<IReadOnlyList<ProductSummary>>> SearchProductsAsync(string? query = null, Guid? categoryId = null, Guid? brandId = null) =>
-        api.GetListAsync<ProductSummary>("api/products" + Query(("q", query), ("categoryId", categoryId?.ToString()), ("brandId", brandId?.ToString())));
+    public Task<ApiResult<IReadOnlyList<ProductSummary>>> SearchProductsAsync(
+        string? query = null, Guid? categoryId = null, Guid? brandId = null, ParseStatus? parseStatus = null) =>
+        api.GetListAsync<ProductSummary>("api/products" + Query(
+            ("q", query), ("categoryId", categoryId?.ToString()), ("brandId", brandId?.ToString()), ("parseStatus", parseStatus?.ToString())));
 
     public Task<ApiResult<ProductSummary>> CreateProductAsync(SaveProductRequest request) => api.SendAsync<ProductSummary>(HttpMethod.Post, "api/products", request);
 

@@ -32,7 +32,17 @@
                 <MudNavLink Href="/birimler" Icon="@Icons.Material.Filled.Straighten">Birimler</MudNavLink>
             </MudNavGroup>
         }
-
+        @if (context.User.HasPermission(CatalogPermissions.EquivalenceView))
+        {
+            <MudNavGroup Title="Eşdeğerlik" Icon="@Icons.Material.Filled.CompareArrows" Expanded="true">
+                <MudNavLink Href="/ek-kod-sozlugu" Icon="@Icons.Material.Filled.MenuBook">Ek Kod Sözlüğü</MudNavLink>
+                <MudNavLink Href="/sinif-iliskileri" Icon="@Icons.Material.Filled.Link">Sınıf İlişkileri</MudNavLink>
+                <MudNavLink Href="/ana-kod-esleri" Icon="@Icons.Material.Filled.SyncAlt">Ana Kod Eşleri</MudNavLink>
+                <MudNavLink Href="/kart-istisnalari" Icon="@Icons.Material.Filled.RuleFolder">Kart İstisnaları</MudNavLink>
+                <MudNavLink Href="/esdeger-gruplari" Icon="@Icons.Material.Filled.Workspaces">Eşdeğer Grupları</MudNavLink>
+                <MudNavLink Href="/tanimsiz-ekler" Icon="@Icons.Material.Filled.HelpOutline">Tanımsız Ekler</MudNavLink>
+            </MudNavGroup>
+        }
 
         @if (context.User.HasPermission(IdentityPermissions.UsersView)
             || context.User.HasPermission(IdentityPermissions.RolesManage)

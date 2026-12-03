@@ -1,6 +1,7 @@
 @inject ICatalogClient Client
 @inject IPartiesClient Parties
 @inject IOrganizationClient Organization
+@inject IEquivalenceClient Equivalence
 
 <MudDialog>
     <DialogContent>
@@ -33,7 +34,7 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudSelect T="Guid?" @bind-Value="brandId" Label="Marka" Error="@(submitted && brandId is null)" ErrorText="Marka seçin."
+                    <MudSelect T="Guid?" Value="brandId" ValueChanged="OnBrandChangedAsync" Label="Marka" Error="@(submitted && brandId is null)" ErrorText="Marka seçin."
                                Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var brand in Brands.Where(b => b.IsActive || b.Id == Product?.BrandId))
                         {
@@ -42,10 +43,47 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudTextField @bind-Value="designation" Label="Tam kod" Error="@(submitted && string.IsNullOrWhiteSpace(designation))" ErrorText="Tam kod gerekli." MaxLength="100"
+                    <MudTextField T="string" Value="designation" ValueChanged="OnDesignationChangedAsync" Immediate="true" DebounceInterval="300" Label="Tam kod" Error="@(submitted && string.IsNullOrWhiteSpace(designation))" ErrorText="Tam kod gerekli." MaxLength="100"
                                   HelperText="ör. 6004 ZZ C3"
                                   AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
+                @if (preview is { } read)
+                {
+                    <MudItem xs="12">
+                        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@EquivalenceNames.ColorOf(read.Status)">@EquivalenceNames.Of(read.Status)</MudChip>
+                            @if (read.BaseCode is { } derived)
+                            {
+                                <MudText Typo="Typo.body2">Ana kod:</MudText>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Primary">@derived</MudChip>
+                            }
+                            @foreach (var affix in read.Affixes)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="@(affix.IsDefined ? Variant.Outlined : Variant.Filled)"
+                                         Color="@(affix.IsDefined ? Color.Default : Color.Error)"
+                                         title="@AffixTitle(affix)">@affix.Token</MudChip>
+                            }
+                            @if (read.Key is { } key)
+                            {
+                                <MudText Typo="Typo.caption" Class="ml-2">Anahtar: @key</MudText>
+                            }
+                        </MudStack>
+                        @if (read.Reason is { } reason)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Error">@reason</MudText>
+                        }
+                        @if (BaseCodeNote(read) is { } baseNote)
+                        {
+                            <MudText Typo="Typo.caption" Color="@baseNote.Color">@baseNote.Text</MudText>
+                        }
+                    </MudItem>
+                }
+                else if (SelectedWithoutSize() is { } bare)
+                {
+                    <MudItem xs="12">
+                        <MudText Typo="Typo.caption" Color="Color.Warning">@bare ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez. Ana Kodlar ekranından girin.</MudText>
+                    </MudItem>
+                }
                 <MudItem xs="12" sm="8">
                     <MudTextField @bind-Value="name" Label="Ad" MaxLength="200" HelperText="Boş bırakılırsa tam kod kullanılır"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -180,6 +218,39 @@
             }
             <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                        OnClick="() => levelRows.Add(new LevelRow())">Lokasyon ekle</MudButton>
+        @if (equivalents is { } found)
+        {
+            <MudExpansionPanels Class="mt-3" Elevation="0" Outlined="true">
+                <MudExpansionPanel Text="@($"Eşdeğerler ({found.Exact.Count + found.Conditional.Count + found.Group.Count})")">
+                    @foreach (var (title, rows) in EquivalentLists(found))
+                    {
+                        @if (rows.Count > 0)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mt-2">@title</MudText>
+                            <MudSimpleTable Dense="true" Hover="true">
+                                <tbody>
+                                    @foreach (var row in rows)
+                                    {
+                                        <tr>
+                                            <td>@row.InternalCode</td>
+                                            <td>@row.Designation</td>
+                                            <td>@(Brands.FirstOrDefault(b => b.Id == row.BrandId)?.Name)</td>
+                                            <td>@(row.IsActive ? string.Empty : "Pasif")</td>
+                                            <td><MudText Typo="Typo.caption">@row.Reason</MudText></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </MudSimpleTable>
+                        }
+                    }
+                    @if (found.Exact.Count + found.Conditional.Count + found.Group.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2">@(found.Status == ParseStatus.Parsed ? "Bu kartın eşdeğeri yok." : $"Kart {EquivalenceNames.Of(found.Status)}: yalnızca kart istisnası ya da grupla eşleşir.")</MudText>
+                    }
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+        }
+
         </MudForm>
 
         @if (error is not null)
@@ -269,6 +340,11 @@
 
     private bool isEdit => Product is not null;
 
+    private DesignationPreview? preview;
+    private ProductEquivalents? equivalents;
+    private bool previewUnavailable;
+    private int latestPreview;
+
     protected override async Task OnInitializedAsync()
     {
         categoryRows = CatalogNames.InTreeOrder(Categories);
@@ -293,6 +369,13 @@
         }
 
         await LoadBaseCodesAsync();
+        await PreviewAsync();
+        if (Product is { } current)
+        {
+            // Seen with the product view permission; a failure only hides the panel.
+            var found = await Equivalence.GetEquivalentsAsync(current.Id);
+            equivalents = found.Succeeded ? found.Value : null;
+        }
 
         // The pickers fill from other modules; a user without access to them just gets empty choices
         // (the API still refuses what the user may not do).
@@ -328,7 +411,82 @@
         categoryId = id;
         baseCodeId = null;
         await LoadBaseCodesAsync();
+        await PreviewAsync();
     }
+
+    private Task OnDesignationChangedAsync(string? text)
+    {
+        designation = text ?? string.Empty;
+        return PreviewAsync();
+    }
+
+    private Task OnBrandChangedAsync(Guid? id)
+    {
+        brandId = id;
+        return PreviewAsync();
+    }
+
+    /// <summary>Reads the full code as the save will (base code, affixes, key); a user without the equivalence view permission sees no preview.</summary>
+    private async Task PreviewAsync()
+    {
+        if (previewUnavailable || categoryId is not { } category || string.IsNullOrWhiteSpace(designation))
+        {
+            preview = null;
+            return;
+        }
+
+        var request = ++latestPreview;
+        var result = await Equivalence.ParseAsync(category, brandId, designation.Trim());
+        if (request != latestPreview)
+        {
+            return;
+        }
+
+        preview = result.Succeeded ? result.Value : null;
+        previewUnavailable = !result.Succeeded && result.Errors.Contains("Bu işlem için yetkiniz yok.");
+    }
+
+    private static IEnumerable<(string Title, IReadOnlyList<EquivalentProduct> Rows)> EquivalentLists(ProductEquivalents found) =>
+        [("Eşdeğer", found.Exact), ("Koşullu", found.Conditional), ("Grup", found.Group)];
+
+    private static string AffixTitle(ProductAffixInfo affix) =>
+        affix.IsDefined
+            ? $"{EquivalenceNames.Of(affix.Position)}, {EquivalenceNames.Of(affix.Effect)}{(affix.Classes.Count > 0 ? ": " + string.Join(", ", affix.Classes) : string.Empty)}"
+            : "Tanımsız ek: sözlükte yok (Tanımsız Ekler)";
+
+    /// <summary>What the derived base code means for the card: chosen differently (the save is refused), new (opened on save), or without dimensions.</summary>
+    private (string Text, Color Color)? BaseCodeNote(DesignationPreview read)
+    {
+        if (read.BaseCode is not { } derived)
+        {
+            return baseCodeId is null && read.Status != ParseStatus.Manual
+                ? ("Tam koddan ana kod okunamadı; gerekiyorsa ana kodu elle seçin (kart Elle işaretlenir).", Color.Warning)
+                : SelectedWithoutSize() is { } bare ? ($"{bare} ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez.", Color.Warning) : null;
+        }
+
+        var existing = baseCodes.FirstOrDefault(b => b.CanonicalCode == Compact(derived));
+        if (baseCodeId is { } chosen && existing?.Id != chosen)
+        {
+            var chosenCode = baseCodes.FirstOrDefault(b => b.Id == chosen)?.Code ?? "?";
+            return ($"Tam kod {derived} ana kodunu gösteriyor; seçilen ana kod {chosenCode}. Seçimi kaldırın ya da düzeltin.", Color.Error);
+        }
+
+        if (existing is null)
+        {
+            return ($"{derived} ana kodu yok; kaydedince açılır. Ölçülerini sonra Ana Kodlar ekranından girin.", Color.Info);
+        }
+
+        return existing.Values.Count == 0 && existing.Belt is null
+            ? ($"{existing.Code} ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez. Ana Kodlar ekranından girin.", Color.Warning)
+            : null;
+    }
+
+    private string? SelectedWithoutSize() =>
+        baseCodes.FirstOrDefault(b => b.Id == baseCodeId) is { Values.Count: 0, Belt: null } bare ? bare.Code : null;
+
+    /// <summary>The code as base codes are compared: upper case without blanks, hyphens and dots.</summary>
+    private static string Compact(string code) =>
+        string.Concat(code.Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '.'))).ToUpperInvariant();
 
     private async Task LoadBaseCodesAsync()
     {

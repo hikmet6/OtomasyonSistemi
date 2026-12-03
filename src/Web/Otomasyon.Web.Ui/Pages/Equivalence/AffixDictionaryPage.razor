@@ -1,0 +1,237 @@
+@page "/ek-kod-sozlugu"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.EquivalenceView)]
+@inject IEquivalenceClient Client
+@inject ICatalogClient Catalog
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Ek Kod Sözlüğü</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudText Typo="Typo.h4">Ek Kod Sözlüğü</MudText>
+        <RecomputeBadge @ref="badge" Finished="LoadAsync" />
+        <MudSpacer />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Autorenew" Disabled="busy"
+                       OnClick="RecomputeAsync">Tümünü yeniden hesapla</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlaylistAdd"
+                       OnClick="LoadDefaultsAsync">Standart ek kodlarını yükle</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="CreateAsync">Yeni ek</MudButton>
+        }
+    </MudStack>
+
+    <MudText Typo="Typo.body2" Class="mb-3">
+        Tam kod (6204-2RSH, NU 206 ECP) ana koda ve eklere bu sözlükle ayrılır. Aynı sınıftaki ekler eşdeğer okunur; Belirleyici ek ayrı ürün yapar,
+        Nötr ek (gres, ambalaj) eşdeğerliği değiştirmez. Kayıt kendi kategorisinde ve altındakilerde geçerlidir; markalı kayıt yalnızca o markanın kartlarında.
+    </MudText>
+
+    <MudStack Row="true" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+        <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250" Label="Ara"
+                      Placeholder="Jeton ya da açıklama" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="min-width: 220px" />
+        <CategorySelect Categories="categories" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Clearable="true" Style="min-width: 200px" />
+        <MudSelect T="AffixPosition?" Value="position" ValueChanged="OnPositionChangedAsync" Label="Konum" Clearable="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 130px">
+            @foreach (var option in EquivalenceNames.Positions)
+            {
+                <MudSelectItem T="AffixPosition?" Value="@((AffixPosition?)option)">@EquivalenceNames.Of(option)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="Guid?" Value="brandId" ValueChanged="OnBrandChangedAsync" Label="Marka" Clearable="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 150px">
+            @foreach (var brand in brands)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)brand.Id)">@brand.Name</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="string" Value="classCode" ValueChanged="OnClassChangedAsync" Label="Sınıf" Clearable="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 170px">
+            @foreach (var info in classes)
+            {
+                <MudSelectItem T="string" Value="info.Code">@info.Code (@info.AffixCount)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="affixes" Loading="loading" Hover="true" Dense="true" T="AffixDefinitionSummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Jeton</MudTh>
+            <MudTh>Konum</MudTh>
+            <MudTh>Kategori</MudTh>
+            <MudTh>Marka</MudTh>
+            <MudTh>Sınıflar</MudTh>
+            <MudTh>Etki</MudTh>
+            <MudTh>Açıklama</MudTh>
+            <MudTh>Kaynak</MudTh>
+            <MudTh>Durum</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Jeton"><b>@context.Token</b></MudTd>
+            <MudTd DataLabel="Konum">@EquivalenceNames.Of(context.Position)</MudTd>
+            <MudTd DataLabel="Kategori">@context.CategoryName</MudTd>
+            <MudTd DataLabel="Marka">@(context.BrandName ?? "Tümü")</MudTd>
+            <MudTd DataLabel="Sınıflar">
+                @foreach (var tag in context.Classes)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@tag</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Etki">
+                <MudChip T="string" Size="Size.Small" Color="@(context.Effect == AffixEffect.Determining ? Color.Primary : Color.Default)">@EquivalenceNames.Of(context.Effect)</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Açıklama">@context.Description</MudTd>
+            <MudTd DataLabel="Kaynak">@EquivalenceNames.Of(context.Source)</MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">@(context.IsActive ? "Aktif" : "Pasif")</MudChip>
+            </MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle" OnClick="() => EditAsync(context)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Sil" OnClick="() => DeleteAsync(context)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Sözlükte kayıt yok. “Standart ek kodlarını yükle” ile başlangıç sözlüğünü ekleyebilirsiniz.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    @if (affixes.Count >= 500)
+    {
+        <MudText Typo="Typo.caption" Class="mt-2">İlk 500 kayıt gösteriliyor; süzgeçleri daraltın.</MudText>
+    }
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.EquivalenceManage);
+
+    private RecomputeBadge? badge;
+    private List<AffixDefinitionSummary> affixes = [];
+    private List<CategorySummary> categories = [];
+    private List<BrandSummary> brands = [];
+    private List<EquivalenceClassInfo> classes = [];
+    private string? query;
+    private Guid? categoryId;
+    private AffixPosition? position;
+    private Guid? brandId;
+    private string? classCode;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private int latestRequest;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var categoryResult = await Catalog.GetCategoriesAsync();
+        var brandResult = await Catalog.GetBrandsAsync();
+        categories = categoryResult.Succeeded ? [.. categoryResult.Value!] : [];
+        brands = brandResult.Succeeded ? [.. brandResult.Value!] : [];
+        await LoadAsync();
+    }
+
+    private Task OnQueryChangedAsync(string? text) { query = text; return LoadAsync(); }
+
+    private Task OnCategoryChangedAsync(Guid? id) { categoryId = id; return LoadAsync(); }
+
+    private Task OnPositionChangedAsync(AffixPosition? value) { position = value; return LoadAsync(); }
+
+    private Task OnBrandChangedAsync(Guid? id) { brandId = id; return LoadAsync(); }
+
+    private Task OnClassChangedAsync(string? code) { classCode = code; return LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        var request = ++latestRequest;
+        loading = true;
+        var result = await Client.SearchAffixesAsync(query?.Trim(), categoryId, position, brandId, null, classCode);
+        var classResult = await Client.GetClassesAsync();
+        if (request != latestRequest)
+        {
+            return;
+        }
+
+        error = result.Succeeded ? null : result.ErrorText;
+        affixes = result.Succeeded ? [.. result.Value!] : [];
+        classes = classResult.Succeeded ? [.. classResult.Value!] : [];
+        loading = false;
+    }
+
+    private Task CreateAsync() => ShowAsync("Yeni ek", new(), "Ek eklendi.");
+
+    private Task EditAsync(AffixDefinitionSummary affix) =>
+        ShowAsync($"Eki düzenle: {affix.Token}", new() { [nameof(AffixFormDialog.Affix)] = affix }, "Ek güncellendi.");
+
+    private async Task ShowAsync(string title, DialogParameters parameters, string successMessage)
+    {
+        parameters[nameof(AffixFormDialog.Categories)] = categories;
+        parameters[nameof(AffixFormDialog.Brands)] = brands;
+        parameters[nameof(AffixFormDialog.Classes)] = classes.Select(c => c.Code).ToList();
+        var dialog = await Dialogs.ShowAsync<AffixFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+            await RefreshAsync();
+        }
+    }
+
+    private async Task DeleteAsync(AffixDefinitionSummary affix)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Eki sil: {affix.Token}",
+            "Kayıt sözlükten silinir; bu eki taşıyan kartlar yeniden hesaplanınca eki tanımsız okunur (Tanımsız Ekler). Pasife almak da aynı sonucu geri alınabilir biçimde verir.",
+            yesText: "Sil",
+            cancelText: "Vazgeç");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var result = await Client.DeleteAffixAsync(affix.Id);
+        Snackbar.Add(result.Succeeded ? "Ek silindi." : result.ErrorText, result.Succeeded ? Severity.Success : Severity.Error);
+        await RefreshAsync();
+    }
+
+    private async Task LoadDefaultsAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<LoadDefaultsDialog>(
+            "Standart ek kodlarını yükle", new DialogParameters { [nameof(LoadDefaultsDialog.Categories)] = categories },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            var categoryResult = await Catalog.GetCategoriesAsync();
+            categories = categoryResult.Succeeded ? [.. categoryResult.Value!] : categories;
+            await RefreshAsync();
+        }
+    }
+
+    private async Task RecomputeAsync()
+    {
+        busy = true;
+        var result = await Client.RecomputeAsync();
+        busy = false;
+        Snackbar.Add(result.Succeeded ? "Bütün kartlar arka planda yeniden hesaplanıyor." : result.ErrorText, result.Succeeded ? Severity.Info : Severity.Error);
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        await LoadAsync();
+        if (badge is not null)
+        {
+            await badge.RefreshAsync();
+        }
+    }
+}

@@ -1,0 +1,119 @@
+@page "/kart-istisnalari"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.EquivalenceView)]
+@inject IEquivalenceClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Kart İstisnaları</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudText Typo="Typo.h4">Kart İstisnaları</MudText>
+        <MudSpacer />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => ShowAsync(null)">Yeni istisna</MudButton>
+        }
+    </MudStack>
+
+    <MudText Typo="Typo.body2" Class="mb-3">
+        Sözlüğün söylediğini iki kart için düzeltir: anahtarları farklı iki kartı eşdeğer yapar, aynı anahtarlı iki kartı ayırır ya da koşullu eş yapar.
+        İstisna anahtarı değiştirmez; Eşdeğerler panelinde “Kart istisnası” nedeniyle görünür.
+    </MudText>
+
+    <div class="mb-3" style="max-width: 480px">
+        <ProductPicker Value="filter" ValueChanged="OnFilterChangedAsync" Label="Karta göre süz" />
+    </div>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="overrides" Loading="loading" Hover="true" Dense="true" T="EquivalenceOverrideSummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Birinci kart</MudTh>
+            <MudTh>İkinci kart</MudTh>
+            <MudTh>Tür</MudTh>
+            <MudTh>Not</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Birinci kart">@ProductChoice.Of(context.ProductA).Text</MudTd>
+            <MudTd DataLabel="İkinci kart">@ProductChoice.Of(context.ProductB).Text</MudTd>
+            <MudTd DataLabel="Tür">
+                <MudChip T="string" Size="Size.Small" Color="@KindColor(context.Kind)">@EquivalenceNames.Of(context.Kind)</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Not">@context.Note</MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle" OnClick="() => ShowAsync(context)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Sil" OnClick="() => DeleteAsync(context)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent><MudText>Kart istisnası yok.</MudText></NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.EquivalenceExceptionsManage);
+
+    private List<EquivalenceOverrideSummary> overrides = [];
+    private ProductChoice? filter;
+    private bool loading = true;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task OnFilterChangedAsync(ProductChoice? choice) { filter = choice; return LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetOverridesAsync(filter?.Id);
+        error = result.Succeeded ? null : result.ErrorText;
+        overrides = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private static Color KindColor(EquivalenceOverrideKind kind) => kind switch
+    {
+        EquivalenceOverrideKind.Equivalent => Color.Success,
+        EquivalenceOverrideKind.NotEquivalent => Color.Error,
+        _ => Color.Warning,
+    };
+
+    private async Task ShowAsync(EquivalenceOverrideSummary? pair)
+    {
+        var dialog = await Dialogs.ShowAsync<OverrideFormDialog>(
+            pair is null ? "Yeni kart istisnası" : "Kart istisnasını düzenle",
+            new DialogParameters { [nameof(OverrideFormDialog.Override)] = pair },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            Snackbar.Add("İstisna kaydedildi.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(EquivalenceOverrideSummary pair)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "İstisnayı sil", $"{pair.ProductA.InternalCode} ile {pair.ProductB.InternalCode} arasındaki istisna silinir; iki kart yeniden sözlüğe göre eşleşir.",
+            yesText: "Sil", cancelText: "Vazgeç");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var result = await Client.DeleteOverrideAsync(pair.Id);
+        Snackbar.Add(result.Succeeded ? "İstisna silindi." : result.ErrorText, result.Succeeded ? Severity.Success : Severity.Error);
+        await LoadAsync();
+    }
+}

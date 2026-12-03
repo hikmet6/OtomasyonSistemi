@@ -1,0 +1,123 @@
+@inject IEquivalenceClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <CategorySelect Categories="Categories" @bind-Value="categoryId" Error="@(submitted && categoryId is null)"
+                                HelperText="Seçilen kategori ve alt kategorilerinde geçerli" />
+            </MudItem>
+            @if (IsRule)
+            {
+                <MudItem xs="6">
+                    <MudTextField @bind-Value="from" Label="Desen" MaxLength="20" HelperText="# bir rakam; ör. 68##" AutoFocus="true"
+                                  Error="@(submitted && string.IsNullOrWhiteSpace(from))" ErrorText="Desen gerekli." Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6">
+                    <MudTextField @bind-Value="to" Label="Yeni desen" MaxLength="20" HelperText="Rakamlar aynı sırayla taşınır; ör. 618##"
+                                  Error="@(submitted && string.IsNullOrWhiteSpace(to))" ErrorText="Desen gerekli." Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+            }
+            else
+            {
+                <MudItem xs="6" sm="4">
+                    <MudTextField @bind-Value="from" Label="Ana kod" MaxLength="80" AutoFocus="true" HelperText="ör. 6806"
+                                  Error="@(submitted && string.IsNullOrWhiteSpace(from))" ErrorText="Ana kod gerekli." Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" sm="4">
+                    <MudTextField @bind-Value="to" Label="Eş kod" MaxLength="80" HelperText="ör. 61806"
+                                  Error="@(submitted && string.IsNullOrWhiteSpace(to))" ErrorText="Eş kod gerekli." Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="BaseCodeAliasKind" @bind-Value="kind" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               HelperText="@(kind == BaseCodeAliasKind.Full ? "Ana kod anahtarda eş koda çevrilir" : "Anahtar değişmez; iki kod koşullu eş")">
+                        @foreach (var option in EquivalenceNames.AliasKinds)
+                        {
+                            <MudSelectItem T="BaseCodeAliasKind" Value="option">@EquivalenceNames.Of(option)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            }
+            <MudItem xs="12">
+                <MudTextField @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public IReadOnlyList<CategorySummary> Categories { get; set; } = [];
+
+    /// <summary>True edits a rule (patterns), false a base-code pair.</summary>
+    [Parameter]
+    public bool IsRule { get; set; }
+
+    [Parameter]
+    public BaseCodeAliasSummary? Alias { get; set; }
+
+    [Parameter]
+    public BaseCodeRuleSummary? Rule { get; set; }
+
+    private bool submitted;
+    private bool busy;
+    private string? error;
+    private Guid? categoryId;
+    private string? from;
+    private string? to;
+    private BaseCodeAliasKind kind = BaseCodeAliasKind.Full;
+    private string? note;
+
+    protected override void OnInitialized()
+    {
+        if (Alias is { } alias)
+        {
+            (categoryId, from, to, kind, note) = (alias.CategoryId, alias.FromCode, alias.ToCode, alias.Kind, alias.Note);
+        }
+        else if (Rule is { } rule)
+        {
+            (categoryId, from, to, note) = (rule.CategoryId, rule.FromPattern, rule.ToPattern, rule.Note);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        submitted = true;
+        if (categoryId is not { } category || string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to))
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var text = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        ApiResult result = IsRule
+            ? Rule is null
+                ? await Client.CreateBaseRuleAsync(new SaveBaseCodeRuleRequest(category, from.Trim(), to.Trim(), text))
+                : await Client.UpdateBaseRuleAsync(Rule.Id, new SaveBaseCodeRuleRequest(category, from.Trim(), to.Trim(), text))
+            : Alias is null
+                ? await Client.CreateBaseAliasAsync(new SaveBaseCodeAliasRequest(category, from.Trim(), to.Trim(), kind, text))
+                : await Client.UpdateBaseAliasAsync(Alias.Id, new SaveBaseCodeAliasRequest(category, from.Trim(), to.Trim(), kind, text));
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

@@ -1,0 +1,87 @@
+@inject IEquivalenceClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <ProductPicker @bind-Value="first" Label="Birinci kart" Error="@(submitted && first is null)" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <ProductPicker @bind-Value="second" Label="İkinci kart" Error="@(submitted && second is null)" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="EquivalenceOverrideKind" @bind-Value="kind" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var option in EquivalenceNames.OverrideKinds)
+                    {
+                        <MudSelectItem T="EquivalenceOverrideKind" Value="option">@EquivalenceNames.Of(option)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="8">
+                <MudTextField @bind-Value="note" Label="Not" MaxLength="500" HelperText="ör. müşteri onayı, ölçü farkı" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+        <MudText Typo="Typo.caption" Class="mt-2">
+            Eşdeğer: iki kart anahtarları farklı olsa da eşdeğer görünür. Değil: aynı anahtarlı iki kart eşdeğer görünmez. Koşullu: Koşullu listesinde görünür.
+        </MudText>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public EquivalenceOverrideSummary? Override { get; set; }
+
+    private bool submitted;
+    private bool busy;
+    private string? error;
+    private ProductChoice? first;
+    private ProductChoice? second;
+    private EquivalenceOverrideKind kind = EquivalenceOverrideKind.Equivalent;
+    private string? note;
+
+    protected override void OnInitialized()
+    {
+        if (Override is { } pair)
+        {
+            first = ProductChoice.Of(pair.ProductA);
+            second = ProductChoice.Of(pair.ProductB);
+            kind = pair.Kind;
+            note = pair.Note;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        submitted = true;
+        if (first is null || second is null)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new SaveEquivalenceOverrideRequest(first.Id, second.Id, kind, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        ApiResult result = Override is null ? await Client.CreateOverrideAsync(request) : await Client.UpdateOverrideAsync(Override.Id, request);
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

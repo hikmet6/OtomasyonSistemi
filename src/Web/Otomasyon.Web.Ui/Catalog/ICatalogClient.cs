@@ -52,7 +52,8 @@ public interface ICatalogClient
     Task<ApiResult<BeltCodePreview>> ParseBeltCodeAsync(string text);
 
     /// <summary>Stock cards, passive ones included; every filter is optional.</summary>
-    Task<ApiResult<IReadOnlyList<ProductSummary>>> SearchProductsAsync(string? query = null, Guid? categoryId = null, Guid? brandId = null);
+    Task<ApiResult<IReadOnlyList<ProductSummary>>> SearchProductsAsync(
+        string? query = null, Guid? categoryId = null, Guid? brandId = null, ParseStatus? parseStatus = null);
 
     Task<ApiResult<ProductSummary>> CreateProductAsync(SaveProductRequest request);
 

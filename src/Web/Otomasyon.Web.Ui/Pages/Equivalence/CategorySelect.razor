@@ -1,0 +1,38 @@
+<MudSelect T="Guid?" Value="Value" ValueChanged="ValueChanged" Label="@Label" Clearable="Clearable"
+           Error="Error" ErrorText="Kategori seçin." HelperText="@HelperText"
+           Variant="Variant.Outlined" Margin="Margin.Dense" Style="@Style">
+    @foreach (var (category, depth) in rows)
+    {
+        <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(new string('—', depth) + (depth > 0 ? " " : string.Empty))@category.Name</MudSelectItem>
+    }
+</MudSelect>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<CategorySummary> Categories { get; set; } = [];
+
+    [Parameter]
+    public Guid? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid?> ValueChanged { get; set; }
+
+    [Parameter]
+    public string Label { get; set; } = "Kategori";
+
+    [Parameter]
+    public bool Clearable { get; set; }
+
+    [Parameter]
+    public bool Error { get; set; }
+
+    [Parameter]
+    public string? HelperText { get; set; }
+
+    [Parameter]
+    public string? Style { get; set; }
+
+    private IReadOnlyList<(CategorySummary Category, int Depth)> rows = [];
+
+    protected override void OnParametersSet() => rows = CatalogNames.InTreeOrder(Categories);
+}

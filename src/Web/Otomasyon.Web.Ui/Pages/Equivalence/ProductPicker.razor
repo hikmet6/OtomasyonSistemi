@@ -1,0 +1,31 @@
+@inject ICatalogClient Client
+
+<MudAutocomplete T="ProductChoice" Value="Value" ValueChanged="ValueChanged" Label="@Label" Clearable="true"
+                 SearchFunc="SearchAsync" ToStringFunc="@(p => p?.Text ?? string.Empty)" MinCharacters="2" DebounceInterval="250"
+                 HelperText="Tam kod, iç kod ya da ad yazın" Error="Error" ErrorText="Kart seçin."
+                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+
+@code {
+    [Parameter]
+    public ProductChoice? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<ProductChoice?> ValueChanged { get; set; }
+
+    [Parameter]
+    public string Label { get; set; } = "Kart";
+
+    [Parameter]
+    public bool Error { get; set; }
+
+    private async Task<IEnumerable<ProductChoice>> SearchAsync(string? text, CancellationToken cancellationToken)
+    {
+        if (text is null || text.Trim().Length < 2)
+        {
+            return [];
+        }
+
+        var result = await Client.SearchProductsAsync(text.Trim());
+        return result.Succeeded ? result.Value!.Take(50).Select(ProductChoice.Of).ToList() : [];
+    }
+}

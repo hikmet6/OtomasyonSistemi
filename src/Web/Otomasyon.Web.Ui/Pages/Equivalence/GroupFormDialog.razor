@@ -1,0 +1,57 @@
+@inject IEquivalenceClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="name" Label="Ad" MaxLength="100" AutoFocus="true" Error="@(submitted && string.IsNullOrWhiteSpace(name))" ErrorText="Ad gerekli."
+                      HelperText="ör. Lityum EP2 gres" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        <MudTextField @bind-Value="note" Label="Not" MaxLength="500" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public EquivalenceGroupSummary? Group { get; set; }
+
+    private bool submitted;
+    private bool busy;
+    private string? error;
+    private string? name;
+    private string? note;
+
+    protected override void OnInitialized() => (name, note) = (Group?.Name, Group?.Note);
+
+    private async Task SaveAsync()
+    {
+        submitted = true;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new SaveEquivalenceGroupRequest(name.Trim(), string.IsNullOrWhiteSpace(note) ? null : note.Trim(), Group?.RowVersion);
+        ApiResult result = Group is null ? await Client.CreateGroupAsync(request) : await Client.UpdateGroupAsync(Group.Id, request);
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

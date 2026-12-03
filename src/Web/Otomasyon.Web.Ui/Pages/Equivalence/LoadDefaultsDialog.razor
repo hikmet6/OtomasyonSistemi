@@ -1,0 +1,115 @@
+@inject IEquivalenceClient Client
+
+<MudDialog>
+    <DialogContent>
+        @if (result is null)
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">
+                Standart ek kodu sözlüğü dört gruptan oluşur. Her grubu bir kategorinize eşleyin; alt kategoriler (Sabit Bilyalı, Eğik Bilyalı…) yoksa
+                seçtiğiniz kategorinin altında açılır. Eşlenmeyen grup atlanır. Yükleme yalnızca eksik kayıtları ekler, var olanı değiştirmez;
+                sistemde adı olmayan markanın satırları atlanır, marka açıldıktan sonra yeniden yükleyince eklenir.
+            </MudText>
+            @foreach (var group in groups)
+            {
+                <MudGrid Spacing="2" Class="mb-1">
+                    <MudItem xs="12" sm="4">
+                        <MudText Typo="Typo.subtitle2" Class="mt-3">@group.Name</MudText>
+                        @if (group.Subcategories.Count > 0)
+                        {
+                            <MudText Typo="Typo.caption">@string.Join(", ", group.Subcategories)</MudText>
+                        }
+                    </MudItem>
+                    <MudItem xs="12" sm="8">
+                        <CategorySelect Categories="Categories" Value="@mapping.GetValueOrDefault(group.Key)" ValueChanged="@(id => Map(group.Key, id))"
+                                        Label="Kategori" Clearable="true" />
+                    </MudItem>
+                </MudGrid>
+            }
+            <MudCheckBox T="bool" @bind-Value="createMissingRoots" Color="Color.Primary"
+                         Label="Eşlenmeyen grupları yeni kök kategori olarak aç (Rulman, Rulman Aksesuarları, Lineer, Kayış)" />
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Success" Class="mb-3">
+                @result.AffixesAdded ek, @result.CategoriesAdded kategori, @result.ClassRelationsAdded sınıf ilişkisi, @result.BaseRulesAdded kural ve
+                @result.BaseAliasesAdded ana kod eşi eklendi. Etkilenen kartlar arka planda yeniden hesaplanır.
+            </MudAlert>
+            @if (result.Skipped.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2">Atlananlar (@result.Skipped.Count)</MudText>
+                <MudSimpleTable Dense="true" Hover="true" Style="max-height: 320px; overflow-y: auto">
+                    <thead><tr><th>Grup</th><th>Kayıt</th><th>Neden</th></tr></thead>
+                    <tbody>
+                        @foreach (var skipped in result.Skipped)
+                        {
+                            <tr><td>@skipped.Group</td><td>@skipped.Item</td><td>@skipped.Reason</td></tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+        }
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (result is null)
+        {
+            <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="LoadAsync">Yükle</MudButton>
+        }
+        else
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="() => MudDialog.Close(DialogResult.Ok(true))">Kapat</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public IReadOnlyList<CategorySummary> Categories { get; set; } = [];
+
+    private IReadOnlyList<EquivalenceDefaultGroup> groups = [];
+    private readonly Dictionary<string, Guid?> mapping = [];
+    private bool createMissingRoots;
+    private bool busy;
+    private string? error;
+    private LoadEquivalenceDefaultsResult? result;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var loaded = await Client.GetDefaultGroupsAsync();
+        groups = loaded.Succeeded ? loaded.Value! : [];
+        error = loaded.Succeeded ? null : loaded.ErrorText;
+
+        // A category already named like a group is offered as its mapping; the owner can change it.
+        foreach (var group in groups)
+        {
+            mapping[group.Key] = Categories.FirstOrDefault(c => c.ParentId is null && string.Equals(c.Name, group.Name, StringComparison.CurrentCultureIgnoreCase))?.Id;
+        }
+    }
+
+    private void Map(string key, Guid? id) => mapping[key] = id;
+
+    private async Task LoadAsync()
+    {
+        busy = true;
+        error = null;
+        var chosen = mapping.Where(m => m.Value is not null).ToDictionary(m => m.Key, m => m.Value!.Value);
+        var loaded = await Client.LoadDefaultsAsync(new LoadEquivalenceDefaultsRequest(chosen, createMissingRoots));
+        busy = false;
+        if (loaded.Succeeded)
+        {
+            result = loaded.Value;
+        }
+        else
+        {
+            error = loaded.ErrorText;
+        }
+    }
+}

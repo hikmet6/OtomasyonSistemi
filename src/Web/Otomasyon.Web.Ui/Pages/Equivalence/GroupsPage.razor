@@ -1,0 +1,117 @@
+@page "/esdeger-gruplari"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.EquivalenceView)]
+@inject IEquivalenceClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Eşdeğer Grupları</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudText Typo="Typo.h4">Eşdeğer Grupları</MudText>
+        <MudSpacer />
+        <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250" Label="Ara" Clearable="true"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 220px" />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => ShowAsync(null)">Yeni grup</MudButton>
+        }
+    </MudStack>
+
+    <MudText Typo="Typo.body2" Class="mb-3">
+        Kodu ayrıştırılmayan (eşdeğerliği elle tutulan) kategorilerde eşdeğer kartlar grupla kurulur: aynı gruptaki kartlar birbirinin eşdeğeridir.
+    </MudText>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="groups" Loading="loading" Hover="true" Dense="true" T="EquivalenceGroupSummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Ad</MudTh>
+            <MudTh>Not</MudTh>
+            <MudTh>Kart sayısı</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ad">@context.Name</MudTd>
+            <MudTd DataLabel="Not">@context.Note</MudTd>
+            <MudTd DataLabel="Kart sayısı">@context.MemberCount</MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Group" Size="Size.Small" title="Kartlar" OnClick="() => MembersAsync(context)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle" OnClick="() => ShowAsync(context)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Sil" OnClick="() => DeleteAsync(context)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent><MudText>Eşdeğer grubu yok.</MudText></NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.EquivalenceExceptionsManage);
+
+    private List<EquivalenceGroupSummary> groups = [];
+    private string? query;
+    private bool loading = true;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task OnQueryChangedAsync(string? text) { query = text; return LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetGroupsAsync(query?.Trim());
+        error = result.Succeeded ? null : result.ErrorText;
+        groups = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private async Task ShowAsync(EquivalenceGroupSummary? group)
+    {
+        var dialog = await Dialogs.ShowAsync<GroupFormDialog>(
+            group is null ? "Yeni eşdeğer grubu" : $"Grubu düzenle: {group.Name}",
+            new DialogParameters { [nameof(GroupFormDialog.Group)] = group },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            Snackbar.Add("Grup kaydedildi.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task MembersAsync(EquivalenceGroupSummary group)
+    {
+        var dialog = await Dialogs.ShowAsync<GroupMembersDialog>(
+            $"Grubun kartları: {group.Name}", new DialogParameters { [nameof(GroupMembersDialog.Group)] = group },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            Snackbar.Add("Grubun kartları kaydedildi.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(EquivalenceGroupSummary group)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Grubu sil: {group.Name}", "Grup silinir; kartları gruptan çıkar ve artık birbirinin eşdeğeri görünmez.", yesText: "Sil", cancelText: "Vazgeç");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var result = await Client.DeleteGroupAsync(group.Id);
+        Snackbar.Add(result.Succeeded ? "Grup silindi." : result.ErrorText, result.Succeeded ? Severity.Success : Severity.Error);
+        await LoadAsync();
+    }
+}

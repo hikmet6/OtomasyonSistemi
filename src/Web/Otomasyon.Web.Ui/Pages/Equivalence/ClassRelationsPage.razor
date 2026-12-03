@@ -1,0 +1,146 @@
+@page "/sinif-iliskileri"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.EquivalenceView)]
+@inject IEquivalenceClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Sınıf İlişkileri</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudText Typo="Typo.h4">Sınıf İlişkileri</MudText>
+        <RecomputeBadge />
+    </MudStack>
+
+    <MudText Typo="Typo.body2" Class="mb-3">
+        İki sınıf koşullu eşdeğerdir: temaslı ve temassız conta (MUHUR-2 ~ MUHUR-2-TEMASSIZ) gibi. Bu sınıflardaki ekleri taşıyan kartlar
+        Eşdeğerler panelinde “Koşullu” listesinde görünür; anahtar değişmez, yeniden hesaplama gerekmez. Sınıflar sözlükteki eklerden seçilir.
+    </MudText>
+
+    @if (canManage(auth.User))
+    {
+        <MudPaper Class="pa-3 mb-3" Outlined="true">
+            <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+                <MudSelect T="string" @bind-Value="classA" Label="Birinci sınıf" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 220px">
+                    @foreach (var info in classes)
+                    {
+                        <MudSelectItem T="string" Value="info.Code">@info.Code</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudText>~</MudText>
+                <MudSelect T="string" @bind-Value="classB" Label="İkinci sınıf" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 220px">
+                    @foreach (var info in classes.Where(c => c.Code != classA))
+                    {
+                        <MudSelectItem T="string" Value="info.Code">@info.Code</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudTextField @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 260px" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                           Disabled="@(busy || classA is null || classB is null)" OnClick="AddAsync">Ekle</MudButton>
+            </MudStack>
+        </MudPaper>
+    }
+
+    <MudSelect T="string" Value="filter" ValueChanged="OnFilterChangedAsync" Label="Sınıfa göre süz" Clearable="true"
+               Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" Style="max-width: 300px">
+        @foreach (var info in classes)
+        {
+            <MudSelectItem T="string" Value="info.Code">@info.Code</MudSelectItem>
+        }
+    </MudSelect>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="relations" Loading="loading" Hover="true" Dense="true" T="ClassRelationSummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Sınıf</MudTh>
+            <MudTh>Koşullu eşi</MudTh>
+            <MudTh>Not</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Sınıf">@context.ClassA</MudTd>
+            <MudTd DataLabel="Koşullu eşi">@context.ClassB</MudTd>
+            <MudTd DataLabel="Not">@context.Note</MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Sil" OnClick="() => DeleteAsync(context)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Sınıf ilişkisi yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.EquivalenceManage);
+
+    private List<ClassRelationSummary> relations = [];
+    private List<EquivalenceClassInfo> classes = [];
+    private string? classA;
+    private string? classB;
+    private string? note;
+    private string? filter;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var classResult = await Client.GetClassesAsync();
+        classes = classResult.Succeeded ? [.. classResult.Value!] : [];
+        await LoadAsync();
+    }
+
+    private Task OnFilterChangedAsync(string? code) { filter = code; return LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetClassRelationsAsync(filter);
+        error = result.Succeeded ? null : result.ErrorText;
+        relations = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private async Task AddAsync()
+    {
+        busy = true;
+        var result = await Client.CreateClassRelationAsync(new SaveClassRelationRequest(classA!, classB!, string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
+        busy = false;
+        if (result.Succeeded)
+        {
+            Snackbar.Add($"{result.Value!.ClassA} ~ {result.Value.ClassB} eklendi.", Severity.Success);
+            (classA, classB, note) = (null, null, null);
+            await LoadAsync();
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+    }
+
+    private async Task DeleteAsync(ClassRelationSummary relation)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "İlişkiyi sil", $"{relation.ClassA} ~ {relation.ClassB} ilişkisi silinir; bu sınıflardaki kartlar artık koşullu eş görünmez.", yesText: "Sil", cancelText: "Vazgeç");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var result = await Client.DeleteClassRelationAsync(relation.Id);
+        Snackbar.Add(result.Succeeded ? "İlişki silindi." : result.ErrorText, result.Succeeded ? Severity.Success : Severity.Error);
+        await LoadAsync();
+    }
+}

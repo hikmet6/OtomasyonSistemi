@@ -1,0 +1,203 @@
+@inject IEquivalenceClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4">
+                    <MudTextField @bind-Value="token" Label="Jeton" MaxLength="20" AutoFocus="@(Affix is null)"
+                                  Error="@(submitted && string.IsNullOrWhiteSpace(token))" ErrorText="Jeton gerekli."
+                                  HelperText="ör. 2RS, ZZ, C3, NU; G# = G ve 1–4 rakam" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" sm="4">
+                    <MudSelect T="AffixPosition" Value="position" ValueChanged="PositionChanged" Label="Konum" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               HelperText="@(position == AffixPosition.Series ? "Ana kodun parçası (NU 206); hep Nötr" : null)">
+                        @foreach (var option in EquivalenceNames.Positions)
+                        {
+                            <MudSelectItem T="AffixPosition" Value="option">@EquivalenceNames.Of(option)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="4">
+                    <MudSelect T="AffixEffect" @bind-Value="effect" Label="Etki" Disabled="@(position == AffixPosition.Series)"
+                               HelperText="Belirleyici ek ayrı ürün yapar; Nötr ek eşdeğerliği değiştirmez" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var option in EquivalenceNames.Effects)
+                        {
+                            <MudSelectItem T="AffixEffect" Value="option">@EquivalenceNames.Of(option)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <CategorySelect Categories="Categories" @bind-Value="categoryId" Error="@(submitted && categoryId is null)"
+                                    HelperText="Seçilen kategori ve alt kategorilerinde geçerli; derin kategorideki kayıt üsttekini ezer" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid?" @bind-Value="brandId" Label="Marka" Clearable="true" HelperText="Boş: her marka; markalı kayıt markasız olanı ezer"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var brand in Brands)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)brand.Id)">@brand.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                @if (position != AffixPosition.Series)
+                {
+                    <MudItem xs="12" sm="8">
+                        <MudSelect T="string" MultiSelection="true" @bind-SelectedValues="classes" Label="Sınıflar"
+                                   HelperText="Aynı sınıftaki ekler eşdeğer okunur (ör. 2RS, 2RSH, DDU → MUHUR-2)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var option in classOptions)
+                            {
+                                <MudSelectItem T="string" Value="option">@option</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudTextField @bind-Value="newClass" Label="Yeni sınıf kodu" MaxLength="40" HelperText="ör. KAPAK-2; Enter ile ekle"
+                                      OnKeyDown="OnNewClassKeyDown" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Add"
+                                      OnAdornmentClick="AddClass" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                }
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="description" Label="Açıklama" MaxLength="200" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+            </MudGrid>
+            <MudSwitch T="bool" @bind-Value="isActive" Color="Color.Primary" Class="mt-2"
+                       Label="@(isActive ? "Aktif" : "Pasif (ayrıştırmada kullanılmaz)")" />
+        </MudForm>
+        <MudText Typo="Typo.caption" Class="mt-2">Kaydedince etkilenen kartların eşdeğerlik anahtarları arka planda yeniden hesaplanır.</MudText>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The entry to edit; null adds a new one.</summary>
+    [Parameter]
+    public AffixDefinitionSummary? Affix { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<CategorySummary> Categories { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<BrandSummary> Brands { get; set; } = [];
+
+    /// <summary>The class codes the dictionary uses (the picker's choices).</summary>
+    [Parameter]
+    public IReadOnlyList<string> Classes { get; set; } = [];
+
+    /// <summary>A new entry filled from the Tanımsız Ekler queue: token, position and category.</summary>
+    [Parameter]
+    public UndefinedAffix? From { get; set; }
+
+    private bool submitted;
+    private bool busy;
+    private string? error;
+
+    private string token = string.Empty;
+    private AffixPosition position = AffixPosition.Suffix;
+    private Guid? categoryId;
+    private Guid? brandId;
+    private IReadOnlyCollection<string> classes = [];
+    private AffixEffect effect = AffixEffect.Neutral;
+    private string? description;
+    private bool isActive = true;
+    private string? newClass;
+    private List<string> classOptions = [];
+
+    protected override void OnInitialized()
+    {
+        if (Affix is { } affix)
+        {
+            token = affix.Token;
+            position = affix.Position;
+            categoryId = affix.CategoryId;
+            brandId = affix.BrandId;
+            classes = [.. affix.Classes];
+            effect = affix.Effect;
+            description = affix.Description;
+            isActive = affix.IsActive;
+        }
+        else if (From is { } from)
+        {
+            token = from.Token;
+            position = from.Position;
+            categoryId = from.RootCategoryId;
+        }
+
+        classOptions = [.. Classes.Union(classes).Order(StringComparer.Ordinal)];
+    }
+
+    private void PositionChanged(AffixPosition value)
+    {
+        position = value;
+        if (value == AffixPosition.Series)
+        {
+            effect = AffixEffect.Neutral;
+            classes = [];
+        }
+    }
+
+    private void AddClass()
+    {
+        // Class codes are upper case in the invariant culture: Turkish culture would turn i into İ.
+        var code = newClass?.Trim().ToUpperInvariant();
+        if (!string.IsNullOrEmpty(code))
+        {
+            if (!classOptions.Contains(code))
+            {
+                classOptions = [.. classOptions.Append(code).Order(StringComparer.Ordinal)];
+            }
+
+            classes = [.. classes.Union([code])];
+            if (effect == AffixEffect.Neutral && Affix is null)
+            {
+                effect = AffixEffect.Determining;
+            }
+        }
+
+        newClass = null;
+    }
+
+    private void OnNewClassKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+        {
+            AddClass();
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        AddClass();
+        submitted = true;
+        if (string.IsNullOrWhiteSpace(token) || categoryId is not { } category)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new SaveAffixDefinitionRequest(
+            token.Trim(), position, category, brandId, [.. classes], effect, string.IsNullOrWhiteSpace(description) ? null : description.Trim(), isActive, Affix?.RowVersion);
+        ApiResult result = Affix is null ? await Client.CreateAffixAsync(request) : await Client.UpdateAffixAsync(Affix.Id, request);
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}
