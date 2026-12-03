@@ -35,15 +35,69 @@ public sealed class BeltLengthTests
         Assert.Null(BeltLength.ToReference(1000, BeltLengthType.La, SPA));
 
     [Fact]
-    public void Halves_are_rounded_away_from_zero_to_the_millimetre()
+    public void The_offset_difference_is_rounded_once_halves_away_from_zero()
     {
         var half = V("HX", BeltKind.Classic, BeltStructure.Plain, 10, BeltLengthType.Li, effective: 0.5m, outer: 1.5m);
 
-        Assert.Equal(1046, BeltLength.ToReference(1000, BeltLengthType.Li, SPA)); // 1045.5
-        Assert.Equal(1000, BeltLength.ToReference(1000, BeltLengthType.Lw, half)); // 999.5
-        Assert.Equal(1000, BeltLength.ToReference(1001, BeltLengthType.La, half)); // 999.5
+        Assert.Equal(1046, BeltLength.ToReference(1000, BeltLengthType.Li, SPA)); // + round(45.5) = + 46
+        Assert.Equal(999, BeltLength.ToReference(1000, BeltLengthType.Lw, half)); // + round(-0.5) = - 1
+        Assert.Equal(999, BeltLength.ToReference(1001, BeltLengthType.La, half)); // + round(-1.5) = - 2
         Assert.Equal(1000, BeltLength.ToReference(1000.4m, BeltLengthType.Li, half));
     }
+
+    public static TheoryData<string, BeltLengthType> RoundTripCases()
+    {
+        var data = new TheoryData<string, BeltLengthType>();
+        foreach (var profile in new[] { "B", "SPC", "SPA", "HALF", "B405" })
+        {
+            foreach (var type in new[] { BeltLengthType.Li, BeltLengthType.Lw, BeltLengthType.La })
+            {
+                data.Add(profile, type);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(RoundTripCases))]
+    public void A_length_shown_in_any_type_reads_back_to_the_same_reference_length(string profileName, BeltLengthType type)
+    {
+        var profile = profileName switch
+        {
+            "B" => B,
+            "SPC" => SPC,
+            "SPA" => SPA with { OuterOffsetMm = 70.5m },
+            "HALF" => V("HALF", BeltKind.Classic, BeltStructure.Plain, 10, BeltLengthType.Li, effective: 0.5m, outer: 1.5m),
+            _ => V("B405", BeltKind.Classic, BeltStructure.Plain, 17, BeltLengthType.Li, effective: 40.5m, outer: 69.5m),
+        };
+
+        for (var reference = 250; reference <= 3000; reference += 7)
+        {
+            var shown = Shown(BeltLength.AllTypes(reference, profile), type);
+
+            Assert.NotNull(shown);
+            Assert.Equal(reference, BeltLength.ToReference(shown.Value, type, profile));
+        }
+    }
+
+    [Fact]
+    public void A_half_millimetre_offset_does_not_drift_between_preview_and_entry()
+    {
+        var b405 = V("B405", BeltKind.Classic, BeltStructure.Plain, 17, BeltLengthType.Li, effective: 40.5m, outer: 69.5m);
+
+        var reference = BeltLength.ToReference(1390, BeltLengthType.Lw, b405)!.Value;
+
+        Assert.Equal(1349, reference); // 1390 + round(-40.5)
+        Assert.Equal(1390, BeltLength.AllTypes(reference, b405).LwMm);
+    }
+
+    private static int? Shown(BeltLengths lengths, BeltLengthType type) => type switch
+    {
+        BeltLengthType.Li => lengths.LiMm,
+        BeltLengthType.Lw => lengths.LwMm,
+        _ => lengths.LaMm,
+    };
 
     [Fact]
     public void A_timing_or_poly_v_length_has_no_type_to_turn_into()
@@ -64,6 +118,6 @@ public sealed class BeltLengthTests
     public void Types_whose_offset_is_missing_stay_empty()
     {
         Assert.Equal(new BeltLengths(null, 1350, null), BeltLength.AllTypes(1350, SPB));
-        Assert.Equal(new BeltLengths(955, 1000, null), BeltLength.AllTypes(1000, SPA)); // 954.5
+        Assert.Equal(new BeltLengths(954, 1000, null), BeltLength.AllTypes(1000, SPA)); // 1000 + round(-45.5)
     }
 }

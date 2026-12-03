@@ -19,6 +19,10 @@ internal static class BeltTestProfiles
     /// <summary>Not a real profile: it is here so that XPB has to win over a shorter code it ends with.</summary>
     public static readonly BeltProfileInfo PB = V("PB", BeltKind.Classic, BeltStructure.Plain, 15, BeltLengthType.Li);
 
+    /// <summary>
+    /// Synthetic: real 3V/5V/8V lengths are written in tenths of an inch, so these two stand only for profile codes
+    /// that start with a digit (and are not in the standard list).
+    /// </summary>
     public static readonly BeltProfileInfo V3 = V("3V", BeltKind.Narrow, BeltStructure.Plain, 9.5m, BeltLengthType.La);
     public static readonly BeltProfileInfo V5 = V("5V", BeltKind.Narrow, BeltStructure.Plain, 16, BeltLengthType.La);
     public static readonly BeltProfileInfo M8 = Other("8M", BeltKind.Timing);

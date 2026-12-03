@@ -201,6 +201,7 @@ public sealed class BeltCodeParserTests
     [InlineData("B 53")]
     [InlineData("b53")]
     [InlineData("B 120")]
+    // Only classic profiles have inch designations (B53); a narrow one with a short number is out of range.
     public void A_profile_with_a_short_number_is_an_inch_designation_not_a_base_code(string text) =>
         Assert.IsType<InchDesignation>(Parse(text), exactMatch: true);
 
@@ -211,6 +212,8 @@ public sealed class BeltCodeParserTests
     [InlineData("SPC Lw", "uzunluğu")]
     [InlineData("SPC 40000", "uzunluğu")]
     [InlineData("B 120 Li", "uzunluğu")]
+    [InlineData("SPC 100", "uzunluğu")]
+    [InlineData("XPB 53", "uzunluğu")]
     [InlineData("PK1200", "kanal")]
     [InlineData("1200-8M", "genişlik")]
     [InlineData("6004", "profil")]
@@ -233,8 +236,9 @@ public sealed class BeltCodeParserTests
         Assert.False(code.Profile.IsActive);
     }
 
+    /// <summary>The parser still reads a size query; whether any profile has that width is the search's concern.</summary>
     [Fact]
-    public void Without_profiles_nothing_but_a_size_query_is_read()
+    public void Without_profiles_a_size_query_is_still_read_but_no_belt_code_is()
     {
         Assert.IsType<UnrecognizedBeltCode>(BeltCodeParser.Parse("SPC5300", []), exactMatch: true);
         Assert.IsType<BeltSizeQuery>(BeltCodeParser.Parse("17x1350", []), exactMatch: true);

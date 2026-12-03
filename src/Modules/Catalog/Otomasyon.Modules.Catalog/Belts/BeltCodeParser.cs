@@ -14,7 +14,7 @@ namespace Otomasyon.Modules.Catalog.Belts;
 /// <item>Poly-V: rib count, profile, length (<c>6PK1200</c>).</item>
 /// <item>Timing: length, profile, width (<c>1200-8M-30</c>), or profile first when separated (<c>8M-1200-30</c>); an <c>HTD</c> prefix is ignored.</item>
 /// <item>Width × length (<c>17x1350</c>, <c>17*1350</c>, <c>17×1350</c>, <c>16,3x1350</c>) is a size query, not a code.</item>
-/// <item>A V profile with a number under 250 and no type (<c>B53</c>) is an inch designation.</item>
+/// <item>A classic profile with a number under 250 and no type (<c>B53</c>) is an inch designation; a narrow one is out of range.</item>
 /// </list>
 /// Profiles are tried longest code first, so <c>BX</c> wins over <c>B</c> and <c>XPB</c> over <c>PB</c>.
 /// </summary>
@@ -185,7 +185,7 @@ internal static partial class BeltCodeParser
         }
 
         var length = Number(digits);
-        if (written is null && length < MinVLength)
+        if (written is null && length < MinVLength && profile.Kind == BeltKind.Classic)
         {
             return new InchDesignation(profile, input.Text);
         }
