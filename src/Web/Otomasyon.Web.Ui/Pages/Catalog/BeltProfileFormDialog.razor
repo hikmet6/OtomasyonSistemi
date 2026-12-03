@@ -5,7 +5,7 @@
         @if (locked)
         {
             <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-                Bu profil ana kodda kullanılıyor: kodu, türü, varsayılan uzunluk tipi ve farkları değiştirilemez (kanonik kodlar bozulur).
+                Bu profil ana kodda kullanılıyor: kodu, türü, varsayılan uzunluk tipi ve girilmiş farkları değiştirilemez (kanonik kodlar bozulur). Boş bir fark bir kez girilebilir.
             </MudAlert>
         }
         <MudForm>
@@ -36,7 +36,7 @@
                 </MudItem>
                 <MudItem xs="6" sm="3">
                     <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="topWidth" Label="Üst genişlik (mm)" Min="0" HideSpinButtons="true"
-                                     HelperText="Ölçü aramasında kullanılır" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                     HelperText="@(IsVBelt ? "Ölçü aramasında kullanılır" : null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 <MudItem xs="6" sm="3">
                     <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="height" Label="Yükseklik (mm)" Min="0" HideSpinButtons="true"
@@ -56,11 +56,11 @@
                     </MudItem>
                     <MudItem xs="6" sm="2">
                         <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="effectiveOffset" Label="Lw − Li (mm)" HideSpinButtons="true"
-                                         Disabled="locked" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                         Disabled="@(locked && Profile!.EffectiveOffsetMm is not null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     </MudItem>
                     <MudItem xs="6" sm="2">
                         <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="outerOffset" Label="La − Li (mm)" HideSpinButtons="true"
-                                         Disabled="locked" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                         Disabled="@(locked && Profile!.OuterOffsetMm is not null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     </MudItem>
                 }
                 else
@@ -152,7 +152,10 @@
 
     private string ProfileCode(Guid id) => Profiles.FirstOrDefault(p => p.Id == id)?.Code ?? string.Empty;
 
-    /// <summary>A V belt starts with its usual length type (classic Li, narrow Lw); timing and poly-V have none and no offsets.</summary>
+    /// <summary>
+    /// A V belt starts with its usual length type (classic Li, narrow Lw); timing and poly-V have no length type, no
+    /// offsets and no V-belt width or height (a size search reads only classic and narrow profiles).
+    /// </summary>
     private void KindChanged(BeltKind value)
     {
         kind = value;
@@ -165,6 +168,7 @@
         {
             lengthType = null;
             effectiveOffset = outerOffset = null;
+            topWidth = height = null;
         }
     }
 

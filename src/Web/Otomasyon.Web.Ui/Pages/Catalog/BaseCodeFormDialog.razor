@@ -1,4 +1,5 @@
 @inject ICatalogClient Client
+@implements IDisposable
 
 <MudDialog>
     <DialogContent>
@@ -13,13 +14,14 @@
 
             @if (IsBelt)
             {
-                <MudTextField T="string" Value="code" ValueChanged="OnBeltCodeChanged" Immediate="true" DebounceInterval="300" OnDebounceIntervalElapsed="PreviewAsync"
+                <MudTextField T="string" Value="code" ValueChanged="OnBeltCodeChangedAsync" Immediate="true"
                               Label="Kayış kodu" Error="@(submitted && string.IsNullOrWhiteSpace(code))" ErrorText="Kayış kodu gerekli." MaxLength="60"
                               HelperText="ör. SPC 5300 Lw, B 1350 Li, BX 1350, 6PK1200, 1200-8M-30. Uzunluk tipi yazılmazsa profilin varsayılanı alınır."
                               AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
                 @if (preview is not null)
                 {
-                    <MudAlert Severity="@(preview.Kind == BeltParseKind.Code && preview.ProfileIsActive ? Severity.Success : Severity.Warning)" Dense="true" Class="mt-2">
+                    <MudAlert Severity="@(preview.Kind == BeltParseKind.Code && preview.ProfileIsActive ? Severity.Success : Severity.Warning)" Dense="true" Class="mt-2"
+                              Style="@(previewStale ? "opacity: 0.5" : null)">
                         @PreviewText(preview)
                     </MudAlert>
                 }
@@ -100,8 +102,11 @@
     private IReadOnlyList<(CategorySummary Category, int Depth)> categoryRows = [];
     private BeltCodePreview? preview;
 
-    // Previews can come back out of order while typing; only the newest one is shown.
+    // Previews can come back out of order while typing; only the newest one is shown, and typing makes the one shown
+    // stale (greyed) until the preview of the new text arrives.
     private int latestPreview;
+    private bool previewStale;
+    private CancellationTokenSource? typing;
 
     private bool isEdit => BaseCode is not null;
 
@@ -142,15 +147,38 @@
         }
     }
 
-    private void OnBeltCodeChanged(string? text) => code = text ?? string.Empty;
+    /// <summary>
+    /// Takes every keystroke at once, so Kaydet always sends what is in the field, and asks for a preview 300 ms after
+    /// typing stops.
+    /// </summary>
+    private async Task OnBeltCodeChangedAsync(string? text)
+    {
+        code = text ?? string.Empty;
+        latestPreview++;
+        previewStale = preview is not null;
+        typing?.Cancel();
+        typing?.Dispose();
+        typing = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, typing.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
 
-    /// <summary>Reads the belt code on the server 300 ms after typing stops: profile, lengths in each type, canonical code.</summary>
+        await PreviewAsync(code);
+    }
+
+    /// <summary>Reads the belt code on the server: profile, lengths in each type, canonical code.</summary>
     private async Task PreviewAsync(string? text)
     {
         var request = ++latestPreview;
         if (string.IsNullOrWhiteSpace(text))
         {
             preview = null;
+            previewStale = false;
             return;
         }
 
@@ -158,6 +186,7 @@
         if (request == latestPreview)
         {
             preview = result.Succeeded ? result.Value : new BeltCodePreview(BeltParseKind.Unrecognized, Message: result.ErrorText);
+            previewStale = false;
         }
     }
 
@@ -252,5 +281,11 @@
         {
             error = result.ErrorText;
         }
+    }
+
+    public void Dispose()
+    {
+        typing?.Cancel();
+        typing?.Dispose();
     }
 }

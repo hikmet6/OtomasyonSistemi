@@ -37,8 +37,8 @@
                 </MudItem>
                 <MudItem xs="12" sm="6">
                     <MudSelect T="CodeScheme" @bind-Value="codeScheme" Label="Kod şeması"
-                               HelperText="@(codeScheme == CodeScheme.Belt ? "Ana kod profil ve uzunluktan okunur (SPC 5300 Lw, 6PK1200, 1200-8M-30)" : "Ana kod yazıldığı gibi normalize edilir")"
-                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                               HelperText="@SchemeHelp"
+                               Disabled="hasBaseCodes" Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var scheme in CatalogNames.CodeSchemes)
                         {
                             <MudSelectItem T="CodeScheme" Value="scheme">@CatalogNames.Of(scheme)</MudSelectItem>
@@ -135,6 +135,13 @@
 
     private bool isEdit => Category is not null;
 
+    /// <summary>The category has base codes, read in its scheme: the scheme can no longer change (the API refuses it too).</summary>
+    private bool hasBaseCodes;
+
+    private string SchemeHelp => hasBaseCodes
+        ? "Ana kodu olan kategorinin kod şeması değiştirilemez"
+        : codeScheme == CodeScheme.Belt ? "Ana kod profil ve uzunluktan okunur (SPC 5300 Lw, 6PK1200, 1200-8M-30)" : "Ana kod yazıldığı gibi normalize edilir";
+
     protected override void OnInitialized()
     {
         // A category cannot move under itself or one of its own descendants.
@@ -166,6 +173,15 @@
         }
 
         parentChoices = [.. CatalogNames.InTreeOrder(Categories).Where(row => !blocked.Contains(row.Category.Id))];
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Category is not null)
+        {
+            var baseCodes = await Client.SearchBaseCodesAsync(categoryId: Category.Id);
+            hasBaseCodes = baseCodes.Succeeded && baseCodes.Value!.Count > 0;
+        }
     }
 
     /// <summary>A new subcategory starts with its parent's code scheme; the scheme is not inherited after that.</summary>
