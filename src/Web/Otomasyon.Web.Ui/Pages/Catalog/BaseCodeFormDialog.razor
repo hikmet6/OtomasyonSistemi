@@ -3,40 +3,58 @@
 <MudDialog>
     <DialogContent>
         <MudForm>
-            <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChanged" Label="Kategori"
+            <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Label="Kategori"
                        Error="@(submitted && categoryId is null)" ErrorText="Kategori seçin." Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var (category, depth) in categoryRows)
                 {
                     <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(new string('—', depth) + (depth > 0 ? " " : string.Empty))@category.Name</MudSelectItem>
                 }
             </MudSelect>
-            <MudTextField @bind-Value="code" Label="Ana kod" Error="@(submitted && string.IsNullOrWhiteSpace(code))" ErrorText="Ana kod gerekli." MaxLength="60"
-                          HelperText="ör. 6004, SPC 5300 Lw. Boşluk, tire ve nokta karşılaştırmada önemsizdir."
-                          AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
 
-            @if (CurrentAttributes.Count > 0)
+            @if (IsBelt)
             {
-                <MudText Typo="Typo.subtitle2" Class="mt-3">Özellikler</MudText>
-                @foreach (var attribute in CurrentAttributes)
+                <MudTextField T="string" Value="code" ValueChanged="OnBeltCodeChanged" Immediate="true" DebounceInterval="300" OnDebounceIntervalElapsed="PreviewAsync"
+                              Label="Kayış kodu" Error="@(submitted && string.IsNullOrWhiteSpace(code))" ErrorText="Kayış kodu gerekli." MaxLength="60"
+                              HelperText="ör. SPC 5300 Lw, B 1350 Li, BX 1350, 6PK1200, 1200-8M-30. Uzunluk tipi yazılmazsa profilin varsayılanı alınır."
+                              AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+                @if (preview is not null)
                 {
-                    var row = values[attribute.Id];
-                    if (attribute.ValueType == AttributeValueType.Number)
+                    <MudAlert Severity="@(preview.Kind == BeltParseKind.Code && preview.ProfileIsActive ? Severity.Success : Severity.Warning)" Dense="true" Class="mt-2">
+                        @PreviewText(preview)
+                    </MudAlert>
+                }
+                <MudText Typo="Typo.body2" Class="mt-3">Kayış kategorisinde ölçüler koddan okunur; özellik değeri girilmez.</MudText>
+            }
+            else
+            {
+                <MudTextField @bind-Value="code" Label="Ana kod" Error="@(submitted && string.IsNullOrWhiteSpace(code))" ErrorText="Ana kod gerekli." MaxLength="60"
+                              HelperText="ör. 6004, 6204 2RS. Boşluk, tire ve nokta karşılaştırmada önemsizdir."
+                              AutoFocus="@(!isEdit)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+
+                @if (CurrentAttributes.Count > 0)
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-3">Özellikler</MudText>
+                    @foreach (var attribute in CurrentAttributes)
                     {
-                        <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="row.Number" Label="@Label(attribute)" HideSpinButtons="true"
-                                         HelperText="@(attribute.IncludedInBaseCode ? "Ana kodu oluşturan özellik" : null)"
-                                         Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
-                    }
-                    else
-                    {
-                        <MudTextField T="string" @bind-Value="row.Text" Label="@Label(attribute)" MaxLength="100"
-                                      HelperText="@(attribute.IncludedInBaseCode ? "Ana kodu oluşturan özellik" : null)"
-                                      Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+                        var row = values[attribute.Id];
+                        if (attribute.ValueType == AttributeValueType.Number)
+                        {
+                            <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="row.Number" Label="@Label(attribute)" HideSpinButtons="true"
+                                             HelperText="@(attribute.IncludedInBaseCode ? "Ana kodu oluşturan özellik" : null)"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+                        }
+                        else
+                        {
+                            <MudTextField T="string" @bind-Value="row.Text" Label="@Label(attribute)" MaxLength="100"
+                                          HelperText="@(attribute.IncludedInBaseCode ? "Ana kodu oluşturan özellik" : null)"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+                        }
                     }
                 }
-            }
-            else if (categoryId is not null)
-            {
-                <MudText Typo="Typo.body2" Class="mt-3">Bu kategorinin özellik şablonu boş.</MudText>
+                else if (categoryId is not null)
+                {
+                    <MudText Typo="Typo.body2" Class="mt-3">Bu kategorinin özellik şablonu boş.</MudText>
+                }
             }
         </MudForm>
 
@@ -80,13 +98,19 @@
     private Guid? categoryId;
     private readonly Dictionary<Guid, ValueRow> values = [];
     private IReadOnlyList<(CategorySummary Category, int Depth)> categoryRows = [];
+    private BeltCodePreview? preview;
+
+    // Previews can come back out of order while typing; only the newest one is shown.
+    private int latestPreview;
 
     private bool isEdit => BaseCode is not null;
+
+    private bool IsBelt => Categories.FirstOrDefault(c => c.Id == categoryId)?.CodeScheme == CodeScheme.Belt;
 
     private IReadOnlyList<AttributeDefinitionInfo> CurrentAttributes =>
         Categories.FirstOrDefault(c => c.Id == categoryId)?.Attributes ?? [];
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         categoryRows = CatalogNames.InTreeOrder(Categories);
         categoryId = BaseCode?.CategoryId ?? DefaultCategoryId;
@@ -100,12 +124,83 @@
                 row.Text = value.TextValue;
             }
         }
+
+        if (IsBelt && code.Length > 0)
+        {
+            await PreviewAsync(code);
+        }
     }
 
-    private void OnCategoryChanged(Guid? id)
+    private async Task OnCategoryChangedAsync(Guid? id)
     {
         categoryId = id;
         ResetValues();
+        preview = null;
+        if (IsBelt && !string.IsNullOrWhiteSpace(code))
+        {
+            await PreviewAsync(code);
+        }
+    }
+
+    private void OnBeltCodeChanged(string? text) => code = text ?? string.Empty;
+
+    /// <summary>Reads the belt code on the server 300 ms after typing stops: profile, lengths in each type, canonical code.</summary>
+    private async Task PreviewAsync(string? text)
+    {
+        var request = ++latestPreview;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            preview = null;
+            return;
+        }
+
+        var result = await Client.ParseBeltCodeAsync(text.Trim());
+        if (request == latestPreview)
+        {
+            preview = result.Succeeded ? result.Value : new BeltCodePreview(BeltParseKind.Unrecognized, Message: result.ErrorText);
+        }
+    }
+
+    /// <summary>"Profil SPC · Lw 5300 · Li 5244 · La 5338 · Ana kod SPC5300LW", or why the text is not a base code.</summary>
+    private static string PreviewText(BeltCodePreview p)
+    {
+        if (p.Kind != BeltParseKind.Code)
+        {
+            return p.Message ?? string.Empty;
+        }
+
+        var parts = new List<string> { $"Profil {p.ProfileCode}" };
+        switch (p.BeltKind)
+        {
+            case BeltKind.PolyV:
+                parts.Add($"{p.RibCount} kanal");
+                parts.Add($"Uzunluk {p.ReferenceLengthMm}");
+                break;
+            case BeltKind.Timing:
+                parts.Add($"Uzunluk {p.ReferenceLengthMm} (adım boyu)");
+                parts.Add($"Genişlik {p.WidthMm}");
+                break;
+            default:
+                parts.Add($"{p.ReferenceLengthType} {p.ReferenceLengthMm}");
+                foreach (var (type, length) in new[] { (BeltLengthType.Li, p.LiMm), (BeltLengthType.Lw, p.LwMm), (BeltLengthType.La, p.LaMm) })
+                {
+                    if (type != p.ReferenceLengthType)
+                    {
+                        parts.Add(length is { } mm ? $"{type} {mm}" : $"{type} (fark girilmemiş)");
+                    }
+                }
+
+                if (!p.LengthTypeExplicit)
+                {
+                    parts.Add($"tip yazılmadı, {p.ReferenceLengthType} alındı");
+                }
+
+                break;
+        }
+
+        parts.Add($"Ana kod {p.CanonicalCode}");
+        var text = string.Join(" · ", parts);
+        return p.ProfileIsActive ? text : $"{text}. {p.Message}";
     }
 
     private void ResetValues()
@@ -131,15 +226,17 @@
         busy = true;
         error = null;
 
-        // Only the attributes that were filled in are sent.
-        var filled = CurrentAttributes
-            .Select(a => (Attribute: a, Row: values[a.Id]))
-            .Where(x => x.Attribute.ValueType == AttributeValueType.Number ? x.Row.Number is not null : !string.IsNullOrWhiteSpace(x.Row.Text))
-            .Select(x => new AttributeValue(
-                x.Attribute.Id,
-                x.Attribute.ValueType == AttributeValueType.Number ? x.Row.Number : null,
-                x.Attribute.ValueType == AttributeValueType.Text ? x.Row.Text!.Trim() : null))
-            .ToList();
+        // Only the attributes that were filled in are sent; a belt base code takes none.
+        List<AttributeValue> filled = IsBelt
+            ? []
+            : CurrentAttributes
+                .Select(a => (Attribute: a, Row: values[a.Id]))
+                .Where(x => x.Attribute.ValueType == AttributeValueType.Number ? x.Row.Number is not null : !string.IsNullOrWhiteSpace(x.Row.Text))
+                .Select(x => new AttributeValue(
+                    x.Attribute.Id,
+                    x.Attribute.ValueType == AttributeValueType.Number ? x.Row.Number : null,
+                    x.Attribute.ValueType == AttributeValueType.Text ? x.Row.Text!.Trim() : null))
+                .ToList();
         var request = new SaveBaseCodeRequest(code.Trim(), category, filled);
 
         ApiResult result = BaseCode is null

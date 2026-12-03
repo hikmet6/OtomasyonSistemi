@@ -35,6 +35,22 @@ public interface ICatalogClient
 
     Task<ApiResult<BaseCodeSummary>> UpdateBaseCodeAsync(Guid id, SaveBaseCodeRequest request);
 
+    /// <summary>Every belt profile, passive ones included.</summary>
+    Task<ApiResult<IReadOnlyList<BeltProfileSummary>>> GetBeltProfilesAsync();
+
+    Task<ApiResult<BeltProfileSummary>> CreateBeltProfileAsync(SaveBeltProfileRequest request);
+
+    Task<ApiResult<BeltProfileSummary>> UpdateBeltProfileAsync(Guid id, SaveBeltProfileRequest request);
+
+    /// <summary>Deletes a profile no base code uses; a used one is refused (make it passive instead).</summary>
+    Task<ApiResult> DeleteBeltProfileAsync(Guid id);
+
+    /// <summary>Adds the standard profiles that are missing; the ones already there are left as they are.</summary>
+    Task<ApiResult<LoadDefaultBeltProfilesResult>> LoadDefaultBeltProfilesAsync();
+
+    /// <summary>How a belt text reads (the live preview); nothing is saved.</summary>
+    Task<ApiResult<BeltCodePreview>> ParseBeltCodeAsync(string text);
+
     /// <summary>Stock cards, passive ones included; every filter is optional.</summary>
     Task<ApiResult<IReadOnlyList<ProductSummary>>> SearchProductsAsync(string? query = null, Guid? categoryId = null, Guid? brandId = null);
 

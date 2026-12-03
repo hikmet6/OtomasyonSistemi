@@ -38,6 +38,22 @@ internal sealed class HttpCatalogClient(HttpClient http) : ICatalogClient
 
     public Task<ApiResult<BaseCodeSummary>> UpdateBaseCodeAsync(Guid id, SaveBaseCodeRequest request) => api.SendAsync<BaseCodeSummary>(HttpMethod.Put, $"api/base-codes/{id}", request);
 
+    public Task<ApiResult<IReadOnlyList<BeltProfileSummary>>> GetBeltProfilesAsync() => api.GetListAsync<BeltProfileSummary>("api/belt-profiles");
+
+    public Task<ApiResult<BeltProfileSummary>> CreateBeltProfileAsync(SaveBeltProfileRequest request) =>
+        api.SendAsync<BeltProfileSummary>(HttpMethod.Post, "api/belt-profiles", request);
+
+    public Task<ApiResult<BeltProfileSummary>> UpdateBeltProfileAsync(Guid id, SaveBeltProfileRequest request) =>
+        api.SendAsync<BeltProfileSummary>(HttpMethod.Put, $"api/belt-profiles/{id}", request);
+
+    public Task<ApiResult> DeleteBeltProfileAsync(Guid id) => api.DeleteAsync($"api/belt-profiles/{id}");
+
+    public Task<ApiResult<LoadDefaultBeltProfilesResult>> LoadDefaultBeltProfilesAsync() =>
+        api.SendAsync<LoadDefaultBeltProfilesResult>(HttpMethod.Post, "api/belt-profiles/load-defaults", new { });
+
+    public Task<ApiResult<BeltCodePreview>> ParseBeltCodeAsync(string text) =>
+        api.GetAsync<BeltCodePreview>("api/belt-codes/parse" + Query(("text", text)));
+
     public Task<ApiResult<IReadOnlyList<ProductSummary>>> SearchProductsAsync(string? query = null, Guid? categoryId = null, Guid? brandId = null) =>
         api.GetListAsync<ProductSummary>("api/products" + Query(("q", query), ("categoryId", categoryId?.ToString()), ("brandId", brandId?.ToString())));
 

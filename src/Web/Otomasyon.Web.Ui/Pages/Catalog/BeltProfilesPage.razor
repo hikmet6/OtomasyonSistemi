@@ -1,0 +1,190 @@
+@page "/kayis-profilleri"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.ProductsView)]
+@inject ICatalogClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Kayış Profilleri</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudText Typo="Typo.h4">Kayış Profilleri</MudText>
+        <MudSpacer />
+        @if (canManage(auth.User))
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlaylistAdd" Disabled="busy"
+                       OnClick="LoadDefaultsAsync">Standart profilleri yükle</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="CreateAsync">Yeni profil</MudButton>
+        }
+    </MudStack>
+
+    <MudText Typo="Typo.body2" Class="mb-3">
+        Kayış kategorilerindeki ana kodlar bu tabloya göre okunur (SPC 5300 Lw, B 1350 Li, 6PK1200, 1200-8M-30). Uzunluk tipi yazılmazsa
+        profilin varsayılan tipi kullanılır; başka tipte yazılan uzunluk Lw−Li ve La−Li farklarıyla çevrilir. Farkı girilmemiş profilde çeviri yapılmaz.
+        Üst genişlik ölçü aramasında kullanılır (17x1350 → B ve BX). Ana kodda kullanılan profilin kodu, türü, varsayılan tipi ve farkları değişmez; silinemez, pasife alınır.
+    </MudText>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="profiles" Loading="loading" Hover="true" Dense="true" T="BeltProfileSummary" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Kod</MudTh>
+            <MudTh>Tür</MudTh>
+            <MudTh>Yapı</MudTh>
+            <MudTh>Üst genişlik</MudTh>
+            <MudTh>Yükseklik</MudTh>
+            <MudTh>Varsayılan tip</MudTh>
+            <MudTh>Lw−Li</MudTh>
+            <MudTh>La−Li</MudTh>
+            <MudTh>Eş profiller</MudTh>
+            <MudTh>Durum</MudTh>
+            @if (canManage(auth.User))
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Kod">@context.Code</MudTd>
+            <MudTd DataLabel="Tür">@CatalogNames.Of(context.Kind)</MudTd>
+            <MudTd DataLabel="Yapı">@CatalogNames.Of(context.Structure)</MudTd>
+            <MudTd DataLabel="Üst genişlik">@Millimetres(context.TopWidthMm)</MudTd>
+            <MudTd DataLabel="Yükseklik">@Millimetres(context.HeightMm)</MudTd>
+            <MudTd DataLabel="Varsayılan tip">@LengthTypeText(context)</MudTd>
+            <MudTd DataLabel="Lw−Li">@Offset(context, context.EffectiveOffsetMm)</MudTd>
+            <MudTd DataLabel="La−Li">@Offset(context, context.OuterOffsetMm)</MudTd>
+            <MudTd DataLabel="Eş profiller">
+                @foreach (var id in context.EquivalentProfileIds)
+                {
+                    <MudChip T="string" Size="Size.Small" title="Koşullu eşdeğer">@ProfileCode(id)</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">
+                    @(context.IsActive ? "Aktif" : "Pasif")
+                </MudChip>
+                @if (context.IsUsed)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" title="Ana kodda kullanılıyor">Kullanımda</MudChip>
+                }
+            </MudTd>
+            @if (canManage(auth.User))
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle"
+                                   OnClick="() => EditAsync(context)" />
+                    @if (!context.IsUsed)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Sil"
+                                       OnClick="() => DeleteAsync(context)" />
+                    }
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Kayış profili yok. “Standart profilleri yükle” ile standart listeyi ekleyebilirsiniz.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
+        user => user.HasPermission(CatalogPermissions.DefinitionsManage);
+
+    private List<BeltProfileSummary> profiles = [];
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetBeltProfilesAsync();
+        error = result.Succeeded ? null : result.ErrorText;
+        profiles = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private static string Millimetres(decimal? value) => value is { } mm ? mm.ToString("0.##", CatalogNames.Culture) + " mm" : string.Empty;
+
+    private static string LengthTypeText(BeltProfileSummary profile) => profile.Kind switch
+    {
+        BeltKind.Timing => "Adım boyu",
+        BeltKind.PolyV => "Lw (çevrilmez)",
+        _ => CatalogNames.Of(profile.DefaultLengthType),
+    };
+
+    private static string Offset(BeltProfileSummary profile, decimal? value) =>
+        profile.Kind is BeltKind.Timing or BeltKind.PolyV ? string.Empty
+        : value is { } mm ? mm.ToString("0.##", CatalogNames.Culture)
+        : "girilmemiş";
+
+    private string ProfileCode(Guid id) => profiles.FirstOrDefault(p => p.Id == id)?.Code ?? "?";
+
+    private async Task LoadDefaultsAsync()
+    {
+        busy = true;
+        var result = await Client.LoadDefaultBeltProfilesAsync();
+        busy = false;
+        if (!result.Succeeded)
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+            return;
+        }
+
+        var added = result.Value!.AddedCodes;
+        Snackbar.Add(
+            added.Count == 0 ? "Standart profillerin hepsi zaten var." : $"{added.Count} profil eklendi: {string.Join(", ", added)}. Lw−Li ve La−Li farklarını girin.",
+            added.Count == 0 ? Severity.Info : Severity.Success);
+        await LoadAsync();
+    }
+
+    private Task CreateAsync() =>
+        ShowAsync("Yeni kayış profili", new() { [nameof(BeltProfileFormDialog.Profiles)] = profiles }, "Profil oluşturuldu.");
+
+    private Task EditAsync(BeltProfileSummary profile) =>
+        ShowAsync(
+            $"Profili düzenle: {profile.Code}",
+            new() { [nameof(BeltProfileFormDialog.Profile)] = profile, [nameof(BeltProfileFormDialog.Profiles)] = profiles },
+            "Profil güncellendi.");
+
+    private async Task ShowAsync(string title, DialogParameters parameters, string successMessage)
+    {
+        var dialog = await Dialogs.ShowAsync<BeltProfileFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(BeltProfileSummary profile)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Profili sil: {profile.Code}",
+            "Profil ve eş profil bağlantıları silinir. Hiçbir ana kod bu profili kullanmıyor.",
+            yesText: "Sil",
+            cancelText: "Vazgeç");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var result = await Client.DeleteBeltProfileAsync(profile.Id);
+        if (result.Succeeded)
+        {
+            Snackbar.Add("Profil silindi.", Severity.Success);
+            await LoadAsync();
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+    }
+}

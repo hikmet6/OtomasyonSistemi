@@ -19,7 +19,7 @@
 
     <MudStack Row="true" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
         <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250"
-                      Label="Ara" Placeholder="Ana kod (boşluk, tire ve nokta önemsiz)"
+                      Label="Ara" Placeholder="Ana kod ya da kayış ölçüsü (17x1350)"
                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                       Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="min-width: 260px" />
         <MudSelect T="Guid?" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Label="Kategori" Clearable="true"
@@ -57,6 +57,12 @@
         <HeaderContent>
             <MudTh>Ana kod</MudTh>
             <MudTh>Kategori</MudTh>
+            @if (anyBelt)
+            {
+                <MudTh>Profil</MudTh>
+                <MudTh>Uzunluk</MudTh>
+                <MudTh>Tip</MudTh>
+            }
             <MudTh>Özellikler</MudTh>
             @if (canManage(auth.User))
             {
@@ -66,6 +72,12 @@
         <RowTemplate>
             <MudTd DataLabel="Ana kod">@context.Code</MudTd>
             <MudTd DataLabel="Kategori">@CategoryName(context.CategoryId)</MudTd>
+            @if (anyBelt)
+            {
+                <MudTd DataLabel="Profil">@context.Belt?.ProfileCode</MudTd>
+                <MudTd DataLabel="Uzunluk" title="@LengthsHint(context.Belt)">@BeltLengthText(context.Belt)</MudTd>
+                <MudTd DataLabel="Tip">@BeltTypeText(context.Belt)</MudTd>
+            }
             <MudTd DataLabel="Özellikler">
                 @foreach (var text in ValueTexts(context))
                 {
@@ -100,6 +112,7 @@
     private decimal? max;
     private bool loading = true;
     private string? error;
+    private bool anyBelt;
 
     // Answers can arrive out of order while typing; only the newest request may update the table.
     private int latestRequest;
@@ -130,6 +143,28 @@
             }
         }
     }
+
+    /// <summary>The reference length, with the rib count (poly-V) or width (timing) next to it.</summary>
+    private static string BeltLengthText(BeltSpecSummary? belt) => belt switch
+    {
+        null => string.Empty,
+        { RibCount: { } ribs } => $"{belt.ReferenceLengthMm} mm · {ribs} kanal",
+        { WidthMm: { } width } => $"{belt.ReferenceLengthMm} mm · {width} mm genişlik",
+        _ => $"{belt.ReferenceLengthMm} mm",
+    };
+
+    private static string BeltTypeText(BeltSpecSummary? belt) => belt switch
+    {
+        null => string.Empty,
+        { Kind: BeltKind.Timing } => "Adım boyu",
+        { LengthType: { } type } => type.ToString(),
+        _ => string.Empty,
+    };
+
+    /// <summary>The same length in each length type, as a hover hint (a type whose offset is missing is left out).</summary>
+    private static string LengthsHint(BeltSpecSummary? belt) =>
+        belt is null ? string.Empty
+        : string.Join(" · ", new[] { ("Li", belt.LiMm), ("Lw", belt.LwMm), ("La", belt.LaMm) }.Where(x => x.Item2 is not null).Select(x => $"{x.Item1} {x.Item2}"));
 
     private Task OnQueryChangedAsync(string? text)
     {
@@ -177,6 +212,7 @@
 
         error = result.Succeeded ? null : result.ErrorText;
         baseCodes = result.Succeeded ? [.. result.Value!] : [];
+        anyBelt = baseCodes.Any(b => b.Belt is not null);
         loading = false;
     }
 

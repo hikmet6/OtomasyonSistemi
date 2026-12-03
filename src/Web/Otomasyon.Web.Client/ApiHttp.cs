@@ -77,6 +77,19 @@ internal sealed class ApiHttp(HttpClient http)
         }
     }
 
+    public async Task<ApiResult> DeleteAsync(string url)
+    {
+        try
+        {
+            using var response = await http.DeleteAsync(url);
+            return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await ErrorsAsync(response));
+        }
+        catch (HttpRequestException)
+        {
+            return ApiResult.Failed([ConnectionError]);
+        }
+    }
+
     private Task<HttpResponseMessage> SendRequestAsync(HttpMethod method, string url, object body) =>
         http.SendAsync(new HttpRequestMessage(method, url) { Content = JsonContent.Create(body, body.GetType()) });
 

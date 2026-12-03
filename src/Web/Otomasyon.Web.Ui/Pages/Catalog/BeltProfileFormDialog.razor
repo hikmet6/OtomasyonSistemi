@@ -1,0 +1,200 @@
+@inject ICatalogClient Client
+
+<MudDialog>
+    <DialogContent>
+        @if (locked)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Bu profil ana kodda kullanılıyor: kodu, türü, varsayılan uzunluk tipi ve farkları değiştirilemez (kanonik kodlar bozulur).
+            </MudAlert>
+        }
+        <MudForm>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4">
+                    <MudTextField @bind-Value="code" Label="Kod" Error="@(submitted && string.IsNullOrWhiteSpace(code))" ErrorText="Kod gerekli." MaxLength="20"
+                                  HelperText="ör. SPC, BX, 8M, PK" Disabled="locked" AutoFocus="@(Profile is null)"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" sm="4">
+                    <MudSelect T="BeltKind" Value="kind" ValueChanged="KindChanged" Label="Tür" Disabled="locked"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var option in CatalogNames.BeltKinds)
+                        {
+                            <MudSelectItem T="BeltKind" Value="option">@CatalogNames.Of(option)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="4">
+                    <MudSelect T="BeltStructure?" @bind-Value="structure" Label="Yapı" Clearable="@(!IsVBelt)"
+                               Error="@(submitted && IsVBelt && structure is null)" ErrorText="V kayışta yapı seçin."
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var option in CatalogNames.BeltStructures)
+                        {
+                            <MudSelectItem T="BeltStructure?" Value="@((BeltStructure?)option)">@CatalogNames.Of(option)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="topWidth" Label="Üst genişlik (mm)" Min="0" HideSpinButtons="true"
+                                     HelperText="Ölçü aramasında kullanılır" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="height" Label="Yükseklik (mm)" Min="0" HideSpinButtons="true"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                @if (IsVBelt)
+                {
+                    <MudItem xs="12" sm="2">
+                        <MudSelect T="BeltLengthType?" @bind-Value="lengthType" Label="Varsayılan tip" Disabled="locked"
+                                   Error="@(submitted && lengthType is null)" ErrorText="Tip seçin."
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var option in CatalogNames.BeltLengthTypes)
+                            {
+                                <MudSelectItem T="BeltLengthType?" Value="@((BeltLengthType?)option)">@CatalogNames.Of(option)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="6" sm="2">
+                        <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="effectiveOffset" Label="Lw − Li (mm)" HideSpinButtons="true"
+                                         Disabled="locked" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="6" sm="2">
+                        <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="outerOffset" Label="La − Li (mm)" HideSpinButtons="true"
+                                         Disabled="locked" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                }
+                else
+                {
+                    <MudItem xs="12" sm="6">
+                        <MudText Typo="Typo.body2" Class="mt-3">
+                            @(kind == BeltKind.Timing ? "Triger kayışta uzunluk adım boyudur; uzunluk tipi ve çeviri yoktur." : "Poly-V kayışta uzunluk etkin uzunluktur (Lw); çeviri yapılmaz.")
+                        </MudText>
+                    </MudItem>
+                }
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid" MultiSelection="true" @bind-SelectedValues="equivalents" Label="Eş profiller (koşullu)"
+                               ToStringFunc="ProfileCode" HelperText="ör. B ≈ BX; şimdilik yalnızca bilgi olarak tutulur"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var other in Profiles.Where(p => p.Id != Profile?.Id))
+                        {
+                            <MudSelectItem T="Guid" Value="other.Id">@other.Code</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="note" Label="Açıklama" MaxLength="200" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+            </MudGrid>
+            <MudSwitch T="bool" @bind-Value="isActive" Color="Color.Primary" Class="mt-2"
+                       Label="@(isActive ? "Aktif" : "Pasif (yeni ana kodda kullanılamaz, aramada okunur)")" />
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The profile to edit; null creates a new one.</summary>
+    [Parameter]
+    public BeltProfileSummary? Profile { get; set; }
+
+    /// <summary>Every profile, for choosing the equivalent ones.</summary>
+    [Parameter]
+    public IReadOnlyList<BeltProfileSummary> Profiles { get; set; } = [];
+
+    private bool submitted;
+    private bool busy;
+    private string? error;
+
+    private string code = string.Empty;
+    private BeltKind kind = BeltKind.Classic;
+    private BeltStructure? structure = BeltStructure.Plain;
+    private decimal? topWidth;
+    private decimal? height;
+    private BeltLengthType? lengthType = BeltLengthType.Li;
+    private decimal? effectiveOffset;
+    private decimal? outerOffset;
+    private IReadOnlyCollection<Guid> equivalents = [];
+    private string? note;
+    private bool isActive = true;
+
+    private bool locked => Profile?.IsUsed == true;
+
+    private bool IsVBelt => kind is BeltKind.Classic or BeltKind.Narrow;
+
+    protected override void OnInitialized()
+    {
+        if (Profile is { } profile)
+        {
+            code = profile.Code;
+            kind = profile.Kind;
+            structure = profile.Structure;
+            topWidth = profile.TopWidthMm;
+            height = profile.HeightMm;
+            lengthType = profile.DefaultLengthType;
+            effectiveOffset = profile.EffectiveOffsetMm;
+            outerOffset = profile.OuterOffsetMm;
+            equivalents = [.. profile.EquivalentProfileIds];
+            note = profile.Note;
+            isActive = profile.IsActive;
+        }
+    }
+
+    private string ProfileCode(Guid id) => Profiles.FirstOrDefault(p => p.Id == id)?.Code ?? string.Empty;
+
+    /// <summary>A V belt starts with its usual length type (classic Li, narrow Lw); timing and poly-V have none and no offsets.</summary>
+    private void KindChanged(BeltKind value)
+    {
+        kind = value;
+        if (IsVBelt)
+        {
+            lengthType ??= value == BeltKind.Narrow ? BeltLengthType.Lw : BeltLengthType.Li;
+            structure ??= BeltStructure.Plain;
+        }
+        else
+        {
+            lengthType = null;
+            effectiveOffset = outerOffset = null;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        submitted = true;
+        if (string.IsNullOrWhiteSpace(code) || (IsVBelt && (structure is null || lengthType is null)))
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new SaveBeltProfileRequest(
+            code.Trim(), kind, structure, topWidth, height,
+            IsVBelt ? lengthType : null, IsVBelt ? effectiveOffset : null, IsVBelt ? outerOffset : null,
+            isActive, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), [.. equivalents], Profile?.RowVersion);
+
+        ApiResult result = Profile is null
+            ? await Client.CreateBeltProfileAsync(request)
+            : await Client.UpdateBeltProfileAsync(Profile.Id, request);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}
