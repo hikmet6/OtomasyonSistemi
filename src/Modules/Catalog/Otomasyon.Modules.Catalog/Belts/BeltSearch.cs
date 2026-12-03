@@ -1,3 +1,4 @@
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 
 namespace Otomasyon.Modules.Catalog.Belts;
@@ -5,7 +6,8 @@ namespace Otomasyon.Modules.Catalog.Belts;
 /// <summary>
 /// The belt side of the code search. A belt code (<c>SPC 5244 Li</c>) finds the base code it reads into, whatever
 /// length type it was written in; a size query (<c>17x1350</c>) finds every belt base code whose profile has that top
-/// width and whose reference length is that length (plain and cogged together). Both go through the
+/// width and whose reference length is that length (plain and cogged together); a size no classic or narrow profile
+/// has is no size query, so its text is searched as text (<c>100x300</c> in a card name). Both go through the
 /// (profile, reference length) index; nothing is matched with LIKE.
 /// </summary>
 internal sealed class BeltSearch(CatalogDbContext db, BeltProfileSource profiles)
@@ -36,7 +38,15 @@ internal sealed class BeltSearch(CatalogDbContext db, BeltProfileSource profiles
                     .Select(s => s.BaseCodeId));
 
             case BeltSizeQuery size:
-                var profileIds = table.Where(p => p.TopWidthMm == size.TopWidthMm).Select(p => p.Id).ToList();
+                var profileIds = table
+                    .Where(p => p.Kind is BeltKind.Classic or BeltKind.Narrow && p.TopWidthMm == size.TopWidthMm)
+                    .Select(p => p.Id)
+                    .ToList();
+                if (profileIds.Count == 0)
+                {
+                    return null;
+                }
+
                 var sizeLength = size.LengthMm;
                 return new Match(true, db.BeltSpecs
                     .Where(s => profileIds.Contains(s.ProfileId) && s.ReferenceLengthMm == sizeLength)

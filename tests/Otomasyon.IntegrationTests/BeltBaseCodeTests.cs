@@ -207,6 +207,26 @@ public sealed class BeltBaseCodeTests(OtomasyonApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task A_used_profile_gets_its_missing_offsets_once_and_then_keeps_them()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+        var request = Narrow(CatalogTestData.NewProfileCode()) with { EffectiveOffsetMm = null, OuterOffsetMm = null };
+        var profile = await admin.CreateBeltProfileAsync(request);
+        await CreateAsync(admin, category, $"{profile.Code} 2000");
+
+        var filled = await SaveProfileAsync(admin, profile.Id, request with { EffectiveOffsetMm = 45.5m, OuterOffsetMm = 80 });
+        using var changed = await admin.PutAsJsonAsync($"/api/belt-profiles/{profile.Id}", request with { EffectiveOffsetMm = 46, OuterOffsetMm = 80 }, Ct);
+        using var cleared = await admin.PutAsJsonAsync($"/api/belt-profiles/{profile.Id}", request with { EffectiveOffsetMm = 45.5m, OuterOffsetMm = null }, Ct);
+
+        Assert.True(filled.IsUsed);
+        Assert.Equal(45.5m, filled.EffectiveOffsetMm);
+        Assert.Equal(80m, filled.OuterOffsetMm);
+        await BranchTests.AssertValidationAsync(changed, "effectiveOffsetMm");
+        await BranchTests.AssertValidationAsync(cleared, "outerOffsetMm");
+    }
+
+    [Fact]
     public async Task A_belt_base_code_changes_with_its_dimensions_and_loses_them_in_a_standard_category()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
@@ -254,6 +274,24 @@ public sealed class BeltBaseCodeTests(OtomasyonApiFactory factory) : IClassFixtu
 
         Assert.Equal(new[] { plain.Id, cogged.Id }.Order(), baseCodes.Select(b => b.Id).Order());
         Assert.Equal(new[] { plainCard.Id, coggedCard.Id }.Order(), cards.Select(c => c.Id).Order());
+    }
+
+    [Fact]
+    public async Task A_size_no_v_belt_profile_has_is_searched_as_text()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await ProfilesAsync(admin);
+        await admin.CreateBeltProfileAsync(new SaveBeltProfileRequest(CatalogTestData.NewProfileCode(), BeltKind.Timing, TopWidthMm: 100));
+        var standard = await admin.CreateCategoryAsync();
+        var setup = await admin.CreateSetupAsync();
+        var baseCode = await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest("KUTU 100x300", standard.Id));
+        var card = await admin.CreateProductAsync(setup.ProductRequest("KTU-100", "Rulman kutusu 100x300"));
+
+        var baseCodes = await GetAsync<BaseCodeSummary>(admin, $"/api/base-codes?categoryId={standard.Id}&q=100x300");
+        var cards = await GetAsync<ProductSummary>(admin, $"/api/products?brandId={setup.Brand.Id}&q=100x300");
+
+        Assert.Equal([baseCode.Id], baseCodes.Select(b => b.Id));
+        Assert.Equal([card.Id], cards.Select(c => c.Id));
     }
 
     [Theory]

@@ -42,6 +42,8 @@ internal static class BeltProfileEndpoints
 
     private const string StaleMessage = "Profil siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
 
+    private const string UsedMeanwhileMessage = "Profil siz silerken bir ana kodda kullanıldı ya da bir eşe bağlandı; silinemez, gerekirse pasife alın.";
+
     public static void Map(IEndpointRouteBuilder api)
     {
         var profiles = api.MapGroup("/belt-profiles");
@@ -133,7 +135,16 @@ internal static class BeltProfileEndpoints
         db.BeltProfileEquivalences.RemoveRange(
             await db.BeltProfileEquivalences.Where(e => e.ProfileAId == id || e.ProfileBId == id).ToListAsync(cancellationToken));
         db.BeltProfiles.Remove(profile);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (ApiProblems.IsForeignKeyViolation(exception, "FK_BeltSpecs_BeltProfiles_ProfileId")
+            || ApiProblems.IsForeignKeyViolation(exception, "FK_BeltProfileEquivalences_BeltProfiles_"))
+        {
+            return ApiProblems.Conflict(UsedMeanwhileMessage);
+        }
+
         return Results.NoContent();
     }
 
@@ -293,13 +304,16 @@ internal static class BeltProfileEndpoints
         return null;
     }
 
-    /// <summary>The first field a used profile may not change that the request changes, or null.</summary>
+    /// <summary>
+    /// The first field a used profile may not change that the request changes, or null. A missing offset may be
+    /// filled in (no reference length was read with it); an entered one may not be changed or cleared.
+    /// </summary>
     private static (string Field, string Name)? Locked(SaveBeltProfileRequest request, string canonical, BeltProfile profile) =>
         canonical != profile.CanonicalCode ? ("code", "kodu")
         : request.Kind != profile.Kind ? ("kind", "türü")
         : request.DefaultLengthType != profile.DefaultLengthType ? ("defaultLengthType", "varsayılan uzunluk tipi")
-        : request.EffectiveOffsetMm != profile.EffectiveOffsetMm ? ("effectiveOffsetMm", "Lw−Li farkı")
-        : request.OuterOffsetMm != profile.OuterOffsetMm ? ("outerOffsetMm", "La−Li farkı")
+        : profile.EffectiveOffsetMm is not null && request.EffectiveOffsetMm != profile.EffectiveOffsetMm ? ("effectiveOffsetMm", "Lw−Li farkı")
+        : profile.OuterOffsetMm is not null && request.OuterOffsetMm != profile.OuterOffsetMm ? ("outerOffsetMm", "La−Li farkı")
         : null;
 
     private static Guid Other(BeltProfileEquivalence pair, Guid id) => pair.ProfileAId == id ? pair.ProfileBId : pair.ProfileAId;

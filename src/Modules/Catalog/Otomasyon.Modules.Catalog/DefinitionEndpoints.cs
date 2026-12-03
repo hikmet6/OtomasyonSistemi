@@ -38,6 +38,17 @@ internal static class ApiProblems
             return Validation(index.Field, index.Message);
         }
     }
+
+    /// <summary>
+    /// Whether the save broke the named foreign key (or one whose name starts with it): another request deleted a row
+    /// the save points to, or pointed a row at the one it deletes, between the check and the save.
+    /// </summary>
+    public static bool IsForeignKeyViolation(DbUpdateException exception, string constraint) =>
+        exception.InnerException is SqlException { Number: 547 } sql && sql.Message.Contains(constraint, StringComparison.Ordinal);
+
+    /// <summary>A 409 for a save another request got in the way of.</summary>
+    public static IResult Conflict(string message) =>
+        Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: message);
 }
 
 /// <summary>Field limits shared by the definitions (units, brands, categories, attributes).</summary>

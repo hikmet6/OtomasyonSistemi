@@ -26,6 +26,10 @@ internal static class BaseCodeEndpoints
     private static readonly ApiProblems.UniqueIndex DuplicateCode =
         new("IX_BaseCodes_CompanyId_CategoryId_CanonicalCode", "code", "Bu kategoride bu ana kod zaten var.");
 
+    private const string ProfileForeignKey = "FK_BeltSpecs_BeltProfiles_ProfileId";
+
+    private const string ProfileGoneMessage = "Kayış profili siz kaydederken başka biri tarafından silindi; profili yeniden seçip kaydedin.";
+
     public static void Map(IEndpointRouteBuilder api)
     {
         var baseCodes = api.MapGroup("/base-codes");
@@ -104,8 +108,15 @@ internal static class BaseCodeEndpoints
 
         baseCode.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
         db.BaseCodes.Add(baseCode);
-        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
-            ?? Results.Created($"/api/base-codes/{baseCode.Id}", await SummaryAsync(baseCode, db, cancellationToken));
+        try
+        {
+            return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
+                ?? Results.Created($"/api/base-codes/{baseCode.Id}", await SummaryAsync(baseCode, db, cancellationToken));
+        }
+        catch (DbUpdateException exception) when (ApiProblems.IsForeignKeyViolation(exception, ProfileForeignKey))
+        {
+            return ApiProblems.Conflict(ProfileGoneMessage);
+        }
     }
 
     private static async Task<IResult> UpdateAsync(
@@ -127,8 +138,15 @@ internal static class BaseCodeEndpoints
             return problem;
         }
 
-        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
-            ?? Results.Ok(await SummaryAsync(baseCode, db, cancellationToken));
+        try
+        {
+            return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
+                ?? Results.Ok(await SummaryAsync(baseCode, db, cancellationToken));
+        }
+        catch (DbUpdateException exception) when (ApiProblems.IsForeignKeyViolation(exception, ProfileForeignKey))
+        {
+            return ApiProblems.Conflict(ProfileGoneMessage);
+        }
     }
 
     private static async Task<IResult?> ApplyAsync(
@@ -156,7 +174,6 @@ internal static class BaseCodeEndpoints
         {
             return ApiProblems.Validation("values", "Kayış kategorisinde ana kod özellik değeri almaz; ölçüler koddan okunur.");
         }
-
 
         var values = new List<BaseCodeValue>();
         foreach (var value in request.Values ?? [])
