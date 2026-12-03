@@ -39,6 +39,28 @@ internal static class EquivalenceTestData
     public static async Task<ProductSummary> CardAsync(this HttpClient client, Guid id) =>
         (await client.GetFromJsonAsync<ProductSummary>($"/api/products/{id}", Ct))!;
 
+    /// <summary>The default dictionary loaded with the owner's brands, and a way to open cards under one of its categories.</summary>
+    public static async Task<Bearings> BearingsAsync(this HttpClient admin, string categoryName = "Sabit Bilyalı")
+    {
+        var brands = new Dictionary<string, BrandSummary>(StringComparer.Ordinal);
+        foreach (var name in new[] { "SKF", "FAG", "NSK", "NTN", "Koyo", "Nachi", "ORS" })
+        {
+            brands[name] = await admin.BrandAsync(name);
+        }
+
+        await admin.LoadDefaultsAsync(new(null, CreateMissingRoots: true));
+        var categories = await admin.GetFromJsonAsync<List<CategorySummary>>("/api/categories", Ct);
+        var category = categories!.First(c => c.Name == categoryName);
+        var setup = (await admin.CreateSetupAsync()) with { Category = category };
+        return new(admin, setup, brands);
+    }
+
+    internal sealed record Bearings(HttpClient Admin, CatalogTestData.Setup Setup, IReadOnlyDictionary<string, BrandSummary> Brands)
+    {
+        public Task<ProductSummary> CardAsync(string brand, string designation) =>
+            Admin.CreateProductAsync(Setup.ProductRequest(designation) with { BrandId = Brands[brand].Id });
+    }
+
     public static async Task<long> VersionAsync(this OtomasyonApiFactory factory)
     {
         await using var scope = factory.Services.CreateAsyncScope();

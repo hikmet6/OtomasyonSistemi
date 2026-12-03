@@ -259,7 +259,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             relation.Property(r => r.ClassB).HasMaxLength(EquivalenceRules.ClassLength).IsRequired();
             relation.Property(r => r.Note).HasMaxLength(EquivalenceRules.NoteLength);
             relation.HasIndex(r => new { r.CompanyId, r.ClassA, r.ClassB }).IsUnique();
-            relation.ToTable(t => t.HasCheckConstraint("CK_EquivalenceClassRelations_Ordered", "[ClassA] < [ClassB]"));
+            relation.ToTable(t => t.HasCheckConstraint("CK_EquivalenceClassRelations_Ordered", "[ClassA] COLLATE Latin1_General_BIN2 < [ClassB] COLLATE Latin1_General_BIN2"));
         });
 
         builder.Entity<BaseCodeAlias>(alias =>

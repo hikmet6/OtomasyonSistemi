@@ -574,7 +574,7 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
 
                     b.ToTable("EquivalenceClassRelations", "catalog", t =>
                         {
-                            t.HasCheckConstraint("CK_EquivalenceClassRelations_Ordered", "[ClassA] < [ClassB]");
+                            t.HasCheckConstraint("CK_EquivalenceClassRelations_Ordered", "[ClassA] COLLATE Latin1_General_BIN2 < [ClassB] COLLATE Latin1_General_BIN2");
                         });
                 });
 

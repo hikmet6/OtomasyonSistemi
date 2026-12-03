@@ -116,3 +116,70 @@ public sealed record ProductAffixInfo(string Token, AffixPosition Position, bool
 /// category, position and text).
 /// </summary>
 public sealed record EquivalenceStatus(long Version, int PendingCards, int UndefinedAffixes);
+
+/// <summary>A class code the dictionary uses (there is no class table: a class is a code on dictionary entries) and how many entries carry it.</summary>
+public sealed record EquivalenceClassInfo(string Code, int AffixCount);
+
+/// <summary>Two classes that are conditionally equivalent (Sınıf İlişkisi), written in order.</summary>
+public sealed record ClassRelationSummary(Guid Id, string ClassA, string ClassB, string? Note);
+
+/// <summary>Adds a class relation; the order does not matter and both classes must be used in the dictionary.</summary>
+public sealed record SaveClassRelationRequest(string ClassA, string ClassB, string? Note = null);
+
+/// <summary>
+/// A base-code pair (Ana Kod Eşi) under a category: Tam reads <paramref name="FromCode"/> as <paramref name="ToCode"/>
+/// in the key, Koşullu only makes the two codes conditional equivalents.
+/// </summary>
+public sealed record BaseCodeAliasSummary(
+    Guid Id, Guid CategoryId, string CategoryName, string FromCode, string ToCode, BaseCodeAliasKind Kind, string? Note);
+
+public sealed record SaveBaseCodeAliasRequest(Guid CategoryId, string FromCode, string ToCode, BaseCodeAliasKind Kind, string? Note = null);
+
+/// <summary>A base-code rule (<c>68##</c> → <c>618##</c>): <c>#</c> is one digit, carried over in order; the pattern matches the whole code.</summary>
+public sealed record BaseCodeRuleSummary(Guid Id, Guid CategoryId, string CategoryName, string FromPattern, string ToPattern, string? Note);
+
+public sealed record SaveBaseCodeRuleRequest(Guid CategoryId, string FromPattern, string ToPattern, string? Note = null);
+
+/// <summary>A card exception (Kart İstisnası) between two cards, either way round.</summary>
+public sealed record EquivalenceOverrideSummary(
+    Guid Id, EquivalentProduct ProductA, EquivalentProduct ProductB, EquivalenceOverrideKind Kind, string? Note);
+
+public sealed record SaveEquivalenceOverrideRequest(Guid ProductAId, Guid ProductBId, EquivalenceOverrideKind Kind, string? Note = null);
+
+/// <summary>An equivalence group (Eşdeğer Grubu): the cards of a category kept by hand that are equivalent.</summary>
+public sealed record EquivalenceGroupSummary(Guid Id, string Name, string? Note, int MemberCount, byte[] RowVersion);
+
+public sealed record SaveEquivalenceGroupRequest(string Name, string? Note = null, byte[]? RowVersion = null);
+
+/// <summary>The group's whole member list; only cards of a category kept by hand (Elle) may be members.</summary>
+public sealed record SetEquivalenceGroupMembersRequest(IReadOnlyList<Guid> ProductIds);
+
+/// <summary>A card in an equivalence list, with why it is there ("Aynı anahtar", "Sınıf ilişkisi …", "Kart istisnası", "Grup: …").</summary>
+public sealed record EquivalentProduct(Guid Id, string InternalCode, string Designation, Guid BrandId, string Name, bool IsActive, string? Reason = null);
+
+/// <summary>A card's equivalents: the same key (exact), a conditional key or exception (conditional), its group.</summary>
+public sealed record ProductEquivalents(
+    string? Key,
+    ParseStatus Status,
+    IReadOnlyList<EquivalentProduct> Exact,
+    IReadOnlyList<EquivalentProduct> Conditional,
+    IReadOnlyList<EquivalentProduct> Group);
+
+/// <summary>An entry of the Tanımsız Ekler queue: an affix no dictionary entry matched, with the cards that carry it.</summary>
+public sealed record UndefinedAffix(
+    string Token,
+    AffixPosition Position,
+    Guid? RootCategoryId,
+    string? RootCategoryName,
+    int CardCount,
+    IReadOnlyList<string> Examples,
+    IReadOnlyList<string> Brands);
+
+/// <summary>How the engine reads a full code (the live preview): base code, affixes, key, status and the reason when it could not.</summary>
+public sealed record DesignationPreview(
+    ParseStatus Status,
+    string? BaseCode,
+    string? CanonicalBase,
+    string? Key,
+    IReadOnlyList<ProductAffixInfo> Affixes,
+    string? Reason);

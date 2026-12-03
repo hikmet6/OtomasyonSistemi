@@ -1,0 +1,178 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Identity.Contracts;
+
+namespace Otomasyon.Modules.Catalog.Equivalence;
+
+/// <summary>Cards as rows of an equivalence list.</summary>
+internal static class EquivalentRows
+{
+    public static async Task<List<EquivalentProduct>> QueryAsync(IQueryable<Product> products, string? reason, int take, CancellationToken cancellationToken) =>
+        await products.AsNoTracking()
+            .OrderBy(p => p.InternalCode)
+            .Take(take)
+            .Select(p => new EquivalentProduct(p.Id, p.InternalCode, p.Designation, p.BrandId, p.Name, p.IsActive, reason))
+            .ToListAsync(cancellationToken);
+}
+
+/// <summary>
+/// What the engine answers about cards: a card's equivalents (Eşdeğerler panel), the Tanımsız Ekler queue and the
+/// live preview of a full code.
+/// </summary>
+internal static class EquivalenceQueryEndpoints
+{
+    /// <summary>The most rows one list of a card's equivalents returns.</summary>
+    public const int MaxEquivalents = 200;
+
+    private const int MaxExamples = 5;
+
+    public static void Map(IEndpointRouteBuilder api)
+    {
+        var view = PermissionPolicy.For(CatalogPermissions.EquivalenceView);
+        api.MapGet("/products/{id:guid}/equivalents", EquivalentsAsync).RequireAuthorization(PermissionPolicy.For(CatalogPermissions.ProductsView));
+        api.MapGet("/affixes/undefined", UndefinedAsync).RequireAuthorization(view);
+        api.MapGet("/equivalence/parse", ParseAsync).RequireAuthorization(view);
+    }
+
+    /// <summary>
+    /// Exact: the same key under the same root, parsed, plus Eşdeğer exceptions, minus Değil ones. Conditional: a key
+    /// one or two class relations or Koşullu base-code pairs away, plus Koşullu exceptions, minus the exact ones and
+    /// Değil ones. Group: the other members of the card's group. A card that is not parsed matches only by exception
+    /// and group.
+    /// </summary>
+    private static async Task<IResult> EquivalentsAsync(Guid id, CatalogDbContext db, EquivalenceSnapshots snapshots, CancellationToken cancellationToken)
+    {
+        var card = await db.Products.AsNoTracking().Where(p => p.Id == id)
+            .Select(p => new { p.EquivalenceKey, p.ParseStatus, p.EquivalenceRootCategoryId, p.EquivalenceGroupId })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (card is null)
+        {
+            return Results.NotFound();
+        }
+
+        var pairs = await db.EquivalenceOverrides.AsNoTracking()
+            .Where(o => o.ProductAId == id || o.ProductBId == id)
+            .Select(o => new { Other = o.ProductAId == id ? o.ProductBId : o.ProductAId, o.Kind })
+            .ToListAsync(cancellationToken);
+        var not = pairs.Where(p => p.Kind == EquivalenceOverrideKind.NotEquivalent).Select(p => p.Other).ToList();
+        var equivalentByHand = pairs.Where(p => p.Kind == EquivalenceOverrideKind.Equivalent).Select(p => p.Other).ToList();
+        var conditionalByHand = pairs.Where(p => p.Kind == EquivalenceOverrideKind.Conditional).Select(p => p.Other).ToList();
+
+        var exact = new List<EquivalentProduct>();
+        var conditional = new List<EquivalentProduct>();
+        if (card is { ParseStatus: ParseStatus.Parsed, EquivalenceKey: { } key, EquivalenceRootCategoryId: { } root })
+        {
+            exact.AddRange(await EquivalentRows.QueryAsync(
+                db.Products.Where(p => p.Id != id && p.ParseStatus == ParseStatus.Parsed && p.EquivalenceRootCategoryId == root && p.EquivalenceKey == key
+                    && !not.Contains(p.Id) && !equivalentByHand.Contains(p.Id)),
+                "Aynı anahtar",
+                MaxEquivalents,
+                cancellationToken));
+
+            var dictionary = await snapshots.GetAsync(db, null, null, cancellationToken);
+            var keys = ConditionalKeys.For(key, dictionary.ClassRelations, dictionary.ConditionalAliasesUnder(root));
+            if (keys.Count > 0)
+            {
+                var reasons = keys.GroupBy(k => k.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Reason, StringComparer.Ordinal);
+                var wanted = reasons.Keys.ToList();
+                var exclude = not.Concat(equivalentByHand).Concat(conditionalByHand).ToList();
+                var found = await db.Products.AsNoTracking()
+                    .Where(p => p.Id != id && p.ParseStatus == ParseStatus.Parsed && p.EquivalenceRootCategoryId == root && wanted.Contains(p.EquivalenceKey!)
+                        && !exclude.Contains(p.Id))
+                    .OrderBy(p => p.InternalCode)
+                    .Take(MaxEquivalents)
+                    .Select(p => new { Row = new EquivalentProduct(p.Id, p.InternalCode, p.Designation, p.BrandId, p.Name, p.IsActive, null), p.EquivalenceKey })
+                    .ToListAsync(cancellationToken);
+                conditional.AddRange(found.Select(f => f.Row with { Reason = reasons[f.EquivalenceKey!] }));
+            }
+        }
+
+        exact.InsertRange(0, await EquivalentRows.QueryAsync(db.Products.Where(p => equivalentByHand.Contains(p.Id)), "Kart istisnası", MaxEquivalents, cancellationToken));
+        var conditionalExceptions = conditionalByHand.Except(not).ToList();
+        conditional.InsertRange(0, await EquivalentRows.QueryAsync(
+            db.Products.Where(p => conditionalExceptions.Contains(p.Id)), "Kart istisnası", MaxEquivalents, cancellationToken));
+
+        var group = new List<EquivalentProduct>();
+        if (card.EquivalenceGroupId is { } groupId)
+        {
+            var name = await db.EquivalenceGroups.AsNoTracking().Where(g => g.Id == groupId).Select(g => g.Name).SingleAsync(cancellationToken);
+            group = await EquivalentRows.QueryAsync(db.Products.Where(p => p.EquivalenceGroupId == groupId && p.Id != id), $"Grup: {name}", MaxEquivalents, cancellationToken);
+        }
+
+        return Results.Ok(new ProductEquivalents(
+            card.EquivalenceKey, card.ParseStatus, [.. exact.Take(MaxEquivalents)], [.. conditional.Take(MaxEquivalents)], group));
+    }
+
+    /// <summary>
+    /// The Tanımsız Ekler queue: affixes no dictionary entry matched, once per root category, position and text, the
+    /// most common first, with up to five example full codes and the brands that write them.
+    /// </summary>
+    private static async Task<IResult> UndefinedAsync(Guid? rootCategoryId, string? q, CatalogDbContext db, CancellationToken cancellationToken)
+    {
+        var rows = db.ProductAffixes.AsNoTracking().Where(a => a.AffixDefinitionId == null)
+            .Join(db.Products, a => a.ProductId, p => p.Id, (a, p) => new { a.Token, a.Position, p.EquivalenceRootCategoryId, p.Id, p.Designation, p.BrandId });
+        if (rootCategoryId is { } root)
+        {
+            rows = rows.Where(r => r.EquivalenceRootCategoryId == root);
+        }
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var token = CodeNormalizer.Normalize(q);
+            rows = rows.Where(r => r.Token.Contains(token));
+        }
+
+        var list = await rows.ToListAsync(cancellationToken);
+        var brands = await db.Brands.AsNoTracking().ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken);
+        var rootIds = list.Where(r => r.EquivalenceRootCategoryId is not null).Select(r => r.EquivalenceRootCategoryId!.Value).Distinct().ToList();
+        var roots = await db.Categories.AsNoTracking().Where(c => rootIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+        var queue = list
+            .GroupBy(r => (r.EquivalenceRootCategoryId, r.Position, r.Token))
+            .Select(g =>
+            {
+                var cards = g.DistinctBy(r => r.Id).ToList();
+                return new UndefinedAffix(
+                    g.Key.Token,
+                    g.Key.Position,
+                    g.Key.EquivalenceRootCategoryId,
+                    g.Key.EquivalenceRootCategoryId is { } r ? roots.GetValueOrDefault(r) : null,
+                    cards.Count,
+                    [.. cards.Select(c => c.Designation).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MaxExamples)],
+                    [.. cards.Select(c => brands.GetValueOrDefault(c.BrandId, string.Empty)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
+            })
+            .OrderByDescending(u => u.CardCount)
+            .ThenBy(u => u.Token, StringComparer.Ordinal)
+            .Take(EquivalenceRules.ListCount)
+            .ToList();
+        return Results.Ok(queue);
+    }
+
+    /// <summary>Reads a full code as a card of this category and brand would be read, without saving anything.</summary>
+    private static async Task<IResult> ParseAsync(
+        Guid? categoryId, Guid? brandId, string? designation, CatalogDbContext db, EquivalenceSnapshots snapshots, CancellationToken cancellationToken)
+    {
+        if (categoryId is not { } category || !await db.Categories.AnyAsync(c => c.Id == category, cancellationToken))
+        {
+            return ApiProblems.Validation("categoryId", "Kategori bulunamadı.");
+        }
+
+        if (string.IsNullOrWhiteSpace(designation))
+        {
+            return ApiProblems.Validation("designation", "Tam kod gerekli.");
+        }
+
+        var dictionary = await snapshots.GetAsync(db, category, brandId, cancellationToken);
+        var parse = DesignationParser.Parse(designation, category, brandId, dictionary);
+        return Results.Ok(new DesignationPreview(
+            parse.Status,
+            parse.BeltCode ?? parse.BaseCode,
+            parse.CanonicalBase,
+            parse.Key,
+            [.. parse.Affixes.Select(a => new ProductAffixInfo(a.Token, a.Position, a.Entry is not null, a.Entry?.Classes ?? [], a.Entry?.Effect))],
+            parse.Reason));
+    }
+}

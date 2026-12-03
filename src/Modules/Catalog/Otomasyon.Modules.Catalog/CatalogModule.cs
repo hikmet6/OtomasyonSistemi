@@ -81,6 +81,9 @@ public static class CatalogModule
         ProductEndpoints.Map(api);
         AffixEndpoints.Map(api);
         EquivalenceEndpoints.Map(api);
+        EquivalenceTableEndpoints.Map(api);
+        EquivalenceExceptionEndpoints.Map(api);
+        EquivalenceQueryEndpoints.Map(api);
         return api;
     }
 

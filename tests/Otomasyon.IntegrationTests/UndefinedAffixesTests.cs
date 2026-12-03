@@ -1,0 +1,52 @@
+using System.Net.Http.Json;
+using Otomasyon.Modules.Catalog.Contracts;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>The Tanımsız Ekler queue: counted per root, position and text; adding the entry takes the cards out of it.</summary>
+public sealed class UndefinedAffixesTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task An_unknown_affix_is_queued_with_its_cards_and_adding_it_to_the_dictionary_clears_it()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var other = await admin.CreateBrandAsync();
+        var first = await admin.CreateProductAsync(setup.ProductRequest("6204 QX7"));
+        await admin.CreateProductAsync(setup.ProductRequest("6205 QX7") with { BrandId = other.Id });
+        await admin.CreateProductAsync(setup.ProductRequest("6206 QX7 QX7"));
+
+        var queue = await QueueAsync(admin, setup.Category.Id);
+        var entry = Assert.Single(queue, u => u.Token == "QX7");
+        var status = await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct);
+
+        Assert.Equal((AffixPosition.Suffix, setup.Category.Id, setup.Category.Name, 3), (entry.Position, entry.RootCategoryId, entry.RootCategoryName, entry.CardCount));
+        Assert.Equal(["6204 QX7", "6205 QX7", "6206 QX7 QX7"], entry.Examples);
+        Assert.Equal(new[] { setup.Brand.Name, other.Name }.Order(StringComparer.Ordinal), entry.Brands);
+        Assert.True(status!.UndefinedAffixes >= 1);
+
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("QX7", setup.Category.Id));
+        await factory.RecomputeAsync();
+
+        Assert.DoesNotContain(await QueueAsync(admin, setup.Category.Id), u => u.Token == "QX7");
+        Assert.Equal(ParseStatus.Parsed, (await admin.CardAsync(first.Id)).ParseStatus);
+    }
+
+    [Fact]
+    public async Task The_queue_is_filtered_by_text()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        await admin.CreateProductAsync(setup.ProductRequest("6304 KV8"));
+        await admin.CreateProductAsync(setup.ProductRequest("6305 JW4"));
+
+        var filtered = await admin.GetFromJsonAsync<List<UndefinedAffix>>($"/api/affixes/undefined?rootCategoryId={setup.Category.Id}&q=kv", Ct);
+
+        Assert.Equal(["KV8"], filtered!.Select(u => u.Token));
+    }
+
+    private static async Task<List<UndefinedAffix>> QueueAsync(HttpClient admin, Guid root) =>
+        (await admin.GetFromJsonAsync<List<UndefinedAffix>>($"/api/affixes/undefined?rootCategoryId={root}", Ct))!;
+}
