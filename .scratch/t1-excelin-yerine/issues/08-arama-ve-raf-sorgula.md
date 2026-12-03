@@ -22,3 +22,7 @@ Blocked by: 07, 10
 ## Bağlam
 
 ADR 0002 · GLOSSARY: Eşdeğer, Koşullu Eşdeğer, Satılabilir Stok
+
+## Comments
+
+**2026-12-03 — 06'dan devralınanlar.** Ölçü araması (`17x1350` ve yazım çeşitleri) liste uçlarında eşitlikle zaten çalışıyor. Bu iş onu yazdıkça aramaya, katmanlı sıralamaya ve bellekteki arama dizinine ekler. Ölçü sorgusu şu an metin aramasının yerine geçer; ikisinin birlikte nasıl sıralanacağı burada karara bağlanır.

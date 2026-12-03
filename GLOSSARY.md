@@ -62,6 +62,9 @@ V kayışın kesit tipi (ör. `B`, `BX`, `SPC`); üst genişliği, düz ya da di
 **Uzunluk Tipi** (Length type):
 Kayış uzunluğunun ölçüldüğü referans: iç (Li), etkin (Lw/Ld) veya dış (La).
 
+**Kod Şeması** (Code scheme):
+Bir kategorinin **Ana Kod**'larının nasıl yazılıp ayrıştırıldığını belirleyen ayar: Standart (serbest kod) veya Kayış (profil, uzunluk ve **Uzunluk Tipi**'nden oluşan kod, ör. `SPC 5300 Lw`); alt kategoriye geçmez, kategoride **Ana Kod** varken değişmez.
+
 ## Stok ve yerleşim
 
 **Lokasyon** (Branch):

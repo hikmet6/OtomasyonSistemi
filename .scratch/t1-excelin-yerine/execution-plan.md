@@ -171,3 +171,81 @@ Blocked by: 02
 #### Bağlam
 
 GLOSSARY: Stok Kartı, Ana Kod, Tam Kod, İç Kod, Marka
+
+## Task 06: Kayış profilleri
+
+### Denetleyici notları
+
+- Modül ve şema: Catalog (`catalog` şeması), mevcut `CatalogDbContext`; yeni modül ya da yeni proje yok. Yeni kod `src/Modules/Catalog/Otomasyon.Modules.Catalog` içinde, sözleşme türleri `...Catalog.Contracts` içinde, birim testleri mevcut `tests/Otomasyon.Modules.Catalog.Tests` içinde. Yeni migration: `AddBeltProfiles` (repo-yerel `dotnet ef` aracıyla, geçmiş tablosu `catalog` şemasında).
+- Mevcut yapıyı yeniden kullan: `BaseCode` (kanonik kod, kategori, benzersiz indeks `(CompanyId, CategoryId, CanonicalCode)`), `ProductAltCode` (`AltCodeKind.Inch` zaten var), `Category`, `CodeNormalizer`, `ApiProblems`, `DefinitionRules`, `AuditingInterceptor`. `Product`'a alan ekleme; eşdeğerlik alanı da açma (07).
+- Eklenecek varlıklar:
+  - `BeltProfile` (`IAuditable`, `CompanyId`): `Code` (yazıldığı gibi, ör. `SPC`, `BX`, `8M`, `PK`), `CanonicalCode` (`CodeNormalizer.Normalize`; `(CompanyId, CanonicalCode)` benzersiz), `Kind` (Klasik / Dar / Triger / PolyV), `Structure` (Düz / Dişli; triger ve poly-V için boş olabilir), `TopWidthMm` (decimal 6,2, boş olabilir), `HeightMm`, `DefaultLengthType` (Li / Lw / La; triger için boş = adım boyu, dönüşüm yok), `EffectiveOffsetMm` (Lw − Li) ve `OuterOffsetMm` (La − Li) (decimal 7,2; boş olabilir), `IsActive`, `Note`.
+  - `BeltProfileEquivalence`: eş profil çifti (B≈BX, SPB≈XPB), sırasız çift tek satır (`ProfileAId < ProfileBId` kontrol kısıtı), kayıt türü her zaman Koşullu. 06 yalnızca veriyi tutar ve ekrandan düzenletir; eşdeğerlik hesabına katmak 07'nin işi.
+  - `BeltSpec` (`BaseCode` ile 1:1, anahtar `BaseCodeId`, silme zinciri): `ProfileId` (FK, restrict), `ReferenceLengthMm` (int; profilin varsayılan tipinde, en yakın mm'ye yuvarlanmış), `RibCount` (poly-V), `WidthMm` (triger). İndeks `(ProfileId, ReferenceLengthMm)`; 08'in ölçü araması bunun üzerinde çalışır. Kayış verisi `BaseCodeValue` özellik şablonuna yazılmaz (aşağıda "Çelişkiler").
+  - `Category.CodeScheme` (Standart = 0, Kayış = 1; sütun varsayılanı 0). Kategori ağacında kalıtılmaz; yeni alt kategori ekranda üstünün şemasını varsayılan alır. Ana kodu olan kategorinin şeması değiştirilemez (409/400, öneki gibi).
+- Kayış boyutu çözümleme: saf, kültürden bağımsız, veritabanına dokunmayan iç fonksiyonlar (`BeltCodeParser`, `BeltLength`, `BeltCodeFormatter`); profil tablosu bir `IReadOnlyList<BeltProfileInfo>` olarak parametre gelir. Çözümleme **ham metin** üzerinde yapılır, `CodeNormalizer`'dan önce: normalizer boşluk, `-`, `.` siler, oysa `1200-8M-30`, `17x1350`, `B 1350` bu işaretlerle anlam kazanır. Büyük harf yapma `ToUpperInvariant` ile (`Li` → `LI`, Türkçe kültürde `Lİ` olmamalı; test et).
+  - Kabul edilen yazımlar, sonuç türü ve kanonik kod (kanonik kod = profil + uzunluk, uzunluk profilin varsayılan tipine çevrilmiş, sonuna o tip eklenmiş):
+    - `SPC 5300 Lw`, `SPC5300`, `spc-5300-lw`, `SPC 5300 Ld` (Ld = Lw) → V kayış, profil `SPC`, 5300 mm, kanonik `SPC5300LW`. Tip yazılmazsa profilin varsayılanı kullanılır, sonuç `LengthTypeExplicit = false` taşır (08 diğer tipleri yorumlamak için bunu kullanır).
+    - `B 1350 Li` → `B1350LI`; `BX 1350` → `BX1350LI` (BX varsayılanı Li).
+    - Farklı tip: SPC profilinde `Lw − Li = d` ise `SPC (5300 − d) Li` → `SPC5300LW`. Birim testleri sabit bir test profil tablosuyla çalışır (gerçek fark değerlerini koda yazma); `La` için de aynısı.
+    - `6PK1200`, `6 PK 1200` → poly-V, 6 kanal, profil `PK`, 1200 mm, kanonik `6PK1200`.
+    - `1200-8M-30`, `1200 8M 30` → triger, uzunluk 1200, profil `8M`, genişlik 30, kanonik `12008M30`.
+    - `17x1350`, `17 X 1350`, `17×1350`, `16,3x1350` (`,` ve `.` ondalık) → **ana kod değil, ölçü sorgusu** (`SizeQuery`: üst genişlik, uzunluk). `BeltSizeQuery` ayrı bir sonuç türüdür; kaydetme uçları reddeder, arama kullanır.
+    - `B53` gibi harf + 3 haneden az rakam (uzunluk < 250 mm) → `InchDesignation`; ana kod sayılmaz, kayıtta "bunu Alternatif Kod (Inç) olarak girin" iletisiyle 400. Çevrilmez.
+    - Tanınmayan profil, bilinmeyen tip (`B 1350 Lx`), eksik uzunluk, makul aralık dışı uzunluk (250–30000 mm) → `Unrecognized`, Türkçe neden.
+    - Profil eşleşmesi en uzun koddan başlar (`BX` önce `B`, `XPB` önce `PB` benzeri çakışmalar, `3V`/`5V`).
+  - Dönüşüm: `ToReference(length, from, profile)` = `length − offset(from) + offset(reference)` (Li = 0 ofset); gerekli fark boşsa sonuç `null` ve çağıran "Bu profil için Li↔Lw↔La farkı girilmemiş" der. Yuvarlama: `MidpointRounding.AwayFromZero`, mm'ye. Tersi için `AllTypes(spec, profile)` (Li, Lw, La üçlüsü, 08'in tip etiketi için).
+  - Birim testleri (TDD, `BeltCodeParserTests`, `BeltLengthTests`, `BeltCodeFormatterTests`): yukarıdaki her satır; `SPC 5300 Lw` = `SPC5300`; farklı tipten aynı kanonik; Türkçe kültürde `Li`; `B53` ana kod değil; `1200-8M-30` ile `1200 8M 30` aynı; boşluk/tire/büyük-küçük harf varyasyonları; yuvarlama; boş fark → `null`.
+- Ana kod kaydı (`BaseCodeEndpoints.ApplyAsync`): kategorinin `CodeScheme`'i Kayış ise `Code` ham metin olarak çözümlenir; `CanonicalCode` normalizer yerine `BeltCodeFormatter`'dan gelir, `BeltSpec` yazılır, çözümlenemeyen kod 400 (`code` alanı, Türkçe ileti), aynı kanonik koda çıkan ikinci kod mevcut "bu ana kod zaten var" benzersiz-indeks hatasını verir. Standart kategoride davranış aynen kalır. Bu dalı `BaseCodeEndpoints`'in içine gömme: iç bir servise koy (ör. `BaseCodeCanonicalizer.ResolveAsync(category, code)` → kanonik kod + isteğe bağlı `BeltSpec`) ki 07'deki çıkarımda tek çağrı taşınsın. `BaseCodeSummary`'ye sona eklenen isteğe bağlı `Belt` (`BeltSpecSummary`: profil kimliği ve kodu, referans uzunluk, tip, Li/Lw/La üçlüsü) alanı gelir.
+- Profil düzenleme korumaları: kullanılan (en az bir `BeltSpec`'i olan) profilin kodu, varsayılan uzunluk tipi, Li/Lw/La farkları ve türü değiştirilemez (kanonik kodları ve referans uzunlukları bozulur); yalnızca açıklama, üst genişlik/yükseklik, yapı, aktiflik, eş profiller değişir. Kullanılan profil silinemez, pasife alınır. Pasif profil yeni ana kodda kabul edilmez, aramada çözülmeye devam eder.
+- Varsayılan profil listesi: kullanıcının ek kod listesi (`ek-kodlar-SuffixListesi.xlsx`) repoda yok. Otomatik tohumlama yapma (her test veritabanına karışır). Bunun yerine `POST /api/belt-profiles/load-defaults` (idempotent; yalnızca eksik kodları ekler): Z, A, B, C, D, E; SPZ, SPA, SPB, SPC; XPZ, XPA, XPB, XPC; ZX, AX, BX, CX; `3M`, `5M`, `8M`, `14M`; PH, PJ, PK, PL, PM. Üst genişlik/yükseklik ISO standart değerleri; Li/Lw/La farkları **boş** bırakılır (uydurma değer yazma), sahibi girer. Gerçek liste gelince 13'ün Excel içe aktarımıyla yüklenir.
+- Arama: bu işte gerekli olan (kabul ölçütlerini karşılar):
+  - `GET /api/belt-codes/parse?text=` (`Catalog.Products.View`): çözümleme sonucunu döner (tür, profil, referans uzunluk, Li/Lw/La, kanonik kod, nedeni). Ekran önizlemesi bunu kullanır.
+  - `GET /api/base-codes?q=`: kayış kategorilerinde `q` kayış koduysa kanonik koda eşitlikle bulunur (`SPC5300` ve `SPC 5244 Li` aynı ana kodu getirir); `q` ölçü sorgusuysa referans uzunluğu eşit ve profil üst genişliği eşit olan tüm kayış ana kodları gelir (`17x1350` → `B 1350 Li` ve `BX 1350 Li`, düz ve dişli birlikte). Üst genişliğe göre profil kimlikleri seçilip `(ProfileId, ReferenceLengthMm)` indeksiyle sorgulanır; `LIKE %x%` kullanılmaz.
+  - `GET /api/products?q=`: aynı kayış çözümlemesinden gelen ana kodların kartları, mevcut `q` eşleşmelerine eklenir (union); `17x1350` `B 1350 Li` ve `BX 1350 Li` kartlarını getirir.
+- Arama için 08'e kalanlar (06'da yok): yazdıkça tamamlama, katmanlı sıralama, bellekteki arama dizini, tip yazılmadığında "varsayılan tip önce, diğer tiplere çevrilmiş karşılıklar sonra (tip etiketiyle)" sıralaması, ek kod filtre çipleri ve ölçü filtresi, stok kolonları, 300 ms ölçümü. 06 bunlara şunları hazır bırakır: `BeltCodeParser` (`LengthTypeExplicit` ve ölçü sorgusu ayrımıyla), `BeltLength.AllTypes`, `(ProfileId, ReferenceLengthMm)` indeksi, profil tablosunu `BeltProfileInfo` listesi olarak okuyan iç bir kaynak (dizin ve olay güncellemesi 08'de).
+- İzinler (yeni anahtar yok): profil listesi ve çözümleme `Catalog.Products.View`; profil ekleme/düzenleme/pasife alma/varsayılanları yükleme `Catalog.Definitions.Manage` (plan Kayış Profilleri'ni "Tanımlar" altında sayar); kayış ana kodu girmek mevcut `Catalog.Products.Manage`. Excel için `*.Import`/`*.Export` anahtarları 13'te gelir. Varsayılan rol ayarı değişmez.
+- Ekranlar (`Web.Ui`, tipli istemci `ICatalogClient` / `HttpCatalogClient` genişler): yeni **Kayış Profilleri** sayfası (Katalog menüsü altında; liste + düzenleme penceresi: kod, tür, yapı, üst genişlik, yükseklik, varsayılan uzunluk tipi, Lw−Li ve La−Li farkları, eş profiller, pasif; "Standart profilleri yükle" düğmesi); **Kategoriler** sayfasına "Kod şeması" (Standart / Kayış) seçimi; **Ana Kodlar** sayfasında kayış kategorisi seçilince özellik değeri editörü yerine tek kod alanı + 300 ms bekleme süreli canlı önizleme ("Profil SPC · Lw 5300 · Li … · La …") ve listede profil/uzunluk/tip sütunları. Ürün Kartları sayfası değişmez (`q` aynı uca gider). Ondalık alanlarda (üst genişlik, farklar) 05'te bulunan tr-TR ondalık virgül hatasına dikkat et (fiyat alanındaki düzeltmeyi kullan). Ekranlar otomatik test edilmez; sen derleme ve tüm testleri yeşil tut, raporuna denetleyicinin elle deneyeceği akışları yaz.
+- Kapsam dışı: eşdeğerlik anahtarı, ek kod ayrıştırma ve sözlük, ana kod eşleri, kart istisnaları, eş profillerin eşdeğerlik hesabına katılması (07); katmanlı/yazdıkça arama, bellek dizini, ölçü filtresi arayüzü, stok kolonları (08); Excel içe/dışa aktarım ve `*.Import/*.Export` izinleri (13); ürün kartı kaydında ana kodun tam koddan türetilmesi; `ProductWriter`/`CategoryWriter` çıkarımı (aşağıda "Denetleyici ekleri"); kayış kategorilerini tohumlama; inç → mm çevirisi.
+- Test noktaları:
+  1. Saf birim testleri `tests/Otomasyon.Modules.Catalog.Tests` içinde (yukarıdaki liste, önce kırmızı).
+  2. API + LocalDB entegrasyonu `OtomasyonApiFactory` ile (`tests/Otomasyon.IntegrationTests`, `BeltProfileTests` ve `BeltBaseCodeTests`): profil ekle/düzenle/pasif, yinelenen kod → 400/409 (`ApiProblems.UniqueIndex`), kullanılan profilin ofsetini/tipini değiştirme reddi, `load-defaults` idempotent, izinler (View görür ama yönetemez; Definitions.Manage yönetir; izinsiz 403), kayış kategorisinde `SPC 5300 Lw` kaydı sonra `SPC5300` ve `SPC 5244 Li` → "zaten var", çözümlenemeyen ve `B53` kodu → 400 Türkçe ileti, Standart kategoride `6004` davranışı aynı, `17x1350` ile base-codes ve products aramaları (`B 1350 Li` + `BX 1350 Li`), `SPC5300` araması, kategori şeması ana kod varken değişmez. Test verisi `CatalogTestData` üzerine.
+  3. Mimari testler yeşil kalır; yeni proje yok.
+- Bitince `issues/06-kayis-profilleri.md` Comments bölümüne tarihli uygulama notu ekle (kararlar: `CodeScheme`, `BeltSpec` tablosu, varsayılan liste düğmesi, Excel'in 13'e bırakılması, `17x1350` aramasının 06'da ana kod ve kart düzeyinde olması).
+
+### Çelişkiler ve çözümleri
+
+- **Excel içe/dışa aktarım (kabul ölçütü 4) ↔ iş 13.** 13 "kayış profilleri" şablonunu zaten kapsıyor ve ClosedXML repoda henüz yok. Çözüm: 06 tabloyu doğal anahtarı (`Code`) ve düz sütunlarıyla bırakır; Excel akışı ve kabul ölçütü 13'e taşınır, 06'nın Comments bölümüne ve 13'e not düşülür.
+- **`17x1350` araması (kabul ölçütü 2) ↔ arama 08'in işi.** Çözüm: 06'da ana kod ve kart listesi uçlarında `q` kayış-farkındalıklı olur (yukarıda), katmanlı arama 08'de.
+- **Normalizer ↔ kayış kodu.** `CodeNormalizer` boşluk, `-`, `.` siler; kayış çözümlemesi bunlara muhtaç. Çözüm: çözümleme ham metinde, kanonik kod `BeltCodeFormatter`'dan; `Product.NormalizedDesignation` aynı kalır (`B 1350 Li` → `B1350LI`, `SPC5300` → `SPC5300`, ikisi `SPC5300LW` ile aynı olmaz; kartlar arası eşitlik 07'nin ayrıştırmasıyla çözülür, 06 yalnızca ana kodu kanonikleştirir).
+- **Plan/05: V kayış özellik şablonu "profil + uzunluk + uzunluk tipi" ↔ tip güvenli kayış tablosu.** Çözüm: kayış ölçüleri `BeltSpec`'te (indeksli, dönüşüme uygun) tutulur; kayış kategorisinin `AttributeDefinition` şablonu ana kod için kullanılmaz. Kategoriyi kayış olarak işaretleyecek alan şu an yok; `Category.CodeScheme` eklenir.
+- **Eş profiller: plan "Ana kod eşleri ve kuralları (07)" altında sayıyor, iş 06 profil tablosuna koyuyor.** Çözüm: veri 06'da (`BeltProfileEquivalence`), hesaba katılması 07'de.
+- **Varsayılan uzunluk tipi yalnızca klasik (Li) ve dar SP (Lw) için tanımlı.** Triger ve poly-V için karar yok; öneri S3'te.
+- **Ek kod listesi ve Li/Lw/La fark değerleri repoda yok** (iş 07 de aynı dosyayı bekliyor). Çözüm: değer uydurmadan boş bırak, S1.
+- **Ana kod türetme (iş 07, not 2).** 06'da yalnızca ana kodun kendi metninden `BeltSpec` türetilir; kartın `BaseCodeId`'sinin tam koddan türetilmesi 07'ye kalır, 06 çözümleyiciyi bunun için hazır bırakır.
+
+### İş maddesi (issues/06-kayis-profilleri.md)
+
+
+Status: needs-triage
+Blocked by: 05
+
+#### Kapsam
+
+- Kayış Profilleri tablosu: profil, tür (klasik / dar / triger / poly-V), yapı (düz / dişli), üst genişlik, yükseklik, varsayılan uzunluk tipi (klasik: Li, dar SP: Lw), Li↔Lw↔La farkları, eş profil (B≈BX, SPB≈XPB koşullu).
+- Ana kod: V kayışta profil + uzunluk + uzunluk tipi; trigerde profil + uzunluk + genişlik; poly-V'de kanal sayısı + profil + uzunluk.
+- Ayrıştırılacak yazımlar: `SPC 5300 Lw`, `SPC5300`, `B 1350 Li`, `BX 1350`, `17x1350`, `6PK1200`, `1200-8M-30`.
+- Uzunluk tipi yazılmazsa profilin varsayılan tipi kullanılır; diğer tiplere tablodaki farklarla çevrilir.
+- Kullanıcının ek kod listesindeki kayış satırları (A, B, SPZ, HTD, 8M…) bu tabloya taşınır; malzeme (PU, PVC) ve açık uç (L) kayış eki olarak kalır.
+- İnç gösterimi (B53) alternatif kod olarak girilir.
+
+#### Kabul ölçütleri
+
+- `SPC 5300 Lw` ile `SPC5300` aynı ana kodu verir.
+- `17x1350` araması `B 1350 Li` (düz) ve `BX 1350 Li` (dişli) kartlarını getirir.
+- Farklı uzunluk tipiyle yazılmış aynı kayış, tablodaki farka göre aynı ana koda çevrilir.
+- Profil tablosu Excel'le içe ve dışa aktarılabilir.
+
+#### Bağlam
+
+ADR 0002 · GLOSSARY: Kayış Profili, Uzunluk Tipi

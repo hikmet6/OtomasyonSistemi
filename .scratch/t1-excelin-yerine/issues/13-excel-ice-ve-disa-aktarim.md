@@ -22,3 +22,5 @@ PDF/Excel kütüphaneleri: ClosedXML (MIT). QuestPDF lisans riski nedeniyle kull
 ## Comments
 
 **2026-12-02 — son incelemeden devralınanlar (05 sonrası).** Ürün içe aktarımı kartları endpoint'ten geçirmeden yazmamalı; 07'de çıkarılacak `ProductWriter`/`CategoryWriter` servisini (doğrulama, iç kod sayacı, normalize, eşdeğerlik anahtarı) kullanmalı. Yaklaşık 50 bin kart için sayaç tek tek `UPDATE ... OUTPUT` yerine kategori başına blok ayırma ile çalıştırılabilir; ölçülerek karar verilir.
+
+**2026-12-03 — 06'dan devralınanlar.** Kayış profili Excel şablonu ile içe/dışa aktarımı bu işe kaldı; şablon Li/Lw/La fark sütunlarını da taşır, bunları sahip dolduracak. Doğal anahtar `Code`.
