@@ -111,6 +111,10 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
         return version;
     }
 
+    /// <summary>The cards a belt profile change can re-key: those of the belt-scheme categories (their codes are read with the profiles).</summary>
+    public async Task<IReadOnlyList<EquivalenceScope>> BeltScopeAsync(CancellationToken cancellationToken) =>
+        await db.Categories.AsNoTracking().Where(c => c.CodeScheme == Contracts.CodeScheme.Belt).Select(c => new EquivalenceScope(c.Id, null)).ToListAsync(cancellationToken);
+
     public void Notify() => signal.Notify();
 
     private static List<Guid> Subtree(Guid root, ILookup<Guid, Guid> children)

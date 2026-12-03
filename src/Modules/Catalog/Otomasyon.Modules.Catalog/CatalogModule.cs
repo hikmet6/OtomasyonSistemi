@@ -39,6 +39,9 @@ public static class CatalogModule
         services.AddSingleton<CatalogChangeFeed>();
         services.AddSingleton<ICatalogChangeFeed>(provider => provider.GetRequiredService<CatalogChangeFeed>());
         services.AddScoped<ProductEquivalence>();
+        services.AddScoped<EquivalenceRecomputer>();
+        services.AddSingleton<EquivalenceRecomputeService>();
+        services.AddHostedService(provider => provider.GetRequiredService<EquivalenceRecomputeService>());
 
         services.AddSingleton(new PermissionDefinition(
             CatalogPermissions.ProductsView, "Katalog", "Stok Kartları", "Görüntüle",

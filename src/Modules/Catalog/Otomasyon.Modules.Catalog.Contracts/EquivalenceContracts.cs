@@ -109,3 +109,10 @@ public sealed record LoadEquivalenceDefaultsResult(
 /// (an unknown one is a Tanımsız Ek), its classes and effect.
 /// </summary>
 public sealed record ProductAffixInfo(string Token, AffixPosition Position, bool IsDefined, IReadOnlyList<string> Classes, AffixEffect? Effect);
+
+/// <summary>
+/// The engine's state: the dictionary version, the cards still waiting for the background recompute (the
+/// "Yeniden hesaplanıyor: n kart" badge) and the undefined affixes in the Tanımsız Ekler queue (one per root
+/// category, position and text).
+/// </summary>
+public sealed record EquivalenceStatus(long Version, int PendingCards, int UndefinedAffixes);

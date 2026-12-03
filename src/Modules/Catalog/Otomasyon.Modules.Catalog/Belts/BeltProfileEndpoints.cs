@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
@@ -72,7 +73,7 @@ internal static class BeltProfileEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveBeltProfileRequest request, CatalogDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
+        SaveBeltProfileRequest request, CatalogDbContext db, ICompanyDirectory company, EquivalenceVersions versions, CancellationToken cancellationToken)
     {
         var profile = new BeltProfile { Id = Guid.CreateVersion7() };
         if (await ApplyAsync(request, profile, isUsed: false, db, cancellationToken) is { } problem)
@@ -82,11 +83,11 @@ internal static class BeltProfileEndpoints
 
         profile.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
         db.BeltProfiles.Add(profile);
-        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
+        return await versions.SaveAndRaiseAsync(() => ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode), await versions.BeltScopeAsync(cancellationToken), cancellationToken)
             ?? Results.Created($"/api/belt-profiles/{profile.Id}", (await SummariesAsync([profile], db, cancellationToken))[0]);
     }
 
-    private static async Task<IResult> UpdateAsync(Guid id, SaveBeltProfileRequest request, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> UpdateAsync(Guid id, SaveBeltProfileRequest request, CatalogDbContext db, EquivalenceVersions versions, CancellationToken cancellationToken)
     {
         var profile = await db.BeltProfiles.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
         if (profile is null)
@@ -109,7 +110,7 @@ internal static class BeltProfileEndpoints
 
         try
         {
-            return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
+            return await versions.SaveAndRaiseAsync(() => ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode), await versions.BeltScopeAsync(cancellationToken), cancellationToken)
                 ?? Results.Ok((await SummariesAsync([profile], db, cancellationToken))[0]);
         }
         catch (DbUpdateConcurrencyException)
@@ -119,7 +120,7 @@ internal static class BeltProfileEndpoints
     }
 
     /// <summary>Deletes a profile no base code uses, with its pairs; a used profile is made passive instead.</summary>
-    private static async Task<IResult> DeleteAsync(Guid id, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteAsync(Guid id, CatalogDbContext db, EquivalenceVersions versions, CancellationToken cancellationToken)
     {
         var profile = await db.BeltProfiles.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
         if (profile is null)
@@ -135,24 +136,29 @@ internal static class BeltProfileEndpoints
         db.BeltProfileEquivalences.RemoveRange(
             await db.BeltProfileEquivalences.Where(e => e.ProfileAId == id || e.ProfileBId == id).ToListAsync(cancellationToken));
         db.BeltProfiles.Remove(profile);
+        return await versions.SaveAndRaiseAsync(() => DeleteSaveAsync(db, cancellationToken), await versions.BeltScopeAsync(cancellationToken), cancellationToken)
+            ?? Results.NoContent();
+    }
+
+    private static async Task<IResult?> DeleteSaveAsync(CatalogDbContext db, CancellationToken cancellationToken)
+    {
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            return null;
         }
         catch (DbUpdateException exception) when (ApiProblems.IsForeignKeyViolation(exception, "FK_BeltSpecs_BeltProfiles_ProfileId")
             || ApiProblems.IsForeignKeyViolation(exception, "FK_BeltProfileEquivalences_BeltProfiles_"))
         {
             return ApiProblems.Conflict(UsedMeanwhileMessage);
         }
-
-        return Results.NoContent();
     }
 
     /// <summary>
     /// Adds the standard profiles that are missing (by canonical code), with standard widths and heights and no
     /// Li/Lw/La offsets (the owner enters those), and the standard equivalent pairs whose two profiles exist.
     /// </summary>
-    private static async Task<IResult> LoadDefaultsAsync(CatalogDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
+    private static async Task<IResult> LoadDefaultsAsync(CatalogDbContext db, ICompanyDirectory company, EquivalenceVersions versions, CancellationToken cancellationToken)
     {
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var existing = await db.BeltProfiles.ToDictionaryAsync(p => p.CanonicalCode, StringComparer.Ordinal, cancellationToken);
@@ -189,8 +195,9 @@ internal static class BeltProfileEndpoints
             }
         }
 
-        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode)
-            ?? Results.Ok(new LoadDefaultBeltProfilesResult(added));
+        var save = () => ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode);
+        var problem = added.Count == 0 ? await save() : await versions.SaveAndRaiseAsync(save, await versions.BeltScopeAsync(cancellationToken), cancellationToken);
+        return problem ?? Results.Ok(new LoadDefaultBeltProfilesResult(added));
     }
 
     /// <summary>Checks the request and, when it is fine, copies it onto the profile and replaces its pairs; otherwise returns the 400.</summary>

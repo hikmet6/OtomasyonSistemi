@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
 
@@ -9,7 +10,7 @@ namespace Otomasyon.Modules.Catalog.Writing;
 /// Writes categories with their attribute template: the one place the category rules live (prefix and code-scheme
 /// locks, the parent loop check). A new category is opened together with its internal-code counter row.
 /// </summary>
-internal sealed class CategoryWriter(CatalogDbContext db, ICompanyDirectory company)
+internal sealed class CategoryWriter(CatalogDbContext db, ICompanyDirectory company, EquivalenceVersions versions)
 {
     private static readonly ApiProblems.UniqueIndex DuplicatePrefix =
         new("IX_Categories_CompanyId_CodePrefix", "codePrefix", "Bu önekle bir kategori zaten var.");
@@ -36,9 +37,17 @@ internal sealed class CategoryWriter(CatalogDbContext db, ICompanyDirectory comp
             return WriteError.NotFound;
         }
 
+        var (parent, mode) = (category.ParentId, category.EquivalenceMode);
         if (await ApplyAsync(request, category, cancellationToken) is { } problem)
         {
             return problem;
+        }
+
+        // The parent decides the root (the key space) and the dictionary chain; the mode decides whether codes are read at all.
+        if (category.ParentId != parent || category.EquivalenceMode != mode)
+        {
+            return await versions.SaveAndRaiseAsync(() => WriterSaves.SaveUniqueAsync(db, cancellationToken, DuplicatePrefix), [new(category.Id, null)], cancellationToken)
+                is { } raiseProblem ? raiseProblem : category;
         }
 
         return await WriterSaves.SaveUniqueAsync(db, cancellationToken, DuplicatePrefix) is { } saveProblem ? saveProblem : category;

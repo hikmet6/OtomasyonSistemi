@@ -1,0 +1,185 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Equivalence;
+using Otomasyon.Modules.Catalog.Persistence;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>A table change raises the version and the background recompute re-keys the cards it reaches.</summary>
+public sealed class EquivalenceRecomputeTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_new_dictionary_entry_re_keys_the_cards_it_reaches_and_publishes_them()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var feed = factory.Services.GetRequiredService<CatalogChangeFeed>();
+        var recomputed = new List<Guid>();
+        void Record(IReadOnlyList<Guid> ids)
+        {
+            lock (recomputed)
+            {
+                recomputed.AddRange(ids);
+            }
+        }
+
+        var card = await admin.CreateProductAsync(setup.ProductRequest("6204 ZZ"));
+        var waiting = await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct);
+        var before = await factory.VersionAsync();
+        feed.Recomputed += Record;
+        try
+        {
+            await admin.CreateAffixAsync(EquivalenceTestData.Affix("ZZ", setup.Category.Id, "KAPAK-2"));
+            await factory.RecomputeAsync();
+        }
+        finally
+        {
+            feed.Recomputed -= Record;
+        }
+
+        var after = await admin.CardAsync(card.Id);
+        var status = await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct);
+
+        Assert.Equal(ParseStatus.Ambiguous, card.ParseStatus);
+        Assert.True(waiting!.UndefinedAffixes >= 1);
+        Assert.Equal(("6204|KAPAK-2", ParseStatus.Parsed), (after.EquivalenceKey, after.ParseStatus));
+        Assert.True(status!.Version > before);
+        Assert.Equal(0, status.PendingCards);
+        lock (recomputed)
+        {
+            Assert.Contains(card.Id, recomputed);
+        }
+    }
+
+    /// <summary>Owner ruling S1: an affix's effect is changed on the screen and the keys follow, both ways.</summary>
+    [Fact]
+    public async Task Making_W33_determining_separates_22210_E_W33_from_22210_E_and_undoing_it_joins_them_again()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("E", setup.Category.Id));
+        var w33 = await admin.CreateAffixAsync(EquivalenceTestData.Affix("W33", setup.Category.Id));
+        var plain = await admin.CreateProductAsync(setup.ProductRequest("22210 E"));
+        var grooved = await admin.CreateProductAsync(setup.ProductRequest("22210 E W33"));
+
+        var determining = await PutAffixAsync(admin, w33, ["W33"], AffixEffect.Determining);
+        await factory.RecomputeAsync();
+        var apart = (await admin.CardAsync(plain.Id), await admin.CardAsync(grooved.Id));
+        await PutAffixAsync(admin, determining, [], AffixEffect.Neutral);
+        await factory.RecomputeAsync();
+        var together = (await admin.CardAsync(plain.Id), await admin.CardAsync(grooved.Id));
+
+        Assert.Equal(plain.EquivalenceKey, grooved.EquivalenceKey);
+        Assert.NotNull(plain.EquivalenceKey);
+        Assert.Equal("22210|W33", apart.Item2.EquivalenceKey);
+        Assert.NotEqual(apart.Item1.EquivalenceKey, apart.Item2.EquivalenceKey);
+        Assert.Equal(together.Item1.EquivalenceKey, together.Item2.EquivalenceKey);
+        Assert.Equal(plain.EquivalenceKey, together.Item2.EquivalenceKey);
+    }
+
+    [Fact]
+    public async Task Cards_left_behind_by_a_crash_are_found_by_the_next_run()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("6305"));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+            await db.Products.Where(p => p.Id == card.Id).ExecuteUpdateAsync(
+                s => s.SetProperty(p => p.KeyVersion, 0).SetProperty(p => p.EquivalenceKey, (string?)null).SetProperty(p => p.ParseStatus, ParseStatus.Pending), Ct);
+        }
+
+        await factory.RecomputeAsync();
+        var after = await admin.CardAsync(card.Id);
+
+        Assert.Equal(("6305|", ParseStatus.Parsed), (after.EquivalenceKey, after.ParseStatus));
+        await using var check = factory.Services.CreateAsyncScope();
+        var stamped = await check.ServiceProvider.GetRequiredService<CatalogDbContext>().Products.Where(p => p.Id == card.Id).Select(p => p.KeyVersion).SingleAsync(Ct);
+        Assert.Equal(await factory.VersionAsync(), stamped);
+    }
+
+    [Fact]
+    public async Task Switching_a_category_to_kept_by_hand_and_back_re_keys_its_cards()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync();
+        var setup = (await admin.CreateSetupAsync()) with { Category = category };
+        var card = await admin.CreateProductAsync(setup.ProductRequest("6008"));
+        var before = await factory.VersionAsync();
+
+        await SetModeAsync(admin, category, EquivalenceMode.Manual);
+        await factory.RecomputeAsync();
+        var manual = await admin.CardAsync(card.Id);
+        await SetModeAsync(admin, category, EquivalenceMode.Automatic);
+        await factory.RecomputeAsync();
+        var automatic = await admin.CardAsync(card.Id);
+
+        Assert.Equal(before + 2, await factory.VersionAsync());
+        Assert.Equal((null, ParseStatus.Manual), (manual.EquivalenceKey, manual.ParseStatus));
+        Assert.Equal(("6008|", ParseStatus.Parsed), (automatic.EquivalenceKey, automatic.ParseStatus));
+    }
+
+    [Fact]
+    public async Task A_belt_profile_change_raises_the_version_and_a_renamed_category_does_not()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync();
+        var before = await factory.VersionAsync();
+
+        using var renamed = await admin.PutAsJsonAsync(
+            $"/api/categories/{category.Id}", new SaveCategoryRequest(category.Name + " 2", category.CodePrefix), Ct);
+        var afterRename = await factory.VersionAsync();
+        await admin.PostAsync<BeltProfileSummary>("/api/belt-profiles", new SaveBeltProfileRequest("ZX" + Random.Shared.Next(100, 999), BeltKind.Classic, BeltStructure.Plain, 17, 11, BeltLengthType.Li));
+        var afterProfile = await factory.VersionAsync();
+
+        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+        Assert.Equal(before, afterRename);
+        Assert.Equal(before + 1, afterProfile);
+    }
+
+    [Fact]
+    public async Task The_status_is_seen_with_the_view_permission_and_a_full_recompute_needs_manage()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (_, viewer) = await factory.SignedInWithAsync(admin, "esdegerlik-goren", CatalogPermissions.EquivalenceView);
+        var setup = await admin.CreateSetupAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("6012"));
+        var before = await factory.VersionAsync();
+
+        var status = await viewer.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct);
+        using var refused = await viewer.PostAsync("/api/equivalence/recompute", null, Ct);
+        using var full = await admin.PostAsync("/api/equivalence/recompute", null, Ct);
+        await factory.RecomputeAsync();
+        var after = await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct);
+
+        Assert.Equal(before, status!.Version);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, full.StatusCode);
+        Assert.Equal((before + 1, 0), (after!.Version, after.PendingCards));
+        Assert.Equal("6012|", (await admin.CardAsync(card.Id)).EquivalenceKey);
+        viewer.Dispose();
+    }
+
+    private static async Task<AffixDefinitionSummary> PutAffixAsync(HttpClient admin, AffixDefinitionSummary affix, string[] classes, AffixEffect effect)
+    {
+        using var response = await admin.PutAsJsonAsync(
+            $"/api/affixes/{affix.Id}",
+            new SaveAffixDefinitionRequest(affix.Token, affix.Position, affix.CategoryId, affix.BrandId, classes, effect, affix.Description, affix.IsActive, affix.RowVersion),
+            Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<AffixDefinitionSummary>(Ct))!;
+    }
+
+    private static async Task SetModeAsync(HttpClient admin, CategorySummary category, EquivalenceMode mode)
+    {
+        using var response = await admin.PutAsJsonAsync(
+            $"/api/categories/{category.Id}", new SaveCategoryRequest(category.Name, category.CodePrefix, EquivalenceMode: mode), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+}

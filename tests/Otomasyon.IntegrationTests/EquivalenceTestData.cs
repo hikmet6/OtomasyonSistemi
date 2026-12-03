@@ -32,6 +32,13 @@ internal static class EquivalenceTestData
     public static SaveAffixDefinitionRequest Affix(string token, Guid categoryId, params string[] classes) =>
         new(token, AffixPosition.Suffix, categoryId, null, classes, classes.Length > 0 ? AffixEffect.Determining : AffixEffect.Neutral);
 
+    /// <summary>Runs the background recompute until no card is pending (it waits for a run already going).</summary>
+    public static Task<int> RecomputeAsync(this OtomasyonApiFactory factory) =>
+        factory.Services.GetRequiredService<EquivalenceRecomputeService>().RunPendingAsync(Ct);
+
+    public static async Task<ProductSummary> CardAsync(this HttpClient client, Guid id) =>
+        (await client.GetFromJsonAsync<ProductSummary>($"/api/products/{id}", Ct))!;
+
     public static async Task<long> VersionAsync(this OtomasyonApiFactory factory)
     {
         await using var scope = factory.Services.CreateAsyncScope();
