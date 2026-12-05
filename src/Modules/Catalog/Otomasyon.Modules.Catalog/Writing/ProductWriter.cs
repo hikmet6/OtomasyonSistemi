@@ -38,6 +38,7 @@ internal sealed class ProductWriter(
         }
 
         product.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
+        product.RowVersion = ProductRules.NewRowVersion();
         var prefix = await db.Categories.AsNoTracking().Where(c => c.Id == product.CategoryId).Select(c => c.CodePrefix).SingleAsync(cancellationToken);
         product.InternalCode = ProductRules.InternalCodeFor(prefix, await db.NextNumberAsync(product.CategoryId, cancellationToken));
         db.Products.Add(product);
@@ -64,6 +65,8 @@ internal sealed class ProductWriter(
         {
             db.Entry(product).Property(p => p.RowVersion).OriginalValue = version;
         }
+
+        product.RowVersion = ProductRules.NewRowVersion();
 
         try
         {

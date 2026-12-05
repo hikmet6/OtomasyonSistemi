@@ -28,7 +28,7 @@ internal static class EquivalenceEndpoints
     public static async Task<EquivalenceStatus> ReadStatusAsync(CatalogDbContext db, CancellationToken cancellationToken)
     {
         var version = await db.EquivalenceStates.AsNoTracking().Where(s => s.Id == EquivalenceState.SingleId).Select(s => s.Version).SingleAsync(cancellationToken);
-        var pending = await db.Products.CountAsync(p => p.KeyVersion < version, cancellationToken);
+        var pending = await EquivalenceVersions.Pending(db).CountAsync(cancellationToken);
         var undefined = await db.ProductAffixes.Where(a => a.AffixDefinitionId == null)
             .Join(db.Products, a => a.ProductId, p => p.Id, (a, p) => new { p.EquivalenceRootCategoryId, a.Position, a.Token })
             .Distinct()

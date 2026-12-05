@@ -533,6 +533,35 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.ToTable("CategoryCounters", "catalog");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("BrandId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Version");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Version"), new[] { "CategoryId", "BrandId" });
+
+                    b.ToTable("EquivalenceChanges", "catalog");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceClassRelation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -781,8 +810,11 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("binary(8)")
+                        .HasDefaultValueSql("CAST(CRYPT_GEN_RANDOM(8) AS binary(8))")
+                        .IsFixedLength();
 
                     b.Property<int>("TrackingType")
                         .HasColumnType("int");

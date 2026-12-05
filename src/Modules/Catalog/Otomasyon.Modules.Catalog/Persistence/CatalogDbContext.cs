@@ -49,6 +49,8 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
 
     public DbSet<EquivalenceState> EquivalenceStates => Set<EquivalenceState>();
 
+    public DbSet<EquivalenceChange> EquivalenceChanges => Set<EquivalenceChange>();
+
     /// <summary>
     /// The next internal-code number of a category. One UPDATE ... OUTPUT takes the row lock and reads the new
     /// value in a single statement, so however many requests race, each gets a different number. A category written
@@ -194,7 +196,10 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
         {
             product.HasKey(p => p.Id);
             product.Property(p => p.Id).ValueGeneratedNever();
-            product.Property(p => p.RowVersion).IsRowVersion();
+            // Set by the card writer on every save, not by SQL Server: the recompute and other bulk writes of engine fields
+            // must not make an open editor stale (review 07 I1).
+            product.Property(p => p.RowVersion).IsConcurrencyToken().HasMaxLength(ProductRules.RowVersionLength).IsFixedLength()
+                .HasDefaultValueSql("CAST(CRYPT_GEN_RANDOM(8) AS binary(8))");
             product.Property(p => p.InternalCode).HasMaxLength(ProductRules.InternalCodeLength).IsRequired();
             product.Property(p => p.Designation).HasMaxLength(ProductRules.DesignationLength).IsRequired();
             product.Property(p => p.NormalizedDesignation).HasMaxLength(ProductRules.DesignationLength).IsRequired();
@@ -314,6 +319,12 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             state.HasKey(s => s.Id);
             state.Property(s => s.Id).ValueGeneratedNever();
             state.HasData(new EquivalenceState { Id = EquivalenceState.SingleId, Version = 0 });
+        });
+
+        builder.Entity<EquivalenceChange>(change =>
+        {
+            change.HasKey(c => c.Id);
+            change.HasIndex(c => c.Version).IncludeProperties(c => new { c.CategoryId, c.BrandId });
         });
 
         // A barcode belongs to one card only: the unique index is what makes two simultaneous saves safe.

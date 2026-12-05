@@ -39,6 +39,12 @@ internal static class ProductRules
     public const int MaxUnits = 10;
     public const int ListCount = 200;
 
+    /// <summary>The length of the card's concurrency token (the size the SQL Server rowversion it replaced had).</summary>
+    public const int RowVersionLength = 8;
+
+    /// <summary>A new concurrency token: the card writer sets one on every save.</summary>
+    public static byte[] NewRowVersion() => System.Security.Cryptography.RandomNumberGenerator.GetBytes(RowVersionLength);
+
     /// <summary>The largest price or quantity that fits the columns (precision 18, scale 4).</summary>
     public const decimal MaxNumber = 99_999_999_999_999m;
 

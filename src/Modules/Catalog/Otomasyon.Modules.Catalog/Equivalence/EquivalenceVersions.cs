@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Otomasyon.Modules.Catalog.Persistence;
@@ -7,10 +6,10 @@ using Otomasyon.Modules.Catalog.Persistence;
 namespace Otomasyon.Modules.Catalog.Equivalence;
 
 /// <summary>
-/// The cards a change can re-key: those of a category subtree, of one brand or of every brand. A null scope list
-/// means every card (a full recompute, the defaults, a belt profile code).
+/// The cards a change can re-key: those of a category subtree (null: every category), of one brand or of every brand.
+/// A null scope list means every card (a full recompute, the defaults).
 /// </summary>
-internal sealed record EquivalenceScope(Guid CategoryId, Guid? BrandId);
+internal sealed record EquivalenceScope(Guid? CategoryId, Guid? BrandId);
 
 /// <summary>Wakes the background recompute; the version row says what is pending, so a lost signal only delays it.</summary>
 internal sealed class EquivalenceSignal
@@ -36,9 +35,8 @@ internal sealed class EquivalenceSignal
 }
 
 /// <summary>
-/// Raises <see cref="EquivalenceState.Version"/> in the transaction of a change that can change keys. Cards outside
-/// the change's scope that were current are moved to the new version at once, so the recompute reads only the cards
-/// the change can reach.
+/// Raises <see cref="EquivalenceState.Version"/> in the transaction of a change that can change keys and records which
+/// cards the change reaches, so the recompute reads only those.
 /// </summary>
 internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal signal, ICatalogChangeFeed feed)
 {
@@ -66,7 +64,10 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
         return null;
     }
 
-    /// <summary>Raises the version inside the current transaction; the caller commits and then <see cref="EquivalenceSignal.Notify"/>.</summary>
+    /// <summary>
+    /// Raises the version inside the current transaction and records its reach (<see cref="EquivalenceChange"/>); no card
+    /// row is written. The caller commits and then <see cref="EquivalenceSignal.Notify"/>.
+    /// </summary>
     public async Task<long> RaiseAsync(IReadOnlyList<EquivalenceScope>? scope, CancellationToken cancellationToken)
     {
         var connection = db.Database.GetDbConnection();
@@ -85,30 +86,56 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
             await db.Database.CloseConnectionAsync();
         }
 
+        var reach = new HashSet<(Guid? CategoryId, Guid? BrandId)>();
         if (scope is null)
         {
-            return version;
+            reach.Add((null, null));
         }
-
-        var parents = await db.Categories.AsNoTracking().Select(c => new { c.Id, c.ParentId }).ToListAsync(cancellationToken);
-        var children = parents.Where(c => c.ParentId is not null).ToLookup(c => c.ParentId!.Value, c => c.Id);
-        var parameter = Expression.Parameter(typeof(Product), "p");
-        Expression reached = Expression.Constant(false);
-        foreach (var part in scope)
+        else
         {
-            var subtree = Subtree(part.CategoryId, children);
-            var brand = part.BrandId;
-            Expression<Func<Product, bool>> one = p => subtree.Contains(p.CategoryId) && (brand == null || p.BrandId == brand);
-            reached = Expression.OrElse(reached, new Rebind(one.Parameters[0], parameter).Visit(one.Body));
+            var parents = await db.Categories.AsNoTracking().Select(c => new { c.Id, c.ParentId }).ToListAsync(cancellationToken);
+            var children = parents.Where(c => c.ParentId is not null).ToLookup(c => c.ParentId!.Value, c => c.Id);
+            foreach (var part in scope)
+            {
+                if (part.CategoryId is not { } category)
+                {
+                    reach.Add((null, part.BrandId));
+                    continue;
+                }
+
+                foreach (var id in Subtree(category, children))
+                {
+                    reach.Add((id, part.BrandId));
+                }
+            }
         }
 
-        var outside = Expression.Lambda<Func<Product, bool>>(Expression.Not(reached), parameter);
-        var previous = version - 1;
-        await db.Products
-            .Where(p => p.KeyVersion == previous)
-            .Where(outside)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.KeyVersion, version), cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (category, brand) in reach)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO [catalog].[EquivalenceChanges] ([Version], [CategoryId], [BrandId], [ChangedAt]) VALUES ({version}, {category}, {brand}, {now})",
+                cancellationToken);
+        }
+
         return version;
+    }
+
+    /// <summary>
+    /// The cards whose key may be out of date: never computed (Bekliyor: written before the engine, or straight to the
+    /// database), or reached by a change newer than their key (review 07 I2).
+    /// </summary>
+    public static IQueryable<Product> Pending(CatalogDbContext db) =>
+        db.Products.Where(p => p.ParseStatus == Contracts.ParseStatus.Pending
+            || db.EquivalenceChanges.Any(c => c.Version > p.KeyVersion
+                && (c.CategoryId == null || c.CategoryId == p.CategoryId)
+                && (c.BrandId == null || c.BrandId == p.BrandId)));
+
+    /// <summary>Deletes the changes older than a day once no card is pending: no card save still in flight can need them.</summary>
+    public static Task<int> PruneAsync(CatalogDbContext db, CancellationToken cancellationToken)
+    {
+        var before = DateTimeOffset.UtcNow.AddDays(-1);
+        return db.EquivalenceChanges.Where(c => c.ChangedAt < before).ExecuteDeleteAsync(cancellationToken);
     }
 
     /// <summary>The cards a belt profile change can re-key: those of the belt-scheme categories (their codes are read with the profiles).</summary>
@@ -126,10 +153,5 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
         }
 
         return result;
-    }
-
-    private sealed class Rebind(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
-    {
-        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : base.VisitParameter(node);
     }
 }

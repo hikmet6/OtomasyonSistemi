@@ -252,7 +252,10 @@ internal sealed class Product : IAuditable
     /// <summary>A passive card is still found by searches but closed to new stock entries.</summary>
     public bool IsActive { get; set; } = true;
 
-    /// <summary>Changes on every save; an editor that opened an older version is refused.</summary>
+    /// <summary>
+    /// Changes on every save by the card writer (<see cref="Writing.ProductWriter"/>); an editor that opened an older
+    /// version is refused. The engine's own writes (recompute, group membership) leave it alone.
+    /// </summary>
     public byte[] RowVersion { get; set; } = [];
 
     public List<ProductBarcode> Barcodes { get; set; } = [];

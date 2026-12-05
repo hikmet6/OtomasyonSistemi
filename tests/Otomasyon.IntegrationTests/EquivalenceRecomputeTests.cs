@@ -166,6 +166,78 @@ public sealed class EquivalenceRecomputeTests(OtomasyonApiFactory factory) : ICl
         viewer.Dispose();
     }
 
+    /// <summary>Review 07 I1: a dictionary edit elsewhere leaves an open card editor's row version valid.</summary>
+    [Fact]
+    public async Task An_unrelated_dictionary_edit_does_not_make_an_open_card_stale()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var other = await admin.CreateCategoryAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("6204 ZZ"));
+        var opened = await admin.CardAsync(card.Id);
+
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("XY9", other.Id));
+        await factory.RecomputeAsync();
+        using var saved = await admin.PutAsJsonAsync(
+            $"/api/products/{card.Id}", setup.ProductRequest("6204 ZZ", "Düzenlendi") with { RowVersion = opened.RowVersion }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+    }
+
+    /// <summary>Review 07 I1: the recompute re-keying the card itself is not an edit of the card.</summary>
+    [Fact]
+    public async Task A_recompute_of_the_open_card_does_not_make_its_editor_stale()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("6204 ZZ"));
+        var opened = await admin.CardAsync(card.Id);
+
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("ZZ", setup.Category.Id, "KAPAK-2"));
+        await factory.RecomputeAsync();
+        var rekeyed = await admin.CardAsync(card.Id);
+        using var saved = await admin.PutAsJsonAsync(
+            $"/api/products/{card.Id}", setup.ProductRequest("6204 ZZ", "Düzenlendi") with { RowVersion = opened.RowVersion }, Ct);
+        var after = await saved.Content.ReadFromJsonAsync<ProductSummary>(Ct);
+        using var stale = await admin.PutAsJsonAsync(
+            $"/api/products/{card.Id}", setup.ProductRequest("6204 ZZ", "Yine") with { RowVersion = opened.RowVersion }, Ct);
+
+        Assert.Equal("6204|KAPAK-2", rekeyed.EquivalenceKey);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal(("Düzenlendi", "6204|KAPAK-2"), (after!.Name, after.EquivalenceKey));
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+    }
+
+    /// <summary>
+    /// Review 07 I2: a card never computed (written before the engine, or by an import) is pending whatever its stamp,
+    /// so a scoped change elsewhere cannot mark it current.
+    /// </summary>
+    [Fact]
+    public async Task A_card_never_computed_is_pending_even_when_its_stamp_is_current()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var other = await admin.CreateCategoryAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("6306"));
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("XY8", other.Id));
+        await factory.RecomputeAsync();
+        var version = await factory.VersionAsync();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+            await db.Products.Where(p => p.Id == card.Id).ExecuteUpdateAsync(
+                s => s.SetProperty(p => p.KeyVersion, version).SetProperty(p => p.EquivalenceKey, (string?)null).SetProperty(p => p.ParseStatus, ParseStatus.Pending), Ct);
+        }
+
+        var waiting = await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct);
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("XY7", other.Id));
+        await factory.RecomputeAsync();
+        var after = await admin.CardAsync(card.Id);
+
+        Assert.True(waiting!.PendingCards >= 1);
+        Assert.Equal(("6306|", ParseStatus.Parsed), (after.EquivalenceKey, after.ParseStatus));
+    }
+
     private static async Task<AffixDefinitionSummary> PutAffixAsync(HttpClient admin, AffixDefinitionSummary affix, string[] classes, AffixEffect effect)
     {
         using var response = await admin.PutAsJsonAsync(

@@ -221,3 +221,22 @@ internal sealed class EquivalenceState
 
     public long Version { get; set; }
 }
+
+/// <summary>
+/// The reach of one raised version: the cards of <see cref="CategoryId"/> (null: every category) and of
+/// <see cref="BrandId"/> (null: every brand). A card is pending when a change newer than its
+/// <see cref="Product.KeyVersion"/> reaches it, so a change writes no card row itself (review 07 I1). The recompute
+/// deletes old rows once no card is pending.
+/// </summary>
+internal sealed class EquivalenceChange
+{
+    public long Id { get; set; }
+
+    public long Version { get; set; }
+
+    public Guid? CategoryId { get; set; }
+
+    public Guid? BrandId { get; set; }
+
+    public DateTimeOffset ChangedAt { get; set; }
+}

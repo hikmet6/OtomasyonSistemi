@@ -17,9 +17,10 @@ internal sealed class EquivalenceRecomputer(CatalogDbContext db, EquivalenceSnap
     public async Task<BatchResult> RunBatchAsync(CancellationToken cancellationToken)
     {
         var dictionary = await snapshots.GetAsync(db, null, null, cancellationToken);
-        var products = await PendingAsync(dictionary.Version, cancellationToken);
+        var products = await PendingAsync(cancellationToken);
         if (products.Count == 0)
         {
+            await EquivalenceVersions.PruneAsync(db, cancellationToken);
             return new(0, false);
         }
 
@@ -51,9 +52,8 @@ internal sealed class EquivalenceRecomputer(CatalogDbContext db, EquivalenceSnap
         return new(products.Count, false);
     }
 
-    private Task<List<Product>> PendingAsync(long version, CancellationToken cancellationToken) =>
-        db.Products.Include(p => p.Affixes)
-            .Where(p => p.KeyVersion < version)
+    private Task<List<Product>> PendingAsync(CancellationToken cancellationToken) =>
+        EquivalenceVersions.Pending(db).Include(p => p.Affixes)
             .OrderBy(p => p.Id)
             .Take(BatchSize)
             .AsSplitQuery()
@@ -62,8 +62,8 @@ internal sealed class EquivalenceRecomputer(CatalogDbContext db, EquivalenceSnap
 
 /// <summary>
 /// The background recompute: wakes on <see cref="EquivalenceSignal"/>, once a minute and at start-up (cards written
-/// before the engine have <c>KeyVersion</c> 0), and re-keys pending cards in batches until none is left. The version
-/// row is the queue, so a crash or a lost signal only delays the work.
+/// before the engine are Bekliyor), and re-keys pending cards (<see cref="EquivalenceVersions.Pending"/>) in batches
+/// until none is left. The change rows are the queue, so a crash or a lost signal only delays the work.
 /// </summary>
 internal sealed partial class EquivalenceRecomputeService(IServiceScopeFactory scopes, EquivalenceSignal signal, ILogger<EquivalenceRecomputeService> logger)
     : BackgroundService
