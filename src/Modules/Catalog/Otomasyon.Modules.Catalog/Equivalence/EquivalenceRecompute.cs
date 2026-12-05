@@ -5,12 +5,17 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Catalog.Writing;
 
 namespace Otomasyon.Modules.Catalog.Equivalence;
 
-/// <summary>Re-keys one batch of cards stamped with an older version than the dictionary's.</summary>
+/// <summary>
+/// Re-keys one batch of cards stamped with an older version than the dictionary's, and derives their base code as a
+/// save does (review 07 I8): a card whose full code now reads to a base code gets that one, opened once when its
+/// category does not have it yet (S3). A card whose base code still cannot be read keeps the one it has.
+/// </summary>
 internal sealed partial class EquivalenceRecomputer(
-    CatalogDbContext db, EquivalenceSnapshots snapshots, ICatalogChangeFeed feed, ILogger<EquivalenceRecomputer> logger)
+    CatalogDbContext db, EquivalenceSnapshots snapshots, BaseCodeWriter baseCodes, ICatalogChangeFeed feed, ILogger<EquivalenceRecomputer> logger)
 {
     public const int BatchSize = 500;
 
@@ -36,11 +41,7 @@ internal sealed partial class EquivalenceRecomputer(
 
         try
         {
-            foreach (var product in products)
-            {
-                Rekey(product, dictionary);
-            }
-
+            await DeriveBaseCodesAsync(products.Select(p => (p, Rekey(p, dictionary))).ToList(), cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
@@ -61,8 +62,52 @@ internal sealed partial class EquivalenceRecomputer(
         return new(products.Count, false);
     }
 
-    private void Rekey(Product product, EquivalenceDictionary dictionary) =>
-        ProductEquivalence.Apply(product, DesignationParser.Parse(product.Designation, product.CategoryId, product.BrandId, dictionary), dictionary.Version, db);
+    private DesignationParse Rekey(Product product, EquivalenceDictionary dictionary)
+    {
+        var parse = DesignationParser.Parse(product.Designation, product.CategoryId, product.BrandId, dictionary);
+        ProductEquivalence.Apply(product, parse, dictionary.Version, db);
+        return parse;
+    }
+
+    /// <summary>
+    /// Sets each card's base code to the one its full code reads to, looked up for the whole batch at once and opened
+    /// once per category and code. A base code that cannot be opened (a passive belt profile) leaves the card's own;
+    /// its next save explains why.
+    /// </summary>
+    private async Task DeriveBaseCodesAsync(IReadOnlyList<(Product Product, DesignationParse Parse)> cards, CancellationToken cancellationToken)
+    {
+        var derivable = cards.Where(c => c.Parse is { BaseCode: not null, BaseCodeDerivable: true }).ToList();
+        if (derivable.Count == 0)
+        {
+            return;
+        }
+
+        var categories = derivable.Select(c => c.Product.CategoryId).Distinct().ToList();
+        var canonicals = derivable.Select(c => c.Parse.BaseCode!).Distinct(StringComparer.Ordinal).ToList();
+        var known = (await db.BaseCodes.AsNoTracking()
+                .Where(b => categories.Contains(b.CategoryId) && canonicals.Contains(b.CanonicalCode))
+                .Select(b => new { b.Id, b.CategoryId, b.CanonicalCode })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(b => (b.CategoryId, b.CanonicalCode), b => b.Id);
+
+        foreach (var (product, parse) in derivable)
+        {
+            var key = (product.CategoryId, parse.BaseCode!);
+            if (!known.TryGetValue(key, out var id))
+            {
+                var opened = await baseCodes.AddAsync(new SaveBaseCodeRequest(parse.BeltCode ?? parse.BaseCode!, product.CategoryId), cancellationToken);
+                if (opened.Value is not { } baseCode)
+                {
+                    continue;
+                }
+
+                id = baseCode.Id;
+                known[key] = id;
+            }
+
+            product.BaseCodeId = id;
+        }
+    }
 
     /// <summary>
     /// Re-keys the cards one at a time. A card that still fails is marked Belirsiz at this version, without its affix
@@ -79,7 +124,7 @@ internal sealed partial class EquivalenceRecomputer(
                 var product = await db.Products.Include(p => p.Affixes).SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
                 if (product is not null)
                 {
-                    Rekey(product, dictionary);
+                    await DeriveBaseCodesAsync([(product, Rekey(product, dictionary))], cancellationToken);
                     await db.SaveChangesAsync(cancellationToken);
                 }
 

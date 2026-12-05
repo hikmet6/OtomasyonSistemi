@@ -298,6 +298,39 @@ public sealed class EquivalenceRecomputeTests(OtomasyonApiFactory factory) : ICl
         Assert.Equal("6207|KAPAK-Q", (await admin.CardAsync(refused.Id)).EquivalenceKey);
     }
 
+    /// <summary>
+    /// Review 07 domain I8: a card saved while its prefix was unknown has no base code, or a hand-chosen one. Once the
+    /// prefix is in the dictionary the recompute derives the base code as a save would, opening it once (S3).
+    /// </summary>
+    [Fact]
+    public async Task A_recompute_that_can_now_read_the_base_code_sets_it_as_a_save_would()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var other = await admin.CreateBrandAsync();
+        var chosen = await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest("777", setup.Category.Id));
+        var bare = await admin.CreateProductAsync(setup.ProductRequest("QZ-30206"));
+        var again = await admin.CreateProductAsync(setup.ProductRequest("QZ-30206") with { BrandId = other.Id });
+        var handPicked = await admin.CreateProductAsync(setup.ProductRequest("QZ-30207") with { BaseCodeId = chosen.Id });
+
+        await admin.CreateAffixAsync(new SaveAffixDefinitionRequest("QZ", AffixPosition.Prefix, setup.Category.Id, null, [], AffixEffect.Neutral));
+        await factory.RecomputeAsync();
+        var codes = await admin.GetFromJsonAsync<List<BaseCodeSummary>>($"/api/base-codes?categoryId={setup.Category.Id}", Ct);
+        var after = (await admin.CardAsync(bare.Id), await admin.CardAsync(again.Id), await admin.CardAsync(handPicked.Id));
+        using var save = await admin.PutAsJsonAsync($"/api/products/{handPicked.Id}", setup.ProductRequest("QZ-30207") with
+        {
+            BaseCodeId = after.Item3.BaseCodeId,
+            RowVersion = after.Item3.RowVersion,
+        }, Ct);
+
+        Assert.Equal((null, null, chosen.Id), (bare.BaseCodeId, again.BaseCodeId, handPicked.BaseCodeId));
+        Assert.Equal(("30206|", ParseStatus.Parsed), (after.Item1.EquivalenceKey, after.Item1.ParseStatus));
+        Assert.Equal(Assert.Single(codes!, c => c.Code == "30206").Id, after.Item1.BaseCodeId);
+        Assert.Equal(after.Item1.BaseCodeId, after.Item2.BaseCodeId);
+        Assert.Equal(Assert.Single(codes!, c => c.Code == "30207").Id, after.Item3.BaseCodeId);
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+    }
+
     private async Task ExecuteAsync(string sql)
     {
         await using var scope = factory.Services.CreateAsyncScope();
