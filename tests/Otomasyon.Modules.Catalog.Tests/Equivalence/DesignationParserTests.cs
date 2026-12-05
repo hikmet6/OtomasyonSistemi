@@ -221,6 +221,20 @@ public sealed class DesignationParserTests
         Assert.NotEqual(bearing.RootCategoryId, linear.RootCategoryId);
     }
 
+    /// <summary>Review 07 I4: a key longer than its column leaves the card Belirsiz with a reason instead of failing the save.</summary>
+    [Fact]
+    public void A_key_longer_than_its_column_leaves_the_card_ambiguous()
+    {
+        var classes = Enumerable.Range(1, 4).Select(i => new string((char)('A' + i), 40)).ToArray();
+        var dictionary = new TestDictionary().Suffix("XY", classes).Build();
+
+        var parsed = DesignationParser.Parse("6204 XY", SabitBilyali, SKF, dictionary);
+
+        Assert.Equal(ParseStatus.Ambiguous, parsed.Status);
+        Assert.Null(parsed.Key);
+        Assert.Contains("anahtarı çok uzun", parsed.Reason, StringComparison.Ordinal);
+    }
+
     private static DesignationParse Parse(EquivalenceGoldenData.Card card) =>
         DesignationParser.Parse(card.Designation, card.Category, card.Brand, Dictionary);
 

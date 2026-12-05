@@ -1,13 +1,16 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 
 namespace Otomasyon.Modules.Catalog.Equivalence;
 
 /// <summary>Re-keys one batch of cards stamped with an older version than the dictionary's.</summary>
-internal sealed class EquivalenceRecomputer(CatalogDbContext db, EquivalenceSnapshots snapshots, ICatalogChangeFeed feed)
+internal sealed partial class EquivalenceRecomputer(
+    CatalogDbContext db, EquivalenceSnapshots snapshots, ICatalogChangeFeed feed, ILogger<EquivalenceRecomputer> logger)
 {
     public const int BatchSize = 500;
 
@@ -31,13 +34,13 @@ internal sealed class EquivalenceRecomputer(CatalogDbContext db, EquivalenceSnap
             dictionary = await snapshots.GetAsync(db, null, null, cancellationToken);
         }
 
-        foreach (var product in products)
-        {
-            ProductEquivalence.Apply(product, DesignationParser.Parse(product.Designation, product.CategoryId, product.BrandId, dictionary), dictionary.Version, db);
-        }
-
         try
         {
+            foreach (var product in products)
+            {
+                Rekey(product, dictionary);
+            }
+
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
@@ -46,10 +49,83 @@ internal sealed class EquivalenceRecomputer(CatalogDbContext db, EquivalenceSnap
             db.ChangeTracker.Clear();
             return new(0, true);
         }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // One card the database or the parser refuses must not stop the queue (review 07 I4): card by card.
+            db.ChangeTracker.Clear();
+            return await OneByOneAsync(products.Select(p => p.Id).ToList(), dictionary, cancellationToken);
+        }
 
         db.ChangeTracker.Clear();
         feed.ProductsRecomputed(products.Select(p => p.Id).ToList());
         return new(products.Count, false);
+    }
+
+    private void Rekey(Product product, EquivalenceDictionary dictionary) =>
+        ProductEquivalence.Apply(product, DesignationParser.Parse(product.Designation, product.CategoryId, product.BrandId, dictionary), dictionary.Version, db);
+
+    /// <summary>
+    /// Re-keys the cards one at a time. A card that still fails is marked Belirsiz at this version, without its affix
+    /// rows, so the queue moves on; a card even that fails for stays pending and is logged.
+    /// </summary>
+    private async Task<BatchResult> OneByOneAsync(IReadOnlyList<Guid> ids, EquivalenceDictionary dictionary, CancellationToken cancellationToken)
+    {
+        var done = new List<Guid>();
+        var conflict = false;
+        foreach (var id in ids)
+        {
+            try
+            {
+                var product = await db.Products.Include(p => p.Affixes).SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+                if (product is not null)
+                {
+                    Rekey(product, dictionary);
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+
+                done.Add(id);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                conflict = true;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                db.ChangeTracker.Clear();
+                CardFailed(logger, id, exception);
+                if (await MarkUnreadableAsync(id, dictionary.Version, cancellationToken))
+                {
+                    done.Add(id);
+                }
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        if (done.Count > 0)
+        {
+            feed.ProductsRecomputed(done);
+        }
+
+        return new(done.Count, conflict && done.Count == 0);
+    }
+
+    private async Task<bool> MarkUnreadableAsync(Guid id, long version, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.Products.Where(p => p.Id == id).ExecuteUpdateAsync(
+                s => s.SetProperty(p => p.ParseStatus, ParseStatus.Ambiguous).SetProperty(p => p.EquivalenceKey, (string?)null).SetProperty(p => p.KeyVersion, version),
+                cancellationToken);
+            return true;
+        }
+        catch (DbException exception)
+        {
+            CardStuck(logger, id, exception);
+            return false;
+        }
     }
 
     private Task<List<Product>> PendingAsync(CancellationToken cancellationToken) =>
@@ -58,6 +134,12 @@ internal sealed class EquivalenceRecomputer(CatalogDbContext db, EquivalenceSnap
             .Take(BatchSize)
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Card {ProductId} could not be re-keyed; it is marked Belirsiz.")]
+    private static partial void CardFailed(ILogger logger, Guid productId, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Card {ProductId} could not be re-keyed or marked; it stays pending.")]
+    private static partial void CardStuck(ILogger logger, Guid productId, Exception exception);
 }
 
 /// <summary>

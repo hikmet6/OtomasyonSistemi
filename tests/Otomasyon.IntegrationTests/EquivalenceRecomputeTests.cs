@@ -238,6 +238,72 @@ public sealed class EquivalenceRecomputeTests(OtomasyonApiFactory factory) : ICl
         Assert.Equal(("6306|", ParseStatus.Parsed), (after.EquivalenceKey, after.ParseStatus));
     }
 
+    /// <summary>Review 07 I4: four 40-letter classes make a key longer than its column; the card is Belirsiz, not a 500, and the queue moves on.</summary>
+    [Fact]
+    public async Task A_key_too_long_for_its_column_leaves_the_card_ambiguous_and_the_queue_moves_on()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var longCard = await admin.CreateProductAsync(setup.ProductRequest("6204 XQ9"));
+        var shielded = await admin.CreateProductAsync(setup.ProductRequest("6205 ZZ"));
+        var classes = Enumerable.Range(1, 4).Select(i => new string((char)('A' + i), 40)).ToArray();
+
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("XQ9", setup.Category.Id, classes));
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("ZZ", setup.Category.Id, "KAPAK-2"));
+        await factory.RecomputeAsync();
+        using var created = await admin.PostAsJsonAsync("/api/products", setup.ProductRequest("6206 XQ9"), Ct);
+        var newCard = await created.Content.ReadFromJsonAsync<ProductSummary>(Ct);
+
+        Assert.Equal((null, ParseStatus.Ambiguous), ((await admin.CardAsync(longCard.Id)).EquivalenceKey, (await admin.CardAsync(longCard.Id)).ParseStatus));
+        Assert.Equal("6205|KAPAK-2", (await admin.CardAsync(shielded.Id)).EquivalenceKey);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(ParseStatus.Ambiguous, newCard!.ParseStatus);
+        Assert.Equal(0, (await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct))!.PendingCards);
+    }
+
+    /// <summary>
+    /// Review 07 I4: a card the database refuses does not hold back the rest; it is marked Belirsiz at the version and a
+    /// later full recompute reads it again.
+    /// </summary>
+    [Fact]
+    public async Task A_card_the_database_refuses_does_not_stop_the_others()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var refused = await admin.CreateProductAsync(setup.ProductRequest("6207 QZ"));
+        var other = await admin.CreateProductAsync(setup.ProductRequest("6208 QZ"));
+        await ExecuteAsync(
+            $"ALTER TABLE [catalog].[Products] WITH NOCHECK ADD CONSTRAINT [CK_Test_Refuse] CHECK ([Id] <> '{refused.Id}' OR [EquivalenceKey] IS NULL);");
+        try
+        {
+            await admin.CreateAffixAsync(EquivalenceTestData.Affix("QZ", setup.Category.Id, "KAPAK-Q"));
+            await factory.RecomputeAsync();
+            var whileRefused = (await admin.CardAsync(refused.Id), await admin.CardAsync(other.Id));
+
+            Assert.Equal(ParseStatus.Ambiguous, whileRefused.Item1.ParseStatus);
+            Assert.Equal("6208|KAPAK-Q", whileRefused.Item2.EquivalenceKey);
+            Assert.Null(whileRefused.Item1.EquivalenceKey);
+            Assert.Equal(0, (await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct))!.PendingCards);
+        }
+        finally
+        {
+            await ExecuteAsync("ALTER TABLE [catalog].[Products] DROP CONSTRAINT [CK_Test_Refuse];");
+        }
+
+        using (await admin.PostAsync("/api/equivalence/recompute", null, Ct))
+        {
+        }
+
+        await factory.RecomputeAsync();
+        Assert.Equal("6207|KAPAK-Q", (await admin.CardAsync(refused.Id)).EquivalenceKey);
+    }
+
+    private async Task ExecuteAsync(string sql)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Database.ExecuteSqlRawAsync(sql, Ct);
+    }
+
     private static async Task<AffixDefinitionSummary> PutAffixAsync(HttpClient admin, AffixDefinitionSummary affix, string[] classes, AffixEffect effect)
     {
         using var response = await admin.PutAsJsonAsync(

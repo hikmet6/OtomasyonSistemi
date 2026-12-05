@@ -44,6 +44,10 @@ internal static class DesignationParser
 {
     private static readonly AffixPosition[] Heads = [AffixPosition.Prefix, AffixPosition.Series];
 
+    /// <summary>The key would not fit its column (review 07 I4): the card stays Belirsiz instead of failing the save.</summary>
+    private static readonly string KeyTooLong =
+        $"Eşdeğerlik anahtarı çok uzun (en fazla {EquivalenceRules.KeyLength} karakter); eklerin sınıf adlarını kısaltın.";
+
     public static DesignationParse Parse(string? designation, Guid categoryId, Guid? brandId, EquivalenceDictionary dictionary)
     {
         if (dictionary.Category(categoryId) is not { } category)
@@ -106,6 +110,11 @@ internal static class DesignationParser
         }
 
         var key = EquivalenceKeyBuilder.Build(canonical, affixes.SelectMany(a => a.Entry!.KeyClasses));
+        if (key.Length > EquivalenceRules.KeyLength)
+        {
+            return new DesignationParse(ParseStatus.Ambiguous, baseCode, true, null, null, canonical, null, root, affixes, KeyTooLong);
+        }
+
         return new DesignationParse(ParseStatus.Parsed, baseCode, true, null, null, canonical, key, root, affixes, null);
     }
 
@@ -123,9 +132,10 @@ internal static class DesignationParser
         var beltCode = designation[words[0].Start..words[^1].End];
         return BeltCodeParser.Parse(beltCode, dictionary.BeltProfiles) switch
         {
-            ParsedBeltCode belt => new DesignationParse(
-                ParseStatus.Parsed, belt.CanonicalCode, true, beltCode, belt, belt.CanonicalCode,
-                EquivalenceKeyBuilder.Build(belt.CanonicalCode, options.SelectMany(o => o.Entry!.KeyClasses)), root, options, null),
+            ParsedBeltCode belt when EquivalenceKeyBuilder.Build(belt.CanonicalCode, options.SelectMany(o => o.Entry!.KeyClasses)) is var key =>
+                key.Length > EquivalenceRules.KeyLength
+                    ? new DesignationParse(ParseStatus.Ambiguous, belt.CanonicalCode, true, beltCode, belt, belt.CanonicalCode, null, root, options, KeyTooLong)
+                    : new DesignationParse(ParseStatus.Parsed, belt.CanonicalCode, true, beltCode, belt, belt.CanonicalCode, key, root, options, null),
             UnrecognizedBeltCode failure => Fail(root, options, failure.Reason),
             InchDesignation => Fail(root, options, "İnç yazımı (ör. B53) ana kod olarak okunmaz; uzunluğu mm ile yazın."),
             _ => Fail(root, options, "Bu bir ölçü sorgusu, kayış kodu değil."),
