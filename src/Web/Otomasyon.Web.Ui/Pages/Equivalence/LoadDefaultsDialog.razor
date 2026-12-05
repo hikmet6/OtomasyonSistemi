@@ -25,8 +25,17 @@
                     </MudItem>
                 </MudGrid>
             }
-            <MudCheckBox T="bool" @bind-Value="createMissingRoots" Color="Color.Primary"
-                         Label="Eşlenmeyen grupları yeni kök kategori olarak aç (Rulman, Rulman Aksesuarları, Lineer, Kayış)" />
+            @if (MayOpenCategories)
+            {
+                <MudCheckBox T="bool" @bind-Value="createMissingRoots" Color="Color.Primary"
+                             Label="Eşlenmeyen grupları yeni kök kategori olarak aç (Rulman, Rulman Aksesuarları, Lineer, Kayış)" />
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    Kategori açma yetkiniz yok: yalnızca alt kategorileri tam olan var olan kategorilere yükleyebilirsiniz.
+                </MudAlert>
+            }
         }
         else
         {
@@ -73,6 +82,10 @@
 
     [Parameter]
     public IReadOnlyList<CategorySummary> Categories { get; set; } = [];
+
+    /// <summary>Whether the user holds Definitions.Manage: only then may the load open categories.</summary>
+    [Parameter]
+    public bool MayOpenCategories { get; set; }
 
     private IReadOnlyList<EquivalenceDefaultGroup> groups = [];
     private readonly Dictionary<string, Guid?> mapping = [];

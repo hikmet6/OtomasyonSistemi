@@ -18,6 +18,9 @@ internal sealed class EquivalenceDefaultsLoader(CatalogDbContext db, ICompanyDir
 {
     private const string RaceMessage = "Varsayılanlar aynı anda başka bir istekle yüklendi; yeniden deneyin.";
 
+    private const string OpenCategoriesMessage =
+        "Bu yükleme yeni kategori açıyor ve kategori açma yetkiniz yok; grupları var olan kategorilere eşleyin ya da yöneticiden yüklemesini isteyin.";
+
     public static IReadOnlyList<EquivalenceDefaultGroup> Groups()
     {
         var categories = EquivalenceDefaultFiles.Categories();
@@ -25,7 +28,10 @@ internal sealed class EquivalenceDefaultsLoader(CatalogDbContext db, ICompanyDir
             root.Key, root.Name, [.. categories.Where(c => !c.IsRoot && c.Group == root.Key).Select(c => c.Name)]))];
     }
 
-    public async Task<WriteResult<LoadEquivalenceDefaultsResult>> LoadAsync(LoadEquivalenceDefaultsRequest request, CancellationToken cancellationToken)
+    /// <param name="mayOpenCategories">Whether the caller holds Definitions.Manage: opening categories needs it, as on the
+    /// Kategoriler screen (review 07 I5).</param>
+    public async Task<WriteResult<LoadEquivalenceDefaultsResult>> LoadAsync(
+        LoadEquivalenceDefaultsRequest request, bool mayOpenCategories, CancellationToken cancellationToken)
     {
         var files = EquivalenceDefaultFiles.Categories();
         var mapping = request.Categories ?? new Dictionary<string, Guid>();
@@ -79,6 +85,11 @@ internal sealed class EquivalenceDefaultsLoader(CatalogDbContext db, ICompanyDir
                     categoriesAdded++;
                 }
             }
+        }
+
+        if (categoriesAdded > 0 && !mayOpenCategories)
+        {
+            return WriteError.Forbidden(OpenCategoriesMessage);
         }
 
         var brands = (await db.Brands.AsNoTracking().ToListAsync(cancellationToken)).ToDictionary(b => b.NameSearchKey, b => b.Id);

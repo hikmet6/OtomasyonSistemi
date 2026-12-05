@@ -17,6 +17,8 @@ internal static class ApiProblems
     public static IResult Validation(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 
+    public static IResult Forbidden(string message) => Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: message);
+
     /// <summary>One unique index and the validation error its violation stands for.</summary>
     public sealed record UniqueIndex(string Name, string Field, string Message);
 

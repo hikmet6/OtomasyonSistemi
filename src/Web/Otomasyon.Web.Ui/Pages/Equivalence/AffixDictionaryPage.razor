@@ -17,7 +17,7 @@
             <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Autorenew" Disabled="busy"
                        OnClick="RecomputeAsync">Tümünü yeniden hesapla</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlaylistAdd"
-                       OnClick="LoadDefaultsAsync">Standart ek kodlarını yükle</MudButton>
+                       OnClick="() => LoadDefaultsAsync(auth.User.HasPermission(CatalogPermissions.DefinitionsManage))">Standart ek kodlarını yükle</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                        OnClick="CreateAsync">Yeni ek</MudButton>
         }
@@ -204,10 +204,15 @@
         await RefreshAsync();
     }
 
-    private async Task LoadDefaultsAsync()
+    private async Task LoadDefaultsAsync(bool mayOpenCategories)
     {
         var dialog = await Dialogs.ShowAsync<LoadDefaultsDialog>(
-            "Standart ek kodlarını yükle", new DialogParameters { [nameof(LoadDefaultsDialog.Categories)] = categories },
+            "Standart ek kodlarını yükle",
+            new DialogParameters
+            {
+                [nameof(LoadDefaultsDialog.Categories)] = categories,
+                [nameof(LoadDefaultsDialog.MayOpenCategories)] = mayOpenCategories,
+            },
             new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
         if (await dialog.Result is { Canceled: false })
         {

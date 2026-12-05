@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -47,6 +49,10 @@ internal static class EquivalenceEndpoints
     }
 
     private static async Task<IResult> LoadDefaultsAsync(
-        LoadEquivalenceDefaultsRequest request, EquivalenceDefaultsLoader loader, CancellationToken cancellationToken) =>
-        (await loader.LoadAsync(request, cancellationToken)).ToHttp(Results.Ok);
+        LoadEquivalenceDefaultsRequest request, ClaimsPrincipal user, IAuthorizationService authorization, EquivalenceDefaultsLoader loader,
+        CancellationToken cancellationToken)
+    {
+        var mayOpenCategories = (await authorization.AuthorizeAsync(user, PermissionPolicy.For(CatalogPermissions.DefinitionsManage))).Succeeded;
+        return (await loader.LoadAsync(request, mayOpenCategories, cancellationToken)).ToHttp(Results.Ok);
+    }
 }

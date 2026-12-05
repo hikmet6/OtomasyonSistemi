@@ -10,11 +10,12 @@ internal enum WriteStatus
     Invalid = 1,
     Conflict = 2,
     NotFound = 3,
+    Forbidden = 4,
 }
 
 /// <summary>
 /// A refused write, without HTTP: a field with its Turkish message (400), a conflict with another request (409), or
-/// a record that does not exist (404). The endpoints turn it into the response with <see cref="ToHttp"/>.
+/// a record that does not exist (404), or a part the caller may not do (403). The endpoints turn it into the response with <see cref="ToHttp"/>.
 /// </summary>
 internal sealed record WriteError(WriteStatus Status, string? Field, string? Message)
 {
@@ -24,10 +25,13 @@ internal sealed record WriteError(WriteStatus Status, string? Field, string? Mes
 
     public static WriteError Conflict(string message) => new(WriteStatus.Conflict, null, message);
 
+    public static WriteError Forbidden(string message) => new(WriteStatus.Forbidden, null, message);
+
     public IResult ToHttp() => Status switch
     {
         WriteStatus.Invalid => ApiProblems.Validation(Field!, Message!),
         WriteStatus.Conflict => ApiProblems.Conflict(Message!),
+        WriteStatus.Forbidden => ApiProblems.Forbidden(Message!),
         _ => Results.NotFound(),
     };
 }

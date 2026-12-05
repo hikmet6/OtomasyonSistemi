@@ -89,4 +89,30 @@ public sealed class LoadDefaultsTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal(HttpStatusCode.Forbidden, load.StatusCode);
         viewer.Dispose();
     }
+
+    /// <summary>
+    /// Review 07 I5: opening categories needs Definitions.Manage as on the Kategoriler screen, so a dictionary manager
+    /// without it may only load into categories that already exist.
+    /// </summary>
+    [Fact]
+    public async Task Loading_that_opens_categories_needs_the_definitions_permission_too()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (_, manager) = await factory.SignedInWithAsync(
+            admin, "sozluk-yoneten", CatalogPermissions.EquivalenceView, CatalogPermissions.EquivalenceManage);
+        var lineer = await admin.CreateCategoryAsync();
+        var before = (await admin.GetFromJsonAsync<List<CategorySummary>>("/api/categories", Ct))!.Count;
+
+        using var roots = await manager.PostAsJsonAsync("/api/equivalence/load-defaults", new LoadEquivalenceDefaultsRequest(null, CreateMissingRoots: true), Ct);
+        var problem = await roots.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(Ct);
+        var after = (await admin.GetFromJsonAsync<List<CategorySummary>>("/api/categories", Ct))!.Count;
+        using var existing = await manager.PostAsJsonAsync(
+            "/api/equivalence/load-defaults", new LoadEquivalenceDefaultsRequest(new Dictionary<string, Guid> { ["Lineer"] = lineer.Id }), Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, roots.StatusCode);
+        Assert.Contains("kategori", problem!.Title, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before, after);
+        Assert.Equal(HttpStatusCode.OK, existing.StatusCode);
+        manager.Dispose();
+    }
 }
