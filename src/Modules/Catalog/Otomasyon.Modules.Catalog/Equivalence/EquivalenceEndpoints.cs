@@ -35,7 +35,9 @@ internal static class EquivalenceEndpoints
             .Join(db.Products, a => a.ProductId, p => p.Id, (a, p) => new { p.EquivalenceRootCategoryId, a.Position, a.Token })
             .Distinct()
             .CountAsync(cancellationToken);
-        return new(version, pending, undefined);
+        var ambiguous = await db.Products.CountAsync(
+            p => p.ParseStatus == ParseStatus.Ambiguous && !p.Affixes.Any(a => a.AffixDefinitionId == null), cancellationToken);
+        return new(version, pending, undefined, ambiguous);
     }
 
     private static async Task<IResult> StatusAsync(CatalogDbContext db, CancellationToken cancellationToken) =>

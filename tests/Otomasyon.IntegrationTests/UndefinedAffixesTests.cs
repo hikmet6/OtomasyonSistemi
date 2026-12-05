@@ -47,6 +47,34 @@ public sealed class UndefinedAffixesTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(["KV8"], filtered!.Select(u => u.Token));
     }
 
+    /// <summary>
+    /// Review 07 domain I1 and I2: a part that splits two ways is queued whole, and a card whose base code reads two
+    /// ways is counted apart and opens no base code.
+    /// </summary>
+    [Fact]
+    public async Task A_part_split_two_ways_is_queued_whole_and_a_base_code_read_two_ways_is_counted_apart()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("Z", setup.Category.Id, "KAPAK-1"));
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("ZZ", setup.Category.Id, "KAPAK-2"));
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("NR", setup.Category.Id, "SEGMAN"));
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("ZNR", setup.Category.Id, "KAPAK-1", "SEGMAN"));
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("RS", setup.Category.Id, "MUHUR-1"));
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("2RS", setup.Category.Id, "MUHUR-2"));
+        var before = (await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct))!;
+
+        var snapRing = await admin.CreateProductAsync(setup.ProductRequest("6305ZZNR"));
+        var twoWays = await admin.CreateProductAsync(setup.ProductRequest("6082RS"));
+        var queue = await QueueAsync(admin, setup.Category.Id);
+        var after = (await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct))!;
+
+        Assert.Equal(ParseStatus.Ambiguous, snapRing.ParseStatus);
+        Assert.Equal(1, Assert.Single(queue, u => u.Token == "ZZNR").CardCount);
+        Assert.Equal((ParseStatus.Ambiguous, null), (twoWays.ParseStatus, twoWays.BaseCodeId));
+        Assert.Equal(before.AmbiguousCards + 1, after.AmbiguousCards);
+    }
+
     private static async Task<List<UndefinedAffix>> QueueAsync(HttpClient admin, Guid root) =>
         (await admin.GetFromJsonAsync<List<UndefinedAffix>>($"/api/affixes/undefined?rootCategoryId={root}", Ct))!;
 }

@@ -27,6 +27,14 @@
         <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
     }
 
+    @if (ambiguousCards > 0)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+            Ayrıca @ambiguousCards kart sözlükle çözülemeyen bir nedenle Belirsiz (ör. ana kod iki biçimde okunuyor: 6082RS). Bu kartları
+            Ürün Kartları'nda “Ayrıştırma: Belirsiz” süzgeciyle bulun ve tam kodu ayraçla yazın (ör. 608 2RS).
+        </MudAlert>
+    }
+
     <MudTable Items="queue" Loading="loading" Hover="true" Dense="true" T="UndefinedAffix" LoadingProgressColor="Color.Primary">
         <HeaderContent>
             <MudTh>Jeton</MudTh>
@@ -65,6 +73,7 @@
 
     private RecomputeBadge? badge;
     private List<UndefinedAffix> queue = [];
+    private int ambiguousCards;
     private List<CategorySummary> categories = [];
     private List<CategorySummary> roots = [];
     private List<BrandSummary> brands = [];
@@ -93,6 +102,8 @@
         var result = await Client.GetUndefinedAffixesAsync(rootId, query?.Trim());
         error = result.Succeeded ? null : result.ErrorText;
         queue = result.Succeeded ? [.. result.Value!] : [];
+        var status = await Client.GetStatusAsync();
+        ambiguousCards = status.Succeeded ? status.Value!.AmbiguousCards : 0;
         loading = false;
     }
 

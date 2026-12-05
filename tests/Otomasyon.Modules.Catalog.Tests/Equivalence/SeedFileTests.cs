@@ -10,31 +10,12 @@ namespace Otomasyon.Modules.Catalog.Tests.Equivalence;
 /// </summary>
 public sealed class SeedFileTests
 {
-    private static readonly Guid OynakBilyali = Guid.Parse("00000000-0000-0000-0000-000000000011");
-    private static readonly Guid Igneli = Guid.Parse("00000000-0000-0000-0000-000000000012");
-    private static readonly Guid YatakliRulman = Guid.Parse("00000000-0000-0000-0000-000000000013");
-    private static readonly Guid Aksesuar = Guid.Parse("00000000-0000-0000-0000-000000000014");
-
-    private static readonly IReadOnlyDictionary<string, Guid> CategoryKeys = new Dictionary<string, Guid>
-    {
-        ["Rulman"] = Rulman,
-        ["Rulman/Sabit Bilyalı"] = SabitBilyali,
-        ["Rulman/Eğik Bilyalı"] = EgikBilyali,
-        ["Rulman/Oynak Bilyalı"] = OynakBilyali,
-        ["Rulman/Silindirik Makaralı"] = SilindirikMakarali,
-        ["Rulman/Konik Makaralı"] = KonikMakarali,
-        ["Rulman/Oynak Makaralı"] = OynakMakarali,
-        ["Rulman/İğneli"] = Igneli,
-        ["Rulman/Eksenel"] = Eksenel,
-        ["Rulman/Yataklı Rulman"] = YatakliRulman,
-        ["RulmanAksesuar"] = Aksesuar,
-        ["Lineer"] = Lineer,
-        ["Kayis"] = Kayis,
-    };
-
-    private static readonly IReadOnlyList<DefaultAffixRow> Affixes = EquivalenceDefaultFiles.Affixes();
-    private static readonly IReadOnlyList<DefaultRelationRow> Relations = EquivalenceDefaultFiles.Relations();
-    private static readonly EquivalenceDictionary Seeded = Build();
+    private static readonly IReadOnlyDictionary<string, Guid> CategoryKeys = SeedDictionary.CategoryKeys;
+    private static readonly IReadOnlyList<DefaultAffixRow> Affixes = SeedDictionary.Affixes;
+    private static readonly IReadOnlyList<DefaultRelationRow> Relations = SeedDictionary.Relations;
+    private static readonly EquivalenceDictionary Seeded = SeedDictionary.Seeded;
+    private static readonly Guid Aksesuar = SeedDictionary.Aksesuar;
+    private static readonly Guid YatakliRulman = SeedDictionary.YatakliRulman;
 
     public static TheoryData<string, string> GoldenCards()
     {
@@ -233,33 +214,4 @@ public sealed class SeedFileTests
 
     private static DesignationParse Parse(string designation, Guid category, Guid brand) => DesignationParser.Parse(designation, category, brand, Seeded);
 
-    /// <summary>The dictionary as load-defaults writes it, on the test tree; a brand the test list does not have (INA) is skipped.</summary>
-    private static EquivalenceDictionary Build()
-    {
-        var brands = Brands.ToDictionary(b => b.Value, b => b.Key);
-        var affixes = new List<AffixEntry>();
-        foreach (var row in Affixes)
-        {
-            foreach (var brand in row.Brands.Count == 0 ? [null] : row.Brands.Select(b => brands.TryGetValue(b, out var id) ? id : (Guid?)Guid.Empty))
-            {
-                if (brand != Guid.Empty)
-                {
-                    affixes.Add(new AffixEntry(Guid.NewGuid(), row.Token, row.Position, CategoryKeys[row.Group], brand, row.Classes, row.Effect));
-                }
-            }
-        }
-
-        var categories = Categories.Concat(
-        [
-            new CategoryNode(OynakBilyali, Rulman, EquivalenceMode.Automatic, CodeScheme.Standard),
-            new CategoryNode(Igneli, Rulman, EquivalenceMode.Automatic, CodeScheme.Standard),
-            new CategoryNode(YatakliRulman, Rulman, EquivalenceMode.Automatic, CodeScheme.Standard),
-            new CategoryNode(Aksesuar, null, EquivalenceMode.Automatic, CodeScheme.Standard),
-        ]);
-        var aliases = Relations.Where(r => r.Kind is DefaultRelationKind.Alias or DefaultRelationKind.ConditionalAlias)
-            .Select(r => new AliasEntry(CategoryKeys[r.Group!], r.From, r.To, r.Kind == DefaultRelationKind.Alias ? BaseCodeAliasKind.Full : BaseCodeAliasKind.Conditional));
-        var rules = Relations.Where(r => r.Kind == DefaultRelationKind.Rule).Select(r => new RuleEntry(CategoryKeys[r.Group!], r.From, r.To));
-        var relations = Relations.Where(r => r.Kind == DefaultRelationKind.ClassRelation).Select(r => new ClassRelation(r.From, r.To));
-        return new EquivalenceDictionary(1, categories, affixes, aliases, rules, relations, Brands, BeltTestProfiles.All);
-    }
 }

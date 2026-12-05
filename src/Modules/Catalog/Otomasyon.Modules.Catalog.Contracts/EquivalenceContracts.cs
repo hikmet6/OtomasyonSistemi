@@ -113,9 +113,10 @@ public sealed record ProductAffixInfo(string Token, AffixPosition Position, bool
 /// <summary>
 /// The engine's state: the dictionary version, the cards still waiting for the background recompute (the
 /// "Yeniden hesaplanıyor: n kart" badge) and the undefined affixes in the Tanımsız Ekler queue (one per root
-/// category, position and text).
+/// category, position and text). <see cref="AmbiguousCards"/> counts the Belirsiz cards with no undefined affix (a base
+/// code that reads two ways): the dictionary cannot settle them, the card must be written with a separator.
 /// </summary>
-public sealed record EquivalenceStatus(long Version, int PendingCards, int UndefinedAffixes);
+public sealed record EquivalenceStatus(long Version, int PendingCards, int UndefinedAffixes, int AmbiguousCards = 0);
 
 /// <summary>A class code the dictionary uses (there is no class table: a class is a code on dictionary entries) and how many entries carry it.</summary>
 public sealed record EquivalenceClassInfo(string Code, int AffixCount);

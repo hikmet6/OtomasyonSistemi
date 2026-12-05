@@ -6,7 +6,7 @@ namespace Otomasyon.Modules.Catalog.Tests.Equivalence;
 /// <summary>Where the base code of a full code ends, with or without separators.</summary>
 public sealed class BaseCodeReaderTests
 {
-    private static readonly EquivalenceDictionary Dictionary = Bearings().Build();
+    private static readonly EquivalenceDictionary Dictionary = SeedDictionary.Seeded;
 
     [Theory]
     [InlineData("62042RS", "6204", "2RS")]

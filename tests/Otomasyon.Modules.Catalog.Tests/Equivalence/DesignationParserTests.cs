@@ -8,7 +8,7 @@ namespace Otomasyon.Modules.Catalog.Tests.Equivalence;
 /// <summary>A full code read into its base code, affixes and equivalence key, on the owner's examples and the issue's rules.</summary>
 public sealed class DesignationParserTests
 {
-    private static readonly EquivalenceDictionary Dictionary = Bearings().Build();
+    private static readonly EquivalenceDictionary Dictionary = SeedDictionary.Seeded;
 
     public static TheoryData<string, string> GoldenCards()
     {
@@ -125,7 +125,7 @@ public sealed class DesignationParserTests
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
         try
         {
-            Assert.Equal("SI20|", Key("si 20", SKF));
+            Assert.Equal("NKI20|", Key("nki 20", SKF));
             Assert.Equal("6204|MUHUR-2", Key("6204-2rs1", SKF));
         }
         finally
@@ -219,6 +219,42 @@ public sealed class DesignationParserTests
 
         Assert.Equal(bearing.Key, linear.Key);
         Assert.NotEqual(bearing.RootCategoryId, linear.RootCategoryId);
+    }
+
+    /// <summary>Review 07 domain I1: a part that splits two ways goes to the queue whole, so defining it settles it.</summary>
+    [Fact]
+    public void A_part_that_splits_two_ways_is_one_undefined_affix()
+    {
+        var dictionary = new TestDictionary().Suffix("Z", "KAPAK-1").Suffix("ZZ", "KAPAK-2").Suffix("NR", "SEGMAN").Suffix("ZNR", "KAPAK-1", "SEGMAN").Build();
+
+        var parsed = DesignationParser.Parse("6305ZZNR", SabitBilyali, NSK, dictionary);
+
+        Assert.Equal(ParseStatus.Ambiguous, parsed.Status);
+        Assert.Equal(["ZZNR"], parsed.Affixes.Where(a => a.Entry is null).Select(a => a.Token));
+        Assert.Contains("birden çok biçimde", parsed.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>Review 07 domain I2: digits written together are cut where the rest reads; two such cuts leave the card Belirsiz.</summary>
+    [Theory]
+    [InlineData("62042RS", "6204|MUHUR-2")]
+    [InlineData("63052RS", "6305|MUHUR-2")]
+    [InlineData("160022RS", "16002|MUHUR-2")]
+    [InlineData("6202RS", "6202|MUHUR-1")]
+    [InlineData("6202Z", "6202|KAPAK-1")]
+    [InlineData("6082RS", null)]
+    [InlineData("6262RS", null)]
+    [InlineData("62202RS", null)]
+    [InlineData("62/222RS", null)]
+    public void Digits_written_together_are_cut_only_where_one_reading_is_clean(string designation, string? key)
+    {
+        var parsed = DesignationParser.Parse(designation, SabitBilyali, ORS, Dictionary);
+
+        Assert.Equal(key, parsed.Key);
+        if (key is null)
+        {
+            Assert.Equal((ParseStatus.Ambiguous, null, false), (parsed.Status, parsed.BaseCode, parsed.BaseCodeDerivable));
+            Assert.Contains("birden çok biçimde okunabiliyor", parsed.Reason, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>Review 07 I4: a key longer than its column leaves the card Belirsiz with a reason instead of failing the save.</summary>

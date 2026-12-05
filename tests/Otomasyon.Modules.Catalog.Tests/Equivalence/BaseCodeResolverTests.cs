@@ -7,7 +7,7 @@ namespace Otomasyon.Modules.Catalog.Tests.Equivalence;
 /// <summary>Turning a base code into the canonical one the key uses: an alias first, then a rule; never a chain.</summary>
 public sealed class BaseCodeResolverTests
 {
-    private static readonly EquivalenceDictionary Dictionary = Bearings().Build();
+    private static readonly EquivalenceDictionary Dictionary = SeedDictionary.Seeded;
 
     [Theory]
     [InlineData("6806", "61806")]
@@ -62,7 +62,7 @@ public sealed class BaseCodeResolverTests
     [Fact]
     public void The_resolver_reads_the_kind_of_alias()
     {
-        var aliases = Bearings().Build().Aliases;
+        var aliases = SeedDictionary.Seeded.Aliases;
 
         Assert.Contains(aliases, a => a is { FromCode: "UC205", Kind: BaseCodeAliasKind.Conditional });
         Assert.Contains(aliases, a => a is { FromCode: "3206", ToCode: "5206", Kind: BaseCodeAliasKind.Conditional });

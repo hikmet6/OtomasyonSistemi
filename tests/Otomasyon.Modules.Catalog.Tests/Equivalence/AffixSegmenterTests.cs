@@ -11,20 +11,20 @@ public sealed class AffixSegmenterTests
     [Fact]
     public void The_split_that_covers_the_most_text_wins_then_the_one_with_fewest_tokens()
     {
-        var table = Bearings().Build().TableFor(SabitBilyali, SKF);
+        var table = SeedDictionary.Seeded.TableFor(SabitBilyali, SKF);
 
         var split = AffixSegmenter.Segment("2RSZ", table);
 
         Assert.False(split.Ambiguous);
         var token = Assert.Single(split.Tokens);
         Assert.Equal("2RSZ", token.Text);
-        Assert.Equal(["MUHUR-1", "KAPAK-1"], token.Entry!.Classes);
+        Assert.Equal(["KAPAK-1", "MUHUR-1"], token.Entry!.Classes.Order(StringComparer.Ordinal));
     }
 
     [Fact]
     public void A_text_written_together_is_split_into_its_tokens()
     {
-        var table = Bearings().Build().TableFor(SabitBilyali, SKF);
+        var table = SeedDictionary.Seeded.TableFor(SabitBilyali, SKF);
 
         var split = AffixSegmenter.Segment("ZZC3", table);
 
@@ -54,7 +54,7 @@ public sealed class AffixSegmenterTests
     [Fact]
     public void An_unmatched_run_is_one_unclassified_token()
     {
-        var table = Bearings().Build().TableFor(SabitBilyali, SKF);
+        var table = new TestDictionary().Suffix("ZZ", "KAPAK-2").Build().TableFor(SabitBilyali, SKF);
 
         var split = AffixSegmenter.Segment("ZZUV9", table);
 
@@ -62,10 +62,21 @@ public sealed class AffixSegmenterTests
         Assert.Null(split.Tokens[1].Entry);
     }
 
+    /// <summary>Review 07 I4: the queue shows the real undefined affix, not the digit left after neutral letters were read.</summary>
+    [Fact]
+    public void An_unclassified_run_takes_in_the_neutral_single_letters_next_to_it_but_not_a_determining_one()
+    {
+        var table = new TestDictionary().Neutral("EA").Neutral("X").Neutral("Y").Suffix("B", "B40").Build().TableFor(SabitBilyali, SKF);
+
+        Assert.Equal(["EA", "XY9"], AffixSegmenter.Segment("EAXY9", table).Tokens.Select(t => t.Text));
+        Assert.Equal(["B", "XQ"], AffixSegmenter.Segment("BXQ", table).Tokens.Select(t => t.Text));
+        Assert.Null(AffixSegmenter.Segment("BXQ", table).Tokens[1].Entry);
+    }
+
     [Fact]
     public void A_digit_pattern_matches_a_letter_and_one_to_four_digits()
     {
-        var table = Bearings().Build().TableFor(SabitBilyali, SKF);
+        var table = SeedDictionary.Seeded.TableFor(SabitBilyali, SKF);
 
         Assert.Equal(["G100"], AffixSegmenter.Segment("G100", table).Tokens.Select(t => t.Text));
         Assert.NotNull(AffixSegmenter.Segment("G10", table).Tokens[0].Entry);
@@ -103,7 +114,7 @@ public sealed class AffixSegmenterTests
     [Fact]
     public void A_digit_only_token_of_a_brand_is_unknown_to_the_others()
     {
-        var dictionary = Bearings().Build();
+        var dictionary = SeedDictionary.Seeded;
 
         Assert.NotNull(AffixSegmenter.Segment("3", dictionary.TableFor(SabitBilyali, PRS)).Tokens[0].Entry);
         Assert.Null(AffixSegmenter.Segment("3", dictionary.TableFor(SabitBilyali, SKF)).Tokens[0].Entry);

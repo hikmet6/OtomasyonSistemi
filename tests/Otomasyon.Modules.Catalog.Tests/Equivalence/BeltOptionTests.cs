@@ -7,7 +7,7 @@ namespace Otomasyon.Modules.Catalog.Tests.Equivalence;
 /// <summary>A belt full code: option tokens at the end come off as whole words, the rest is the belt code.</summary>
 public sealed class BeltOptionTests
 {
-    private static readonly EquivalenceDictionary Dictionary = Bearings().Build();
+    private static readonly EquivalenceDictionary Dictionary = SeedDictionary.Seeded;
 
     [Theory]
     [InlineData("SPC 5300 Lw PU", "SPC5300LW|PU", "SPC 5300 Lw")]

@@ -87,20 +87,37 @@ internal static class DesignationParser
         }
 
         var headKnown = affixes.All(a => a.Entry is not null);
-        var end = BaseEnd(text, start);
+        var ends = BaseEnds(text, start);
+        var end = ends[0];
+        if (ends.Count > 1)
+        {
+            // Written together, the digits could end in more than one place (6082RS: 608 + 2RS or 6082 + RS). A cut is
+            // taken only when it alone leaves an affix the dictionary reads (review 07 I2).
+            var clean = ends.Where(e => ReadsCleanly(text, e, table)).ToList();
+            if (clean.Count > 1)
+            {
+                var options = clean.Select(e => $"{series}{text.Code[start..e]} + {text.Code[e..FirstBoundary(text, e)]}");
+                return new DesignationParse(
+                    ParseStatus.Ambiguous, null, false, null, null, null, null, root, affixes,
+                    $"Ana kod birden çok biçimde okunabiliyor ({string.Join(" ya da ", options)}); ana kodu ekten ayraçla ayırın (ör. 608 2RS).");
+            }
+
+            end = clean.Count == 1 ? clean[0] : end;
+        }
+
         var baseCode = series + text.Code[start..end];
         var suffixes = Suffixes(text, end, table, out var ambiguousAt);
         affixes.AddRange(suffixes);
 
         var unknown = affixes.Where(a => a.Entry is null).Select(a => a.Token).ToList();
         string? reason = null;
-        if (unknown.Count > 0)
+        if (ambiguousAt is { } part)
+        {
+            reason = $"\"{part}\" eki birden çok biçimde ayrılabiliyor; sözlükte bu yazımı tek ek olarak tanımlayın.";
+        }
+        else if (unknown.Count > 0)
         {
             reason = $"Ek kod sözlüğünde olmayan ek: {string.Join(", ", unknown)}.";
-        }
-        else if (ambiguousAt is { } part)
-        {
-            reason = $"\"{part}\" eki birden çok biçimde ayrılabiliyor; sözlükte bir yazımı netleştirin.";
         }
 
         var canonical = BaseCodeResolver.Resolve(baseCode, dictionary.Chain(categoryId), dictionary);
@@ -233,18 +250,56 @@ internal static class DesignationParser
         }
     }
 
-    /// <summary>Where the base code's digits end: a slash joins a second digit run, a long run is cut to four or five.</summary>
-    private static int BaseEnd(Text text, int start)
+    /// <summary>
+    /// Where the base code's digits may end, the usual reading first: a slash joins a second digit run, a long run is cut
+    /// to four or five (<see cref="BaseCodeReader"/>). When letters follow the digits with no separator, the other cuts a
+    /// base code can have are offered too: three to five digits, and two or three after a slash.
+    /// </summary>
+    private static List<int> BaseEnds(Text text, int start)
     {
         var code = text.Code;
         var end = DigitsEnd(text, start);
         if (end < code.Length && code[end] == '/')
         {
-            return DigitsEnd(text, end + 1);
+            var second = end + 1;
+            var secondEnd = DigitsEnd(text, second);
+            List<int> slashed = [secondEnd];
+            if (WrittenTogether(text, secondEnd))
+            {
+                slashed.AddRange(new[] { 2, 3 }.Select(n => second + n).Where(e => e < secondEnd));
+            }
+
+            return slashed;
         }
 
-        return start + BaseCodeReader.BaseLength(code[start..end]);
+        List<int> ends = [start + BaseCodeReader.BaseLength(code[start..end])];
+        if (WrittenTogether(text, end))
+        {
+            ends.AddRange(BaseCodeReader.CutLengths(code[start..end]).Select(n => start + n).Where(e => !ends.Contains(e)));
+        }
+
+        return ends;
     }
+
+    /// <summary>Whether a letter follows <paramref name="at"/> with no separator between.</summary>
+    private static bool WrittenTogether(Text text, int at) =>
+        at < text.Code.Length && !text.Boundaries.Contains(at) && char.IsAsciiLetter(text.Code[at]);
+
+    /// <summary>Whether the part that follows a cut (up to the next separator) reads into dictionary affixes only.</summary>
+    private static bool ReadsCleanly(Text text, int end, AffixTable table)
+    {
+        var part = text.Code[end..FirstBoundary(text, end)].Replace("/", string.Empty, StringComparison.Ordinal);
+        if (part.Length == 0)
+        {
+            return true;
+        }
+
+        var split = AffixSegmenter.Segment(part, table);
+        return !split.Ambiguous && split.Tokens.All(t => t.Entry is not null);
+    }
+
+    private static int FirstBoundary(Text text, int from) =>
+        text.Boundaries.Where(b => b > from && b < text.Code.Length).DefaultIfEmpty(text.Code.Length).Min();
 
     /// <summary>The end of the digit run at <paramref name="start"/>; a separator ends it (<c>6220 2RS</c>).</summary>
     private static int DigitsEnd(Text text, int start)
@@ -276,10 +331,15 @@ internal static class DesignationParser
             var split = AffixSegmenter.Segment(part, table);
             if (split.Ambiguous)
             {
+                // The whole part goes to the Tanımsız Ekler queue: defining it as one affix settles it (review 07 I1).
                 ambiguousPart ??= part;
+                result.Add(new ParsedAffix(part, AffixPosition.Suffix, null));
+            }
+            else
+            {
+                result.AddRange(split.Tokens.Select(t => new ParsedAffix(t.Text, AffixPosition.Suffix, t.Entry)));
             }
 
-            result.AddRange(split.Tokens.Select(t => new ParsedAffix(t.Text, AffixPosition.Suffix, t.Entry)));
             at = cut;
         }
 

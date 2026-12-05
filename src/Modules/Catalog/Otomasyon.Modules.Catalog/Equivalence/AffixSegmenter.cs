@@ -50,8 +50,50 @@ internal static class AffixSegmenter
             best[i] = current;
         }
 
-        return new AffixSplit(best[0]!.Tokens, best[0]!.ClassSets.Count > 1);
+        return new AffixSplit(Widen(best[0]!.Tokens), best[0]!.ClassSets.Count > 1);
     }
+
+    /// <summary>
+    /// An unclassified run takes in the one-character neutral tokens next to it (review 07 I4): in <c>EAXY9</c> the
+    /// queue shows <c>XY9</c>, not <c>9</c> with X and Y read as cage letters, so adding it to the dictionary adds the
+    /// real affix. A determining token or a longer one stops it.
+    /// </summary>
+    private static List<AffixToken> Widen(IReadOnlyList<AffixToken> tokens)
+    {
+        var list = tokens.ToList();
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i].Entry is not null)
+            {
+                continue;
+            }
+
+            var (first, last) = (i, i);
+            while (first > 0 && Joins(list[first - 1]))
+            {
+                first--;
+            }
+
+            while (last < list.Count - 1 && Joins(list[last + 1]))
+            {
+                last++;
+            }
+
+            if (first == last)
+            {
+                continue;
+            }
+
+            var text = string.Concat(list.Skip(first).Take(last - first + 1).Select(t => t.Text));
+            list.RemoveRange(first, last - first + 1);
+            list.Insert(first, new AffixToken(text, null));
+            i = first;
+        }
+
+        return list;
+    }
+
+    private static bool Joins(AffixToken token) => token.Entry is null || (token.Text.Length == 1 && token.Entry.Effect == AffixEffect.Neutral);
 
     private static Best Combine(Best? current, AffixToken token, int matched, Best rest)
     {
