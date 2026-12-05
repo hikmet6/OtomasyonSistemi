@@ -128,6 +128,41 @@ public sealed class EquivalentsEndpointTests(OtomasyonApiFactory factory) : ICla
         warehouse.Dispose();
     }
 
+    /// <summary>Review 07 I3: relations and conditional pairs are read at query time, so a change shows at once both ways.</summary>
+    [Fact]
+    public async Task A_new_or_removed_class_relation_or_conditional_pair_shows_on_the_equivalents_at_once()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var bearings = await admin.BearingsAsync();
+        var shielded = await bearings.CardAsync("ORS", "6203 ZZ");
+        var sealedCard = await bearings.CardAsync("ORS", "6203 2RS");
+        var small = await bearings.CardAsync("ORS", "6303");
+        var large = await bearings.CardAsync("ORS", "6403");
+        var before = await EquivalentsAsync(admin, shielded.Id);
+
+        var relation = await admin.PostAsync<ClassRelationSummary>("/api/equivalence/class-relations", new SaveClassRelationRequest("KAPAK-2", "MUHUR-2"));
+        var related = await EquivalentsAsync(admin, shielded.Id);
+        using (await admin.DeleteAsync($"/api/equivalence/class-relations/{relation.Id}", Ct))
+        {
+        }
+
+        var unrelated = await EquivalentsAsync(admin, shielded.Id);
+        var pair = await admin.PostAsync<BaseCodeAliasSummary>(
+            "/api/equivalence/base-aliases", new SaveBaseCodeAliasRequest(bearings.Setup.Category.Id, "6303", "6403", BaseCodeAliasKind.Conditional));
+        var paired = await EquivalentsAsync(admin, small.Id);
+        using (await admin.DeleteAsync($"/api/equivalence/base-aliases/{pair.Id}", Ct))
+        {
+        }
+
+        var unpaired = await EquivalentsAsync(admin, small.Id);
+
+        Assert.DoesNotContain(sealedCard.Id, before.Conditional.Select(e => e.Id));
+        Assert.Contains(sealedCard.Id, related.Conditional.Select(e => e.Id));
+        Assert.DoesNotContain(sealedCard.Id, unrelated.Conditional.Select(e => e.Id));
+        Assert.Contains(large.Id, paired.Conditional.Select(e => e.Id));
+        Assert.DoesNotContain(large.Id, unpaired.Conditional.Select(e => e.Id));
+    }
+
     private static async Task<ProductEquivalents> EquivalentsAsync(HttpClient client, Guid id) =>
         (await client.GetFromJsonAsync<ProductEquivalents>($"/api/products/{id}/equivalents", Ct))!;
 }

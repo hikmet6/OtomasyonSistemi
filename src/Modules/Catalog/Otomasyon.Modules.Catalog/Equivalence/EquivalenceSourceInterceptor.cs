@@ -6,8 +6,9 @@ using Otomasyon.Modules.Catalog.Persistence;
 namespace Otomasyon.Modules.Catalog.Equivalence;
 
 /// <summary>
-/// Drops the dictionary snapshot after a save that changes a category, a brand or a belt profile: the parse reads them
-/// (the category chain and mode, brand names, profile codes) but they do not raise the version. One place for every
+/// Drops the dictionary snapshot after a save that changes a category, a brand, a belt profile, a class relation or a
+/// base-code pair: the parse and the equivalents read them (the category chain and mode, brand names, profile codes, the
+/// conditional relations and pairs) but not all of them raise the version (review 07 I3). One place for every
 /// writer, so a new save path cannot forget it.
 /// </summary>
 internal sealed class EquivalenceSourceInterceptor(EquivalenceSnapshots snapshots) : SaveChangesInterceptor
@@ -54,7 +55,7 @@ internal sealed class EquivalenceSourceInterceptor(EquivalenceSnapshots snapshot
     private static void Mark(DbContext? context)
     {
         if (context is not null && context.ChangeTracker.Entries().Any(e =>
-                e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && e.Entity is Category or Brand or BeltProfile))
+                e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && e.Entity is Category or Brand or BeltProfile or EquivalenceClassRelation or BaseCodeAlias))
         {
             Marked.AddOrUpdate(context, Marked);
         }

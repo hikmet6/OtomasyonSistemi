@@ -127,12 +127,16 @@ internal static class EquivalenceTableEndpoints
         return Results.Created($"/api/equivalence/class-relations/{relation.Id}", new ClassRelationSummary(relation.Id, low, high, note));
     }
 
-    private static async Task<IResult> DeleteRelationAsync(Guid id, CatalogDbContext db, ICatalogChangeFeed feed, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteRelationAsync(
+        Guid id, CatalogDbContext db, EquivalenceSnapshots snapshots, ICatalogChangeFeed feed, CancellationToken cancellationToken)
     {
         if (await db.EquivalenceClassRelations.Where(r => r.Id == id).ExecuteDeleteAsync(cancellationToken) == 0)
         {
             return Results.NotFound();
         }
+
+        // A bulk delete passes no SaveChanges interceptor.
+        snapshots.Invalidate();
 
         feed.DefinitionsChanged();
         return Results.NoContent();
