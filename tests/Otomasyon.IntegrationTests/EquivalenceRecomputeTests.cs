@@ -362,6 +362,31 @@ public sealed class EquivalenceRecomputeTests(OtomasyonApiFactory factory) : ICl
         Assert.Equal(before, passive);
     }
 
+    /// <summary>
+    /// Fix-round review N1: a change keeps one row per reach holding the highest version, so a day of edits in one
+    /// category leaves one row for it, and the cards it reaches are still re-keyed.
+    /// </summary>
+    [Fact]
+    public async Task Many_changes_in_one_category_keep_one_reach_row_and_still_re_key_its_cards()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("6204 QK1"));
+        for (var i = 0; i < 5; i++)
+        {
+            await admin.CreateAffixAsync(EquivalenceTestData.Affix($"QK{i + 1}", setup.Category.Id, "KAPAK-Q"));
+        }
+
+        await factory.RecomputeAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM [catalog].[EquivalenceReaches] WHERE [CategoryId] = {setup.Category.Id}")
+            .SingleAsync(Ct);
+
+        Assert.Equal(1, rows);
+        Assert.Equal("6204|KAPAK-Q", (await admin.CardAsync(card.Id)).EquivalenceKey);
+    }
+
     private async Task ExecuteAsync(string sql)
     {
         await using var scope = factory.Services.CreateAsyncScope();

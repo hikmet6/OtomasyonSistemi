@@ -533,35 +533,6 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.ToTable("CategoryCounters", "catalog");
                 });
 
-            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceChange", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
-
-                    b.Property<Guid?>("BrandId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid?>("CategoryId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("ChangedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<long>("Version")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Version");
-
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Version"), new[] { "CategoryId", "BrandId" });
-
-                    b.ToTable("EquivalenceChanges", "catalog");
-                });
-
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceClassRelation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -699,6 +670,34 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_EquivalenceOverrides_Ordered", "[ProductAId] < [ProductBId]");
                         });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceReach", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("BrandId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId", "BrandId")
+                        .IsUnique();
+
+                    b.ToTable("EquivalenceReaches", "catalog");
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Catalog.Persistence.EquivalenceState", b =>

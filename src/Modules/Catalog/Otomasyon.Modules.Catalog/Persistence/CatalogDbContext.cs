@@ -49,7 +49,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
 
     public DbSet<EquivalenceState> EquivalenceStates => Set<EquivalenceState>();
 
-    public DbSet<EquivalenceChange> EquivalenceChanges => Set<EquivalenceChange>();
+    public DbSet<EquivalenceReach> EquivalenceReaches => Set<EquivalenceReach>();
 
     /// <summary>
     /// The next internal-code number of a category. One UPDATE ... OUTPUT takes the row lock and reads the new
@@ -321,10 +321,11 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             state.HasData(new EquivalenceState { Id = EquivalenceState.SingleId, Version = 0 });
         });
 
-        builder.Entity<EquivalenceChange>(change =>
+        // One row per (category, brand) pair; the nulls (every category, every brand) are one pair too, so the index has no filter.
+        builder.Entity<EquivalenceReach>(reach =>
         {
-            change.HasKey(c => c.Id);
-            change.HasIndex(c => c.Version).IncludeProperties(c => new { c.CategoryId, c.BrandId });
+            reach.HasKey(r => r.Id);
+            reach.HasIndex(r => new { r.CategoryId, r.BrandId }).IsUnique().HasFilter(null);
         });
 
         // A barcode belongs to one card only: the unique index is what makes two simultaneous saves safe.

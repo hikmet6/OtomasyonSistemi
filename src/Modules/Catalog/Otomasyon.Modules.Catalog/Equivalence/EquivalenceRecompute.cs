@@ -28,7 +28,6 @@ internal sealed partial class EquivalenceRecomputer(
         var products = await PendingAsync(cancellationToken);
         if (products.Count == 0)
         {
-            await EquivalenceVersions.PruneAsync(db, cancellationToken);
             return new(0, false);
         }
 
@@ -190,7 +189,7 @@ internal sealed partial class EquivalenceRecomputer(
 /// <summary>
 /// The background recompute: wakes on <see cref="EquivalenceSignal"/>, once a minute and at start-up (cards written
 /// before the engine are Bekliyor), and re-keys pending cards (<see cref="EquivalenceVersions.Pending"/>) in batches
-/// until none is left. The change rows are the queue, so a crash or a lost signal only delays the work.
+/// until none is left. The reach rows are the queue, so a crash or a lost signal only delays the work.
 /// </summary>
 internal sealed partial class EquivalenceRecomputeService(IServiceScopeFactory scopes, EquivalenceSignal signal, ILogger<EquivalenceRecomputeService> logger)
     : BackgroundService

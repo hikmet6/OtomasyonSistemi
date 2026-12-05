@@ -14,7 +14,7 @@ namespace Otomasyon.IntegrationTests;
 /// </summary>
 public sealed class EquivalenceRecomputeBenchmark(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
-    private const int CardCount = 50_000;
+    internal const int CardCount = 50_000;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -32,7 +32,7 @@ public sealed class EquivalenceRecomputeBenchmark(OtomasyonApiFactory factory) :
         var deepGroove = Assert.Single(categories!, c => c.Name == "Sabit Bilyalı");
         var setup = (await admin.CreateSetupAsync()) with { Category = deepGroove };
         var template = await admin.CreateProductAsync(setup.ProductRequest("6204 2RS C3"));
-        await CloneAsync(template.Id, await factory.VersionAsync());
+        await CloneAsync(factory, template.Id, await factory.VersionAsync());
 
         var clock = Stopwatch.StartNew();
         using var full = await admin.PostAsync("/api/equivalence/recompute", null, Ct);
@@ -51,7 +51,7 @@ public sealed class EquivalenceRecomputeBenchmark(OtomasyonApiFactory factory) :
     }
 
     /// <summary>Copies the card <see cref="CardCount"/> times with realistic full codes (several families, sealed/shielded, clearance).</summary>
-    private async Task CloneAsync(Guid templateId, long version)
+    internal static async Task CloneAsync(OtomasyonApiFactory factory, Guid templateId, long version)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();

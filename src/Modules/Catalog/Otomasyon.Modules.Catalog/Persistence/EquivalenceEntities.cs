@@ -223,12 +223,12 @@ internal sealed class EquivalenceState
 }
 
 /// <summary>
-/// The reach of one raised version: the cards of <see cref="CategoryId"/> (null: every category) and of
-/// <see cref="BrandId"/> (null: every brand). A card is pending when a change newer than its
-/// <see cref="Product.KeyVersion"/> reaches it, so a change writes no card row itself (review 07 I1). The recompute
-/// deletes old rows once no card is pending.
+/// The highest version raised for one reach: the cards of <see cref="CategoryId"/> (null: every category) and of
+/// <see cref="BrandId"/> (null: every brand). A card is pending when a reach newer than its
+/// <see cref="Product.KeyVersion"/> covers it, so a change writes no card row itself (review 07 I1). One row per
+/// pair, raised in place, so the table stays as small as the categories and brands ever changed (fix-round N1).
 /// </summary>
-internal sealed class EquivalenceChange
+internal sealed class EquivalenceReach
 {
     public long Id { get; set; }
 

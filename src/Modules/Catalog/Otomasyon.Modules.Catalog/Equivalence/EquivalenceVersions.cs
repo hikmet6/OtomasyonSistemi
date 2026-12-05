@@ -65,8 +65,9 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
     }
 
     /// <summary>
-    /// Raises the version inside the current transaction and records its reach (<see cref="EquivalenceChange"/>); no card
-    /// row is written. The caller commits and then <see cref="EquivalenceSignal.Notify"/>.
+    /// Raises the version inside the current transaction and raises its reach (<see cref="EquivalenceReach"/>) to it; no
+    /// card row is written. The version row's lock, held to the commit, makes raises one at a time, so the upsert of a
+    /// reach cannot race. The caller commits and then <see cref="EquivalenceSignal.Notify"/>.
     /// </summary>
     public async Task<long> RaiseAsync(IReadOnlyList<EquivalenceScope>? scope, CancellationToken cancellationToken)
     {
@@ -114,7 +115,13 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
         foreach (var (category, brand) in reach)
         {
             await db.Database.ExecuteSqlInterpolatedAsync(
-                $"INSERT INTO [catalog].[EquivalenceChanges] ([Version], [CategoryId], [BrandId], [ChangedAt]) VALUES ({version}, {category}, {brand}, {now})",
+                $"""
+                UPDATE [catalog].[EquivalenceReaches] SET [Version] = {version}, [ChangedAt] = {now}
+                WHERE (([CategoryId] IS NULL AND {category} IS NULL) OR [CategoryId] = {category})
+                    AND (([BrandId] IS NULL AND {brand} IS NULL) OR [BrandId] = {brand});
+                IF @@ROWCOUNT = 0
+                    INSERT INTO [catalog].[EquivalenceReaches] ([Version], [CategoryId], [BrandId], [ChangedAt]) VALUES ({version}, {category}, {brand}, {now});
+                """,
                 cancellationToken);
         }
 
@@ -123,20 +130,13 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
 
     /// <summary>
     /// The cards whose key may be out of date: never computed (Bekliyor: written before the engine, or straight to the
-    /// database), or reached by a change newer than their key (review 07 I2).
+    /// database), or covered by a reach newer than their key (review 07 I2).
     /// </summary>
     public static IQueryable<Product> Pending(CatalogDbContext db) =>
         db.Products.Where(p => p.ParseStatus == Contracts.ParseStatus.Pending
-            || db.EquivalenceChanges.Any(c => c.Version > p.KeyVersion
-                && (c.CategoryId == null || c.CategoryId == p.CategoryId)
-                && (c.BrandId == null || c.BrandId == p.BrandId)));
-
-    /// <summary>Deletes the changes older than a day once no card is pending: no card save still in flight can need them.</summary>
-    public static Task<int> PruneAsync(CatalogDbContext db, CancellationToken cancellationToken)
-    {
-        var before = DateTimeOffset.UtcNow.AddDays(-1);
-        return db.EquivalenceChanges.Where(c => c.ChangedAt < before).ExecuteDeleteAsync(cancellationToken);
-    }
+            || db.EquivalenceReaches.Any(r => r.Version > p.KeyVersion
+                && (r.CategoryId == null || r.CategoryId == p.CategoryId)
+                && (r.BrandId == null || r.BrandId == p.BrandId)));
 
     /// <summary>The cards a belt profile change can re-key: those of the belt-scheme categories (their codes are read with the profiles).</summary>
     public async Task<IReadOnlyList<EquivalenceScope>> BeltScopeAsync(CancellationToken cancellationToken) =>
