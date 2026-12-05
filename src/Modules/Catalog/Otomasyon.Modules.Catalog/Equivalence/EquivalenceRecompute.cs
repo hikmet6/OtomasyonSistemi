@@ -19,17 +19,23 @@ internal sealed partial class EquivalenceRecomputer(
 {
     public const int BatchSize = 500;
 
-    /// <summary>What one batch did: the cards re-keyed, or a card edited meanwhile (the batch is read again).</summary>
-    public readonly record struct BatchResult(int Recomputed, bool Conflict);
+    /// <summary>
+    /// What one batch did: the cards re-keyed, or a card edited meanwhile (the batch is read again), and the last card it
+    /// read (null: no pending card after <c>after</c>), where the next batch goes on.
+    /// </summary>
+    public readonly record struct BatchResult(int Recomputed, bool Conflict, Guid? LastId);
 
-    public async Task<BatchResult> RunBatchAsync(CancellationToken cancellationToken)
+    /// <summary>Re-keys up to <paramref name="size"/> pending cards whose id comes after <paramref name="after"/> (all when null).</summary>
+    public async Task<BatchResult> RunBatchAsync(Guid? after, int size, CancellationToken cancellationToken)
     {
         var dictionary = await snapshots.GetAsync(db, null, null, cancellationToken);
-        var products = await PendingAsync(cancellationToken);
+        var products = await PendingAsync(after, size, cancellationToken);
         if (products.Count == 0)
         {
-            return new(0, false);
+            return new(0, false, null);
         }
+
+        var last = products[^1].Id;
 
         // A category or brand written straight to the database is not in the snapshot yet.
         if (products.Any(p => dictionary.Category(p.CategoryId) is null || !dictionary.BrandNames.ContainsKey(p.BrandId)))
@@ -47,18 +53,18 @@ internal sealed partial class EquivalenceRecomputer(
         {
             // A card was saved by hand meanwhile; that save wrote its own key, the rest are read again.
             db.ChangeTracker.Clear();
-            return new(0, true);
+            return new(0, true, after);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // One card the database or the parser refuses must not stop the queue (review 07 I4): card by card.
             db.ChangeTracker.Clear();
-            return await OneByOneAsync(products.Select(p => p.Id).ToList(), dictionary, cancellationToken);
+            return (await OneByOneAsync(products.Select(p => p.Id).ToList(), dictionary, cancellationToken)) with { LastId = last };
         }
 
         db.ChangeTracker.Clear();
         feed.ProductsRecomputed(products.Select(p => p.Id).ToList());
-        return new(products.Count, false);
+        return new(products.Count, false, last);
     }
 
     private DesignationParse Rekey(Product product, EquivalenceDictionary dictionary)
@@ -153,7 +159,7 @@ internal sealed partial class EquivalenceRecomputer(
             feed.ProductsRecomputed(done);
         }
 
-        return new(done.Count, conflict && done.Count == 0);
+        return new(done.Count, conflict && done.Count == 0, null);
     }
 
     private async Task<bool> MarkUnreadableAsync(Guid id, long version, CancellationToken cancellationToken)
@@ -172,10 +178,10 @@ internal sealed partial class EquivalenceRecomputer(
         }
     }
 
-    private Task<List<Product>> PendingAsync(CancellationToken cancellationToken) =>
-        EquivalenceVersions.Pending(db).Include(p => p.Affixes)
+    private Task<List<Product>> PendingAsync(Guid? after, int size, CancellationToken cancellationToken) =>
+        EquivalenceVersions.Pending(db).Where(p => after == null || p.Id.CompareTo(after.Value) > 0).Include(p => p.Affixes)
             .OrderBy(p => p.Id)
-            .Take(BatchSize)
+            .Take(size)
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
 
@@ -228,18 +234,25 @@ internal sealed partial class EquivalenceRecomputeService(IServiceScopeFactory s
         }
     }
 
-    /// <summary>Re-keys every pending card; one run at a time. Returns how many cards were re-keyed.</summary>
-    internal async Task<int> RunPendingAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Re-keys every pending card; one run at a time. Returns how many cards were re-keyed. Each batch goes on from the
+    /// last card the one before read (fix-round N7), so the run does not read the done cards again and a card that stays
+    /// pending does not stop the cards after it. At the end the run starts once more from the first card when the pass
+    /// re-keyed any, for the cards that became pending behind it.
+    /// </summary>
+    internal async Task<int> RunPendingAsync(CancellationToken cancellationToken, int batchSize = EquivalenceRecomputer.BatchSize)
     {
         await running.WaitAsync(cancellationToken);
         try
         {
             var total = 0;
             var conflicts = 0;
+            Guid? after = null;
+            var progress = false;
             while (true)
             {
                 await using var scope = scopes.CreateAsyncScope();
-                var batch = await scope.ServiceProvider.GetRequiredService<EquivalenceRecomputer>().RunBatchAsync(cancellationToken);
+                var batch = await scope.ServiceProvider.GetRequiredService<EquivalenceRecomputer>().RunBatchAsync(after, batchSize, cancellationToken);
                 if (batch.Conflict)
                 {
                     if (++conflicts > MaxConflicts)
@@ -250,12 +263,20 @@ internal sealed partial class EquivalenceRecomputeService(IServiceScopeFactory s
                     continue;
                 }
 
-                if (batch.Recomputed == 0)
+                if (batch.LastId is not { } last)
                 {
-                    return total;
+                    if (after is null || !progress)
+                    {
+                        return total;
+                    }
+
+                    (after, progress) = (null, false);
+                    continue;
                 }
 
                 total += batch.Recomputed;
+                progress |= batch.Recomputed > 0;
+                after = last;
             }
         }
         finally

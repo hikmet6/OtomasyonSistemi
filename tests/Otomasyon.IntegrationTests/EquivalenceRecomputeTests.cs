@@ -387,6 +387,48 @@ public sealed class EquivalenceRecomputeTests(OtomasyonApiFactory factory) : ICl
         Assert.Equal("6204|KAPAK-Q", (await admin.CardAsync(card.Id)).EquivalenceKey);
     }
 
+    /// <summary>
+    /// Fix-round review N7: a run goes on from the last card it read instead of starting over, so a card that cannot be
+    /// re-keyed or marked does not stop the cards after it, and the run still ends.
+    /// </summary>
+    [Fact]
+    public async Task A_run_goes_on_past_a_stuck_card_to_the_cards_after_it()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        List<Guid> cards = [];
+        foreach (var designation in new[] { "6201 QS", "6202 QS", "6203 QS" })
+        {
+            cards.Add((await admin.CreateProductAsync(setup.ProductRequest(designation))).Id);
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            cards = await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Products
+                .Where(p => cards.Contains(p.Id)).OrderBy(p => p.Id).Select(p => p.Id).ToListAsync(Ct);
+        }
+
+        var ids = string.Join(", ", cards.Select(id => $"'{id}'"));
+        await ExecuteAsync($"UPDATE [catalog].[Products] SET [ParseStatus] = 0 WHERE [Id] IN ({ids});");
+        await ExecuteAsync(
+            $"ALTER TABLE [catalog].[Products] WITH NOCHECK ADD CONSTRAINT [CK_Test_Stuck] CHECK ([Id] <> '{cards[0]}' OR [ParseStatus] = 0);");
+        try
+        {
+            await factory.Services.GetRequiredService<EquivalenceRecomputeService>().RunPendingAsync(Ct, batchSize: 1);
+
+            Assert.Equal(ParseStatus.Pending, (await admin.CardAsync(cards[0])).ParseStatus);
+            Assert.Equal(ParseStatus.Ambiguous, (await admin.CardAsync(cards[1])).ParseStatus);
+            Assert.Equal(ParseStatus.Ambiguous, (await admin.CardAsync(cards[2])).ParseStatus);
+        }
+        finally
+        {
+            await ExecuteAsync("ALTER TABLE [catalog].[Products] DROP CONSTRAINT [CK_Test_Stuck];");
+        }
+
+        await factory.RecomputeAsync();
+        Assert.Equal(ParseStatus.Ambiguous, (await admin.CardAsync(cards[0])).ParseStatus);
+    }
+
     private async Task ExecuteAsync(string sql)
     {
         await using var scope = factory.Services.CreateAsyncScope();
