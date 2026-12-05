@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
@@ -62,8 +63,17 @@ internal sealed class EquivalenceDefaultsLoader(CatalogDbContext db, ICompanyDir
             }
             else if (request.CreateMissingRoots)
             {
-                resolved[root.Key] = Open(root, null, companyId, categories, prefixes).Id;
-                categoriesAdded++;
+                // A root of that name opened before is used again, so a second run adds nothing (review 07 M3).
+                var folded = SearchText.Fold(root.Name, DefinitionRules.NameLength);
+                if (categories.FirstOrDefault(c => c.ParentId is null && c.NameSearchKey == folded) is { } existing)
+                {
+                    resolved[root.Key] = existing.Id;
+                }
+                else
+                {
+                    resolved[root.Key] = Open(root, null, companyId, categories, prefixes).Id;
+                    categoriesAdded++;
+                }
             }
             else
             {
@@ -121,8 +131,9 @@ internal sealed class EquivalenceDefaultsLoader(CatalogDbContext db, ICompanyDir
                 cancellationToken);
             return problem is null ? result : problem;
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
         {
+            // Only a unique index means another run loaded the same rows first (review 07 M4); anything else is a fault.
             return WriteError.Conflict(RaceMessage);
         }
     }

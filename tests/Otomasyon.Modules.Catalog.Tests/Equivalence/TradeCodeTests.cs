@@ -40,6 +40,15 @@ public sealed class TradeCodeTests
         { "Rulman/Oynak Makaralı", "NSK", "22210EAE4", "22210|" },
         { "Rulman/Sabit Bilyalı", "ORS", "62/22 2RS", "62/22|MUHUR-2" },
 
+        // Five-digit families the first list missed (review M2) and the 68/69 rules past the slash (review M3).
+        { "Rulman/Sabit Bilyalı", "SKF", "16101", "16101|" },
+        { "Rulman/Sabit Bilyalı", "ORS", "16100 2RS", "16100|MUHUR-2" },
+        { "Rulman/Oynak Bilyalı", "SKF", "11206 TN9", "11206|" },
+        { "Rulman/Oynak Bilyalı", "ORS", "11306", "11306|" },
+        { "Rulman/Sabit Bilyalı", "NSK", "68/500", "618/500|" },
+        { "Rulman/Sabit Bilyalı", "SKF", "618/500", "618/500|" },
+        { "Rulman/Sabit Bilyalı", "NSK", "69/530 ZZ", "619/530|KAPAK-2" },
+
         // Seals and clearances the brands write (review I6; research 3, owner's table).
         { "Rulman/Sabit Bilyalı", "Nachi", "6204-2NSE9", "6204|MUHUR-2" },
         { "Rulman/Sabit Bilyalı", "Nachi", "6204NSE9", "6204|MUHUR-1" },

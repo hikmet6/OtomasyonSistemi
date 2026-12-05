@@ -33,7 +33,7 @@ public sealed class LoadDefaultsTests(OtomasyonApiFactory factory) : IClassFixtu
 
         Assert.Equal(SubcategoryNames.Length, first.CategoriesAdded);
         Assert.True(first.AffixesAdded > 150, $"{first.AffixesAdded} ek eklendi");
-        Assert.Equal(2, first.BaseRulesAdded);
+        Assert.Equal(4, first.BaseRulesAdded);
         Assert.Equal(3, first.BaseAliasesAdded);
         Assert.Contains(first.Skipped, s => s.Group == "RulmanAksesuar");
         Assert.Contains(first.Skipped, s => s.Item == "S (INA)");
@@ -54,10 +54,12 @@ public sealed class LoadDefaultsTests(OtomasyonApiFactory factory) : IClassFixtu
 
         var skipped = await admin.LoadDefaultsAsync(new(null));
         var opened = await admin.LoadDefaultsAsync(new(null, CreateMissingRoots: true));
+        var reopened = await admin.LoadDefaultsAsync(new(null, CreateMissingRoots: true));
 
         Assert.Equal(["Kayis", "Lineer", "Rulman", "RulmanAksesuar"], skipped.Skipped.Select(s => s.Group).Distinct().Order());
         Assert.Equal(0, skipped.AffixesAdded);
         Assert.Equal(4 + SubcategoryNames.Length, opened.CategoriesAdded);
+        Assert.Equal((0, 0), (reopened.CategoriesAdded, reopened.AffixesAdded));
         var categories = await admin.GetFromJsonAsync<List<CategorySummary>>("/api/categories", Ct);
         Assert.Contains(categories!, c => c is { Name: "Kayış", CodeScheme: CodeScheme.Belt, ParentId: null });
         Assert.Contains(categories!, c => c is { Name: "Rulman Aksesuarları", ParentId: null });
@@ -101,15 +103,17 @@ public sealed class LoadDefaultsTests(OtomasyonApiFactory factory) : IClassFixtu
         var (_, manager) = await factory.SignedInWithAsync(
             admin, "sozluk-yoneten", CatalogPermissions.EquivalenceView, CatalogPermissions.EquivalenceManage);
         var lineer = await admin.CreateCategoryAsync();
+        var rulman = await admin.CreateCategoryAsync();
         var before = (await admin.GetFromJsonAsync<List<CategorySummary>>("/api/categories", Ct))!.Count;
 
-        using var roots = await manager.PostAsJsonAsync("/api/equivalence/load-defaults", new LoadEquivalenceDefaultsRequest(null, CreateMissingRoots: true), Ct);
-        var problem = await roots.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(Ct);
+        using var opening = await manager.PostAsJsonAsync(
+            "/api/equivalence/load-defaults", new LoadEquivalenceDefaultsRequest(new Dictionary<string, Guid> { ["Rulman"] = rulman.Id }), Ct);
+        var problem = await opening.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(Ct);
         var after = (await admin.GetFromJsonAsync<List<CategorySummary>>("/api/categories", Ct))!.Count;
         using var existing = await manager.PostAsJsonAsync(
             "/api/equivalence/load-defaults", new LoadEquivalenceDefaultsRequest(new Dictionary<string, Guid> { ["Lineer"] = lineer.Id }), Ct);
 
-        Assert.Equal(HttpStatusCode.Forbidden, roots.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, opening.StatusCode);
         Assert.Contains("kategori", problem!.Title, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(before, after);
         Assert.Equal(HttpStatusCode.OK, existing.StatusCode);

@@ -197,6 +197,7 @@
         parameters[nameof(ProductFormDialog.Brands)] = brands;
         parameters[nameof(ProductFormDialog.Units)] = units;
         parameters[nameof(ProductFormDialog.CanSeePrice)] = canSeePrice(user);
+        parameters[nameof(ProductFormDialog.CanSeeEquivalence)] = user.HasPermission(CatalogPermissions.EquivalenceView);
         parameters[nameof(ProductFormDialog.CanSeePartyDetails)] =
             user.HasPermission(PartiesPermissions.PartiesDetails) || user.HasPermission(PartiesPermissions.PartiesManage);
         var dialog = await Dialogs.ShowAsync<ProductFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });

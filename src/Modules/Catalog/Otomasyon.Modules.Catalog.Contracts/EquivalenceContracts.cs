@@ -176,11 +176,16 @@ public sealed record UndefinedAffix(
     IReadOnlyList<string> Examples,
     IReadOnlyList<string> Brands);
 
-/// <summary>How the engine reads a full code (the live preview): base code, affixes, key, status and the reason when it could not.</summary>
+/// <summary>
+/// How the engine reads a full code (the live preview): base code as written, affixes, key, status and the reason when
+/// it could not. <paramref name="DerivedCanonicalCode"/> is the canonical code of the base code a save takes (and opens
+/// when the category lacks it); null when the save keeps the chosen base code.
+/// </summary>
 public sealed record DesignationPreview(
     ParseStatus Status,
     string? BaseCode,
     string? CanonicalBase,
     string? Key,
     IReadOnlyList<ProductAffixInfo> Affixes,
-    string? Reason);
+    string? Reason,
+    string? DerivedCanonicalCode = null);

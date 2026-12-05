@@ -173,6 +173,7 @@ internal static class EquivalenceQueryEndpoints
             parse.CanonicalBase,
             parse.Key,
             [.. parse.Affixes.Select(a => new ProductAffixInfo(a.Token, a.Position, a.Entry is not null, a.Entry?.Classes ?? [], a.Entry?.Effect))],
-            parse.Reason));
+            parse.Reason,
+            parse.BaseCodeDerivable ? parse.BaseCode : null));
     }
 }

@@ -110,8 +110,11 @@ public sealed class EquivalenceTableTests(OtomasyonApiFactory factory) : IClassF
         var unknown = await admin.GetFromJsonAsync<DesignationPreview>(
             $"/api/equivalence/parse?categoryId={setup.Category.Id}&designation={Uri.EscapeDataString("6204 ZZ XY9")}", Ct);
         using var noCategory = await admin.GetAsync($"/api/equivalence/parse?designation=6204", Ct);
+        var prefixed = await admin.GetFromJsonAsync<DesignationPreview>(
+            $"/api/equivalence/parse?categoryId={setup.Category.Id}&designation={Uri.EscapeDataString("QZ-6204")}", Ct);
 
-        Assert.Equal((ParseStatus.Parsed, "6204", "6204|KAPAK-2"), (known!.Status, known.BaseCode, known.Key));
+        Assert.Equal((ParseStatus.Parsed, "6204", "6204|KAPAK-2", "6204"), (known!.Status, known.BaseCode, known.Key, known.DerivedCanonicalCode));
+        Assert.Null(prefixed!.DerivedCanonicalCode);
         Assert.Equal(["KAPAK-2"], Assert.Single(known.Affixes).Classes);
         Assert.Equal(ParseStatus.Ambiguous, unknown!.Status);
         Assert.False(Assert.Single(unknown.Affixes, a => a.Token == "XY9").IsDefined);

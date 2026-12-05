@@ -192,7 +192,12 @@ internal static class DefinitionEndpoints
             ?? Results.Created($"/api/brands/{brand.Id}", ToSummary(brand));
     }
 
-    private static async Task<IResult> UpdateBrandAsync(Guid id, SaveBrandRequest request, CatalogDbContext db, CancellationToken cancellationToken)
+    /// <summary>
+    /// A new name re-keys the brand's cards: the brand name written in front of a code is dropped when it is read
+    /// (review 07 M1).
+    /// </summary>
+    private static async Task<IResult> UpdateBrandAsync(
+        Guid id, SaveBrandRequest request, CatalogDbContext db, Equivalence.EquivalenceVersions versions, CancellationToken cancellationToken)
     {
         var brand = await db.Brands.SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
         if (brand is null)
@@ -200,13 +205,17 @@ internal static class DefinitionEndpoints
             return Results.NotFound();
         }
 
+        var name = brand.Name;
         if (Apply(request, brand) is { } problem)
         {
             return problem;
         }
 
-        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateBrandName)
-            ?? Results.Ok(ToSummary(brand));
+        Task<IResult?> Save() => ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateBrandName);
+        var saved = string.Equals(name, brand.Name, StringComparison.Ordinal)
+            ? await Save()
+            : await versions.SaveAndRaiseAsync(Save, [new Equivalence.EquivalenceScope(null, brand.Id)], cancellationToken);
+        return saved ?? Results.Ok(ToSummary(brand));
     }
 
     private static IResult? Apply(SaveBrandRequest request, Brand brand)

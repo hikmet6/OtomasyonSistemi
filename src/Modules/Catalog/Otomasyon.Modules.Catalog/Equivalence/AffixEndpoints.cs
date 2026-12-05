@@ -78,7 +78,7 @@ internal static class AffixEndpoints
         if (!string.IsNullOrWhiteSpace(classCode))
         {
             var code = AffixRules.NormalizeClass(classCode);
-            rows = rows.Where(a => (a.ClassCodes + ",").Contains(code + ","));
+            rows = rows.Where(a => ("," + a.ClassCodes + ",").Contains("," + code + ","));
         }
 
         if (!string.IsNullOrWhiteSpace(q))

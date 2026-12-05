@@ -110,14 +110,15 @@ public sealed class AffixDefinitionTests(OtomasyonApiFactory factory) : IClassFi
         var general = await admin.CreateAffixAsync(Affix("LST1", root.Id));
         var deep = await admin.CreateAffixAsync(Affix("LST2", child.Id, "B40"));
         var elsewhere = await admin.CreateAffixAsync(Affix("LST3", other.Id));
+        var lookAlike = await admin.CreateAffixAsync(Affix("LST4", child.Id, "XB40"));
 
         var ofChild = await admin.GetFromJsonAsync<List<AffixDefinitionSummary>>($"/api/affixes?categoryId={child.Id}", Ct);
         var ofRoot = await admin.GetFromJsonAsync<List<AffixDefinitionSummary>>($"/api/affixes?categoryId={root.Id}", Ct);
         var byClass = await admin.GetFromJsonAsync<List<AffixDefinitionSummary>>($"/api/affixes?classCode=b40&categoryId={root.Id}", Ct);
         var byToken = await admin.GetFromJsonAsync<List<AffixDefinitionSummary>>("/api/affixes?q=lst3", Ct);
 
-        Assert.Equal([general.Id, deep.Id], ofChild!.Select(a => a.Id).Order());
-        Assert.Equal([general.Id, deep.Id], ofRoot!.Select(a => a.Id).Order());
+        Assert.Equal(new[] { general.Id, deep.Id, lookAlike.Id }.Order(), ofChild!.Select(a => a.Id).Order());
+        Assert.Equal(new[] { general.Id, deep.Id, lookAlike.Id }.Order(), ofRoot!.Select(a => a.Id).Order());
         Assert.Equal(deep.Id, Assert.Single(byClass!).Id);
         Assert.Equal(elsewhere.Id, Assert.Single(byToken!).Id);
         Assert.Equal(child.Name, ofChild!.Single(a => a.Id == deep.Id).CategoryName);

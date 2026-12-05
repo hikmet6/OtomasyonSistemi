@@ -331,6 +331,37 @@ public sealed class EquivalenceRecomputeTests(OtomasyonApiFactory factory) : ICl
         Assert.Equal(HttpStatusCode.OK, save.StatusCode);
     }
 
+    /// <summary>
+    /// Review 07 platform M1: the brand name written in front of the code is dropped, so renaming the brand re-keys its
+    /// cards; making it passive does not.
+    /// </summary>
+    [Fact]
+    public async Task Renaming_a_brand_re_keys_the_cards_that_write_its_name_in_front()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var letters = string.Concat(Guid.NewGuid().ToString("N").Where(char.IsAsciiLetter).Take(6)).ToUpperInvariant().PadRight(6, 'Q');
+        var brand = await admin.CreateBrandAsync("QB" + letters);
+        var card = await admin.CreateProductAsync(setup.ProductRequest($"QB{letters} 6206") with { BrandId = brand.Id });
+
+        using (await admin.PutAsJsonAsync($"/api/brands/{brand.Id}", new SaveBrandRequest("QC" + letters), Ct))
+        {
+        }
+
+        await factory.RecomputeAsync();
+        var renamed = await admin.CardAsync(card.Id);
+        var before = await factory.VersionAsync();
+        using (await admin.PutAsJsonAsync($"/api/brands/{brand.Id}", new SaveBrandRequest("QC" + letters, IsActive: false), Ct))
+        {
+        }
+
+        var passive = await factory.VersionAsync();
+
+        Assert.Equal("6206|", card.EquivalenceKey);
+        Assert.Equal(ParseStatus.Ambiguous, renamed.ParseStatus);
+        Assert.Equal(before, passive);
+    }
+
     private async Task ExecuteAsync(string sql)
     {
         await using var scope = factory.Services.CreateAsyncScope();

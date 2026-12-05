@@ -285,6 +285,10 @@
     [Parameter]
     public bool CanSeePrice { get; set; }
 
+    /// <summary>Whether the user holds Equivalence.View: the live preview of the full code needs it (review 07 M7).</summary>
+    [Parameter]
+    public bool CanSeeEquivalence { get; set; }
+
     /// <summary>Whether the user holds the party details or manage permission, so the supplier search also matches tax numbers.</summary>
     [Parameter]
     public bool CanSeePartyDetails { get; set; }
@@ -342,7 +346,6 @@
 
     private DesignationPreview? preview;
     private ProductEquivalents? equivalents;
-    private bool previewUnavailable;
     private int latestPreview;
 
     protected override async Task OnInitializedAsync()
@@ -429,7 +432,7 @@
     /// <summary>Reads the full code as the save will (base code, affixes, key); a user without the equivalence view permission sees no preview.</summary>
     private async Task PreviewAsync()
     {
-        if (previewUnavailable || categoryId is not { } category || string.IsNullOrWhiteSpace(designation))
+        if (!CanSeeEquivalence || categoryId is not { } category || string.IsNullOrWhiteSpace(designation))
         {
             preview = null;
             return;
@@ -443,7 +446,6 @@
         }
 
         preview = result.Succeeded ? result.Value : null;
-        previewUnavailable = !result.Succeeded && result.Errors.Contains("Bu işlem için yetkiniz yok.");
     }
 
     private static IEnumerable<(string Title, IReadOnlyList<EquivalentProduct> Rows)> EquivalentLists(ProductEquivalents found) =>
@@ -457,14 +459,14 @@
     /// <summary>What the derived base code means for the card: chosen differently (the save is refused), new (opened on save), or without dimensions.</summary>
     private (string Text, Color Color)? BaseCodeNote(DesignationPreview read)
     {
-        if (read.BaseCode is not { } derived)
+        if (read is not { BaseCode: { } derived, DerivedCanonicalCode: { } canonical })
         {
             return baseCodeId is null && read.Status != ParseStatus.Manual
                 ? ("Tam koddan ana kod okunamadı; gerekiyorsa ana kodu elle seçin (kart Elle işaretlenir).", Color.Warning)
                 : SelectedWithoutSize() is { } bare ? ($"{bare} ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez.", Color.Warning) : null;
         }
 
-        var existing = baseCodes.FirstOrDefault(b => b.CanonicalCode == Compact(derived));
+        var existing = baseCodes.FirstOrDefault(b => b.CanonicalCode == canonical);
         if (baseCodeId is { } chosen && existing?.Id != chosen)
         {
             var chosenCode = baseCodes.FirstOrDefault(b => b.Id == chosen)?.Code ?? "?";
@@ -483,10 +485,6 @@
 
     private string? SelectedWithoutSize() =>
         baseCodes.FirstOrDefault(b => b.Id == baseCodeId) is { Values.Count: 0, Belt: null } bare ? bare.Code : null;
-
-    /// <summary>The code as base codes are compared: upper case without blanks, hyphens and dots.</summary>
-    private static string Compact(string code) =>
-        string.Concat(code.Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '.'))).ToUpperInvariant();
 
     private async Task LoadBaseCodesAsync()
     {

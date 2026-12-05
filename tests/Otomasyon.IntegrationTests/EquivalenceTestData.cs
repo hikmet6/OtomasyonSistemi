@@ -39,7 +39,10 @@ internal static class EquivalenceTestData
     public static async Task<ProductSummary> CardAsync(this HttpClient client, Guid id) =>
         (await client.GetFromJsonAsync<ProductSummary>($"/api/products/{id}", Ct))!;
 
-    /// <summary>The default dictionary loaded with the owner's brands, and a way to open cards under one of its categories.</summary>
+    /// <summary>
+    /// The default Rulman group loaded under a new root with the owner's brands, and a way to open cards under one of its
+    /// categories. Each call has its own root, so the tests of a class do not see each other's cards.
+    /// </summary>
     public static async Task<Bearings> BearingsAsync(this HttpClient admin, string categoryName = "Sabit Bilyalı")
     {
         var brands = new Dictionary<string, BrandSummary>(StringComparer.Ordinal);
@@ -48,9 +51,10 @@ internal static class EquivalenceTestData
             brands[name] = await admin.BrandAsync(name);
         }
 
-        await admin.LoadDefaultsAsync(new(null, CreateMissingRoots: true));
+        var root = await admin.CreateCategoryAsync();
+        await admin.LoadDefaultsAsync(new(new Dictionary<string, Guid> { ["Rulman"] = root.Id }));
         var categories = await admin.GetFromJsonAsync<List<CategorySummary>>("/api/categories", Ct);
-        var category = categories!.First(c => c.Name == categoryName);
+        var category = categories!.First(c => c.Name == categoryName && c.ParentId == root.Id);
         var setup = (await admin.CreateSetupAsync()) with { Category = category };
         return new(admin, setup, brands);
     }

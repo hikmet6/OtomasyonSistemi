@@ -6,11 +6,15 @@ namespace Otomasyon.Modules.Catalog.Equivalence;
 /// </summary>
 internal static class BaseCodeReader
 {
-    /// <summary>The starts of the five-digit families: the owner's table and the issue's list.</summary>
+    /// <summary>
+    /// The starts of the five-digit families: the owner's table and the issue's list, with 161 (16100, 16101) and the
+    /// self-aligning 112/113 with an extended inner ring (review 07 M2). Written together, a run of these is cut at five
+    /// only where that alone leaves readable affixes (<see cref="CutLengths"/>).
+    /// </summary>
     public static readonly IReadOnlySet<string> FiveDigitFamilies = new HashSet<string>(StringComparer.Ordinal)
     {
         "21", "22", "23", "24", "29", "30", "31", "32", "33", "51", "52", "53", "54", "81", "89",
-        "618", "619", "160", "622", "623", "630", "718", "719",
+        "618", "619", "160", "161", "622", "623", "630", "718", "719", "112", "113",
     };
 
     /// <summary>
