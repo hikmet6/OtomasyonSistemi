@@ -13,7 +13,7 @@ Rulman;RSH;Sonek;;MUHUR-1;Belirleyici;Tek taraf mühür (RSH);Excel;Liste 11
 Rulman;DU;Sonek;;MUHUR-1;Belirleyici;Tek taraf mühür (NSK);Excel;Liste 12
 Rulman;VV;Sonek;NSK;MUHUR-2-TEMASSIZ;Belirleyici;Çift temassız mühür (NSK);Excel;Liste 13; S10: yalnızca NSK, temassız (listede Nachi yazıyordu)
 Rulman;EE;Sonek;;MUHUR-2;Belirleyici;FAG çift mühür;Excel;Liste 15
-Rulman;Z;Sonek;;KAPAK-1;Belirleyici;Tek metal kapak;Excel;Liste 16
+Rulman/Sabit Bilyalı;Z;Sonek;;KAPAK-1;Belirleyici;Tek metal kapak;Excel;Liste 16; inceleme 07: yalnızca Sabit Bilyalı (başka tipte sessiz yanlış anahtar vermesin)
 Rulman;ZZ;Sonek;;KAPAK-2;Belirleyici;Çift metal kapak;Excel;Liste 17
 Rulman;2Z;Sonek;;KAPAK-2;Belirleyici;Çift kapak (eşdeğer);Excel;Liste 18
 Rulman;ZNR;Sonek;;KAPAK-1,SEGMAN;Belirleyici;Metal kapak + segman;Excel;Liste 19
@@ -68,10 +68,10 @@ Kayis;PAZ;Sonek;;PAZ;Belirleyici;Kaplamalı yüzey;Excel;Liste 84
 Kayis;L;Sonek;;ACIK-UC;Belirleyici;Açık uçlu (Open-End);Excel;Liste 85
 Rulman;2BRS;Sonek;FAG;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı temassız (labirent) mühür (FAG);Excel;Liste 86; S13: temassız (listede temaslı yazıyordu)
 Rulman;2HRS;Sonek;;MUHUR-2;Belirleyici;İki taraflı temaslı mühür (FAG);Excel;Liste 87; S13: temaslı
-Rulman;2RZ;Sonek;;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı temassız mühür (SKF);Excel;Liste 88; S2: temassız sınıfı
-Rulman;RZ;Sonek;;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf temassız mühür (SKF);Excel;Liste 89; S2: temassız sınıfı
+Rulman/Sabit Bilyalı;2RZ;Sonek;;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı temassız mühür (SKF);Excel;Liste 88; S2: temassız sınıfı; inceleme 07: yalnızca Sabit Bilyalı
+Rulman/Sabit Bilyalı;RZ;Sonek;;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf temassız mühür (SKF);Excel;Liste 89; S2: temassız sınıfı; inceleme 07: yalnızca Sabit Bilyalı (Koyo RZ oynak makaralıda doğrulanmadı)
 Rulman;RSL;Sonek;;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf düşük sürtünmeli mühür;Excel;Liste 90; S2 + S11: temassız sınıfı
-Rulman;N;Sonek;;SEGMAN-KANAL;Belirleyici;Dış bilezikte segman kanalı;Excel;Liste 91
+Rulman/Sabit Bilyalı;N;Sonek;;SEGMAN-KANAL;Belirleyici;Dış bilezikte segman kanalı;Excel;Liste 91; inceleme 07: yalnızca Sabit Bilyalı (eğik bilyalıda N başka anlamda)
 Rulman/Eğik Bilyalı;B;Sonek;;B40;Belirleyici;40° temas açısı;Excel;Liste 92; yalnızca Eğik Bilyalı (kayışta B profildir)
 Rulman/Eğik Bilyalı;BE;Sonek;;B40;Belirleyici;40° temas açısı, SKF tasarımı;Excel;Liste 93
 Rulman/Eğik Bilyalı;AC;Sonek;;A25;Belirleyici;25° temas açısı;Excel;Liste 94
@@ -88,7 +88,7 @@ Rulman;ML;Sonek;;;Nötr;Tek parça pirinç kafes (SKF);Excel;Liste 104
 Rulman;Y;Sonek;;;Nötr;Pres pirinç kafes;Excel;Liste 105
 Rulman;JP;Sonek;;;Nötr;Pres çelik kafes (FAG);Excel;Liste 106
 Rulman;JA;Sonek;;;Nötr;Pres çelik kafes (SKF);Excel;Liste 107
-Rulman/Sabit Bilyalı;C;Sonek;FAG;;Nötr;Generation C tasarımı (FAG);Excel;Liste 108; S12: Sabit Bilyalıda nötr
+Rulman/Sabit Bilyalı;C;Sonek;FAG,NTN;;Nötr;Generation C tasarımı (FAG), kapasitesi artırılmış iç tasarım (NTN);Excel;Liste 108; S12: Sabit Bilyalıda nötr; inceleme 07 M7: NTN capacity up (araştırma 07 §4)
 Rulman/Eğik Bilyalı;C;Sonek;FAG,NSK,NTN,Koyo,Nachi;TEMAS-15;Belirleyici;15° temas açısı;Elle;S12: Eğik Bilyalıda 15°
 Rulman;E;Sonek;;;Nötr;Güçlendirilmiş iç tasarım;Excel;Liste 109
 Rulman;E1;Sonek;;;Nötr;Güçlendirilmiş iç tasarım (FAG);Excel;Liste 110
@@ -221,3 +221,19 @@ RulmanAksesuar;SN;Seri;;;Nötr;Yatak gövdesi (ayrılabilir);Elle;S15 + S16: gö
 RulmanAksesuar;SNL;Seri;;;Nötr;Yatak gövdesi (ayrılabilir);Elle;S15 + S16: gövde Aksesuarda
 RulmanAksesuar;SAF;Seri;;;Nötr;Yatak gövdesi (ayrılabilir);Elle;S15 + S16: gövde Aksesuarda
 RulmanAksesuar;TSN;Seri;;;Nötr;Yatak gövdesi (ayrılabilir);Elle;S15 + S16: gövde Aksesuarda
+Rulman/Sabit Bilyalı;ZZNR;Sonek;;KAPAK-2,SEGMAN;Belirleyici;Çift metal kapak + segman (bitişik yazım);Elle;İnceleme 07 I1; eşdeğerlik tablosu İki taraf kapak + segman
+Rulman/Sabit Bilyalı;ZZENR;Sonek;Nachi;KAPAK-2,SEGMAN;Belirleyici;Çift metal kapak + segman (Nachi);Elle;İnceleme 07 I1; eşdeğerlik tablosu
+Rulman/Sabit Bilyalı;2NSE9;Sonek;Nachi;MUHUR-2;Belirleyici;İki taraflı temaslı mühür (Nachi, 9 yazımı);Elle;İnceleme 07 I6; araştırma 07 §3 (6204-2NSE9)
+Rulman/Sabit Bilyalı;NSE9;Sonek;Nachi;MUHUR-1;Belirleyici;Tek taraf temaslı mühür (Nachi, 9 yazımı);Elle;İnceleme 07 I6; araştırma 07 §3
+Rulman/Sabit Bilyalı;2NKE9;Sonek;Nachi;MUHUR-2-TEMASSIZ;Belirleyici;İki taraflı temassız mühür (Nachi, 9 yazımı);Elle;İnceleme 07 I6; araştırma 07 §3
+Rulman/Sabit Bilyalı;NKE9;Sonek;Nachi;MUHUR-1-TEMASSIZ;Belirleyici;Tek taraf temassız mühür (Nachi, 9 yazımı);Elle;İnceleme 07 I6; araştırma 07 §3 (6204NKE9)
+Rulman/Sabit Bilyalı;DDW;Sonek;NSK;MUHUR-2;Belirleyici;İki taraflı temaslı mühür (NSK, DDU eşi);Elle;İnceleme 07 I6; araştırma 07 §3 (DDU ve DDW temaslı)
+Rulman/Sabit Bilyalı;CM;Sonek;;CM;Belirleyici;Elektrik motoru boşluğu (NSK/NTN CM);Elle;İnceleme 07 I5; eşdeğerlik tablosu notu: motor boşluğu
+Rulman/Sabit Bilyalı;ZX;Sonek;Koyo;KAPAK-1;Belirleyici;Tek çıkarılabilir metal kapak (Koyo);Elle;İnceleme 07; araştırma 07 §3 (JTEKT ZX)
+Rulman/Sabit Bilyalı;ZZX;Sonek;Koyo;KAPAK-2;Belirleyici;Çift çıkarılabilir metal kapak (Koyo);Elle;İnceleme 07; araştırma 07 §3 (JTEKT ZZX)
+Rulman/Eğik Bilyalı;BW;Sonek;;B40;Belirleyici;40° temas açısı (NSK yazımı);Elle;İnceleme 07; eşdeğerlik tablosu 40° satırı B / BW
+Rulman/Eğik Bilyalı;AD;Sonek;NTN;A25;Belirleyici;25° temas açısı (NTN);Elle;İnceleme 07; eşdeğerlik tablosu 25° satırı
+Rulman/Eğik Bilyalı;E;Sonek;FAG;A25;Belirleyici;25° temas açısı (FAG -E);Elle;İnceleme 07; eşdeğerlik tablosu 25° satırı (Rulman kökündeki E nötr tasarım ekidir)
+Rulman/Konik Makaralı;ET;Önek;NTN;;Nötr;Tasarım öneki (NTN, konik);Elle;İnceleme 07 I8; araştırma 07 §6 (4T-, ET- önekleri)
+Rulman/Yataklı Rulman;TF;Sonek;SKF;;Nötr;Kilitleme eki (SKF yataklı ünite);Elle;İnceleme 07; eşdeğerlik tablosu UCP 205 ≈ SY 25 TF
+RulmanAksesuar;KMT;Seri;;;Nötr;Rulman somunu (hassas, kilit pimli);Elle;İnceleme 07; S15: Rulman Aksesuarları

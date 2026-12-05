@@ -154,7 +154,7 @@ public sealed class SeedFileTests
         var angular = Row("Rulman/Eğik Bilyalı", "C", AffixPosition.Suffix);
 
         Assert.Equal(AffixEffect.Neutral, deepGroove.Effect);
-        Assert.Equal(["FAG"], deepGroove.Brands);
+        Assert.Equal(["FAG", "NTN"], deepGroove.Brands);
         Assert.Equal(["FAG", "NSK", "NTN", "Koyo", "Nachi"], angular.Brands);
         Assert.Equal(["TEMAS-15"], angular.Classes);
         Assert.Equal("7206|TEMAS-15", Parse("7206-C", EgikBilyali, FAG).Key);
