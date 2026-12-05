@@ -199,6 +199,7 @@ public sealed class SeedFileTests
         Assert.All(new[] { "UC", "YAR", "UCP", "SY" }, t => Assert.Equal("Rulman", Assert.Single(Affixes, r => r.Token == t).Group));
         Assert.All(new[] { "SN", "SNL" }, t => Assert.Equal("RulmanAksesuar", Assert.Single(Affixes, r => r.Token == t).Group));
         Assert.Contains(ConditionalKeys.For(Parse("UCP 205", YatakliRulman, SKF).Key!, [], Seeded.ConditionalAliasesUnder(Rulman)), k => k.Key == "SY25|");
+        Assert.Contains(ConditionalKeys.For(Parse("SY 25 TF", YatakliRulman, SKF).Key!, [], Seeded.ConditionalAliasesUnder(Rulman)), k => k.Key == "UCP205|");
     }
 
     [Fact]
