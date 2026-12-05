@@ -252,7 +252,9 @@ public sealed class DesignationParserTests
         Assert.Equal(key, parsed.Key);
         if (key is null)
         {
-            Assert.Equal((ParseStatus.Ambiguous, null, false), (parsed.Status, parsed.BaseCode, parsed.BaseCodeDerivable));
+            // A reading is kept but not derivable, so a chosen base code does not make the card Elle (fix-round N3).
+            Assert.Equal((ParseStatus.Ambiguous, false), (parsed.Status, parsed.BaseCodeDerivable));
+            Assert.NotNull(parsed.BaseCode);
             Assert.Contains("birden çok biçimde okunabiliyor", parsed.Reason, StringComparison.Ordinal);
         }
     }

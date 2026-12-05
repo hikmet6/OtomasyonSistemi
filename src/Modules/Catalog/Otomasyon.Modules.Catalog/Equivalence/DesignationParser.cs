@@ -100,8 +100,10 @@ internal static class DesignationParser
             if (clean.Count > 1)
             {
                 var options = clean.Select(e => $"{series}{text.Code[start..e]} + {text.Code[e..FirstBoundary(text, e)]}");
+                // The first reading is kept but not derivable: the card stays Belirsiz even with a chosen base code, and no
+                // base code is opened (fix-round N3).
                 return new DesignationParse(
-                    ParseStatus.Ambiguous, null, false, null, null, null, null, root, affixes,
+                    ParseStatus.Ambiguous, series + text.Code[start..clean[0]], false, null, null, null, null, root, affixes,
                     $"Ana kod birden çok biçimde okunabiliyor ({string.Join(" ya da ", options)}); ana kodu ekten ayraçla ayırın (ör. 608 2RS).");
             }
 

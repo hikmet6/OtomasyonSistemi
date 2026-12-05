@@ -75,6 +75,29 @@ public sealed class UndefinedAffixesTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(before.AmbiguousCards + 1, after.AmbiguousCards);
     }
 
+    /// <summary>
+    /// Fix-round review N3: a base code that reads two ways stays Belirsiz and counted even when the card has a base code;
+    /// only a code with no readable base code at all is Elle when one is chosen.
+    /// </summary>
+    [Fact]
+    public async Task A_card_whose_base_code_reads_two_ways_stays_ambiguous_with_a_chosen_base_code()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("RS", setup.Category.Id, "MUHUR-1"));
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("2RS", setup.Category.Id, "MUHUR-2"));
+        var chosen = await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest("6082", setup.Category.Id));
+        var before = (await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct))!;
+
+        var twoWays = await admin.CreateProductAsync(setup.ProductRequest("6082RS") with { BaseCodeId = chosen.Id });
+        var noDigits = await admin.CreateProductAsync(setup.ProductRequest("KECE") with { BaseCodeId = chosen.Id });
+        var after = (await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct))!;
+
+        Assert.Equal((ParseStatus.Ambiguous, chosen.Id), (twoWays.ParseStatus, twoWays.BaseCodeId));
+        Assert.Equal(ParseStatus.Manual, noDigits.ParseStatus);
+        Assert.Equal(before.AmbiguousCards + 1, after.AmbiguousCards);
+    }
+
     private static async Task<List<UndefinedAffix>> QueueAsync(HttpClient admin, Guid root) =>
         (await admin.GetFromJsonAsync<List<UndefinedAffix>>($"/api/affixes/undefined?rootCategoryId={root}", Ct))!;
 }
