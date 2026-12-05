@@ -91,9 +91,12 @@ internal static class DesignationParser
         var end = ends[0];
         if (ends.Count > 1)
         {
-            // Written together, the digits could end in more than one place (6082RS: 608 + 2RS or 6082 + RS). A cut is
-            // taken only when it alone leaves an affix the dictionary reads (review 07 I2).
-            var clean = ends.Where(e => ReadsCleanly(text, e, table)).ToList();
+            // Written together, the digits could end in more than one place (6082RS: 608 + 2RS or 6082 + RS). Of the cuts
+            // that leave affixes the dictionary reads, the one needing the fewest is taken (6812ZZ: 6812 + ZZ, not
+            // 681 + 2Z + Z); a tie is Belirsiz (review 07 I2, fix-round N2).
+            var readable = ends.Select(e => (End: e, Tokens: CleanTokens(text, e, table))).Where(c => c.Tokens is not null).ToList();
+            var fewest = readable.Count == 0 ? 0 : readable.Min(c => c.Tokens!.Value);
+            var clean = readable.Where(c => c.Tokens == fewest).Select(c => c.End).ToList();
             if (clean.Count > 1)
             {
                 var options = clean.Select(e => $"{series}{text.Code[start..e]} + {text.Code[e..FirstBoundary(text, e)]}");
@@ -285,17 +288,20 @@ internal static class DesignationParser
     private static bool WrittenTogether(Text text, int at) =>
         at < text.Code.Length && !text.Boundaries.Contains(at) && char.IsAsciiLetter(text.Code[at]);
 
-    /// <summary>Whether the part that follows a cut (up to the next separator) reads into dictionary affixes only.</summary>
-    private static bool ReadsCleanly(Text text, int end, AffixTable table)
+    /// <summary>
+    /// How many dictionary affixes the part that follows a cut (up to the next separator) reads into, or null when it
+    /// does not read into dictionary affixes only.
+    /// </summary>
+    private static int? CleanTokens(Text text, int end, AffixTable table)
     {
         var part = text.Code[end..FirstBoundary(text, end)].Replace("/", string.Empty, StringComparison.Ordinal);
         if (part.Length == 0)
         {
-            return true;
+            return 0;
         }
 
         var split = AffixSegmenter.Segment(part, table);
-        return !split.Ambiguous && split.Tokens.All(t => t.Entry is not null);
+        return !split.Ambiguous && split.Tokens.All(t => t.Entry is not null) ? split.Tokens.Count : null;
     }
 
     private static int FirstBoundary(Text text, int from) =>

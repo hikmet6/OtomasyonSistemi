@@ -40,6 +40,12 @@ public sealed class TradeCodeTests
         { "Rulman/Oynak Makaralı", "NSK", "22210EAE4", "22210|" },
         { "Rulman/Sabit Bilyalı", "ORS", "62/22 2RS", "62/22|MUHUR-2" },
 
+        // Thin sections written together (fix-round review N2): 681 + 2ZZ needs two tokens, 6812 + ZZ one, so 6812 wins.
+        { "Rulman/Sabit Bilyalı", "NSK", "6812ZZ", "61812|KAPAK-2" },
+        { "Rulman/Sabit Bilyalı", "NTN", "6822ZZ", "61822|KAPAK-2" },
+        { "Rulman/Sabit Bilyalı", "NSK", "6912ZZ", "61912|KAPAK-2" },
+        { "Rulman/Sabit Bilyalı", "NSK", "6912ZZC3", "61912|C3+KAPAK-2" },
+
         // Five-digit families the first list missed (review M2) and the 68/69 rules past the slash (review M3).
         { "Rulman/Sabit Bilyalı", "SKF", "16101", "16101|" },
         { "Rulman/Sabit Bilyalı", "ORS", "16100 2RS", "16100|MUHUR-2" },
