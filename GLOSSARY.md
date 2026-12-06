@@ -89,6 +89,10 @@ _Avoid_: şube, warehouse
 Bir **Lokasyon** içinde kodla adreslenen stok yeri (ör. `AB01`).
 _Avoid_: göz, adres, shelf
 
+**Raf Etiketi** (Bin label):
+Bir **Raf**'ı ya da **Alan**'ı gösteren, QR'lı basılı etiket. QR içeriği `B:<lokasyon kodu>:<raf kodu>` (ör. `B:MAGAZA:AB01`); üzerinde lokasyon kodu ve büyük harfle raf kodu yazar. **Yoldaki** sanal olduğundan etiketi yoktur.
+_Avoid_: barkod, raf barkodu
+
 **Alan** (Area):
 Raf olmayan ama stok tutan özel yer: **Gelenler**, **Gidecekler**, **Ayrılanlar**, **Hasarlı**, **Yoldaki**.
 

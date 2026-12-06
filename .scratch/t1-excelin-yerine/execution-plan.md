@@ -249,3 +249,7 @@ Blocked by: 05
 #### Bağlam
 
 ADR 0002 · GLOSSARY: Kayış Profili, Uzunluk Tipi
+
+## Sıra notu (2026-12-06)
+
+07'den sonra sıra **09 → 10 → 08** (iş sahibi kararı, 08 brifi "Sahip kararları" S2 b: 08 bölünmez, 09 ve 10'dan sonra bütün olarak yapılır). Issue 08 "Blocked by: 07, 09, 10". 09 uygulandı (`d7bcd4e..19854ec`); brif ve rapor `.superpowers/sdd/execution-plan/task-09-brief.md`, `task-09-report.md`.

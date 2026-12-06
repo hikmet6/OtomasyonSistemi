@@ -21,3 +21,7 @@ Blocked by: 10, 13
 ## Bağlam
 
 ADR 0003 · GLOSSARY: Parti, Giriş Tarihi, Muhafaza Durumu
+
+## Comments
+
+**2026-12-06 — 09'dan devralınanlar.** Eksik raflar `BinWriter.CreateManyAsync` ile açılır (önce `dryRun: true` ile rapor). `BinCodeRules`'a uymayan raf adları (Türkçe harf, boşluk, 20 karakteri aşan, alan kodu) hata satırı olur; aktarım onları sessizce düzeltmez. Sahibin kodları zaten harf + göz numarası (`AA01`).
