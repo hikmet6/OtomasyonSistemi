@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -20,6 +21,13 @@ public static class InventoryModule
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", InventoryDbContext.Schema))
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
 
+        services.AddScoped<BinDirectory>();
+        services.AddScoped<IBinDirectory>(provider => provider.GetRequiredService<BinDirectory>());
+        services.AddScoped<BinWriter>();
+        services.AddScoped<BinAccess>();
+        // Issue 10 registers the real answer; until then no bin holds stock.
+        services.TryAddScoped<IBinUsage, NoBinUsage>();
+
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.BinsView, "Stok", "Raflar", "Görüntüle",
             "Lokasyonların raflarını ve özel alanlarını görür; raf etiketini çözümler", StartingRoles.NonAdministrators));
@@ -35,7 +43,11 @@ public static class InventoryModule
     }
 
     /// <summary>Maps the module's endpoints under the host's <c>/api</c> group.</summary>
-    public static IEndpointRouteBuilder MapInventoryEndpoints(this IEndpointRouteBuilder api) => api;
+    public static IEndpointRouteBuilder MapInventoryEndpoints(this IEndpointRouteBuilder api)
+    {
+        BinEndpoints.Map(api);
+        return api;
+    }
 
     /// <summary>Applies the module's migrations. Runs after the Organization module, whose locations it reads.</summary>
     public static async Task InitializeInventoryModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)

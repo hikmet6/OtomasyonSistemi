@@ -1,0 +1,67 @@
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Organization.Contracts;
+
+namespace Otomasyon.Modules.Inventory;
+
+/// <summary>Reads bins as <see cref="BinInfo"/>, with their location's code; no access check (the endpoints do that).</summary>
+internal sealed class BinDirectory(InventoryDbContext db, IBranchDirectory branches) : IBinDirectory
+{
+    public async Task<BinInfo?> FindAsync(Guid binId, CancellationToken cancellationToken = default)
+    {
+        var bin = await db.Bins.AsNoTracking().SingleOrDefaultAsync(b => b.Id == binId, cancellationToken);
+        if (bin is null)
+        {
+            return null;
+        }
+
+        var branch = await branches.FindAsync(bin.BranchId, cancellationToken);
+        return branch is null ? null : ToInfo(bin, branch);
+    }
+
+    public async Task<BinInfo?> FindByCodeAsync(string branchCode, string binCode, CancellationToken cancellationToken = default)
+    {
+        var branchKey = branchCode.Trim().ToUpperInvariant();
+        var binKey = binCode.Trim().ToUpperInvariant();
+        var branch = (await branches.ListAsync(cancellationToken)).SingleOrDefault(b => b.Code == branchKey);
+        if (branch is null)
+        {
+            return null;
+        }
+
+        var bin = await db.Bins.AsNoTracking().SingleOrDefaultAsync(b => b.BranchId == branch.Id && b.Code == binKey, cancellationToken);
+        return bin is null ? null : ToInfo(bin, branch);
+    }
+
+    public async Task<IReadOnlyList<BinInfo>> ListAsync(
+        Guid branchId, IReadOnlyCollection<BinKind>? kinds = null, bool includeInactive = true, CancellationToken cancellationToken = default)
+    {
+        var branch = await branches.FindAsync(branchId, cancellationToken);
+        if (branch is null)
+        {
+            return [];
+        }
+
+        var query = db.Bins.AsNoTracking().Where(b => b.BranchId == branchId);
+        if (kinds is { Count: > 0 })
+        {
+            query = query.Where(b => kinds.Contains(b.Kind));
+        }
+
+        if (!includeInactive)
+        {
+            query = query.Where(b => b.IsActive);
+        }
+
+        return [.. (await Ordered(query).ToListAsync(cancellationToken)).Select(b => ToInfo(b, branch))];
+    }
+
+    /// <summary>Special areas first (in kind order), then shelves by natural code order.</summary>
+    internal static IQueryable<Bin> Ordered(IQueryable<Bin> bins) =>
+        bins.OrderBy(b => b.Kind == BinKind.Shelf ? 1 : 0).ThenBy(b => b.Kind).ThenBy(b => b.SortKey).ThenBy(b => b.Code);
+
+    internal static BinInfo ToInfo(Bin bin, BranchInfo branch) =>
+        new(bin.Id, bin.BranchId, branch.Code, bin.Kind, bin.Code, bin.Note, bin.IsActive,
+            Enabled: bin.Kind != BinKind.Reserved || branch.HasReservedArea);
+}

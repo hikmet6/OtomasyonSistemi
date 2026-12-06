@@ -40,6 +40,7 @@
     <Project Path="tests/Otomasyon.ArchitectureTests/Otomasyon.ArchitectureTests.csproj" />
     <Project Path="tests/Otomasyon.IntegrationTests/Otomasyon.IntegrationTests.csproj" />
     <Project Path="tests/Otomasyon.Modules.Catalog.Tests/Otomasyon.Modules.Catalog.Tests.csproj" />
+    <Project Path="tests/Otomasyon.Modules.Inventory.Tests/Otomasyon.Modules.Inventory.Tests.csproj" />
     <Project Path="tests/Otomasyon.Modules.Organization.Tests/Otomasyon.Modules.Organization.Tests.csproj" />
     <Project Path="tests/Otomasyon.Modules.Parties.Tests/Otomasyon.Modules.Parties.Tests.csproj" />
     <Project Path="tests/Otomasyon.SharedKernel.Tests/Otomasyon.SharedKernel.Tests.csproj" />

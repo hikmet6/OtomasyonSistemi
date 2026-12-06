@@ -1,0 +1,22 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace Otomasyon.Modules.Inventory;
+
+/// <summary>The module's error responses, in the shapes the other modules use.</summary>
+internal static class ApiProblems
+{
+    public static IResult Validation(string field, string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
+
+    public static IResult Forbidden(string message) => Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: message);
+
+    public const string NoBranchAccess = "Bu lokasyonun raflarına erişiminiz yok.";
+
+    public const string NoBranchOperate = "Bu lokasyonda raf açma ve değiştirme yetkiniz yok.";
+
+    /// <summary>Whether the save broke the named unique index.</summary>
+    public static bool IsUniqueViolation(DbUpdateException exception, string index) =>
+        exception.InnerException is SqlException { Number: 2601 or 2627 } sql && sql.Message.Contains(index, StringComparison.Ordinal);
+}
