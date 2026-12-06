@@ -1,0 +1,274 @@
+@page "/raflar/etiket"
+@layout PrintLayout
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.BinsPrintLabels)]
+@using System.Text.Json
+@using Microsoft.JSInterop
+@inject IInventoryClient Client
+@inject LabelPrintSelection Selection
+@inject IJSRuntime JS
+
+<PageTitle>Etiket Yazdır</PageTitle>
+
+@((MarkupString)PageStyle)
+
+<div class="no-print label-settings">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2">
+        <MudButton Href="@BackHref" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack">Raflara dön</MudButton>
+        <MudText Typo="Typo.h5">Etiket Yazdır</MudText>
+        <MudSpacer />
+        @if (labels.Count > 0)
+        {
+            <MudText Typo="Typo.body1"><b>@LabelCount</b> etiket · <b>@Pages.Count</b> sayfa</MudText>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print"
+                   Disabled="@(labels.Count == 0 || settings.Problem() is not null)" OnClick="PrintAsync">Yazdır</MudButton>
+    </MudStack>
+
+    @if (Selection.Bins.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">
+            Yazdırılacak raf seçilmedi (sayfa yenilenince seçim kaybolur). <MudLink Href="/raflar">Raflar sayfasından raf seçin.</MudLink>
+        </MudAlert>
+    }
+    else if (Selection.Bins.Count > MaxBins)
+    {
+        <MudAlert Severity="Severity.Warning">
+            Bir seferde en çok @MaxBins raf için etiket hazırlanır; @Selection.Bins.Count raf seçildi. Seçimi bölün.
+            <MudLink Href="@BackHref">Raflara dön</MudLink>
+        </MudAlert>
+    }
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+        Yazdırma penceresinde: Kağıt A4 (rulo kipinde etiket boyu), Ölçek %100 (sayfaya sığdır değil), Kenar boşlukları Yok,
+        Üstbilgi ve altbilgi kapalı. İlk kez basarken "Çerçeve çiz" ile düz kâğıda deneme basın ve ışığa tutarak etiket sayfasıyla hizayı kontrol edin.
+    </MudAlert>
+
+    <MudPaper Outlined="true" Class="pa-3 mb-2">
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3">
+            <MudRadioGroup T="LabelPrintMode" @bind-Value="settings.Mode" @bind-Value:after="SaveAsync">
+                <MudRadio T="LabelPrintMode" Value="LabelPrintMode.Sheet" Color="Color.Primary">A4 etiket kâğıdı</MudRadio>
+                <MudRadio T="LabelPrintMode" Value="LabelPrintMode.Roll" Color="Color.Primary">Rulo etiket yazıcısı</MudRadio>
+            </MudRadioGroup>
+
+            @if (settings.Mode == LabelPrintMode.Sheet)
+            {
+                <MudSelect T="string" @bind-Value="settings.SheetKey" @bind-Value:after="SaveAsync" Label="Etiket kâğıdı"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 320px">
+                    @foreach (var preset in LabelSheets.All)
+                    {
+                        <MudSelectItem T="string" Value="preset.Key">@preset.Name</MudSelectItem>
+                    }
+                    <MudSelectItem T="string" Value="LabelPrintSettings.CustomKey">Özel (paketteki ölçüleri girin)</MudSelectItem>
+                </MudSelect>
+                <MudNumericField T="int" @bind-Value="settings.StartAt" @bind-Value:after="SaveAsync" Label="Başlangıç etiketi"
+                                 Min="1" Max="@settings.Sheet.PerPage" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 150px"
+                                 HelperText="Yarım sayfada ilk boş hücre" />
+            }
+            else
+            {
+                <MudNumericField T="double" @bind-Value="settings.RollWidthMm" @bind-Value:after="SaveAsync" Label="Genişlik (mm)"
+                                 Min="15" Max="210" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
+                <MudNumericField T="double" @bind-Value="settings.RollHeightMm" @bind-Value:after="SaveAsync" Label="Yükseklik (mm)"
+                                 Min="15" Max="297" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
+            }
+
+            <MudNumericField T="int" @bind-Value="settings.Copies" @bind-Value:after="SaveAsync" Label="Her raftan kopya"
+                             Min="1" Max="50" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
+            <MudSwitch T="bool" @bind-Value="settings.DrawFrame" @bind-Value:after="SaveAsync" Color="Color.Primary" Label="Çerçeve çiz" />
+            <MudSwitch T="bool" @bind-Value="settings.ShowBranch" @bind-Value:after="SaveAsync" Color="Color.Primary" Label="Lokasyon kodunu yaz" />
+        </MudStack>
+
+        @if (settings.Mode == LabelPrintMode.Sheet && settings.SheetKey == LabelPrintSettings.CustomKey)
+        {
+            <MudText Typo="Typo.subtitle2" Class="mt-3">Özel kâğıt (mm; paketin üstündeki ölçüler)</MudText>
+            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
+                <MudNumericField T="int" @bind-Value="settings.CustomColumns" @bind-Value:after="SaveAsync" Label="Sütun" Min="1" Max="10"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 100px" />
+                <MudNumericField T="int" @bind-Value="settings.CustomRows" @bind-Value:after="SaveAsync" Label="Satır" Min="1" Max="20"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 100px" />
+                <MudNumericField T="double" @bind-Value="settings.CustomWidthMm" @bind-Value:after="SaveAsync" Label="Etiket genişliği"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
+                <MudNumericField T="double" @bind-Value="settings.CustomHeightMm" @bind-Value:after="SaveAsync" Label="Etiket yüksekliği"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
+                <MudNumericField T="double" @bind-Value="settings.CustomLeftMm" @bind-Value:after="SaveAsync" Label="Sol boşluk"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 120px" />
+                <MudNumericField T="double" @bind-Value="settings.CustomTopMm" @bind-Value:after="SaveAsync" Label="Üst boşluk"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 120px" />
+                <MudNumericField T="double" @bind-Value="settings.CustomColumnGapMm" @bind-Value:after="SaveAsync" Label="Sütun aralığı"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 130px" />
+                <MudNumericField T="double" @bind-Value="settings.CustomRowGapMm" @bind-Value:after="SaveAsync" Label="Satır aralığı"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 130px" />
+            </MudStack>
+        }
+
+        @if (settings.Problem() is { } problem)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@problem</MudAlert>
+        }
+    </MudPaper>
+
+    @if (loading)
+    {
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    }
+</div>
+
+@if (labels.Count > 0 && settings.Problem() is null)
+{
+    <div class="label-preview">
+        @foreach (var page in Pages)
+        {
+            <div class="label-page" style="width: @Mm(PageWidth); height: @Mm(PageHeight)">
+                @foreach (var cell in page)
+                {
+                    if (cell.Label is { } label)
+                    {
+                        <div class="label @(settings.DrawFrame ? "label-frame" : "")"
+                             style="left: @Mm(cell.LeftMm); top: @Mm(cell.TopMm); width: @Mm(settings.LabelWidthMm); height: @Mm(settings.LabelHeightMm); padding: @Mm(LabelLayout.PaddingMm)">
+                            <div class="label-qr" style="width: @Mm(QrSize); height: @Mm(QrSize)">@((MarkupString)label.Svg)</div>
+                            <div class="label-text" style="width: @Mm(TextWidth); margin-left: @Mm(LabelLayout.PaddingMm)">
+                                @if (settings.ShowBranch)
+                                {
+                                    var caption = $"{label.BranchCode} · {label.Code}";
+                                    <div class="label-caption" style="font-size: @Pt(LabelLayout.CaptionFontPt(caption.Length, TextWidth))">@caption</div>
+                                }
+                                @{ var big = BinNames.LabelText(label.Kind, label.Code); }
+                                <div class="label-code" style="font-size: @Pt(LabelLayout.CodeFontPt(big.Length, TextWidth))">@big</div>
+                            </div>
+                        </div>
+                    }
+                    else if (settings.DrawFrame)
+                    {
+                        <div class="label label-frame label-skipped"
+                             style="left: @Mm(cell.LeftMm); top: @Mm(cell.TopMm); width: @Mm(settings.LabelWidthMm); height: @Mm(settings.LabelHeightMm)"></div>
+                    }
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private const int MaxBins = 500;
+
+    private readonly record struct Cell(BinLabelInfo? Label, double LeftMm, double TopMm);
+
+    private LabelPrintSettings settings = new();
+    private List<BinLabelInfo> labels = [];
+    private bool loading;
+    private string? error;
+
+    private string BackHref => Selection.Bins.FirstOrDefault() is { } first ? $"/raflar?lokasyon={first.BranchId}" : "/raflar";
+
+    private int LabelCount => labels.Count * settings.Copies;
+
+    private double PageWidth => settings.Mode == LabelPrintMode.Roll ? settings.RollWidthMm : LabelSheetSpec.PageWidthMm;
+
+    private double PageHeight => settings.Mode == LabelPrintMode.Roll ? settings.RollHeightMm : LabelSheetSpec.PageHeightMm;
+
+    private double QrSize => LabelLayout.QrSizeMm(settings.LabelWidthMm, settings.LabelHeightMm);
+
+    private double TextWidth => LabelLayout.TextWidthMm(settings.LabelWidthMm, settings.LabelHeightMm);
+
+    private static string Mm(double value) => LabelPrintSettings.Mm(value);
+
+    private static string Pt(double value) => LabelPrintSettings.Pt(value);
+
+    /// <summary>The labels laid out page by page: copies next to each other, skipped cells first on a partly used sheet.</summary>
+    private List<List<Cell>> Pages
+    {
+        get
+        {
+            var copies = labels.SelectMany(l => Enumerable.Repeat(l, settings.Copies)).ToList();
+            if (settings.Mode == LabelPrintMode.Roll)
+            {
+                return [.. copies.Select(l => new List<Cell> { new(l, 0, 0) })];
+            }
+
+            var sheet = settings.Sheet;
+            var cells = Enumerable.Repeat<BinLabelInfo?>(null, settings.StartAt - 1).Concat(copies).ToList();
+            return [.. cells.Chunk(sheet.PerPage).Select(page => page
+                .Select((label, index) => new Cell(label, sheet.LeftOf(index % sheet.Columns), sheet.TopOf(index / sheet.Columns)))
+                .ToList())];
+        }
+    }
+
+    /// <summary>The paper size goes into an @page rule; the screen preview hides the settings when printing.</summary>
+    private string PageStyle =>
+        $$"""
+        <style>
+            @page { size: {{(settings.Mode == LabelPrintMode.Roll ? $"{Mm(settings.RollWidthMm)} {Mm(settings.RollHeightMm)}" : "A4")}}; margin: 0; }
+            .label-preview { background: #e0e0e0; padding: 16px; overflow-x: auto; }
+            .label-page { position: relative; background: #fff; margin: 0 auto 16px auto; box-shadow: 0 1px 4px rgba(0,0,0,.3); overflow: hidden; }
+            .label { position: absolute; box-sizing: border-box; display: flex; align-items: center; color: #000; background: #fff; overflow: hidden; }
+            .label-frame { outline: 0.2mm solid #888; outline-offset: -0.1mm; }
+            .label-skipped { background: repeating-linear-gradient(45deg, #fff, #fff 2mm, #f2f2f2 2mm, #f2f2f2 4mm); }
+            .label-qr { flex: none; }
+            .label-qr svg { width: 100%; height: 100%; display: block; }
+            .label-text { display: flex; flex-direction: column; justify-content: center; min-width: 0; font-family: Arial, Helvetica, sans-serif; line-height: 1.1; }
+            .label-caption { white-space: nowrap; overflow: hidden; }
+            .label-code { font-weight: 700; word-break: break-all; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            @media print {
+                .no-print, #blazor-error-ui { display: none !important; }
+                html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+                .label-preview { background: none; padding: 0; overflow: visible; }
+                .label-page { margin: 0; box-shadow: none; break-after: page; page-break-after: always; }
+                .label-page:last-child { break-after: auto; page-break-after: auto; }
+                .label-skipped { background: none; }
+            }
+        </style>
+        """;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Selection.Bins.Count is 0 or > MaxBins)
+        {
+            return;
+        }
+
+        loading = true;
+        var result = await Client.GetLabelsAsync(new BinLabelRequest([.. Selection.Bins.Select(b => b.Id)]));
+        loading = false;
+        if (result.Succeeded)
+        {
+            labels = result.Value!;
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            var stored = await JS.InvokeAsync<string?>("localStorage.getItem", LabelPrintSettings.StorageKey);
+            if (!string.IsNullOrEmpty(stored) && JsonSerializer.Deserialize<LabelPrintSettings>(stored) is { } loaded)
+            {
+                settings = loaded;
+                StateHasChanged();
+            }
+        }
+        catch (JsonException)
+        {
+            // Settings from an older version: start from the defaults.
+        }
+    }
+
+    private async Task SaveAsync() =>
+        await JS.InvokeVoidAsync("localStorage.setItem", LabelPrintSettings.StorageKey, JsonSerializer.Serialize(settings));
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("print");
+}

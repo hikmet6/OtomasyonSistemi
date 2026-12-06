@@ -1,5 +1,6 @@
 @using Otomasyon.Modules.Catalog.Contracts
 @using Otomasyon.Modules.Identity.Contracts
+@using Otomasyon.Modules.Inventory.Contracts
 @using Otomasyon.Modules.Organization.Contracts
 @using Otomasyon.Modules.Parties.Contracts
 
@@ -8,12 +9,17 @@
         <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Ana Sayfa</MudNavLink>
 
         @if (context.User.HasPermission(OrganizationPermissions.BranchesView)
-            || context.User.HasPermission(PartiesPermissions.PartiesView))
+            || context.User.HasPermission(PartiesPermissions.PartiesView)
+            || context.User.HasPermission(InventoryPermissions.BinsView))
         {
             <MudNavGroup Title="Tanımlar" Icon="@Icons.Material.Filled.Category" Expanded="true">
                 @if (context.User.HasPermission(OrganizationPermissions.BranchesView))
                 {
                     <MudNavLink Href="/lokasyonlar" Icon="@Icons.Material.Filled.Store">Lokasyonlar</MudNavLink>
+                }
+                @if (context.User.HasPermission(InventoryPermissions.BinsView))
+                {
+                    <MudNavLink Href="/raflar" Icon="@Icons.Material.Filled.ViewModule">Raflar</MudNavLink>
                 }
                 @if (context.User.HasPermission(PartiesPermissions.PartiesView))
                 {

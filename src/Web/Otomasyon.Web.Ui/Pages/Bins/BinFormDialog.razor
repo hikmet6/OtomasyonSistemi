@@ -1,0 +1,94 @@
+@inject IInventoryClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form">
+            <MudTextField @bind-Value="code" Label="Raf kodu" Required="true" RequiredError="Raf kodu gerekli."
+                          MaxLength="BinCodeRules.MaxLength" Immediate="true" Validation="@(new Func<string, string?>(Check))"
+                          HelperText="Harf (A-Z), rakam, tire ve nokta; ör. AA01, PALET-1. Küçük harf büyüğe çevrilir."
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="bins-input" />
+            <MudTextField @bind-Value="note" Label="Not (isteğe bağlı)" MaxLength="100" HelperText="ör. kapı yanı, alt sıra"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3 bins-input" />
+            @if (Bin is not null)
+            {
+                <MudSwitch T="bool" @bind-Value="isActive" Color="Color.Primary" Class="mt-2"
+                           Label="@(isActive ? "Aktif" : "Pasif (yeni stok girmez; kod başka rafa verilemez)")" />
+                @if (CodeChanged)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                        Kod değişince rafa yapıştırılmış etiket eski kodu göstermeye devam eder; kaydettikten sonra etiketi yeniden basın.
+                    </MudAlert>
+                }
+            }
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public Guid BranchId { get; set; }
+
+    /// <summary>The shelf bin to edit; null opens a new one.</summary>
+    [Parameter]
+    public BinInfo? Bin { get; set; }
+
+    private MudForm form = default!;
+    private bool busy;
+    private string? error;
+    private string code = string.Empty;
+    private string? note;
+    private bool isActive = true;
+
+    private bool CodeChanged =>
+        Bin is not null && BinCodeRules.TryNormalize(code, out var normalized, out _) && normalized != Bin.Code;
+
+    protected override void OnInitialized()
+    {
+        if (Bin is not null)
+        {
+            code = Bin.Code;
+            note = Bin.Note;
+            isActive = Bin.IsActive;
+        }
+    }
+
+    private static string? Check(string value) =>
+        string.IsNullOrWhiteSpace(value) ? null : BinCodeRules.TryNormalize(value, out _, out var message) ? null : message;
+
+    private async Task SaveAsync()
+    {
+        await form.ValidateAsync();
+        if (!form.IsValid)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var result = Bin is null
+            ? await Client.CreateBinAsync(BranchId, new CreateBinRequest(code, note))
+            : await Client.UpdateBinAsync(Bin.Id, new UpdateBinRequest(code, note, isActive));
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

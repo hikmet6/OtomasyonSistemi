@@ -1,0 +1,386 @@
+@page "/raflar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.BinsView)]
+@inject IInventoryClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject LabelPrintSelection Selection
+
+<PageTitle>Raflar</PageTitle>
+
+@* Tells the page whether it runs on a phone-sized screen: selection and printing are for the computer. *@
+<MudHidden Breakpoint="Breakpoint.Xs" @bind-Hidden="isPhone" />
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudText Typo="Typo.h4">Raflar</MudText>
+        <MudSpacer />
+        @if (CanChange(auth.User) && !isPhone)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlaylistAdd"
+                       OnClick="AddListAsync">Liste ekle</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="CreateAsync">Yeni raf</MudButton>
+        }
+        @if (CanPrint(auth.User) && !isPhone)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Print"
+                       Disabled="@(PrintCount == 0)" OnClick="PrintSelected">Etiket yazdır (@PrintCount)</MudButton>
+        }
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudSelect T="Guid?" Value="branchId" ValueChanged="SelectBranchAsync" Label="Lokasyon" Variant="Variant.Outlined"
+               Margin="Margin.Dense" FullWidth="true" Class="mb-3 bins-branch" AnchorOrigin="Origin.BottomCenter">
+        @foreach (var branch in branches)
+        {
+            <MudSelectItem T="Guid?" Value="branch.BranchId">@branch.Name (@branch.Code) · @branch.ActiveShelfCount raf</MudSelectItem>
+        }
+    </MudSelect>
+
+    @if (branches.Count == 0 && !loading)
+    {
+        <MudAlert Severity="Severity.Info">Raflarını görebileceğiniz bir lokasyon yok. Lokasyon erişimini yöneticiden isteyin.</MudAlert>
+    }
+
+    @if (selectedBranch is not null)
+    {
+        <MudText Typo="Typo.subtitle2" Class="mb-1">Özel alanlar</MudText>
+        <MudChipSet T="string" Class="mb-3 bins-areas">
+            @foreach (var area in areas)
+            {
+                var printable = BinNames.IsPrintable(area) && CanPrint(auth.User) && !isPhone;
+                var picked = pickedAreas.Contains(area.Id);
+                <MudChip T="string" Size="Size.Medium"
+                         Color="@(picked ? Color.Primary : Color.Default)"
+                         Variant="@(area.Enabled ? Variant.Filled : Variant.Outlined)"
+                         Disabled="@(!area.Enabled)"
+                         Icon="@(area.Kind == BinKind.InTransit ? Icons.Material.Filled.LocalShipping : printable ? (picked ? Icons.Material.Filled.CheckBox : Icons.Material.Filled.CheckBoxOutlineBlank) : null)"
+                         title="@AreaHint(area, printable)"
+                         OnClick="@(() => { if (printable) { ToggleArea(area); } })">
+                    @BinNames.KindOf(area.Kind)@(area.Enabled ? "" : " · Kapalı")
+                </MudChip>
+            }
+        </MudChipSet>
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2">
+            <MudTextField T="string" Value="query" ValueChanged="SetQuery" Immediate="true" DebounceInterval="150"
+                          Placeholder="Raf kodunda ara" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="bins-search" />
+            @if (prefixes.Count > 1)
+            {
+                <MudSelect T="string" @bind-Value="prefix" Label="Raf harfi" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           Dense="true" Class="bins-prefix">
+                    <MudSelectItem T="string" Value="@string.Empty">Tümü</MudSelectItem>
+                    @foreach (var letter in prefixes)
+                    {
+                        <MudSelectItem T="string" Value="letter">@letter</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+            <MudSwitch T="bool" @bind-Value="showInactive" Color="Color.Primary" Label="Pasifleri göster" />
+            <MudSpacer />
+            @if (CanPrint(auth.User) && !isPhone)
+            {
+                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="SelectVisible">Tümünü seç (süzülen)</MudButton>
+                <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@(selected.Count == 0)" OnClick="ClearSelection">Seçimi temizle</MudButton>
+            }
+        </MudStack>
+
+        @if (isPhone && CanPrint(auth.User))
+        {
+            <MudText Typo="Typo.caption" Class="mb-2 d-block">Etiket yazdırma bilgisayardan yapılır.</MudText>
+        }
+
+        <MudTable T="BinInfo" Items="Visible" Loading="loading" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm"
+                  MultiSelection="@(CanPrint(auth.User) && !isPhone)" @bind-SelectedItems="selected"
+                  RowClassFunc="RowClass" LoadingProgressColor="Color.Primary" RowsPerPage="100">
+            <HeaderContent>
+                <MudTh>Kod</MudTh>
+                <MudTh>Not</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh>İşlemler</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Kod"><b>@context.Code</b></MudTd>
+                <MudTd DataLabel="Not">@context.Note</MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">
+                        @(context.IsActive ? "Aktif" : "Pasif")
+                    </MudChip>
+                </MudTd>
+                <MudTd DataLabel="İşlemler">
+                    @if (CanChange(auth.User))
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" title="Düzenle" aria-label="Düzenle"
+                                       OnClick="() => EditAsync(context)" />
+                        <MudIconButton Icon="@(context.IsActive ? Icons.Material.Filled.PauseCircleOutline : Icons.Material.Filled.PlayCircleOutline)"
+                                       title="@(context.IsActive ? "Pasife al" : "Aktifleştir")" aria-label="@(context.IsActive ? "Pasife al" : "Aktifleştir")"
+                                       OnClick="() => ToggleActiveAsync(context)" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" title="Sil" aria-label="Sil"
+                                       OnClick="() => DeleteAsync(context)" />
+                    }
+                    @if (CanPrint(auth.User) && !isPhone)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Print" title="Bu rafın etiketini yazdır" aria-label="Etiket yazdır"
+                                       OnClick="() => PrintOne(context)" />
+                    }
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>@(shelves.Count == 0 ? "Bu lokasyonda raf yok." : "Aramaya uyan raf yok.")</MudText>
+            </NoRecordsContent>
+            <PagerContent>
+                <MudTablePager RowsPerPageString="Sayfa başına:" InfoFormat="{first_item}-{last_item} / {all_items}"
+                               PageSizeOptions="@(new[] { 50, 100, 250, 500 })" />
+            </PagerContent>
+        </MudTable>
+
+        @if (CanChange(auth.User) && isPhone)
+        {
+            <MudFab Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Label="Yeni raf" OnClick="CreateAsync"
+                    Style="position: fixed; right: 16px; bottom: 16px; z-index: 10;" />
+        }
+    }
+</AuthorizeView>
+
+@code {
+    [SupplyParameterFromQuery(Name = "lokasyon")]
+    public Guid? Lokasyon { get; set; }
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private BinBranchSummary? selectedBranch;
+    private List<BinInfo> areas = [];
+    private List<BinInfo> shelves = [];
+    private List<string> prefixes = [];
+    private HashSet<BinInfo> selected = [];
+    private readonly HashSet<Guid> pickedAreas = [];
+    private string query = string.Empty;
+    private string prefix = string.Empty;
+    private bool showInactive;
+    private bool isPhone;
+    private bool loading = true;
+    private string? error;
+
+    private int PrintCount => selected.Count(BinNames.IsPrintable) + pickedAreas.Count;
+
+    private IEnumerable<BinInfo> Visible
+    {
+        get
+        {
+            var text = query.Trim().ToUpperInvariant();
+            return shelves.Where(b =>
+                (showInactive || b.IsActive)
+                && (text.Length == 0 || b.Code.Contains(text, StringComparison.Ordinal))
+                && (prefix.Length == 0 || BinNames.LetterPrefix(b.Code) == prefix));
+        }
+    }
+
+    private bool CanChange(System.Security.Claims.ClaimsPrincipal user) =>
+        user.HasPermission(InventoryPermissions.BinsManage) && selectedBranch is { CanOperate: true };
+
+    private static bool CanPrint(System.Security.Claims.ClaimsPrincipal user) => user.HasPermission(InventoryPermissions.BinsPrintLabels);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Client.GetBinBranchesAsync();
+        if (!result.Succeeded)
+        {
+            error = result.ErrorText;
+            loading = false;
+            return;
+        }
+
+        branches = [.. result.Value!];
+        var start = branches.FirstOrDefault(b => b.BranchId == Lokasyon) ?? branches.FirstOrDefault();
+        if (start is null)
+        {
+            loading = false;
+            return;
+        }
+
+        await SelectBranchAsync(start.BranchId);
+    }
+
+    private async Task SelectBranchAsync(Guid? id)
+    {
+        branchId = id;
+        selectedBranch = branches.FirstOrDefault(b => b.BranchId == id);
+        selected = [];
+        pickedAreas.Clear();
+        prefix = string.Empty;
+        if (id is { } value)
+        {
+            Navigation.NavigateTo($"/raflar?lokasyon={value}", replace: true);
+        }
+
+        await LoadBinsAsync();
+    }
+
+    private async Task LoadBinsAsync()
+    {
+        if (branchId is not { } id)
+        {
+            return;
+        }
+
+        loading = true;
+        var result = await Client.GetBinsAsync(id);
+        error = result.Succeeded ? null : result.ErrorText;
+        var bins = result.Succeeded ? result.Value! : [];
+        areas = [.. bins.Where(b => b.Kind != BinKind.Shelf)];
+        shelves = [.. bins.Where(b => b.Kind == BinKind.Shelf)];
+        prefixes = [.. shelves.Select(b => BinNames.LetterPrefix(b.Code)).Where(p => p.Length > 0).Distinct().Order(StringComparer.Ordinal)];
+        var ids = shelves.Select(b => b.Id).ToHashSet();
+        selected = [.. selected.Where(b => ids.Contains(b.Id)).Select(b => shelves.First(s => s.Id == b.Id))];
+        loading = false;
+        await RefreshCountsAsync();
+    }
+
+    private async Task RefreshCountsAsync()
+    {
+        var result = await Client.GetBinBranchesAsync();
+        if (result.Succeeded)
+        {
+            branches = [.. result.Value!];
+            selectedBranch = branches.FirstOrDefault(b => b.BranchId == branchId);
+        }
+    }
+
+    private void SetQuery(string? value) => query = value ?? string.Empty;
+
+    private string RowClass(BinInfo bin, int index) => bin.IsActive ? string.Empty : "bins-inactive";
+
+    private static string AreaHint(BinInfo area, bool printable) => area switch
+    {
+        { Kind: BinKind.InTransit } => "Yoldaki sanal bir alandır (araçtaki mal); etiketi yoktur.",
+        { Enabled: false } => "Bu lokasyonda Ayrılanlar alanı kapalı (Lokasyonlar ekranından açılır).",
+        _ => printable ? "Etiket yazdırmak için seçin" : "Özel alan; değiştirilemez ve silinemez.",
+    };
+
+    private void ToggleArea(BinInfo area)
+    {
+        if (!pickedAreas.Remove(area.Id))
+        {
+            pickedAreas.Add(area.Id);
+        }
+    }
+
+    private void SelectVisible() => selected = [.. Visible];
+
+    private void ClearSelection()
+    {
+        selected = [];
+        pickedAreas.Clear();
+    }
+
+    private void PrintSelected()
+    {
+        // Areas first, then shelves in list order: the sheet comes out in the order of the screen.
+        var bins = areas.Where(a => pickedAreas.Contains(a.Id)).Concat(shelves.Where(selected.Contains));
+        OpenLabels(bins);
+    }
+
+    private void PrintOne(BinInfo bin) => OpenLabels([bin]);
+
+    private void OpenLabels(IEnumerable<BinInfo> bins)
+    {
+        Selection.Set(bins);
+        Navigation.NavigateTo("/raflar/etiket");
+    }
+
+    private async Task CreateAsync()
+    {
+        var parameters = new DialogParameters<BinFormDialog> { { d => d.BranchId, branchId!.Value } };
+        var dialog = await Dialogs.ShowAsync<BinFormDialog>("Yeni raf", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            Snackbar.Add("Raf açıldı.", Severity.Success);
+            await LoadBinsAsync();
+        }
+    }
+
+    private async Task AddListAsync()
+    {
+        var parameters = new DialogParameters<BinBatchDialog> { { d => d.BranchId, branchId!.Value }, { d => d.BranchName, selectedBranch?.Name } };
+        var dialog = await Dialogs.ShowAsync<BinBatchDialog>("Liste ekle", parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: int count })
+        {
+            Snackbar.Add($"{count} raf açıldı.", Severity.Success);
+            await LoadBinsAsync();
+        }
+    }
+
+    private async Task EditAsync(BinInfo bin)
+    {
+        var parameters = new DialogParameters<BinFormDialog> { { d => d.BranchId, bin.BranchId }, { d => d.Bin, bin } };
+        var dialog = await Dialogs.ShowAsync<BinFormDialog>($"Rafı düzenle: {bin.Code}", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is not { Canceled: false, Data: BinInfo saved })
+        {
+            return;
+        }
+
+        if (saved.Code != bin.Code)
+        {
+            Snackbar.Add(BinNames.ReprintWarning, Severity.Warning, options =>
+            {
+                options.RequireInteraction = true;
+                options.Action = isPhone ? null : "Etiketi bas";
+                options.OnClick = _ =>
+                {
+                    PrintOne(saved);
+                    return Task.CompletedTask;
+                };
+            });
+        }
+        else
+        {
+            Snackbar.Add("Raf güncellendi.", Severity.Success);
+        }
+
+        await LoadBinsAsync();
+    }
+
+    private async Task ToggleActiveAsync(BinInfo bin)
+    {
+        var result = await Client.UpdateBinAsync(bin.Id, new UpdateBinRequest(bin.Code, bin.Note, !bin.IsActive));
+        if (result.Succeeded)
+        {
+            Snackbar.Add(bin.IsActive ? $"{bin.Code} pasife alındı." : $"{bin.Code} aktifleştirildi.", Severity.Success);
+            await LoadBinsAsync();
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+    }
+
+    private async Task DeleteAsync(BinInfo bin)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Rafı sil: {bin.Code}",
+            "Raf silinir. Yalnızca hiç stok görmemiş boş raf silinebilir; stok geçmişi olan raf pasife alınır.",
+            yesText: "Sil",
+            cancelText: "Vazgeç");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var result = await Client.DeleteBinAsync(bin.Id);
+        if (result.Succeeded)
+        {
+            Snackbar.Add($"{bin.Code} silindi.", Severity.Success);
+            await LoadBinsAsync();
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+    }
+}

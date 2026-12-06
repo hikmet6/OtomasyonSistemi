@@ -1,0 +1,182 @@
+@inject IInventoryClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            @(BranchName is null ? "" : $"{BranchName}: ")her satıra bir raf kodu yazın ya da Excel'den yapıştırın (virgül, noktalı virgül
+            ve sekme de ayırır). Zaten olan kodlar atlanır. Önce "Kontrol et", sonra "Ekle"; geçersiz satır varken hiçbir raf eklenmez.
+        </MudText>
+
+        <MudExpansionPanels Class="mb-3" Elevation="0" Outlined="true">
+            <MudExpansionPanel Text="Aralık üret (ör. AA01…AA20)">
+                <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+                    <MudTextField @bind-Value="rangePrefix" Label="Önek" Placeholder="AA" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Style="max-width: 120px" Class="bins-input" />
+                    <MudNumericField @bind-Value="rangeFrom" Label="Başlangıç" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     Style="max-width: 120px" Class="bins-input" />
+                    <MudNumericField @bind-Value="rangeTo" Label="Bitiş" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     Style="max-width: 120px" Class="bins-input" />
+                    <MudNumericField @bind-Value="rangeWidth" Label="Hane" Min="1" Max="BinCodeSeries.MaxWidth" Variant="Variant.Outlined"
+                                     Margin="Margin.Dense" Style="max-width: 100px" Class="bins-input" />
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="AddRange">Listeye ekle</MudButton>
+                </MudStack>
+                @if (rangeError is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@rangeError</MudAlert>
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption">Örnek: önek AA, 1–20, 2 hane → AA01, AA02 … AA20 (en çok @BinCodeSeries.MaxCodes).</MudText>
+                }
+            </MudExpansionPanel>
+        </MudExpansionPanels>
+
+        <MudTextField T="string" Value="text" ValueChanged="TextChanged" Label="Raf kodları" Lines="10" Variant="Variant.Outlined"
+                      Immediate="true" DebounceInterval="200" Class="bins-input" Style="font-family: monospace" />
+        <MudTextField @bind-Value="note" Label="Not (isteğe bağlı, hepsine yazılır)" MaxLength="100" Variant="Variant.Outlined"
+                      Margin="Margin.Dense" Class="mt-2 bins-input" />
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+
+        @if (report is not null)
+        {
+            <MudStack Row="true" Class="mt-3" Wrap="Wrap.Wrap">
+                <MudChip T="string" Color="Color.Success" Size="Size.Small">Yeni: @Count(BinBatchOutcome.Create)</MudChip>
+                <MudChip T="string" Size="Size.Small">Zaten var: @Count(BinBatchOutcome.Exists)</MudChip>
+                <MudChip T="string" Color="Color.Error" Size="Size.Small">Geçersiz: @Count(BinBatchOutcome.Invalid)</MudChip>
+            </MudStack>
+            <MudSimpleTable Dense="true" Striped="true" Class="mt-2" Style="max-height: 300px; overflow-y: auto">
+                <thead>
+                    <tr><th>Satır</th><th>Kod</th><th>Sonuç</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in report.Items.OrderBy(i => i.Outcome != BinBatchOutcome.Invalid).ThenBy(i => i.Line))
+                    {
+                        <tr>
+                            <td>@item.Line</td>
+                            <td><b>@item.Code</b></td>
+                            <td>
+                                @switch (item.Outcome)
+                                {
+                                    case BinBatchOutcome.Create:
+                                        <MudText Typo="Typo.body2" Color="Color.Success">Yeni@(item.Message is null ? "" : $" · {item.Message}")</MudText>
+                                        break;
+                                    case BinBatchOutcome.Exists:
+                                        <MudText Typo="Typo.body2">Zaten var</MudText>
+                                        break;
+                                    default:
+                                        <MudText Typo="Typo.body2" Color="Color.Error">Geçersiz: @item.Message</MudText>
+                                        break;
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="busy" OnClick="CheckAsync">Kontrol et</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(busy || !CanAdd)" OnClick="AddAsync">
+            Ekle@(CanAdd ? $" ({Count(BinBatchOutcome.Create)})" : "")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public Guid BranchId { get; set; }
+
+    [Parameter]
+    public string? BranchName { get; set; }
+
+    private string text = string.Empty;
+    private string? note;
+    private string rangePrefix = string.Empty;
+    private int rangeFrom = 1;
+    private int rangeTo = 20;
+    private int rangeWidth = 2;
+    private string? rangeError;
+    private BinBatchResult? report;
+    private string? checkedText;
+    private bool busy;
+    private string? error;
+
+    /// <summary>"Ekle" opens only for a checked list without invalid lines that still reads as it was checked.</summary>
+    private bool CanAdd =>
+        report is not null && checkedText == text && Count(BinBatchOutcome.Invalid) == 0 && Count(BinBatchOutcome.Create) > 0;
+
+    private int Count(BinBatchOutcome outcome) => report?.Items.Count(i => i.Outcome == outcome) ?? 0;
+
+    private IReadOnlyList<string> Lines => text.Split('\n');
+
+    private void TextChanged(string? value)
+    {
+        text = value ?? string.Empty;
+        error = null;
+    }
+
+    private void AddRange()
+    {
+        if (!BinCodeSeries.TryExpand(rangePrefix, rangeFrom, rangeTo, rangeWidth, out var codes, out var message))
+        {
+            rangeError = message;
+            return;
+        }
+
+        rangeError = null;
+        var existing = text.TrimEnd();
+        text = (existing.Length == 0 ? string.Empty : existing + "\n") + string.Join("\n", codes);
+    }
+
+    private async Task CheckAsync()
+    {
+        busy = true;
+        error = null;
+        var sent = text;
+        var result = await Client.CreateBinsAsync(BranchId, new BinBatchRequest(Lines, note, DryRun: true));
+        busy = false;
+        if (result.Succeeded)
+        {
+            report = result.Value;
+            checkedText = sent;
+        }
+        else
+        {
+            report = null;
+            error = result.ErrorText;
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        busy = true;
+        error = null;
+        var result = await Client.CreateBinsAsync(BranchId, new BinBatchRequest(Lines, note, DryRun: false));
+        busy = false;
+        if (!result.Succeeded)
+        {
+            error = result.ErrorText;
+            return;
+        }
+
+        if (result.Value!.Applied)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value.CreatedCount));
+        }
+        else
+        {
+            // Something changed since the check (another user opened a code): show the new report.
+            report = result.Value;
+            checkedText = text;
+            error = "Liste kontrolden sonra değişti; hiçbir raf eklenmedi. Raporu inceleyin.";
+        }
+    }
+}

@@ -49,4 +49,30 @@ public sealed class LabelLayoutTests
         Assert.Equal(LabelLayout.MaxCaptionFontPt, LabelLayout.CaptionFontPt(12, 31));
         Assert.Equal(LabelLayout.MinCaptionFontPt, LabelLayout.CaptionFontPt(60, 20));
     }
+
+    /// <summary>Advance widths of Arial Bold (per 1000 em), the font the label is printed in.</summary>
+    private static readonly Dictionary<char, int> ArialBold = new()
+    {
+        ['A'] = 722, ['C'] = 722, ['D'] = 722, ['E'] = 667, ['G'] = 778, ['H'] = 722, ['I'] = 278, ['İ'] = 278, ['K'] = 722,
+        ['L'] = 611, ['M'] = 833, ['N'] = 722, ['R'] = 722, ['S'] = 667, ['W'] = 944, ['Y'] = 667, ['0'] = 556, ['1'] = 556,
+        ['9'] = 556, ['.'] = 278, ['-'] = 333,
+    };
+
+    [Theory]
+    [InlineData("GELENLER")]
+    [InlineData("GİDECEKLER")]
+    [InlineData("AYRILANLAR")]
+    [InlineData("HASARLI")]
+    [InlineData("AA01")]
+    [InlineData("MW99")]
+    [InlineData("A-10.1")]
+    public void Bold_capitals_written_at_the_chosen_size_fit_beside_the_qr_code_on_a_24_label(string text)
+    {
+        var textWidth = LabelLayout.TextWidthMm(70, 37.125);
+        var size = LabelLayout.CodeFontPt(text.Length, textWidth);
+
+        var printed = text.Sum(c => ArialBold[c]) / 1000.0 * size * LabelLayout.MmPerPoint;
+
+        Assert.True(printed <= textWidth, $"{text} at {size} pt is {printed:F1} mm wide; {textWidth:F1} mm is free.");
+    }
 }

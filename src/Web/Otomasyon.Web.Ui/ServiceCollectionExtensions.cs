@@ -12,6 +12,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddMudServices();
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+        services.AddScoped<Inventory.LabelPrintSelection>();
         return services;
     }
 }

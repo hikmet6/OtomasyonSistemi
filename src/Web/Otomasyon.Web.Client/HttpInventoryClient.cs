@@ -1,0 +1,29 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+
+namespace Otomasyon.Web.Client;
+
+/// <summary>The Inventory API over the browser's HTTP stack.</summary>
+internal sealed class HttpInventoryClient(HttpClient http) : IInventoryClient
+{
+    private readonly ApiHttp api = new(http);
+
+    public Task<ApiResult<IReadOnlyList<BinBranchSummary>>> GetBinBranchesAsync() => api.GetListAsync<BinBranchSummary>("api/bins/branches");
+
+    public Task<ApiResult<IReadOnlyList<BinInfo>>> GetBinsAsync(Guid branchId) => api.GetListAsync<BinInfo>($"api/branches/{branchId}/bins");
+
+    public Task<ApiResult<BinInfo>> CreateBinAsync(Guid branchId, CreateBinRequest request) =>
+        api.SendAsync<BinInfo>(HttpMethod.Post, $"api/branches/{branchId}/bins", request);
+
+    public Task<ApiResult<BinInfo>> UpdateBinAsync(Guid id, UpdateBinRequest request) =>
+        api.SendAsync<BinInfo>(HttpMethod.Put, $"api/bins/{id}", request);
+
+    public Task<ApiResult> DeleteBinAsync(Guid id) => api.DeleteAsync($"api/bins/{id}");
+
+    public Task<ApiResult<BinBatchResult>> CreateBinsAsync(Guid branchId, BinBatchRequest request) =>
+        api.SendAsync<BinBatchResult>(HttpMethod.Post, $"api/branches/{branchId}/bins/batch", request);
+
+    public Task<ApiResult<List<BinLabelInfo>>> GetLabelsAsync(BinLabelRequest request) =>
+        api.SendAsync<List<BinLabelInfo>>(HttpMethod.Post, "api/bins/labels", request);
+}

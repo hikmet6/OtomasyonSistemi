@@ -8,6 +8,7 @@ using Otomasyon.Web.Ui.Auth;
 using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Organization;
 using Otomasyon.Web.Ui.Parties;
 
@@ -30,6 +31,7 @@ builder.Services.AddScoped<IOrganizationClient, HttpOrganizationClient>();
 builder.Services.AddScoped<IPartiesClient, HttpPartiesClient>();
 builder.Services.AddScoped<ICatalogClient, HttpCatalogClient>();
 builder.Services.AddScoped<IEquivalenceClient, HttpEquivalenceClient>();
+builder.Services.AddScoped<IInventoryClient, HttpInventoryClient>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<CookieAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<CookieAuthenticationStateProvider>());

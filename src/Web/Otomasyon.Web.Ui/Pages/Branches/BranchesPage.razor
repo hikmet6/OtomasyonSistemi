@@ -33,6 +33,10 @@
                 <MudTh>İzinli IP aralıkları</MudTh>
             }
             <MudTh>Ayrılanlar alanı</MudTh>
+            @if (canSeeBins(auth.User))
+            {
+                <MudTh>Raflar</MudTh>
+            }
             @if (canManage(auth.User))
             {
                 <MudTh>İşlemler</MudTh>
@@ -56,6 +60,13 @@
                 </MudTd>
             }
             <MudTd DataLabel="Ayrılanlar alanı">@(context.HasReservedArea ? "Açık" : "Kapalı")</MudTd>
+            @if (canSeeBins(auth.User))
+            {
+                <MudTd DataLabel="Raflar">
+                    <MudButton Href="@($"/raflar?lokasyon={context.Id}")" Size="Size.Small" Variant="Variant.Text"
+                               StartIcon="@Icons.Material.Filled.ViewModule">Raflar</MudButton>
+                </MudTd>
+            }
             @if (canManage(auth.User))
             {
                 <MudTd DataLabel="İşlemler">
@@ -73,6 +84,9 @@
 @code {
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(OrganizationPermissions.BranchesManage);
+
+    private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canSeeBins =
+        user => user.HasPermission(InventoryPermissions.BinsView);
 
     private List<BranchInfo> branches = [];
     private bool loading = true;

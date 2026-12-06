@@ -103,8 +103,11 @@ public static class LabelLayout
     public const double MaxCaptionFontPt = 9;
     public const double MinCaptionFontPt = 6;
 
-    /// <summary>Average advance of a bold capital or digit, in em (a little generous, so text does not touch the edge).</summary>
-    public const double CharacterWidthEm = 0.62;
+    /// <summary>
+    /// Average advance of a bold capital or digit, in em. Arial Bold capitals run 0.61-0.78 em (W 0.94), digits 0.56; 0.75
+    /// keeps a word of wide capitals such as GİDECEKLER inside the label.
+    /// </summary>
+    public const double CharacterWidthEm = 0.75;
 
     public const double MmPerPoint = 25.4 / 72;
 

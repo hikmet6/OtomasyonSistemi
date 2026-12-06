@@ -87,3 +87,20 @@ code {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
 }
+
+/* Raflar: 16px inputs keep the phone browser from zooming in on focus; inactive shelves read as faded. */
+.bins-search input,
+.bins-prefix input,
+.bins-branch input,
+.bins-input input,
+.bins-input textarea {
+    font-size: 16px;
+}
+
+.bins-search {
+    max-width: 320px;
+}
+
+.bins-inactive td {
+    opacity: 0.55;
+}
