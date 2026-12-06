@@ -27,8 +27,18 @@ internal sealed class FakeBinUsage : IBinUsage
 
     public ConcurrentDictionary<Guid, bool> WithMovements { get; } = new();
 
-    public Task<bool> HasStockAsync(Guid binId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(WithStock.ContainsKey(binId));
+    /// <summary>Runs once while a bin's stock is being checked: lets a test change the bin in between (a second user).</summary>
+    public ConcurrentDictionary<Guid, Func<Task>> WhileChecking { get; } = new();
+
+    public async Task<bool> HasStockAsync(Guid binId, CancellationToken cancellationToken = default)
+    {
+        if (WhileChecking.TryRemove(binId, out var meanwhile))
+        {
+            await meanwhile();
+        }
+
+        return WithStock.ContainsKey(binId);
+    }
 
     public Task<bool> HasMovementsAsync(Guid binId, CancellationToken cancellationToken = default) =>
         Task.FromResult(WithMovements.ContainsKey(binId));

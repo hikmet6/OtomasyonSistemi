@@ -74,4 +74,32 @@ public sealed class BinActivationTests(BinUsageApiFactory factory) : IClassFixtu
 
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
     }
+
+    [Fact]
+    public async Task Deleting_a_bin_someone_else_deleted_meanwhile_is_not_an_error()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var branch = await CreateBranchAsync(admin, "YARIS-1");
+        var bin = await CreateBinAsync(admin, branch.Id, "Y1");
+        factory.Usage.WhileChecking[bin.Id] = async () => (await admin.DeleteAsync($"/api/bins/{bin.Id}", Ct)).Dispose();
+
+        using var delete = await admin.DeleteAsync($"/api/bins/{bin.Id}", Ct);
+        using var after = await admin.GetAsync($"/api/bins/{bin.Id}", Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, after.StatusCode);
+    }
+
+    [Fact]
+    public async Task Changing_a_bin_someone_else_deleted_meanwhile_is_not_found()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var branch = await CreateBranchAsync(admin, "YARIS-2");
+        var bin = await CreateBinAsync(admin, branch.Id, "Y2");
+        factory.Usage.WhileChecking[bin.Id] = async () => (await admin.DeleteAsync($"/api/bins/{bin.Id}", Ct)).Dispose();
+
+        using var deactivate = await PutBinAsync(admin, bin.Id, "Y2", null, false);
+
+        Assert.Equal(HttpStatusCode.NotFound, deactivate.StatusCode);
+    }
 }

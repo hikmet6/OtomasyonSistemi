@@ -206,7 +206,16 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         }
 
         db.Bins.Remove(bin);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Someone else deleted it meanwhile: it is gone, which is what was asked.
+            db.Entry(bin).State = EntityState.Detached;
+        }
+
         return null;
     }
 
@@ -233,6 +242,12 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
             // Another request took the code between the check above and the save.
             db.Entry(bin).State = EntityState.Detached;
             return WriteError.Invalid("code", DuplicateMessage);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Someone else deleted the bin between reading and saving it.
+            db.Entry(bin).State = EntityState.Detached;
+            return WriteError.NotFound;
         }
     }
 }
