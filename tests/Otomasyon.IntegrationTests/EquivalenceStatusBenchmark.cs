@@ -17,6 +17,10 @@ public sealed class EquivalenceStatusBenchmark(OtomasyonApiFactory factory) : IC
 {
     private const int ChangeCount = 3_000;
 
+    private const int BrandCount = 85;
+
+    private const int BrandOnlyCount = 50;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact(Explicit = true)]
@@ -39,9 +43,24 @@ public sealed class EquivalenceStatusBenchmark(OtomasyonApiFactory factory) : IC
             {
                 await versions.RaiseAsync([new EquivalenceScope(elsewhere[i % elsewhere.Count], null)], Ct);
             }
+
+            // Brand-scoped entries in every other category and brand edits (fix-round 2 review R1): about 1,000 reach rows.
+            for (var i = 0; i < BrandCount; i++)
+            {
+                var brand = Guid.NewGuid();
+                await versions.RaiseAsync([.. elsewhere.Select(c => new EquivalenceScope(c, brand))], Ct);
+            }
+
+            for (var i = 0; i < BrandOnlyCount; i++)
+            {
+                await versions.RaiseAsync([new EquivalenceScope(null, Guid.NewGuid())], Ct);
+            }
         }
 
         await factory.RecomputeAsync();
+        var wake = Stopwatch.StartNew();
+        await factory.RecomputeAsync();
+        wake.Stop();
         await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct);
         var clock = Stopwatch.StartNew();
         var status = (await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct))!;
@@ -52,8 +71,10 @@ public sealed class EquivalenceStatusBenchmark(OtomasyonApiFactory factory) : IC
 
         await File.WriteAllTextAsync(
             Path.Combine(Path.GetTempPath(), "otomasyon-status.txt"),
-            $"STATUS with {EquivalenceRecomputeBenchmark.CardCount + 1} cards after {ChangeCount} scoped changes: {clock.Elapsed.TotalSeconds:0.00} s; reach rows {reach}", Ct);
+            $"STATUS with {EquivalenceRecomputeBenchmark.CardCount + 1} cards after {ChangeCount + BrandCount + BrandOnlyCount} scoped changes: {clock.Elapsed.TotalSeconds:0.00} s; empty recompute run {wake.Elapsed.TotalSeconds:0.00} s; reach rows {reach}", Ct);
         Assert.Equal(0, status.PendingCards);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), $"{clock.Elapsed.TotalSeconds:0.00} sn");
+        Assert.True(wake.Elapsed < TimeSpan.FromSeconds(1), $"boş çalışma {wake.Elapsed.TotalSeconds:0.00} sn");
+        Assert.True(reach > 900, $"{reach} satır");
     }
 }

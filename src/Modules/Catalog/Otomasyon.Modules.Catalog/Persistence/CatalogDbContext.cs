@@ -325,7 +325,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
         builder.Entity<EquivalenceReach>(reach =>
         {
             reach.HasKey(r => r.Id);
-            reach.HasIndex(r => new { r.CategoryId, r.BrandId }).IsUnique().HasFilter(null);
+            reach.HasIndex(r => new { r.CategoryId, r.BrandId }).IsUnique().HasFilter(null).IncludeProperties(r => r.Version);
         });
 
         // A barcode belongs to one card only: the unique index is what makes two simultaneous saves safe.

@@ -130,13 +130,16 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
 
     /// <summary>
     /// The cards whose key may be out of date: never computed (Bekliyor: written before the engine, or straight to the
-    /// database), or covered by a reach newer than their key (review 07 I2).
+    /// database), or covered by a reach newer than their key (review 07 I2). A card is covered by four reaches at most:
+    /// its category and brand, its category, its brand, and everything. Each is one seek on the reach index, so the cost
+    /// does not grow with the number of reach rows (fix-round 2 review R1).
     /// </summary>
     public static IQueryable<Product> Pending(CatalogDbContext db) =>
         db.Products.Where(p => p.ParseStatus == Contracts.ParseStatus.Pending
-            || db.EquivalenceReaches.Any(r => r.Version > p.KeyVersion
-                && (r.CategoryId == null || r.CategoryId == p.CategoryId)
-                && (r.BrandId == null || r.BrandId == p.BrandId)));
+            || db.EquivalenceReaches.Any(r => r.CategoryId == p.CategoryId && r.BrandId == p.BrandId && r.Version > p.KeyVersion)
+            || db.EquivalenceReaches.Any(r => r.CategoryId == p.CategoryId && r.BrandId == null && r.Version > p.KeyVersion)
+            || db.EquivalenceReaches.Any(r => r.CategoryId == null && r.BrandId == p.BrandId && r.Version > p.KeyVersion)
+            || db.EquivalenceReaches.Any(r => r.CategoryId == null && r.BrandId == null && r.Version > p.KeyVersion));
 
     /// <summary>The cards a belt profile change can re-key: those of the belt-scheme categories (their codes are read with the profiles).</summary>
     public async Task<IReadOnlyList<EquivalenceScope>> BeltScopeAsync(CancellationToken cancellationToken) =>

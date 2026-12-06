@@ -697,6 +697,8 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.HasIndex("CategoryId", "BrandId")
                         .IsUnique();
 
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CategoryId", "BrandId"), new[] { "Version" });
+
                     b.ToTable("EquivalenceReaches", "catalog");
                 });
 
