@@ -22,4 +22,7 @@ public interface IBranchAccess
     Task<bool> CanViewAsync(Guid userId, Guid branchId, CancellationToken cancellationToken = default);
 
     Task<bool> CanOperateAsync(Guid userId, Guid branchId, CancellationToken cancellationToken = default);
+
+    /// <summary>Every location the user may see, with how far the access goes, in one call (an administrator: all, Operate).</summary>
+    Task<IReadOnlyList<UserBranchAccessEntry>> ListAsync(Guid userId, CancellationToken cancellationToken = default);
 }

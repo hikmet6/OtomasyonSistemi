@@ -150,6 +150,36 @@ public sealed class BranchAccessTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.False(await access.CanOperateAsync(user.Id, branch.Id, Ct));
     }
 
+    [Fact]
+    public async Task Other_modules_list_every_location_a_user_may_see_in_one_call()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var user = await TestUsers.CreateAsync(admin, "liste.kisi", []);
+        var passive = await TestUsers.CreateAsync(admin, "liste.pasif", []);
+        var operate = await CreateBranchAsync(admin, "LISTE-OP");
+        var view = await CreateBranchAsync(admin, "LISTE-GR");
+        await CreateBranchAsync(admin, "LISTE-YOK");
+        await SetAccessAsync(admin, user.Id, new UserBranchAccessEntry(operate.Id, BranchAccessLevel.Operate), new UserBranchAccessEntry(view.Id, BranchAccessLevel.View));
+        await SetAccessAsync(admin, passive.Id, new UserBranchAccessEntry(operate.Id, BranchAccessLevel.Operate));
+        using var deactivate = await admin.PutAsJsonAsync($"/api/users/{passive.Id}/status", new SetUserStatusRequest(false), Ct);
+        var users = (await admin.GetFromJsonAsync<List<UserSummary>>("/api/users", Ct))!;
+        var administrator = users.Single(u => u.UserName == OtomasyonApiFactory.AdminUserName);
+        var branches = (await admin.GetFromJsonAsync<List<BranchInfo>>("/api/branches", Ct))!;
+
+        using var scope = factory.Services.CreateScope();
+        var access = scope.ServiceProvider.GetRequiredService<IBranchAccess>();
+        var listed = await access.ListAsync(user.Id, Ct);
+        var all = await access.ListAsync(administrator.Id, Ct);
+
+        Assert.Equal(
+            [new UserBranchAccessEntry(operate.Id, BranchAccessLevel.Operate), new UserBranchAccessEntry(view.Id, BranchAccessLevel.View)],
+            listed.OrderBy(e => e.Level == BranchAccessLevel.View));
+        Assert.Equal(branches.Select(b => b.Id).Order(), all.Select(e => e.BranchId).Order());
+        Assert.All(all, e => Assert.Equal(BranchAccessLevel.Operate, e.Level));
+        Assert.Empty(await access.ListAsync(passive.Id, Ct));
+        Assert.Empty(await access.ListAsync(Guid.NewGuid(), Ct));
+    }
+
     private static Task<HttpResponseMessage> SetAccessAsync(HttpClient client, Guid userId, params UserBranchAccessEntry[] access) =>
         client.PutAsJsonAsync($"/api/users/{userId}/branch-access", new SetUserBranchAccessRequest(access), Ct);
 

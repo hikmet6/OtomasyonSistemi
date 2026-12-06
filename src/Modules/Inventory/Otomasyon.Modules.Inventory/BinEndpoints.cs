@@ -16,12 +16,57 @@ internal static class BinEndpoints
         var view = PermissionPolicy.For(InventoryPermissions.BinsView);
         var manage = PermissionPolicy.For(InventoryPermissions.BinsManage);
 
+        api.MapGet("/bins/branches", BranchesAsync).RequireAuthorization(view);
+        api.MapGet("/bins/resolve", ResolveAsync).RequireAuthorization(view);
         api.MapGet("/branches/{branchId:guid}/bins", ListAsync).RequireAuthorization(view);
         api.MapPost("/branches/{branchId:guid}/bins", CreateAsync).RequireAuthorization(manage);
         api.MapPost("/branches/{branchId:guid}/bins/batch", BatchAsync).RequireAuthorization(manage);
         api.MapGet("/bins/{id:guid}", GetAsync).RequireAuthorization(view);
         api.MapPut("/bins/{id:guid}", UpdateAsync).RequireAuthorization(manage);
         api.MapDelete("/bins/{id:guid}", DeleteAsync).RequireAuthorization(manage);
+    }
+
+    /// <summary>The locations the caller may see, with their shelf counts: the Bins screen's location picker.</summary>
+    private static async Task<IResult> BranchesAsync(
+        IBranchDirectory branches, BinAccess access, InventoryDbContext db, CancellationToken cancellationToken)
+    {
+        var levels = (await access.ListAsync(cancellationToken)).ToDictionary(e => e.BranchId, e => e.Level);
+        var visible = (await branches.ListAsync(cancellationToken)).Where(b => levels.ContainsKey(b.Id)).ToList();
+        var ids = visible.Select(b => b.Id).ToList();
+        var counts = await db.Bins.AsNoTracking()
+            .Where(b => b.Kind == BinKind.Shelf && ids.Contains(b.BranchId))
+            .GroupBy(b => b.BranchId)
+            .Select(g => new { BranchId = g.Key, Total = g.Count(), Active = g.Count(b => b.IsActive) })
+            .ToDictionaryAsync(c => c.BranchId, cancellationToken);
+
+        return Results.Ok(visible.Select(b => new BinBranchSummary(
+            b.Id,
+            b.Code,
+            b.Name,
+            levels[b.Id] == BranchAccessLevel.Operate,
+            counts.TryGetValue(b.Id, out var count) ? count.Total : 0,
+            count?.Active ?? 0)).ToList());
+    }
+
+    /// <summary>
+    /// The bin a label names (<c>B:&lt;location&gt;:&lt;bin&gt;</c>), for the Raf Sorgula screen (issue 08) and the scan
+    /// button (16). Only the label form is read, so a bare bin code never picks one location's bin by chance. An inactive
+    /// bin is returned (the screen says it is inactive).
+    /// </summary>
+    private static async Task<IResult> ResolveAsync(string? label, IBinDirectory bins, BinAccess access, CancellationToken cancellationToken)
+    {
+        if (!SharedKernel.BinLabel.TryParse(label, out var branchCode, out var binCode))
+        {
+            return ApiProblems.Validation("label", "Raf etiketi okunamadı; etiket B:LOKASYON:RAF biçiminde olmalı (ör. B:MAGAZA:AB01).");
+        }
+
+        var bin = await bins.FindByCodeAsync(branchCode, binCode, cancellationToken);
+        if (bin is null)
+        {
+            return Results.NotFound();
+        }
+
+        return await access.CanViewAsync(bin.BranchId, cancellationToken) ? Results.Ok(bin) : ApiProblems.Forbidden(ApiProblems.NoBranchAccess);
     }
 
     private static async Task<IResult> ListAsync(

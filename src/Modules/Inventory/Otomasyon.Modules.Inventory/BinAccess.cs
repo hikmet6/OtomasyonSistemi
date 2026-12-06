@@ -13,4 +13,7 @@ internal sealed class BinAccess(IBranchAccess access, ICurrentUser user)
 
     public Task<bool> CanOperateAsync(Guid branchId, CancellationToken cancellationToken) =>
         access.CanOperateAsync(UserId, branchId, cancellationToken);
+
+    public Task<IReadOnlyList<UserBranchAccessEntry>> ListAsync(CancellationToken cancellationToken) =>
+        access.ListAsync(UserId, cancellationToken);
 }
