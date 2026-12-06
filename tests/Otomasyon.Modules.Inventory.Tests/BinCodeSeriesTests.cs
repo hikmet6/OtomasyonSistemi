@@ -56,6 +56,9 @@ public sealed class BinCodeSeriesTests
     [InlineData("A B", 1, 3, 2, "A-Z")]
     [InlineData("A:", 1, 3, 2, "A-Z")]
     [InlineData("ABCDEFGHIJKLMNOPQR", 1, 3, 3, "20")]
+    [InlineData("A", 1000000, 1000002, 1, "999999")]
+    [InlineData("A", 999998, 1000000, 6, "999999")]
+    [InlineData("A", 2147483645, 2147483647, 1, "999999")]
     public void Refuses_a_range_it_cannot_expand_into_valid_codes(string prefix, int from, int to, int width, string hint)
     {
         Assert.False(BinCodeSeries.TryExpand(prefix, from, to, width, out var codes, out var message));

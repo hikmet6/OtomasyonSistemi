@@ -11,6 +11,9 @@ public static class BinCodeSeries
     public const int MaxCodes = 500;
     public const int MaxWidth = 6;
 
+    /// <summary>The largest slot number: six digits, the widest the generator pads to.</summary>
+    public const int MaxNumber = 999_999;
+
     public static bool TryExpand(string? prefix, int from, int to, int width, out IReadOnlyList<string> codes, out string? message)
     {
         codes = [];
@@ -21,10 +24,13 @@ public static class BinCodeSeries
         }
 
         var head = (prefix ?? string.Empty).Trim().ToUpperInvariant();
-        var expanded = new List<string>(to - from + 1);
-        for (var number = from; number <= to; number++)
+
+        // Counted, not compared against the end, so the loop cannot run past the end however the numbers are chosen.
+        var count = to - from + 1;
+        var expanded = new List<string>(count);
+        for (var i = 0; i < count; i++)
         {
-            var code = head + number.ToString(CultureInfo.InvariantCulture).PadLeft(width, '0');
+            var code = head + (from + i).ToString(CultureInfo.InvariantCulture).PadLeft(width, '0');
             if (BinCodeRules.Check(code) is { } problem)
             {
                 message = $"{code}: {problem}";
@@ -43,6 +49,11 @@ public static class BinCodeSeries
         if (from < 0)
         {
             return "Başlangıç 0 ya da daha büyük olmalı.";
+        }
+
+        if (to > MaxNumber)
+        {
+            return $"Bitiş en fazla {MaxNumber.ToString(CultureInfo.InvariantCulture)} olabilir.";
         }
 
         if (to < from)

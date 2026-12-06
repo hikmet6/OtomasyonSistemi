@@ -12,9 +12,9 @@
                 <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                     <MudTextField @bind-Value="rangePrefix" Label="Önek" Placeholder="AA" Variant="Variant.Outlined" Margin="Margin.Dense"
                                   Style="max-width: 120px" Class="bins-input" />
-                    <MudNumericField @bind-Value="rangeFrom" Label="Başlangıç" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"
+                    <MudNumericField @bind-Value="rangeFrom" Label="Başlangıç" Min="0" Max="BinCodeSeries.MaxNumber" Variant="Variant.Outlined" Margin="Margin.Dense"
                                      Style="max-width: 120px" Class="bins-input" />
-                    <MudNumericField @bind-Value="rangeTo" Label="Bitiş" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"
+                    <MudNumericField @bind-Value="rangeTo" Label="Bitiş" Min="0" Max="BinCodeSeries.MaxNumber" Variant="Variant.Outlined" Margin="Margin.Dense"
                                      Style="max-width: 120px" Class="bins-input" />
                     <MudNumericField @bind-Value="rangeWidth" Label="Hane" Min="1" Max="BinCodeSeries.MaxWidth" Variant="Variant.Outlined"
                                      Margin="Margin.Dense" Style="max-width: 100px" Class="bins-input" />
