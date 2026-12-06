@@ -29,6 +29,7 @@ public static class InventoryModule
         services.AddScoped<BinAccess>();
         services.AddScoped<BinAreaProvisioner>();
         services.AddScoped<StorageConditionSeeder>();
+        services.AddScoped<StorageConditionWriter>();
         services.AddScoped<IBranchCreatedHandler>(provider => provider.GetRequiredService<BinAreaProvisioner>());
         // Issue 10 registers the real answer; until then no bin holds stock.
         services.TryAddScoped<IBinUsage, NoBinUsage>();
@@ -43,6 +44,16 @@ public static class InventoryModule
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.BinsPrintLabels, "Stok", "Raf Etiketleri", "Yazdır",
             "Raf ve alan etiketlerini (QR) hazırlar ve yazdırır", [StartingRoles.BranchManager, StartingRoles.Warehouse]));
+        services.AddSingleton(new PermissionDefinition(
+            InventoryPermissions.StockView, "Stok", "Stok Durumu", "Görüntüle",
+            "Bakiyeleri, raf içeriğini, muhafaza durumu listesini ve aramadaki stok sütunlarını görür", StartingRoles.NonAdministrators));
+        services.AddSingleton(new PermissionDefinition(
+            InventoryPermissions.StorageConditionsManage, "Stok", "Muhafaza Durumları", "Yönet",
+            "Muhafaza durumu ekler; adını, önceliğini ve varsayılanını değiştirir, pasife alır", [StartingRoles.BranchManager]));
+        // Owner ruling S6: no starting role sees the purchase cost; the administrator has it like every permission.
+        services.AddSingleton(new PermissionDefinition(
+            InventoryPermissions.CostView, "Stok", "Alış Maliyeti", "Görüntüle",
+            "Partilerin ve giriş satırlarının alış fiyatını görür ve girer; izin yoksa girilen maliyet yok sayılır"));
 
         return services;
     }
@@ -52,6 +63,7 @@ public static class InventoryModule
     {
         BinEndpoints.Map(api);
         BinLabelEndpoints.Map(api);
+        StorageConditionEndpoints.Map(api);
         return api;
     }
 
