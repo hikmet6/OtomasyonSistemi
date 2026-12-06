@@ -140,4 +140,16 @@ public static class InventoryPermissions
     public const string BinsView = "Inventory.Bins.View";
     public const string BinsManage = "Inventory.Bins.Manage";
     public const string BinsPrintLabels = "Inventory.Bins.PrintLabels";
+
+    /// <summary>Balances, bin contents, the storage condition list and the stock columns of search.</summary>
+    public const string StockView = "Inventory.Stock.View";
+
+    /// <summary>Adding, renaming, re-ordering and deactivating storage conditions.</summary>
+    public const string StorageConditionsManage = "Inventory.StorageConditions.Manage";
+
+    /// <summary>The purchase cost of batches and entry lines; without it a cost sent with an entry is ignored.</summary>
+    public const string CostView = "Inventory.Cost.View";
+
+    /// <summary>The sale price (list price and line price); the same key the catalog checks for the list price.</summary>
+    public const string PriceView = "Inventory.Price.View";
 }

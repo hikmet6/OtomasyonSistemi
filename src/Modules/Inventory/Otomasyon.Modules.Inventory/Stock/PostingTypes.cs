@@ -1,0 +1,121 @@
+using Otomasyon.Modules.Inventory.Contracts;
+
+namespace Otomasyon.Modules.Inventory.Stock;
+
+/// <summary>
+/// Who posts and what the calling endpoint lets them record. The function permission (may this user sell?) is the
+/// endpoint's check; the flags say whether a price or cost sent with the lines is kept (without the permission it is
+/// ignored, like the catalog's list price).
+/// </summary>
+internal sealed record PostingActor(Guid UserId, bool MayRecordPrice = false, bool MayRecordCost = false);
+
+/// <summary>
+/// One stock operation: a kind and its lines, posted in one transaction (ADR 0003, 0007). <see cref="IdempotencyKey"/>
+/// is the form's one-time key: the same key with the same body returns the first result.
+/// </summary>
+internal sealed record PostingRequest(
+    MovementKind Kind,
+    IReadOnlyList<PostingLine> Lines,
+    string? IdempotencyKey = null,
+    string? Reason = null,
+    Guid? PartyId = null,
+    DocumentRef Document = default,
+    string? Note = null);
+
+/// <summary>
+/// One line: <see cref="Quantity"/> is in <see cref="UnitId"/> (the base unit when null). <see cref="From"/> is the
+/// source (an empty dimension is chosen by the smart pick), <see cref="To"/> the target; which of them a kind takes is
+/// <see cref="MovementRules"/>. <see cref="Batch"/> describes the batch of goods that come in; <see cref="Price"/> is the
+/// purchase price of an entry or the sale price of a sale.
+/// </summary>
+internal sealed record PostingLine(
+    Guid ProductId,
+    decimal Quantity,
+    Guid? UnitId = null,
+    StockSource? From = null,
+    StockTarget? To = null,
+    NewBatch? Batch = null,
+    LinePrice? Price = null);
+
+/// <summary>Where goods go out from. Empty dimensions are filled by the smart pick (location, condition, receipt date, bin).</summary>
+internal sealed record StockSource(
+    Guid? BranchId = null,
+    Guid? BinId = null,
+    Guid? BatchId = null,
+    Guid? ConditionId = null,
+    DocumentRef Document = default);
+
+/// <summary>Where goods go to: a bin, the condition (an entry's default when empty; a move keeps the source's) and the document of a document area.</summary>
+internal sealed record StockTarget(Guid BinId, Guid? ConditionId = null, DocumentRef Document = default);
+
+/// <summary>What the batch of incoming goods carries: the receipt date (today in Istanbul when empty), an optional lot, the supplier and the source document.</summary>
+internal sealed record NewBatch(DateOnly? ReceiptDate = null, string? LotNo = null, Guid? SupplierId = null, DocumentRef SourceDocument = default);
+
+/// <summary>A unit price; the currency defaults to TRY.</summary>
+internal sealed record LinePrice(decimal UnitPrice, string? Currency = null, decimal? Rate = null);
+
+internal enum PostingFailureCode
+{
+    Invalid = 1,
+    NotFound = 2,
+    Forbidden = 3,
+    InsufficientStock = 4,
+    Conflict = 5,
+}
+
+/// <summary>
+/// Why nothing was posted. <see cref="LineIndex"/> is the request line (from 0), <see cref="Field"/> the field a screen
+/// marks, <see cref="Available"/> the quantity there was when stock was short.
+/// </summary>
+internal sealed record PostingFailure(
+    PostingFailureCode Code, string Message, int? LineIndex = null, string? Field = null, decimal? Available = null)
+{
+    public static PostingFailure Invalid(string field, string message, int? line = null) => new(PostingFailureCode.Invalid, message, line, field);
+
+    public static PostingFailure NotFound(string field, string message, int? line = null) => new(PostingFailureCode.NotFound, message, line, field);
+
+    /// <summary>The error field of a line: <c>lines[2].quantity</c>.</summary>
+    public static string LineField(int line, string field) => $"lines[{line}].{field}";
+}
+
+/// <summary>A ledger line as written; <see cref="RequestLineIndex"/> is the request line it came from (one line may become several).</summary>
+internal sealed record PostedLine(
+    int LineNo,
+    int RequestLineIndex,
+    Guid ProductId,
+    decimal Quantity,
+    Guid? FromBinId,
+    Guid? ToBinId,
+    Guid BatchId,
+    Guid? FromConditionId,
+    Guid? ToConditionId);
+
+internal sealed record PostedMovement(Guid MovementId, bool AlreadyPosted, IReadOnlyList<PostedLine> Lines);
+
+/// <summary>Either the posted movement or why nothing was posted.</summary>
+internal sealed record PostingOutcome(PostedMovement? Posted, PostingFailure? Failure)
+{
+    public bool Succeeded => Posted is not null;
+
+    public static implicit operator PostingOutcome(PostedMovement posted) => new(posted, null);
+
+    public static implicit operator PostingOutcome(PostingFailure failure) => new(null, failure);
+}
+
+/// <summary>Writes stock (ADR 0003): every change of a balance goes through here, in one transaction with its ledger lines.</summary>
+internal interface IStockPosting
+{
+    Task<PostingOutcome> PostAsync(PostingRequest request, PostingActor actor, CancellationToken cancellationToken = default);
+
+    /// <summary>Posts the reverse of a movement, line by line; a movement is reversed once, a reversal never.</summary>
+    Task<PostingOutcome> ReverseAsync(Guid movementId, string? reason, PostingActor actor, CancellationToken cancellationToken = default);
+}
+
+/// <summary>What happened, for the hooks run after a posting commits (17: live updates).</summary>
+internal sealed record StockPostedEvent(Guid MovementId, IReadOnlyList<Guid> ProductIds, IReadOnlyList<Guid> BinIds, IReadOnlyList<Guid> BranchIds);
+
+/// <summary>Runs after a posting commits; a failure is logged and the posting stays done.</summary>
+internal interface IStockPostedHandler
+{
+    Task HandleAsync(StockPostedEvent posted, CancellationToken cancellationToken);
+}

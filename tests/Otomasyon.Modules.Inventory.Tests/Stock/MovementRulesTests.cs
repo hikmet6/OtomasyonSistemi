@@ -1,0 +1,220 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Stock;
+
+namespace Otomasyon.Modules.Inventory.Tests.Stock;
+
+public sealed class MovementRulesTests
+{
+    private static readonly Guid Product = Guid.NewGuid();
+    private static readonly Guid Bin = Guid.NewGuid();
+    private static readonly Guid Branch = Guid.NewGuid();
+
+    [Theory]
+    [InlineData(MovementKind.Receipt, null, BinKind.Shelf)]
+    [InlineData(MovementKind.Receipt, null, BinKind.Incoming)]
+    [InlineData(MovementKind.OpeningBalance, null, BinKind.Shelf)]
+    [InlineData(MovementKind.Sale, BinKind.Shelf, null)]
+    [InlineData(MovementKind.Sale, BinKind.Incoming, null)]
+    [InlineData(MovementKind.InternalUse, BinKind.Shelf, null)]
+    [InlineData(MovementKind.Waste, BinKind.Damaged, null)]
+    [InlineData(MovementKind.Waste, BinKind.Incoming, null)]
+    [InlineData(MovementKind.Move, BinKind.Shelf, BinKind.Shelf)]
+    [InlineData(MovementKind.Move, BinKind.Incoming, BinKind.Shelf)]
+    [InlineData(MovementKind.Correction, BinKind.Shelf, BinKind.Incoming)]
+    [InlineData(MovementKind.MarkDamaged, BinKind.Shelf, BinKind.Damaged)]
+    [InlineData(MovementKind.RestoreFromDamaged, BinKind.Damaged, BinKind.Shelf)]
+    [InlineData(MovementKind.Reserve, BinKind.Shelf, BinKind.Reserved)]
+    [InlineData(MovementKind.Unreserve, BinKind.Reserved, BinKind.Shelf)]
+    [InlineData(MovementKind.Deliver, BinKind.Reserved, null)]
+    [InlineData(MovementKind.Deliver, BinKind.Shelf, null)]
+    [InlineData(MovementKind.CountAdjustment, BinKind.Shelf, null)]
+    [InlineData(MovementKind.CountAdjustment, null, BinKind.Shelf)]
+    public void Allows_the_places_of_the_kind_matrix(MovementKind kind, BinKind? from, BinKind? to) =>
+        Assert.Null(MovementRules.CheckPlaces(kind, from, to, sameBin: false));
+
+    [Theory]
+    [InlineData(MovementKind.Receipt, null, BinKind.Damaged)]
+    [InlineData(MovementKind.Receipt, null, BinKind.Reserved)]
+    [InlineData(MovementKind.OpeningBalance, null, BinKind.Incoming)]
+    [InlineData(MovementKind.Sale, BinKind.Damaged, null)]
+    [InlineData(MovementKind.Sale, BinKind.Reserved, null)]
+    [InlineData(MovementKind.Move, BinKind.Shelf, BinKind.Damaged)]
+    [InlineData(MovementKind.Move, BinKind.Reserved, BinKind.Shelf)]
+    [InlineData(MovementKind.MarkDamaged, BinKind.Damaged, BinKind.Damaged)]
+    [InlineData(MovementKind.RestoreFromDamaged, BinKind.Shelf, BinKind.Shelf)]
+    [InlineData(MovementKind.Reserve, BinKind.Shelf, BinKind.Outgoing)]
+    [InlineData(MovementKind.Unreserve, BinKind.Shelf, BinKind.Shelf)]
+    [InlineData(MovementKind.Deliver, BinKind.InTransit, null)]
+    [InlineData(MovementKind.CountAdjustment, BinKind.Incoming, null)]
+    [InlineData(MovementKind.Waste, BinKind.InTransit, null)]
+    public void Refuses_places_outside_the_kind_matrix(MovementKind kind, BinKind? from, BinKind? to) =>
+        Assert.NotNull(MovementRules.CheckPlaces(kind, from, to, sameBin: false));
+
+    [Fact]
+    public void A_condition_change_stays_in_the_same_bin()
+    {
+        Assert.Null(MovementRules.CheckPlaces(MovementKind.ConditionChange, BinKind.Shelf, BinKind.Shelf, sameBin: true));
+        Assert.NotNull(MovementRules.CheckPlaces(MovementKind.ConditionChange, BinKind.Shelf, BinKind.Shelf, sameBin: false));
+        Assert.Null(MovementRules.CheckPlaces(MovementKind.ConditionChange, BinKind.Damaged, BinKind.Damaged, sameBin: true));
+    }
+
+    [Fact]
+    public void A_move_to_the_same_bin_is_refused() =>
+        Assert.NotNull(MovementRules.CheckPlaces(MovementKind.Move, BinKind.Shelf, BinKind.Shelf, sameBin: true));
+
+    [Theory]
+    [InlineData(BinKind.Reserved)]
+    [InlineData(BinKind.Outgoing)]
+    [InlineData(BinKind.InTransit)]
+    public void The_document_areas_need_a_document(BinKind kind)
+    {
+        Assert.NotNull(MovementRules.CheckDocument(kind, DocumentRef.None));
+        Assert.Null(MovementRules.CheckDocument(kind, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+    }
+
+    [Theory]
+    [InlineData(BinKind.Shelf)]
+    [InlineData(BinKind.Incoming)]
+    [InlineData(BinKind.Damaged)]
+    public void Shelves_and_the_other_areas_take_no_document(BinKind kind)
+    {
+        Assert.Null(MovementRules.CheckDocument(kind, DocumentRef.None));
+        Assert.NotNull(MovementRules.CheckDocument(kind, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+    }
+
+    [Theory]
+    [InlineData(MovementKind.Waste)]
+    [InlineData(MovementKind.Correction)]
+    [InlineData(MovementKind.CountAdjustment)]
+    public void Some_kinds_need_a_reason(MovementKind kind)
+    {
+        var line = kind == MovementKind.CountAdjustment ? Out(1) with { To = null } : kind == MovementKind.Waste ? Out(1) : Move(1);
+
+        var failure = MovementRules.CheckShape(new PostingRequest(kind, [line]));
+
+        Assert.Equal("reason", failure?.Field);
+        Assert.Null(MovementRules.CheckShape(new PostingRequest(kind, [line], Reason: "Yanlış raf")));
+    }
+
+    [Fact]
+    public void A_reversal_cannot_be_posted_directly() =>
+        Assert.Equal("kind", MovementRules.CheckShape(new PostingRequest(MovementKind.Reversal, [Out(1)]))?.Field);
+
+    [Fact]
+    public void An_unknown_kind_is_refused() =>
+        Assert.Equal("kind", MovementRules.CheckShape(new PostingRequest((MovementKind)99, [Out(1)]))?.Field);
+
+    [Fact]
+    public void A_posting_has_one_to_two_thousand_lines()
+    {
+        Assert.Equal("lines", MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, []))?.Field);
+        Assert.Equal("lines", MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, [.. Enumerable.Repeat(Out(1), 2001)]))?.Field);
+        Assert.Null(MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, [.. Enumerable.Repeat(Out(1), 2000)])));
+    }
+
+    [Fact]
+    public void An_entry_has_a_target_and_no_source()
+    {
+        Assert.Null(MovementRules.CheckShape(new PostingRequest(MovementKind.Receipt, [In(1)])));
+        var both = MovementRules.CheckShape(new PostingRequest(MovementKind.Receipt, [In(1) with { From = new StockSource(Branch) }]));
+        var none = MovementRules.CheckShape(new PostingRequest(MovementKind.Receipt, [In(1) with { To = null }]));
+
+        Assert.Equal("lines[0].from", both?.Field);
+        Assert.Equal("lines[0].to", none?.Field);
+    }
+
+    [Fact]
+    public void An_exit_has_a_source_and_no_target()
+    {
+        var withTarget = MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, [Out(1) with { To = new StockTarget(Bin) }]));
+        var withoutSource = MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, [Out(1) with { From = null }]));
+        var withoutPlace = MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, [Out(1) with { From = new StockSource() }]));
+
+        Assert.Equal("lines[0].to", withTarget?.Field);
+        Assert.Equal("lines[0].from", withoutSource?.Field);
+        Assert.Equal("lines[0].from", withoutPlace?.Field);
+    }
+
+    [Fact]
+    public void A_count_adjustment_goes_one_way()
+    {
+        var both = MovementRules.CheckShape(new PostingRequest(MovementKind.CountAdjustment, [Move(1)], Reason: "Sayım"));
+
+        Assert.Equal("lines[0].to", both?.Field);
+        Assert.Null(MovementRules.CheckShape(new PostingRequest(MovementKind.CountAdjustment, [In(1)], Reason: "Sayım")));
+    }
+
+    [Fact]
+    public void Only_goods_that_come_in_carry_a_batch()
+    {
+        var failure = MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, [Out(1) with { Batch = new NewBatch() }]));
+
+        Assert.Equal("lines[0].batch", failure?.Field);
+    }
+
+    [Theory]
+    [InlineData(MovementKind.Receipt, true)]
+    [InlineData(MovementKind.OpeningBalance, true)]
+    [InlineData(MovementKind.Sale, true)]
+    [InlineData(MovementKind.Deliver, true)]
+    [InlineData(MovementKind.InternalUse, true)]
+    [InlineData(MovementKind.Move, false)]
+    [InlineData(MovementKind.Waste, false)]
+    public void Only_entries_and_sales_carry_a_price(MovementKind kind, bool allowed)
+    {
+        var line = (kind is MovementKind.Receipt or MovementKind.OpeningBalance ? In(1) : kind == MovementKind.Move ? Move(1) : Out(1))
+            with { Price = new LinePrice(10m) };
+
+        var failure = MovementRules.CheckShape(new PostingRequest(
+            kind, [line], Reason: "x", Document: kind == MovementKind.OpeningBalance ? new DocumentRef(DocumentKind.OpeningImport, Guid.NewGuid()) : default));
+
+        Assert.Equal(allowed, failure is null);
+    }
+
+    [Fact]
+    public void An_opening_balance_is_tied_to_its_import()
+    {
+        Assert.Equal("document", MovementRules.CheckShape(new PostingRequest(MovementKind.OpeningBalance, [In(1)]))?.Field);
+        Assert.Null(MovementRules.CheckShape(new PostingRequest(
+            MovementKind.OpeningBalance, [In(1)], Document: new DocumentRef(DocumentKind.OpeningImport, Guid.NewGuid()))));
+    }
+
+    [Fact]
+    public void The_key_reason_and_note_have_limits()
+    {
+        Assert.Equal("idempotencyKey", MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, [Out(1)], new string('k', 65)))?.Field);
+        Assert.Equal("reason", MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, [Out(1)], Reason: new string('r', 201)))?.Field);
+        Assert.Equal("note", MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, [Out(1)], Note: new string('n', 501)))?.Field);
+    }
+
+    [Fact]
+    public void Quantities_follow_the_quantity_rules() =>
+        Assert.Equal("lines[0].quantity", MovementRules.CheckShape(new PostingRequest(MovementKind.Sale, [Out(1.2345m)]))?.Field);
+
+    [Fact]
+    public void Only_entries_count_surpluses_and_openings_create_stock()
+    {
+        Assert.True(MovementRules.CreatesStock(MovementKind.Receipt, In(1)));
+        Assert.True(MovementRules.CreatesStock(MovementKind.OpeningBalance, In(1)));
+        Assert.True(MovementRules.CreatesStock(MovementKind.CountAdjustment, In(1)));
+        Assert.False(MovementRules.CreatesStock(MovementKind.CountAdjustment, Out(1)));
+        Assert.False(MovementRules.CreatesStock(MovementKind.Move, Move(1)));
+        Assert.False(MovementRules.CreatesStock(MovementKind.Sale, Out(1)));
+    }
+
+    [Fact]
+    public void The_smart_pick_looks_at_shelves_and_incoming_unless_the_kind_takes_only_an_area()
+    {
+        Assert.Equal([BinKind.Shelf, BinKind.Incoming], MovementRules.AutoSourceKinds(MovementKind.Sale, DocumentRef.None));
+        Assert.Equal([BinKind.Shelf, BinKind.Incoming], MovementRules.AutoSourceKinds(MovementKind.Waste, DocumentRef.None));
+        Assert.Equal([BinKind.Damaged], MovementRules.AutoSourceKinds(MovementKind.RestoreFromDamaged, DocumentRef.None));
+        Assert.Equal([BinKind.Reserved], MovementRules.AutoSourceKinds(MovementKind.Deliver, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+        Assert.Equal([BinKind.Reserved], MovementRules.AutoSourceKinds(MovementKind.Unreserve, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+    }
+
+    private static PostingLine In(decimal quantity) => new(Product, quantity, To: new StockTarget(Bin));
+
+    private static PostingLine Out(decimal quantity) => new(Product, quantity, From: new StockSource(BinId: Bin));
+
+    private static PostingLine Move(decimal quantity) => new(Product, quantity, From: new StockSource(BinId: Bin), To: new StockTarget(Guid.NewGuid()));
+}

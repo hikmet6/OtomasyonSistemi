@@ -1,0 +1,73 @@
+using Otomasyon.Modules.Inventory.Contracts;
+
+namespace Otomasyon.Modules.Inventory.Stock;
+
+/// <summary>A balance the smart pick may take goods from, with what the order needs to know about it.</summary>
+internal sealed record PickCandidate(
+    Guid QuantId,
+    Guid ProductId,
+    Guid BranchId,
+    Guid BinId,
+    BinKind BinKind,
+    string BinSortKey,
+    string BinCode,
+    Guid BatchId,
+    DateOnly ReceiptDate,
+    Guid ConditionId,
+    int ConditionPriority,
+    decimal Quantity,
+    DocumentRef Document);
+
+/// <summary>One balance the pick takes from and how much.</summary>
+internal sealed record Pick(PickCandidate Candidate, decimal Take);
+
+/// <summary>
+/// The smart pick order (plan §5, a suggestion, not a rule): the operating location first, then the storage condition
+/// (a smaller priority first: open goods before boxed ones), then the receipt date (older first), then shelves before
+/// Gelenler, then bins in natural code order. Codes compare ordinally, so the order is the same under every culture.
+/// </summary>
+internal static class PickOrder
+{
+    public static IReadOnlyList<PickCandidate> Sort(IEnumerable<PickCandidate> candidates, Guid? preferredBranchId) =>
+        [.. candidates
+            .OrderBy(c => preferredBranchId is { } preferred && c.BranchId == preferred ? 0 : 1)
+            .ThenBy(c => c.ConditionPriority)
+            .ThenBy(c => c.ReceiptDate)
+            .ThenBy(c => KindRank(c.BinKind))
+            .ThenBy(c => c.BinSortKey, StringComparer.Ordinal)
+            .ThenBy(c => c.BinCode, StringComparer.Ordinal)
+            .ThenBy(c => c.BatchId)
+            .ThenBy(c => c.QuantId)];
+
+    /// <summary>Takes from the sorted balances in turn until <paramref name="quantity"/> is met (or they run out).</summary>
+    public static IReadOnlyList<Pick> Allocate(IReadOnlyList<PickCandidate> sorted, decimal quantity)
+    {
+        var picks = new List<Pick>();
+        var remaining = quantity;
+        foreach (var candidate in sorted)
+        {
+            if (remaining <= 0)
+            {
+                break;
+            }
+
+            if (candidate.Quantity <= 0)
+            {
+                continue;
+            }
+
+            var take = Math.Min(candidate.Quantity, remaining);
+            picks.Add(new Pick(candidate, take));
+            remaining -= take;
+        }
+
+        return picks;
+    }
+
+    private static int KindRank(BinKind kind) => kind switch
+    {
+        BinKind.Shelf => 0,
+        BinKind.Incoming => 1,
+        _ => 2,
+    };
+}

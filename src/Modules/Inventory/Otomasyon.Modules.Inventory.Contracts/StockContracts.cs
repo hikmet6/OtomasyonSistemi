@@ -1,0 +1,161 @@
+namespace Otomasyon.Modules.Inventory.Contracts;
+
+/// <summary>
+/// What a stock movement (Hareket) does. The numbers are stored in the ledger; never renumber them. T2 kinds (transfer,
+/// goods receipt, picking) are added when they come.
+/// </summary>
+public enum MovementKind
+{
+    /// <summary>Stok Giriş: goods come in (to a shelf or Gelenler) with a new or matching batch.</summary>
+    Receipt = 1,
+
+    /// <summary>Açılış stoğu (issue 14): the stock the business starts with.</summary>
+    OpeningBalance = 2,
+
+    /// <summary>Satış.</summary>
+    Sale = 3,
+
+    /// <summary>Fire.</summary>
+    Waste = 4,
+
+    /// <summary>İç kullanım.</summary>
+    InternalUse = 5,
+
+    /// <summary>Raf Taşı.</summary>
+    Move = 6,
+
+    /// <summary>Raf Düzelt: the goods were on another shelf than the system said.</summary>
+    Correction = 7,
+
+    /// <summary>Muhafaza Değiştir: same bin, another storage condition.</summary>
+    ConditionChange = 8,
+
+    /// <summary>Hasarlıya Al.</summary>
+    MarkDamaged = 9,
+
+    /// <summary>Hasarlıdan rafa dönüş.</summary>
+    RestoreFromDamaged = 10,
+
+    /// <summary>Ayır: into Ayrılanlar, tied to a reservation.</summary>
+    Reserve = 11,
+
+    /// <summary>Rafa geri al: out of Ayrılanlar back onto a shelf.</summary>
+    Unreserve = 12,
+
+    /// <summary>Teslim.</summary>
+    Deliver = 13,
+
+    /// <summary>Sayım farkı (issue 12): a surplus comes in, a shortage goes out.</summary>
+    CountAdjustment = 14,
+
+    /// <summary>Ters hareket: undoes another movement line by line.</summary>
+    Reversal = 15,
+}
+
+/// <summary>
+/// The kind of document a movement or a balance is tied to. The documents themselves belong to later work (11, 12, 14,
+/// T2); stock keeps only the reference. The numbers are stored; never renumber them.
+/// </summary>
+public enum DocumentKind
+{
+    None = 0,
+    Reservation = 1,
+    CustomerOrder = 2,
+    Transfer = 3,
+    GoodsReceipt = 4,
+    CountSession = 5,
+    OpeningImport = 6,
+}
+
+/// <summary>
+/// An opaque reference to a document. "No document" is <see cref="None"/> (kind 0 and an empty id), never null, so the
+/// balance key and its equality stay simple.
+/// </summary>
+public readonly record struct DocumentRef(DocumentKind Kind, Guid Id)
+{
+    public static readonly DocumentRef None = new(DocumentKind.None, Guid.Empty);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsNone => Kind == DocumentKind.None && Id == Guid.Empty;
+}
+
+/// <summary>
+/// A storage condition (Muhafaza Durumu): how the goods are packed. A smaller <see cref="Priority"/> is consumed first.
+/// <see cref="IsDefault"/> is what a new entry gets when none is chosen; <see cref="IsUnspecified"/> is the system row
+/// ("Belirtilmemiş") of goods whose category does not track the condition.
+/// </summary>
+public sealed record StorageConditionInfo(Guid Id, string Name, int Priority, bool IsDefault, bool IsUnspecified, bool IsActive);
+
+/// <summary>Creates or changes a storage condition; the default and the unspecified row cannot be made inactive.</summary>
+public sealed record SaveStorageConditionRequest(string Name, int Priority, bool IsDefault = false, bool IsActive = true);
+
+/// <summary>One storage condition's share of a location's available stock.</summary>
+public sealed record ConditionQuantity(Guid ConditionId, string Name, int Priority, decimal Quantity);
+
+/// <summary>
+/// A product's stock at one location, in its base unit. <see cref="Available"/> (Satılabilir Stok) is shelves plus
+/// Gelenler (in T2 minus allocations); <see cref="Incoming"/> is the part of it that still stands in Gelenler
+/// ("12 (3'ü Gelenler'de)"). The areas are apart. <see cref="AvailableByCondition"/> splits only the available stock,
+/// in priority order.
+/// </summary>
+public sealed record BranchStockLevels(
+    Guid BranchId,
+    decimal Available,
+    decimal Incoming,
+    decimal Reserved,
+    decimal Outgoing,
+    decimal InTransit,
+    decimal Damaged,
+    IReadOnlyList<ConditionQuantity> AvailableByCondition);
+
+/// <summary>A product's stock at the locations that hold any.</summary>
+public sealed record ProductStockLevels(Guid ProductId, IReadOnlyList<BranchStockLevels> Branches);
+
+/// <summary>Stock levels for search (issue 08) and the screens.</summary>
+public interface IStockAvailability
+{
+    /// <summary>
+    /// The stock of the given products at the locations the calling user may see. Without the stock view permission, or
+    /// without stock, a product is not in the answer; without a calling user (background work) the answer is empty.
+    /// Quantities are in base units.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, ProductStockLevels>> GetAsync(
+        IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Whether a stock card has stock or movements; the catalog asks it before changing a card's units or tracking.</summary>
+public interface IStockUsage
+{
+    /// <summary>True when the card has a balance or ever had a movement (even if every balance is zero now).</summary>
+    Task<bool> HasStockOrMovementsAsync(Guid productId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>One balance in a bin: a product's batch in one storage condition (and document, in the document areas).</summary>
+public sealed record BinContentRow(
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    Guid BaseUnitId,
+    Guid BatchId,
+    DateOnly ReceiptDate,
+    Guid ConditionId,
+    decimal Quantity,
+    DocumentRef Document);
+
+/// <summary>A page of what a bin or area holds, ordered by internal code and then receipt date; no cost or price.</summary>
+public sealed record BinContents(BinInfo Bin, int Total, IReadOnlyList<BinContentRow> Rows);
+
+/// <summary>One balance of a product at a location the caller may see.</summary>
+public sealed record ProductStockRow(
+    Guid BranchId,
+    Guid BinId,
+    string BinCode,
+    BinKind BinKind,
+    Guid BatchId,
+    DateOnly ReceiptDate,
+    Guid ConditionId,
+    decimal Quantity,
+    DocumentRef Document);
+
+/// <summary>A product's stock: the totals per location and every balance behind them.</summary>
+public sealed record ProductStockDetail(Guid ProductId, ProductStockLevels Levels, IReadOnlyList<ProductStockRow> Rows);
