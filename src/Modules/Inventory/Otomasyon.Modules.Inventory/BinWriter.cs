@@ -97,6 +97,95 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         return await SaveAsync(bin, cancellationToken);
     }
 
+    /// <summary>
+    /// Opens many shelf bins at a location from pasted lines (issue 09; the Excel import of 13 and the opening-stock
+    /// import of 14 go through here too). Every code is reported: new, already there (skipped, not an error) or
+    /// invalid with the reason. Nothing is written on a dry run or when a single code is invalid; otherwise every new
+    /// bin is written in one save, so the list goes in whole or not at all.
+    /// </summary>
+    public async Task<WriteResult<BinBatchResult>> CreateManyAsync(
+        Guid branchId, IReadOnlyList<string?>? lines, string? note, bool dryRun, CancellationToken cancellationToken)
+    {
+        if (!await branches.ExistsAsync(branchId, cancellationToken))
+        {
+            return WriteError.NotFound;
+        }
+
+        if (!BinRules.TryNote(note, out var cleanNote))
+        {
+            return WriteError.Invalid("note", BinRules.NoteMessage);
+        }
+
+        var paste = BinPasteParser.Parse(lines ?? []);
+        if (paste.Count == 0)
+        {
+            return WriteError.Invalid("codes", "Eklenecek raf kodu yok; her satıra bir kod yazın.");
+        }
+
+        if (paste.Count > BinPasteParser.MaxCodes)
+        {
+            return WriteError.Invalid("codes", $"Bir seferde en fazla {BinPasteParser.MaxCodes} raf kodu eklenebilir; listeyi bölün.");
+        }
+
+        var normalized = paste.Entries
+            .Select(entry => (Entry: entry, Valid: BinCodeRules.TryNormalize(entry.Text, out var code, out var message), Code: code, Message: message))
+            .ToList();
+        var candidates = normalized.Where(n => n.Valid).Select(n => n.Code).ToList();
+        var existing = (await db.Bins.AsNoTracking()
+                .Where(b => b.BranchId == branchId && candidates.Contains(b.Code))
+                .Select(b => b.Code)
+                .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.Ordinal);
+
+        var items = normalized.Select(n =>
+        {
+            var repeated = n.Entry.Occurrences > 1 ? $"Listede {n.Entry.Occurrences} kez geçiyor; bir kez sayıldı." : null;
+            if (!n.Valid)
+            {
+                return new BinBatchItem(n.Entry.Line, n.Entry.Text, BinBatchOutcome.Invalid, n.Message);
+            }
+
+            return existing.Contains(n.Code)
+                ? new BinBatchItem(n.Entry.Line, n.Code, BinBatchOutcome.Exists, repeated ?? "Bu lokasyonda zaten var; atlandı.")
+                : new BinBatchItem(n.Entry.Line, n.Code, BinBatchOutcome.Create, repeated);
+        }).ToList();
+
+        if (dryRun || items.Any(i => i.Outcome == BinBatchOutcome.Invalid))
+        {
+            return new BinBatchResult(items, 0, Applied: false);
+        }
+
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        var created = items.Where(i => i.Outcome == BinBatchOutcome.Create).Select(i => new Bin
+        {
+            Id = Guid.CreateVersion7(),
+            CompanyId = companyId,
+            BranchId = branchId,
+            Kind = BinKind.Shelf,
+            Code = i.Code,
+            SortKey = NaturalCode.SortKey(i.Code),
+            Note = cleanNote,
+            IsActive = true,
+        }).ToList();
+        db.Bins.AddRange(created);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, InventoryDbContext.BranchCodeIndex))
+        {
+            // Someone opened one of the codes after the check; the save was one transaction, so nothing went in.
+            foreach (var bin in created)
+            {
+                db.Entry(bin).State = EntityState.Detached;
+            }
+
+            return WriteError.Invalid("codes", "Liste kontrol edildikten sonra bu kodlardan biri açıldı; hiçbir raf eklenmedi. Yeniden kontrol edin.");
+        }
+
+        return new BinBatchResult(items, created.Count, Applied: true);
+    }
+
     /// <summary>Deletes an empty shelf bin that never held stock; null when it is gone.</summary>
     public async Task<WriteError?> DeleteAsync(Guid id, CancellationToken cancellationToken)
     {

@@ -58,12 +58,16 @@ public sealed class BinPermissionTests(OtomasyonApiFactory factory) : IClassFixt
         using var viewOnlyPut = await PutBinAsync(manager, viewBin.Id, "V9", null, true);
         using var viewOnlyDelete = await manager.DeleteAsync($"/api/bins/{viewBin.Id}", Ct);
         using var withoutManage = await PostBinAsync(viewer, operate.Id, "I2");
+        using var viewOnlyBatch = await manager.PostAsJsonAsync($"/api/branches/{view.Id}/bins/batch", new BinBatchRequest(["V3"]), Ct);
+        using var batchWithoutManage = await viewer.PostAsJsonAsync($"/api/branches/{operate.Id}/bins/batch", new BinBatchRequest(["I3"]), Ct);
 
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, viewOnly.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, viewOnlyPut.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, viewOnlyDelete.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, withoutManage.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, viewOnlyBatch.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, batchWithoutManage.StatusCode);
     }
 
     [Fact]

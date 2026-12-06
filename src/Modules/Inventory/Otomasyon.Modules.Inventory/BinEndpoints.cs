@@ -18,6 +18,7 @@ internal static class BinEndpoints
 
         api.MapGet("/branches/{branchId:guid}/bins", ListAsync).RequireAuthorization(view);
         api.MapPost("/branches/{branchId:guid}/bins", CreateAsync).RequireAuthorization(manage);
+        api.MapPost("/branches/{branchId:guid}/bins/batch", BatchAsync).RequireAuthorization(manage);
         api.MapGet("/bins/{id:guid}", GetAsync).RequireAuthorization(view);
         api.MapPut("/bins/{id:guid}", UpdateAsync).RequireAuthorization(manage);
         api.MapDelete("/bins/{id:guid}", DeleteAsync).RequireAuthorization(manage);
@@ -103,6 +104,28 @@ internal static class BinEndpoints
         return result.Error is { } error
             ? error.ToHttp()
             : Results.Created($"/api/bins/{result.Value!.Id}", BinDirectory.ToInfo(result.Value, branch));
+    }
+
+    private static async Task<IResult> BatchAsync(
+        Guid branchId,
+        BinBatchRequest request,
+        IBranchDirectory branches,
+        BinAccess access,
+        BinWriter writer,
+        CancellationToken cancellationToken)
+    {
+        if (!await branches.ExistsAsync(branchId, cancellationToken))
+        {
+            return Results.NotFound();
+        }
+
+        if (!await access.CanOperateAsync(branchId, cancellationToken))
+        {
+            return ApiProblems.Forbidden(ApiProblems.NoBranchOperate);
+        }
+
+        var result = await writer.CreateManyAsync(branchId, request.Codes, request.Note, request.DryRun, cancellationToken);
+        return result.Error is { } error ? error.ToHttp() : Results.Ok(result.Value);
     }
 
     private static async Task<IResult> UpdateAsync(
