@@ -49,6 +49,7 @@ public static class InventoryModule
     public static IEndpointRouteBuilder MapInventoryEndpoints(this IEndpointRouteBuilder api)
     {
         BinEndpoints.Map(api);
+        BinLabelEndpoints.Map(api);
         return api;
     }
 

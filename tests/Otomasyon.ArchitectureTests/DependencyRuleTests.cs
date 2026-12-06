@@ -44,7 +44,8 @@ public sealed class DependencyRuleTests
     public void Contracts_and_web_projects_use_no_server_side_data_packages()
     {
         string[] serverOnlyPrefixes =
-            ["Microsoft.EntityFrameworkCore", "Microsoft.AspNetCore.Identity", "Microsoft.Data.SqlClient"];
+            // QRCoder too: labels are drawn on the server, so the WebAssembly bundle stays small.
+            ["Microsoft.EntityFrameworkCore", "Microsoft.AspNetCore.Identity", "Microsoft.Data.SqlClient", "QRCoder"];
 
         var violations = SolutionLayout.SourceProjects
             .Where(project => SolutionLayout.IsContracts(project.Name) || SolutionLayout.IsWeb(project.Name))
