@@ -32,7 +32,7 @@
         </MudExpansionPanels>
 
         <MudTextField T="string" Value="text" ValueChanged="TextChanged" Label="Raf kodları" Lines="10" Variant="Variant.Outlined"
-                      Immediate="true" DebounceInterval="200" Class="bins-input" Style="font-family: monospace" />
+                      Immediate="true" Class="bins-input" Style="font-family: monospace" />
         <MudTextField @bind-Value="note" Label="Not (isteğe bağlı, hepsine yazılır)" MaxLength="100" Variant="Variant.Outlined"
                       Margin="Margin.Dense" Class="mt-2 bins-input" />
 
@@ -115,12 +115,22 @@
 
     private int Count(BinBatchOutcome outcome) => report?.Items.Count(i => i.Outcome == outcome) ?? 0;
 
-    private IReadOnlyList<string> Lines => text.Split('\n');
+    private static IReadOnlyList<string> LinesOf(string value) => value.Split('\n');
 
-    private void TextChanged(string? value)
+    // Immediate without a debounce: the box commits every keystroke, so a click on "Kontrol et" right after typing
+    // checks what is on screen, not the text from before the last keystrokes.
+    private void TextChanged(string? value) => SetText(value ?? string.Empty);
+
+    /// <summary>Any change after a check drops the report, so "Ekle" can never act on a preview of other text.</summary>
+    private void SetText(string value)
     {
-        text = value ?? string.Empty;
+        text = value;
         error = null;
+        if (checkedText is not null && checkedText != text)
+        {
+            report = null;
+            checkedText = null;
+        }
     }
 
     private void AddRange()
@@ -133,7 +143,7 @@
 
         rangeError = null;
         var existing = text.TrimEnd();
-        text = (existing.Length == 0 ? string.Empty : existing + "\n") + string.Join("\n", codes);
+        SetText((existing.Length == 0 ? string.Empty : existing + "\n") + string.Join("\n", codes));
     }
 
     private async Task CheckAsync()
@@ -141,7 +151,7 @@
         busy = true;
         error = null;
         var sent = text;
-        var result = await Client.CreateBinsAsync(BranchId, new BinBatchRequest(Lines, note, DryRun: true));
+        var result = await Client.CreateBinsAsync(BranchId, new BinBatchRequest(LinesOf(sent), note, DryRun: true));
         busy = false;
         if (result.Succeeded)
         {
@@ -157,9 +167,16 @@
 
     private async Task AddAsync()
     {
+        if (!CanAdd)
+        {
+            return;
+        }
+
+        // Exactly the text that was checked (CanAdd guarantees it is still what the box shows).
+        var sent = checkedText!;
         busy = true;
         error = null;
-        var result = await Client.CreateBinsAsync(BranchId, new BinBatchRequest(Lines, note, DryRun: false));
+        var result = await Client.CreateBinsAsync(BranchId, new BinBatchRequest(LinesOf(sent), note, DryRun: false));
         busy = false;
         if (!result.Succeeded)
         {
@@ -175,7 +192,7 @@
         {
             // Something changed since the check (another user opened a code): show the new report.
             report = result.Value;
-            checkedText = text;
+            checkedText = sent;
             error = "Liste kontrolden sonra değişti; hiçbir raf eklenmedi. Raporu inceleyin.";
         }
     }
