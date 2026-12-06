@@ -67,7 +67,8 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
     /// <summary>
     /// Raises the version inside the current transaction and raises its reach (<see cref="EquivalenceReach"/>) to it; no
     /// card row is written. The version row's lock, held to the commit, makes raises one at a time, so the upsert of a
-    /// reach cannot race. The caller commits and then <see cref="EquivalenceSignal.Notify"/>.
+    /// reach cannot race; the reach's version still only goes up, so a raise outside a transaction cannot lower it
+    /// (fix-round 2 review R4). The caller commits and then <see cref="EquivalenceSignal.Notify"/>.
     /// </summary>
     public async Task<long> RaiseAsync(IReadOnlyList<EquivalenceScope>? scope, CancellationToken cancellationToken)
     {
@@ -116,7 +117,8 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
         {
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"""
-                UPDATE [catalog].[EquivalenceReaches] SET [Version] = {version}, [ChangedAt] = {now}
+                UPDATE [catalog].[EquivalenceReaches]
+                SET [Version] = CASE WHEN [Version] < {version} THEN {version} ELSE [Version] END, [ChangedAt] = {now}
                 WHERE (([CategoryId] IS NULL AND {category} IS NULL) OR [CategoryId] = {category})
                     AND (([BrandId] IS NULL AND {brand} IS NULL) OR [BrandId] = {brand});
                 IF @@ROWCOUNT = 0

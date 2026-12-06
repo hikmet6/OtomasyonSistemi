@@ -429,6 +429,28 @@ public sealed class EquivalenceRecomputeTests(OtomasyonApiFactory factory) : ICl
         Assert.Equal(ParseStatus.Ambiguous, (await admin.CardAsync(cards[0])).ParseStatus);
     }
 
+    /// <summary>
+    /// Fix-round 2 review R4: a reach's version only goes up, so a raise that writes after a newer one (two raises
+    /// outside a transaction) cannot lower it and leave cards stamped in between unreached.
+    /// </summary>
+    [Fact]
+    public async Task A_raise_never_lowers_a_reach_version()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        await admin.CreateAffixAsync(EquivalenceTestData.Affix("QR1", setup.Category.Id, "KAPAK-Q"));
+        var newer = await factory.VersionAsync() + 1_000;
+        await ExecuteAsync($"UPDATE [catalog].[EquivalenceReaches] SET [Version] = {newer} WHERE [CategoryId] = '{setup.Category.Id}' AND [BrandId] IS NULL;");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<EquivalenceVersions>().RaiseAsync([new EquivalenceScope(setup.Category.Id, null)], Ct);
+        var version = await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Database
+            .SqlQuery<long>($"SELECT [Version] AS [Value] FROM [catalog].[EquivalenceReaches] WHERE [CategoryId] = {setup.Category.Id} AND [BrandId] IS NULL")
+            .SingleAsync(Ct);
+
+        Assert.Equal(newer, version);
+    }
+
     private async Task ExecuteAsync(string sql)
     {
         await using var scope = factory.Services.CreateAsyncScope();
