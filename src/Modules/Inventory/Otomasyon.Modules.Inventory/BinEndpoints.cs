@@ -53,20 +53,29 @@ internal static class BinEndpoints
     /// button (16). Only the label form is read, so a bare bin code never picks one location's bin by chance. An inactive
     /// bin is returned (the screen says it is inactive).
     /// </summary>
-    private static async Task<IResult> ResolveAsync(string? label, IBinDirectory bins, BinAccess access, CancellationToken cancellationToken)
+    private static async Task<IResult> ResolveAsync(
+        string? label, IBranchDirectory branches, IBinDirectory bins, BinAccess access, CancellationToken cancellationToken)
     {
         if (!SharedKernel.BinLabel.TryParse(label, out var branchCode, out var binCode))
         {
             return ApiProblems.Validation("label", "Raf etiketi okunamadı; etiket B:LOKASYON:RAF biçiminde olmalı (ör. B:MAGAZA:AB01).");
         }
 
-        var bin = await bins.FindByCodeAsync(branchCode, binCode, cancellationToken);
-        if (bin is null)
+        // The location is checked before the bin, so a caller who may not see it gets 403 whether or not the bin
+        // exists there: bin codes cannot be tried out at a closed location.
+        var branch = (await branches.ListAsync(cancellationToken)).SingleOrDefault(b => b.Code == branchCode);
+        if (branch is null)
         {
             return Results.NotFound();
         }
 
-        return await access.CanViewAsync(bin.BranchId, cancellationToken) ? Results.Ok(bin) : ApiProblems.Forbidden(ApiProblems.NoBranchAccess);
+        if (!await access.CanViewAsync(branch.Id, cancellationToken))
+        {
+            return ApiProblems.Forbidden(ApiProblems.NoBranchAccess);
+        }
+
+        var bin = await bins.FindByCodeAsync(branchCode, binCode, cancellationToken);
+        return bin is null ? Results.NotFound() : Results.Ok(bin);
     }
 
     private static async Task<IResult> ListAsync(

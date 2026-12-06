@@ -78,11 +78,21 @@ public sealed class BinLabelEndpointTests(OtomasyonApiFactory factory) : IClassF
 
         using var allowed = await PostLabelsAsync(printer, seenBin.Id);
         using var mixed = await PostLabelsAsync(printer, seenBin.Id, hiddenBin.Id);
+        using var unknown = await PostLabelsAsync(printer, seenBin.Id, Guid.NewGuid());
         using var withoutPermission = await PostLabelsAsync(viewer, seenBin.Id);
 
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, mixed.StatusCode);
+        // A bin at a closed location answers like a bin that does not exist, so ids reveal nothing.
+        await BranchTests.AssertValidationAsync(mixed, "binIds");
+        await BranchTests.AssertValidationAsync(unknown, "binIds");
+        Assert.Equal(await ErrorsAsync(unknown), await ErrorsAsync(mixed));
         Assert.Equal(HttpStatusCode.Forbidden, withoutPermission.StatusCode);
+    }
+
+    private static async Task<string> ErrorsAsync(HttpResponseMessage response)
+    {
+        using var problem = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        return problem.RootElement.GetProperty("errors").GetRawText();
     }
 
     private static Task<HttpResponseMessage> PostLabelsAsync(HttpClient client, params Guid[] binIds) =>

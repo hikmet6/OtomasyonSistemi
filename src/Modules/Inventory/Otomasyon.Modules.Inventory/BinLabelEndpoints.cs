@@ -20,6 +20,9 @@ internal static class BinLabelEndpoints
 {
     public const int MaxLabels = 500;
 
+    public const string UnavailableMessage =
+        "Seçilen raflardan bazıları artık yok ya da lokasyonlarını görme yetkiniz yok; listeyi yenileyip yeniden seçin.";
+
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/bins/labels", LabelsAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.BinsPrintLabels));
 
@@ -42,19 +45,24 @@ internal static class BinLabelEndpoints
         }
 
         var bins = await db.Bins.AsNoTracking().Where(b => ids.Contains(b.Id)).ToDictionaryAsync(b => b.Id, cancellationToken);
-        if (bins.Count != ids.Count)
+
+        // A bin at a location the caller may not see answers like one that does not exist (the same 400), so ids
+        // cannot be tried out to learn what is stored elsewhere.
+        var visible = new HashSet<Guid>();
+        foreach (var branchId in bins.Values.Select(b => b.BranchId).Distinct())
         {
-            return ApiProblems.Validation("binIds", "Seçilen raflardan bazıları artık yok; listeyi yenileyip yeniden seçin.");
+            if (await access.CanViewAsync(branchId, cancellationToken))
+            {
+                visible.Add(branchId);
+            }
+        }
+
+        if (bins.Count != ids.Count || bins.Values.Any(b => !visible.Contains(b.BranchId)))
+        {
+            return ApiProblems.Validation("binIds", UnavailableMessage);
         }
 
         var branches = (await branchDirectory.ListAsync(cancellationToken)).ToDictionary(b => b.Id);
-        foreach (var branchId in bins.Values.Select(b => b.BranchId).Distinct())
-        {
-            if (!await access.CanViewAsync(branchId, cancellationToken))
-            {
-                return ApiProblems.Forbidden(ApiProblems.NoBranchAccess);
-            }
-        }
 
         var labels = new List<BinLabelInfo>(ids.Count);
         foreach (var bin in ids.Select(id => bins[id]))

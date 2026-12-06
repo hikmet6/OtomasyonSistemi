@@ -68,8 +68,11 @@ public sealed class BinResolveTests(OtomasyonApiFactory factory) : IClassFixture
         using var userClient = user;
 
         using var response = await user.GetAsync("/api/bins/resolve?label=B:COZ-4B:K1", Ct);
+        using var missing = await user.GetAsync("/api/bins/resolve?label=B:COZ-4B:YOK1", Ct);
 
+        // The same answer whether or not the bin exists there, so codes cannot be tried out at a closed location.
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, missing.StatusCode);
     }
 
     [Fact]
