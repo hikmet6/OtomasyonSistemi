@@ -50,6 +50,9 @@ public static class BinNames
 
     /// <summary>Shown after a code change: the label already on the shelf now names the old code.</summary>
     public const string ReprintWarning = "Bu rafın basılmış etiketi artık eski kodu gösteriyor; yeniden basın.";
+
+    /// <summary>The note shown on a phone, where the label page is not offered.</summary>
+    public const string PrintFromComputer = "Etiket yazdırma bilgisayardan yapılır.";
 }
 
 /// <summary>

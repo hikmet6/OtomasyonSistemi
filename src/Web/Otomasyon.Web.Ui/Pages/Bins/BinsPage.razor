@@ -93,7 +93,7 @@
 
         @if (isPhone && CanPrint(auth.User))
         {
-            <MudText Typo="Typo.caption" Class="mb-2 d-block">Etiket yazdırma bilgisayardan yapılır.</MudText>
+            <MudText Typo="Typo.caption" Class="mb-2 d-block">@BinNames.PrintFromComputer</MudText>
         }
 
         <MudTable T="BinInfo" Items="Visible" Loading="loading" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm"
@@ -327,16 +327,24 @@
 
         if (saved.Code != bin.Code)
         {
-            Snackbar.Add(BinNames.ReprintWarning, Severity.Warning, options =>
+            if (isPhone)
             {
-                options.RequireInteraction = true;
-                options.Action = isPhone ? null : "Etiketi bas";
-                options.OnClick = _ =>
+                // Labels are printed from a computer: a tap on the message only closes it.
+                Snackbar.Add($"{BinNames.ReprintWarning} {BinNames.PrintFromComputer}", Severity.Warning, options => options.RequireInteraction = true);
+            }
+            else
+            {
+                Snackbar.Add(BinNames.ReprintWarning, Severity.Warning, options =>
                 {
-                    PrintOne(saved);
-                    return Task.CompletedTask;
-                };
-            });
+                    options.RequireInteraction = true;
+                    options.Action = "Etiketi bas";
+                    options.OnClick = _ =>
+                    {
+                        PrintOne(saved);
+                        return Task.CompletedTask;
+                    };
+                });
+            }
         }
         else
         {
