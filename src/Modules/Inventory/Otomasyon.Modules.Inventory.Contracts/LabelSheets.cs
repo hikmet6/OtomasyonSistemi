@@ -84,6 +84,9 @@ public static class LabelSheets
     ];
 
     public static LabelSheetPreset? Find(string? key) => All.FirstOrDefault(p => p.Key == key);
+
+    /// <summary>The sheet saved in a browser, or the default when that sheet is no longer offered.</summary>
+    public static LabelSheetPreset FindOrDefault(string? key) => Find(key) ?? Find(DefaultKey)!;
 }
 
 /// <summary>

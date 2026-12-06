@@ -43,6 +43,11 @@
         <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
     }
 
+    @if (sheetNote is not null)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-2" ShowCloseIcon="true" CloseIconClicked="() => sheetNote = null">@sheetNote</MudAlert>
+    }
+
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
         Yazdırma penceresinde: Kağıt A4 (rulo kipinde etiket boyu), Ölçek %100 (sayfaya sığdır değil), Kenar boşlukları Yok,
         Üstbilgi ve altbilgi kapalı. İlk kez basarken "Çerçeve çiz" ile düz kâğıda deneme basın ve ışığa tutarak etiket sayfasıyla hizayı kontrol edin.
@@ -162,6 +167,7 @@
     private List<BinLabelInfo> labels = [];
     private bool loading;
     private string? error;
+    private string? sheetNote;
 
     private string BackHref => Selection.Bins.FirstOrDefault() is { } first ? $"/raflar?lokasyon={first.BranchId}" : "/raflar";
 
@@ -258,6 +264,12 @@
             if (!string.IsNullOrEmpty(stored) && JsonSerializer.Deserialize<LabelPrintSettings>(stored) is { } loaded)
             {
                 settings = loaded;
+                sheetNote = settings.ReplaceUnknownSheet();
+                if (sheetNote is not null)
+                {
+                    await SaveAsync();
+                }
+
                 StateHasChanged();
             }
         }

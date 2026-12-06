@@ -57,4 +57,12 @@ public sealed class LabelSheetSpecTests
         Assert.NotNull(message);
         Assert.Contains(hint, message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("21", "21")]
+    [InlineData("eski-30", LabelSheets.DefaultKey)]
+    [InlineData(null, LabelSheets.DefaultKey)]
+    [InlineData("", LabelSheets.DefaultKey)]
+    public void A_saved_sheet_that_is_no_longer_offered_falls_back_to_the_default_sheet(string? saved, string expected) =>
+        Assert.Equal(expected, LabelSheets.FindOrDefault(saved).Key);
 }

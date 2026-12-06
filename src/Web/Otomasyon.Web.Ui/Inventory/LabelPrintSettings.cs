@@ -60,14 +60,32 @@ public sealed class LabelPrintSettings
 
     /// <summary>The sheet in use: the chosen ready sheet or the custom numbers.</summary>
     [JsonIgnore]
-    public LabelSheetSpec Sheet => LabelSheets.Find(SheetKey)?.Spec
-        ?? new LabelSheetSpec(CustomColumns, CustomRows, CustomWidthMm, CustomHeightMm, CustomLeftMm, CustomTopMm, CustomColumnGapMm, CustomRowGapMm);
+    public LabelSheetSpec Sheet => SheetKey != CustomKey
+        ? LabelSheets.FindOrDefault(SheetKey).Spec
+        : new LabelSheetSpec(CustomColumns, CustomRows, CustomWidthMm, CustomHeightMm, CustomLeftMm, CustomTopMm, CustomColumnGapMm, CustomRowGapMm);
 
     [JsonIgnore]
     public double LabelWidthMm => Mode == LabelPrintMode.Roll ? RollWidthMm : Sheet.LabelWidthMm;
 
     [JsonIgnore]
     public double LabelHeightMm => Mode == LabelPrintMode.Roll ? RollHeightMm : Sheet.LabelHeightMm;
+
+    /// <summary>
+    /// Settings saved by an older version may name a sheet that is no longer offered: that sheet is replaced by the
+    /// default (never silently by the custom numbers) and the returned note says so; null when nothing changed.
+    /// </summary>
+    public string? ReplaceUnknownSheet()
+    {
+        if (SheetKey == CustomKey || LabelSheets.Find(SheetKey) is not null)
+        {
+            return null;
+        }
+
+        var fallback = LabelSheets.FindOrDefault(null);
+        SheetKey = fallback.Key;
+        StartAt = 1;
+        return $"Kayıtlı etiket kâğıdı artık listede yok; {fallback.Name} seçildi. Yazdırmadan önce kâğıdı kontrol edin.";
+    }
 
     /// <summary>Why the settings cannot print, in Turkish; null when they can.</summary>
     public string? Problem()
