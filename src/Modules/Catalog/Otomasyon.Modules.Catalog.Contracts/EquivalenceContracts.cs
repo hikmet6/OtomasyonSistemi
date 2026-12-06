@@ -166,7 +166,10 @@ public sealed record ProductEquivalents(
     IReadOnlyList<EquivalentProduct> Conditional,
     IReadOnlyList<EquivalentProduct> Group);
 
-/// <summary>An entry of the Tanımsız Ekler queue: an affix no dictionary entry matched, with the cards that carry it.</summary>
+/// <summary>
+/// An entry of the Tanımsız Ekler queue: an affix no dictionary entry matched, with the cards that carry it.
+/// <paramref name="CategoryId"/> is the category all its cards are in, when they share one (null: several).
+/// </summary>
 public sealed record UndefinedAffix(
     string Token,
     AffixPosition Position,
@@ -174,7 +177,9 @@ public sealed record UndefinedAffix(
     string? RootCategoryName,
     int CardCount,
     IReadOnlyList<string> Examples,
-    IReadOnlyList<string> Brands);
+    IReadOnlyList<string> Brands,
+    Guid? CategoryId = null,
+    string? CategoryName = null);
 
 /// <summary>
 /// How the engine reads a full code (the live preview): base code as written, affixes, key, status and the reason when

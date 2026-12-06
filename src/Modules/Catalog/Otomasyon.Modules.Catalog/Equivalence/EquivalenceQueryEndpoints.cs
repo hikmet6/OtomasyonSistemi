@@ -114,7 +114,7 @@ internal static class EquivalenceQueryEndpoints
     private static async Task<IResult> UndefinedAsync(Guid? rootCategoryId, string? q, CatalogDbContext db, CancellationToken cancellationToken)
     {
         var rows = db.ProductAffixes.AsNoTracking().Where(a => a.AffixDefinitionId == null)
-            .Join(db.Products, a => a.ProductId, p => p.Id, (a, p) => new { a.Token, a.Position, p.EquivalenceRootCategoryId, p.Id, p.Designation, p.BrandId });
+            .Join(db.Products, a => a.ProductId, p => p.Id, (a, p) => new { a.Token, a.Position, p.EquivalenceRootCategoryId, p.Id, p.Designation, p.BrandId, p.CategoryId });
         if (rootCategoryId is { } root)
         {
             rows = rows.Where(r => r.EquivalenceRootCategoryId == root);
@@ -128,21 +128,26 @@ internal static class EquivalenceQueryEndpoints
 
         var list = await rows.ToListAsync(cancellationToken);
         var brands = await db.Brands.AsNoTracking().ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken);
-        var rootIds = list.Where(r => r.EquivalenceRootCategoryId is not null).Select(r => r.EquivalenceRootCategoryId!.Value).Distinct().ToList();
-        var roots = await db.Categories.AsNoTracking().Where(c => rootIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+        var categoryIds = list.Where(r => r.EquivalenceRootCategoryId is not null).Select(r => r.EquivalenceRootCategoryId!.Value)
+            .Concat(list.Select(r => r.CategoryId)).Distinct().ToList();
+        var names = await db.Categories.AsNoTracking().Where(c => categoryIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
         var queue = list
             .GroupBy(r => (r.EquivalenceRootCategoryId, r.Position, r.Token))
             .Select(g =>
             {
                 var cards = g.DistinctBy(r => r.Id).ToList();
+                // The cards' own category when they share one: "Sözlüğe ekle" fills it in rather than the root (fix-round N4).
+                Guid? shared = cards.Select(c => c.CategoryId).Distinct().Count() == 1 ? cards[0].CategoryId : null;
                 return new UndefinedAffix(
                     g.Key.Token,
                     g.Key.Position,
                     g.Key.EquivalenceRootCategoryId,
-                    g.Key.EquivalenceRootCategoryId is { } r ? roots.GetValueOrDefault(r) : null,
+                    g.Key.EquivalenceRootCategoryId is { } r ? names.GetValueOrDefault(r) : null,
                     cards.Count,
                     [.. cards.Select(c => c.Designation).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MaxExamples)],
-                    [.. cards.Select(c => brands.GetValueOrDefault(c.BrandId, string.Empty)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
+                    [.. cards.Select(c => brands.GetValueOrDefault(c.BrandId, string.Empty)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+                    shared,
+                    shared is { } own ? names.GetValueOrDefault(own) : null);
             })
             .OrderByDescending(u => u.CardCount)
             .ThenBy(u => u.Token, StringComparer.Ordinal)

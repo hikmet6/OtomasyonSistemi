@@ -98,6 +98,30 @@ public sealed class UndefinedAffixesTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(before.AmbiguousCards + 1, after.AmbiguousCards);
     }
 
+    /// <summary>
+    /// Fix-round review N4: "Sözlüğe ekle" fills in the cards' own subcategory when they share one, so the entry is not
+    /// added at the root by default; cards in several subcategories leave it to the root.
+    /// </summary>
+    [Fact]
+    public async Task An_entry_names_the_cards_own_category_when_they_share_one()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var first = await admin.CreateCategoryAsync(parentId: setup.Category.Id);
+        var second = await admin.CreateCategoryAsync(parentId: setup.Category.Id);
+        await admin.CreateProductAsync(setup.ProductRequest("6204 QV1") with { CategoryId = first.Id });
+        await admin.CreateProductAsync(setup.ProductRequest("6205 QV1") with { CategoryId = first.Id });
+        await admin.CreateProductAsync(setup.ProductRequest("6204 QV2") with { CategoryId = first.Id });
+        await admin.CreateProductAsync(setup.ProductRequest("6205 QV2") with { CategoryId = second.Id });
+
+        var queue = await QueueAsync(admin, setup.Category.Id);
+        var one = Assert.Single(queue, u => u.Token == "QV1");
+        var several = Assert.Single(queue, u => u.Token == "QV2");
+
+        Assert.Equal((first.Id, first.Name, setup.Category.Id), (one.CategoryId, one.CategoryName, one.RootCategoryId));
+        Assert.Equal((null, null, setup.Category.Id), (several.CategoryId, several.CategoryName, several.RootCategoryId));
+    }
+
     private static async Task<List<UndefinedAffix>> QueueAsync(HttpClient admin, Guid root) =>
         (await admin.GetFromJsonAsync<List<UndefinedAffix>>($"/api/affixes/undefined?rootCategoryId={root}", Ct))!;
 }

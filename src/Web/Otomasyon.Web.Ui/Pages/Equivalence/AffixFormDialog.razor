@@ -2,6 +2,13 @@
 
 <MudDialog>
     <DialogContent>
+        @if (From is { CategoryId: null, RootCategoryId: not null })
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Bu ek birden çok alt kategorideki kartlarda geçiyor; kök kategori seçildi. Ek yalnızca bir alt kategoride
+                geçerliyse o alt kategoriyi seçin.
+            </MudAlert>
+        }
         <MudForm>
             <MudGrid Spacing="2">
                 <MudItem xs="12" sm="4">
@@ -131,7 +138,8 @@
         {
             token = from.Token;
             position = from.Position;
-            categoryId = from.RootCategoryId;
+            // The cards' own category when they share one, so the entry does not reach the whole root (fix-round N4).
+            categoryId = from.CategoryId ?? from.RootCategoryId;
         }
 
         classOptions = [.. Classes.Union(classes).Order(StringComparer.Ordinal)];
