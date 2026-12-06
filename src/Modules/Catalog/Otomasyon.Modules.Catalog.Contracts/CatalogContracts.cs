@@ -97,9 +97,10 @@ public static class Currencies
     public static readonly IReadOnlyList<string> All = ["TRY", "USD", "EUR"];
 }
 
-public sealed record UnitSummary(Guid Id, string Name, string Symbol);
+/// <summary>A unit (Birim). <paramref name="AllowsFraction"/>: stock quantities in it may have up to three decimals (metre, kg); otherwise they are whole.</summary>
+public sealed record UnitSummary(Guid Id, string Name, string Symbol, bool AllowsFraction = false);
 
-public sealed record SaveUnitRequest(string Name, string Symbol);
+public sealed record SaveUnitRequest(string Name, string Symbol, bool AllowsFraction = false);
 
 public sealed record BrandSummary(Guid Id, string Name, bool IsActive);
 
@@ -122,13 +123,15 @@ public sealed record CategorySummary(
     int TargetMonths,
     EquivalenceMode EquivalenceMode,
     IReadOnlyList<AttributeDefinitionInfo> Attributes,
-    CodeScheme CodeScheme = CodeScheme.Standard);
+    CodeScheme CodeScheme = CodeScheme.Standard,
+    bool AllowsLotNumber = false);
 
 /// <summary>
 /// Creates or changes a category with its whole attribute template; the attribute list replaces the old one
 /// in the given order. The code prefix (2-6 characters, letters and digits) cannot change once the category has products;
 /// the code scheme cannot change once it has base codes.
 /// </summary>
+/// <remarks><paramref name="AllowsLotNumber"/>: stock entries of the category's cards may carry an optional lot number (owner ruling S3: bearings).</remarks>
 public sealed record SaveCategoryRequest(
     string Name,
     string CodePrefix,
@@ -137,7 +140,8 @@ public sealed record SaveCategoryRequest(
     int TargetMonths = 3,
     EquivalenceMode EquivalenceMode = EquivalenceMode.Automatic,
     IReadOnlyList<SaveAttributeRequest>? Attributes = null,
-    CodeScheme CodeScheme = CodeScheme.Standard);
+    CodeScheme CodeScheme = CodeScheme.Standard,
+    bool AllowsLotNumber = false);
 
 /// <summary>One attribute value of a base code; a number attribute uses <paramref name="NumberValue"/>, a text one <paramref name="TextValue"/>.</summary>
 public sealed record AttributeValue(Guid AttributeId, decimal? NumberValue, string? TextValue);
@@ -231,9 +235,25 @@ public sealed record SaveProductRequest(
     IReadOnlyList<LocationLevel>? LocationLevels = null,
     byte[]? RowVersion = null);
 
-/// <summary>What other modules need to know about a stock card; they never read the module's tables (ADR 0001).</summary>
+/// <summary>
+/// What other modules need to know about a stock card; they never read the module's tables (ADR 0001).
+/// <paramref name="TracksStorageCondition"/> and <paramref name="AllowsLotNumber"/> are the card's category settings (stock keeps the
+/// storage condition only where it is tracked; a lot number may be written only where it is allowed, and is never required);
+/// <paramref name="BaseUnitAllowsFraction"/> says whether stock quantities in the base unit may be fractional.
+/// </summary>
 public sealed record ProductInfo(
-    Guid Id, string InternalCode, string Designation, string Name, Guid BrandId, Guid BaseUnitId, TrackingType TrackingType, bool IsActive);
+    Guid Id,
+    string InternalCode,
+    string Designation,
+    string Name,
+    Guid BrandId,
+    Guid BaseUnitId,
+    TrackingType TrackingType,
+    bool IsActive,
+    Guid CategoryId = default,
+    bool TracksStorageCondition = false,
+    bool BaseUnitAllowsFraction = false,
+    bool AllowsLotNumber = false);
 
 /// <summary>
 /// The read side other modules use. A passive card (<see cref="ProductInfo.IsActive"/> false) is still found,
@@ -245,6 +265,9 @@ public interface IProductCatalog
 
     /// <summary>True only for a card that exists and is active.</summary>
     Task<bool> IsActiveAsync(Guid productId, CancellationToken cancellationToken = default);
+
+    /// <summary>The cards with these ids, in one read; unknown ids are left out.</summary>
+    Task<IReadOnlyDictionary<Guid, ProductInfo>> FindManyAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// How many base units one <paramref name="unitId"/> of the product is: 1 for the base unit, the factor for

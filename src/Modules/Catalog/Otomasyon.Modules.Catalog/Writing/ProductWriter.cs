@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 
@@ -18,8 +19,12 @@ internal sealed class ProductWriter(
     IPartyDirectory parties,
     BaseCodeWriter baseCodes,
     ProductEquivalence equivalence,
-    ICatalogChangeFeed feed)
+    ICatalogChangeFeed feed,
+    IStockUsage stockUsage)
 {
+    /// <summary>Why a card with stock keeps its units and tracking (issue 10, hand-over note 1).</summary>
+    public const string StockLockedMessage = "Bu kartın stok hareketi var; birim ve takip tipi değiştirilemez.";
+
     private const string StaleMessage = "Kart siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
 
     /// <summary>The field a lost race to open the same base code is reported under; the save then takes the winner's row.</summary>
@@ -54,6 +59,11 @@ internal sealed class ProductWriter(
             return WriteError.NotFound;
         }
 
+        if (await StockLockAsync(product, request, cancellationToken) is { } locked)
+        {
+            return locked;
+        }
+
         if (await ApplyAsync(request, product, canSetPrice, cancellationToken) is { } problem)
         {
             return problem;
@@ -76,6 +86,36 @@ internal sealed class ProductWriter(
         {
             return WriteError.Conflict(StaleMessage);
         }
+    }
+
+    /// <summary>
+    /// Once a card has stock or movements its balances are in its base unit: the base unit, the factors of its additional
+    /// units and its tracking type stay as they are, and no additional unit is removed. A new additional unit may be added.
+    /// Stock is asked only when the save changes one of these.
+    /// </summary>
+    private async Task<WriteError?> StockLockAsync(Product product, SaveProductRequest request, CancellationToken cancellationToken)
+    {
+        var requested = (request.Units ?? []).GroupBy(u => u.UnitId).ToDictionary(g => g.Key, g => g.First().Factor);
+        string? field = null;
+        if (request.UnitId != product.UnitId)
+        {
+            field = "unitId";
+        }
+        else if (request.TrackingType != product.TrackingType)
+        {
+            field = "trackingType";
+        }
+        else if (product.Units.Any(u => !requested.TryGetValue(u.UnitId, out var factor) || factor != u.Factor))
+        {
+            field = "units";
+        }
+
+        if (field is null || !await stockUsage.HasStockOrMovementsAsync(product.Id, cancellationToken))
+        {
+            return null;
+        }
+
+        return WriteError.Invalid(field, StockLockedMessage);
     }
 
     /// <summary>The cards with their barcodes, alternative codes, units and location levels.</summary>

@@ -8,10 +8,38 @@ namespace Otomasyon.Modules.Catalog;
 internal sealed class ProductCatalog(CatalogDbContext db) : IProductCatalog
 {
     public async Task<ProductInfo?> FindAsync(Guid productId, CancellationToken cancellationToken = default) =>
-        await db.Products.AsNoTracking()
-            .Where(p => p.Id == productId)
-            .Select(p => new ProductInfo(p.Id, p.InternalCode, p.Designation, p.Name, p.BrandId, p.UnitId, p.TrackingType, p.IsActive))
-            .SingleOrDefaultAsync(cancellationToken);
+        (await FindManyAsync([productId], cancellationToken)).GetValueOrDefault(productId);
+
+    public async Task<IReadOnlyDictionary<Guid, ProductInfo>> FindManyAsync(
+        IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
+    {
+        if (productIds.Count == 0)
+        {
+            return new Dictionary<Guid, ProductInfo>();
+        }
+
+        var ids = productIds.Distinct().ToList();
+        var found = new Dictionary<Guid, ProductInfo>(ids.Count);
+        // Chunks keep the parameter count of one query well under SQL Server's limit.
+        foreach (var chunk in ids.Chunk(1000))
+        {
+            var rows = await (
+                    from p in db.Products.AsNoTracking()
+                    where chunk.Contains(p.Id)
+                    join c in db.Categories on p.CategoryId equals c.Id
+                    join u in db.Units on p.UnitId equals u.Id
+                    select new ProductInfo(
+                        p.Id, p.InternalCode, p.Designation, p.Name, p.BrandId, p.UnitId, p.TrackingType, p.IsActive,
+                        p.CategoryId, c.TracksStorageCondition, u.AllowsFraction, c.AllowsLotNumber))
+                .ToListAsync(cancellationToken);
+            foreach (var row in rows)
+            {
+                found[row.Id] = row;
+            }
+        }
+
+        return found;
+    }
 
     public Task<bool> IsActiveAsync(Guid productId, CancellationToken cancellationToken = default) =>
         db.Products.AnyAsync(p => p.Id == productId && p.IsActive, cancellationToken);

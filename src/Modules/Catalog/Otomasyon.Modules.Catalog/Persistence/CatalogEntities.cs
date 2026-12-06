@@ -31,6 +31,9 @@ internal sealed class Unit : IAuditable
 
     public string Symbol { get; set; } = string.Empty;
 
+    /// <summary>Whether stock quantities in this unit may be fractional (up to three decimals); units older than the flag were set to true.</summary>
+    public bool AllowsFraction { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public Guid? CreatedBy { get; set; }
@@ -109,6 +112,9 @@ internal sealed class Category : IAuditable
     public string CodePrefix { get; set; } = string.Empty;
 
     public bool TracksStorageCondition { get; set; }
+
+    /// <summary>Whether stock entries of the category's cards may carry an (always optional) lot number.</summary>
+    public bool AllowsLotNumber { get; set; }
 
     public int TargetMonths { get; set; } = 3;
 

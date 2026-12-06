@@ -164,6 +164,7 @@ internal sealed class CategoryWriter(CatalogDbContext db, ICompanyDirectory comp
         category.CodePrefix = prefix;
         category.ParentId = request.ParentId;
         category.TracksStorageCondition = request.TracksStorageCondition;
+        category.AllowsLotNumber = request.AllowsLotNumber;
         category.TargetMonths = request.TargetMonths;
         category.EquivalenceMode = request.EquivalenceMode;
         category.CodeScheme = request.CodeScheme;

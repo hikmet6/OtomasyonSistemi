@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Infrastructure.Persistence;
@@ -11,6 +12,7 @@ using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Catalog;
 
@@ -26,6 +28,8 @@ public static class CatalogModule
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>(), provider.GetRequiredService<EquivalenceSourceInterceptor>()));
 
         services.AddScoped<IProductCatalog, ProductCatalog>();
+        // The Inventory module registers the real answer; without it no card has stock.
+        services.TryAddScoped<IStockUsage, NoStockUsage>();
         services.AddScoped<BeltProfileSource>();
         services.AddScoped<CategoryWriter>();
         services.AddScoped<BaseCodeWriter>();

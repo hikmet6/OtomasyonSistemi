@@ -168,10 +168,11 @@ internal static class DefinitionEndpoints
 
         unit.Name = name;
         unit.Symbol = symbol;
+        unit.AllowsFraction = request.AllowsFraction;
         return null;
     }
 
-    private static UnitSummary ToSummary(Unit unit) => new(unit.Id, unit.Name, unit.Symbol);
+    private static UnitSummary ToSummary(Unit unit) => new(unit.Id, unit.Name, unit.Symbol, unit.AllowsFraction);
 
     /// <summary>Lists the brands by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
     private static async Task<IResult> ListBrandsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>

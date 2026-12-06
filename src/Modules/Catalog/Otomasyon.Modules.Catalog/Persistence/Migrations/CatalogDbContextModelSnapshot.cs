@@ -463,6 +463,9 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("AllowsLotNumber")
+                        .HasColumnType("bit");
+
                     b.Property<string>("CodePrefix")
                         .IsRequired()
                         .HasMaxLength(6)
@@ -989,6 +992,9 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("AllowsFraction")
+                        .HasColumnType("bit");
 
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uniqueidentifier");
