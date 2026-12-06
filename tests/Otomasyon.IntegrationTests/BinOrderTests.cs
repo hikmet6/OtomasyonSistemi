@@ -22,6 +22,25 @@ public sealed class BinOrderTests(OtomasyonApiFactory factory) : IClassFixture<O
     }
 
     [Fact]
+    public async Task Hyphens_and_dots_sort_in_the_database_exactly_as_in_memory()
+    {
+        // Under a case-insensitive Windows collation the hyphen is ignored at the first level, so A-2 would land among
+        // A1 and A10; the SortKey column is binary (BIN2) so SQL agrees with NaturalCode.Compare.
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var branch = await CreateBranchAsync(admin, "SIRA-NOKTA");
+        string[] created = ["A10", "A-2", "A1", "A.1", "A2", "A-10", "A.10", "A-1"];
+        foreach (var code in created)
+        {
+            await CreateBinAsync(admin, branch.Id, code);
+        }
+
+        var codes = await ShelfCodesAsync(admin, branch.Id);
+
+        Assert.Equal(created.Order(SharedKernel.NaturalCode.Comparer), codes);
+        Assert.Equal(["A-1", "A-2", "A-10", "A.1", "A.10", "A1", "A2", "A10"], codes);
+    }
+
+    [Fact]
     public async Task The_query_finds_codes_containing_it_in_any_case()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
