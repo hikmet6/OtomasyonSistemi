@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 
@@ -146,7 +147,8 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
              OrganizationPermissions.BranchesView, OrganizationPermissions.BranchesManage,
              PartiesPermissions.PartiesView, PartiesPermissions.PartiesDetails, PartiesPermissions.PartiesManage,
              CatalogPermissions.ProductsView, CatalogPermissions.ProductsManage, CatalogPermissions.DefinitionsManage, CatalogPermissions.PriceView,
-             CatalogPermissions.EquivalenceView, CatalogPermissions.EquivalenceManage, CatalogPermissions.EquivalenceExceptionsManage];
+             CatalogPermissions.EquivalenceView, CatalogPermissions.EquivalenceManage, CatalogPermissions.EquivalenceExceptionsManage,
+             InventoryPermissions.BinsView, InventoryPermissions.BinsManage, InventoryPermissions.BinsPrintLabels];
         Assert.Equal(expected.Order(StringComparer.Ordinal), catalog!.Select(p => p.Key).Order(StringComparer.Ordinal));
     }
 

@@ -1,0 +1,143 @@
+namespace Otomasyon.Modules.Inventory.Contracts;
+
+/// <summary>
+/// What a stock place is: a shelf bin (Raf) the owner codes freely, or one of the five special areas (Alan) every
+/// location has (GLOSSARY: Raf, Alan). The numbers are stored; never renumber them.
+/// </summary>
+public enum BinKind
+{
+    Shelf = 1,
+
+    /// <summary>Gelenler.</summary>
+    Incoming = 2,
+
+    /// <summary>Gidecekler.</summary>
+    Outgoing = 3,
+
+    /// <summary>Ayrılanlar; usable only where the location keeps a reserved area.</summary>
+    Reserved = 4,
+
+    /// <summary>Hasarlı.</summary>
+    Damaged = 5,
+
+    /// <summary>Yoldaki: virtual, the goods are on the road between locations; it gets no label.</summary>
+    InTransit = 6,
+}
+
+/// <summary>
+/// A bin or special area as other modules and the screens see it. <see cref="Enabled"/> is false only for the
+/// Ayrılanlar area of a location that keeps no reserved area; stock must not move into a bin that is inactive or
+/// not enabled (issue 10).
+/// </summary>
+public sealed record BinInfo(
+    Guid Id,
+    Guid BranchId,
+    string BranchCode,
+    BinKind Kind,
+    string Code,
+    string? Note,
+    bool IsActive,
+    bool Enabled);
+
+public sealed record CreateBinRequest(string Code, string? Note = null);
+
+/// <summary>Changes a shelf bin; special areas cannot be changed.</summary>
+public sealed record UpdateBinRequest(string Code, string? Note, bool IsActive);
+
+/// <summary>
+/// Opens many shelf bins from pasted text: each entry of <see cref="Codes"/> is a line, which may itself hold codes
+/// separated by commas, semicolons or tabs. <see cref="DryRun"/> only reports what would happen.
+/// </summary>
+public sealed record BinBatchRequest(IReadOnlyList<string> Codes, string? Note = null, bool DryRun = true);
+
+/// <summary>What happens to one pasted code.</summary>
+public enum BinBatchOutcome
+{
+    /// <summary>A new bin is (or would be) opened.</summary>
+    Create = 1,
+
+    /// <summary>The location already has a bin with this code; it is skipped, which is not an error.</summary>
+    Exists = 2,
+
+    /// <summary>The code breaks the rules; <see cref="BinBatchItem.Message"/> says why.</summary>
+    Invalid = 3,
+}
+
+/// <summary>One pasted code: its line (from 1), the code as it would be stored (or as typed when invalid), and the outcome.</summary>
+public sealed record BinBatchItem(int Line, string Code, BinBatchOutcome Outcome, string? Message);
+
+/// <summary>
+/// The report of a paste. <see cref="Applied"/> is true when the bins were written: never on a dry run, and never
+/// when a single line is invalid (then nothing is written).
+/// </summary>
+public sealed record BinBatchResult(IReadOnlyList<BinBatchItem> Items, int CreatedCount, bool Applied);
+
+/// <summary>
+/// A location the caller may see, with its shelf counts (special areas are not counted). <see cref="CanOperate"/> says
+/// whether the caller may open and change bins there (if the permission allows it too).
+/// </summary>
+public sealed record BinBranchSummary(
+    Guid BranchId,
+    string Code,
+    string Name,
+    bool CanOperate,
+    int ShelfCount,
+    int ActiveShelfCount);
+
+public sealed record BinLabelRequest(IReadOnlyList<Guid> BinIds);
+
+/// <summary>
+/// The content of one label: <see cref="Payload"/> is the QR text (<c>B:MAGAZA:AB01</c>) and <see cref="Svg"/> the QR
+/// code drawn as a scalable SVG. How many copies, which sheet and where they go is the screen's business.
+/// </summary>
+public sealed record BinLabelInfo(Guid BinId, string BranchCode, string BranchName, BinKind Kind, string Code, string Payload, string Svg);
+
+/// <summary>
+/// Reads bins for other modules (ADR 0001): stock (issue 10) checks a bin before moving goods, search (issue 08)
+/// opens the bin a label names. It does not check the caller's access to the location; the calling endpoint does.
+/// </summary>
+public interface IBinDirectory
+{
+    Task<BinInfo?> FindAsync(Guid binId, CancellationToken cancellationToken = default);
+
+    /// <summary>The bin with this code at the location with this code (both compared in capitals); null if either is unknown.</summary>
+    Task<BinInfo?> FindByCodeAsync(string branchCode, string binCode, CancellationToken cancellationToken = default);
+
+    /// <summary>A location's bins: special areas first, then shelves in natural code order.</summary>
+    Task<IReadOnlyList<BinInfo>> ListAsync(
+        Guid branchId, IReadOnlyCollection<BinKind>? kinds = null, bool includeInactive = true, CancellationToken cancellationToken = default);
+}
+
+/// <summary>The fixed codes of the special areas; a shelf bin can never take one of them.</summary>
+public static class BinAreas
+{
+    public const string IncomingCode = "GELENLER";
+    public const string OutgoingCode = "GIDECEKLER";
+    public const string ReservedCode = "AYRILANLAR";
+    public const string DamagedCode = "HASARLI";
+    public const string InTransitCode = "YOLDAKI";
+
+    /// <summary>The special areas every location has, in the order the screens list them.</summary>
+    public static readonly IReadOnlyList<BinKind> Kinds = [BinKind.Incoming, BinKind.Outgoing, BinKind.Reserved, BinKind.Damaged, BinKind.InTransit];
+
+    public static bool IsArea(BinKind kind) => kind is not BinKind.Shelf;
+
+    /// <summary>The fixed code of a special area.</summary>
+    public static string CodeOf(BinKind kind) => kind switch
+    {
+        BinKind.Incoming => IncomingCode,
+        BinKind.Outgoing => OutgoingCode,
+        BinKind.Reserved => ReservedCode,
+        BinKind.Damaged => DamagedCode,
+        BinKind.InTransit => InTransitCode,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "A shelf bin has no fixed code."),
+    };
+}
+
+/// <summary>Permission keys owned by the Inventory module.</summary>
+public static class InventoryPermissions
+{
+    public const string BinsView = "Inventory.Bins.View";
+    public const string BinsManage = "Inventory.Bins.Manage";
+    public const string BinsPrintLabels = "Inventory.Bins.PrintLabels";
+}

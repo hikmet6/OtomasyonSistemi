@@ -1,0 +1,47 @@
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+
+namespace Otomasyon.Modules.Inventory;
+
+public static class InventoryModule
+{
+    public static IServiceCollection AddInventoryModule(this IServiceCollection services, IConfiguration configuration)
+    {
+        var connectionString = configuration.GetConnectionString("Otomasyon")
+            ?? throw new InvalidOperationException("ConnectionStrings:Otomasyon is not configured.");
+
+        services.AddDbContext<InventoryDbContext>((provider, options) => options
+            .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", InventoryDbContext.Schema))
+            .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
+
+        services.AddSingleton(new PermissionDefinition(
+            InventoryPermissions.BinsView, "Stok", "Raflar", "Görüntüle",
+            "Lokasyonların raflarını ve özel alanlarını görür; raf etiketini çözümler", StartingRoles.NonAdministrators));
+        services.AddSingleton(new PermissionDefinition(
+            InventoryPermissions.BinsManage, "Stok", "Raflar", "Yönet",
+            "Raf açar (tek tek, liste ya da aralıkla), kodunu ve notunu düzenler, pasife alır, siler",
+            [StartingRoles.BranchManager]));
+        services.AddSingleton(new PermissionDefinition(
+            InventoryPermissions.BinsPrintLabels, "Stok", "Raf Etiketleri", "Yazdır",
+            "Raf ve alan etiketlerini (QR) hazırlar ve yazdırır", [StartingRoles.BranchManager, StartingRoles.Warehouse]));
+
+        return services;
+    }
+
+    /// <summary>Maps the module's endpoints under the host's <c>/api</c> group.</summary>
+    public static IEndpointRouteBuilder MapInventoryEndpoints(this IEndpointRouteBuilder api) => api;
+
+    /// <summary>Applies the module's migrations. Runs after the Organization module, whose locations it reads.</summary>
+    public static async Task InitializeInventoryModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        await db.Database.MigrateAsync(cancellationToken);
+    }
+}
