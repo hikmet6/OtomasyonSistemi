@@ -7,6 +7,7 @@ using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Inventory;
 
@@ -25,6 +26,8 @@ public static class InventoryModule
         services.AddScoped<IBinDirectory>(provider => provider.GetRequiredService<BinDirectory>());
         services.AddScoped<BinWriter>();
         services.AddScoped<BinAccess>();
+        services.AddScoped<BinAreaProvisioner>();
+        services.AddScoped<IBranchCreatedHandler>(provider => provider.GetRequiredService<BinAreaProvisioner>());
         // Issue 10 registers the real answer; until then no bin holds stock.
         services.TryAddScoped<IBinUsage, NoBinUsage>();
 
@@ -49,11 +52,17 @@ public static class InventoryModule
         return api;
     }
 
-    /// <summary>Applies the module's migrations. Runs after the Organization module, whose locations it reads.</summary>
+    /// <summary>
+    /// Applies the module's migrations and opens the special areas a location misses. Runs after the Organization
+    /// module, whose locations it reads.
+    /// </summary>
     public static async Task InitializeInventoryModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         await db.Database.MigrateAsync(cancellationToken);
+
+        // Locations created before this module existed, or whose hook failed, get their special areas now.
+        await scope.ServiceProvider.GetRequiredService<BinAreaProvisioner>().EnsureAllAsync(cancellationToken);
     }
 }

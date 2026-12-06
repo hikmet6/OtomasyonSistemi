@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Organization.Persistence;
@@ -65,6 +66,8 @@ internal static class BranchEndpoints
         ICompanyDirectory company,
         ClaimsPrincipal user,
         IAuthorizationService authorization,
+        IEnumerable<IBranchCreatedHandler> handlers,
+        ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {
         // The invariant culture keeps an i an i; Turkish casing would turn it into İ.
@@ -99,7 +102,29 @@ internal static class BranchEndpoints
             return ApiProblems.Validation("code", "Bu kodlu bir lokasyon zaten var.");
         }
 
+        await NotifyCreatedAsync(BranchDirectory.ToInfo(branch), handlers, loggers, cancellationToken);
         return Results.Created($"/api/branches/{branch.Id}", await ForCallerAsync(branch, user, authorization));
+    }
+
+    /// <summary>
+    /// Runs the other modules' hooks for a saved location. The location stays created whatever they do: each module
+    /// keeps its own database and repairs what a failed hook left out, so a failure is only logged.
+    /// </summary>
+    private static async Task NotifyCreatedAsync(
+        BranchInfo branch, IEnumerable<IBranchCreatedHandler> handlers, ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        foreach (var handler in handlers)
+        {
+            try
+            {
+                await handler.HandleAsync(branch, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                loggers.CreateLogger(typeof(BranchEndpoints)).LogError(
+                    exception, "Location {BranchCode} was created but the {Handler} hook failed.", branch.Code, handler.GetType().Name);
+            }
+        }
     }
 
     private static async Task<IResult> UpdateAsync(

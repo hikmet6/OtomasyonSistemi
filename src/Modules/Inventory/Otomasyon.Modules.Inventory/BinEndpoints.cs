@@ -31,6 +31,7 @@ internal static class BinEndpoints
         IBranchDirectory branches,
         BinAccess access,
         InventoryDbContext db,
+        BinAreaProvisioner areas,
         CancellationToken cancellationToken)
     {
         var branch = await branches.FindAsync(branchId, cancellationToken);
@@ -43,6 +44,9 @@ internal static class BinEndpoints
         {
             return ApiProblems.Forbidden(ApiProblems.NoBranchAccess);
         }
+
+        // Self-repair: a location whose creation hook failed gets its areas the first time it is looked at.
+        await areas.EnsureAsync(branchId, cancellationToken);
 
         var query = db.Bins.AsNoTracking().Where(b => b.BranchId == branchId);
         if (kind is { } wanted)

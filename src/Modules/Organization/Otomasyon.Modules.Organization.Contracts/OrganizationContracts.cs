@@ -64,3 +64,14 @@ public static class OrganizationPermissions
     public const string BranchesView = "Organization.Branches.View";
     public const string BranchesManage = "Organization.Branches.Manage";
 }
+
+/// <summary>
+/// Told about a location right after it is saved, so another module can set up what every location needs (the
+/// Inventory module opens its special areas). A plain hook, not an event bus: handlers run in the creating request,
+/// a failing handler is logged and the location is still created, so each handler must also repair itself
+/// (the Inventory module fills in missing areas at startup and when a location's bins are listed).
+/// </summary>
+public interface IBranchCreatedHandler
+{
+    Task HandleAsync(BranchInfo branch, CancellationToken cancellationToken);
+}
