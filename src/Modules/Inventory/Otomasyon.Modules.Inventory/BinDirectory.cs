@@ -5,8 +5,12 @@ using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Inventory;
 
-/// <summary>Reads bins as <see cref="BinInfo"/>, with their location's code; no access check (the endpoints do that).</summary>
-internal sealed class BinDirectory(InventoryDbContext db, IBranchDirectory branches) : IBinDirectory
+/// <summary>
+/// Reads bins as <see cref="BinInfo"/>, with their location's code; no access check (the endpoints do that). A question
+/// about a special area first fills in the location's missing areas (the same idempotent repair as the Raflar list), so
+/// stock (10) and Raf Sorgula (08) never miss an area because a location's creation hook failed.
+/// </summary>
+internal sealed class BinDirectory(InventoryDbContext db, IBranchDirectory branches, BinAreaProvisioner areas) : IBinDirectory
 {
     public async Task<BinInfo?> FindAsync(Guid binId, CancellationToken cancellationToken = default)
     {
@@ -31,6 +35,12 @@ internal sealed class BinDirectory(InventoryDbContext db, IBranchDirectory branc
         }
 
         var bin = await db.Bins.AsNoTracking().SingleOrDefaultAsync(b => b.BranchId == branch.Id && b.Code == binKey, cancellationToken);
+        if (bin is null && BinAreas.Kinds.Any(kind => BinAreas.CodeOf(kind) == binKey))
+        {
+            await areas.EnsureAsync(branch.Id, cancellationToken);
+            bin = await db.Bins.AsNoTracking().SingleOrDefaultAsync(b => b.BranchId == branch.Id && b.Code == binKey, cancellationToken);
+        }
+
         return bin is null ? null : ToInfo(bin, branch);
     }
 
@@ -41,6 +51,11 @@ internal sealed class BinDirectory(InventoryDbContext db, IBranchDirectory branc
         if (branch is null)
         {
             return [];
+        }
+
+        if (kinds is not { Count: > 0 } || kinds.Any(BinAreas.IsArea))
+        {
+            await areas.EnsureAsync(branchId, cancellationToken);
         }
 
         var query = db.Bins.AsNoTracking().Where(b => b.BranchId == branchId);

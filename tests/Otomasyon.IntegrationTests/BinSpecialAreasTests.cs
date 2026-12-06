@@ -80,6 +80,28 @@ public sealed class BinSpecialAreasTests(OtomasyonApiFactory factory) : IClassFi
     }
 
     [Fact]
+    public async Task The_bin_directory_fills_in_areas_that_went_missing_before_it_answers()
+    {
+        // Stock (10) and Raf Sorgula (08) read areas through IBinDirectory; a location whose hook failed must not wait
+        // for a restart or for someone to open its Raflar page.
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var branch = await CreateBranchAsync(admin, "ALAN-9");
+        await DeleteAreasAsync(branch.Id, BinAreas.Kinds.ToArray());
+
+        using var scope = factory.Services.CreateScope();
+        var directory = scope.ServiceProvider.GetRequiredService<IBinDirectory>();
+        var incoming = await directory.FindByCodeAsync("ALAN-9", "GELENLER", Ct);
+        await DeleteAreasAsync(branch.Id, BinKind.Damaged);
+        var listed = await directory.ListAsync(branch.Id, [BinKind.Damaged], cancellationToken: Ct);
+        var unknown = await directory.FindByCodeAsync("ALAN-9", "YOK1", Ct);
+
+        Assert.Equal(BinKind.Incoming, incoming!.Kind);
+        Assert.Equal(["HASARLI"], listed.Select(b => b.Code));
+        Assert.Null(unknown);
+        Assert.Equal(AreaCodes, (await StoredAsync(branch.Id)).Select(b => b.Code));
+    }
+
+    [Fact]
     public async Task Startup_fills_in_the_areas_of_every_location()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
