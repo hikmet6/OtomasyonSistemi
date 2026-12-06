@@ -7,6 +7,7 @@ using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Inventory;
@@ -27,6 +28,7 @@ public static class InventoryModule
         services.AddScoped<BinWriter>();
         services.AddScoped<BinAccess>();
         services.AddScoped<BinAreaProvisioner>();
+        services.AddScoped<StorageConditionSeeder>();
         services.AddScoped<IBranchCreatedHandler>(provider => provider.GetRequiredService<BinAreaProvisioner>());
         // Issue 10 registers the real answer; until then no bin holds stock.
         services.TryAddScoped<IBinUsage, NoBinUsage>();
@@ -65,5 +67,6 @@ public static class InventoryModule
 
         // Locations created before this module existed, or whose hook failed, get their special areas now.
         await scope.ServiceProvider.GetRequiredService<BinAreaProvisioner>().EnsureAllAsync(cancellationToken);
+        await scope.ServiceProvider.GetRequiredService<StorageConditionSeeder>().SeedAsync(cancellationToken);
     }
 }

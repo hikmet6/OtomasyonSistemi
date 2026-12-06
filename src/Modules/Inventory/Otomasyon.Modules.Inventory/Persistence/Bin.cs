@@ -29,6 +29,12 @@ internal sealed class Bin : IAuditable
     /// <summary>An inactive shelf keeps its code (it cannot be opened again) and takes no new stock; areas are always active.</summary>
     public bool IsActive { get; set; } = true;
 
+    /// <summary>
+    /// The count (Sayım, issue 12) holding the bin; while set, no goods go out of it (<c>Stock.CountLockPolicy</c>). No
+    /// foreign key: the count belongs to issue 12.
+    /// </summary>
+    public Guid? CountLockId { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public Guid? CreatedBy { get; set; }

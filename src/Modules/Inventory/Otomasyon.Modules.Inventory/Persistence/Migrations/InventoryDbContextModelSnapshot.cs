@@ -23,6 +23,76 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.Batch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CostCurrency")
+                        .HasMaxLength(3)
+                        .IsUnicode(false)
+                        .HasColumnType("char(3)")
+                        .IsFixedLength();
+
+                    b.Property<decimal?>("CostRate")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<string>("LotNo")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ReceiptDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("SourceDocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("SourceDocumentKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId", "Fingerprint")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Batches_ProductId_Fingerprint");
+
+                    b.HasIndex("ProductId", "ReceiptDate");
+
+                    b.ToTable("Batches", "inventory");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.Bin", b =>
                 {
                     b.Property<Guid>("Id")
@@ -38,6 +108,9 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasColumnType("nvarchar(20)");
 
                     b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CountLockId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -77,6 +150,366 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.HasIndex("BranchId", "Kind", "SortKey");
 
                     b.ToTable("Bins", "inventory");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.StockMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("DocumentKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid?>("PartyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte[]>("RequestHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid?>("ReversesMovementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("ReversesMovementId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_StockMovements_ReversesMovementId")
+                        .HasFilter("[ReversesMovementId] IS NOT NULL");
+
+                    b.HasIndex("CompanyId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_StockMovements_CompanyId_IdempotencyKey")
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
+
+                    b.HasIndex("DocumentKind", "DocumentId");
+
+                    b.ToTable("StockMovements", "inventory", t =>
+                        {
+                            t.HasTrigger("TR_StockMovements_Immutable");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.StockMovementLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("EnteredQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid?>("EnteredUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("FromBinId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("FromConditionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("FromDocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("FromDocumentKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("MovementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PriceCurrency")
+                        .HasMaxLength(3)
+                        .IsUnicode(false)
+                        .HasColumnType("char(3)")
+                        .IsFixedLength();
+
+                    b.Property<decimal?>("PriceRate")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid?>("ToBinId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ToConditionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ToDocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("ToDocumentKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<decimal?>("UnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId");
+
+                    b.HasIndex("FromBinId")
+                        .HasFilter("[FromBinId] IS NOT NULL");
+
+                    b.HasIndex("FromConditionId");
+
+                    b.HasIndex("ToBinId")
+                        .HasFilter("[ToBinId] IS NOT NULL");
+
+                    b.HasIndex("ToConditionId");
+
+                    b.HasIndex("MovementId", "LineNo")
+                        .IsUnique();
+
+                    b.HasIndex("ProductId", "Id");
+
+                    b.ToTable("StockMovementLines", "inventory", t =>
+                        {
+                            t.HasTrigger("TR_StockMovementLines_Immutable");
+
+                            t.HasCheckConstraint("CK_StockMovementLines_Place", "[FromBinId] IS NOT NULL OR [ToBinId] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_StockMovementLines_Quantity", "[Quantity] > 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.StockQuant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BinId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("BinKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ConditionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("DocumentKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId");
+
+                    b.HasIndex("BinId")
+                        .HasDatabaseName("IX_StockQuants_BinId_Stocked")
+                        .HasFilter("[Quantity] > 0");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("BinId"), new[] { "ProductId", "BatchId", "ConditionId", "Quantity" });
+
+                    b.HasIndex("ConditionId");
+
+                    b.HasIndex("ProductId")
+                        .HasDatabaseName("IX_StockQuants_ProductId_Stocked")
+                        .HasFilter("[Quantity] > 0");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ProductId"), new[] { "BranchId", "BinKind", "ConditionId", "Quantity" });
+
+                    b.HasIndex("ProductId", "BinId", "BatchId", "ConditionId", "DocumentKind", "DocumentId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_StockQuants_Key");
+
+                    b.ToTable("StockQuants", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_StockQuants_Quantity", "[Quantity] >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.StorageCondition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsUnspecified")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SearchKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_StorageConditions_Unspecified")
+                        .HasFilter("[IsUnspecified] = 1");
+
+                    b.HasIndex("CompanyId", "SearchKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_StorageConditions_CompanyId_SearchKey");
+
+                    b.ToTable("StorageConditions", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_StorageConditions_Priority", "[Priority] BETWEEN 1 AND 99");
+                        });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.StockMovementLine", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Batch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Bin", null)
+                        .WithMany()
+                        .HasForeignKey("FromBinId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.StorageCondition", null)
+                        .WithMany()
+                        .HasForeignKey("FromConditionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.StockMovement", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("MovementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Bin", null)
+                        .WithMany()
+                        .HasForeignKey("ToBinId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.StorageCondition", null)
+                        .WithMany()
+                        .HasForeignKey("ToConditionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.StockQuant", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Batch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Bin", null)
+                        .WithMany()
+                        .HasForeignKey("BinId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.StorageCondition", null)
+                        .WithMany()
+                        .HasForeignKey("ConditionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.StockMovement", b =>
+                {
+                    b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618
         }

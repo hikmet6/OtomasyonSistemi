@@ -34,9 +34,11 @@ public sealed class AuditingInterceptor(ICurrentUser currentUser, TimeProvider c
         {
             switch (entry.State)
             {
+                // Work without a request user (a background job, a service called directly) may name the user it acts
+                // for; the request user, when there is one, always wins.
                 case EntityState.Added:
                     entry.Entity.CreatedAt = now;
-                    entry.Entity.CreatedBy = userId;
+                    entry.Entity.CreatedBy = userId ?? entry.Entity.CreatedBy;
                     break;
 
                 // Anonymous writes (for example a failed sign-in counting attempts) are bookkeeping,

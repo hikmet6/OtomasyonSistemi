@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Persistence;
 
@@ -9,7 +11,47 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     /// <summary>The unique index on a location's codes; a duplicate code breaks it.</summary>
     public const string BranchCodeIndex = "IX_Bins_BranchId_Code";
 
+    /// <summary>One balance per product, bin, batch, condition and document; a concurrent first entry of the same key breaks it.</summary>
+    public const string QuantKeyIndex = "IX_StockQuants_Key";
+
+    /// <summary>One batch per product and fingerprint.</summary>
+    public const string BatchFingerprintIndex = "IX_Batches_ProductId_Fingerprint";
+
+    /// <summary>One movement per idempotency key.</summary>
+    public const string IdempotencyIndex = "IX_StockMovements_CompanyId_IdempotencyKey";
+
+    /// <summary>A movement is reversed at most once.</summary>
+    public const string ReversalIndex = "IX_StockMovements_ReversesMovementId";
+
+    public const string ConditionNameIndex = "IX_StorageConditions_CompanyId_SearchKey";
+
+    public const string MovementsTrigger = "TR_StockMovements_Immutable";
+
+    public const string LinesTrigger = "TR_StockMovementLines_Immutable";
+
     public DbSet<Bin> Bins => Set<Bin>();
+
+    public DbSet<StorageCondition> StorageConditions => Set<StorageCondition>();
+
+    public DbSet<Batch> Batches => Set<Batch>();
+
+    public DbSet<StockQuant> StockQuants => Set<StockQuant>();
+
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+
+    public DbSet<StockMovementLine> StockMovementLines => Set<StockMovementLine>();
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        GuardLedger();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        GuardLedger();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -26,5 +68,113 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             bin.HasIndex(b => new { b.BranchId, b.Code }).IsUnique().HasDatabaseName(BranchCodeIndex);
             bin.HasIndex(b => new { b.BranchId, b.Kind, b.SortKey });
         });
+
+        builder.Entity<StorageCondition>(condition =>
+        {
+            condition.HasKey(c => c.Id);
+            condition.Property(c => c.Id).ValueGeneratedNever();
+            condition.Property(c => c.Name).HasMaxLength(StorageConditionRules.NameLength).IsRequired();
+            condition.Property(c => c.SearchKey).HasMaxLength(StorageConditionRules.NameLength).IsRequired();
+            condition.HasIndex(c => new { c.CompanyId, c.SearchKey }).IsUnique().HasDatabaseName(ConditionNameIndex);
+            condition.HasIndex(c => c.CompanyId).IsUnique().HasFilter("[IsDefault] = 1").HasDatabaseName("IX_StorageConditions_Default");
+            condition.HasIndex(c => c.CompanyId).IsUnique().HasFilter("[IsUnspecified] = 1").HasDatabaseName("IX_StorageConditions_Unspecified");
+            condition.ToTable(t => t.HasCheckConstraint(
+                "CK_StorageConditions_Priority", $"[Priority] BETWEEN {StorageConditionRules.MinPriority} AND {StorageConditionRules.MaxPriority}"));
+        });
+
+        builder.Entity<Batch>(batch =>
+        {
+            batch.HasKey(b => b.Id);
+            batch.Property(b => b.Id).ValueGeneratedNever();
+            batch.Property(b => b.LotNo).HasMaxLength(MovementRules.LotLength);
+            batch.Property(b => b.SourceDocumentKind).HasConversion<byte>();
+            batch.Property(b => b.UnitCost).HasPrecision(18, 4);
+            batch.Property(b => b.CostCurrency).HasMaxLength(3).IsFixedLength().IsUnicode(false);
+            batch.Property(b => b.CostRate).HasPrecision(18, 6);
+            batch.Property(b => b.Fingerprint).HasMaxLength(32).IsFixedLength().IsRequired();
+            batch.HasIndex(b => new { b.ProductId, b.Fingerprint }).IsUnique().HasDatabaseName(BatchFingerprintIndex);
+            batch.HasIndex(b => new { b.ProductId, b.ReceiptDate });
+        });
+
+        builder.Entity<StockQuant>(quant =>
+        {
+            quant.HasKey(q => q.Id);
+            quant.Property(q => q.Id).ValueGeneratedNever();
+            quant.Property(q => q.BinKind).HasConversion<byte>();
+            quant.Property(q => q.DocumentKind).HasConversion<byte>();
+            quant.Property(q => q.Quantity).HasPrecision(18, 3);
+            quant.Property(q => q.RowVersion).IsRowVersion();
+            quant.HasOne<Bin>().WithMany().HasForeignKey(q => q.BinId).OnDelete(DeleteBehavior.Restrict);
+            quant.HasOne<Batch>().WithMany().HasForeignKey(q => q.BatchId).OnDelete(DeleteBehavior.Restrict);
+            quant.HasOne<StorageCondition>().WithMany().HasForeignKey(q => q.ConditionId).OnDelete(DeleteBehavior.Restrict);
+            quant.HasIndex(q => new { q.ProductId, q.BinId, q.BatchId, q.ConditionId, q.DocumentKind, q.DocumentId })
+                .IsUnique().HasDatabaseName(QuantKeyIndex);
+            // One scan answers a product's stock per location (search, issue 08).
+            quant.HasIndex(q => q.ProductId).HasFilter("[Quantity] > 0").HasDatabaseName("IX_StockQuants_ProductId_Stocked")
+                .IncludeProperties(q => new { q.BranchId, q.BinKind, q.ConditionId, q.Quantity });
+            // A bin's contents and whether a bin holds stock.
+            quant.HasIndex(q => q.BinId).HasFilter("[Quantity] > 0").HasDatabaseName("IX_StockQuants_BinId_Stocked")
+                .IncludeProperties(q => new { q.ProductId, q.BatchId, q.ConditionId, q.Quantity });
+            quant.ToTable(t => t.HasCheckConstraint("CK_StockQuants_Quantity", "[Quantity] >= 0"));
+        });
+
+        builder.Entity<StockMovement>(movement =>
+        {
+            movement.HasKey(m => m.Id);
+            movement.Property(m => m.Id).ValueGeneratedNever();
+            movement.Property(m => m.Kind).HasConversion<byte>();
+            movement.Property(m => m.Reason).HasMaxLength(MovementRules.ReasonLength);
+            movement.Property(m => m.Note).HasMaxLength(MovementRules.NoteLength);
+            movement.Property(m => m.DocumentKind).HasConversion<byte>();
+            movement.Property(m => m.IdempotencyKey).HasMaxLength(MovementRules.KeyLength);
+            movement.Property(m => m.RequestHash).HasMaxLength(32).IsFixedLength();
+            movement.HasMany(m => m.Lines).WithOne().HasForeignKey(l => l.MovementId).OnDelete(DeleteBehavior.Restrict);
+            movement.HasIndex(m => new { m.CompanyId, m.IdempotencyKey }).IsUnique()
+                .HasFilter("[IdempotencyKey] IS NOT NULL").HasDatabaseName(IdempotencyIndex);
+            movement.HasIndex(m => m.ReversesMovementId).IsUnique().HasFilter("[ReversesMovementId] IS NOT NULL").HasDatabaseName(ReversalIndex);
+            movement.HasIndex(m => m.CreatedAt);
+            movement.HasIndex(m => new { m.DocumentKind, m.DocumentId });
+            movement.ToTable(t => t.HasTrigger(MovementsTrigger));
+        });
+
+        builder.Entity<StockMovementLine>(line =>
+        {
+            line.HasKey(l => l.Id);
+            line.Property(l => l.Id).ValueGeneratedNever();
+            line.Property(l => l.Quantity).HasPrecision(18, 3);
+            line.Property(l => l.EnteredQuantity).HasPrecision(18, 3);
+            line.Property(l => l.FromDocumentKind).HasConversion<byte>();
+            line.Property(l => l.ToDocumentKind).HasConversion<byte>();
+            line.Property(l => l.UnitPrice).HasPrecision(18, 4);
+            line.Property(l => l.PriceCurrency).HasMaxLength(3).IsFixedLength().IsUnicode(false);
+            line.Property(l => l.PriceRate).HasPrecision(18, 6);
+            line.HasOne<Bin>().WithMany().HasForeignKey(l => l.FromBinId).OnDelete(DeleteBehavior.Restrict);
+            line.HasOne<Bin>().WithMany().HasForeignKey(l => l.ToBinId).OnDelete(DeleteBehavior.Restrict);
+            line.HasOne<Batch>().WithMany().HasForeignKey(l => l.BatchId).OnDelete(DeleteBehavior.Restrict);
+            line.HasOne<StorageCondition>().WithMany().HasForeignKey(l => l.FromConditionId).OnDelete(DeleteBehavior.Restrict);
+            line.HasOne<StorageCondition>().WithMany().HasForeignKey(l => l.ToConditionId).OnDelete(DeleteBehavior.Restrict);
+            line.HasIndex(l => new { l.ProductId, l.Id });
+            line.HasIndex(l => l.FromBinId).HasFilter("[FromBinId] IS NOT NULL");
+            line.HasIndex(l => l.ToBinId).HasFilter("[ToBinId] IS NOT NULL");
+            line.HasIndex(l => new { l.MovementId, l.LineNo }).IsUnique();
+            line.ToTable(t =>
+            {
+                t.HasTrigger(LinesTrigger);
+                t.HasCheckConstraint("CK_StockMovementLines_Quantity", "[Quantity] > 0");
+                t.HasCheckConstraint("CK_StockMovementLines_Place", "[FromBinId] IS NOT NULL OR [ToBinId] IS NOT NULL");
+            });
+        });
+    }
+
+    /// <summary>The ledger is append-only (ADR 0003): a changed or removed movement or line fails the save before it reaches the database.</summary>
+    private void GuardLedger()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.Entity is StockMovement or StockMovementLine && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new InvalidOperationException("Stock movements cannot be changed or deleted; post a reversal instead.");
+            }
+        }
     }
 }
