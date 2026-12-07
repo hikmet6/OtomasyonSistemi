@@ -10,7 +10,7 @@ namespace Otomasyon.IntegrationTests;
 /// <summary>
 /// The posting under real SQL Server concurrency (issue 10, ADR 0007). Every scenario runs at least 20 rounds; the
 /// runners start together at an async barrier, so the races happen without sleeps. No exception may escape: an
-/// exception in a runner fails the test.
+/// exception in a runner fails the test. After every round the ledger and the balances must agree key by key.
 /// </summary>
 public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
@@ -34,6 +34,7 @@ public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassF
             Assert.Equal(11, outcomes.Count(o => o.Failure?.Code == PostingFailureCode.InsufficientStock));
             Assert.Equal(0m, await world.QuantityAsync(product.Id, "A-01"));
             Assert.Equal(5, (await world.LinesAsync(product.Id)).Count(l => l.FromBinId is not null));
+            await world.AssertLedgerMatchesBalancesAsync(product.Id);
         }
     }
 
@@ -59,6 +60,8 @@ public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassF
 
         Assert.Equal(1000m - (Rounds * 4), await world.QuantityAsync(first.Id, "A-01"));
         Assert.Equal(1000m - (Rounds * 4), await world.QuantityAsync(second.Id, "A-02"));
+        await world.AssertLedgerMatchesBalancesAsync(first.Id);
+        await world.AssertLedgerMatchesBalancesAsync(second.Id);
     }
 
     [Fact]
@@ -75,6 +78,7 @@ public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassF
             Assert.All(outcomes, o => Assert.True(o.Succeeded, o.Failure?.Message));
             var quant = Assert.Single(await world.QuantsAsync(product.Id));
             Assert.Equal(16m * 17 / 2, quant.Quantity);
+            await world.AssertLedgerMatchesBalancesAsync(product.Id);
         }
     }
 
@@ -95,10 +99,11 @@ public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassF
             var quants = await world.QuantsAsync(product.Id);
             var taken = (await world.LinesAsync(product.Id)).Where(l => l.FromBinId is not null).Sum(l => l.Quantity);
             Assert.All(quants, q => Assert.True(q.Quantity >= 0));
-            Assert.All(outcomes.Where(o => !o.Succeeded), o => Assert.Contains(o.Failure!.Code, new[] { PostingFailureCode.InsufficientStock, PostingFailureCode.Conflict }));
+            Assert.All(outcomes.Where(o => !o.Succeeded), o => Assert.Equal(PostingFailureCode.InsufficientStock, o.Failure!.Code));
             Assert.Equal(outcomes.Count(o => o.Succeeded) * 2m, taken);
             Assert.Equal(12m - taken, quants.Sum(q => q.Quantity));
             Assert.Equal(6, outcomes.Count(o => o.Succeeded));
+            await world.AssertLedgerMatchesBalancesAsync(product.Id);
         }
     }
 
@@ -129,6 +134,7 @@ public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassF
             Assert.False(!active && stock > 0, $"Round {round}: the bin ended inactive with {stock} in it.");
             Assert.Equal(active, results[1] == HttpStatusCode.BadRequest);
             Assert.Equal(stock > 0, results[0] == HttpStatusCode.OK);
+            await world.AssertLedgerMatchesBalancesAsync(product.Id);
         }
     }
 
@@ -155,6 +161,7 @@ public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassF
             });
 
             Assert.False(!await BinIsActiveAsync(bin.Id) && await StockInBinAsync(bin.Id) > 0, $"Round {round}: the bin ended inactive with stock in it.");
+            await world.AssertLedgerMatchesBalancesAsync(product.Id);
         }
     }
 
@@ -177,6 +184,106 @@ public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassF
             var quants = await world.QuantsAsync(product.Id);
             Assert.Equal(2, quants.Count);
             Assert.Single(quants.Select(q => q.BatchId).Distinct());
+            await world.AssertLedgerMatchesBalancesAsync(product.Id);
+        }
+    }
+
+    [Fact]
+    public async Task G_Sixteen_picked_exits_over_sixteen_balances_of_one_all_go_through()
+    {
+        var shelves = Enumerable.Range(1, 16).Select(i => $"P-{i:00}").ToArray();
+        var world = await StockWorld.CreateAsync(factory, true, shelves);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var product = await world.BearingAsync();
+            await world.PostedAsync(new PostingRequest(
+                MovementKind.Receipt,
+                [.. shelves.Select(s => new PostingLine(product.Id, 1, To: new StockTarget(world.Bin(s).Id), Batch: world.Bought(new DateOnly(2026, 1, 1))))]));
+
+            // Every racer aims at the same first balance; one that loses picks again while stock is left instead of answering "busy".
+            var outcomes = await StartLine.RunAsync(16, _ =>
+                world.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 1, branchId: world.Branch.Id)])));
+
+            Assert.All(outcomes, o => Assert.True(o.Succeeded, $"round {round}: {o.Failure}"));
+            Assert.All(await world.QuantsAsync(product.Id), q => Assert.Equal(0m, q.Quantity));
+            await world.AssertLedgerMatchesBalancesAsync(product.Id);
+        }
+    }
+
+    [Fact]
+    public async Task H_A_reversal_racing_an_exit_and_another_reversal_lets_exactly_one_through()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        for (var round = 0; round < Rounds; round++)
+        {
+            var product = await world.BearingAsync();
+            var entry = await world.ReceiveAsync(product.Id, "A-01", 5);
+
+            var outcomes = await StartLine.RunAsync(3, i => i == 0
+                ? world.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 5, branchId: world.Branch.Id)]))
+                : world.ReverseAsync(entry.MovementId, "Yanlış giriş"));
+
+            Assert.Single(outcomes, o => o.Succeeded);
+            Assert.All(outcomes.Where(o => !o.Succeeded), o => Assert.True(
+                o.Failure!.Code == PostingFailureCode.InsufficientStock || o.Failure.Message == StockPosting.AlreadyReversedMessage, o.Failure.ToString()));
+            Assert.Equal(0m, await world.QuantityAsync(product.Id, "A-01"));
+            await world.AssertLedgerMatchesBalancesAsync(product.Id);
+        }
+    }
+
+    [Fact]
+    public async Task I_A_mixed_workload_keeps_the_ledger_and_the_balances_equal()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02", "A-03");
+        var product = await world.BearingAsync();
+        var reservation = new DocumentRef(DocumentKind.Reservation, Guid.NewGuid());
+        await world.ReceiveAsync(product.Id, "A-01", 50, new DateOnly(2026, 1, 1), world.Open);
+        await world.ReceiveAsync(product.Id, "A-02", 50, new DateOnly(2026, 2, 1), world.Boxed);
+        await world.ReceiveAsync(product.Id, "A-03", 50, new DateOnly(2026, 3, 1));
+        var posted = new System.Collections.Concurrent.ConcurrentBag<Guid>();
+        var bins = new[] { "A-01", "A-02", "A-03" };
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var known = posted.ToArray();
+            await StartLine.RunAsync(12, async i =>
+            {
+                var random = new Random((round * 100) + i);
+                var a = world.Bin(bins[random.Next(3)]).Id;
+                var b = world.Bin(bins[random.Next(3)]).Id;
+                var outcome = (i % 8) switch
+                {
+                    0 => await world.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, random.Next(1, 4), branchId: world.Branch.Id)])),
+                    1 => await world.PostAsync(new PostingRequest(MovementKind.Move,
+                        [new PostingLine(product.Id, random.Next(1, 4), From: new StockSource(BinId: a), To: new StockTarget(a == b ? world.Area(BinKind.Incoming).Id : b))])),
+                    2 => await world.PostAsync(new PostingRequest(MovementKind.ConditionChange,
+                        [new PostingLine(product.Id, random.Next(1, 3), From: new StockSource(BinId: a, ConditionId: world.Boxed), To: new StockTarget(a, world.Open))])),
+                    3 => await world.PostAsync(new PostingRequest(MovementKind.Reserve,
+                        [new PostingLine(product.Id, random.Next(1, 3), From: new StockSource(world.Branch.Id), To: new StockTarget(world.Area(BinKind.Reserved).Id, null, reservation))])),
+                    4 => await world.PostAsync(new PostingRequest(MovementKind.Unreserve,
+                        [new PostingLine(product.Id, 1, From: new StockSource(world.Branch.Id, Document: reservation), To: new StockTarget(a))])),
+                    5 => await world.PostAsync(new PostingRequest(MovementKind.MarkDamaged,
+                        [new PostingLine(product.Id, 1, From: new StockSource(world.Branch.Id), To: new StockTarget(world.Area(BinKind.Damaged).Id))])),
+                    6 => await world.PostAsync(new PostingRequest(MovementKind.Receipt,
+                        [new PostingLine(product.Id, random.Next(1, 5), To: new StockTarget(a), Batch: world.Bought(new DateOnly(2026, 4, 1)))])),
+                    _ => known.Length == 0
+                        ? await world.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 1, a)]))
+                        : await world.ReverseAsync(known[random.Next(known.Length)], "Düzeltme"),
+                };
+
+                if (outcome.Succeeded)
+                {
+                    posted.Add(outcome.Posted!.MovementId);
+                }
+                else
+                {
+                    Assert.NotEqual(PostingFailureCode.Conflict, outcome.Failure!.Code);
+                }
+
+                return outcome.Succeeded;
+            });
+
+            await world.AssertLedgerMatchesBalancesAsync(product.Id);
         }
     }
 

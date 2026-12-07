@@ -17,7 +17,7 @@ namespace Otomasyon.Modules.Inventory.Stock;
 /// in one transaction: the bins it touches are share-locked and re-read, the sources are resolved to balances, batches
 /// are found or opened, every balance is changed with a single conditional statement in key order (an exit only when
 /// there is enough, so no balance goes below zero), and the movement with its lines is added. A deadlock or a source
-/// that ran dry meanwhile starts the attempt over, at most three more times.
+/// that ran dry meanwhile starts the attempt over (see <see cref="WriteAsync"/> for the limits).
 /// </summary>
 internal sealed partial class StockPosting(
     InventoryDbContext db,
@@ -31,7 +31,11 @@ internal sealed partial class StockPosting(
     IEnumerable<IStockPostedHandler> handlers,
     ILogger<StockPosting> logger) : IStockPosting
 {
+    /// <summary>Attempts in all when the posting keeps losing deadlocks.</summary>
     public const int MaxAttempts = 4;
+
+    /// <summary>Attempts in all when the stock keeps moving between reading and writing (each one is another posting's commit).</summary>
+    public const int MaxMovedAttempts = 32;
 
     public const string BusyMessage = "Stok şu an değişiyor, tekrar deneyin.";
 

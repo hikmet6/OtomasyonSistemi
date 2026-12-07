@@ -26,7 +26,9 @@ internal sealed partial class StockPosting
     /// Writes a movement in one transaction, attempt by attempt: plan (resolve sources), share-lock the bins and re-check
     /// them, find or open batches, change the balances in key order, add the movement and its lines, commit, then run the
     /// hooks. When an exit finds less than planned, <paramref name="shortfall"/> says what to answer; when it gives null,
-    /// the attempt starts over.
+    /// the attempt starts over. A deadlock is retried at most <see cref="MaxAttempts"/> times in all; stock that moved
+    /// meanwhile is retried up to <see cref="MaxMovedAttempts"/> times, since each such retry means another posting
+    /// committed (racers aiming at the same first balance pick again while stock is left instead of answering "busy").
     /// </summary>
     private async Task<PostingOutcome> WriteAsync(
         Guid companyId,
@@ -37,7 +39,9 @@ internal sealed partial class StockPosting
         CancellationToken cancellationToken,
         Func<PlannedLine, decimal, PostingFailure?>? shortfall = null)
     {
-        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        var deadlocks = 0;
+        var moved = 0;
+        while (deadlocks < MaxAttempts && moved < MaxMovedAttempts)
         {
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
@@ -73,11 +77,13 @@ internal sealed partial class StockPosting
             catch (RetryAttempt)
             {
                 await transaction.RollbackAsync(cancellationToken);
+                moved++;
             }
             catch (Exception exception) when (IsDeadlock(exception))
             {
                 // SQL Server already rolled the transaction back.
-                logger.LogInformation("Stock posting attempt {Attempt} lost a deadlock; retrying.", attempt);
+                deadlocks++;
+                logger.LogInformation("Stock posting lost deadlock {Deadlock}; retrying.", deadlocks);
             }
             catch (DbUpdateException exception) when (header.IdempotencyKey is not null
                 && ApiProblems.IsUniqueViolation(exception, InventoryDbContext.IdempotencyIndex))
@@ -94,9 +100,10 @@ internal sealed partial class StockPosting
             }
 
             db.ChangeTracker.Clear();
-            if (attempt < MaxAttempts)
+            if (deadlocks < MaxAttempts && moved < MaxMovedAttempts)
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * (1 << (attempt - 1))), cancellationToken);
+                var tries = deadlocks + moved;
+                await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * (1 << Math.Min(tries - 1, 3))), cancellationToken);
             }
         }
 
