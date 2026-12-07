@@ -103,12 +103,12 @@ internal sealed class StockUsage(InventoryDbContext db) : IStockUsage
         await db.StockQuants.AnyAsync(q => q.ProductId == productId, cancellationToken)
         || await db.StockMovementLines.AnyAsync(l => l.ProductId == productId, cancellationToken);
 
-    public async Task<bool> AnyHasStockOrMovementsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
+    public async Task<bool> AnyHasFractionalQuantityAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
     {
         foreach (var chunk in productIds.Distinct().Chunk(1000))
         {
-            if (await db.StockQuants.AnyAsync(q => chunk.Contains(q.ProductId), cancellationToken)
-                || await db.StockMovementLines.AnyAsync(l => chunk.Contains(l.ProductId), cancellationToken))
+            if (await db.StockQuants.AnyAsync(q => chunk.Contains(q.ProductId) && q.Quantity != Math.Floor(q.Quantity), cancellationToken)
+                || await db.StockMovementLines.AnyAsync(l => chunk.Contains(l.ProductId) && l.Quantity != Math.Floor(l.Quantity), cancellationToken))
             {
                 return true;
             }

@@ -56,34 +56,49 @@ public sealed class StockUsageLockTests(OtomasyonApiFactory factory) : IClassFix
     }
 
     [Fact]
-    public async Task A_unit_whose_cards_moved_keeps_its_fraction_mark_but_may_gain_it()
+    public async Task A_unit_keeps_its_fraction_mark_only_while_its_cards_hold_or_moved_a_fraction()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
-        var metre = await world.Admin.PostAsync<UnitSummary>(
-            "/api/units", new SaveUnitRequest(CatalogTestData.NewName("Metre"), "m", AllowsFraction: true));
-        var idle = await world.Admin.PostAsync<UnitSummary>(
-            "/api/units", new SaveUnitRequest(CatalogTestData.NewName("Kg"), "kg", AllowsFraction: true));
-        var whole = await world.Admin.CreateUnitAsync();
-        var belt = await world.Admin.CreateProductAsync(new SaveProductRequest(
-            world.Grease.Id, null, world.Brand.Id, "GRES-" + Guid.NewGuid().ToString("N")[..8], null, metre.Id));
-        await world.Admin.CreateProductAsync(new SaveProductRequest(
-            world.Grease.Id, null, world.Brand.Id, "GRES-" + Guid.NewGuid().ToString("N")[..8], null, idle.Id));
-        var counted = await world.Admin.CreateProductAsync(new SaveProductRequest(
-            world.Grease.Id, null, world.Brand.Id, "GRES-" + Guid.NewGuid().ToString("N")[..8], null, whole.Id));
-        await world.ReceiveAsync(belt.Id, "A-01", 2.5m);
-        await world.ReceiveAsync(counted.Id, "A-01", 2);
+        async Task<(UnitSummary Unit, ProductSummary Card)> FractionalAsync(string name)
+        {
+            var unit = await world.Admin.PostAsync<UnitSummary>("/api/units", new SaveUnitRequest(CatalogTestData.NewName(name), name[..2], AllowsFraction: true));
+            var card = await world.Admin.CreateProductAsync(new SaveProductRequest(
+                world.Grease.Id, null, world.Brand.Id, "GRES-" + Guid.NewGuid().ToString("N")[..8], null, unit.Id));
+            return (unit, card);
+        }
 
-        using var off = await world.Admin.PutAsJsonAsync($"/api/units/{metre.Id}", new SaveUnitRequest(metre.Name, metre.Symbol, AllowsFraction: false), Ct);
+        Task<HttpResponseMessage> TurnOffAsync(UnitSummary unit) =>
+            world.Admin.PutAsJsonAsync($"/api/units/{unit.Id}", new SaveUnitRequest(unit.Name, unit.Symbol, AllowsFraction: false), Ct);
+
+        var (metre, belt) = await FractionalAsync("Metre");
+        var (kg, sold) = await FractionalAsync("Kg");
+        var (pair, pairs) = await FractionalAsync("Çift");
+        var (idle, _) = await FractionalAsync("Litre");
+        var whole = await world.Admin.CreateUnitAsync();
+        await world.ReceiveAsync(belt.Id, "A-01", 2.5m);
+        await world.ReceiveAsync(sold.Id, "A-01", 2.5m);
+        await world.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(sold.Id, 2.5m, world.Bin("A-01").Id)]));
+        await world.ReceiveAsync(pairs.Id, "A-01", 2);
+
+        using var balanceOff = await TurnOffAsync(metre);
+        using var ledgerOff = await TurnOffAsync(kg);
+        using var pairOff = await TurnOffAsync(pair);
+        using var idleOff = await TurnOffAsync(idle);
         using var renamed = await world.Admin.PutAsJsonAsync($"/api/units/{metre.Id}", new SaveUnitRequest(metre.Name + " x", metre.Symbol, AllowsFraction: true), Ct);
-        using var idleOff = await world.Admin.PutAsJsonAsync($"/api/units/{idle.Id}", new SaveUnitRequest(idle.Name, idle.Symbol, AllowsFraction: false), Ct);
         using var on = await world.Admin.PutAsJsonAsync($"/api/units/{whole.Id}", new SaveUnitRequest(whole.Name, whole.Symbol, AllowsFraction: true), Ct);
 
-        Assert.Equal(HttpStatusCode.BadRequest, off.StatusCode);
-        var body = await off.Content.ReadAsStringAsync(Ct);
-        Assert.Contains("\"allowsFraction\"", body, StringComparison.Ordinal);
-        Assert.Contains(Otomasyon.Modules.Catalog.DefinitionEndpoints.FractionLockedMessage, body, StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+        foreach (var refused in new[] { balanceOff, ledgerOff })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            var body = await refused.Content.ReadAsStringAsync(Ct);
+            Assert.Contains("\"allowsFraction\"", body, StringComparison.Ordinal);
+            Assert.Contains(Otomasyon.Modules.Catalog.DefinitionEndpoints.FractionLockedMessage, body, StringComparison.Ordinal);
+        }
+
+        // A wrong tick on a whole unit (Çift) can be taken back while its cards hold whole quantities only.
+        Assert.Equal(HttpStatusCode.OK, pairOff.StatusCode);
         Assert.Equal(HttpStatusCode.OK, idleOff.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
         Assert.Equal(HttpStatusCode.OK, on.StatusCode);
         Assert.Equal(2.5m, await world.QuantityAsync(belt.Id, "A-01"));
     }

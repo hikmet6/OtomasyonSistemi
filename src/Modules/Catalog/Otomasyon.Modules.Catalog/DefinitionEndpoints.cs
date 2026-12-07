@@ -93,7 +93,7 @@ internal static class DefinitionRules
 /// <summary>Units (Birim) and brands (Marka).</summary>
 internal static class DefinitionEndpoints
 {
-    public const string FractionLockedMessage = "Bu birimle stok tutulan ya da hareket görmüş kartlar var; ondalık izni kaldırılamaz.";
+    public const string FractionLockedMessage = "Bu birimdeki kartların stoğunda ya da hareketlerinde kesirli miktar var; ondalık izni kaldırılamaz.";
 
     private static readonly ApiProblems.UniqueIndex DuplicateUnitName = new("IX_Units_CompanyId_NameSearchKey", "name", "Bu adla bir birim zaten var.");
     private static readonly ApiProblems.UniqueIndex DuplicateBrandName = new("IX_Brands_CompanyId_NameSearchKey", "name", "Bu adla bir marka zaten var.");
@@ -143,11 +143,13 @@ internal static class DefinitionEndpoints
         }
 
         // A fractional balance in a unit that turned whole could never leave the shelf (S4): once a card whose base
-        // unit this is has stock or movements, the unit keeps taking fractions. Turning it on is always allowed.
+        // unit this is holds or moved a quantity that is not whole, the unit keeps taking fractions. A wrong tick on a
+        // whole unit (Çift, Takım) can be taken back while only whole quantities exist. Turning it on is always allowed.
+        // Known gap (review N-1): a card's very first fractional posting racing this check is not locked out.
         if (unit.AllowsFraction && !request.AllowsFraction)
         {
             var cards = await db.Products.AsNoTracking().Where(p => p.UnitId == id).Select(p => p.Id).ToListAsync(cancellationToken);
-            if (cards.Count > 0 && await stockUsage.AnyHasStockOrMovementsAsync(cards, cancellationToken))
+            if (cards.Count > 0 && await stockUsage.AnyHasFractionalQuantityAsync(cards, cancellationToken))
             {
                 return ApiProblems.Validation("allowsFraction", FractionLockedMessage);
             }
