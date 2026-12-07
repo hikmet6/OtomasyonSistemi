@@ -123,7 +123,7 @@ internal static class EquivalenceTableEndpoints
             return problem;
         }
 
-        feed.DefinitionsChanged();
+        await feed.DefinitionsChangedAsync();
         return Results.Created($"/api/equivalence/class-relations/{relation.Id}", new ClassRelationSummary(relation.Id, low, high, note));
     }
 
@@ -138,7 +138,7 @@ internal static class EquivalenceTableEndpoints
         // A bulk delete passes no SaveChanges interceptor.
         snapshots.Invalidate();
 
-        feed.DefinitionsChanged();
+        await feed.DefinitionsChangedAsync();
         return Results.NoContent();
     }
 
@@ -238,7 +238,7 @@ internal static class EquivalenceTableEndpoints
         var problem = await Save();
         if (problem is null)
         {
-            feed.DefinitionsChanged();
+            await feed.DefinitionsChangedAsync();
         }
 
         return problem;

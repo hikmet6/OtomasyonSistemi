@@ -72,7 +72,7 @@ internal static class EquivalenceExceptionEndpoints
             return saveProblem;
         }
 
-        feed.DefinitionsChanged();
+        await feed.DefinitionsChangedAsync();
         return Results.Created($"/api/equivalence/overrides/{pair.Id}", (await OverrideSummariesAsync([pair], db, cancellationToken))[0]);
     }
 
@@ -95,7 +95,7 @@ internal static class EquivalenceExceptionEndpoints
             return saveProblem;
         }
 
-        feed.DefinitionsChanged();
+        await feed.DefinitionsChangedAsync();
         return Results.Ok((await OverrideSummariesAsync([pair], db, cancellationToken))[0]);
     }
 
@@ -106,7 +106,7 @@ internal static class EquivalenceExceptionEndpoints
             return Results.NotFound();
         }
 
-        feed.DefinitionsChanged();
+        await feed.DefinitionsChangedAsync();
         return Results.NoContent();
     }
 
@@ -187,7 +187,7 @@ internal static class EquivalenceExceptionEndpoints
             return saveProblem;
         }
 
-        feed.DefinitionsChanged();
+        await feed.DefinitionsChangedAsync();
         return Results.Created($"/api/equivalence/groups/{group.Id}", (await GroupSummariesAsync([group], db, cancellationToken))[0]);
     }
 
@@ -223,7 +223,7 @@ internal static class EquivalenceExceptionEndpoints
             return ApiProblems.Conflict(StaleGroupMessage);
         }
 
-        feed.DefinitionsChanged();
+        await feed.DefinitionsChangedAsync();
         return Results.Ok((await GroupSummariesAsync([group], db, cancellationToken))[0]);
     }
 
@@ -238,7 +238,7 @@ internal static class EquivalenceExceptionEndpoints
         }
 
         await transaction.CommitAsync(cancellationToken);
-        feed.DefinitionsChanged();
+        await feed.DefinitionsChangedAsync();
         return Results.NoContent();
     }
 
@@ -287,7 +287,7 @@ internal static class EquivalenceExceptionEndpoints
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.EquivalenceGroupId, (Guid?)null), cancellationToken);
         await db.Products.Where(p => ids.Contains(p.Id)).ExecuteUpdateAsync(s => s.SetProperty(p => p.EquivalenceGroupId, id), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        feed.DefinitionsChanged();
+        await feed.DefinitionsChangedAsync();
         return Results.Ok(await EquivalentRows.QueryAsync(db.Products.Where(p => p.EquivalenceGroupId == id), null, EquivalenceRules.ListCount, cancellationToken));
     }
 

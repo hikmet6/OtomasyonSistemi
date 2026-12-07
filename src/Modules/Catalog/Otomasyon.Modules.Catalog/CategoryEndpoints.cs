@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Catalog.Search;
 using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Identity.Contracts;
 
@@ -17,7 +18,7 @@ internal static class CategoryEndpoints
         var categories = api.MapGroup("/categories");
         categories.MapGet("/", ListAsync).RequireAuthorization(PermissionPolicy.For(CatalogPermissions.ProductsView));
 
-        var manage = categories.MapGroup("").RequireAuthorization(PermissionPolicy.For(CatalogPermissions.DefinitionsManage));
+        var manage = categories.MapGroup("").RequireAuthorization(PermissionPolicy.For(CatalogPermissions.DefinitionsManage)).PublishesReferenceData();
         manage.MapPost("/", CreateAsync);
         manage.MapPut("/{id:guid}", UpdateAsync);
     }

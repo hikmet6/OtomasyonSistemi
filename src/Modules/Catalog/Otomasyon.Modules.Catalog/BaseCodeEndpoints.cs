@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Catalog.Search;
 using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Identity.Contracts;
 
@@ -20,7 +21,7 @@ internal static class BaseCodeEndpoints
         baseCodes.MapGet("/", SearchAsync).RequireAuthorization(view);
         baseCodes.MapGet("/{id:guid}", GetAsync).RequireAuthorization(view);
 
-        var manage = baseCodes.MapGroup("").RequireAuthorization(PermissionPolicy.For(CatalogPermissions.ProductsManage));
+        var manage = baseCodes.MapGroup("").RequireAuthorization(PermissionPolicy.For(CatalogPermissions.ProductsManage)).PublishesBaseCode();
         manage.MapPost("/", CreateAsync);
         manage.MapPut("/{id:guid}", UpdateAsync);
     }

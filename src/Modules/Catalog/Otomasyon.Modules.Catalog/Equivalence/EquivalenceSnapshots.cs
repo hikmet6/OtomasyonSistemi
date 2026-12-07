@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
@@ -63,32 +64,89 @@ internal sealed class EquivalenceSnapshots
 }
 
 /// <summary>
-/// What the catalog tells the rest of the system after it writes (for the search index of issue 08): a card saved, a
-/// group of cards re-keyed, the definitions changed. Only the writers and the recompute publish; nobody listens yet.
+/// What the catalog tells the rest of the system after it writes: a card saved, a group of cards re-keyed, the
+/// definitions changed (dictionary, relations, aliases, exceptions, groups), a base code's sizes saved, or the reference
+/// data changed (categories, brands, units, size roles). Publishers call it after their transaction commits and await
+/// it, so the search index (issue 08) has the change before the request answers: whoever saved can search for it at once.
 /// </summary>
 internal interface ICatalogChangeFeed
 {
-    void ProductSaved(Guid productId);
+    Task ProductSavedAsync(Guid productId);
 
-    void ProductsRecomputed(IReadOnlyList<Guid> productIds);
+    Task ProductsRecomputedAsync(IReadOnlyList<Guid> productIds);
 
-    void DefinitionsChanged();
+    Task DefinitionsChangedAsync();
+
+    Task BaseCodeSavedAsync(Guid baseCodeId);
+
+    Task ReferenceDataChangedAsync();
 }
 
-/// <summary>The feed as events a later subscriber attaches to.</summary>
-internal sealed class CatalogChangeFeed : ICatalogChangeFeed
+/// <summary>A listener of <see cref="ICatalogChangeFeed"/>; it must not throw (a failure must not fail the save).</summary>
+internal interface ICatalogChangeSubscriber
 {
+    Task ProductsChangedAsync(IReadOnlyCollection<Guid> productIds);
+
+    Task DefinitionsChangedAsync();
+
+    Task BaseCodeSavedAsync(Guid baseCodeId);
+
+    Task ReferenceDataChangedAsync();
+}
+
+/// <summary>
+/// The feed: the subscribers (the search index) are awaited in turn; an error of one is logged and does not reach the
+/// publisher. The events are for tests that watch what is published.
+/// </summary>
+internal sealed partial class CatalogChangeFeed(IEnumerable<ICatalogChangeSubscriber> subscribers, ILogger<CatalogChangeFeed> logger) : ICatalogChangeFeed
+{
+    private readonly ICatalogChangeSubscriber[] subscribers = [.. subscribers];
+
     public event Action<Guid>? Saved;
 
     public event Action<IReadOnlyList<Guid>>? Recomputed;
 
     public event Action? Changed;
 
-    public void ProductSaved(Guid productId) => Saved?.Invoke(productId);
+    public Task ProductSavedAsync(Guid productId)
+    {
+        Saved?.Invoke(productId);
+        return EachAsync(s => s.ProductsChangedAsync([productId]));
+    }
 
-    public void ProductsRecomputed(IReadOnlyList<Guid> productIds) => Recomputed?.Invoke(productIds);
+    public Task ProductsRecomputedAsync(IReadOnlyList<Guid> productIds)
+    {
+        Recomputed?.Invoke(productIds);
+        return EachAsync(s => s.ProductsChangedAsync(productIds));
+    }
 
-    public void DefinitionsChanged() => Changed?.Invoke();
+    public Task DefinitionsChangedAsync()
+    {
+        Changed?.Invoke();
+        return EachAsync(s => s.DefinitionsChangedAsync());
+    }
+
+    public Task BaseCodeSavedAsync(Guid baseCodeId) => EachAsync(s => s.BaseCodeSavedAsync(baseCodeId));
+
+    public Task ReferenceDataChangedAsync() => EachAsync(s => s.ReferenceDataChangedAsync());
+
+    private async Task EachAsync(Func<ICatalogChangeSubscriber, Task> publish)
+    {
+        foreach (var subscriber in subscribers)
+        {
+            try
+            {
+                await publish(subscriber);
+            }
+            catch (Exception exception)
+            {
+                SubscriberFailed(logger, subscriber.GetType().Name, exception);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A catalog change subscriber ({Subscriber}) failed; the save stands.")]
+    private static partial void SubscriberFailed(ILogger logger, string subscriber, Exception exception);
 }
 
 /// <summary>Reads a card's full code with the current snapshot and writes the result onto the card.</summary>

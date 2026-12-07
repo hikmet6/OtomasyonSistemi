@@ -60,7 +60,7 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
         await RaiseAsync(scope, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         signal.Notify();
-        feed.DefinitionsChanged();
+        await feed.DefinitionsChangedAsync();
         return null;
     }
 

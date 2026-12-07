@@ -1,0 +1,222 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Catalog;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Equivalence;
+using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Catalog.Search;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The search index in memory (issue 08): built at startup, kept current by the change feed inside the request that
+/// saved, equal to a fresh build after any sequence of changes, and rebuilt by the drift check.
+/// </summary>
+public sealed class SearchIndexTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private ICatalogSearchIndex Index => factory.Services.GetRequiredService<ICatalogSearchIndex>();
+
+    private IReadOnlyCollection<Guid> ByCode(string designation) => Index.Read(d => d.ByDesignation(CodeNormalizer.Normalize(designation)).ToList());
+
+    [Fact]
+    public async Task A_saved_card_is_in_the_index_when_the_save_answers()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        await Index.WaitIdleAsync();
+
+        var card = await admin.CreateProductAsync(setup.ProductRequest("IDX-1001 2RS") with { Barcodes = ["IDX8690001"], AltCodes = [new("IDX-ALT-1", AltCodeKind.Oem)] });
+
+        Assert.Contains(card.Id, ByCode("IDX-1001 2RS"));
+        Assert.Equal(card.Id, Index.Read(d => d.ByBarcode(IdentifierKeys.Barcode("idx8690001"))));
+        Assert.Equal(card.Id, Index.Read(d => d.ByInternalCode(IdentifierKeys.InternalCode(card.InternalCode.ToLowerInvariant()))));
+        Assert.Contains(card.Id, Index.Read(d => d.ByAltCode(IdentifierKeys.AltCode("idx alt 1")).ToList()));
+    }
+
+    [Fact]
+    public async Task A_changed_full_code_is_found_and_the_old_one_is_not()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        await Index.WaitIdleAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("IDX-2001"));
+
+        using var response = await admin.PutAsJsonAsync($"/api/products/{card.Id}", setup.ProductRequest("IDX-2002"), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain(card.Id, ByCode("IDX-2001"));
+        Assert.Contains(card.Id, ByCode("IDX-2002"));
+    }
+
+    [Fact]
+    public async Task A_base_code_saved_on_its_screen_and_a_size_role_change_reach_the_index()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await Index.WaitIdleAsync();
+        var category = await admin.CreateCategoryAsync(attributes:
+        [
+            new(null, "İç çap", "mm", AttributeValueType.Number, true, true, AttributeSizeRole.Bore),
+            new(null, "Dış çap", "mm", AttributeValueType.Number, true, true, AttributeSizeRole.Outer),
+            new(null, "Genişlik", "mm", AttributeValueType.Number, true, true),
+        ]);
+        var (bore, outer, width) = (category.Attributes[0].Id, category.Attributes[1].Id, category.Attributes[2].Id);
+
+        var saved = await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest(
+            "IDX6204", category.Id, [new(bore, 20, null), new(outer, 47, null), new(width, 14, null)]));
+
+        Assert.Equal((20m, 47m, (decimal?)null), Index.Read(d => d.Base(saved.Id) is { } b ? (b.Bore!.Value, b.Outer!.Value, b.Width) : default));
+        Assert.Contains(saved.Id, Index.Read(d => d.BasesBySize(20, 47).ToList()));
+
+        using var response = await admin.PutAsJsonAsync($"/api/categories/{category.Id}", new SaveCategoryRequest(
+            category.Name,
+            category.CodePrefix,
+            Attributes: [.. category.Attributes.Select(a => new SaveAttributeRequest(
+                a.Id, a.Name, a.Unit, a.ValueType, a.IncludedInBaseCode, a.IsSearchable, a.Id == width ? AttributeSizeRole.Width : a.SizeRole))]), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(14m, Index.Read(d => d.Base(saved.Id)!.Width));
+    }
+
+    [Fact]
+    public async Task A_card_written_straight_to_the_database_is_taken_in_by_the_drift_check()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var template = await admin.CreateProductAsync(setup.ProductRequest("IDX-3001"));
+        await Index.WaitIdleAsync();
+        var id = Guid.CreateVersion7();
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+            var source = await db.Products.AsNoTracking().SingleAsync(p => p.Id == template.Id, Ct);
+            db.Products.Add(new Product
+            {
+                Id = id, CompanyId = source.CompanyId, InternalCode = "IDXSQL-1", CategoryId = source.CategoryId, BrandId = source.BrandId,
+                Designation = "IDX-3002", NormalizedDesignation = "IDX3002", Name = "Doğrudan", UnitId = source.UnitId,
+                RowVersion = ProductRules.NewRowVersion(), EquivalenceRootCategoryId = source.EquivalenceRootCategoryId, ParseStatus = source.ParseStatus,
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Empty(ByCode("IDX-3002"));
+        Assert.True(await Index.CheckDriftAsync(Ct));
+        Assert.Contains(id, ByCode("IDX-3002"));
+        Assert.False(await Index.CheckDriftAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(2026)]
+    public async Task Any_sequence_of_changes_leaves_the_index_as_a_fresh_build_would(int seed)
+    {
+        var random = new Random(seed);
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var bearings = await admin.BearingsAsync();
+        var category = await admin.CreateCategoryAsync(attributes:
+        [
+            new(null, "İç çap", "mm", AttributeValueType.Number, true, true, AttributeSizeRole.Bore),
+            new(null, "Dış çap", "mm", AttributeValueType.Number, true, true, AttributeSizeRole.Outer),
+        ]);
+        await Index.WaitIdleAsync();
+
+        string[] codes = ["6204 2RS", "6204-2RSH", "6204 ZZ C3", "6082RS", "22210 EAXY9", "6806", "7206 B", "6204", "62042RS", "UCP 205", "XQ 99"];
+        var brands = bearings.Brands.Values.ToList();
+        var cards = new List<ProductSummary>();
+        for (var step = 0; step < 30; step++)
+        {
+            switch (random.Next(7))
+            {
+                case 0 or 1:
+                    cards.Add(await bearings.CardAsync(brands[random.Next(brands.Count)].Name, codes[random.Next(codes.Length)]));
+                    break;
+                case 2 when cards.Count > 0:
+                    var card = cards[random.Next(cards.Count)];
+                    using (var update = await admin.PutAsJsonAsync($"/api/products/{card.Id}", bearings.Setup.ProductRequest(codes[random.Next(codes.Length)]) with
+                    {
+                        BrandId = card.BrandId,
+                        Name = $"Ad {random.Next(100)}",
+                        IsActive = random.Next(3) > 0,
+                        Barcodes = [$"IDXB{seed}{step}"],
+                        AltCodes = [new($"IDX-ALT-{step}", AltCodeKind.Old)],
+                    }, Ct))
+                    {
+                        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+                    }
+
+                    break;
+                case 3:
+                    await admin.CreateAffixAsync(EquivalenceTestData.Affix($"XY{random.Next(10)}{step}", bearings.Setup.Category.Id, "IDX-SINIF"));
+                    await factory.RecomputeAsync();
+                    break;
+                case 4:
+                    await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest(
+                        $"IDX{seed}{step}", category.Id, [new(category.Attributes[0].Id, random.Next(10, 40), null), new(category.Attributes[1].Id, random.Next(40, 90), null)]));
+                    break;
+                case 5:
+                    using (var rename = await admin.PutAsJsonAsync($"/api/brands/{bearings.Setup.Brand.Id}", new SaveBrandRequest(CatalogTestData.NewName("Marka")), Ct))
+                    {
+                        Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
+                    }
+
+                    break;
+                case 6 when cards.Count > 1:
+                    using (var pair = await admin.PostAsJsonAsync("/api/equivalence/overrides", new SaveEquivalenceOverrideRequest(
+                        cards[0].Id, cards[^1].Id, EquivalenceOverrideKind.Equivalent, null), Ct))
+                    {
+                        Assert.True(pair.IsSuccessStatusCode || pair.StatusCode == HttpStatusCode.BadRequest);
+                    }
+
+                    break;
+            }
+        }
+
+        await factory.RecomputeAsync();
+        await Index.WaitIdleAsync();
+        var updated = Index.Snapshot();
+
+        await Index.RebuildAsync(Ct);
+
+        Assert.Equal(Index.Snapshot(), updated);
+    }
+
+    [Fact]
+    public async Task A_subscriber_that_fails_does_not_fail_the_save()
+    {
+        await using var failing = new FailingSubscriberFactory();
+        using var admin = await failing.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var index = failing.Services.GetRequiredService<ICatalogSearchIndex>();
+        await index.WaitIdleAsync();
+
+        var card = await admin.CreateProductAsync(setup.ProductRequest("IDX-4001"));
+
+        Assert.Contains(card.Id, index.Read(d => d.ByDesignation("IDX4001").ToList()));
+    }
+
+    private sealed class FailingSubscriberFactory : OtomasyonApiFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(services => services.AddSingleton<ICatalogChangeSubscriber, FailingSubscriber>());
+        }
+    }
+
+    private sealed class FailingSubscriber : ICatalogChangeSubscriber
+    {
+        public Task ProductsChangedAsync(IReadOnlyCollection<Guid> productIds) => throw new InvalidOperationException("Abone düştü.");
+
+        public Task DefinitionsChangedAsync() => throw new InvalidOperationException("Abone düştü.");
+
+        public Task BaseCodeSavedAsync(Guid baseCodeId) => throw new InvalidOperationException("Abone düştü.");
+
+        public Task ReferenceDataChangedAsync() => throw new InvalidOperationException("Abone düştü.");
+    }
+}

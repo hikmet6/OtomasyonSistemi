@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Catalog.Search;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 
@@ -52,7 +53,7 @@ internal static class BeltProfileEndpoints
         profiles.MapGet("/", ListAsync).RequireAuthorization(view);
         profiles.MapGet("/{id:guid}", GetAsync).RequireAuthorization(view);
 
-        var manage = profiles.MapGroup("").RequireAuthorization(PermissionPolicy.For(CatalogPermissions.DefinitionsManage));
+        var manage = profiles.MapGroup("").RequireAuthorization(PermissionPolicy.For(CatalogPermissions.DefinitionsManage)).PublishesReferenceData();
         manage.MapPost("/", CreateAsync);
         manage.MapPut("/{id:guid}", UpdateAsync);
         manage.MapDelete("/{id:guid}", DeleteAsync);

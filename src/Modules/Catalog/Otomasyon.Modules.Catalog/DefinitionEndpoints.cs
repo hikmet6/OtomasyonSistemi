@@ -5,6 +5,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Catalog.Search;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
@@ -105,13 +106,13 @@ internal static class DefinitionEndpoints
 
         var units = api.MapGroup("/units");
         units.MapGet("/", ListUnitsAsync).RequireAuthorization(view);
-        units.MapPost("/", CreateUnitAsync).RequireAuthorization(manage);
-        units.MapPut("/{id:guid}", UpdateUnitAsync).RequireAuthorization(manage);
+        units.MapPost("/", CreateUnitAsync).RequireAuthorization(manage).PublishesReferenceData();
+        units.MapPut("/{id:guid}", UpdateUnitAsync).RequireAuthorization(manage).PublishesReferenceData();
 
         var brands = api.MapGroup("/brands");
         brands.MapGet("/", ListBrandsAsync).RequireAuthorization(view);
-        brands.MapPost("/", CreateBrandAsync).RequireAuthorization(manage);
-        brands.MapPut("/{id:guid}", UpdateBrandAsync).RequireAuthorization(manage);
+        brands.MapPost("/", CreateBrandAsync).RequireAuthorization(manage).PublishesReferenceData();
+        brands.MapPut("/{id:guid}", UpdateBrandAsync).RequireAuthorization(manage).PublishesReferenceData();
     }
 
     /// <summary>Lists the units by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>

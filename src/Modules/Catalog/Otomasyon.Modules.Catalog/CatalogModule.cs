@@ -10,6 +10,7 @@ using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Catalog.Search;
 using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -42,6 +43,10 @@ public static class CatalogModule
         services.AddSingleton<EquivalenceSourceInterceptor>();
         services.AddSingleton<CatalogChangeFeed>();
         services.AddSingleton<ICatalogChangeFeed>(provider => provider.GetRequiredService<CatalogChangeFeed>());
+        services.AddSingleton<CatalogSearchIndex>();
+        services.AddSingleton<ICatalogSearchIndex>(provider => provider.GetRequiredService<CatalogSearchIndex>());
+        services.AddSingleton<ICatalogChangeSubscriber>(provider => provider.GetRequiredService<CatalogSearchIndex>());
+        services.AddHostedService<CatalogSearchIndexService>();
         services.AddScoped<ProductEquivalence>();
         services.AddScoped<EquivalenceRecomputer>();
         services.AddSingleton<EquivalenceRecomputeService>();

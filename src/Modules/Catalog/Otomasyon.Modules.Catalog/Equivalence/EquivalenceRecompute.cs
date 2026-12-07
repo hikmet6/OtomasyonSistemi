@@ -63,7 +63,7 @@ internal sealed partial class EquivalenceRecomputer(
         }
 
         db.ChangeTracker.Clear();
-        feed.ProductsRecomputed(products.Select(p => p.Id).ToList());
+        await feed.ProductsRecomputedAsync(products.Select(p => p.Id).ToList());
         return new(products.Count, false, last);
     }
 
@@ -156,7 +156,7 @@ internal sealed partial class EquivalenceRecomputer(
 
         if (done.Count > 0)
         {
-            feed.ProductsRecomputed(done);
+            await feed.ProductsRecomputedAsync(done);
         }
 
         return new(done.Count, conflict && done.Count == 0, null);

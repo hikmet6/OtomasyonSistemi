@@ -47,7 +47,7 @@ internal sealed class ProductWriter(
         var prefix = await db.Categories.AsNoTracking().Where(c => c.Id == product.CategoryId).Select(c => c.CodePrefix).SingleAsync(cancellationToken);
         product.InternalCode = ProductRules.InternalCodeFor(prefix, await db.NextNumberAsync(product.CategoryId, cancellationToken));
         db.Products.Add(product);
-        return await SaveCardAsync(product, cancellationToken) is { } saveProblem ? saveProblem : Saved(product);
+        return await SaveCardAsync(product, cancellationToken) is { } saveProblem ? saveProblem : await SavedAsync(product);
     }
 
     /// <param name="canSetPrice">Whether the caller may see (and so set) the list price; otherwise the price fields are kept.</param>
@@ -80,12 +80,17 @@ internal sealed class ProductWriter(
 
         try
         {
-            return await SaveCardAsync(product, cancellationToken) is { } saveProblem ? saveProblem : Saved(product);
+            if (await SaveCardAsync(product, cancellationToken) is { } saveProblem)
+            {
+                return saveProblem;
+            }
         }
         catch (DbUpdateConcurrencyException)
         {
             return WriteError.Conflict(StaleMessage);
         }
+
+        return await SavedAsync(product);
     }
 
     /// <summary>
@@ -155,9 +160,10 @@ internal sealed class ProductWriter(
         return problem;
     }
 
-    private Product Saved(Product product)
+    /// <summary>Tells the feed after the save (the search index reads the card again before the request answers).</summary>
+    private async Task<WriteResult<Product>> SavedAsync(Product product)
     {
-        feed.ProductSaved(product.Id);
+        await feed.ProductSavedAsync(product.Id);
         return product;
     }
 
