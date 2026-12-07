@@ -1,0 +1,81 @@
+@* The stock of a search row (ruling of 2026-12-08): only Satılabilir, with the Gelenler share and, at the chosen location,
+   the split by storage condition. The other areas only leave a mark when above zero; they are listed in the detail. *@
+
+@if (Card.Stock is not { Branches.Count: > 0 } stock)
+{
+    <div class="search-stock" role="button" title="Stok ayrıntısı" @onclick="OpenAsync" @onclick:stopPropagation="true">
+        <MudText Typo="Typo.body2" Class="mud-text-disabled">Stok yok</MudText>
+    </div>
+}
+else
+{
+    var here = BranchId is { } chosen ? stock.Branches.FirstOrDefault(b => b.BranchId == chosen) : null;
+    var available = BranchId is null ? stock.Branches.Sum(b => b.Available) : here?.Available ?? 0;
+    var incoming = BranchId is null ? stock.Branches.Sum(b => b.Incoming) : here?.Incoming ?? 0;
+    var marks = BranchId is null
+        ? SearchNames.Areas(stock.Branches.Sum(b => b.Reserved), stock.Branches.Sum(b => b.Outgoing), stock.Branches.Sum(b => b.InTransit), stock.Branches.Sum(b => b.Damaged)).ToList()
+        : here is null ? [] : SearchNames.Areas(here.Reserved, here.Outgoing, here.InTransit, here.Damaged).ToList();
+    <div class="search-stock" role="button" title="Stok ayrıntısı" @onclick="OpenAsync" @onclick:stopPropagation="true">
+        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+            @if (available > 0 || incoming > 0)
+            {
+                <MudText Typo="Typo.body2"><b>@(BranchId is null ? "Toplam" : "Satılabilir") @SearchNames.AvailableText(available, incoming, Card.UnitSymbol)</b></MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-disabled">@(BranchId is null ? "Satılabilir stok yok" : "Burada satılabilir stok yok")</MudText>
+            }
+            @if (marks.Count > 0)
+            {
+                <MudIcon Icon="@Icons.Material.Filled.Circle" Size="Size.Small" Color="Color.Secondary" Style="font-size: 10px"
+                         title="@string.Join(", ", marks.Select(m => $"{m.Name} {SearchNames.Number(m.Quantity)}"))" />
+            }
+        </MudStack>
+        @if (!Compact)
+        {
+            @if (here is { AvailableByCondition.Count: > 0 })
+            {
+                <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                    @foreach (var share in here.AvailableByCondition)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@Lookups.ConditionColor(share)">@share.Name @SearchNames.Number(share.Quantity)</MudChip>
+                    }
+                </MudStack>
+            }
+            @if (BranchId is not null)
+            {
+                var others = stock.Branches.Where(b => b.BranchId != BranchId && b.Available > 0).ToList();
+                @if (others.Count > 0)
+                {
+                    <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                        @foreach (var other in others)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text">@Lookups.BranchCode(other.BranchId) @SearchNames.Number(other.Available)</MudChip>
+                        }
+                    </MudStack>
+                }
+            }
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public SearchCard Card { get; set; } = default!;
+
+    /// <summary>The location the screen stands at; null sums every location the user may see ("Toplam").</summary>
+    [Parameter]
+    public Guid? BranchId { get; set; }
+
+    [Parameter]
+    public StockLookups Lookups { get; set; } = StockLookups.Empty;
+
+    /// <summary>The phone's single line: no condition split and no other locations.</summary>
+    [Parameter]
+    public bool Compact { get; set; }
+
+    [Parameter]
+    public EventCallback<SearchCard> OnOpen { get; set; }
+
+    private Task OpenAsync() => OnOpen.InvokeAsync(Card);
+}

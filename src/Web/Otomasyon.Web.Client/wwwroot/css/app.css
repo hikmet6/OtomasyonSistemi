@@ -104,3 +104,65 @@ code {
 .bins-inactive td {
     opacity: 0.55;
 }
+
+/* Ürün Ara and Raf Sorgula (issue 08): 16px inputs keep the phone from zooming in; rows wrap instead of scrolling sideways. */
+.search-box input,
+.search-branch input,
+.search-size input,
+.binquery-input input {
+    font-size: 16px;
+}
+
+.search-box input {
+    font-size: 18px;
+}
+
+.search-size {
+    max-width: 140px;
+}
+
+.search-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: flex-start;
+    cursor: pointer;
+    min-height: 44px;
+}
+
+.search-row-main {
+    flex: 1 1 320px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.search-row-side {
+    flex: 0 1 280px;
+    text-align: right;
+}
+
+.search-stock {
+    cursor: pointer;
+    min-height: 32px;
+}
+
+.search-more,
+.binquery-more {
+    min-height: 44px;
+}
+
+.binquery-row {
+    cursor: pointer;
+    min-height: 44px;
+}
+
+@media (max-width: 600px) {
+    .search-row-side {
+        flex-basis: 100%;
+        text-align: left;
+    }
+
+    .search-detail-rows td {
+        padding: 4px !important;
+    }
+}

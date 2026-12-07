@@ -1,0 +1,17 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
+
+namespace Otomasyon.Web.Ui.Inventory;
+
+/// <summary>
+/// The stock reads of the Inventory API (issue 10) as the screens use them: where a product is and what a bin holds.
+/// Kept apart from <see cref="IInventoryClient"/>, which manages bins. Every call returns a result instead of throwing.
+/// </summary>
+public interface IStockClient
+{
+    /// <summary>A product's stock at the locations the caller may see, with every balance behind the totals.</summary>
+    Task<ApiResult<ProductStockDetail>> GetProductStockAsync(Guid productId);
+
+    /// <summary>A page of what a bin or area holds, by internal code and then receipt date.</summary>
+    Task<ApiResult<BinContents>> GetBinContentsAsync(Guid binId, int skip, int take);
+}

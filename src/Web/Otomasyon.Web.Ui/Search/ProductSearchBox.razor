@@ -1,0 +1,96 @@
+@implements IDisposable
+
+@* The search field of Ürün Ara, kept apart so 16b can put it in the top bar. It waits 250 ms after typing before it
+   asks for a search; Enter drops the waiting search and hands the text over at once, so a barcode reader (which types
+   fast and ends with Enter) goes straight to the identifier lookup. *@
+<MudTextField T="string" Value="text" ValueChanged="OnInputAsync" Immediate="true" OnKeyDown="KeyDownAsync"
+              Placeholder="@Placeholder" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+              Clearable="true" AutoFocus="@AutoFocus" FullWidth="true" Class="@("search-box " + Class)" MaxLength="100"
+              UserAttributes="attributes" />
+
+@code {
+    private static readonly Dictionary<string, object?> attributes = new()
+    {
+        ["inputmode"] = "search",
+        ["enterkeyhint"] = "search",
+        ["autocomplete"] = "off",
+        ["autocapitalize"] = "off",
+        ["spellcheck"] = "false",
+    };
+
+    private string text = string.Empty;
+    private string? given;
+    private CancellationTokenSource? waiting;
+
+    /// <summary>The text to show; a change from outside (the address, "Bu kartın eşdeğerlerini ara") replaces what is typed.</summary>
+    [Parameter]
+    public string? Text { get; set; }
+
+    [Parameter]
+    public string Placeholder { get; set; } = "Kod, ad, barkod, ölçü (20x47x14) ya da raf etiketi";
+
+    [Parameter]
+    public bool AutoFocus { get; set; } = true;
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    /// <summary>Raised 250 ms after the last keystroke, and at once when the field is cleared.</summary>
+    [Parameter]
+    public EventCallback<string> OnSearch { get; set; }
+
+    /// <summary>Raised on Enter with the text as it stands.</summary>
+    [Parameter]
+    public EventCallback<string> OnEnter { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (Text != given)
+        {
+            given = Text;
+            text = Text ?? string.Empty;
+        }
+    }
+
+    private async Task OnInputAsync(string? value)
+    {
+        text = value ?? string.Empty;
+        waiting?.Cancel();
+        if (text.Length == 0)
+        {
+            given = text;
+            await OnSearch.InvokeAsync(text);
+            return;
+        }
+
+        var mine = waiting = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(SearchNames.DebounceMs, mine.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        // The page echoes the text back as Text; marking it as given keeps that echo from undoing what was typed meanwhile.
+        given = text;
+        await OnSearch.InvokeAsync(text);
+    }
+
+    private async Task KeyDownAsync(KeyboardEventArgs args)
+    {
+        if (args.Key is "Enter" or "NumpadEnter")
+        {
+            waiting?.Cancel();
+            given = text;
+            await OnEnter.InvokeAsync(text);
+        }
+    }
+
+    public void Dispose()
+    {
+        waiting?.Cancel();
+        waiting?.Dispose();
+    }
+}

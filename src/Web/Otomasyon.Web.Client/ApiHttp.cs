@@ -26,17 +26,26 @@ internal sealed class ApiHttp(HttpClient http)
         }
     }
 
-    public async Task<ApiResult<T>> GetAsync<T>(string url)
+    /// <summary>
+    /// A GET of one value. <paramref name="notFound"/> replaces the generic 404 message; a cancelled call throws
+    /// <see cref="OperationCanceledException"/> so a search typed over can drop its answer.
+    /// </summary>
+    public async Task<ApiResult<T>> GetAsync<T>(string url, CancellationToken cancellationToken = default, string? notFound = null)
     {
         try
         {
-            using var response = await http.GetAsync(url);
+            using var response = await http.GetAsync(url, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound && notFound is not null)
+            {
+                return ApiResult<T>.Failed([notFound]);
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 return ApiResult<T>.Failed(await ErrorsAsync(response));
             }
 
-            var value = await response.Content.ReadFromJsonAsync<T>();
+            var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
             return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
         }
         catch (HttpRequestException)

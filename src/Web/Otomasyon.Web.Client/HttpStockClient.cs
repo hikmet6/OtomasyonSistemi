@@ -1,0 +1,17 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+
+namespace Otomasyon.Web.Client;
+
+/// <summary>The stock reads over the browser's HTTP stack.</summary>
+internal sealed class HttpStockClient(HttpClient http) : IStockClient
+{
+    private readonly ApiHttp api = new(http);
+
+    public Task<ApiResult<ProductStockDetail>> GetProductStockAsync(Guid productId) =>
+        api.GetAsync<ProductStockDetail>($"api/stock/products/{productId}");
+
+    public Task<ApiResult<BinContents>> GetBinContentsAsync(Guid binId, int skip, int take) =>
+        api.GetAsync<BinContents>($"api/stock/bins/{binId}/contents?skip={skip}&take={take}");
+}

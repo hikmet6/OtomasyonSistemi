@@ -13,6 +13,9 @@ internal sealed class HttpInventoryClient(HttpClient http) : IInventoryClient
 
     public Task<ApiResult<IReadOnlyList<BinInfo>>> GetBinsAsync(Guid branchId) => api.GetListAsync<BinInfo>($"api/branches/{branchId}/bins");
 
+    public Task<ApiResult<BinInfo>> ResolveBinAsync(string label) =>
+        api.GetAsync<BinInfo>($"api/bins/resolve?label={Uri.EscapeDataString(label.Trim())}", notFound: $"Raf bulunamadı: {label.Trim()}");
+
     public Task<ApiResult<BinInfo>> CreateBinAsync(Guid branchId, CreateBinRequest request) =>
         api.SendAsync<BinInfo>(HttpMethod.Post, $"api/branches/{branchId}/bins", request);
 

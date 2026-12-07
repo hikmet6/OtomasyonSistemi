@@ -1,0 +1,58 @@
+using Microsoft.JSInterop;
+
+namespace Otomasyon.Web.Ui.Search;
+
+/// <summary>
+/// The location the search screens start from (owner ruling S5): the one chosen on a screen, remembered in the browser;
+/// otherwise the approved device's location; otherwise none. "All locations" chosen on purpose is remembered too, so the
+/// device's location does not come back over it. 16b's top-bar selector is meant to use the same store.
+/// </summary>
+public sealed class LocationPreference(IJSRuntime js, ISearchClient search)
+{
+    public const string StorageKey = "otomasyon.lokasyon";
+
+    private const string None = "none";
+
+    /// <summary>The starting location among the visible ones; null for all locations.</summary>
+    public async Task<Guid?> InitialAsync(IReadOnlyCollection<Guid> visible)
+    {
+        var stored = await ReadAsync();
+        if (stored == None)
+        {
+            return null;
+        }
+
+        if (Guid.TryParse(stored, out var chosen) && visible.Contains(chosen))
+        {
+            return chosen;
+        }
+
+        var device = await search.GetCurrentDeviceAsync();
+        return device.Value?.BranchId is { } branch && visible.Contains(branch) ? branch : null;
+    }
+
+    /// <summary>Remembers a choice made on a screen; null is "all locations".</summary>
+    public async Task RememberAsync(Guid? branchId)
+    {
+        try
+        {
+            await js.InvokeVoidAsync("localStorage.setItem", StorageKey, branchId?.ToString() ?? None);
+        }
+        catch (JSException)
+        {
+            // Storage refused (private mode): the choice lasts only for this page.
+        }
+    }
+
+    private async Task<string?> ReadAsync()
+    {
+        try
+        {
+            return await js.InvokeAsync<string?>("localStorage.getItem", StorageKey);
+        }
+        catch (JSException)
+        {
+            return null;
+        }
+    }
+}

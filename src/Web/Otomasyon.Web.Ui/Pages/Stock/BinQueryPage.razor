@@ -1,0 +1,255 @@
+@page "/raf-sorgula"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.BinsView)]
+@inject IInventoryClient Inventory
+@inject IStockClient Stock
+@inject ICatalogClient Catalog
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+
+<PageTitle>Raf Sorgula</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-3">Raf Sorgula</MudText>
+
+<AuthorizeView Context="auth">
+    @if (!auth.User.HasPermission(InventoryPermissions.StockView))
+    {
+        <MudAlert Severity="Severity.Warning">Stok görme yetkiniz yok.</MudAlert>
+    }
+    else
+    {
+        <MudGrid Spacing="2" Class="mb-2">
+            <MudItem xs="12" sm="4">
+                <MudSelect T="Guid?" Value="branchId" ValueChanged="ChooseBranchAsync" Label="Lokasyon" Variant="Variant.Outlined"
+                           Class="binquery-input" AnchorOrigin="Origin.BottomCenter">
+                    @foreach (var branch in branches)
+                    {
+                        <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="8">
+                <MudTextField T="string" @bind-Value="code" Immediate="true" OnKeyDown="KeyDownAsync" AutoFocus="true"
+                              Label="Raf kodu ya da etiket" Placeholder="AA01, gelenler ya da B:DEPO1:AA01" Variant="Variant.Outlined"
+                              Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" OnAdornmentClick="QueryAsync"
+                              Class="binquery-input" MaxLength="100" UserAttributes="attributes" />
+            </MudItem>
+        </MudGrid>
+
+        @if (branches.Count == 0 && !loading)
+        {
+            <MudAlert Severity="Severity.Info" Class="mb-2">Raflarını görebileceğiniz bir lokasyon yok. Lokasyon erişimini yöneticiden isteyin.</MudAlert>
+        }
+
+        @if (busy)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+        }
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+        }
+
+        @if (bin is not null)
+        {
+            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2">
+                <MudText Typo="Typo.h6">@lookups.BranchName(bin.BranchId) · @(bin.Kind == BinKind.Shelf ? bin.Code : BinNames.KindOf(bin.Kind))</MudText>
+                @if (!bin.IsActive)
+                {
+                    <MudChip T="string" Size="Size.Small">Pasif</MudChip>
+                }
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@total kalem</MudChip>
+            </MudStack>
+            @if (bin.Kind == BinKind.Reserved && !bin.Enabled)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">Bu lokasyonda Ayrılanlar alanı kapalı.</MudAlert>
+            }
+
+            @if (rows.Count == 0 && !busy)
+            {
+                <MudText Typo="Typo.body1">Bu rafta stok yok</MudText>
+            }
+            @foreach (var row in rows)
+            {
+                <MudPaper Outlined="true" Class="binquery-row search-row pa-2 mb-1" @onclick="() => OpenProduct(row)">
+                    <div class="search-row-main">
+                        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                            <MudText Typo="Typo.body1"><b>@row.Designation</b></MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@row.InternalCode</MudText>
+                        </MudStack>
+                        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@lookups.ConditionColor(row.ConditionId)">@lookups.ConditionName(row.ConditionId)</MudChip>
+                            <MudText Typo="Typo.caption">Giriş @row.ReceiptDate.ToString("dd.MM.yyyy")</MudText>
+                            @if (SearchNames.DocumentText(row.Document) is { Length: > 0 } document)
+                            {
+                                <MudText Typo="Typo.caption">· @document</MudText>
+                            }
+                        </MudStack>
+                    </div>
+                    <div class="search-row-side">
+                        <MudText Typo="Typo.body1"><b>@SearchNames.Number(row.Quantity) @lookups.UnitSymbol(row.BaseUnitId)</b></MudText>
+                    </div>
+                </MudPaper>
+            }
+            @if (rows.Count < total)
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="busy" Class="binquery-more" OnClick="MoreAsync">Daha fazla göster (@rows.Count / @total)</MudButton>
+            }
+        }
+    }
+</AuthorizeView>
+
+@code {
+    /// <summary>Raf Sorgula page size (Seçilen varsayılan, issue 08).</summary>
+    private const int PageSize = 100;
+
+    private static readonly Dictionary<string, object?> attributes = new()
+    {
+        ["enterkeyhint"] = "search",
+        ["autocomplete"] = "off",
+        ["autocapitalize"] = "characters",
+        ["spellcheck"] = "false",
+    };
+
+    /// <summary>The label of the bin to show (B:LOKASYON:RAF), from Ürün Ara, a stock detail link or a reader.</summary>
+    [SupplyParameterFromQuery(Name = "etiket")]
+    public string? Etiket { get; set; }
+
+    private List<BinBranchSummary> branches = [];
+    private StockLookups lookups = StockLookups.Empty;
+    private Guid? branchId;
+    private string code = string.Empty;
+    private string? shownLabel;
+    private BinInfo? bin;
+    private List<BinContentRow> rows = [];
+    private int total;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var branchList = await Inventory.GetBinBranchesAsync();
+        branches = branchList.Succeeded ? [.. branchList.Value!] : [];
+        error = branchList.Succeeded ? null : branchList.ErrorText;
+        var conditions = await Inventory.GetStorageConditionsAsync();
+        var units = await Catalog.GetUnitsAsync();
+        lookups = new StockLookups(
+            branches.ToDictionary(b => b.BranchId),
+            conditions.Succeeded ? conditions.Value!.ToDictionary(c => c.Id) : new Dictionary<Guid, StorageConditionInfo>(),
+            units.Succeeded ? units.Value!.ToDictionary(u => u.Id) : new Dictionary<Guid, UnitSummary>());
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]) ?? (branches.Count == 1 ? branches[0].BranchId : null);
+        loading = false;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Etiket is { Length: > 0 } label && label != shownLabel)
+        {
+            shownLabel = label;
+            code = label;
+            await LoadAsync(label);
+        }
+    }
+
+    private async Task ChooseBranchAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+    }
+
+    private async Task KeyDownAsync(KeyboardEventArgs args)
+    {
+        if (args.Key is "Enter" or "NumpadEnter")
+        {
+            await QueryAsync();
+        }
+    }
+
+    /// <summary>
+    /// A label is opened as written; a bare code (a shelf or an area such as "gelenler") is made into the label of the chosen
+    /// location, so it never picks a bin of another location by chance.
+    /// </summary>
+    private async Task QueryAsync()
+    {
+        var text = code.Trim();
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        string label;
+        if (BinLabel.TryParse(text, out var branchCode, out var binCode))
+        {
+            label = BinLabel.Format(branchCode, binCode);
+        }
+        else if (text.Contains(':', StringComparison.Ordinal))
+        {
+            error = "Raf etiketi okunamadı; etiket B:LOKASYON:RAF biçiminde olmalı (ör. B:MAGAZA:AB01).";
+            return;
+        }
+        else if (branches.FirstOrDefault(b => b.BranchId == branchId) is { } branch)
+        {
+            label = BinLabel.Format(branch.Code, text.ToUpperInvariant());
+        }
+        else
+        {
+            error = "Önce lokasyonu seçin ya da etiketi B:LOKASYON:RAF biçiminde yazın.";
+            return;
+        }
+
+        if (label == shownLabel)
+        {
+            await LoadAsync(label);
+            return;
+        }
+
+        Navigation.NavigateTo(SearchNames.BinQueryUrl(label));
+    }
+
+    private async Task LoadAsync(string label)
+    {
+        busy = true;
+        error = null;
+        var found = await Inventory.ResolveBinAsync(label);
+        if (!found.Succeeded)
+        {
+            (bin, rows, total, busy, error) = (null, [], 0, false, found.ErrorText);
+            return;
+        }
+
+        bin = found.Value!;
+        if (branches.Any(b => b.BranchId == bin.BranchId))
+        {
+            branchId = bin.BranchId;
+        }
+
+        var page = await Stock.GetBinContentsAsync(bin.Id, 0, PageSize);
+        busy = false;
+        rows = page.Succeeded ? [.. page.Value!.Rows] : [];
+        total = page.Value?.Total ?? 0;
+        error = page.Succeeded ? null : page.ErrorText;
+    }
+
+    private async Task MoreAsync()
+    {
+        if (bin is null)
+        {
+            return;
+        }
+
+        busy = true;
+        var page = await Stock.GetBinContentsAsync(bin.Id, rows.Count, PageSize);
+        busy = false;
+        if (!page.Succeeded)
+        {
+            error = page.ErrorText;
+            return;
+        }
+
+        rows.AddRange(page.Value!.Rows);
+        total = page.Value.Total;
+    }
+
+    private void OpenProduct(BinContentRow row) => Navigation.NavigateTo(SearchNames.SearchUrl(row.InternalCode));
+}

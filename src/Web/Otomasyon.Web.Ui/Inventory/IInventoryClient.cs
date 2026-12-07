@@ -13,6 +13,9 @@ public interface IInventoryClient
 
     Task<ApiResult<IReadOnlyList<BinInfo>>> GetBinsAsync(Guid branchId);
 
+    /// <summary>The bin a label (B:LOKASYON:RAF) names; a passive bin too. The failure says in Turkish what was wrong with the label.</summary>
+    Task<ApiResult<BinInfo>> ResolveBinAsync(string label);
+
     Task<ApiResult<BinInfo>> CreateBinAsync(Guid branchId, CreateBinRequest request);
 
     Task<ApiResult<BinInfo>> UpdateBinAsync(Guid id, UpdateBinRequest request);

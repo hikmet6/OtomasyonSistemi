@@ -1,0 +1,470 @@
+@page "/urun-ara"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.ProductsView)]
+@implements IDisposable
+@inject ISearchClient Search
+@inject IInventoryClient Inventory
+@inject ICatalogClient Catalog
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject IDialogService Dialogs
+
+<PageTitle>Ürün Ara</PageTitle>
+
+@* Tells the page whether it runs on a phone-sized screen (≤ 600 px): stock on one line, filters folded. *@
+<MudHidden Breakpoint="Breakpoint.Xs" @bind-Hidden="isPhone" />
+
+<MudText Typo="Typo.h4" Class="mb-3">Ürün Ara</MudText>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="8">
+        <ProductSearchBox Text="@text" OnSearch="TypedAsync" OnEnter="EnterAsync" />
+    </MudItem>
+    @if (branches.Count > 0)
+    {
+        <MudItem xs="12" sm="4">
+            <MudSelect T="Guid?" Value="branchId" ValueChanged="ChooseBranchAsync" Label="Lokasyon" Variant="Variant.Outlined"
+                       Class="search-branch" AnchorOrigin="Origin.BottomCenter">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+                @foreach (var branch in branches)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+    }
+</MudGrid>
+
+@if (answer is { } shown && (shown.ClassFacets.Count > 0 || shown.BrandFacets.Count > 0) || SizeGiven || showSize)
+{
+    <MudExpansionPanels Elevation="0" Outlined="true" Class="mb-2">
+        <MudExpansionPanel Text="@FilterTitle" Expanded="@(!isPhone)">
+            @if (answer is { ClassFacets.Count: > 0 } withClasses)
+            {
+                <MudText Typo="Typo.caption">Ek sınıfı</MudText>
+                <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mb-1">
+                    @foreach (var facet in withClasses.ClassFacets)
+                    {
+                        var on = classes.Contains(facet.Class);
+                        <MudChip T="string" Size="Size.Medium" Color="@(on ? Color.Primary : Color.Default)" Variant="@(on ? Variant.Filled : Variant.Outlined)"
+                                 OnClick="() => ToggleClassAsync(facet.Class)">@facet.Class (@facet.Count)</MudChip>
+                    }
+                </MudStack>
+            }
+            @if (answer is { BrandFacets.Count: > 0 } withBrands)
+            {
+                <MudText Typo="Typo.caption">Marka</MudText>
+                <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mb-1">
+                    @foreach (var facet in withBrands.BrandFacets)
+                    {
+                        var on = brandId == facet.BrandId;
+                        <MudChip T="string" Size="Size.Medium" Color="@(on ? Color.Primary : Color.Default)" Variant="@(on ? Variant.Filled : Variant.Outlined)"
+                                 OnClick="() => ToggleBrandAsync(facet.BrandId)">@facet.Name (@facet.Count)</MudChip>
+                    }
+                </MudStack>
+            }
+            <MudText Typo="Typo.caption">Ölçü (mm)</MudText>
+            <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                <MudNumericField T="decimal?" Value="bore" ValueChanged="v => SetSizeAsync(v, outer, width)" Label="İç çap d" Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" />
+                <MudNumericField T="decimal?" Value="outer" ValueChanged="v => SetSizeAsync(bore, v, width)" Label="Dış çap D" Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" />
+                <MudNumericField T="decimal?" Value="width" ValueChanged="v => SetSizeAsync(bore, outer, v)" Label="Genişlik B" Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" />
+                @if (SizeGiven || classes.Count > 0 || brandId is not null)
+                {
+                    <MudButton Variant="Variant.Text" OnClick="ClearFiltersAsync">Süzgeçleri temizle</MudButton>
+                }
+            </MudStack>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
+}
+else
+{
+    <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Straighten" Class="mb-2"
+               OnClick="() => showSize = true">Ölçüyle ara</MudButton>
+}
+
+@if (busy)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+}
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+
+@if (answer is { } result)
+{
+    @foreach (var notice in result.Notices)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@notice</MudAlert>
+    }
+
+    @if (result.Resolved is { } resolved)
+    {
+        <MudText Typo="Typo.subtitle1" Class="mt-2">Kesin eşleşme (@SearchNames.Of(resolved.By))</MudText>
+        @foreach (var card in resolved.Cards)
+        {
+            @Row(card)
+        }
+    }
+
+    @if (groups.Count == 0 && result.Resolved is null && result.Kind != SearchKind.Empty)
+    {
+        <MudText Typo="Typo.body1" Class="mt-2">Aramaya uyan kart yok</MudText>
+    }
+
+    @foreach (var group in groups)
+    {
+        <div class="search-group mt-3">
+            @if (group.Reading?.Label is { } label)
+            {
+                <MudChip T="string" Color="Color.Secondary" Size="Size.Medium">Okuma: @label</MudChip>
+            }
+            @foreach (var layer in group.Layers)
+            {
+                <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="mt-2 mb-1">
+                    <MudText Typo="Typo.subtitle1">@SearchNames.TitleOf(layer.Layer)</MudText>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@layer.Total</MudChip>
+                </MudStack>
+                @if (layer.Cards.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-disabled">Bu katmanda kart yok.</MudText>
+                }
+                @foreach (var card in layer.Cards)
+                {
+                    @Row(card)
+                }
+                @if (layer.HasMore)
+                {
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="layer.Loading" Class="search-more"
+                               OnClick="() => MoreAsync(group, layer)">Daha fazla göster (@layer.Cards.Count / @layer.Total)</MudButton>
+                }
+                else if (layer.Truncated)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">İlk @layer.Cards.Count sonuç gösteriliyor; aramayı daraltın.</MudText>
+                }
+            }
+        </div>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? Q { get; set; }
+
+    private string text = string.Empty;
+    private string? lastAddress;
+    private List<BinBranchSummary> branches = [];
+    private StockLookups lookups = StockLookups.Empty;
+    private Guid? branchId;
+    private readonly HashSet<string> classes = new(StringComparer.Ordinal);
+    private Guid? brandId;
+    private decimal? bore;
+    private decimal? outer;
+    private decimal? width;
+    private bool showSize;
+    private bool isPhone;
+    private bool busy;
+    private string? error;
+    private SearchResponse? answer;
+    private List<GroupView> groups = [];
+    private CancellationTokenSource? running;
+    private bool ready;
+
+    private bool SizeGiven => bore is not null || outer is not null || width is not null;
+
+    private string FilterTitle
+    {
+        get
+        {
+            var count = classes.Count + (brandId is null ? 0 : 1) + (SizeGiven ? 1 : 0);
+            return count == 0 ? "Süzgeçler" : $"Süzgeçler ({count})";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var branchList = await Inventory.GetBinBranchesAsync();
+        branches = branchList.Succeeded ? [.. branchList.Value!] : [];
+        var conditions = await Inventory.GetStorageConditionsAsync();
+        var units = await Catalog.GetUnitsAsync();
+        lookups = new StockLookups(
+            branches.ToDictionary(b => b.BranchId),
+            conditions.Succeeded ? conditions.Value!.ToDictionary(c => c.Id) : new Dictionary<Guid, StorageConditionInfo>(),
+            units.Succeeded ? units.Value!.ToDictionary(u => u.Id) : new Dictionary<Guid, UnitSummary>());
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        ready = true;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // The address carries the query (?q=); a change of it from outside (a link, the back button) searches again.
+        var wanted = Q ?? string.Empty;
+        if (wanted != lastAddress)
+        {
+            lastAddress = wanted;
+            text = wanted;
+            if (ready || wanted.Length > 0)
+            {
+                await RunAsync();
+            }
+        }
+    }
+
+    private async Task TypedAsync(string value)
+    {
+        text = value;
+        Remember();
+        await RunAsync();
+    }
+
+    /// <summary>
+    /// Enter (or a reader's Enter): a bin label opens Raf Sorgula; an identifier of one card opens its detail after the
+    /// search; anything else is an ordinary search.
+    /// </summary>
+    private async Task EnterAsync(string value)
+    {
+        text = value;
+        if (BinLabel.TryParse(value, out _, out _))
+        {
+            running?.Cancel();
+            Navigation.NavigateTo(SearchNames.BinQueryUrl(value.Trim()));
+            return;
+        }
+
+        Remember();
+        if (value.Trim().Length < 2)
+        {
+            await RunAsync();
+            return;
+        }
+
+        running?.Cancel();
+        SearchResolveResult? resolved = null;
+        try
+        {
+            var lookup = await Search.ResolveAsync(value);
+            resolved = lookup.Value;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (resolved is { Kind: SearchResolveKind.Bin, BranchCode: { } branchCode, BinCode: { } binCode })
+        {
+            Navigation.NavigateTo(SearchNames.BinQueryUrl(BinLabel.Format(branchCode, binCode)));
+            return;
+        }
+
+        await RunAsync();
+        if (resolved is { Kind: SearchResolveKind.Product } && answer?.Resolved?.Cards is [var only] && resolved.ProductIds.Contains(only.Id))
+        {
+            await OpenAsync(only);
+        }
+    }
+
+    private async Task ChooseBranchAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await RunAsync();
+    }
+
+    private async Task ToggleClassAsync(string name)
+    {
+        if (!classes.Remove(name))
+        {
+            classes.Add(name);
+        }
+
+        await RunAsync();
+    }
+
+    private async Task ToggleBrandAsync(Guid id)
+    {
+        brandId = brandId == id ? null : id;
+        await RunAsync();
+    }
+
+    private async Task SetSizeAsync(decimal? d, decimal? outerD, decimal? b)
+    {
+        (bore, outer, width) = (d, outerD, b);
+        await RunAsync();
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        classes.Clear();
+        brandId = null;
+        (bore, outer, width) = (null, null, null);
+        await RunAsync();
+    }
+
+    private SearchQuery Query() => new(text, branchId, null, brandId, [.. classes], bore, outer, width);
+
+    /// <summary>Asks for the answer of what stands on the screen; an answer still on its way is dropped.</summary>
+    private async Task RunAsync()
+    {
+        running?.Cancel();
+        if (text.Trim().Length == 0 && !SizeGiven && brandId is null)
+        {
+            (answer, groups, error, busy) = (null, [], null, false);
+            return;
+        }
+
+        var mine = running = new CancellationTokenSource();
+        busy = true;
+        try
+        {
+            var result = await Search.SearchAsync(Query(), mine.Token);
+            if (mine.IsCancellationRequested)
+            {
+                return;
+            }
+
+            error = result.Succeeded ? null : result.ErrorText;
+            answer = result.Value;
+            groups = answer is null ? [] : [.. answer.Groups.Select(GroupView.From)];
+            busy = false;
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer search took over.
+        }
+    }
+
+    private async Task MoreAsync(GroupView group, LayerView layer)
+    {
+        layer.Loading = true;
+        var result = await Search.SearchAsync(Query() with { Layer = layer.Layer, Group = groups.IndexOf(group), Skip = layer.Cards.Count });
+        layer.Loading = false;
+        var page = result.Value?.Groups.FirstOrDefault()?.Layers.FirstOrDefault(l => l.Layer == layer.Layer);
+        if (page is null || page.Cards.Count == 0)
+        {
+            layer.Exhausted = true;
+            error = result.Succeeded ? null : result.ErrorText;
+            return;
+        }
+
+        layer.Cards.AddRange(page.Cards.Where(c => layer.Cards.All(shown => shown.Id != c.Id)));
+    }
+
+    /// <summary>Keeps the address in step with the text, without a new history entry per keystroke.</summary>
+    private void Remember()
+    {
+        lastAddress = text;
+        Navigation.NavigateTo(text.Length == 0 ? "/urun-ara" : SearchNames.SearchUrl(text), replace: true);
+    }
+
+    private async Task OpenAsync(SearchCard card)
+    {
+        var parameters = new DialogParameters<ProductDetailDialog>
+        {
+            { d => d.Card, card },
+            { d => d.BranchId, branchId },
+            { d => d.StockVisible, answer?.StockVisible ?? false },
+            { d => d.Lookups, lookups },
+        };
+        var options = isPhone
+            ? new DialogOptions { Position = DialogPosition.BottomCenter, FullWidth = true, MaxWidth = MaxWidth.Small, CloseButton = true }
+            : new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+        var dialog = await Dialogs.ShowAsync<ProductDetailDialog>(null, parameters, options);
+        if (await dialog.Result is { Canceled: false, Data: string designation })
+        {
+            text = designation;
+            classes.Clear();
+            brandId = null;
+            Remember();
+            await RunAsync();
+        }
+    }
+
+    public void Dispose()
+    {
+        running?.Cancel();
+        running?.Dispose();
+    }
+
+    private RenderFragment Row(SearchCard card) => __builder =>
+    {
+        <MudPaper Outlined="true" Class="search-row pa-2 mb-1" @onclick="() => OpenAsync(card)">
+            <div class="search-row-main">
+                <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                    <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">@card.BrandName</MudChip>
+                    <MudText Typo="Typo.body1"><b>@card.Designation</b></MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@card.InternalCode</MudText>
+                    @if (!card.IsActive)
+                    {
+                        <MudChip T="string" Size="Size.Small">Pasif</MudChip>
+                    }
+                    @if (card.ParseStatus == ParseStatus.Ambiguous && !card.Tentative)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">Belirsiz</MudChip>
+                    }
+                    @if (card.Tentative)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning">Olası</MudChip>
+                    }
+                    @if (card.SameCode)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">Aynı kod</MudChip>
+                    }
+                </MudStack>
+                @if (card.Name != card.Designation)
+                {
+                    <MudText Typo="Typo.body2">@card.Name</MudText>
+                }
+                <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                    @if (card.BaseCode is { } baseCode)
+                    {
+                        <MudText Typo="Typo.caption">Ana kod @baseCode</MudText>
+                    }
+                    @foreach (var name in card.Classes)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text">@name</MudChip>
+                    }
+                    @if (card.Reason is { } reason)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@reason</MudText>
+                    }
+                </MudStack>
+            </div>
+            <div class="search-row-side">
+                @if (card.ListPrice is { } price)
+                {
+                    <MudText Typo="Typo.body2">@price.ToString("N2") @card.Currency</MudText>
+                }
+                @if (answer?.StockVisible == true)
+                {
+                    <StockCell Card="card" BranchId="branchId" Lookups="lookups" Compact="isPhone" OnOpen="OpenAsync" />
+                }
+            </div>
+        </MudPaper>
+    };
+
+    /// <summary>A group of the answer with layers that grow as more pages are asked for.</summary>
+    private sealed record GroupView(SearchReading? Reading, List<LayerView> Layers)
+    {
+        public static GroupView From(SearchGroup group) => new(group.Reading, [.. group.Layers.Select(l => new LayerView(l.Layer, l.Total, l.Truncated, [.. l.Cards]))]);
+    }
+
+    private sealed class LayerView(SearchLayer layer, int total, bool truncated, List<SearchCard> cards)
+    {
+        public SearchLayer Layer { get; } = layer;
+
+        public int Total { get; } = total;
+
+        public bool Truncated { get; } = truncated;
+
+        public List<SearchCard> Cards { get; } = cards;
+
+        public bool Loading { get; set; }
+
+        public bool Exhausted { get; set; }
+
+        public bool HasMore => !Exhausted && Cards.Count < Total;
+    }
+}

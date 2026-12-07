@@ -11,6 +11,7 @@ using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Organization;
 using Otomasyon.Web.Ui.Parties;
+using Otomasyon.Web.Ui.Search;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
@@ -32,6 +33,8 @@ builder.Services.AddScoped<IPartiesClient, HttpPartiesClient>();
 builder.Services.AddScoped<ICatalogClient, HttpCatalogClient>();
 builder.Services.AddScoped<IEquivalenceClient, HttpEquivalenceClient>();
 builder.Services.AddScoped<IInventoryClient, HttpInventoryClient>();
+builder.Services.AddScoped<IStockClient, HttpStockClient>();
+builder.Services.AddScoped<ISearchClient, HttpSearchClient>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<CookieAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<CookieAuthenticationStateProvider>());

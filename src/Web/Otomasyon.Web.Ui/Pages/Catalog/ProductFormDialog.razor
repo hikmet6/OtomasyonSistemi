@@ -52,20 +52,43 @@
                     <MudItem xs="12">
                         <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@EquivalenceNames.ColorOf(read.Status)">@EquivalenceNames.Of(read.Status)</MudChip>
-                            @if (read.BaseCode is { } derived)
+                            @if (read.Readings is { Count: > 1 } readings)
+                            {
+                                @* A code that reads two ways (issue 08): one "Ana kod" chip per reading, each with its own suffixes and key. *@
+                                @foreach (var reading in readings)
+                                {
+                                    <MudStack Spacing="0" Class="mr-3">
+                                        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                                            <MudText Typo="Typo.body2">Ana kod:</MudText>
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" title="@reading.Label">@reading.BaseCode</MudChip>
+                                            @foreach (var affix in reading.Affixes)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Variant="@(affix.IsDefined ? Variant.Outlined : Variant.Filled)"
+                                                         Color="@(affix.IsDefined ? Color.Default : Color.Error)"
+                                                         title="@AffixTitle(affix)">@affix.Token</MudChip>
+                                            }
+                                        </MudStack>
+                                        <MudText Typo="Typo.caption">@(reading.Key is { } readingKey ? $"Anahtar: {readingKey}" : EquivalenceNames.Of(reading.Status))</MudText>
+                                    </MudStack>
+                                }
+                            }
+                            else if (read.BaseCode is { } derived)
                             {
                                 <MudText Typo="Typo.body2">Ana kod:</MudText>
                                 <MudChip T="string" Size="Size.Small" Color="Color.Primary">@derived</MudChip>
                             }
-                            @foreach (var affix in read.Affixes)
+                            @if (read.Readings is not { Count: > 1 })
                             {
-                                <MudChip T="string" Size="Size.Small" Variant="@(affix.IsDefined ? Variant.Outlined : Variant.Filled)"
-                                         Color="@(affix.IsDefined ? Color.Default : Color.Error)"
-                                         title="@AffixTitle(affix)">@affix.Token</MudChip>
-                            }
-                            @if (read.Key is { } key)
-                            {
-                                <MudText Typo="Typo.caption" Class="ml-2">Anahtar: @key</MudText>
+                                @foreach (var affix in read.Affixes)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="@(affix.IsDefined ? Variant.Outlined : Variant.Filled)"
+                                             Color="@(affix.IsDefined ? Color.Default : Color.Error)"
+                                             title="@AffixTitle(affix)">@affix.Token</MudChip>
+                                }
+                                @if (read.Key is { } key)
+                                {
+                                    <MudText Typo="Typo.caption" Class="ml-2">Anahtar: @key</MudText>
+                                }
                             }
                         </MudStack>
                         @if (read.Reason is { } reason)
@@ -223,29 +246,33 @@
         @if (equivalents is { } found)
         {
             <MudExpansionPanels Class="mt-3" Elevation="0" Outlined="true">
-                <MudExpansionPanel Text="@($"Eşdeğerler ({found.Exact.Count + found.Conditional.Count + found.Group.Count})")">
+                <MudExpansionPanel Text="@($"Eşdeğerler ({EquivalentCount(found)})")">
+                    @foreach (var reading in found.Readings ?? [])
+                    {
+                        @* A Belirsiz card that reads two ways (issue 08): the equivalents of each reading in a group of its own. *@
+                        <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Class="mt-2">Okuma: @reading.Label@(reading.Key is { } readingKey ? $" · {readingKey}" : string.Empty)</MudChip>
+                        @foreach (var (title, rows) in ReadingLists(reading))
+                        {
+                            @if (rows.Count > 0)
+                            {
+                                <MudText Typo="Typo.subtitle2" Class="mt-1">@title</MudText>
+                                @EquivalentTable(rows)
+                            }
+                        }
+                        @if (reading.Exact.Count + reading.Conditional.Count == 0)
+                        {
+                            <MudText Typo="Typo.body2">Bu okumada eşdeğer kart yok.</MudText>
+                        }
+                    }
                     @foreach (var (title, rows) in EquivalentLists(found))
                     {
                         @if (rows.Count > 0)
                         {
                             <MudText Typo="Typo.subtitle2" Class="mt-2">@title</MudText>
-                            <MudSimpleTable Dense="true" Hover="true">
-                                <tbody>
-                                    @foreach (var row in rows)
-                                    {
-                                        <tr>
-                                            <td>@row.InternalCode</td>
-                                            <td>@row.Designation</td>
-                                            <td>@(Brands.FirstOrDefault(b => b.Id == row.BrandId)?.Name)</td>
-                                            <td>@(row.IsActive ? string.Empty : "Pasif")</td>
-                                            <td><MudText Typo="Typo.caption">@row.Reason</MudText></td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </MudSimpleTable>
+                            @EquivalentTable(rows)
                         }
                     }
-                    @if (found.Exact.Count + found.Conditional.Count + found.Group.Count == 0)
+                    @if (EquivalentCount(found) == 0)
                     {
                         <MudText Typo="Typo.body2">@(found.Status == ParseStatus.Parsed ? "Bu kartın eşdeğeri yok." : $"Kart {EquivalenceNames.Of(found.Status)}: yalnızca kart istisnası ya da grupla eşleşir.")</MudText>
                     }
@@ -454,6 +481,31 @@
 
     private static IEnumerable<(string Title, IReadOnlyList<EquivalentProduct> Rows)> EquivalentLists(ProductEquivalents found) =>
         [("Eşdeğer", found.Exact), ("Koşullu", found.Conditional), ("Grup", found.Group)];
+
+    private static IEnumerable<(string Title, IReadOnlyList<EquivalentProduct> Rows)> ReadingLists(EquivalentReading reading) =>
+        [("Eşdeğer", reading.Exact), ("Koşullu", reading.Conditional)];
+
+    private static int EquivalentCount(ProductEquivalents found) =>
+        found.Exact.Count + found.Conditional.Count + found.Group.Count
+        + (found.Readings ?? []).Sum(r => r.Exact.Count + r.Conditional.Count);
+
+    private RenderFragment EquivalentTable(IReadOnlyList<EquivalentProduct> rows) => __builder =>
+    {
+        <MudSimpleTable Dense="true" Hover="true">
+            <tbody>
+                @foreach (var row in rows)
+                {
+                    <tr>
+                        <td>@row.InternalCode</td>
+                        <td>@row.Designation</td>
+                        <td>@(Brands.FirstOrDefault(b => b.Id == row.BrandId)?.Name)</td>
+                        <td>@(row.IsActive ? string.Empty : "Pasif")</td>
+                        <td><MudText Typo="Typo.caption">@row.Reason</MudText></td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    };
 
     private static string AffixTitle(ProductAffixInfo affix) =>
         affix.IsDefined

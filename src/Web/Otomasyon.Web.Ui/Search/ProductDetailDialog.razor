@@ -1,0 +1,169 @@
+@inject ISearchClient Search
+@inject IStockClient Stock
+
+@* The detail of a search row, loaded only when opened: the stock per location (Satılabilir with its Gelenler share and
+   condition split, then only the areas above zero; never Kontrolde), every balance with a link to Raf Sorgula, and the
+   card's barcodes, alternative codes and units. *@
+<MudDialog>
+    <TitleContent>
+        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">@Card.BrandName</MudChip>
+            <MudText Typo="Typo.h6"><b>@Card.Designation</b></MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">@Card.InternalCode</MudText>
+            @if (!Card.IsActive)
+            {
+                <MudChip T="string" Size="Size.Small">Pasif</MudChip>
+            }
+        </MudStack>
+    </TitleContent>
+    <DialogContent>
+        @if (Card.Name != Card.Designation)
+        {
+            <MudText Typo="Typo.body2" Class="mb-2">@Card.Name</MudText>
+        }
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">@Card.CategoryName@(Card.BaseCode is { } baseCode ? $" · Ana kod {baseCode}" : string.Empty)</MudText>
+
+        @if (StockVisible)
+        {
+            <MudText Typo="Typo.subtitle1" Class="mt-3">Stok</MudText>
+            @if (stockError is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@stockError</MudAlert>
+            }
+            else if (detail is null)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            else if (detail.Levels.Branches.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-disabled">Stok yok</MudText>
+            }
+            else
+            {
+                @foreach (var level in Ordered(detail.Levels.Branches))
+                {
+                    <MudPaper Outlined="true" Class="pa-2 mb-2">
+                        <MudText Typo="Typo.subtitle2">@Lookups.BranchName(level.BranchId)</MudText>
+                        <MudText Typo="Typo.body2">Satılabilir <b>@SearchNames.AvailableText(level.Available, level.Incoming, Card.UnitSymbol)</b></MudText>
+                        @if (level.AvailableByCondition.Count > 0)
+                        {
+                            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                                @foreach (var share in level.AvailableByCondition)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@Lookups.ConditionColor(share.ConditionId)">@share.Name @SearchNames.Number(share.Quantity)</MudChip>
+                                }
+                            </MudStack>
+                        }
+                        @foreach (var (name, quantity) in SearchNames.Areas(level.Reserved, level.Outgoing, level.InTransit, level.Damaged))
+                        {
+                            <MudText Typo="Typo.body2">@name <b>@SearchNames.Number(quantity) @Card.UnitSymbol</b></MudText>
+                        }
+                        <MudSimpleTable Dense="true" Elevation="0" Class="mt-1 search-detail-rows">
+                            <tbody>
+                                @foreach (var row in detail.Rows.Where(r => r.BranchId == level.BranchId))
+                                {
+                                    <tr>
+                                        <td>
+                                            @if (Lookups.Branches.ContainsKey(row.BranchId))
+                                            {
+                                                <MudLink Href="@SearchNames.BinQueryUrl(BinLabel.Format(Lookups.BranchCode(row.BranchId), row.BinCode))">@BinText(row)</MudLink>
+                                            }
+                                            else
+                                            {
+                                                @BinText(row)
+                                            }
+                                        </td>
+                                        <td>@SearchNames.Number(row.Quantity) @Card.UnitSymbol</td>
+                                        <td><MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@Lookups.ConditionColor(row.ConditionId)">@Lookups.ConditionName(row.ConditionId)</MudChip></td>
+                                        <td>@row.ReceiptDate.ToString("dd.MM.yyyy")</td>
+                                        <td>@SearchNames.DocumentText(row.Document)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    </MudPaper>
+                }
+            }
+        }
+
+        @if (Card.ListPrice is { } price)
+        {
+            <MudText Typo="Typo.body2" Class="mt-2">Liste fiyatı: <b>@price.ToString("N2") @Card.Currency</b></MudText>
+        }
+
+        @if (productError is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@productError</MudAlert>
+        }
+        else if (product is not null)
+        {
+            @if (product.Barcodes.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-3">Barkodlar</MudText>
+                <MudText Typo="Typo.body2">@string.Join(", ", product.Barcodes)</MudText>
+            }
+            @if (product.AltCodes.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-3">Alternatif kodlar</MudText>
+                <MudText Typo="Typo.body2">@string.Join(", ", product.AltCodes.Select(a => a.Code))</MudText>
+            }
+            <MudText Typo="Typo.subtitle2" Class="mt-3">Birimler</MudText>
+            <MudText Typo="Typo.body2">
+                Temel birim: @Lookups.UnitName(product.UnitId)@foreach (var unit in product.Units)
+                {
+                    <span> · 1 @Lookups.UnitName(unit.UnitId) = @SearchNames.Number(unit.Factor) @Card.UnitSymbol</span>
+                }
+            </MudText>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton StartIcon="@Icons.Material.Filled.CompareArrows" Color="Color.Primary" OnClick="SearchEquivalents">Bu kartın eşdeğerlerini ara</MudButton>
+        <MudButton OnClick="() => MudDialog.Cancel()">Kapat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public SearchCard Card { get; set; } = default!;
+
+    /// <summary>The screen's location, listed first.</summary>
+    [Parameter]
+    public Guid? BranchId { get; set; }
+
+    [Parameter]
+    public bool StockVisible { get; set; }
+
+    [Parameter]
+    public StockLookups Lookups { get; set; } = StockLookups.Empty;
+
+    private ProductStockDetail? detail;
+    private ProductSummary? product;
+    private string? stockError;
+    private string? productError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var productTask = Search.GetProductAsync(Card.Id);
+        if (StockVisible)
+        {
+            var stock = await Stock.GetProductStockAsync(Card.Id);
+            detail = stock.Value;
+            stockError = stock.Succeeded ? null : stock.ErrorText;
+        }
+
+        var found = await productTask;
+        product = found.Value;
+        productError = found.Succeeded ? null : found.ErrorText;
+    }
+
+    private IEnumerable<BranchStockLevels> Ordered(IEnumerable<BranchStockLevels> levels) =>
+        levels.OrderBy(l => l.BranchId == BranchId ? 0 : 1).ThenBy(l => Lookups.BranchCode(l.BranchId), StringComparer.Ordinal);
+
+    private static string BinText(ProductStockRow row) => row.BinKind == BinKind.Shelf ? row.BinCode : BinNames.KindOf(row.BinKind);
+
+    /// <summary>Closes with the card's full code, which the page searches for.</summary>
+    private void SearchEquivalents() => MudDialog.Close(DialogResult.Ok(Card.Designation));
+}

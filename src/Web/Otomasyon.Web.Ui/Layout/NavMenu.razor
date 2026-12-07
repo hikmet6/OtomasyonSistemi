@@ -8,6 +8,20 @@
     <MudNavMenu>
         <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Ana Sayfa</MudNavLink>
 
+        @if (context.User.HasPermission(CatalogPermissions.ProductsView) || CanQueryBins(context.User))
+        {
+            <MudNavGroup Title="Stok" Icon="@Icons.Material.Filled.Warehouse" Expanded="true">
+                @if (context.User.HasPermission(CatalogPermissions.ProductsView))
+                {
+                    <MudNavLink Href="/urun-ara" Icon="@Icons.Material.Filled.Search">Ürün Ara</MudNavLink>
+                }
+                @if (CanQueryBins(context.User))
+                {
+                    <MudNavLink Href="/raf-sorgula" Icon="@Icons.Material.Filled.QrCodeScanner">Raf Sorgula</MudNavLink>
+                }
+            </MudNavGroup>
+        }
+
         @if (context.User.HasPermission(OrganizationPermissions.BranchesView)
             || context.User.HasPermission(PartiesPermissions.PartiesView)
             || context.User.HasPermission(InventoryPermissions.BinsView)
@@ -77,3 +91,9 @@
         }
     </MudNavMenu>
 </AuthorizeView>
+
+@code {
+    /// <summary>Raf Sorgula needs both the bins and the stock view (issue 08).</summary>
+    private static bool CanQueryBins(System.Security.Claims.ClaimsPrincipal user) =>
+        user.HasPermission(InventoryPermissions.BinsView) && user.HasPermission(InventoryPermissions.StockView);
+}
