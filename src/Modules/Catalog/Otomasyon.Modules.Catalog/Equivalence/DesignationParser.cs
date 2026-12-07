@@ -23,7 +23,21 @@ internal sealed record DesignationParse(
     string? Key,
     Guid? RootCategoryId,
     IReadOnlyList<ParsedAffix> Affixes,
-    string? Reason);
+    string? Reason,
+    IReadOnlyList<DesignationReading>? Readings = null);
+
+/// <summary>
+/// One reading of a code whose base code can be cut in more than one place (<c>6082RS</c>: <c>608 · 2RS</c> and
+/// <c>6082 · RS</c>). <see cref="Label"/> is the base code and the suffix tokens; <see cref="Affixes"/> are the suffixes of
+/// this cut; <see cref="Key"/> is set when <see cref="Status"/> is <see cref="ParseStatus.Parsed"/>.
+/// </summary>
+internal sealed record DesignationReading(
+    string Label,
+    string BaseCode,
+    string? CanonicalBase,
+    string? Key,
+    IReadOnlyList<ParsedAffix> Affixes,
+    ParseStatus Status);
 
 /// <summary>
 /// Reads a full code (Tam Kod) into its base code, affixes and equivalence key, for a card of one category and brand.
@@ -48,7 +62,20 @@ internal static class DesignationParser
     private static readonly string KeyTooLong =
         $"Eşdeğerlik anahtarı çok uzun (en fazla {EquivalenceRules.KeyLength} karakter); eklerin sınıf adlarını kısaltın.";
 
-    public static DesignationParse Parse(string? designation, Guid categoryId, Guid? brandId, EquivalenceDictionary dictionary)
+    public static DesignationParse Parse(string? designation, Guid categoryId, Guid? brandId, EquivalenceDictionary dictionary) =>
+        Read(designation, categoryId, brandId, dictionary, withReadings: false);
+
+    /// <summary>
+    /// As <see cref="Parse"/>, and when the base code can be cut in more than one place with clean affixes either way
+    /// (the parse is then Belirsiz) every such cut as a <see cref="DesignationReading"/>, the shortest base code first
+    /// (owner ruling 2026-12-06: the search shows both readings). <see cref="DesignationParse.Readings"/> is null otherwise.
+    /// </summary>
+    public static DesignationParse ParseReadings(
+        string? designation, Guid categoryId, Guid? brandId, EquivalenceDictionary dictionary) =>
+        Read(designation, categoryId, brandId, dictionary, withReadings: true);
+
+    private static DesignationParse Read(
+        string? designation, Guid categoryId, Guid? brandId, EquivalenceDictionary dictionary, bool withReadings)
     {
         if (dictionary.Category(categoryId) is not { } category)
         {
@@ -69,11 +96,12 @@ internal static class DesignationParser
         var table = dictionary.TableFor(categoryId, brandId);
         return category.Scheme == CodeScheme.Belt
             ? Belt(designation, root, table, dictionary)
-            : Standard(designation, categoryId, brandId, root, table, dictionary);
+            : Standard(designation, categoryId, brandId, root, table, dictionary, withReadings);
     }
 
     private static DesignationParse Standard(
-        string designation, Guid categoryId, Guid? brandId, Guid? root, AffixTable table, EquivalenceDictionary dictionary)
+        string designation, Guid categoryId, Guid? brandId, Guid? root, AffixTable table, EquivalenceDictionary dictionary,
+        bool withReadings)
     {
         var text = Compact(designation);
         text = WithoutBrand(text, brandId, dictionary);
@@ -104,7 +132,8 @@ internal static class DesignationParser
                 // base code is opened (fix-round N3).
                 return new DesignationParse(
                     ParseStatus.Ambiguous, series + text.Code[start..clean[0]], false, null, null, null, null, root, affixes,
-                    $"Ana kod birden çok biçimde okunabiliyor ({string.Join(" ya da ", options)}); ana kodu ekten ayraçla ayırın (ör. 608 2RS).");
+                    $"Ana kod birden çok biçimde okunabiliyor ({string.Join(" ya da ", options)}); ana kodu ekten ayraçla ayırın (ör. 608 2RS).",
+                    withReadings ? [.. clean.Order().Select(e => Reading(text, series, start, e, affixes, categoryId, table, dictionary))] : null);
             }
 
             end = clean.Count == 1 ? clean[0] : end;
@@ -138,6 +167,27 @@ internal static class DesignationParser
         }
 
         return new DesignationParse(ParseStatus.Parsed, baseCode, true, null, null, canonical, key, root, affixes, null);
+    }
+
+    /// <summary>The code read with its base code ending at <paramref name="end"/>, after the head already read.</summary>
+    private static DesignationReading Reading(
+        Text text, string series, int start, int end, IReadOnlyList<ParsedAffix> head, Guid categoryId, AffixTable table,
+        EquivalenceDictionary dictionary)
+    {
+        var baseCode = series + text.Code[start..end];
+        var suffixes = Suffixes(text, end, table, out var ambiguousAt);
+        var label = suffixes.Count == 0 ? baseCode : $"{baseCode} · {string.Join(' ', suffixes.Select(s => s.Token))}";
+        var canonical = BaseCodeResolver.Resolve(baseCode, dictionary.Chain(categoryId), dictionary);
+        var all = head.Concat(suffixes).ToList();
+        if (ambiguousAt is not null || all.Any(a => a.Entry is null))
+        {
+            return new DesignationReading(label, baseCode, canonical, null, suffixes, ParseStatus.Ambiguous);
+        }
+
+        var key = EquivalenceKeyBuilder.Build(canonical, all.SelectMany(a => a.Entry!.KeyClasses));
+        return key.Length > EquivalenceRules.KeyLength
+            ? new DesignationReading(label, baseCode, canonical, null, suffixes, ParseStatus.Ambiguous)
+            : new DesignationReading(label, baseCode, canonical, key, suffixes, ParseStatus.Parsed);
     }
 
     private static DesignationParse Belt(string designation, Guid? root, AffixTable table, EquivalenceDictionary dictionary)
