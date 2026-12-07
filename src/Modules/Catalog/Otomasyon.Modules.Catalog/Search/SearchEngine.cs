@@ -1,0 +1,873 @@
+using System.Globalization;
+using Otomasyon.Modules.Catalog.Belts;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Equivalence;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel;
+
+namespace Otomasyon.Modules.Catalog.Search;
+
+/// <summary>
+/// One search (<c>GET /api/search</c>). <see cref="Layer"/> and <see cref="Group"/> narrow the answer to one layer (of one
+/// group) for "Daha fazla göster"; <see cref="Skip"/> and <see cref="Take"/> page it.
+/// </summary>
+internal sealed record SearchRequest(
+    string? Query,
+    Guid? BranchId = null,
+    Guid? CategoryId = null,
+    Guid? BrandId = null,
+    IReadOnlyList<string>? Classes = null,
+    decimal? Bore = null,
+    decimal? Outer = null,
+    decimal? Width = null,
+    SearchLayer? Layer = null,
+    int? Group = null,
+    int Skip = 0,
+    int Take = SearchEngine.DefaultTake);
+
+/// <summary>What the caller may see: stock (<c>Inventory.Stock.View</c>) and prices (<c>Inventory.Price.View</c>).</summary>
+internal sealed record SearchViewer(bool StockVisible, bool PriceVisible);
+
+/// <summary>
+/// The layered search of issue 08 over the in-memory index. The candidates are found and ordered by everything but
+/// stock under the index's read lock (no I/O there), at most <see cref="MaxCandidates"/> per layer; then the stock of
+/// every candidate is read with one call, and each layer is ordered with the stock tier first and paged.
+/// <list type="number">
+/// <item>Identifiers: barcode, internal code, alternative code; the card's own reading follows as its group.</item>
+/// <item>The text read by <see cref="QueryReader"/>: per reading, the layers Exact, Conditional, SameBaseWithQuery,
+/// SameBaseOther and SameSize; belt codes read in each length type.</item>
+/// <item>A size (<see cref="SizeQueryParser"/>): bearing and belt size groups, which stand in for the text search when
+/// they find cards.</item>
+/// <item>The text group: the text inside full codes, internal codes, names and alternative codes (at most 50).</item>
+/// </list>
+/// Order inside a layer: stock tier (in stock at the chosen location, elsewhere, none), active first, the brand written
+/// first, the layer's own rule, the full code, the internal code.
+/// </summary>
+internal static class SearchEngine
+{
+    public const int MaxCandidates = 1000;
+    public const int DefaultTake = 30;
+    public const int MaxTake = 200;
+    public const int TextLimit = 50;
+    public const int MinLength = 2;
+    public const int MaxLength = 100;
+
+    public const string TooShort = "En az iki karakter yazın.";
+    public const string NoSizes = "Bu ana kodun ölçüsü girilmemiş.";
+
+    private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
+
+    public static Task<SearchResponse> SearchAsync(
+        SearchRequest request, SearchViewer viewer, ICatalogSearchIndex index, IStockAvailability stock, CancellationToken cancellationToken) =>
+        SearchAsync(request, viewer, plan => index.Read(plan), stock, cancellationToken);
+
+    /// <summary>The search over an index the caller reads (the unit tests hand one over without a lock).</summary>
+    internal static async Task<SearchResponse> SearchAsync(
+        SearchRequest request,
+        SearchViewer viewer,
+        Func<Func<SearchIndexData, SearchPlan>, SearchPlan> read,
+        IStockAvailability stock,
+        CancellationToken cancellationToken)
+    {
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var plan = read(data => Plan(data, request));
+        var ids = plan.CandidateIds();
+        IReadOnlyDictionary<Guid, ProductStockLevels> levels = viewer.StockVisible && ids.Count > 0
+            ? await stock.GetAsync(ids, cancellationToken)
+            : new Dictionary<Guid, ProductStockLevels>();
+        return Finish(plan, request, viewer, levels, started.ElapsedMilliseconds);
+    }
+
+    /// <summary>Finds and pre-orders the candidates; runs under the index's read lock.</summary>
+    internal static SearchPlan Plan(SearchIndexData data, SearchRequest request)
+    {
+        var plan = new SearchPlan(data);
+        var text = (request.Query ?? string.Empty).Trim();
+        if (text.Length > MaxLength)
+        {
+            text = text[..MaxLength];
+        }
+
+        plan.Query = text;
+        var filter = new CandidateFilter(data, request);
+        var hasSizeFilter = request.Bore is not null || request.Outer is not null || request.Width is not null;
+        if (text.Length == 0)
+        {
+            if (hasSizeFilter || request.CategoryId is not null || request.BrandId is not null)
+            {
+                plan.Kind = SearchKind.Filter;
+                plan.Groups.Add(new GroupPlan(null, [Layer(SearchLayer.Dimension, FilterCandidates(data, request, filter))]));
+            }
+
+            return plan;
+        }
+
+        if (text.Length < MinLength)
+        {
+            plan.Notices.Add(TooShort);
+            return plan;
+        }
+
+        if (Identify(data, text, filter, plan))
+        {
+            plan.Kind = SearchKind.Identifier;
+            return plan.Done(request);
+        }
+
+        var contexts = Contexts(data);
+        var read = QueryReader.Read(text, contexts, data.Dictionary, (category, canonical) => Owns(data, category, canonical));
+        plan.PreferredBrand = read.BrandId;
+        plan.Notices.AddRange(read.Notices);
+        plan.NormalizedText = CodeNormalizer.Normalize(read.Text);
+
+        var order = 0;
+        foreach (var reading in read.Readings)
+        {
+            foreach (var spec in Specs(reading))
+            {
+                plan.Groups.Add(ReadingGroup(data, spec, filter, plan, order++));
+            }
+        }
+
+        var labelled = plan.Groups.Count(g => g.Reading is not null);
+        plan.Kind = read.Readings.Any(r => r.Belt is not null) ? SearchKind.Belt : read.Readings.Count > 0 ? SearchKind.Designation : SearchKind.Text;
+
+        var sizeFound = false;
+        if (SizeQueryParser.Parse(text) is { } size)
+        {
+            var sizeGroups = SizeGroups(data, size, filter);
+            if (sizeGroups.Any(g => g.Layers[0].All.Count > 0))
+            {
+                sizeFound = true;
+                plan.Kind = SearchKind.Size;
+                plan.Groups.AddRange(sizeGroups.Where(g => g.Layers[0].All.Count > 0));
+            }
+        }
+
+        if (!sizeFound)
+        {
+            var taken = plan.Groups.SelectMany(g => g.Layers).SelectMany(l => l.All).Select(c => c.Card.Id).ToHashSet();
+            var textGroup = TextGroup(data, text, read, filter, taken);
+            if (textGroup.Layers[0].All.Count > 0)
+            {
+                plan.Groups.Add(textGroup);
+            }
+
+            if (plan.Groups.Count == 0 || (labelled == 0 && plan.Groups.All(g => g.Reading is null)))
+            {
+                plan.Kind = read.BrandOnly is not null || read.Readings.Count == 0 ? SearchKind.Text : plan.Kind;
+            }
+        }
+
+        return plan.Done(request);
+    }
+
+    /// <summary>The page of each layer, the stock tier first; runs outside the lock.</summary>
+    internal static SearchResponse Finish(
+        SearchPlan plan, SearchRequest request, SearchViewer viewer, IReadOnlyDictionary<Guid, ProductStockLevels> levels, long elapsedMs)
+    {
+        var take = Math.Clamp(request.Take <= 0 ? DefaultTake : request.Take, 1, MaxTake);
+        var skip = Math.Max(0, request.Skip);
+        var groups = new List<SearchGroup>();
+        for (var i = 0; i < plan.Groups.Count; i++)
+        {
+            if (request.Group is { } only && only != i)
+            {
+                continue;
+            }
+
+            var group = plan.Groups[i];
+            var layers = new List<SearchLayerResult>();
+            foreach (var layer in group.Layers)
+            {
+                if (request.Layer is { } wanted && wanted != layer.Layer)
+                {
+                    continue;
+                }
+
+                var ordered = layer.Kept.OrderBy(c => c, new CandidateOrder(plan.PreferredBrand, c => Tier(c.Card.Id, levels, request.BranchId))).ToList();
+                layers.Add(new SearchLayerResult(
+                    layer.Layer, layer.Total, layer.Truncated, [.. ordered.Skip(skip).Take(take).Select(c => Card(plan, c, viewer, levels))]));
+            }
+
+            groups.Add(new SearchGroup(group.Reading, layers));
+        }
+
+        var resolved = plan.ResolvedBy is { } by
+            ? new SearchResolved(by, [.. plan.Resolved.Select(c => Card(plan, c, viewer, levels))])
+            : null;
+        return new SearchResponse(
+            plan.Query, plan.Kind, resolved, groups, plan.ClassFacets, plan.BrandFacets, [.. plan.Notices.Distinct()], viewer.StockVisible, elapsedMs);
+    }
+
+    /// <summary>0: in stock at the chosen location; 1: in stock at another location the caller sees; 2: none (or no location chosen and none anywhere).</summary>
+    internal static int Tier(Guid id, IReadOnlyDictionary<Guid, ProductStockLevels> levels, Guid? branchId)
+    {
+        if (!levels.TryGetValue(id, out var level))
+        {
+            return 2;
+        }
+
+        if (branchId is { } branch && level.Branches.Any(b => b.BranchId == branch && b.Available > 0))
+        {
+            return 0;
+        }
+
+        return level.Branches.Any(b => b.Available > 0) ? (branchId is null ? 0 : 1) : 2;
+    }
+
+    private static SearchCard Card(SearchPlan plan, Candidate candidate, SearchViewer viewer, IReadOnlyDictionary<Guid, ProductStockLevels> levels)
+    {
+        var card = candidate.Card;
+        SearchStock? stock = null;
+        if (viewer.StockVisible && levels.TryGetValue(card.Id, out var level))
+        {
+            stock = new SearchStock([.. level.Branches.Select(b => new SearchBranchStock(
+                b.BranchId, b.Available, b.Incoming, b.Reserved, b.Outgoing, b.InTransit, b.Damaged,
+                [.. b.AvailableByCondition.Select(c => new SearchConditionQuantity(c.ConditionId, c.Name, c.Priority, c.Quantity))]))]);
+        }
+
+        return new SearchCard(
+            card.Id,
+            card.InternalCode,
+            card.Designation,
+            card.Name,
+            card.BrandId,
+            plan.Brands.GetValueOrDefault(card.BrandId)?.Name ?? string.Empty,
+            card.CategoryId,
+            plan.Categories.GetValueOrDefault(card.CategoryId)?.Name ?? string.Empty,
+            candidate.BaseCode,
+            plan.Units.GetValueOrDefault(card.UnitId) ?? string.Empty,
+            card.IsActive,
+            card.ParseStatus,
+            card.Classes,
+            candidate.Reason,
+            candidate.Match,
+            candidate.Tentative,
+            plan.NormalizedText is { Length: > 0 } written && card.NormalizedDesignation == written,
+            viewer.PriceVisible ? card.ListPrice : null,
+            viewer.PriceVisible ? card.Currency : null,
+            stock);
+    }
+
+    /// <summary>A barcode, an internal code, an alternative code: the first kind that names a card wins.</summary>
+    private static bool Identify(SearchIndexData data, string text, CandidateFilter filter, SearchPlan plan)
+    {
+        List<CardRow> cards;
+        SearchMatch by;
+        if (data.ByBarcode(IdentifierKeys.Barcode(text)) is { } barcode && data.Card(barcode) is { } byBarcode)
+        {
+            (cards, by) = ([byBarcode], SearchMatch.Barcode);
+        }
+        else if (data.ByInternalCode(IdentifierKeys.InternalCode(text)) is { } internalId && data.Card(internalId) is { } byInternal)
+        {
+            (cards, by) = ([byInternal], SearchMatch.InternalCode);
+        }
+        else if (data.ByAltCode(IdentifierKeys.AltCode(text)) is { Count: > 0 } alt)
+        {
+            (cards, by) = ([.. alt.Select(data.Card).OfType<CardRow>().OrderBy(c => c.InternalCode, StringComparer.Ordinal)], SearchMatch.AltCode);
+        }
+        else
+        {
+            return false;
+        }
+
+        plan.ResolvedBy = by;
+        plan.Resolved.AddRange(cards.Select(c => new Candidate(c, by, null, BaseCodeOf(data, c))));
+        var order = 0;
+        foreach (var anchor in cards.DistinctBy(c => (c.RootId, c.EquivalenceKey ?? c.Id.ToString(), c.EquivalenceBase)))
+        {
+            var spec = new ReadingSpec(
+                null,
+                anchor.RootId ?? anchor.CategoryId,
+                anchor.CategoryId,
+                anchor.EquivalenceBase ?? string.Empty,
+                anchor.EquivalenceBase,
+                anchor is { ParseStatus: ParseStatus.Parsed, EquivalenceKey: { } key } ? [key] : [],
+                anchor.Classes,
+                anchor.ParseStatus,
+                false,
+                anchor);
+            plan.Groups.Add(ReadingGroup(data, spec, filter, plan, order++));
+        }
+
+        return true;
+    }
+
+    /// <summary>The automatic categories that have cards, and every belt category: where the text is read.</summary>
+    private static List<Guid> Contexts(SearchIndexData data)
+    {
+        var dictionary = data.Dictionary;
+        return
+        [
+            .. data.Categories.Values
+                .Where(c => dictionary.Category(c.Id) is not null && !dictionary.IsManual(c.Id)
+                    && (c.Scheme == CodeScheme.Belt || data.HasCards(c.Id)))
+                .OrderBy(c => dictionary.Chain(c.Id).Count)
+                .ThenBy(c => c.Name, StringComparer.Ordinal)
+                .Select(c => c.Id),
+        ];
+    }
+
+    private static bool Owns(SearchIndexData data, Guid category, string canonical) =>
+        data.Dictionary.Root(category) is { } root && data.ByBase(root, canonical).Any(id => data.Card(id)?.CategoryId == category);
+
+    /// <summary>A reading as one or more groups: a belt code typed without a length type reads in each type.</summary>
+    private static IEnumerable<ReadingSpec> Specs(QueryReading reading)
+    {
+        if (reading.Belt is { } belt)
+        {
+            var classes = reading.Keys.Count > 0 && EquivalenceKeyBuilder.TryRead(reading.Keys[0], out _, out var keyClasses) ? keyClasses : [];
+            foreach (var option in BeltReadings.For(belt))
+            {
+                yield return new ReadingSpec(
+                    option.Label, reading.RootCategoryId, reading.CategoryId, option.CanonicalCode, option.CanonicalCode,
+                    [EquivalenceKeyBuilder.Build(option.CanonicalCode, classes)], classes, ParseStatus.Parsed, true, null);
+            }
+
+            yield break;
+        }
+
+        IReadOnlyList<string> readingClasses = reading.Keys.Count == 1 && EquivalenceKeyBuilder.TryRead(reading.Keys[0], out _, out var single)
+            ? single
+            : reading.Keys.Count > 1
+                ? [.. reading.Keys.Select(k => EquivalenceKeyBuilder.TryRead(k, out _, out var c) ? c : []).Aggregate((a, b) => [.. a.Intersect(b, StringComparer.Ordinal)])]
+                : [.. reading.Affixes.Where(a => a.Entry is not null).SelectMany(a => a.Entry!.KeyClasses).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        yield return new ReadingSpec(
+            reading.Label, reading.RootCategoryId, reading.CategoryId, reading.BaseCode, reading.CanonicalBase, reading.Keys, readingClasses,
+            reading.Status, false, null);
+    }
+
+    private static GroupPlan ReadingGroup(SearchIndexData data, ReadingSpec spec, CandidateFilter filter, SearchPlan plan, int order)
+    {
+        var root = spec.Root;
+        var dictionary = data.Dictionary;
+        var taken = new HashSet<Guid>();
+        if (spec.Anchor is { } anchorCard)
+        {
+            taken.Add(anchorCard.Id);
+        }
+
+        var not = new HashSet<Guid>();
+        var exact = new List<Candidate>();
+        var conditional = new List<Candidate>();
+        var anchor = spec.Anchor;
+        var manual = anchor is not null && dictionary.Category(anchor.CategoryId) is not null && dictionary.IsManual(anchor.CategoryId);
+
+        if (anchor is not null)
+        {
+            foreach (var (other, kind) in data.Overrides(anchor.Id))
+            {
+                if (kind == EquivalenceOverrideKind.NotEquivalent)
+                {
+                    not.Add(other);
+                }
+            }
+
+            if (anchor.GroupId is { } groupId)
+            {
+                var name = data.Groups.GetValueOrDefault(groupId) ?? string.Empty;
+                Add(exact, data.ByGroup(groupId), SearchMatch.Group, $"Grup: {name}");
+            }
+
+            foreach (var (other, kind) in data.Overrides(anchor.Id))
+            {
+                if (kind == EquivalenceOverrideKind.Equivalent)
+                {
+                    Add(exact, [other], SearchMatch.Exception, "Kart istisnası");
+                }
+            }
+        }
+
+        if (!manual)
+        {
+            foreach (var key in spec.Keys)
+            {
+                Add(exact, data.ByKey(root, key), SearchMatch.Key, null);
+            }
+
+            foreach (var key in spec.Keys)
+            {
+                foreach (var id in data.ByTentativeKey(root, key))
+                {
+                    if (!taken.Contains(id) && !not.Contains(id) && data.Card(id) is { } card && filter.Category(card))
+                    {
+                        taken.Add(id);
+                        exact.Add(new Candidate(card, SearchMatch.Key, "Olası: tam kodu bu biçimde de okunuyor", BaseCodeOf(data, card)) { Tentative = true, Super = 1 });
+                    }
+                }
+            }
+
+            var conditionalKeys = spec.Keys
+                .SelectMany(k => ConditionalKeys.For(k, dictionary.ClassRelations, dictionary.ConditionalAliasesUnder(root)))
+                .Where(k => !spec.Keys.Contains(k.Key, StringComparer.Ordinal))
+                .DistinctBy(k => k.Key, StringComparer.Ordinal);
+            foreach (var conditionalKey in conditionalKeys)
+            {
+                var swaps = conditionalKey.Reason.Split(", ").Length;
+                Add(conditional, data.ByKey(root, conditionalKey.Key), SearchMatch.Conditional, conditionalKey.Reason, swaps);
+            }
+        }
+
+        if (anchor is not null)
+        {
+            foreach (var (other, kind) in data.Overrides(anchor.Id))
+            {
+                if (kind == EquivalenceOverrideKind.Conditional && !not.Contains(other))
+                {
+                    Add(conditional, [other], SearchMatch.Exception, "Kart istisnası (koşullu)");
+                }
+            }
+        }
+
+        var withQuery = new List<Candidate>();
+        var otherVariants = new List<Candidate>();
+        var sameSize = new List<Candidate>();
+        if (!manual && spec.CanonicalBase is { Length: > 0 } canonical)
+        {
+            var keyClasses = spec.Keys.Count > 0
+                ? spec.Keys.Select(k => EquivalenceKeyBuilder.TryRead(k, out _, out var c) ? c : []).ToList()
+                : [spec.Classes];
+            foreach (var id in data.ByBase(root, canonical))
+            {
+                if (taken.Contains(id) || data.Card(id) is not { } card || !filter.Category(card))
+                {
+                    continue;
+                }
+
+                taken.Add(id);
+                var extra = card.ParseStatus == ParseStatus.Parsed
+                    ? keyClasses.Where(k => k.Count < card.Classes.Count && k.All(c => card.Classes.Contains(c, StringComparer.Ordinal)))
+                        .Select(k => card.Classes.Count - k.Count).DefaultIfEmpty(-1).Min()
+                    : -1;
+                if (extra > 0)
+                {
+                    withQuery.Add(new Candidate(card, SearchMatch.BaseCode, null, BaseCodeOf(data, card)) { Rule = extra });
+                }
+                else
+                {
+                    otherVariants.Add(new Candidate(card, SearchMatch.BaseCode, card.ParseStatus == ParseStatus.Parsed ? null : "Belirsiz: ek kodu okunamadı", BaseCodeOf(data, card)));
+                }
+            }
+
+            if (!spec.IsBelt)
+            {
+                sameSize = SameSize(data, spec, canonical, taken, filter, plan);
+            }
+        }
+
+        var reading = new SearchReading(
+            spec.Label,
+            spec.BaseCode.Length > 0 ? spec.BaseCode : null,
+            spec.CanonicalBase,
+            spec.Keys.Count == 1 ? spec.Keys[0] : null,
+            spec.Classes,
+            spec.Status,
+            data.Categories.GetValueOrDefault(spec.Category)?.Name,
+            spec.Keys.Count > 1 ? spec.Keys : null);
+        List<LayerPlan> layers =
+        [
+            Layer(SearchLayer.Exact, exact),
+            Layer(SearchLayer.Conditional, conditional),
+            Layer(SearchLayer.SameBaseWithQuery, withQuery),
+            Layer(SearchLayer.SameBaseOther, otherVariants),
+        ];
+        if (!spec.IsBelt)
+        {
+            layers.Add(Layer(SearchLayer.SameSize, sameSize));
+        }
+
+        var hasBase = spec.CanonicalBase is { Length: > 0 } b && data.ByBase(root, b).Count > 0;
+        return new GroupPlan(reading, layers) { Labelled = spec.Label is not null, HasBase = hasBase, Order = order };
+
+        void Add(List<Candidate> layer, IEnumerable<Guid> ids, SearchMatch match, string? reason, int rule = 0)
+        {
+            foreach (var id in ids)
+            {
+                if (taken.Contains(id) || not.Contains(id) || data.Card(id) is not { } card || !filter.Category(card))
+                {
+                    continue;
+                }
+
+                taken.Add(id);
+                layer.Add(new Candidate(card, match, reason, BaseCodeOf(data, card)) { Rule = rule });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Layer 5: the cards of other base codes with the reading's d and D (and B when the reading's base code has one); the
+    /// cards that carry the reading's classes first. Without the sizes of the reading's base code the layer is empty and
+    /// the answer says so.
+    /// </summary>
+    private static List<Candidate> SameSize(SearchIndexData data, ReadingSpec spec, string canonical, HashSet<Guid> taken, CandidateFilter filter, SearchPlan plan)
+    {
+        var own = data.ByBase(spec.Root, canonical).Select(id => data.Card(id)?.BaseCodeId).OfType<Guid>()
+            .Concat(data.BasesByCode(canonical)).Concat(data.BasesByCode(CodeNormalizer.Normalize(spec.BaseCode)))
+            .Select(data.Base).OfType<BaseRow>()
+            .Where(b => data.Dictionary.Root(b.CategoryId) == spec.Root)
+            .FirstOrDefault(b => b is { Bore: not null, Outer: not null });
+        if (own is null)
+        {
+            if (data.ByBase(spec.Root, canonical).Count > 0)
+            {
+                plan.Notices.Add(NoSizes);
+            }
+
+            return [];
+        }
+
+        var result = new List<Candidate>();
+        foreach (var baseId in data.BasesBySize(own.Bore!.Value, own.Outer!.Value))
+        {
+            if (data.Base(baseId) is not { } size || (own.Width is { } width && size.Width != width) || data.Dictionary.Root(size.CategoryId) != spec.Root)
+            {
+                continue;
+            }
+
+            foreach (var id in data.ByBaseCode(baseId))
+            {
+                if (taken.Contains(id) || data.Card(id) is not { } card || card.EquivalenceBase == canonical || card.ParseStatus == ParseStatus.Manual || !filter.Category(card))
+                {
+                    continue;
+                }
+
+                taken.Add(id);
+                var carries = spec.Classes.All(c => card.Classes.Contains(c, StringComparer.Ordinal));
+                result.Add(new Candidate(card, SearchMatch.Size, null, size.Code) { Rule = carries ? 0 : 1 });
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The size groups: bearings with d × D [× B], belts with top width × length; labelled when both find cards.</summary>
+    private static List<GroupPlan> SizeGroups(SearchIndexData data, SizeQuery size, CandidateFilter filter)
+    {
+        var bearing = BearingSize(data, size.Bore, size.Outer, size.Width, filter);
+        var belt = new List<Candidate>();
+        if (size.Belt is { } beltSize)
+        {
+            var taken = new HashSet<Guid>();
+            foreach (var profile in data.Dictionary.BeltProfiles.Where(p => p.Kind is BeltKind.Classic or BeltKind.Narrow && p.TopWidthMm == beltSize.TopWidthMm))
+            {
+                foreach (var baseId in data.BasesByBelt(profile.Id, beltSize.LengthMm))
+                {
+                    var code = data.Base(baseId)?.Code;
+                    foreach (var id in data.ByBaseCode(baseId))
+                    {
+                        if (taken.Add(id) && data.Card(id) is { } card && filter.Category(card))
+                        {
+                            belt.Add(new Candidate(card, SearchMatch.Size, null, code) { SuperText = code ?? string.Empty, Super = card.Classes.Count });
+                        }
+                    }
+                }
+            }
+        }
+
+        var both = bearing.Count > 0 && belt.Count > 0;
+        var numbers = size.Width is { } w ? $"{Number(size.Bore)} × {Number(size.Outer)} × {Number(w)}" : $"{Number(size.Bore)} × {Number(size.Outer)}";
+        var groups = new List<GroupPlan>();
+        if (belt.Count > 0 || size.Belt is not null)
+        {
+            groups.Add(new GroupPlan(both ? new SearchReading($"Kayış {numbers}", null, null, null, [], ParseStatus.Parsed, null) : null, [Layer(SearchLayer.Dimension, belt)]));
+        }
+
+        groups.Add(new GroupPlan(both ? new SearchReading($"Rulman {numbers}", null, null, null, [], ParseStatus.Parsed, null) : null, [Layer(SearchLayer.Dimension, bearing)]));
+        return groups;
+    }
+
+    private static List<Candidate> BearingSize(SearchIndexData data, decimal? bore, decimal? outer, decimal? width, CandidateFilter filter)
+    {
+        IEnumerable<BaseRow> bases = bore is { } d && outer is { } dd
+            ? data.BasesBySize(SizeQueryParser.Round(d), SizeQueryParser.Round(dd)).Select(data.Base).OfType<BaseRow>()
+            : data.BaseRows.Where(b => (bore is null || b.Bore == SizeQueryParser.Round(bore.Value)) && (outer is null || b.Outer == SizeQueryParser.Round(outer.Value)));
+        var result = new List<Candidate>();
+        foreach (var row in bases.Where(b => b.Bore is not null || b.Outer is not null || b.Width is not null))
+        {
+            if (width is { } b && row.Width != SizeQueryParser.Round(b))
+            {
+                continue;
+            }
+
+            foreach (var id in data.ByBaseCode(row.Id))
+            {
+                if (data.Card(id) is { } card && filter.Category(card))
+                {
+                    result.Add(new Candidate(card, SearchMatch.Size, null, row.Code) { SuperText = row.CanonicalCode, Super = card.Classes.Count });
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>No text: the size filters, or every card of the chosen category or brand.</summary>
+    private static List<Candidate> FilterCandidates(SearchIndexData data, SearchRequest request, CandidateFilter filter)
+    {
+        if (request.Bore is not null || request.Outer is not null || request.Width is not null)
+        {
+            return BearingSize(data, request.Bore, request.Outer, request.Width, filter);
+        }
+
+        return [.. data.Cards.Where(filter.Category).Select(c => new Candidate(c, SearchMatch.Text, null, BaseCodeOf(data, c)))];
+    }
+
+    /// <summary>
+    /// The text inside a full code, an internal code, a name or an alternative code (as the admin list matches), the
+    /// cards of the layered groups left out; full codes that start with the text first, at most 50. A brand written in
+    /// front also finds the brand's cards with the rest of the text; a brand alone finds the brand's cards.
+    /// </summary>
+    private static GroupPlan TextGroup(SearchIndexData data, string text, QueryRead read, CandidateFilter filter, HashSet<Guid> taken)
+    {
+        var normalized = CodeNormalizer.Normalize(text);
+        var upper = text.ToUpperInvariant();
+        var folded = SearchText.Fold(text);
+        var size = BeltSearch.SizeText(text);
+        var sizeCode = size is null ? null : CodeNormalizer.Normalize(size);
+        var rest = read.BrandId is not null ? CodeNormalizer.Normalize(read.Text) : null;
+        var restFolded = read.BrandId is not null ? SearchText.Fold(read.Text) : null;
+        var found = new List<Candidate>();
+        if (folded.Length == 0)
+        {
+            return new GroupPlan(null, [Layer(SearchLayer.Text, found)]);
+        }
+
+        foreach (var card in data.Cards)
+        {
+            if (taken.Contains(card.Id) || !filter.Category(card))
+            {
+                continue;
+            }
+
+            var match = Matches(card, normalized, upper, folded, size, sizeCode)
+                || (read.BrandOnly == card.BrandId)
+                || (read.BrandId == card.BrandId && Matches(card, rest!, upper, restFolded!, null, null));
+            if (match)
+            {
+                var prefix = normalized.Length > 0 && card.NormalizedDesignation.StartsWith(normalized, StringComparison.Ordinal)
+                    || (rest is { Length: > 0 } && card.NormalizedDesignation.StartsWith(rest, StringComparison.Ordinal));
+                found.Add(new Candidate(card, SearchMatch.Text, null, BaseCodeOf(data, card)) { Super = prefix ? 0 : 1 });
+            }
+        }
+
+        return new GroupPlan(null, [Layer(SearchLayer.Text, found, TextLimit)]);
+    }
+
+    private static bool Matches(CardRow card, string normalized, string upper, string folded, string? size, string? sizeCode) =>
+        (normalized.Length > 0 && card.NormalizedDesignation.Contains(normalized, StringComparison.Ordinal))
+        || card.InternalCode.Contains(upper, StringComparison.Ordinal)
+        || (normalized.Length > 0 && card.InternalKey.Contains(normalized, StringComparison.Ordinal))
+        || (folded.Length > 0 && card.NameKey.Contains(folded, StringComparison.Ordinal))
+        || (normalized.Length > 0 && card.AltCodes.Any(a => a.NormalizedCode.Contains(normalized, StringComparison.Ordinal)))
+        || (size is not null && card.NameKey.Replace(" ", string.Empty, StringComparison.Ordinal).Replace('*', 'X').Replace('×', 'X').Contains(size, StringComparison.Ordinal))
+        || (sizeCode is not null && card.NormalizedDesignation.Replace('*', 'X').Replace('×', 'X').Contains(sizeCode, StringComparison.Ordinal));
+
+    private static string? BaseCodeOf(SearchIndexData data, CardRow card) =>
+        card.BaseCodeId is { } id && data.Base(id) is { } row ? row.Code : card.EquivalenceBase;
+
+    private static string Number(decimal value) => value.ToString("0.##", Turkish);
+
+    private static LayerPlan Layer(SearchLayer layer, List<Candidate> candidates, int limit = MaxCandidates) =>
+        new(layer, candidates, limit);
+
+    /// <summary>Category, brand and class filters; the brand and class chips narrow the layers but the chips count before them.</summary>
+    private sealed class CandidateFilter(SearchIndexData data, SearchRequest request)
+    {
+        private readonly HashSet<Guid>? categories = request.CategoryId is { } root
+            ? [.. data.Categories.Keys.Where(c => data.Dictionary.Chain(c).Contains(root) || c == root)]
+            : null;
+
+        public bool Category(CardRow card) => categories is null || categories.Contains(card.CategoryId);
+
+        public bool Chips(CardRow card) =>
+            (request.BrandId is not { } brand || card.BrandId == brand)
+            && (request.Classes is not { Count: > 0 } classes || classes.All(c => card.Classes.Contains(c, StringComparer.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>A reading as the layers need it; <see cref="Anchor"/> is the card an identifier named.</summary>
+    private sealed record ReadingSpec(
+        string? Label,
+        Guid Root,
+        Guid Category,
+        string BaseCode,
+        string? CanonicalBase,
+        IReadOnlyList<string> Keys,
+        IReadOnlyList<string> Classes,
+        ParseStatus Status,
+        bool IsBelt,
+        CardRow? Anchor);
+
+    /// <summary>The order of a layer without the stock tier, or with it when <paramref name="tier"/> is given.</summary>
+    private sealed class CandidateOrder(Guid? preferredBrand, Func<Candidate, int>? tier) : IComparer<Candidate>
+    {
+        public int Compare(Candidate? x, Candidate? y)
+        {
+            if (ReferenceEquals(x, y))
+            {
+                return 0;
+            }
+
+            if (x is null || y is null)
+            {
+                return x is null ? -1 : 1;
+            }
+
+            int result;
+            if ((result = string.CompareOrdinal(x.SuperText, y.SuperText)) != 0 || (result = x.Super.CompareTo(y.Super)) != 0)
+            {
+                return result;
+            }
+
+            if (tier is not null && (result = tier(x).CompareTo(tier(y))) != 0)
+            {
+                return result;
+            }
+
+            if ((result = y.Card.IsActive.CompareTo(x.Card.IsActive)) != 0)
+            {
+                return result;
+            }
+
+            if (preferredBrand is { } brand && (result = (y.Card.BrandId == brand).CompareTo(x.Card.BrandId == brand)) != 0)
+            {
+                return result;
+            }
+
+            if ((result = x.Rule.CompareTo(y.Rule)) != 0
+                || (result = string.CompareOrdinal(x.Card.NormalizedDesignation, y.Card.NormalizedDesignation)) != 0
+                || (result = string.CompareOrdinal(x.Card.InternalCode, y.Card.InternalCode)) != 0)
+            {
+                return result;
+            }
+
+            return x.Card.Id.CompareTo(y.Card.Id);
+        }
+    }
+
+    /// <summary>A card found for a layer, with why and how it sorts.</summary>
+    internal sealed class Candidate(CardRow card, SearchMatch match, string? reason, string? baseCode)
+    {
+        public CardRow Card { get; } = card;
+
+        public SearchMatch Match { get; } = match;
+
+        public string? Reason { get; } = reason;
+
+        public string? BaseCode { get; } = baseCode;
+
+        public bool Tentative { get; init; }
+
+        /// <summary>Sorts before the stock tier: tentative cards after the keyed ones, prefix matches first, the class count of a size match.</summary>
+        public int Super { get; init; }
+
+        /// <summary>Sorts before everything: the base code of a size match.</summary>
+        public string SuperText { get; init; } = string.Empty;
+
+        /// <summary>The layer's own rule: swaps away (conditional), extra classes (layer 3), carries the classes (layer 5).</summary>
+        public int Rule { get; init; }
+    }
+
+    /// <summary>One layer's candidates: all found (<see cref="All"/>), and the ones kept after the chips, ordered and cut.</summary>
+    internal sealed class LayerPlan(SearchLayer layer, List<Candidate> all, int limit)
+    {
+        public SearchLayer Layer { get; } = layer;
+
+        public List<Candidate> All { get; } = all;
+
+        public int Limit { get; } = limit;
+
+        public List<Candidate> Kept { get; private set; } = [];
+
+        public int Total { get; private set; }
+
+        public bool Truncated { get; private set; }
+
+        public void Keep(Func<CardRow, bool> chips, IComparer<Candidate> order)
+        {
+            var kept = All.Where(c => chips(c.Card)).ToList();
+            kept.Sort(order);
+            Total = kept.Count;
+            Truncated = kept.Count > Limit;
+            Kept = Truncated ? kept[..Limit] : kept;
+        }
+    }
+
+    internal sealed class GroupPlan(SearchReading? reading, List<LayerPlan> layers)
+    {
+        public SearchReading? Reading { get; } = reading;
+
+        public List<LayerPlan> Layers { get; } = layers;
+
+        public bool Labelled { get; init; }
+
+        public bool HasBase { get; init; }
+
+        public int Order { get; init; }
+    }
+
+    /// <summary>What the read lock hands over: the candidates, and the name tables (replaced, never changed, by a refresh).</summary>
+    internal sealed class SearchPlan(SearchIndexData data)
+    {
+        public IReadOnlyDictionary<Guid, CategoryInfo> Categories { get; } = data.Categories;
+
+        public IReadOnlyDictionary<Guid, BrandInfo> Brands { get; } = data.Brands;
+
+        public IReadOnlyDictionary<Guid, string> Units { get; } = data.Units;
+
+        public string Query { get; set; } = string.Empty;
+
+        public string? NormalizedText { get; set; }
+
+        public SearchKind Kind { get; set; } = SearchKind.Empty;
+
+        public Guid? PreferredBrand { get; set; }
+
+        public SearchMatch? ResolvedBy { get; set; }
+
+        public List<Candidate> Resolved { get; } = [];
+
+        public List<GroupPlan> Groups { get; private set; } = [];
+
+        public List<string> Notices { get; } = [];
+
+        public IReadOnlyList<SearchClassFacet> ClassFacets { get; private set; } = [];
+
+        public IReadOnlyList<SearchBrandFacet> BrandFacets { get; private set; } = [];
+
+        /// <summary>
+        /// Counts the chips over every candidate, applies the chips, orders and cuts the layers, drops the empty groups
+        /// without a label, and orders the groups: those with exact matches first, then those whose base code the catalog
+        /// has, then the engine's order.
+        /// </summary>
+        public SearchPlan Done(SearchRequest request)
+        {
+            var cards = Groups.SelectMany(g => g.Layers).SelectMany(l => l.All).Select(c => c.Card).DistinctBy(c => c.Id).ToList();
+            ClassFacets = [.. cards.SelectMany(c => c.Classes).GroupBy(c => c, StringComparer.Ordinal)
+                .Select(g => new SearchClassFacet(g.Key, g.Count())).OrderByDescending(f => f.Count).ThenBy(f => f.Class, StringComparer.Ordinal)];
+            BrandFacets = [.. cards.GroupBy(c => c.BrandId)
+                .Select(g => new SearchBrandFacet(g.Key, Brands.GetValueOrDefault(g.Key)?.Name ?? string.Empty, g.Count()))
+                .OrderByDescending(f => f.Count).ThenBy(f => f.Name, StringComparer.Ordinal)];
+
+            var chips = new CandidateFilter(data, request);
+            var order = new CandidateOrder(PreferredBrand, null);
+            foreach (var layer in Groups.SelectMany(g => g.Layers))
+            {
+                layer.Keep(chips.Chips, order);
+            }
+
+            Groups = [.. Groups
+                .Where(g => g.Labelled || g.Layers.Any(l => l.Total > 0))
+                .Select((g, i) => (Group: g, Index: i))
+                .OrderBy(x => x.Group.Reading is null ? 1 : 0)
+                .ThenBy(x => x.Group.Layers.FirstOrDefault(l => l.Layer == SearchLayer.Exact)?.Total > 0 ? 0 : 1)
+                .ThenBy(x => x.Group.HasBase ? 0 : 1)
+                .ThenBy(x => x.Group.Reading is null ? x.Index : x.Group.Order)
+                .Select(x => x.Group)];
+            return this;
+        }
+
+        public IReadOnlyCollection<Guid> CandidateIds() =>
+            [.. Groups.SelectMany(g => g.Layers).SelectMany(l => l.Kept).Select(c => c.Card.Id).Concat(Resolved.Select(c => c.Card.Id)).Distinct()];
+    }
+}

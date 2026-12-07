@@ -98,6 +98,7 @@ internal sealed class SearchIndexData
     private readonly Dictionary<Guid, int> perCategory = [];
     private readonly Dictionary<Guid, BaseRow> baseRows = [];
     private readonly Dictionary<(decimal Bore, decimal Outer), HashSet<Guid>> sizes = [];
+    private readonly Dictionary<string, HashSet<Guid>> baseCodes = new(StringComparer.Ordinal);
     private readonly Dictionary<(Guid Profile, int Length), HashSet<Guid>> belts = [];
     private readonly Dictionary<Guid, List<(Guid Other, EquivalenceOverrideKind Kind)>> overrides = [];
     private DateTimeOffset? latestChange;
@@ -142,6 +143,8 @@ internal sealed class SearchIndexData
     public IReadOnlyCollection<Guid> ByBaseCode(Guid baseCodeId) => byBaseCode.GetValueOrDefault(baseCodeId) ?? (IReadOnlyCollection<Guid>)[];
 
     public IReadOnlyCollection<Guid> ByGroup(Guid groupId) => byGroup.GetValueOrDefault(groupId) ?? (IReadOnlyCollection<Guid>)[];
+
+    public IReadOnlyCollection<Guid> BasesByCode(string canonicalCode) => baseCodes.GetValueOrDefault(canonicalCode) ?? (IReadOnlyCollection<Guid>)[];
 
     public IReadOnlyCollection<Guid> BasesBySize(decimal bore, decimal outer) => sizes.GetValueOrDefault((bore, outer)) ?? (IReadOnlyCollection<Guid>)[];
 
@@ -195,6 +198,7 @@ internal sealed class SearchIndexData
     {
         RemoveBase(row.Id);
         baseRows[row.Id] = row;
+        Add(baseCodes, row.CanonicalCode, row.Id);
         if (row is { Bore: { } bore, Outer: { } outer })
         {
             Add(sizes, (bore, outer), row.Id);
@@ -213,6 +217,8 @@ internal sealed class SearchIndexData
             return;
         }
 
+        Drop(baseCodes, old.CanonicalCode, id);
+
         if (old is { Bore: { } bore, Outer: { } outer })
         {
             Drop(sizes, (bore, outer), id);
@@ -228,6 +234,7 @@ internal sealed class SearchIndexData
     public void SetBases(IEnumerable<BaseRow> rows)
     {
         baseRows.Clear();
+        baseCodes.Clear();
         sizes.Clear();
         belts.Clear();
         foreach (var row in rows)
@@ -306,6 +313,7 @@ internal sealed class SearchIndexData
         Lines("base", bases, k => $"{k.Root} {k.Base}");
         Lines("baseCode", byBaseCode, k => k.ToString());
         Lines("group", byGroup, k => k.ToString());
+        Lines("baseCodeByCode", baseCodes, k => k);
         Lines("size", sizes, k => string.Create(CultureInfo.InvariantCulture, $"{k.Bore}x{k.Outer}"));
         Lines("belt", belts, k => $"{k.Profile} {k.Length}");
         lines.AddRange(perCategory.Where(p => p.Value > 0).Select(p => $"category {p.Key} {p.Value}"));
