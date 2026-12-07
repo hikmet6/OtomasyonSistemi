@@ -83,8 +83,8 @@ internal sealed class StorageConditionWriter(InventoryDbContext db, ICompanyDire
     }
 
     /// <summary>
-    /// Saves the condition. When it becomes the default, the old default loses its mark first, in the same transaction, so
-    /// the one-default index never sees two.
+    /// Saves the condition. When it becomes the default, the old default loses its mark first, in the same transaction and
+    /// through the context (so its change is audited like any other), and the one-default index never sees two.
     /// </summary>
     private async Task<WriteResult<StorageCondition>> SaveAsync(StorageCondition condition, bool becomesDefault, CancellationToken cancellationToken)
     {
@@ -93,9 +93,15 @@ internal sealed class StorageConditionWriter(InventoryDbContext db, ICompanyDire
         {
             if (becomesDefault)
             {
-                await db.StorageConditions
-                    .Where(c => c.CompanyId == condition.CompanyId && c.IsDefault && c.Id != condition.Id)
-                    .ExecuteUpdateAsync(set => set.SetProperty(c => c.IsDefault, false), cancellationToken);
+                condition.IsDefault = false;
+                foreach (var old in await db.StorageConditions
+                    .Where(c => c.CompanyId == condition.CompanyId && c.IsDefault && c.Id != condition.Id).ToListAsync(cancellationToken))
+                {
+                    old.IsDefault = false;
+                }
+
+                await db.SaveChangesAsync(cancellationToken);
+                condition.IsDefault = true;
             }
 
             await db.SaveChangesAsync(cancellationToken);

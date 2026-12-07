@@ -25,6 +25,7 @@ public sealed class StorageConditionRulesTests
     [Theory]
     [InlineData("", 1, "name")]
     [InlineData("   ", 1, "name")]
+    [InlineData("̧́", 1, "name")]
     [InlineData("Açık", 0, "priority")]
     [InlineData("Açık", 100, "priority")]
     public void A_condition_needs_a_name_and_a_priority_from_1_to_99(string name, int priority, string field) =>

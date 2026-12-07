@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Inventory.Stock;
 
@@ -45,6 +46,11 @@ internal static class StorageConditionRules
         if (string.IsNullOrEmpty(name) || name.Length > NameLength)
         {
             return ("name", $"Ad gerekli ve en fazla {NameLength} karakter olabilir.");
+        }
+
+        if (SearchText.Fold(name).Length == 0)
+        {
+            return ("name", "Ad yalnızca işaretlerden oluşamaz.");
         }
 
         if (request.Priority is < MinPriority or > MaxPriority)

@@ -98,7 +98,9 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="6" sm="2">
+                    @* A new card has only "Yok" (S3: no serial, lot comes from the category); a card that already has one may drop it. *@
                     <MudSelect T="TrackingType" @bind-Value="trackingType" Label="Takip tipi"
+                               Disabled="@(CatalogNames.TrackingChoices(savedTracking).Count < 2)"
                                Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var type in CatalogNames.TrackingChoices(savedTracking))
                         {

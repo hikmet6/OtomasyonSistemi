@@ -100,6 +100,10 @@ public static class Currencies
 /// <summary>A unit (Birim). <paramref name="AllowsFraction"/>: stock quantities in it may have up to three decimals (metre, kg); otherwise they are whole.</summary>
 public sealed record UnitSummary(Guid Id, string Name, string Symbol, bool AllowsFraction = false);
 
+/// <summary>
+/// A unit to save. The request is the whole unit: <paramref name="AllowsFraction"/> left out means false, so a caller that
+/// does not know the field (a future import) must send the current value or it clears the mark.
+/// </summary>
 public sealed record SaveUnitRequest(string Name, string Symbol, bool AllowsFraction = false);
 
 public sealed record BrandSummary(Guid Id, string Name, bool IsActive);
@@ -131,7 +135,8 @@ public sealed record CategorySummary(
 /// in the given order. The code prefix (2-6 characters, letters and digits) cannot change once the category has products;
 /// the code scheme cannot change once it has base codes.
 /// </summary>
-/// <remarks><paramref name="AllowsLotNumber"/>: stock entries of the category's cards may carry an optional lot number (owner ruling S3: bearings).</remarks>
+/// <remarks><paramref name="AllowsLotNumber"/>: stock entries of the category's cards may carry an optional lot number (owner ruling S3: bearings). Like every field of
+/// the request it is the whole state: left out, it is false and clears the switch.</remarks>
 public sealed record SaveCategoryRequest(
     string Name,
     string CodePrefix,

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.IntegrationTests;
@@ -80,6 +82,35 @@ public sealed class StorageConditionTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(bagged.Id, Assert.Single(during, c => c.IsDefault).Id);
         Assert.Equal(HttpStatusCode.OK, back.StatusCode);
         Assert.Equal(boxed.Id, Assert.Single(after, c => c.IsDefault).Id);
+    }
+
+    [Fact]
+    public async Task The_condition_that_loses_the_default_mark_records_who_took_it()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var me = (await admin.GetFromJsonAsync<Otomasyon.Modules.Identity.Contracts.CurrentUserResponse>("/api/auth/me", Ct))!;
+        var before = await ListAsync(admin);
+        var boxed = before.Single(c => c.IsDefault);
+        var open = before.Single(c => c.Name == "Açık");
+        var prior = await AuditAsync(boxed.Id);
+
+        using var make = await admin.PutAsJsonAsync($"{Url}/{open.Id}", new SaveStorageConditionRequest(open.Name, open.Priority, IsDefault: true), Ct);
+        var audit = await AuditAsync(boxed.Id);
+        using var back = await admin.PutAsJsonAsync($"{Url}/{boxed.Id}", new SaveStorageConditionRequest(boxed.Name, boxed.Priority, IsDefault: true), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, make.StatusCode);
+        Assert.Equal(me.Id, audit.UpdatedBy);
+        Assert.True(audit.UpdatedAt > (prior.UpdatedAt ?? DateTimeOffset.MinValue), $"{prior.UpdatedAt} -> {audit.UpdatedAt}");
+        Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+        Assert.Equal(me.Id, (await AuditAsync(open.Id)).UpdatedBy);
+    }
+
+    private async Task<(Guid? UpdatedBy, DateTimeOffset? UpdatedAt)> AuditAsync(Guid id)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var condition = await scope.ServiceProvider.GetRequiredService<Otomasyon.Modules.Inventory.Persistence.InventoryDbContext>()
+            .StorageConditions.AsNoTracking().SingleAsync(c => c.Id == id, Ct);
+        return (condition.UpdatedBy, condition.UpdatedAt);
     }
 
     [Fact]
