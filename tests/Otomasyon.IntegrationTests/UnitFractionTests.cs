@@ -11,8 +11,8 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// Owner ruling S4: a unit says whether stock quantities in it may be fractional (metre, kg, litre) or whole (adet,
-/// çift, takım). Units that existed before the flag keep accepting fractions, so nothing changes for them; a new unit is
-/// whole unless marked.
+/// çift, takım). Every unit is whole unless marked, the ones that existed before the flag included (the owner marks
+/// metre, kg and litre on Birimler): a whole unit wrongly marked fractional would let 2,5 adet into the ledger for good.
 /// </summary>
 public sealed class UnitFractionTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
@@ -36,7 +36,7 @@ public sealed class UnitFractionTests(OtomasyonApiFactory factory) : IClassFixtu
     }
 
     [Fact]
-    public async Task Units_that_existed_before_the_flag_accept_fractions()
+    public async Task Units_that_existed_before_the_flag_are_whole_and_the_column_has_no_default()
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
@@ -59,6 +59,10 @@ public sealed class UnitFractionTests(OtomasyonApiFactory factory) : IClassFixtu
         }
 
         var allows = await db.Database.SqlQuery<bool>($"SELECT AllowsFraction AS Value FROM catalog.Units WHERE Id = {id}").SingleAsync(Ct);
-        Assert.True(allows);
+        var defaults = await db.Database.SqlQuery<int>(
+            $"SELECT COUNT(*) AS Value FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID('catalog.Units') AND COL_NAME(parent_object_id, parent_column_id) = 'AllowsFraction'")
+            .SingleAsync(Ct);
+        Assert.False(allows);
+        Assert.Equal(0, defaults);
     }
 }

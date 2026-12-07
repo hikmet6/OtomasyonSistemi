@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.SharedKernel;
 
@@ -92,6 +93,8 @@ internal static class DefinitionRules
 /// <summary>Units (Birim) and brands (Marka).</summary>
 internal static class DefinitionEndpoints
 {
+    public const string FractionLockedMessage = "Bu birimle stok tutulan ya da hareket görmüş kartlar var; ondalık izni kaldırılamaz.";
+
     private static readonly ApiProblems.UniqueIndex DuplicateUnitName = new("IX_Units_CompanyId_NameSearchKey", "name", "Bu adla bir birim zaten var.");
     private static readonly ApiProblems.UniqueIndex DuplicateBrandName = new("IX_Brands_CompanyId_NameSearchKey", "name", "Bu adla bir marka zaten var.");
 
@@ -130,12 +133,24 @@ internal static class DefinitionEndpoints
             ?? Results.Created($"/api/units/{unit.Id}", ToSummary(unit));
     }
 
-    private static async Task<IResult> UpdateUnitAsync(Guid id, SaveUnitRequest request, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> UpdateUnitAsync(
+        Guid id, SaveUnitRequest request, CatalogDbContext db, IStockUsage stockUsage, CancellationToken cancellationToken)
     {
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == id, cancellationToken);
         if (unit is null)
         {
             return Results.NotFound();
+        }
+
+        // A fractional balance in a unit that turned whole could never leave the shelf (S4): once a card whose base
+        // unit this is has stock or movements, the unit keeps taking fractions. Turning it on is always allowed.
+        if (unit.AllowsFraction && !request.AllowsFraction)
+        {
+            var cards = await db.Products.AsNoTracking().Where(p => p.UnitId == id).Select(p => p.Id).ToListAsync(cancellationToken);
+            if (cards.Count > 0 && await stockUsage.AnyHasStockOrMovementsAsync(cards, cancellationToken))
+            {
+                return ApiProblems.Validation("allowsFraction", FractionLockedMessage);
+            }
         }
 
         if (Apply(request, unit) is { } problem)

@@ -142,4 +142,14 @@ internal sealed class FakeStockUsage : IStockUsage
         Asked[productId] = true;
         return Task.FromResult(Stocked.ContainsKey(productId));
     }
+
+    public Task<bool> AnyHasStockOrMovementsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
+    {
+        foreach (var id in productIds)
+        {
+            Asked[id] = true;
+        }
+
+        return Task.FromResult(productIds.Any(Stocked.ContainsKey));
+    }
 }

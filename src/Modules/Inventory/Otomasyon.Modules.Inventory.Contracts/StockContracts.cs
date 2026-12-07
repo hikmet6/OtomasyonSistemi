@@ -128,6 +128,9 @@ public interface IStockUsage
 {
     /// <summary>True when the card has a balance or ever had a movement (even if every balance is zero now).</summary>
     Task<bool> HasStockOrMovementsAsync(Guid productId, CancellationToken cancellationToken = default);
+
+    /// <summary>True when any of the cards has a balance or ever had a movement; the catalog asks it before a unit stops taking fractions.</summary>
+    Task<bool> AnyHasStockOrMovementsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
 }
 
 /// <summary>One balance in a bin: a product's batch in one storage condition (and document, in the document areas).</summary>

@@ -55,6 +55,39 @@ public sealed class StockUsageLockTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Fact]
+    public async Task A_unit_whose_cards_moved_keeps_its_fraction_mark_but_may_gain_it()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var metre = await world.Admin.PostAsync<UnitSummary>(
+            "/api/units", new SaveUnitRequest(CatalogTestData.NewName("Metre"), "m", AllowsFraction: true));
+        var idle = await world.Admin.PostAsync<UnitSummary>(
+            "/api/units", new SaveUnitRequest(CatalogTestData.NewName("Kg"), "kg", AllowsFraction: true));
+        var whole = await world.Admin.CreateUnitAsync();
+        var belt = await world.Admin.CreateProductAsync(new SaveProductRequest(
+            world.Grease.Id, null, world.Brand.Id, "GRES-" + Guid.NewGuid().ToString("N")[..8], null, metre.Id));
+        await world.Admin.CreateProductAsync(new SaveProductRequest(
+            world.Grease.Id, null, world.Brand.Id, "GRES-" + Guid.NewGuid().ToString("N")[..8], null, idle.Id));
+        var counted = await world.Admin.CreateProductAsync(new SaveProductRequest(
+            world.Grease.Id, null, world.Brand.Id, "GRES-" + Guid.NewGuid().ToString("N")[..8], null, whole.Id));
+        await world.ReceiveAsync(belt.Id, "A-01", 2.5m);
+        await world.ReceiveAsync(counted.Id, "A-01", 2);
+
+        using var off = await world.Admin.PutAsJsonAsync($"/api/units/{metre.Id}", new SaveUnitRequest(metre.Name, metre.Symbol, AllowsFraction: false), Ct);
+        using var renamed = await world.Admin.PutAsJsonAsync($"/api/units/{metre.Id}", new SaveUnitRequest(metre.Name + " x", metre.Symbol, AllowsFraction: true), Ct);
+        using var idleOff = await world.Admin.PutAsJsonAsync($"/api/units/{idle.Id}", new SaveUnitRequest(idle.Name, idle.Symbol, AllowsFraction: false), Ct);
+        using var on = await world.Admin.PutAsJsonAsync($"/api/units/{whole.Id}", new SaveUnitRequest(whole.Name, whole.Symbol, AllowsFraction: true), Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, off.StatusCode);
+        var body = await off.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("\"allowsFraction\"", body, StringComparison.Ordinal);
+        Assert.Contains(Otomasyon.Modules.Catalog.DefinitionEndpoints.FractionLockedMessage, body, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, idleOff.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, on.StatusCode);
+        Assert.Equal(2.5m, await world.QuantityAsync(belt.Id, "A-01"));
+    }
+
     private static async Task AssertLockedAsync(HttpResponseMessage response, string field)
     {
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

@@ -6,4 +6,7 @@ namespace Otomasyon.Modules.Catalog.Writing;
 internal sealed class NoStockUsage : IStockUsage
 {
     public Task<bool> HasStockOrMovementsAsync(Guid productId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+    public Task<bool> AnyHasStockOrMovementsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 }
