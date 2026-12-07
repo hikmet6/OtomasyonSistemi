@@ -25,3 +25,9 @@ ADR 0003 · GLOSSARY: Parti, Giriş Tarihi, Muhafaza Durumu
 ## Comments
 
 **2026-12-06 — 09'dan devralınanlar.** Eksik raflar `BinWriter.CreateManyAsync` ile açılır (önce `dryRun: true` ile rapor). `BinCodeRules`'a uymayan raf adları (Türkçe harf, boşluk, 20 karakteri aşan, alan kodu) hata satırı olur; aktarım onları sessizce düzeltmez. Sahibin kodları zaten harf + göz numarası (`AA01`).
+
+**2026-12-07 — 10'dan devralınanlar.**
+- **İşlem.** Açılış `MovementKind.OpeningBalance` ile yazılır ve başlık belgesi olarak `DocumentRef(DocumentKind.OpeningImport, aktarımKimliği)` ister. Hedef yalnız Raf olabilir, pasif rafa giriş yapılmaz; pasif kart da reddedilir (S5), aktarımdan önce aktifleştirin.
+- **Parti.** `NewBatch.ReceiptDate` boşsa bugün (İstanbul) olur; açılış tarihini açıkça verin. Aynı ürün, tarih, lot ve tedarikçi tek partide toplanır; aynı rafa ve aynı duruma düşen satırlar da tek bakiyede birleşir.
+- **Tekrar ve parçalar.** İkinci çalıştırmaya karşı parça başına `IdempotencyKey` kullanın; ret ya da geri alma kararı bu işin triage'ında. Ölçüm: 500 satırlık parçalarla 60.000 satır yaklaşık 24 s (`StockBenchmark`), toplu yazma yolu gerekmedi.
+- **Maliyet.** Açılışta maliyet yazılacaksa `PostingActor.MayRecordCost` true olmalı; aktarımı yapanın `Inventory.Cost.View` izni yoksa false verin.

@@ -34,3 +34,11 @@ ADR 0002 · GLOSSARY: Eşdeğer, Koşullu Eşdeğer, Satılabilir Stok
 **2026-12-06 — 09'dan devralınanlar.** Sıra 09 → 10 → 08; bu iş artık 09'a da bağlı. Raf adresleme hazır: `BinLabel` (SharedKernel; `Format`, `TryParse`, önek `B:` büyük/küçük harf duyarsız), `IBinDirectory` (`Inventory.Contracts`: `FindAsync`, `FindByCodeAsync(lokasyonKodu, rafKodu)`, `ListAsync(branchId, kinds, includeInactive)`; sıra alanlar önce, sonra raflar `SortKey`'e göre) ve `GET /api/bins/resolve?label=B:MAGAZA:AB01` (okunamayan etiket 400 `label`, bilinmeyen 404, erişim yoksa 403; pasif raf da döner, ekran "Pasif" yazar). Raf Sorgula yalnızca etiket biçimini çözer; çıplak raf kodu bir lokasyonun rafını tesadüfen seçmesin diye lokasyon seçiciyle (`GET /api/bins/branches`) birlikte aranmalı. 08 brifindeki `BinLabel` adımı kalktı (09'da yapıldı); 08 brifindeki 08a/08b bölme metni eskidi, brifin sonundaki "Sahip kararları" (S2 b: bölme yok) geçerlidir.
 
 **2026-12-07 — 09 inceleme düzeltmeleri.** `resolve` artık önce lokasyonu denetler: görme yetkisi olmayan kullanıcı, raf var olsun olmasın, 403 alır. `IBinDirectory.FindByCodeAsync` bir alan kodu (`GELENLER` …) sorulduğunda lokasyonun eksik alanlarını önce tamamlar.
+
+**2026-12-07 — 10'dan devralınanlar.** `IStockAvailability.GetAsync(productIds)` hazır. 08 brifindeki taslaktan farkları:
+- `InInspection` yok.
+- `Incoming` ayrı sütun değil, `Available`'ın içindeki parça ("12 (3'ü Gelenler'de)").
+- Yalnız stoklu lokasyonlar gelir, sıra `IBranchAccess.ListAsync`'in sırasıdır; "Satılabilir > 0 önce" sıralaması 08'in işi.
+- `AvailableByCondition` öncelik sırasıyla gelir.
+
+Çağıranın kimliği ve `Inventory.Stock.View` izni (kanal duyarlı) içeride sorulur. İzin yoksa ya da çağıran yoksa (arka plan işi) sözlük boş döner, stoksuz kart da sözlükte yoktur. 100 kart yaklaşık 5 ms, 1000 kart 28 ms (`StockBenchmark`). Raf Sorgula'nın veri ucu `GET /api/stock/bins/{binId}/contents?skip=&take=` (en çok 500): iç kod ve giriş tarihine göre sıralı, fiyat ve maliyet içermez. Bin `IBinDirectory.FindByCodeAsync` ile bulunur. Ürünün lokasyon ve raf kırılımı `GET /api/stock/products/{productId}`. Kart bilgisi tek turda `IProductCatalog.FindManyAsync` ile okunur. "Cihazın lokasyonu" sorgusu hâlâ 08'in işidir.

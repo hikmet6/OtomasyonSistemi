@@ -11,3 +11,7 @@ Blocked by: 10
 ## Kabul ölçütleri
 
 - Bir cihazda yapılan çıkış, aynı ürünü gösteren ikinci cihazda sayfa yenilenmeden görünür (manuel test).
+
+## Comments
+
+**2026-12-07 — 10'dan devralınanlar.** Her başarılı stok işleminden sonra (commit'ten sonra) kayıtlı tüm `IStockPostedHandler`'lar çağrılır. `StockPostedEvent` hareket kimliğini ve dokunulan ürünleri, rafları ve lokasyonları taşır. İkisi de şimdilik Inventory içidir (`internal`); yayın başka bir projeden yapılacaksa bu iş onları `Inventory.Contracts`'a taşır. Hata günlüğe yazılır, işlemi geri almaz. SignalR yayını bu kancaya bağlanır. Aynı anahtarla tekrarlanan gönderim (`AlreadyPosted`) kancayı yeniden çağırmaz.

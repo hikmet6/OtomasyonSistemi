@@ -14,3 +14,5 @@ Bakiye tek başına değiştirilmez: her değişiklik değiştirilemez bir harek
 
 - Açılış stoğunda giriş tarihi bilinmediği için partiler açılış tarihini taşır; o partiler arasında FIFO yalnızca muhafaza önceliğiyle ayrışır.
 - Aynı bakiyeye eşzamanlı iki çıkış negatif stoğa yol açmamalıdır; bu davranış gerçek SQL Server'a karşı entegrasyon testiyle doğrulanır.
+
+bkz. ADR 0007: kilit yerine tek ifadelik koşullu UPDATE, tetikleyiciyle korunan defter, temel birimde miktar.

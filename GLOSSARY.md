@@ -117,11 +117,11 @@ _Avoid_: bozuk alanı
 Satın alınmış ama henüz gelmemiş miktar; bir **Alan** değildir ve stok sayılmaz.
 
 **Muhafaza Durumu** (Storage condition):
-Malın ambalaj ve koruma hali (Kutulu, Açık, Poşetli…); stok kaydının parçasıdır ve tüketim önceliğini belirler.
+Malın ambalaj ve koruma hali (Kutulu, Açık, Poşetli…); stok kaydının parçasıdır ve tüketim önceliğini belirler. Takip edilmeyen kategorilerde (gres, kayış…) mal **Belirtilmemiş** durumdadır.
 _Avoid_: ambalaj, paketleme
 
 **Parti** (Batch):
-Aynı girişle gelen ve aynı **Giriş Tarihi**'ni taşıyan stok miktarı.
+Aynı girişle gelen ve aynı **Giriş Tarihi**'ni, tedarikçiyi, kaynak belgeyi, alış fiyatını ve varsa **Lot Numarası**'nı taşıyan stok miktarı; farklı tedarikçiden gelen mal hiçbir zaman aynı **Parti**'ye girmez, böylece satılan mal tedarikçisine kadar izlenir.
 _Avoid_: lot
 
 **Giriş Tarihi** (Receipt date):
@@ -136,6 +136,18 @@ Bir **Sipariş**'e yazılmış ama henüz toplanmamış miktar; **Satılabilir S
 
 **Hareket** (Stock movement):
 Stoğu değiştiren ve sonradan değiştirilemeyen kayıt; hata ancak ters **Hareket**le düzeltilir.
+
+**Lot Numarası** (Lot number):
+Üreticinin malın üzerine yazdığı parti numarası; rulmanda girişte isteğe bağlı yazılır, zorunlu değildir. **Parti** ile karıştırılmaz.
+
+**Bakiye** (Stock balance):
+Bir **Stok Kartı**'nın bir **Raf** ya da **Alan**'da, bir **Parti** ve **Muhafaza Durumu**'nda (belge alanlarında bir belgeye bağlı) duran miktarı; temel birimdedir ve hiçbir zaman eksiye düşmez.
+
+**Ters Hareket** (Reversal):
+Yanlış bir **Hareket**'i geri alan, kaynağı ve hedefi yer değiştirmiş **Hareket**; bir **Hareket** yalnızca bir kez ters çevrilir.
+
+**Sayım Kilidi** (Count lock):
+**Sayım** sürerken bir **Raf**ın üzerindeki kilit; kilitli raftan mal çıkamaz.
 
 ## Belgeler ve işlemler
 

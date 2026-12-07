@@ -21,3 +21,20 @@ Blocked by: 04, 10
 ## Bağlam
 
 GLOSSARY: Ayırma, Ayrılanlar, Hasarlı, Muhafaza Durumu, Cari
+
+## Comments
+
+**2026-12-07 — 10'dan devralınanlar.**
+- **Motor.** `IStockPosting.PostAsync(PostingRequest, PostingActor)` (Inventory içi) tek transaction'da yazar. Uç, işlev iznini (Giriş, Çıkış, Raf Taşı… izinleri bu işte tanımlanır) ve fiyat iznini kendisi denetler; `PostingActor(UserId, MayRecordPrice, MayRecordCost)` bayraklarına çevirir. İzin yoksa gelen fiyat ya da maliyet sessizce yok sayılır.
+- **Lokasyon erişimi motorda.** İşlem erişimi şart; yoksa `Forbidden` → 403.
+- **Hata eşlemesi.** `PostingFailure.Code`: `Invalid` → 400 (`Field` `lines[i].quantity` biçiminde), `NotFound` → 404/400, `InsufficientStock` → 409 ya da 400 (`Available` alanıyla), `Conflict` → 409.
+- **Bir işlem tek lokasyon.** Raflar arası taşıma aynı lokasyonda yapılır; lokasyonlar arası Transfer'dir.
+- **Hareket türleri ve yer matrisi** `MovementRules` içinde: Sale, InternalUse, Waste (gerekçe), Move, Correction (gerekçe), ConditionChange (aynı raf), MarkDamaged, RestoreFromDamaged, Reserve, Unreserve, Deliver.
+- **Ayırma.** `Reserve` hedefi Ayrılanlar, belge `DocumentRef(DocumentKind.Reservation, id)` ister; id'yi bu iş üretir. Kapalı Ayrılanlar 400 döner. `Deliver` ve `Unreserve` kaynağı belgeyle verilirse akıllı seçim yalnızca o belgenin bakiyesine bakar.
+- **Akıllı seçim.** Kaynakta raf boş bırakılırsa motor doldurur: önce açık, sonra eski tarih, raf Gelenler'den önce. `StockPicker.SuggestAsync` aynı sırayı ekrana salt okunur verir; diğer lokasyonlar arkaya eklenir.
+- **Muhafaza durumu.** Liste `GET /api/stock/conditions`. Girişte boş bırakılırsa varsayılan (Kutulu) olur; takip edilmeyen kategoride her zaman Belirtilmemiş.
+- **Lot.** Lot alanı yalnızca `ProductInfo.AllowsLotNumber` olan kartta gösterilir; zorunlu değildir. Tedarikçi her girişte istenmeli: parti izi ondan gelir.
+- **Diğer kurallar.** Gelecek tarihli giriş 400. Kesirli miktar `ProductInfo.BaseUnitAllowsFraction` ile; ek birim girişi temel birime çevrilir, 3 ondalığı aşan çevrim 400. Pasif karta giriş 400, çıkışı serbest.
+- **Tekrarlanan gönderim.** Form başına bir `IdempotencyKey` (en çok 64 karakter) verin. Aynı anahtar aynı gövdeyle ilk sonucu döner (`AlreadyPosted`); farklı gövdeyle 409 döner.
+- **Ters hareket.** `ReverseAsync(movementId, reason, actor)` hazır; ucu ve izni 15'te (ya da burada, gerekirse).
+- **Tarayıcı denetimi.** 09'un "stoklu raf pasife alınamaz, tarayıcıda doğrula" maddesi bu işin denetim listesine taşındı.
