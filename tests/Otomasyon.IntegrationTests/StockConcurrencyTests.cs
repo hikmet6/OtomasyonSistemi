@@ -70,7 +70,7 @@ public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassF
             var product = await world.BearingAsync();
 
             var outcomes = await StartLine.RunAsync(16, i => world.PostAsync(new PostingRequest(MovementKind.Receipt,
-                [new PostingLine(product.Id, i + 1, To: new StockTarget(world.Bin("A-01").Id), Batch: new NewBatch(new DateOnly(2026, 5, 5)))])));
+                [new PostingLine(product.Id, i + 1, To: new StockTarget(world.Bin("A-01").Id), Batch: world.Bought(new DateOnly(2026, 5, 5)))])));
 
             Assert.All(outcomes, o => Assert.True(o.Succeeded, o.Failure?.Message));
             var quant = Assert.Single(await world.QuantsAsync(product.Id));
@@ -111,7 +111,7 @@ public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassF
             var code = $"E-{round:00}";
             var bin = await InventoryTestData.CreateBinAsync(world.Admin, world.Branch.Id, code);
             var product = await world.BearingAsync();
-            var entry = new PostingRequest(MovementKind.Receipt, [new PostingLine(product.Id, 2, To: new StockTarget(bin.Id))]);
+            var entry = new PostingRequest(MovementKind.Receipt, [new PostingLine(product.Id, 2, To: new StockTarget(bin.Id), Batch: world.Bought())]);
 
             var results = await StartLine.RunAsync(2, async i =>
             {
@@ -141,7 +141,7 @@ public sealed class StockConcurrencyTests(OtomasyonApiFactory factory) : IClassF
             var code = $"X-{round:00}";
             var bin = await InventoryTestData.CreateBinAsync(world.Admin, world.Branch.Id, code);
             var product = await world.BearingAsync();
-            await world.PostedAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(product.Id, 2, To: new StockTarget(bin.Id))]));
+            await world.PostedAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(product.Id, 2, To: new StockTarget(bin.Id), Batch: world.Bought())]));
 
             await StartLine.RunAsync(2, async i =>
             {

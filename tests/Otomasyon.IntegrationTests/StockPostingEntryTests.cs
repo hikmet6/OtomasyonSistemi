@@ -60,8 +60,8 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
 
         var posted = await world.PostedAsync(new PostingRequest(MovementKind.Receipt,
         [
-            new PostingLine(product.Id, 8, To: target, Batch: new NewBatch(date)),
-            new PostingLine(product.Id, 12, To: target, Batch: new NewBatch(date)),
+            new PostingLine(product.Id, 8, To: target, Batch: world.Bought(date)),
+            new PostingLine(product.Id, 12, To: target, Batch: world.Bought(date)),
         ]));
 
         var quant = Assert.Single(await world.QuantsAsync(product.Id));
@@ -92,7 +92,7 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
 
         await world.ReceiveAsync(grease.Id, "A-01", 4);
         var refused = await world.PostAsync(new PostingRequest(MovementKind.Receipt,
-            [new PostingLine(grease.Id, 1, To: new StockTarget(world.Bin("A-01").Id, world.Open))]));
+            [new PostingLine(grease.Id, 1, To: new StockTarget(world.Bin("A-01").Id, world.Open), Batch: world.Bought())]));
 
         Assert.Equal(world.Unspecified, Assert.Single(await world.QuantsAsync(grease.Id)).ConditionId);
         Assert.Equal(PostingFailureCode.Invalid, refused.Failure!.Code);
@@ -126,7 +126,7 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
         await world.ReceiveAsync(bearing.Id, "A-01", 3);
         await world.ReceiveAsync(lotTracked.Id, "A-01", 1);
         var refused = await world.PostAsync(new PostingRequest(MovementKind.Receipt,
-            [new PostingLine(grease.Id, 1, To: new StockTarget(world.Bin("A-01").Id), Batch: new NewBatch(LotNo: "L-1"))]));
+            [new PostingLine(grease.Id, 1, To: new StockTarget(world.Bin("A-01").Id), Batch: world.Bought(lot: "L-1"))]));
 
         var lots = new List<string?>();
         foreach (var quant in await world.QuantsAsync(bearing.Id))
@@ -146,7 +146,7 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
         var serial = await world.BearingAsync(tracking: TrackingType.Serial);
 
         var outcome = await world.PostAsync(new PostingRequest(MovementKind.Receipt,
-            [new PostingLine(serial.Id, 1, To: new StockTarget(world.Bin("A-01").Id))]));
+            [new PostingLine(serial.Id, 1, To: new StockTarget(world.Bin("A-01").Id), Batch: world.Bought())]));
 
         Assert.Equal((PostingFailureCode.Invalid, StockPosting.SerialMessage), (outcome.Failure!.Code, outcome.Failure.Message));
         Assert.Empty(await world.QuantsAsync(serial.Id));
@@ -166,7 +166,7 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
         }
 
         var entry = await world.PostAsync(new PostingRequest(MovementKind.Receipt,
-            [new PostingLine(product.Id, 1, To: new StockTarget(world.Bin("A-01").Id))]));
+            [new PostingLine(product.Id, 1, To: new StockTarget(world.Bin("A-01").Id), Batch: world.Bought())]));
         var sale = await world.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 2, branchId: world.Branch.Id)]));
         var move = await world.PostAsync(new PostingRequest(MovementKind.Move,
             [new PostingLine(product.Id, 1, From: new StockSource(BinId: world.Bin("A-01").Id), To: new StockTarget(world.Bin("A-02").Id))]));
@@ -185,7 +185,7 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
         var product = await world.BearingAsync();
 
         var outcome = await world.PostAsync(new PostingRequest(MovementKind.Receipt,
-            [new PostingLine(product.Id, 1, To: new StockTarget(world.Bin("A-01").Id), Batch: new NewBatch(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3)))]));
+            [new PostingLine(product.Id, 1, To: new StockTarget(world.Bin("A-01").Id), Batch: world.Bought(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3)))]));
 
         Assert.Equal("lines[0].receiptDate", outcome.Failure!.Field);
     }
@@ -198,7 +198,7 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
         var product = await world.BearingAsync(units: [new ProductUnit(box.Id, 12)]);
 
         var posted = await world.PostedAsync(new PostingRequest(MovementKind.Receipt,
-            [new PostingLine(product.Id, 2, box.Id, To: new StockTarget(world.Bin("A-01").Id))]));
+            [new PostingLine(product.Id, 2, box.Id, To: new StockTarget(world.Bin("A-01").Id), Batch: world.Bought())]));
 
         Assert.Equal(24m, Assert.Single(await world.QuantsAsync(product.Id)).Quantity);
         var line = Assert.Single((await world.MovementAsync(posted.MovementId)).Lines);
@@ -216,10 +216,10 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
         var pieceCard = await world.GreaseAsync();
         var target = new StockTarget(world.Bin("A-01").Id);
 
-        await world.PostedAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(metreCard.Id, 2.5m, To: target)]));
-        var whole = await world.PostAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(pieceCard.Id, 2.5m, To: target)]));
-        var conversion = await world.PostAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(metreCard.Id, 1, grams.Id, To: target)]));
-        var tooFine = await world.PostAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(metreCard.Id, 1.0001m, To: target)]));
+        await world.PostedAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(metreCard.Id, 2.5m, To: target, Batch: world.Bought())]));
+        var whole = await world.PostAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(pieceCard.Id, 2.5m, To: target, Batch: world.Bought())]));
+        var conversion = await world.PostAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(metreCard.Id, 1, grams.Id, To: target, Batch: world.Bought())]));
+        var tooFine = await world.PostAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(metreCard.Id, 1.0001m, To: target, Batch: world.Bought())]));
 
         Assert.Equal(2.5m, Assert.Single(await world.QuantsAsync(metreCard.Id)).Quantity);
         Assert.Equal(StockQuantityRules.WholeMessage, whole.Failure!.Message);
@@ -234,7 +234,7 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
         var product = await world.BearingAsync();
         var date = new DateOnly(2026, 9, 1);
         PostingRequest Entry(decimal quantity) => new(MovementKind.Receipt,
-            [new PostingLine(product.Id, quantity, To: new StockTarget(world.Bin("A-01").Id), Batch: new NewBatch(date), Price: new LinePrice(12.5m, "usd", 34.2m))]);
+            [new PostingLine(product.Id, quantity, To: new StockTarget(world.Bin("A-01").Id), Batch: world.Bought(date), Price: new LinePrice(12.5m, "usd", 34.2m))]);
 
         var withCost = await world.PostedAsync(Entry(1));
         var withoutCost = await world.PostedAsync(Entry(2), new PostingActor(world.AdminId));
@@ -248,29 +248,47 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
     }
 
     [Fact]
-    public async Task A_sale_can_be_traced_to_the_supplier_of_the_goods_it_took()
+    public async Task A_sale_takes_the_first_supplier_s_goods_and_its_ledger_line_names_that_supplier()
     {
         var world = await WorldAsync();
         var product = await world.BearingAsync();
         var first = await world.Admin.CreatePartyAsync(isSupplier: true);
         var second = await world.Admin.CreatePartyAsync(isSupplier: true);
-        var date = new DateOnly(2026, 8, 1);
-        await world.ReceiveAsync(product.Id, "A-01", 3, date, supplier: first.Id);
-        await world.ReceiveAsync(product.Id, "A-01", 4, date, supplier: second.Id);
+        var earlier = await world.ReceiveAsync(product.Id, "A-01", 3, new DateOnly(2026, 8, 1), supplier: first.Id);
+        var later = await world.ReceiveAsync(product.Id, "A-01", 4, new DateOnly(2026, 8, 2), supplier: second.Id);
 
-        var sale = await world.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 5, world.Bin("A-01").Id)]));
+        var sale = await world.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 2, world.Bin("A-01").Id)]));
 
+        // Ledger line -> batch -> supplier: the sale drew on the earlier receipt only (FIFO), and that batch names its supplier.
+        var line = Assert.Single((await world.MovementAsync(sale.MovementId)).Lines);
+        var batch = await world.BatchAsync(line.BatchId);
+        Assert.Equal(earlier.Lines[0].BatchId, line.BatchId);
+        Assert.Equal((first.Id, new DateOnly(2026, 8, 1), 2m), (batch.SupplierId!.Value, batch.ReceiptDate, line.Quantity));
         var quants = await world.QuantsAsync(product.Id);
-        Assert.Equal(2, quants.Select(q => q.BatchId).Distinct().Count());
-        var suppliers = new Dictionary<Guid, decimal>();
-        foreach (var line in (await world.MovementAsync(sale.MovementId)).Lines)
-        {
-            var supplier = (await world.BatchAsync(line.BatchId)).SupplierId!.Value;
-            suppliers[supplier] = suppliers.GetValueOrDefault(supplier) + line.Quantity;
-        }
+        Assert.Equal(1m, quants.Single(q => q.BatchId == earlier.Lines[0].BatchId).Quantity);
+        Assert.Equal(4m, quants.Single(q => q.BatchId == later.Lines[0].BatchId).Quantity);
+        Assert.Equal(second.Id, (await world.BatchAsync(later.Lines[0].BatchId)).SupplierId);
+    }
 
-        Assert.Equal(5m, suppliers.Values.Sum());
-        Assert.Equal(new[] { first.Id, second.Id }.Order(), suppliers.Keys.Order());
+    [Fact]
+    public async Task A_receipt_names_its_supplier_but_an_opening_balance_need_not()
+    {
+        var world = await WorldAsync();
+        var product = await world.BearingAsync();
+
+        var receipt = await world.PostAsync(new PostingRequest(
+            MovementKind.Receipt, [new PostingLine(product.Id, 1, To: new StockTarget(world.Bin("A-01").Id), Batch: new NewBatch(new DateOnly(2026, 8, 1)))]));
+        var bare = await world.PostAsync(new PostingRequest(
+            MovementKind.Receipt, [new PostingLine(product.Id, 1, To: new StockTarget(world.Bin("A-01").Id))]));
+        var opening = await world.PostAsync(new PostingRequest(
+            MovementKind.OpeningBalance,
+            [new PostingLine(product.Id, 1, To: new StockTarget(world.Bin("A-01").Id))],
+            Document: new DocumentRef(DocumentKind.OpeningImport, Guid.NewGuid())));
+
+        Assert.Equal((PostingFailureCode.Invalid, "lines[0].supplierId", StockPosting.SupplierRequiredMessage), (receipt.Failure!.Code, receipt.Failure.Field, receipt.Failure.Message));
+        Assert.Equal((PostingFailureCode.Invalid, "lines[0].supplierId"), (bare.Failure!.Code, bare.Failure.Field));
+        Assert.True(opening.Succeeded, opening.Failure?.Message);
+        Assert.Null((await world.BatchAsync(opening.Posted!.Lines[0].BatchId)).SupplierId);
     }
 
     [Fact]

@@ -7,6 +7,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -40,6 +41,9 @@ internal sealed class StockWorld
     public required UnitSummary Piece { get; init; }
 
     public required UnitSummary Metre { get; init; }
+
+    /// <summary>The supplier a receipt names when the test does not care which one (S3: every receipt names one).</summary>
+    public required PartySummary Supplier { get; init; }
 
     /// <summary>The administrator, who may record prices and costs.</summary>
     public PostingActor Actor => new(AdminId, MayRecordPrice: true, MayRecordCost: true);
@@ -87,6 +91,7 @@ internal sealed class StockWorld
             Brand = await admin.CreateBrandAsync(),
             Piece = await admin.CreateUnitAsync(CatalogTestData.NewName("Adet")),
             Metre = await admin.PostAsync<UnitSummary>("/api/units", new SaveUnitRequest(CatalogTestData.NewName("Metre"), "m", AllowsFraction: true)),
+            Supplier = await admin.CreatePartyAsync(isSupplier: true),
         };
     }
 
@@ -126,7 +131,10 @@ internal sealed class StockWorld
         Guid productId, string binCode, decimal quantity, DateOnly? date = null, Guid? condition = null, Guid? supplier = null, string? lot = null) =>
         PostedAsync(new PostingRequest(
             MovementKind.Receipt,
-            [new PostingLine(productId, quantity, To: new StockTarget(Bin(binCode).Id, condition), Batch: new NewBatch(date, lot, supplier))]));
+            [new PostingLine(productId, quantity, To: new StockTarget(Bin(binCode).Id, condition), Batch: new NewBatch(date, lot, supplier ?? Supplier.Id))]));
+
+    /// <summary>The batch of a purchase from the world's supplier.</summary>
+    public NewBatch Bought(DateOnly? date = null, string? lot = null) => new(date, lot, Supplier.Id);
 
     public static PostingLine Out(Guid productId, decimal quantity, Guid? binId = null, Guid? branchId = null) =>
         new(productId, quantity, From: new StockSource(branchId, binId));

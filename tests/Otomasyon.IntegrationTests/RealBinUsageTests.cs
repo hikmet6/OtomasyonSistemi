@@ -53,7 +53,7 @@ public sealed class RealBinUsageTests(OtomasyonApiFactory factory) : IClassFixtu
         await world.SetInactiveByHandAsync("A-01");
 
         var sale = await world.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 1, world.Bin("A-01").Id)]));
-        var entry = await world.PostAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(product.Id, 1, To: new StockTarget(world.Bin("A-01").Id))]));
+        var entry = await world.PostAsync(new PostingRequest(MovementKind.Receipt, [new PostingLine(product.Id, 1, To: new StockTarget(world.Bin("A-01").Id), Batch: world.Bought())]));
 
         Assert.True(sale.Succeeded, sale.Failure?.Message);
         Assert.Equal(StockPosting.InactiveTargetMessage, entry.Failure!.Message);

@@ -7,7 +7,7 @@ namespace Otomasyon.IntegrationTests;
 public sealed class StockIdempotencyTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     private static PostingRequest Entry(StockWorld world, Guid productId, decimal quantity, string key) =>
-        new(MovementKind.Receipt, [new PostingLine(productId, quantity, To: new StockTarget(world.Bin("A-01").Id), Batch: new NewBatch(new DateOnly(2026, 6, 1)))], key);
+        new(MovementKind.Receipt, [new PostingLine(productId, quantity, To: new StockTarget(world.Bin("A-01").Id), Batch: world.Bought(new DateOnly(2026, 6, 1)))], key);
 
     [Fact]
     public async Task The_same_key_and_body_returns_the_first_movement()

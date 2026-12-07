@@ -64,7 +64,7 @@ public sealed class StockBenchmark(OtomasyonApiFactory factory) : IClassFixture<
         for (var i = 0; i < 20; i++)
         {
             await first.PostedAsync(new PostingRequest(MovementKind.Receipt,
-                [new PostingLine(spread.Id, 100, To: new StockTarget(shelves[i * 37]), Batch: new NewBatch(new DateOnly(2026, 1, 1).AddDays(i)))]));
+                [new PostingLine(spread.Id, 100, To: new StockTarget(shelves[i * 37]), Batch: first.Bought(new DateOnly(2026, 1, 1).AddDays(i)))]));
         }
 
         var exit = new PostingRequest(MovementKind.Sale, [StockWorld.Out(spread.Id, 1, branchId: first.Branch.Id)]);

@@ -79,7 +79,7 @@ public sealed class StockReadEndpointTests(OtomasyonApiFactory factory) : IClass
         var other = await StockWorld.CreateAsync(factory, true, "B-01");
         var product = await world.BearingAsync();
         await world.PostedAsync(new PostingRequest(MovementKind.Receipt,
-            [new PostingLine(product.Id, 2, To: new StockTarget(world.Bin("A-01").Id), Price: new LinePrice(99m))]));
+            [new PostingLine(product.Id, 2, To: new StockTarget(world.Bin("A-01").Id), Batch: world.Bought(), Price: new LinePrice(99m))]));
         await other.ReceiveAsync(product.Id, "B-01", 4);
         var (_, viewer) = await InventoryTestData.UserAsync(factory, world.Admin, "urun.goren", [InventoryPermissions.StockView],
             new UserBranchAccessEntry(world.Branch.Id, BranchAccessLevel.View));

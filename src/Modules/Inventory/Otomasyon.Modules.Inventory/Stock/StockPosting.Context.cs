@@ -19,6 +19,8 @@ internal sealed partial class StockPosting
 
     public const string SerialMessage = "Seri numaralı takip sonraki sürümde.";
 
+    public const string SupplierRequiredMessage = "Tedarikçiyi seçin.";
+
     /// <summary>The movement as it will be written, apart from its lines.</summary>
     private sealed record MovementHeader(
         MovementKind Kind, string? Reason, string? Note, Guid? PartyId, DocumentRef Document, string? IdempotencyKey, byte[]? RequestHash,
@@ -111,6 +113,12 @@ internal sealed partial class StockPosting
             if (quantityProblem is not null)
             {
                 return PostingFailure.Invalid(Field("quantity"), quantityProblem, i);
+            }
+
+            // S3: a purchase is always traced to its supplier; opening balances and count surpluses have none by nature.
+            if (kind == MovementKind.Receipt && line.Batch?.SupplierId is null)
+            {
+                return PostingFailure.Invalid(Field("supplierId"), SupplierRequiredMessage, i);
             }
 
             if (line.Batch is { } batch)
