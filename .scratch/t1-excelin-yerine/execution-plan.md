@@ -253,3 +253,32 @@ ADR 0002 · GLOSSARY: Kayış Profili, Uzunluk Tipi
 ## Sıra notu (2026-12-06)
 
 07'den sonra sıra **09 → 10 → 08** (iş sahibi kararı, 08 brifi "Sahip kararları" S2 b: 08 bölünmez, 09 ve 10'dan sonra bütün olarak yapılır). Issue 08 "Blocked by: 07, 09, 10". 09 uygulandı (`d7bcd4e..19854ec`); brif ve rapor `.superpowers/sdd/execution-plan/task-09-brief.md`, `task-09-report.md`.
+
+## Task 08: Arama ve Raf Sorgula
+
+Brif: `.superpowers/sdd/execution-plan/task-08-brief.md`; sahip kararları S1–S5, iki okuma kararı (2026-12-06) ve 2026-12-08 stok sütunu kararı (S6'yı geçersiz kılar) bağlayıcıdır. Rapor: `.superpowers/sdd/execution-plan/task-08-report.md`. Commit'ler `05d2779..` sonrası "Issue 08 step 1–12".
+
+### Denetleyici notları
+
+- Modül: Catalog (`Search/`, `Equivalence/`), sözleşmeler `SearchContracts.cs`. Yeni proje yok. Tek migration `AddAttributeSizeRole`. Inventory'ye yalnız dev-only `POST /api/dev/stock/seed` eklendi. Identity'ye `GET /api/devices/current` eklendi. `IProductCatalog.FindByCodeAsync` tohum içindir.
+- Adımlar:
+  1. İki okuma (`ParseReadings`).
+  2. Kategorisiz sorgu okuma (`QueryReader`).
+  3. Ölçü/kayış/kimlik anahtarları.
+  4. `SizeRole`.
+  5. Bellek dizini (ADR 0008).
+  6. Katmanlar, sıra, sayfa.
+  7. Stok birleştirme.
+  8. API ve okuma genişletmeleri.
+  9. Cihaz lokasyonu ve dev tohumu.
+  10. 50.001 kartlık kıyas.
+  11. Ekranlar: `/urun-ara`, `/raf-sorgula`, "Stok" menüsü, ürün formunda iki okuma.
+  12. Belgeler: issue 08/07 notları, GLOSSARY "Okuma", ADR 0008.
+- Ekran istemcileri:
+  - `ISearchClient` (arama, `resolve`, kart, cihaz);
+  - `IStockClient` (ürün stoğu, raf içeriği);
+  - `IInventoryClient.ResolveBinAsync`;
+  - `ICatalogClient` büyütülmedi.
+- Lokasyon (S5) `LocationPreference` ile çalışır: tarayıcıda hatırlanan seçim, yoksa cihaz, yoksa tüm lokasyonlar. Ürün Ara'nın lokasyon listesi `GET /api/bins/branches`'tan gelir; `Inventory.Bins.View` olmayan kullanıcı seçici görmez.
+- Ekranların otomatik testi yok; kabul tarayıcıda, rapordaki adımlarla yapılır (dev DB hazırlığı ve tohum çağrısı dahil).
+- Sonraki işlere devir notları issue 08'in 2026-12-08 notunda: 11, 13, 16b, 17.

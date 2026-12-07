@@ -122,16 +122,16 @@ else
             {
                 <MudChip T="string" Color="Color.Secondary" Size="Size.Medium">Okuma: @label</MudChip>
             }
-            @foreach (var layer in group.Layers)
+            @if (group.Layers.All(l => l.Total == 0))
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-disabled">Bu okumada kart yok</MudText>
+            }
+            @foreach (var layer in group.Layers.Where(l => l.Total > 0))
             {
                 <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="mt-2 mb-1">
                     <MudText Typo="Typo.subtitle1">@SearchNames.TitleOf(layer.Layer)</MudText>
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@layer.Total</MudChip>
                 </MudStack>
-                @if (layer.Cards.Count == 0)
-                {
-                    <MudText Typo="Typo.body2" Class="mud-text-disabled">Bu katmanda kart yok.</MudText>
-                }
                 @foreach (var card in layer.Cards)
                 {
                     @Row(card)

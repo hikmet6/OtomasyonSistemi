@@ -70,6 +70,10 @@ Bir **Stok Kartı**'nın **Tam Kod**'unun okunma sonucu. Dört değer alır:
 - Belirsiz: kodda bir **Tanımsız Ek** var ya da kod iki farklı biçimde okunabiliyor. Kart yalnızca kart istisnasıyla eşleşir.
 - Elle: kart, eşdeğerliği elle tutulan bir kategoride ya da **Ana Kod**'u elle seçilmiş.
 
+**Okuma** (Reading):
+Ayırıcısız yazılmış bir kodun **Ana Kod** ile **Ek Kod**lara bölünme biçimlerinden biri. `6082RS` iki biçimde okunur: `608 · 2RS` ve `6082 · RS`. Arama, kart önizlemesi ve **Belirsiz** kartın eşdeğerleri her okumayı ayrı ve etiketli bir grup olarak gösterir. Kart iki okumalı kaldıkça **Belirsiz**dir. Gruplarda "Olası" olarak görünür, kesin **Eşdeğer**lerden ayrı tutulur.
+_Avoid_: yorum, varyant
+
 **Kayış Profili** (Belt profile):
 V kayışın kesit tipi (ör. `B`, `BX`, `SPC`); üst genişliği, düz ya da dişli yapısı ve varsayılan **Uzunluk Tipi** ile tanımlanır.
 
