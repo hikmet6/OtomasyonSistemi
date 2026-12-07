@@ -142,6 +142,28 @@ internal sealed class AffixTable
         }
     }
 
+    /// <summary>The most tokens <see cref="Completions"/> offers for one text.</summary>
+    public const int MaxCompletions = 40;
+
+    /// <summary>
+    /// The literal tokens of <paramref name="position"/> that start with <paramref name="prefix"/> and are longer, the
+    /// shortest first, at most <see cref="MaxCompletions"/>: what a token being typed in the search box may become.
+    /// Patterns (<c>G#</c>) are not offered.
+    /// </summary>
+    public IReadOnlyList<AffixEntry> Completions(string prefix, AffixPosition position = AffixPosition.Suffix)
+    {
+        prefix = Upper(prefix);
+        return
+        [
+            .. literals
+                .Where(l => l.Key.Position == position && l.Key.Token.Length > prefix.Length && l.Key.Token.StartsWith(prefix, StringComparison.Ordinal))
+                .OrderBy(l => l.Key.Token.Length)
+                .ThenBy(l => l.Key.Token, StringComparer.Ordinal)
+                .Take(MaxCompletions)
+                .Select(l => l.Value.Entry),
+        ];
+    }
+
     /// <summary>The entry written exactly as <paramref name="token"/> (no pattern), or null.</summary>
     public AffixEntry? Find(string token, AffixPosition position) =>
         literals.TryGetValue((position, token), out var found) ? found.Entry : null;
