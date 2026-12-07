@@ -54,7 +54,8 @@
             <MudText Typo="Typo.h6" Class="mt-3">Özellik şablonu</MudText>
             <MudText Typo="Typo.body2" Class="mb-2">
                 Kategorideki ana kodların taşıdığı özellikler. “Ana kodu oluşturur” işaretliler ana kodun kimliğinin parçasıdır;
-                “Aranır” işaretli sayısal özellikler aralıkla sorgulanır.
+                “Aranır” işaretli sayısal özellikler aralıkla sorgulanır. “Ölçü rolü” bir rulmanın iç çap (d), dış çap (D) ya da
+                genişlik (B) ölçüsünü taşıyan sayı özelliğini gösterir; arama aynı ebattaki ana kodları bununla bulur.
             </MudText>
             @foreach (var attribute in attributes)
             {
@@ -68,6 +69,14 @@
                         @foreach (var type in CatalogNames.ValueTypes)
                         {
                             <MudSelectItem T="AttributeValueType" Value="type">@CatalogNames.Of(type)</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudSelect T="AttributeSizeRole" @bind-Value="attribute.SizeRole" Label="Ölçü rolü" Style="width: 150px"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(attribute.ValueType != AttributeValueType.Number)"
+                               Error="@RoleRepeated(attribute)" ErrorText="Bu ölçü rolü başka bir özellikte de seçili.">
+                        @foreach (var role in CatalogNames.SizeRoles)
+                        {
+                            <MudSelectItem T="AttributeSizeRole" Value="role">@CatalogNames.Of(role)</MudSelectItem>
                         }
                     </MudSelect>
                     <MudCheckBox T="bool" @bind-Value="attribute.IncludedInBaseCode" Label="Ana kodu oluşturur" Color="Color.Primary" />
@@ -119,6 +128,8 @@
         public bool IncludedInBaseCode { get; set; }
 
         public bool IsSearchable { get; set; }
+
+        public AttributeSizeRole SizeRole { get; set; }
     }
 
     private bool submitted;
@@ -172,7 +183,7 @@
             attributes.AddRange(Category.Attributes.Select(a => new AttributeRow
             {
                 Id = a.Id, Name = a.Name, Unit = a.Unit, ValueType = a.ValueType,
-                IncludedInBaseCode = a.IncludedInBaseCode, IsSearchable = a.IsSearchable,
+                IncludedInBaseCode = a.IncludedInBaseCode, IsSearchable = a.IsSearchable, SizeRole = a.SizeRole,
             }));
         }
 
@@ -200,6 +211,11 @@
 
     private void AddAttribute() => attributes.Add(new AttributeRow());
 
+    /// <summary>Whether another number attribute of the template already has this row's size role.</summary>
+    private bool RoleRepeated(AttributeRow attribute) =>
+        attribute.SizeRole != AttributeSizeRole.None
+        && attributes.Any(a => a != attribute && a.ValueType == AttributeValueType.Number && a.SizeRole == attribute.SizeRole);
+
     private void Move(AttributeRow attribute, int direction)
     {
         var index = attributes.IndexOf(attribute);
@@ -224,7 +240,8 @@
         var request = new SaveCategoryRequest(
             name.Trim(), codePrefix.Trim(), parentId, tracksStorageCondition, targetMonths, equivalenceMode,
             [.. attributes.Select(a => new SaveAttributeRequest(
-                a.Id, a.Name.Trim(), string.IsNullOrWhiteSpace(a.Unit) ? null : a.Unit.Trim(), a.ValueType, a.IncludedInBaseCode, a.IsSearchable))],
+                a.Id, a.Name.Trim(), string.IsNullOrWhiteSpace(a.Unit) ? null : a.Unit.Trim(), a.ValueType, a.IncludedInBaseCode, a.IsSearchable,
+                a.ValueType == AttributeValueType.Number ? a.SizeRole : AttributeSizeRole.None))],
             codeScheme,
             allowsLotNumber);
 

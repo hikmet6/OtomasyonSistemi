@@ -146,6 +146,11 @@ internal sealed class CategoryWriter(CatalogDbContext db, ICompanyDirectory comp
                 return WriteError.Invalid("attributes", "Özellik bu kategoriye ait değil.");
             }
 
+            if (SizeRoleProblem(attribute, attributeName, rows.Select(r => r.Request)) is { } roleProblem)
+            {
+                return WriteError.Invalid("attributes", roleProblem);
+            }
+
             rows.Add((attribute, attributeName, unit));
         }
 
@@ -198,10 +203,45 @@ internal sealed class CategoryWriter(CatalogDbContext db, ICompanyDirectory comp
             attribute.IncludedInBaseCode = row.IncludedInBaseCode;
             attribute.IsSearchable = row.IsSearchable;
             attribute.SortOrder = order;
+            attribute.SizeRole = row.SizeRole;
         }
 
         return null;
     }
+
+    /// <summary>
+    /// Why an attribute cannot have its size role (issue 08): only a number holds a size, and each role belongs to one
+    /// attribute of the category at most. Null when it can.
+    /// </summary>
+    private static string? SizeRoleProblem(SaveAttributeRequest attribute, string name, IEnumerable<SaveAttributeRequest> earlier)
+    {
+        if (!Enum.IsDefined(attribute.SizeRole))
+        {
+            return "Ölçü rolü Yok, İç çap (d), Dış çap (D) ya da Genişlik (B) olmalı.";
+        }
+
+        if (attribute.SizeRole == AttributeSizeRole.None)
+        {
+            return null;
+        }
+
+        if (attribute.ValueType != AttributeValueType.Number)
+        {
+            return $"\"{name}\" özelliği sayı tipinde değil; ölçü rolü yalnız sayı tipindeki özelliğe verilebilir.";
+        }
+
+        return earlier.Any(a => a.SizeRole == attribute.SizeRole)
+            ? $"\"{SizeRoleName(attribute.SizeRole)}\" ölçü rolü birden çok özelliğe verilmiş; bir kategoride her rol en çok bir özellikte olabilir."
+            : null;
+    }
+
+    private static string SizeRoleName(AttributeSizeRole role) => role switch
+    {
+        AttributeSizeRole.Bore => "İç çap (d)",
+        AttributeSizeRole.Outer => "Dış çap (D)",
+        AttributeSizeRole.Width => "Genişlik (B)",
+        _ => "Yok",
+    };
 
     /// <summary>Why the category cannot sit under that parent, or null when it can.</summary>
     private async Task<string?> ParentProblemAsync(Guid categoryId, Guid parentId, CancellationToken cancellationToken)

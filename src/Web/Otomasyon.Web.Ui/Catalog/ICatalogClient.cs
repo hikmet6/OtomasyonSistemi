@@ -77,6 +77,17 @@ public static class CatalogNames
 
     public static readonly IReadOnlyList<AttributeValueType> ValueTypes = [AttributeValueType.Number, AttributeValueType.Text];
 
+    public static readonly IReadOnlyList<AttributeSizeRole> SizeRoles =
+        [AttributeSizeRole.None, AttributeSizeRole.Bore, AttributeSizeRole.Outer, AttributeSizeRole.Width];
+
+    public static string Of(AttributeSizeRole role) => role switch
+    {
+        AttributeSizeRole.Bore => "İç çap (d)",
+        AttributeSizeRole.Outer => "Dış çap (D)",
+        AttributeSizeRole.Width => "Genişlik (B)",
+        _ => "Yok",
+    };
+
     public static readonly IReadOnlyList<AltCodeKind> AltCodeKinds =
         [AltCodeKind.Oem, AltCodeKind.Old, AltCodeKind.Supplier, AltCodeKind.Inch, AltCodeKind.Other];
 

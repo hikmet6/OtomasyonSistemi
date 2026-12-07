@@ -160,6 +160,9 @@ internal sealed class AttributeDefinition
     public bool IsSearchable { get; set; }
 
     public int SortOrder { get; set; }
+
+    /// <summary>Which bearing size a number attribute holds; <see cref="AttributeSizeRole.None"/> for any other.</summary>
+    public AttributeSizeRole SizeRole { get; set; }
 }
 
 /// <summary>A base code (Ana Kod): the brand-independent code with its dimensions, kept once.</summary>

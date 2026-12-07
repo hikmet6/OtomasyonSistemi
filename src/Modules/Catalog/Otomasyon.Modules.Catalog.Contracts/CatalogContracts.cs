@@ -110,13 +110,48 @@ public sealed record BrandSummary(Guid Id, string Name, bool IsActive);
 
 public sealed record SaveBrandRequest(string Name, bool IsActive = true);
 
+/// <summary>
+/// Which size of a bearing a number attribute holds (Ölçü rolü, issue 08): the search compares base codes by these
+/// (layer 5 "Aynı ebat" and the size search <c>20x47x14</c>). At most one attribute of a category has each role.
+/// </summary>
+public enum AttributeSizeRole
+{
+    None = 0,
+
+    /// <summary>Bore, d (İç çap).</summary>
+    Bore = 1,
+
+    /// <summary>Outer diameter, D (Dış çap).</summary>
+    Outer = 2,
+
+    /// <summary>Width, B (Genişlik).</summary>
+    Width = 3,
+}
+
 /// <summary>One attribute of a category's template (Özellik Şablonu).</summary>
 public sealed record AttributeDefinitionInfo(
-    Guid Id, string Name, string? Unit, AttributeValueType ValueType, bool IncludedInBaseCode, bool IsSearchable);
+    Guid Id,
+    string Name,
+    string? Unit,
+    AttributeValueType ValueType,
+    bool IncludedInBaseCode,
+    bool IsSearchable,
+    AttributeSizeRole SizeRole = AttributeSizeRole.None);
 
 /// <summary>An attribute row of a category save: a null <paramref name="Id"/> adds an attribute, a known one keeps (and renames) it.</summary>
+/// <remarks>
+/// <paramref name="SizeRole"/> is for a number attribute only. Like every field of the request it is the whole state:
+/// left out, it is <see cref="AttributeSizeRole.None"/> and clears the role, so a caller that does not know the field (a
+/// future import, issue 13) must send the current value.
+/// </remarks>
 public sealed record SaveAttributeRequest(
-    Guid? Id, string Name, string? Unit, AttributeValueType ValueType, bool IncludedInBaseCode, bool IsSearchable);
+    Guid? Id,
+    string Name,
+    string? Unit,
+    AttributeValueType ValueType,
+    bool IncludedInBaseCode,
+    bool IsSearchable,
+    AttributeSizeRole SizeRole = AttributeSizeRole.None);
 
 public sealed record CategorySummary(
     Guid Id,

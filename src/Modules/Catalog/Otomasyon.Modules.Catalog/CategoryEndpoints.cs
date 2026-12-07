@@ -37,6 +37,6 @@ internal static class CategoryEndpoints
 
     internal static CategorySummary ToSummary(Category c) =>
         new(c.Id, c.ParentId, c.Name, c.CodePrefix, c.TracksStorageCondition, c.TargetMonths, c.EquivalenceMode,
-            [.. c.Attributes.OrderBy(a => a.SortOrder).Select(a => new AttributeDefinitionInfo(a.Id, a.Name, a.Unit, a.ValueType, a.IncludedInBaseCode, a.IsSearchable))],
+            [.. c.Attributes.OrderBy(a => a.SortOrder).Select(a => new AttributeDefinitionInfo(a.Id, a.Name, a.Unit, a.ValueType, a.IncludedInBaseCode, a.IsSearchable, a.SizeRole))],
             c.CodeScheme, c.AllowsLotNumber);
 }
