@@ -41,6 +41,23 @@ internal sealed class ProductCatalog(CatalogDbContext db) : IProductCatalog
         return found;
     }
 
+    public async Task<IReadOnlyList<ProductInfo>> FindByCodeAsync(string code, CancellationToken cancellationToken = default)
+    {
+        var normalized = CodeNormalizer.Normalize(code);
+        var upper = string.Concat((code ?? string.Empty).Trim().Select(CodeNormalizer.Upper));
+        if (normalized.Length == 0)
+        {
+            return [];
+        }
+
+        var ids = await db.Products.AsNoTracking()
+            .Where(p => p.InternalCode == upper || p.NormalizedDesignation == normalized)
+            .Select(p => p.Id)
+            .ToListAsync(cancellationToken);
+        var found = await FindManyAsync(ids, cancellationToken);
+        return [.. found.Values.OrderBy(p => p.InternalCode, StringComparer.Ordinal)];
+    }
+
     public Task<bool> IsActiveAsync(Guid productId, CancellationToken cancellationToken = default) =>
         db.Products.AnyAsync(p => p.Id == productId && p.IsActive, cancellationToken);
 

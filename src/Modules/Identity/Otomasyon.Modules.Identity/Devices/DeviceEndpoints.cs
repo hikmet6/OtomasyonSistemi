@@ -17,11 +17,32 @@ internal static class DeviceEndpoints
     {
         var devices = api.MapGroup("/devices");
         devices.MapGet("/", ListAsync).RequireAuthorization(PermissionPolicy.For(IdentityPermissions.DevicesView));
+        devices.MapGet("/current", CurrentAsync).RequireAuthorization();
 
         var manage = devices.MapGroup("").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.DevicesManage));
         manage.MapGet("/assignable-users", AssignableUsersAsync);
         manage.MapPost("/{id:guid}/approve", ApproveAsync);
         manage.MapPost("/{id:guid}/revoke", RevokeAsync);
+    }
+
+    /// <summary>
+    /// The device this request comes from, if it is approved and open to the caller (any signed-in user may ask; a device
+    /// the caller may not use, a pending or revoked one, or no device cookie: every field null).
+    /// </summary>
+    private static async Task<IResult> CurrentAsync(DeviceCookie cookie, ClaimsPrincipal user, IdentityModuleDbContext db, CancellationToken cancellationToken)
+    {
+        var none = new CurrentDeviceResponse(null, null, Channels.None, null);
+        if (cookie.DeviceId is not { } deviceId || !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        {
+            return Results.Ok(none);
+        }
+
+        var device = await db.RegisteredDevices
+            .AsNoTracking()
+            .Where(d => d.Id == deviceId && d.Status == DeviceStatus.Approved && (d.AllowAllUsers || d.AllowedUsers.Any(u => u.UserId == userId)))
+            .Select(d => new CurrentDeviceResponse(d.Id, d.Name, d.Kind, d.BranchId))
+            .SingleOrDefaultAsync(cancellationToken);
+        return Results.Ok(device ?? none);
     }
 
     /// <summary>Active users by id and names, so whoever manages devices can limit one to some users without seeing the user list.</summary>

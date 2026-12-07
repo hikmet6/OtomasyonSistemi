@@ -309,6 +309,9 @@ public interface IProductCatalog
     /// <summary>The cards with these ids, in one read; unknown ids are left out.</summary>
     Task<IReadOnlyDictionary<Guid, ProductInfo>> FindManyAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
 
+    /// <summary>The cards whose internal code or normalized full code is <paramref name="code"/>, by internal code.</summary>
+    Task<IReadOnlyList<ProductInfo>> FindByCodeAsync(string code, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// How many base units one <paramref name="unitId"/> of the product is: 1 for the base unit, the factor for
     /// an additional unit, null when the product does not use that unit (or does not exist).

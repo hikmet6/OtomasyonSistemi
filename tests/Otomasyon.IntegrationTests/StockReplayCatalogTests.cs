@@ -60,6 +60,9 @@ public sealed class CountingCatalogApiFactory : OtomasyonApiFactory
         public Task<IReadOnlyDictionary<Guid, ProductInfo>> FindManyAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default) =>
             inner.FindManyAsync(productIds, cancellationToken);
 
+        public Task<IReadOnlyList<ProductInfo>> FindByCodeAsync(string code, CancellationToken cancellationToken = default) =>
+            inner.FindByCodeAsync(code, cancellationToken);
+
         public Task<decimal?> GetUnitFactorAsync(Guid productId, Guid unitId, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref owner.factorCalls);

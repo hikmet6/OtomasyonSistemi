@@ -36,6 +36,12 @@ public sealed record RegisteredDeviceSummary(
     DateTimeOffset? UpdatedAt);
 
 /// <summary>
+/// The device the caller's request comes from (<c>GET /api/devices/current</c>, issue 08): its name, kind and location,
+/// when it is approved and open to the caller; every field null otherwise. The search screens start from its location.
+/// </summary>
+public sealed record CurrentDeviceResponse(Guid? DeviceId, string? Name, Channels Kind, Guid? BranchId);
+
+/// <summary>
 /// Approves a device, or changes an approved one: its name, kind (Phone or Computer), optional
 /// location and who may use it (everyone, or only <see cref="AllowedUserIds"/>).
 /// </summary>

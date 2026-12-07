@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -72,6 +73,13 @@ public static class InventoryModule
         BinLabelEndpoints.Map(api);
         StorageConditionEndpoints.Map(api);
         StockReadEndpoints.Map(api);
+
+        // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).
+        if (api.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())
+        {
+            DevStockSeedEndpoints.Map(api);
+        }
+
         return api;
     }
 
