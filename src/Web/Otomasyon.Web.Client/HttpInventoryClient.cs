@@ -26,4 +26,13 @@ internal sealed class HttpInventoryClient(HttpClient http) : IInventoryClient
 
     public Task<ApiResult<List<BinLabelInfo>>> GetLabelsAsync(BinLabelRequest request) =>
         api.SendAsync<List<BinLabelInfo>>(HttpMethod.Post, "api/bins/labels", request);
+
+    public Task<ApiResult<IReadOnlyList<StorageConditionInfo>>> GetStorageConditionsAsync() =>
+        api.GetListAsync<StorageConditionInfo>("api/stock/conditions");
+
+    public Task<ApiResult<StorageConditionInfo>> CreateStorageConditionAsync(SaveStorageConditionRequest request) =>
+        api.SendAsync<StorageConditionInfo>(HttpMethod.Post, "api/stock/conditions", request);
+
+    public Task<ApiResult<StorageConditionInfo>> UpdateStorageConditionAsync(Guid id, SaveStorageConditionRequest request) =>
+        api.SendAsync<StorageConditionInfo>(HttpMethod.Put, $"api/stock/conditions/{id}", request);
 }

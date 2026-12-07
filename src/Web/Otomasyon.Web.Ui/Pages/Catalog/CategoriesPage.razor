@@ -33,6 +33,7 @@
             <MudTh>Önek</MudTh>
             <MudTh>Özellikler</MudTh>
             <MudTh>Muhafaza takibi</MudTh>
+            <MudTh>Lot no</MudTh>
             <MudTh>Hedef ay</MudTh>
             <MudTh>Eşdeğerlik</MudTh>
             <MudTh>Kod şeması</MudTh>
@@ -54,6 +55,7 @@
                 }
             </MudTd>
             <MudTd DataLabel="Muhafaza takibi">@(context.Category.TracksStorageCondition ? "Var" : "Yok")</MudTd>
+            <MudTd DataLabel="Lot no">@(context.Category.AllowsLotNumber ? "Yazılabilir" : "Yok")</MudTd>
             <MudTd DataLabel="Hedef ay">@context.Category.TargetMonths</MudTd>
             <MudTd DataLabel="Eşdeğerlik">@CatalogNames.Of(context.Category.EquivalenceMode)</MudTd>
             <MudTd DataLabel="Kod şeması">@CatalogNames.Of(context.Category.CodeScheme)</MudTd>

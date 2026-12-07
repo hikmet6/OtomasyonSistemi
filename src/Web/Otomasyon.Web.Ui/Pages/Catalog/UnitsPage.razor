@@ -19,6 +19,7 @@
 
     <MudText Typo="Typo.body2" Class="mb-3">
         Her stok kartının bir temel birimi vardır; kart ayrıca koli, kutu gibi ek birimlere katsayıyla bağlanabilir.
+        "Ondalıklı miktar" işaretli birimde stok 2,5 gibi kesirli girilir (en çok 3 ondalık); işaretsiz birimde yalnız tam sayı.
     </MudText>
 
     @if (error is not null)
@@ -30,6 +31,7 @@
         <HeaderContent>
             <MudTh>Ad</MudTh>
             <MudTh>Simge</MudTh>
+            <MudTh>Ondalıklı miktar</MudTh>
             @if (canManage(auth.User))
             {
                 <MudTh>İşlemler</MudTh>
@@ -38,6 +40,7 @@
         <RowTemplate>
             <MudTd DataLabel="Ad">@context.Name</MudTd>
             <MudTd DataLabel="Simge">@context.Symbol</MudTd>
+            <MudTd DataLabel="Ondalıklı miktar">@(context.AllowsFraction ? "Evet" : "Hayır")</MudTd>
             @if (canManage(auth.User))
             {
                 <MudTd DataLabel="İşlemler">

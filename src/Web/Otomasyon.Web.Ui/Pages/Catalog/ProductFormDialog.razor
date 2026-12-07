@@ -100,7 +100,7 @@
                 <MudItem xs="6" sm="2">
                     <MudSelect T="TrackingType" @bind-Value="trackingType" Label="Takip tipi"
                                Variant="Variant.Outlined" Margin="Margin.Dense">
-                        @foreach (var type in CatalogNames.TrackingTypes)
+                        @foreach (var type in CatalogNames.TrackingChoices(savedTracking))
                         {
                             <MudSelectItem T="TrackingType" Value="type">@CatalogNames.Of(type)</MudSelectItem>
                         }
@@ -327,6 +327,7 @@
     private string? name;
     private Guid? unitId;
     private TrackingType trackingType = TrackingType.None;
+    private TrackingType savedTracking = TrackingType.None;
     private SupplierItem? supplier;
     private decimal? listPrice;
     private string? currency;
@@ -360,6 +361,7 @@
             name = product.Name;
             unitId = product.UnitId;
             trackingType = product.TrackingType;
+            savedTracking = product.TrackingType;
 
             listPrice = product.ListPrice;
             currency = product.Currency;

@@ -22,6 +22,12 @@ public interface IInventoryClient
     Task<ApiResult<BinBatchResult>> CreateBinsAsync(Guid branchId, BinBatchRequest request);
 
     Task<ApiResult<List<BinLabelInfo>>> GetLabelsAsync(BinLabelRequest request);
+
+    Task<ApiResult<IReadOnlyList<StorageConditionInfo>>> GetStorageConditionsAsync();
+
+    Task<ApiResult<StorageConditionInfo>> CreateStorageConditionAsync(SaveStorageConditionRequest request);
+
+    Task<ApiResult<StorageConditionInfo>> UpdateStorageConditionAsync(Guid id, SaveStorageConditionRequest request);
 }
 
 /// <summary>Turkish names and small rules of bins and areas for the screens.</summary>

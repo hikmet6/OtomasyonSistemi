@@ -66,7 +66,12 @@ public static class CatalogNames
     /// <summary>The culture numbers are typed and shown in: the decimal separator is a comma (125,50). MudNumericField defaults to the invariant culture, which would read the comma as a thousands separator.</summary>
     public static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
 
-    public static readonly IReadOnlyList<TrackingType> TrackingTypes = [TrackingType.None, TrackingType.Lot, TrackingType.Serial];
+    /// <summary>
+    /// The tracking a card may be given in T1 (issue 10, owner ruling S3): none. A lot number comes from the category
+    /// ("Lot numarası yazılabilir"), and serial tracking waits for a later release; a card that already has one keeps it on screen.
+    /// </summary>
+    public static IReadOnlyList<TrackingType> TrackingChoices(TrackingType current) =>
+        current == TrackingType.None ? [TrackingType.None] : [TrackingType.None, current];
 
     public static readonly IReadOnlyList<EquivalenceMode> EquivalenceModes = [EquivalenceMode.Automatic, EquivalenceMode.Manual];
 

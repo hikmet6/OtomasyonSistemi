@@ -1,0 +1,91 @@
+@inject IInventoryClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm>
+            <MudTextField @bind-Value="name" Label="Ad" Error="@(submitted && string.IsNullOrWhiteSpace(name))" ErrorText="Ad gerekli." MaxLength="40"
+                          HelperText="ör. Açık, Poşetli, Kutulu" AutoFocus="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudNumericField T="int" @bind-Value="priority" Label="Öncelik" Min="1" Max="99"
+                             HelperText="Küçük olan önce satılır (1–99)."
+                             Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            <MudCheckBox T="bool" @bind-Value="isDefault" Color="Color.Primary" Class="mt-2"
+                         Disabled="@(Condition is { IsDefault: true } || Condition is { IsUnspecified: true })"
+                         Label="Varsayılan (durum seçilmeden giren mal bu durumu alır)" />
+            <MudCheckBox T="bool" @bind-Value="isActive" Color="Color.Primary"
+                         Disabled="@(Condition is { IsDefault: true } || Condition is { IsUnspecified: true } || isDefault)"
+                         Label="Aktif" />
+            @if (Condition is { IsUnspecified: true })
+            {
+                <MudText Typo="Typo.caption">"Belirtilmemiş" sistem satırıdır: varsayılan yapılamaz ve pasife alınamaz.</MudText>
+            }
+            else if (Condition is { IsDefault: true })
+            {
+                <MudText Typo="Typo.caption">Varsayılan durum pasife alınamaz; varsayılanı değiştirmek için başka bir durumu varsayılan yapın.</MudText>
+            }
+        </MudForm>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The condition to edit; null creates a new one.</summary>
+    [Parameter]
+    public StorageConditionInfo? Condition { get; set; }
+
+    private bool submitted;
+    private bool busy;
+    private string? error;
+    private string name = string.Empty;
+    private int priority = 5;
+    private bool isDefault;
+    private bool isActive = true;
+
+    protected override void OnInitialized()
+    {
+        if (Condition is not null)
+        {
+            name = Condition.Name;
+            priority = Condition.Priority;
+            isDefault = Condition.IsDefault;
+            isActive = Condition.IsActive;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        submitted = true;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        var request = new SaveStorageConditionRequest(name.Trim(), priority, isDefault, isActive || isDefault);
+        ApiResult result = Condition is null
+            ? await Client.CreateStorageConditionAsync(request)
+            : await Client.UpdateStorageConditionAsync(Condition.Id, request);
+        busy = false;
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+}

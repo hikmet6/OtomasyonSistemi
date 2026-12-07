@@ -1,0 +1,105 @@
+@page "/muhafaza-durumlari"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.StockView)]
+@inject IInventoryClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Muhafaza Durumları</PageTitle>
+
+@* Editing is for the computer; a phone only reads the list. *@
+<MudHidden Breakpoint="Breakpoint.Xs" @bind-Hidden="isPhone" />
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.h4">Muhafaza Durumları</MudText>
+        <MudSpacer />
+        @if (CanManage(auth.User) && !isPhone)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="CreateAsync">Yeni durum</MudButton>
+        }
+    </MudStack>
+
+    <MudText Typo="Typo.body2" Class="mb-3">
+        Malın nasıl paketli durduğu. Önceliği küçük olan önce satılır ve önce önerilir (açık mal kutuludan önce).
+        Varsayılan, durum seçilmeden giren malın durumudur; "Belirtilmemiş", muhafaza durumu takip edilmeyen kategorilerin malıdır.
+    </MudText>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    <MudTable Items="conditions" Loading="loading" Hover="true" Dense="true" T="StorageConditionInfo" LoadingProgressColor="Color.Primary"
+              Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Ad</MudTh>
+            <MudTh>Öncelik</MudTh>
+            <MudTh>Varsayılan</MudTh>
+            <MudTh>Durum</MudTh>
+            @if (CanManage(auth.User) && !isPhone)
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ad">
+                @context.Name
+                @if (context.IsUnspecified)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ml-2">sistem</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Öncelik">@context.Priority</MudTd>
+            <MudTd DataLabel="Varsayılan">@(context.IsDefault ? "Evet" : string.Empty)</MudTd>
+            <MudTd DataLabel="Durum">@(context.IsActive ? "Aktif" : "Pasif")</MudTd>
+            @if (CanManage(auth.User) && !isPhone)
+            {
+                <MudTd DataLabel="İşlemler">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle"
+                                   OnClick="() => EditAsync(context)" />
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Muhafaza durumu yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</AuthorizeView>
+
+@code {
+    private List<StorageConditionInfo> conditions = [];
+    private bool loading = true;
+    private bool isPhone;
+    private string? error;
+
+    private static bool CanManage(System.Security.Claims.ClaimsPrincipal user) => user.HasPermission(InventoryPermissions.StorageConditionsManage);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Client.GetStorageConditionsAsync();
+        error = result.Succeeded ? null : result.ErrorText;
+        conditions = result.Succeeded ? [.. result.Value!] : [];
+        loading = false;
+    }
+
+    private Task CreateAsync() => ShowAsync("Yeni muhafaza durumu", new(), "Muhafaza durumu eklendi.");
+
+    private Task EditAsync(StorageConditionInfo condition) =>
+        ShowAsync($"Muhafaza durumunu düzenle: {condition.Name}",
+            new() { [nameof(StorageConditionFormDialog.Condition)] = condition }, "Muhafaza durumu güncellendi.");
+
+    private async Task ShowAsync(string title, DialogParameters parameters, string successMessage)
+    {
+        var dialog = await Dialogs.ShowAsync<StorageConditionFormDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+            await LoadAsync();
+        }
+    }
+}

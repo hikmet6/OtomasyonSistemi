@@ -9,6 +9,8 @@
             <MudTextField @bind-Value="symbol" Label="Simge" Error="@(submitted && string.IsNullOrWhiteSpace(symbol))" ErrorText="Simge gerekli." MaxLength="20"
                           HelperText="ör. ad, m, kg"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            <MudCheckBox T="bool" @bind-Value="allowsFraction" Color="Color.Primary" Class="mt-2"
+                         Label="Ondalıklı miktar (ör. 2,5 metre; en çok 3 ondalık)" />
         </MudForm>
 
         @if (error is not null)
@@ -35,6 +37,7 @@
     private string? error;
     private string name = string.Empty;
     private string symbol = string.Empty;
+    private bool allowsFraction;
 
     protected override void OnInitialized()
     {
@@ -42,6 +45,7 @@
         {
             name = Unit.Name;
             symbol = Unit.Symbol;
+            allowsFraction = Unit.AllowsFraction;
         }
     }
 
@@ -55,7 +59,7 @@
 
         busy = true;
         error = null;
-        var request = new SaveUnitRequest(name.Trim(), symbol.Trim());
+        var request = new SaveUnitRequest(name.Trim(), symbol.Trim(), allowsFraction);
         ApiResult result = Unit is null ? await Client.CreateUnitAsync(request) : await Client.UpdateUnitAsync(Unit.Id, request);
         busy = false;
 

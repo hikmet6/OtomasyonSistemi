@@ -48,6 +48,8 @@
             </MudGrid>
             <MudSwitch T="bool" @bind-Value="tracksStorageCondition" Color="Color.Primary"
                        Label="@(tracksStorageCondition ? "Muhafaza durumu takip edilir" : "Muhafaza durumu takip edilmez")" />
+            <MudSwitch T="bool" @bind-Value="allowsLotNumber" Color="Color.Primary"
+                       Label="@(allowsLotNumber ? "Stok girişinde lot numarası yazılabilir (zorunlu değil)" : "Lot numarası yazılmaz")" />
 
             <MudText Typo="Typo.h6" Class="mt-3">Özellik şablonu</MudText>
             <MudText Typo="Typo.body2" Class="mb-2">
@@ -129,6 +131,7 @@
     private int targetMonths = 3;
     private EquivalenceMode equivalenceMode = EquivalenceMode.Automatic;
     private bool tracksStorageCondition;
+    private bool allowsLotNumber;
     private CodeScheme codeScheme = CodeScheme.Standard;
     private readonly List<AttributeRow> attributes = [];
     private IReadOnlyList<(CategorySummary Category, int Depth)> parentChoices = [];
@@ -164,6 +167,7 @@
             targetMonths = Category.TargetMonths;
             equivalenceMode = Category.EquivalenceMode;
             tracksStorageCondition = Category.TracksStorageCondition;
+            allowsLotNumber = Category.AllowsLotNumber;
             codeScheme = Category.CodeScheme;
             attributes.AddRange(Category.Attributes.Select(a => new AttributeRow
             {
@@ -221,7 +225,8 @@
             name.Trim(), codePrefix.Trim(), parentId, tracksStorageCondition, targetMonths, equivalenceMode,
             [.. attributes.Select(a => new SaveAttributeRequest(
                 a.Id, a.Name.Trim(), string.IsNullOrWhiteSpace(a.Unit) ? null : a.Unit.Trim(), a.ValueType, a.IncludedInBaseCode, a.IsSearchable))],
-            codeScheme);
+            codeScheme,
+            allowsLotNumber);
 
         ApiResult result = Category is null
             ? await Client.CreateCategoryAsync(request)

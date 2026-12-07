@@ -10,7 +10,8 @@
 
         @if (context.User.HasPermission(OrganizationPermissions.BranchesView)
             || context.User.HasPermission(PartiesPermissions.PartiesView)
-            || context.User.HasPermission(InventoryPermissions.BinsView))
+            || context.User.HasPermission(InventoryPermissions.BinsView)
+            || context.User.HasPermission(InventoryPermissions.StockView))
         {
             <MudNavGroup Title="Tanımlar" Icon="@Icons.Material.Filled.Category" Expanded="true">
                 @if (context.User.HasPermission(OrganizationPermissions.BranchesView))
@@ -20,6 +21,10 @@
                 @if (context.User.HasPermission(InventoryPermissions.BinsView))
                 {
                     <MudNavLink Href="/raflar" Icon="@Icons.Material.Filled.ViewModule">Raflar</MudNavLink>
+                }
+                @if (context.User.HasPermission(InventoryPermissions.StockView))
+                {
+                    <MudNavLink Href="/muhafaza-durumlari" Icon="@Icons.Material.Filled.Inventory">Muhafaza Durumları</MudNavLink>
                 }
                 @if (context.User.HasPermission(PartiesPermissions.PartiesView))
                 {
