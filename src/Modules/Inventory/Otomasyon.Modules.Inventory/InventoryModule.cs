@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -32,9 +31,11 @@ public static class InventoryModule
         services.AddScoped<StorageConditionWriter>();
         services.AddScoped<StockPicker>();
         services.AddScoped<IStockPosting, StockPosting>();
+        services.AddScoped<StockAvailability>();
+        services.AddScoped<IStockAvailability>(provider => provider.GetRequiredService<StockAvailability>());
+        services.AddScoped<IStockUsage, StockUsage>();
         services.AddScoped<IBranchCreatedHandler>(provider => provider.GetRequiredService<BinAreaProvisioner>());
-        // Issue 10 registers the real answer; until then no bin holds stock.
-        services.TryAddScoped<IBinUsage, NoBinUsage>();
+        services.AddScoped<IBinUsage, BinUsage>();
 
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.BinsView, "Stok", "Raflar", "Görüntüle",
@@ -52,6 +53,10 @@ public static class InventoryModule
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.StorageConditionsManage, "Stok", "Muhafaza Durumları", "Yönet",
             "Muhafaza durumu ekler; adını, önceliğini ve varsayılanını değiştirir, pasife alır", [StartingRoles.BranchManager]));
+        // Moved here from the Catalog module (issue 10): the key, its text and its roles are unchanged.
+        services.AddSingleton(new PermissionDefinition(
+            InventoryPermissions.PriceView, "Stok", "Satış Fiyatı", "Görüntüle",
+            "Stok kartlarının liste fiyatını görür; izin yoksa fiyat boş döner", [StartingRoles.BranchManager, StartingRoles.Sales]));
         // Owner ruling S6: no starting role sees the purchase cost; the administrator has it like every permission.
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.CostView, "Stok", "Alış Maliyeti", "Görüntüle",
@@ -66,6 +71,7 @@ public static class InventoryModule
         BinEndpoints.Map(api);
         BinLabelEndpoints.Map(api);
         StorageConditionEndpoints.Map(api);
+        StockReadEndpoints.Map(api);
         return api;
     }
 

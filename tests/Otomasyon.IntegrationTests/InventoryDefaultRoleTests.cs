@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 
@@ -40,6 +42,17 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         Assert.Equal(view, role.Permissions.Any(g => g.Key == InventoryPermissions.StockView && g.Channels == Channels.All));
         Assert.Equal(manageConditions, role.Permissions.Any(g => g.Key == InventoryPermissions.StorageConditionsManage && g.Channels == Channels.All));
         Assert.Equal(cost, role.Permissions.Any(g => g.Key == InventoryPermissions.CostView));
+    }
+
+    [Fact]
+    public void The_sale_price_permission_is_defined_once_by_the_Inventory_module_under_the_same_key()
+    {
+        var definitions = factory.Services.GetServices<PermissionDefinition>().Where(d => d.Key == InventoryPermissions.PriceView).ToList();
+
+        Assert.Equal(CatalogPermissions.PriceView, InventoryPermissions.PriceView);
+        var definition = Assert.Single(definitions);
+        Assert.Equal([StartingRoles.BranchManager, StartingRoles.Sales], definition.DefaultRoles!);
+        Assert.Equal(1, factory.Services.GetServices<PermissionDefinition>().Count(d => d.Key == InventoryPermissions.CostView && d.DefaultRoles is not { Count: > 0 }));
     }
 
     private static async Task<RoleSummary> RoleAsync(HttpClient admin, string name)

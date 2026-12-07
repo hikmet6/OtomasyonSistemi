@@ -1,0 +1,65 @@
+using System.Net;
+using System.Net.Http.Json;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Writing;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Stock;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The catalog's unit lock against the real ledger (issue 10): once a card has moved, even when every balance is back
+/// to zero, its base unit, tracking and additional units stay; a new additional unit may still be added.
+/// </summary>
+public sealed class StockUsageLockTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_card_that_moved_keeps_its_units_and_tracking_but_may_gain_a_unit()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var box = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Koli"));
+        var pack = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Paket"));
+        var other = await world.Admin.CreateUnitAsync();
+        var product = await world.BearingAsync(units: [new ProductUnit(box.Id, 12)]);
+        await world.ReceiveAsync(product.Id, "A-01", 2);
+        await world.PostedAsync(new PostingRequest(
+            MovementKind.Sale, [StockWorld.Out(product.Id, 2, world.Bin("A-01").Id)]));
+        var request = new SaveProductRequest(
+            product.CategoryId, null, product.BrandId, product.Designation, product.Name, product.UnitId, Units: product.Units, RowVersion: product.RowVersion);
+
+        using var baseUnit = await world.Admin.PutAsJsonAsync($"/api/products/{product.Id}", request with { UnitId = other.Id }, Ct);
+        using var tracking = await world.Admin.PutAsJsonAsync($"/api/products/{product.Id}", request with { TrackingType = TrackingType.Lot }, Ct);
+        using var removed = await world.Admin.PutAsJsonAsync($"/api/products/{product.Id}", request with { Units = [] }, Ct);
+        using var added = await world.Admin.PutAsJsonAsync(
+            $"/api/products/{product.Id}", request with { Units = [.. product.Units, new ProductUnit(pack.Id, 6)] }, Ct);
+
+        await AssertLockedAsync(baseUnit, "unitId");
+        await AssertLockedAsync(tracking, "trackingType");
+        await AssertLockedAsync(removed, "units");
+        Assert.Equal(HttpStatusCode.OK, added.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_card_that_never_moved_changes_freely()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var other = await world.Admin.CreateUnitAsync();
+        var product = await world.BearingAsync();
+        var request = new SaveProductRequest(
+            product.CategoryId, null, product.BrandId, product.Designation, product.Name, other.Id, TrackingType.Lot, RowVersion: product.RowVersion);
+
+        using var response = await world.Admin.PutAsJsonAsync($"/api/products/{product.Id}", request, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static async Task AssertLockedAsync(HttpResponseMessage response, string field)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.Contains($"\"{field}\"", body, StringComparison.Ordinal);
+        Assert.Contains(ProductWriter.StockLockedMessage, body, StringComparison.Ordinal);
+    }
+}

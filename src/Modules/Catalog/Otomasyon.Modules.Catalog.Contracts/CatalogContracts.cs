@@ -78,7 +78,7 @@ public static class CatalogPermissions
     /// <summary>Category, brand and unit definitions.</summary>
     public const string DefinitionsManage = "Catalog.Definitions.Manage";
 
-    /// <summary>Seeing the list price; without it the price comes back as null. Defined here until the Inventory module exists.</summary>
+    /// <summary>Seeing the list price; without it the price comes back as null. The same key as <c>InventoryPermissions.PriceView</c>; the Inventory module registers its definition (issue 10).</summary>
     public const string PriceView = "Inventory.Price.View";
 
     /// <summary>The equivalence tables, the undefined-affix queue, the parse preview and the recompute status.</summary>

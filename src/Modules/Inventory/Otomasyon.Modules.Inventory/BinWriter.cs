@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
@@ -19,6 +20,10 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         "Bu lokasyonda bu kodlu pasif bir raf var; yenisini açmak yerine onu aktifleştirin.";
 
     public const string AreaMessage = "Özel alanlar değiştirilemez ve silinemez.";
+
+    public const string StockedMessage = "Rafta stok var; önce stoğu başka rafa taşıyın.";
+
+    public const string HistoryMessage = "Bu rafın stok geçmişi var; silinemez, pasife alınabilir.";
 
     public async Task<WriteResult<Bin>> CreateAsync(Guid branchId, CreateBinRequest request, CancellationToken cancellationToken)
     {
@@ -85,16 +90,39 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
             return duplicate;
         }
 
-        if (bin.IsActive && !request.IsActive && await usage.HasStockAsync(bin.Id, cancellationToken))
+        var deactivating = bin.IsActive && !request.IsActive;
+        if (deactivating && await usage.HasStockAsync(bin.Id, cancellationToken))
         {
-            return WriteError.Invalid("isActive", "Rafta stok var; önce stoğu başka rafa taşıyın.");
+            return WriteError.Invalid("isActive", StockedMessage);
         }
 
         bin.Code = code;
         bin.SortKey = NaturalCode.SortKey(code);
         bin.Note = note;
         bin.IsActive = request.IsActive;
-        return await SaveAsync(bin, cancellationToken);
+        if (!deactivating)
+        {
+            return await SaveAsync(bin, cancellationToken);
+        }
+
+        // Goods may be coming in meanwhile: the posting holds a shared lock on its target bin until it commits, so the
+        // update below waits for it, and the second look inside the transaction sees what it put there.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var saved = await SaveAsync(bin, cancellationToken);
+        if (saved.Error is not null)
+        {
+            return saved;
+        }
+
+        if (await usage.HasStockAsync(bin.Id, cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            db.Entry(bin).State = EntityState.Detached;
+            return WriteError.Invalid("isActive", StockedMessage);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return saved;
     }
 
     /// <summary>
@@ -202,7 +230,7 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
 
         if (await usage.HasStockAsync(bin.Id, cancellationToken) || await usage.HasMovementsAsync(bin.Id, cancellationToken))
         {
-            return WriteError.Invalid("bin", "Bu rafın stok geçmişi var; silinemez, pasife alınabilir.");
+            return WriteError.Invalid("bin", HistoryMessage);
         }
 
         db.Bins.Remove(bin);
@@ -214,6 +242,12 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         {
             // Someone else deleted it meanwhile: it is gone, which is what was asked.
             db.Entry(bin).State = EntityState.Detached;
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 547 })
+        {
+            // Goods came in or went out meanwhile: the ledger and the balances keep the bin.
+            db.Entry(bin).State = EntityState.Detached;
+            return WriteError.Invalid("bin", HistoryMessage);
         }
 
         return null;

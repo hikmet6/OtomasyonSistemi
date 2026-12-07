@@ -173,6 +173,15 @@ internal sealed class StockWorld
             .ExecuteUpdateAsync(set => set.SetProperty(b => b.CountLockId, countId), Ct);
     }
 
+    /// <summary>Makes a bin inactive straight in the table, past the bin rules (a state the rules alone never reach).</summary>
+    public async Task SetInactiveByHandAsync(string binCode)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().Bins
+            .Where(b => b.Id == Bin(binCode).Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(b => b.IsActive, false), Ct);
+    }
+
     public async Task<int> MovementCountAsync()
     {
         await using var scope = Factory.Services.CreateAsyncScope();
@@ -201,5 +210,30 @@ internal static class StartLine
             return await work(i);
         }));
         return await Task.WhenAll(runners);
+    }
+}
+
+/// <summary>Runs a service call as a signed-in user would: a request whose principal names the user (the test channel is Bilgisayar).</summary>
+internal static class AsUser
+{
+    public static async Task<T> RunAsync<T>(OtomasyonApiFactory factory, Guid userId, Func<IServiceProvider, Task<T>> work)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var accessor = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+        var identity = new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, userId.ToString())], "Test");
+        accessor.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(identity),
+            RequestServices = scope.ServiceProvider,
+        };
+        try
+        {
+            return await work(scope.ServiceProvider);
+        }
+        finally
+        {
+            accessor.HttpContext = null;
+        }
     }
 }

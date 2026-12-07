@@ -57,9 +57,6 @@ public static class CatalogModule
             CatalogPermissions.DefinitionsManage, "Katalog", "Tanımlar", "Yönet",
             "Kategori ve özellik şablonu, marka ve birim ekler ve düzenler"));
         services.AddSingleton(new PermissionDefinition(
-            CatalogPermissions.PriceView, "Stok", "Satış Fiyatı", "Görüntüle",
-            "Stok kartlarının liste fiyatını görür; izin yoksa fiyat boş döner", [StartingRoles.BranchManager, StartingRoles.Sales]));
-        services.AddSingleton(new PermissionDefinition(
             CatalogPermissions.EquivalenceView, "Katalog", "Eşdeğerlik", "Görüntüle",
             "Ek kod sözlüğünü, sınıf ilişkilerini, ana kod eşlerini, kart istisnalarını, eşdeğer gruplarını ve tanımsız ekleri görür",
             [StartingRoles.BranchManager]));

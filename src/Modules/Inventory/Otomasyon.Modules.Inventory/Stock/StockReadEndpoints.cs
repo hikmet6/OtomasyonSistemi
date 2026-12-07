@@ -1,0 +1,105 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+
+namespace Otomasyon.Modules.Inventory.Stock;
+
+/// <summary>What a bin holds and where a product is (issue 10). Read only; no cost or price (issue 15 adds them with their permissions).</summary>
+internal static class StockReadEndpoints
+{
+    public const int DefaultTake = 200;
+    public const int MaxTake = 500;
+
+    public const string NoStockAccessMessage = "Bu lokasyonun stoğuna erişiminiz yok.";
+
+    public static void Map(IEndpointRouteBuilder api)
+    {
+        var view = PermissionPolicy.For(InventoryPermissions.StockView);
+
+        api.MapGet("/stock/bins/{binId:guid}/contents", BinContentsAsync).RequireAuthorization(view);
+        api.MapGet("/stock/products/{productId:guid}", ProductAsync).RequireAuthorization(view);
+    }
+
+    /// <summary>
+    /// A page of the balances in a bin or area, by internal code and then receipt date. The order needs the catalog's
+    /// codes, so the bin's balances are read whole and paged here; a bin holds hundreds of rows, not millions.
+    /// </summary>
+    private static async Task<IResult> BinContentsAsync(
+        Guid binId, int? skip, int? take, IBinDirectory bins, BinAccess access, InventoryDbContext db, IProductCatalog catalog,
+        CancellationToken cancellationToken)
+    {
+        if (skip < 0)
+        {
+            return ApiProblems.Validation("skip", "Atlanacak satır sayısı eksi olamaz.");
+        }
+
+        if (take is < 1 or > MaxTake)
+        {
+            return ApiProblems.Validation("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir.");
+        }
+
+        var bin = await bins.FindAsync(binId, cancellationToken);
+        if (bin is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (!await access.CanViewAsync(bin.BranchId, cancellationToken))
+        {
+            return ApiProblems.Forbidden(NoStockAccessMessage);
+        }
+
+        var balances = await (
+            from q in db.StockQuants.AsNoTracking()
+            join b in db.Batches on q.BatchId equals b.Id
+            where q.BinId == binId && q.Quantity > 0
+            select new { q.ProductId, q.BatchId, b.ReceiptDate, q.ConditionId, q.Quantity, q.DocumentKind, q.DocumentId })
+            .ToListAsync(cancellationToken);
+        var products = await catalog.FindManyAsync([.. balances.Select(b => b.ProductId).Distinct()], cancellationToken);
+        var rows = balances
+            .Where(b => products.ContainsKey(b.ProductId))
+            .Select(b =>
+            {
+                var product = products[b.ProductId];
+                return new BinContentRow(
+                    b.ProductId, product.InternalCode, product.Designation, product.BaseUnitId, b.BatchId, b.ReceiptDate, b.ConditionId, b.Quantity,
+                    new DocumentRef(b.DocumentKind, b.DocumentId));
+            })
+            .OrderBy(r => r.InternalCode, StringComparer.Ordinal).ThenBy(r => r.ReceiptDate).ThenBy(r => r.BatchId)
+            .ToList();
+        return Results.Ok(new BinContents(bin, rows.Count, [.. rows.Skip(skip ?? 0).Take(take ?? DefaultTake)]));
+    }
+
+    /// <summary>A product's stock at the locations the caller may see: the totals per location and every balance behind them.</summary>
+    private static async Task<IResult> ProductAsync(
+        Guid productId, IProductCatalog catalog, StockAvailability availability, InventoryDbContext db, CancellationToken cancellationToken)
+    {
+        if (await catalog.FindAsync(productId, cancellationToken) is null)
+        {
+            return Results.NotFound();
+        }
+
+        var branchIds = await availability.VisibleBranchesAsync(cancellationToken) ?? [];
+        var levels = await availability.LevelsAsync([productId], branchIds, cancellationToken);
+        var rows = await (
+            from q in db.StockQuants.AsNoTracking()
+            join bin in db.Bins on q.BinId equals bin.Id
+            join batch in db.Batches on q.BatchId equals batch.Id
+            where q.ProductId == productId && q.Quantity > 0 && branchIds.Contains(q.BranchId)
+            orderby q.BranchId, bin.Kind, bin.SortKey, batch.ReceiptDate
+            select new ProductStockRow(
+                q.BranchId, q.BinId, bin.Code, bin.Kind, q.BatchId, batch.ReceiptDate, q.ConditionId, q.Quantity,
+                new DocumentRef(q.DocumentKind, q.DocumentId)))
+            .ToListAsync(cancellationToken);
+        var branchOrder = branchIds.Select((id, index) => (id, index)).ToDictionary(x => x.id, x => x.index);
+        return Results.Ok(new ProductStockDetail(
+            productId,
+            levels.GetValueOrDefault(productId) ?? new ProductStockLevels(productId, []),
+            [.. rows.OrderBy(r => branchOrder[r.BranchId])]));
+    }
+}
