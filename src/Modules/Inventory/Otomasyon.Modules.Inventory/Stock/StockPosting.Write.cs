@@ -1,0 +1,410 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+
+namespace Otomasyon.Modules.Inventory.Stock;
+
+internal sealed partial class StockPosting
+{
+    /// <summary>The stock moved between reading and writing; the attempt starts over.</summary>
+    private sealed class RetryAttempt : Exception;
+
+    /// <summary>A bin row as read under the posting's shared lock.</summary>
+    private sealed class BinLockRow
+    {
+        public Guid Id { get; set; }
+
+        public bool IsActive { get; set; }
+
+        public Guid? CountLockId { get; set; }
+    }
+
+    /// <summary>
+    /// Writes a movement in one transaction, attempt by attempt: plan (resolve sources), share-lock the bins and re-check
+    /// them, find or open batches, change the balances in key order, add the movement and its lines, commit, then run the
+    /// hooks. When an exit finds less than planned, <paramref name="shortfall"/> says what to answer; when it gives null,
+    /// the attempt starts over.
+    /// </summary>
+    private async Task<PostingOutcome> WriteAsync(
+        Guid companyId,
+        PostingActor actor,
+        MovementHeader header,
+        PostingContext context,
+        Func<CancellationToken, Task<PlanResult>> plan,
+        CancellationToken cancellationToken,
+        Func<PlannedLine, decimal, PostingFailure?>? shortfall = null)
+    {
+        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+            try
+            {
+                var planned = await plan(cancellationToken);
+                if (planned.Failure is { } planFailure)
+                {
+                    return planFailure;
+                }
+
+                var lines = planned.Lines!;
+                if (await CheckLockedBinsAsync(context, lines, cancellationToken) is { } binFailure)
+                {
+                    return binFailure;
+                }
+
+                var batches = await EnsureBatchesAsync(companyId, actor, lines, cancellationToken);
+                if (await ApplyBalancesAsync(context, lines, batches, shortfall, cancellationToken) is { } shortage)
+                {
+                    return shortage;
+                }
+
+                var movement = NewMovement(companyId, actor, header, lines, batches);
+                db.StockMovements.Add(movement);
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+
+                await NotifyAsync(movement, context, cancellationToken);
+                return new PostedMovement(
+                    movement.Id, AlreadyPosted: false, [.. movement.Lines.Select((l, i) => ToPosted(l, lines[i].RequestIndex))]);
+            }
+            catch (RetryAttempt)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+            catch (Exception exception) when (IsDeadlock(exception))
+            {
+                // SQL Server already rolled the transaction back.
+                logger.LogInformation("Stock posting attempt {Attempt} lost a deadlock; retrying.", attempt);
+            }
+            catch (DbUpdateException exception) when (header.IdempotencyKey is { } key
+                && ApiProblems.IsUniqueViolation(exception, InventoryDbContext.IdempotencyIndex))
+            {
+                // A concurrent send of the same key won; answer with its result.
+                await transaction.RollbackAsync(cancellationToken);
+                db.ChangeTracker.Clear();
+                return (await ReplayAsync(companyId, key, header.RequestHash!, cancellationToken))!;
+            }
+            catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, InventoryDbContext.ReversalIndex))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return PostingFailure.Invalid("movementId", AlreadyReversedMessage);
+            }
+
+            db.ChangeTracker.Clear();
+            if (attempt < MaxAttempts)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * (1 << (attempt - 1))), cancellationToken);
+            }
+        }
+
+        return new PostingFailure(PostingFailureCode.Conflict, BusyMessage);
+    }
+
+    /// <summary>
+    /// Share-locks every bin the plan touches until commit (in id order) and re-reads it: no goods into an inactive bin, no
+    /// goods out of a count-locked one. Deactivating a bin takes an exclusive lock first, so it waits for this posting, or
+    /// this posting waits for it and sees the bin inactive.
+    /// </summary>
+    private async Task<PostingFailure?> CheckLockedBinsAsync(PostingContext context, IReadOnlyList<PlannedLine> lines, CancellationToken cancellationToken)
+    {
+        var ids = lines.SelectMany(l => new[] { l.From?.BinId, l.To?.BinId }).OfType<Guid>().Distinct().Order().ToList();
+        var locked = new Dictionary<Guid, BinLockRow>(ids.Count);
+        foreach (var chunk in ids.Chunk(1000))
+        {
+            var parameters = chunk.Select((id, i) => new SqlParameter($"@b{i}", SqlDbType.UniqueIdentifier) { Value = id }).ToArray();
+            var sql = $"SELECT Id, IsActive, CountLockId FROM inventory.Bins WITH (REPEATABLEREAD, ROWLOCK) WHERE Id IN ({string.Join(", ", parameters.Select(p => p.ParameterName))})";
+            foreach (var row in await db.Database.SqlQueryRaw<BinLockRow>(sql, parameters).ToListAsync(cancellationToken))
+            {
+                locked[row.Id] = row;
+            }
+        }
+
+        foreach (var line in lines)
+        {
+            string Field(string name) => PostingFailure.LineField(line.RequestIndex, name);
+            if (line.To is { } to && locked.TryGetValue(to.BinId, out var target))
+            {
+                if (!target.IsActive)
+                {
+                    return PostingFailure.Invalid(Field("to"), InactiveTargetMessage, line.RequestIndex);
+                }
+
+                if (CountLockPolicy.BlocksEntry && target.CountLockId is not null)
+                {
+                    return PostingFailure.Invalid(Field("to"), CountLockPolicy.EntryMessage, line.RequestIndex);
+                }
+            }
+
+            if (line.From is { } from && locked.TryGetValue(from.BinId, out var source) && CountLockPolicy.BlocksExit && source.CountLockId is not null)
+            {
+                // A bin the worker named is refused; a bin the pick chose got locked meanwhile, so pick again.
+                if (context.Bins.ContainsKey(from.BinId))
+                {
+                    return PostingFailure.Invalid(Field("from"), CountLockPolicy.ExitMessage, line.RequestIndex);
+                }
+
+                throw new RetryAttempt();
+            }
+
+            if (line.From is { } gone && !locked.ContainsKey(gone.BinId) || line.To is { } missing && !locked.ContainsKey(missing.BinId))
+            {
+                return PostingFailure.NotFound(Field("from"), "Raf bulunamadı.", line.RequestIndex);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Finds the batch of every new-stock line by its fingerprint, opening the missing ones (in fingerprint order). A batch
+    /// opened by a concurrent posting meanwhile is read back instead.
+    /// </summary>
+    private async Task<Dictionary<string, Guid>> EnsureBatchesAsync(
+        Guid companyId, PostingActor actor, IReadOnlyList<PlannedLine> lines, CancellationToken cancellationToken)
+    {
+        var plans = lines.Select(l => l.NewBatch).OfType<NewBatchPlan>().GroupBy(p => p.Key).Select(g => g.First()).OrderBy(p => p.Key, StringComparer.Ordinal).ToList();
+        var found = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        if (plans.Count == 0)
+        {
+            return found;
+        }
+
+        var productIds = plans.Select(p => p.ProductId).Distinct().ToList();
+        for (var round = 0; ; round++)
+        {
+            foreach (var chunk in productIds.Chunk(1000))
+            {
+                var existing = await db.Batches.AsNoTracking()
+                    .Where(b => chunk.Contains(b.ProductId))
+                    .Select(b => new { b.Id, b.Fingerprint })
+                    .ToListAsync(cancellationToken);
+                foreach (var batch in existing)
+                {
+                    found[Convert.ToHexString(batch.Fingerprint)] = batch.Id;
+                }
+            }
+
+            var missing = plans.Where(p => !found.ContainsKey(p.Key)).ToList();
+            if (missing.Count == 0)
+            {
+                return found;
+            }
+
+            var created = missing.Select(p => new Batch
+            {
+                Id = Guid.CreateVersion7(),
+                CompanyId = companyId,
+                ProductId = p.ProductId,
+                ReceiptDate = p.ReceiptDate,
+                LotNo = p.LotNo,
+                SupplierId = p.SupplierId,
+                SourceDocumentKind = p.Source.Kind,
+                SourceDocumentId = p.Source.Id,
+                UnitCost = p.Cost?.UnitPrice,
+                CostCurrency = p.Cost?.Currency,
+                CostRate = p.Cost?.Rate,
+                Fingerprint = p.Fingerprint,
+                CreatedBy = actor.UserId,
+            }).ToList();
+            db.Batches.AddRange(created);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                foreach (var batch in created)
+                {
+                    found[Convert.ToHexString(batch.Fingerprint)] = batch.Id;
+                    db.Entry(batch).State = EntityState.Detached;
+                }
+
+                return found;
+            }
+            catch (DbUpdateException exception) when (round < 3 && ApiProblems.IsUniqueViolation(exception, InventoryDbContext.BatchFingerprintIndex))
+            {
+                foreach (var batch in created)
+                {
+                    db.Entry(batch).State = EntityState.Detached;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Changes the balances, summed per key and in key order: an exit subtracts only where at least that much is there
+    /// (one statement, so two exits can never both pass on the same goods), an entry adds to the balance or creates it.
+    /// </summary>
+    private async Task<PostingFailure?> ApplyBalancesAsync(
+        PostingContext context,
+        IReadOnlyList<PlannedLine> lines,
+        Dictionary<string, Guid> batches,
+        Func<PlannedLine, decimal, PostingFailure?>? shortfall,
+        CancellationToken cancellationToken)
+    {
+        var changes = new SortedDictionary<QuantKey, (decimal Out, decimal In, PlannedLine Line, Guid BranchId, BinKind Kind)>();
+        foreach (var line in lines)
+        {
+            if (line.From is { } from)
+            {
+                var current = changes.GetValueOrDefault(from);
+                changes[from] = (current.Out + line.Quantity, current.In, current.Line ?? line, current.BranchId, current.Kind);
+            }
+
+            if (line.To is { } to)
+            {
+                var batchId = line.BatchId ?? batches[line.NewBatch!.Key];
+                var bin = context.Bins[to.BinId];
+                var key = new QuantKey(line.ProductId, to.BinId, batchId, to.ConditionId, to.Document);
+                var current = changes.GetValueOrDefault(key);
+                changes[key] = (current.Out, current.In + line.Quantity, current.Line ?? line, bin.BranchId, bin.Kind);
+            }
+        }
+
+        foreach (var (key, change) in changes)
+        {
+            var net = change.In - change.Out;
+            if (net < 0 && !await TakeAsync(key, -net, cancellationToken))
+            {
+                var available = await AvailableAsync(key, cancellationToken);
+                if (shortfall?.Invoke(change.Line, available) is { } failure)
+                {
+                    return failure;
+                }
+
+                throw new RetryAttempt();
+            }
+
+            if (net > 0)
+            {
+                await PutAsync(key, net, change.BranchId, change.Kind, cancellationToken);
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<bool> TakeAsync(QuantKey key, decimal quantity, CancellationToken cancellationToken) =>
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE inventory.StockQuants SET Quantity = Quantity - @q " + KeyFilter + " AND Quantity >= @q",
+            [.. KeyParameters(key), QuantityParameter(quantity)],
+            cancellationToken) == 1;
+
+    private async Task PutAsync(QuantKey key, decimal quantity, Guid branchId, BinKind binKind, CancellationToken cancellationToken)
+    {
+        const string update = "UPDATE inventory.StockQuants SET Quantity = Quantity + @q " + KeyFilter + ";";
+        var insert =
+            update + " IF @@ROWCOUNT = 0 INSERT INTO inventory.StockQuants " +
+            "(Id, ProductId, BinId, BranchId, BinKind, BatchId, ConditionId, DocumentKind, DocumentId, Quantity) " +
+            "VALUES (@id, @p, @b, @br, @bk, @bt, @c, @dk, @di, @q);";
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                insert,
+                [
+                    .. KeyParameters(key), QuantityParameter(quantity),
+                    new SqlParameter("@id", SqlDbType.UniqueIdentifier) { Value = Guid.CreateVersion7() },
+                    new SqlParameter("@br", SqlDbType.UniqueIdentifier) { Value = branchId },
+                    new SqlParameter("@bk", SqlDbType.TinyInt) { Value = (byte)binKind },
+                ],
+                cancellationToken);
+        }
+        catch (SqlException exception) when (IsDuplicateKey(exception))
+        {
+            // A concurrent posting created the same balance first; add to it.
+            await db.Database.ExecuteSqlRawAsync(update, [.. KeyParameters(key), QuantityParameter(quantity)], cancellationToken);
+        }
+    }
+
+    private async Task<decimal> AvailableAsync(QuantKey key, CancellationToken cancellationToken) =>
+        await db.StockQuants.AsNoTracking()
+            .Where(q => q.ProductId == key.ProductId && q.BinId == key.BinId && q.BatchId == key.BatchId && q.ConditionId == key.ConditionId
+                && q.DocumentKind == key.Document.Kind && q.DocumentId == key.Document.Id)
+            .Select(q => (decimal?)q.Quantity)
+            .SingleOrDefaultAsync(cancellationToken) ?? 0m;
+
+    private const string KeyFilter =
+        "WHERE ProductId = @p AND BinId = @b AND BatchId = @bt AND ConditionId = @c AND DocumentKind = @dk AND DocumentId = @di";
+
+    private static SqlParameter[] KeyParameters(QuantKey key) =>
+    [
+        new("@p", SqlDbType.UniqueIdentifier) { Value = key.ProductId },
+        new("@b", SqlDbType.UniqueIdentifier) { Value = key.BinId },
+        new("@bt", SqlDbType.UniqueIdentifier) { Value = key.BatchId },
+        new("@c", SqlDbType.UniqueIdentifier) { Value = key.ConditionId },
+        new("@dk", SqlDbType.TinyInt) { Value = (byte)key.Document.Kind },
+        new("@di", SqlDbType.UniqueIdentifier) { Value = key.Document.Id },
+    ];
+
+    private static SqlParameter QuantityParameter(decimal quantity) =>
+        new("@q", SqlDbType.Decimal) { Precision = 18, Scale = 3, Value = quantity };
+
+    private static StockMovement NewMovement(
+        Guid companyId, PostingActor actor, MovementHeader header, IReadOnlyList<PlannedLine> lines, Dictionary<string, Guid> batches)
+    {
+        var movement = new StockMovement
+        {
+            Id = Guid.CreateVersion7(),
+            CompanyId = companyId,
+            Kind = header.Kind,
+            Reason = string.IsNullOrWhiteSpace(header.Reason) ? null : header.Reason,
+            Note = string.IsNullOrWhiteSpace(header.Note) ? null : header.Note,
+            PartyId = header.PartyId,
+            DocumentKind = header.Document.Kind,
+            DocumentId = header.Document.Id,
+            IdempotencyKey = header.IdempotencyKey,
+            RequestHash = header.IdempotencyKey is null ? null : header.RequestHash,
+            ReversesMovementId = header.ReversesMovementId,
+            CreatedBy = actor.UserId,
+        };
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            movement.Lines.Add(new StockMovementLine
+            {
+                Id = Guid.CreateVersion7(),
+                MovementId = movement.Id,
+                LineNo = i + 1,
+                ProductId = line.ProductId,
+                Quantity = line.Quantity,
+                EnteredUnitId = line.EnteredUnitId,
+                EnteredQuantity = line.EnteredQuantity,
+                FromBinId = line.From?.BinId,
+                FromConditionId = line.From?.ConditionId,
+                FromDocumentKind = line.From?.Document.Kind ?? DocumentKind.None,
+                FromDocumentId = line.From?.Document.Id ?? Guid.Empty,
+                ToBinId = line.To?.BinId,
+                ToConditionId = line.To?.ConditionId,
+                ToDocumentKind = line.To?.Document.Kind ?? DocumentKind.None,
+                ToDocumentId = line.To?.Document.Id ?? Guid.Empty,
+                BatchId = line.BatchId ?? batches[line.NewBatch!.Key],
+                UnitPrice = line.Price?.UnitPrice,
+                PriceCurrency = line.Price?.Currency,
+                PriceRate = line.Price?.Rate,
+            });
+        }
+
+        return movement;
+    }
+
+    /// <summary>Runs the after-commit hooks (17: live updates); a failing hook is logged and the posting stays done.</summary>
+    private async Task NotifyAsync(StockMovement movement, PostingContext context, CancellationToken cancellationToken)
+    {
+        var posted = new StockPostedEvent(
+            movement.Id,
+            [.. movement.Lines.Select(l => l.ProductId).Distinct()],
+            [.. movement.Lines.SelectMany(l => new[] { l.FromBinId, l.ToBinId }).OfType<Guid>().Distinct()],
+            [context.BranchId]);
+        foreach (var handler in handlers)
+        {
+            try
+            {
+                await handler.HandleAsync(posted, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError(exception, "A stock posted handler failed for movement {MovementId}; the movement stands.", movement.Id);
+            }
+        }
+    }
+}

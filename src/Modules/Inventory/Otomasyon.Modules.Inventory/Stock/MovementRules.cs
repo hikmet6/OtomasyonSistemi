@@ -242,7 +242,8 @@ internal static class MovementRules
             }
         }
 
-        if (line.From is { BranchId: null, BinId: null })
+        // A condition change without a source bin works on its target bin.
+        if (line.From is { BranchId: null, BinId: null } && kind != MovementKind.ConditionChange)
         {
             return PostingFailure.Invalid(Field("from"), "Kaynak lokasyonu ya da rafı seçin.", index);
         }

@@ -136,6 +136,14 @@ public sealed class MovementRulesTests
     }
 
     [Fact]
+    public void A_condition_change_without_a_source_bin_works_on_its_target_bin()
+    {
+        var change = new PostingRequest(MovementKind.ConditionChange, [new PostingLine(Guid.NewGuid(), 1, From: new StockSource(), To: new StockTarget(Bin))]);
+
+        Assert.Null(MovementRules.CheckShape(change));
+    }
+
+    [Fact]
     public void A_count_adjustment_goes_one_way()
     {
         var both = MovementRules.CheckShape(new PostingRequest(MovementKind.CountAdjustment, [Move(1)], Reason: "Sayım"));

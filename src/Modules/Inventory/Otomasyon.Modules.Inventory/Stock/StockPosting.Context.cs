@@ -1,0 +1,244 @@
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Organization.Contracts;
+
+namespace Otomasyon.Modules.Inventory.Stock;
+
+internal sealed partial class StockPosting
+{
+    public const string NoAccessMessage = "Bu lokasyonda stok işlemi yetkiniz yok.";
+
+    public const string InactiveTargetMessage = "Pasif rafa mal konamaz.";
+
+    public const string ClosedReservedMessage = "Bu lokasyonda Ayrılanlar alanı kullanılmıyor.";
+
+    public const string PassiveCardMessage = "Pasif karta yeni stok girilemez.";
+
+    public const string SerialMessage = "Seri numaralı takip sonraki sürümde.";
+
+    /// <summary>The movement as it will be written, apart from its lines.</summary>
+    private sealed record MovementHeader(
+        MovementKind Kind, string? Reason, string? Note, Guid? PartyId, DocumentRef Document, string? IdempotencyKey, byte[]? RequestHash,
+        Guid? ReversesMovementId);
+
+    /// <summary>A price the actor may record, normalized.</summary>
+    private sealed record KeptPrice(decimal UnitPrice, string Currency, decimal? Rate);
+
+    /// <summary>A request line with what was read for it: the card, the quantity in base units, the entry's condition and price.</summary>
+    private sealed record LineContext(
+        int Index, PostingLine Line, ProductInfo Product, decimal Quantity, decimal Factor, Guid? EntryConditionId, KeptPrice? Price);
+
+    /// <summary>Everything read before the transaction: the location, the bins named, the cards, the conditions.</summary>
+    private sealed class PostingContext
+    {
+        public required Guid BranchId { get; init; }
+
+        public required Dictionary<Guid, Bin> Bins { get; init; }
+
+        public required IReadOnlyList<StorageConditionInfo> Conditions { get; init; }
+
+        public required List<LineContext> Lines { get; init; }
+
+        public required MovementKind Kind { get; init; }
+    }
+
+    private sealed record ContextResult(PostingContext? Context, PostingFailure? Failure)
+    {
+        public static implicit operator ContextResult(PostingFailure failure) => new(null, failure);
+
+        public static implicit operator ContextResult(PostingContext context) => new(context, null);
+    }
+
+    /// <summary>
+    /// The checks that read without locking: cards (exist, active for new stock, not serial-tracked), units and their
+    /// factors, lots, receipt dates, the bins and their location (one location per posting), access (İşlem there),
+    /// places and documents against the kind, storage conditions of new stock, the supplier and the party.
+    /// </summary>
+    private async Task<ContextResult> ReadContextAsync(PostingRequest request, PostingActor actor, CancellationToken cancellationToken)
+    {
+        var kind = request.Kind;
+        var products = await catalog.FindManyAsync([.. request.Lines.Select(l => l.ProductId).Distinct()], cancellationToken);
+        var binIds = request.Lines.SelectMany(l => new[] { l.From?.BinId, l.To?.BinId }).OfType<Guid>().Distinct().ToList();
+        var bins = await db.Bins.AsNoTracking().Where(b => binIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, cancellationToken);
+        var conditions = (await db.StorageConditions.AsNoTracking().ToListAsync(cancellationToken)).Select(StorageConditionWriter.ToInfo).ToList();
+        var today = Today();
+
+        Guid? branchId = null;
+        var lines = new List<LineContext>(request.Lines.Count);
+        var factors = new Dictionary<(Guid, Guid), decimal?>();
+        for (var i = 0; i < request.Lines.Count; i++)
+        {
+            var line = request.Lines[i];
+            string Field(string name) => PostingFailure.LineField(i, name);
+
+            if (!products.TryGetValue(line.ProductId, out var product))
+            {
+                return PostingFailure.NotFound(Field("productId"), "Stok kartı bulunamadı.", i);
+            }
+
+            if (product.TrackingType == TrackingType.Serial)
+            {
+                return PostingFailure.Invalid(Field("productId"), SerialMessage, i);
+            }
+
+            var createsStock = MovementRules.CreatesStock(kind, line);
+            if (createsStock && !product.IsActive)
+            {
+                return PostingFailure.Invalid(Field("productId"), PassiveCardMessage, i);
+            }
+
+            var factor = 1m;
+            if (line.UnitId is { } unitId && unitId != product.BaseUnitId)
+            {
+                if (!factors.TryGetValue((product.Id, unitId), out var found))
+                {
+                    found = await catalog.GetUnitFactorAsync(product.Id, unitId, cancellationToken);
+                    factors[(product.Id, unitId)] = found;
+                }
+
+                if (found is null)
+                {
+                    return PostingFailure.Invalid(Field("unitId"), "Bu ürün bu birimi kullanmıyor.", i);
+                }
+
+                factor = found.Value;
+            }
+
+            var (quantity, quantityProblem) = StockQuantityRules.ToBase(line.Quantity, factor, product.BaseUnitAllowsFraction);
+            if (quantityProblem is not null)
+            {
+                return PostingFailure.Invalid(Field("quantity"), quantityProblem, i);
+            }
+
+            if (line.Batch is { } batch)
+            {
+                if (BatchFingerprint.NormalizeLot(batch.LotNo) is not null && !product.AllowsLotNumber && product.TrackingType != TrackingType.Lot)
+                {
+                    return PostingFailure.Invalid(Field("lotNo"), "Bu üründe lot numarası girilmez.", i);
+                }
+
+                if (batch.ReceiptDate > today)
+                {
+                    return PostingFailure.Invalid(Field("receiptDate"), "Giriş tarihi ileri bir tarih olamaz.", i);
+                }
+
+                if (batch.SupplierId is { } supplierId && await parties.FindAsync(supplierId, cancellationToken) is not { IsSupplier: true, IsActive: true })
+                {
+                    return PostingFailure.Invalid(Field("supplierId"), "Tedarikçi, tedarikçi olarak işaretli, aktif bir cari olmalı.", i);
+                }
+            }
+
+            // Where the line happens: its bins must exist, sit at one location, and suit the kind.
+            Bin? from = null;
+            Bin? to = null;
+            if (line.From?.BinId is { } fromId && !bins.TryGetValue(fromId, out from))
+            {
+                return PostingFailure.NotFound(Field("from"), "Raf bulunamadı.", i);
+            }
+
+            if (line.To?.BinId is { } toId && !bins.TryGetValue(toId, out to))
+            {
+                return PostingFailure.NotFound(Field("to"), "Raf bulunamadı.", i);
+            }
+
+            foreach (var place in new[] { line.From?.BranchId, from?.BranchId, to?.BranchId })
+            {
+                if (place is not { } placeBranch)
+                {
+                    continue;
+                }
+
+                branchId ??= placeBranch;
+                if (branchId != placeBranch)
+                {
+                    return PostingFailure.Invalid(Field(to is not null ? "to" : "from"), MovementRules.CrossBranchMessage, i);
+                }
+            }
+
+            // A condition change stays in its bin: a source without a bin is the target bin.
+            var sameBin = kind == MovementKind.ConditionChange ? (from ?? to)?.Id == to?.Id : from is not null && to is not null && from.Id == to.Id;
+            if (MovementRules.CheckPlaces(kind, from?.Kind, to?.Kind, sameBin) is { } placeProblem)
+            {
+                return PostingFailure.Invalid(Field(to is not null && !MovementRules.TargetKinds(kind).Contains(to.Kind) ? "to" : "from"), placeProblem, i);
+            }
+
+            if (from is not null && MovementRules.CheckDocument(from.Kind, line.From!.Document) is { } fromDocument)
+            {
+                return PostingFailure.Invalid(Field("from"), fromDocument, i);
+            }
+
+            if (line.From is { BinId: null } && !line.From.Document.IsNone && MovementRules.AutoSourceKinds(kind, line.From.Document).Count == 0)
+            {
+                return PostingFailure.Invalid(Field("from"), "Raflardaki, Gelenler'deki ve Hasarlı'daki mal bir belgeye bağlanmaz.", i);
+            }
+
+            if (to is not null && MovementRules.CheckDocument(to.Kind, line.To!.Document) is { } toDocument)
+            {
+                return PostingFailure.Invalid(Field("to"), toDocument, i);
+            }
+
+            Guid? entryCondition = null;
+            if (createsStock)
+            {
+                var choice = StorageConditionRules.ForEntry(product.TracksStorageCondition, line.To!.ConditionId, conditions);
+                if (choice.Problem is { } conditionProblem)
+                {
+                    return PostingFailure.Invalid(Field("conditionId"), conditionProblem, i);
+                }
+
+                entryCondition = choice.Id;
+            }
+
+            lines.Add(new LineContext(i, line, product, quantity, factor, entryCondition, KeepPrice(kind, line.Price, actor)));
+        }
+
+        if (branchId is not { } branch || await branches.FindAsync(branch, cancellationToken) is not { } branchInfo)
+        {
+            return PostingFailure.NotFound("lines[0].from", "Lokasyon bulunamadı.", 0);
+        }
+
+        var level = (await access.ListAsync(actor.UserId, cancellationToken)).FirstOrDefault(e => e.BranchId == branch)?.Level;
+        if (level != BranchAccessLevel.Operate)
+        {
+            return new PostingFailure(PostingFailureCode.Forbidden, NoAccessMessage);
+        }
+
+        foreach (var line in lines)
+        {
+            var from = line.Line.From?.BinId is { } f ? bins[f] : null;
+            var to = line.Line.To?.BinId is { } t ? bins[t] : null;
+            if ((from?.Kind == BinKind.Reserved || to?.Kind == BinKind.Reserved) && !branchInfo.HasReservedArea)
+            {
+                return PostingFailure.Invalid(PostingFailure.LineField(line.Index, to?.Kind == BinKind.Reserved ? "to" : "from"), ClosedReservedMessage, line.Index);
+            }
+
+            if (line.Line.From is { BinId: null } source && !source.Document.IsNone && !branchInfo.HasReservedArea
+                && MovementRules.AutoSourceKinds(kind, source.Document).All(k => k == BinKind.Reserved))
+            {
+                return PostingFailure.Invalid(PostingFailure.LineField(line.Index, "from"), ClosedReservedMessage, line.Index);
+            }
+        }
+
+        if (request.PartyId is { } partyId && await parties.FindAsync(partyId, cancellationToken) is not { IsActive: true })
+        {
+            return PostingFailure.Invalid("partyId", "Cari bulunamadı ya da pasif.");
+        }
+
+        return new PostingContext { BranchId = branch, Bins = bins, Conditions = conditions, Lines = lines, Kind = kind };
+    }
+
+    /// <summary>The line's price when the actor may record it: a purchase cost needs the cost permission, a sale price the price permission.</summary>
+    private static KeptPrice? KeepPrice(MovementKind kind, LinePrice? price, PostingActor actor)
+    {
+        if (price is null)
+        {
+            return null;
+        }
+
+        var allowed = MovementRules.PriceIsCost(kind) ? actor.MayRecordCost : actor.MayRecordPrice;
+        return allowed ? new KeptPrice(price.UnitPrice, BatchFingerprint.NormalizeCurrency(price.Currency), price.Rate) : null;
+    }
+}

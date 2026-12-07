@@ -1,0 +1,84 @@
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+
+namespace Otomasyon.Modules.Inventory.Stock;
+
+internal sealed partial class StockPosting
+{
+    public const string AlreadyReversedMessage = "Bu hareket zaten geri alındı.";
+
+    public const string ReversalOfReversalMessage = "Ters hareketin tersi alınamaz; gerekiyorsa yeni bir işlem yapın.";
+
+    /// <summary>
+    /// Posts the reverse of a movement: every line with its source and target swapped, the same batch, condition and
+    /// document, so the balances return to where they were. The same rules hold (no balance below zero, no goods into an
+    /// inactive bin, none out of a counted one); when the goods have moved on since, nothing is written and the worker
+    /// corrects that first. The original lines stay as they are.
+    /// </summary>
+    public async Task<PostingOutcome> ReverseAsync(Guid movementId, string? reason, PostingActor actor, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return PostingFailure.Invalid("reason", "Ters hareket için gerekçe yazın.");
+        }
+
+        if (reason.Trim().Length > MovementRules.ReasonLength)
+        {
+            return PostingFailure.Invalid("reason", $"Gerekçe en çok {MovementRules.ReasonLength} karakter olabilir.");
+        }
+
+        var original = await db.StockMovements.AsNoTracking().Include(m => m.Lines).SingleOrDefaultAsync(m => m.Id == movementId, cancellationToken);
+        if (original is null)
+        {
+            return PostingFailure.NotFound("movementId", "Hareket bulunamadı.");
+        }
+
+        if (original.Kind == MovementKind.Reversal)
+        {
+            return PostingFailure.Invalid("movementId", ReversalOfReversalMessage);
+        }
+
+        if (await db.StockMovements.AnyAsync(m => m.ReversesMovementId == movementId, cancellationToken))
+        {
+            return PostingFailure.Invalid("movementId", AlreadyReversedMessage);
+        }
+
+        var binIds = original.Lines.SelectMany(l => new[] { l.FromBinId, l.ToBinId }).OfType<Guid>().Distinct().ToList();
+        var bins = await db.Bins.AsNoTracking().Where(b => binIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, cancellationToken);
+        var branchId = bins.Values.Select(b => b.BranchId).First();
+        var level = (await access.ListAsync(actor.UserId, cancellationToken)).FirstOrDefault(e => e.BranchId == branchId)?.Level;
+        if (level != BranchAccessLevel.Operate)
+        {
+            return new PostingFailure(PostingFailureCode.Forbidden, NoAccessMessage);
+        }
+
+        var lines = original.Lines.OrderBy(l => l.LineNo).Select(l => new PlannedLine(
+            l.LineNo - 1,
+            l.ProductId,
+            l.Quantity,
+            l.EnteredUnitId,
+            l.EnteredQuantity,
+            l.ToBinId is { } to ? new QuantKey(l.ProductId, to, l.BatchId, l.ToConditionId!.Value, new DocumentRef(l.ToDocumentKind, l.ToDocumentId)) : null,
+            l.FromBinId is { } from ? new TargetPlan(from, l.FromConditionId!.Value, new DocumentRef(l.FromDocumentKind, l.FromDocumentId)) : null,
+            l.BatchId,
+            null,
+            null)).ToList();
+        var context = new PostingContext
+        {
+            BranchId = branchId, Bins = bins, Conditions = [], Lines = [], Kind = MovementKind.Reversal,
+        };
+        var header = new MovementHeader(
+            MovementKind.Reversal, reason.Trim(), null, original.PartyId, new DocumentRef(original.DocumentKind, original.DocumentId), null, null, movementId);
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+
+        return await WriteAsync(
+            companyId, actor, header, context, _ => Task.FromResult<PlanResult>(lines), cancellationToken,
+            (line, available) => new PostingFailure(
+                PostingFailureCode.InsufficientStock,
+                $"Geri alınamıyor: {bins[line.From!.BinId].Code} rafında yeterli mal yok ({Amount(available)} var, {Amount(line.Quantity)} gerekiyor).",
+                line.RequestIndex,
+                PostingFailure.LineField(line.RequestIndex, "quantity"),
+                available));
+    }
+}

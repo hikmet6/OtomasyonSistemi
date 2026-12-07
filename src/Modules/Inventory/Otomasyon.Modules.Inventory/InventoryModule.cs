@@ -30,6 +30,8 @@ public static class InventoryModule
         services.AddScoped<BinAreaProvisioner>();
         services.AddScoped<StorageConditionSeeder>();
         services.AddScoped<StorageConditionWriter>();
+        services.AddScoped<StockPicker>();
+        services.AddScoped<IStockPosting, StockPosting>();
         services.AddScoped<IBranchCreatedHandler>(provider => provider.GetRequiredService<BinAreaProvisioner>());
         // Issue 10 registers the real answer; until then no bin holds stock.
         services.TryAddScoped<IBinUsage, NoBinUsage>();
