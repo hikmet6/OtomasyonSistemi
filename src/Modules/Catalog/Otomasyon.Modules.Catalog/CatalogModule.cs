@@ -85,6 +85,7 @@ public static class CatalogModule
         BeltProfileEndpoints.Map(api);
         BeltCodeEndpoints.Map(api);
         ProductEndpoints.Map(api);
+        Search.SearchEndpoints.Map(api);
         AffixEndpoints.Map(api);
         EquivalenceEndpoints.Map(api);
         EquivalenceTableEndpoints.Map(api);
