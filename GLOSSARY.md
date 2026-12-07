@@ -121,7 +121,7 @@ Malın ambalaj ve koruma hali (Kutulu, Açık, Poşetli…); stok kaydının par
 _Avoid_: ambalaj, paketleme
 
 **Parti** (Batch):
-Aynı girişle gelen ve aynı **Giriş Tarihi**'ni, tedarikçiyi, kaynak belgeyi, alış fiyatını ve varsa **Lot Numarası**'nı taşıyan stok miktarı; farklı tedarikçiden gelen mal hiçbir zaman aynı **Parti**'ye girmez, böylece satılan mal tedarikçisine kadar izlenir.
+Aynı girişle gelen ve aynı **Giriş Tarihi**'ni, tedarikçiyi, kaynak belgeyi, alış fiyatını ve varsa **Lot Numarası**'nı taşıyan stok miktarı; farklı tedarikçiden gelen mal hiçbir zaman aynı **Parti**'ye girmez, böylece satılan mal tedarikçisine kadar izlenir. Alış girişinde tedarikçi zorunludur (açılış stoğu ve sayım fazlasında yoktur); **Parti** açıldıktan sonra değiştirilemez.
 _Avoid_: lot
 
 **Giriş Tarihi** (Receipt date):
