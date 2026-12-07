@@ -78,6 +78,27 @@ public sealed class StockLedgerTests(OtomasyonApiFactory factory) : IClassFixtur
         await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Ct));
     }
 
+    [Fact]
+    public async Task A_batch_keeps_its_supplier_date_and_cost_by_hand_and_in_the_context()
+    {
+        var (db, scope, _, batch, _) = await PlacesAsync();
+        await using var __ = scope;
+
+        Task Run(FormattableString sql) => db.Database.ExecuteSqlAsync(sql, Ct);
+        var errors = new[]
+        {
+            await Assert.ThrowsAsync<SqlException>(() => Run($"UPDATE inventory.Batches SET SupplierId = NEWID() WHERE Id = {batch.Id}")),
+            await Assert.ThrowsAsync<SqlException>(() => Run($"DELETE FROM inventory.Batches WHERE Id = {batch.Id}")),
+        };
+        batch.LotNo = "DEĞİŞTİ";
+        var context = await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Ct));
+
+        Assert.All(errors, e => Assert.Equal(50001, e.Number));
+        Assert.Contains("Parti", errors[0].Message, StringComparison.Ordinal);
+        Assert.Contains("batch", context.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, await db.Batches.CountAsync(b => b.Id == batch.Id && b.LotNo == null, Ct));
+    }
+
     private async Task<(InventoryDbContext Db, AsyncServiceScope Scope, StockQuant Quant)> QuantAsync()
     {
         var (db, scope, bin, batch, condition) = await PlacesAsync();

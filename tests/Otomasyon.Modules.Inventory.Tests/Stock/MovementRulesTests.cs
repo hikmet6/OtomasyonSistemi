@@ -113,6 +113,21 @@ public sealed class MovementRulesTests
     }
 
     [Fact]
+    public void Taking_back_a_reservation_without_its_bin_needs_the_document()
+    {
+        var bare = MovementRules.CheckShape(new PostingRequest(
+            MovementKind.Unreserve, [new PostingLine(Product, 1, From: new StockSource(Branch), To: new StockTarget(Bin))]));
+        var named = MovementRules.CheckShape(new PostingRequest(
+            MovementKind.Unreserve,
+            [new PostingLine(Product, 1, From: new StockSource(Branch, Document: new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())), To: new StockTarget(Bin))]));
+        var deliver = MovementRules.CheckShape(new PostingRequest(MovementKind.Deliver, [new PostingLine(Product, 1, From: new StockSource(Branch))]));
+
+        Assert.Equal(("lines[0].from", MovementRules.DocumentRequiredMessage), (bare?.Field, bare?.Message));
+        Assert.Null(named);
+        Assert.Null(deliver);
+    }
+
+    [Fact]
     public void An_entry_has_a_target_and_no_source()
     {
         Assert.Null(MovementRules.CheckShape(new PostingRequest(MovementKind.Receipt, [In(1)])));

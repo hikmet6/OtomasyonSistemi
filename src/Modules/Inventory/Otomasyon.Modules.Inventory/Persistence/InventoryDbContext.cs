@@ -29,6 +29,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public const string LinesTrigger = "TR_StockMovementLines_Immutable";
 
+    public const string BatchesTrigger = "TR_Batches_Immutable";
+
     public DbSet<Bin> Bins => Set<Bin>();
 
     public DbSet<StorageCondition> StorageConditions => Set<StorageCondition>();
@@ -94,6 +96,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             batch.Property(b => b.Fingerprint).HasMaxLength(32).IsFixedLength().IsRequired();
             batch.HasIndex(b => new { b.ProductId, b.Fingerprint }).IsUnique().HasDatabaseName(BatchFingerprintIndex);
             batch.HasIndex(b => new { b.ProductId, b.ReceiptDate });
+            batch.ToTable(t => t.HasTrigger(BatchesTrigger));
         });
 
         builder.Entity<StockQuant>(quant =>
@@ -166,7 +169,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
         });
     }
 
-    /// <summary>The ledger is append-only (ADR 0003): a changed or removed movement or line fails the save before it reaches the database.</summary>
+    /// <summary>
+    /// The ledger is append-only (ADR 0003), and so are batches, whose supplier, date and cost are the trace (S3): a changed or
+    /// removed movement, line or batch fails the save before it reaches the database.
+    /// </summary>
     private void GuardLedger()
     {
         foreach (var entry in ChangeTracker.Entries())
@@ -174,6 +180,11 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             if (entry.Entity is StockMovement or StockMovementLine && entry.State is EntityState.Modified or EntityState.Deleted)
             {
                 throw new InvalidOperationException("Stock movements cannot be changed or deleted; post a reversal instead.");
+            }
+
+            if (entry.Entity is Batch && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new InvalidOperationException("A batch cannot be changed or deleted; its supplier, date and cost are the trace.");
             }
         }
     }

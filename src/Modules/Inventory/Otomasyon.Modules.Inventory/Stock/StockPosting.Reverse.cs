@@ -72,7 +72,7 @@ internal sealed partial class StockPosting
             MovementKind.Reversal, reason.Trim(), null, original.PartyId, new DocumentRef(original.DocumentKind, original.DocumentId), null, null, movementId);
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
 
-        return await WriteAsync(
+        var outcome = await WriteAsync(
             companyId, actor, header, context, _ => Task.FromResult<PlanResult>(lines), cancellationToken,
             (line, available) => new PostingFailure(
                 PostingFailureCode.InsufficientStock,
@@ -80,5 +80,14 @@ internal sealed partial class StockPosting
                 line.RequestIndex,
                 PostingFailure.LineField(line.RequestIndex, "quantity"),
                 available));
+
+        // A concurrent reversal of the same movement took the goods first and committed: say that, not the shortfall.
+        if (outcome.Failure is { Code: PostingFailureCode.InsufficientStock }
+            && await db.StockMovements.AnyAsync(m => m.ReversesMovementId == movementId, cancellationToken))
+        {
+            return PostingFailure.Invalid("movementId", AlreadyReversedMessage);
+        }
+
+        return outcome;
     }
 }

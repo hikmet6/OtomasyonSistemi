@@ -121,4 +121,45 @@ public sealed class StockReversalTests(OtomasyonApiFactory factory) : IClassFixt
 
         Assert.Equal(2601, error.Number);
     }
+
+    [Fact]
+    public async Task Two_reversals_of_one_movement_at_once_post_one_and_tell_the_other_it_is_done()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        for (var round = 0; round < 20; round++)
+        {
+            var product = await world.BearingAsync();
+            var entry = await world.ReceiveAsync(product.Id, "A-01", 5);
+
+            var outcomes = await StartLine.RunAsync(2, _ => world.ReverseAsync(entry.MovementId, "Yanlış giriş"));
+
+            Assert.Single(outcomes, o => o.Succeeded);
+            var loser = Assert.Single(outcomes, o => !o.Succeeded).Failure!;
+            Assert.Equal(StockPosting.AlreadyReversedMessage, loser.Message);
+            Assert.Equal(0m, await world.QuantityAsync(product.Id, "A-01"));
+            await world.AssertLedgerMatchesBalancesAsync(product.Id);
+        }
+    }
+
+    [Fact]
+    public async Task A_reversal_that_comes_up_short_on_a_balance_it_also_fills_says_so()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var grease = await world.GreaseAsync();
+        var shelf = world.Bin("A-01").Id;
+        await world.PostedAsync(new PostingRequest(
+            MovementKind.CountAdjustment, [new PostingLine(grease.Id, 1, To: new StockTarget(shelf))], Reason: "Sayım fazlası"));
+
+        // One count takes the 1 off the shelf and finds 2 there: both lines land on the same balance (today, no supplier).
+        var count = await world.PostedAsync(new PostingRequest(
+            MovementKind.CountAdjustment, [StockWorld.Out(grease.Id, 1, shelf), new PostingLine(grease.Id, 2, To: new StockTarget(shelf))], Reason: "Sayım"));
+        Assert.Single(count.Lines.Select(l => l.BatchId).Distinct());
+        await world.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(grease.Id, 2, shelf)]));
+
+        var reversed = await world.ReverseAsync(count.MovementId, "Sayım hatası");
+
+        Assert.Equal(PostingFailureCode.InsufficientStock, reversed.Failure?.Code);
+        Assert.StartsWith("Geri alınamıyor: A-01 rafında yeterli mal yok (0 var", reversed.Failure!.Message, StringComparison.Ordinal);
+        Assert.Equal(0m, await world.QuantityAsync(grease.Id, "A-01"));
+    }
 }

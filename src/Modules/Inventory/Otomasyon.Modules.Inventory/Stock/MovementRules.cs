@@ -18,6 +18,8 @@ internal static class MovementRules
 
     public const string CrossBranchMessage = "Lokasyonlar arası taşıma Transfer ile yapılır.";
 
+    public const string DocumentRequiredMessage = "Ayrılanlar alanındaki mal bir belgeye bağlı olmalı; belgeyi ya da rafı seçin.";
+
     private static readonly BinKind[] ShelfOrIncoming = [BinKind.Shelf, BinKind.Incoming];
     private static readonly BinKind[] DocumentAreas = [BinKind.Reserved, BinKind.Outgoing, BinKind.InTransit];
 
@@ -246,6 +248,12 @@ internal static class MovementRules
         if (line.From is { BranchId: null, BinId: null } && kind != MovementKind.ConditionChange)
         {
             return PostingFailure.Invalid(Field("from"), "Kaynak lokasyonu ya da rafı seçin.", index);
+        }
+
+        // A kind that takes only from the document areas (Unreserve) has nowhere to pick from without the document.
+        if (line.From is { BinId: null } source && source.Document.IsNone && SourceKinds(kind).Count > 0 && AutoSourceKinds(kind, source.Document).Count == 0)
+        {
+            return PostingFailure.Invalid(Field("from"), DocumentRequiredMessage, index);
         }
 
         if (line.Batch is not null && !CreatesStock(kind, line))

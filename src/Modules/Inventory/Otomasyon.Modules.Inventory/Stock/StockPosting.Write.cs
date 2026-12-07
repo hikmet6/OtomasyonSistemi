@@ -221,11 +221,17 @@ internal sealed partial class StockPosting
 
                 return found;
             }
-            catch (DbUpdateException exception) when (round < 3 && ApiProblems.IsUniqueViolation(exception, InventoryDbContext.BatchFingerprintIndex))
+            catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, InventoryDbContext.BatchFingerprintIndex))
             {
                 foreach (var batch in created)
                 {
                     db.Entry(batch).State = EntityState.Detached;
+                }
+
+                if (round >= 3)
+                {
+                    // Other postings keep opening the same batches: start the whole attempt over rather than fail.
+                    throw new RetryAttempt();
                 }
             }
         }
@@ -242,13 +248,14 @@ internal sealed partial class StockPosting
         Func<PlannedLine, decimal, PostingFailure?>? shortfall,
         CancellationToken cancellationToken)
     {
-        var changes = new SortedDictionary<QuantKey, (decimal Out, decimal In, PlannedLine Line, Guid BranchId, BinKind Kind)>();
+        // Per key: the first line that takes from it answers for a shortfall (a line that only puts in has no source to name).
+        var changes = new SortedDictionary<QuantKey, (decimal Out, decimal In, PlannedLine? Taker, Guid BranchId, BinKind Kind)>();
         foreach (var line in lines)
         {
             if (line.From is { } from)
             {
                 var current = changes.GetValueOrDefault(from);
-                changes[from] = (current.Out + line.Quantity, current.In, current.Line ?? line, current.BranchId, current.Kind);
+                changes[from] = (current.Out + line.Quantity, current.In, current.Taker ?? line, current.BranchId, current.Kind);
             }
 
             if (line.To is { } to)
@@ -257,7 +264,7 @@ internal sealed partial class StockPosting
                 var bin = context.Bins[to.BinId];
                 var key = new QuantKey(line.ProductId, to.BinId, batchId, to.ConditionId, to.Document);
                 var current = changes.GetValueOrDefault(key);
-                changes[key] = (current.Out, current.In + line.Quantity, current.Line ?? line, bin.BranchId, bin.Kind);
+                changes[key] = (current.Out, current.In + line.Quantity, current.Taker, bin.BranchId, bin.Kind);
             }
         }
 
@@ -267,7 +274,7 @@ internal sealed partial class StockPosting
             if (net < 0 && !await TakeAsync(key, -net, cancellationToken))
             {
                 var available = await AvailableAsync(key, cancellationToken);
-                if (shortfall?.Invoke(change.Line, available) is { } failure)
+                if (shortfall?.Invoke(change.Taker!, available) is { } failure)
                 {
                     return failure;
                 }
@@ -387,7 +394,10 @@ internal sealed partial class StockPosting
         return movement;
     }
 
-    /// <summary>Runs the after-commit hooks (17: live updates); a failing hook is logged and the posting stays done.</summary>
+    /// <summary>
+    /// Runs the after-commit hooks (17: live updates). The movement is committed by now, so a hook that fails or is
+    /// cancelled (the caller went away) is logged and the posting is still answered as done.
+    /// </summary>
     private async Task NotifyAsync(StockMovement movement, PostingContext context, CancellationToken cancellationToken)
     {
         var posted = new StockPostedEvent(
@@ -401,7 +411,11 @@ internal sealed partial class StockPosting
             {
                 await handler.HandleAsync(posted, cancellationToken);
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (OperationCanceledException)
+            {
+                logger.LogInformation("A stock posted handler was cancelled for movement {MovementId}; the movement stands.", movement.Id);
+            }
+            catch (Exception exception)
             {
                 logger.LogError(exception, "A stock posted handler failed for movement {MovementId}; the movement stands.", movement.Id);
             }

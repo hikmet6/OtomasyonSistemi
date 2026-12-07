@@ -90,7 +90,12 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
                     b.HasIndex("ProductId", "ReceiptDate");
 
-                    b.ToTable("Batches", "inventory");
+                    b.ToTable("Batches", "inventory", t =>
+                        {
+                            t.HasTrigger("TR_Batches_Immutable");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.Bin", b =>
