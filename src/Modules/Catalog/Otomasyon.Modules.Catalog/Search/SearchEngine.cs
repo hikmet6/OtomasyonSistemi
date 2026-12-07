@@ -99,7 +99,7 @@ internal static class SearchEngine
                 plan.Groups.Add(new GroupPlan(null, [Layer(SearchLayer.Dimension, FilterCandidates(data, request, filter))]));
             }
 
-            return plan;
+            return plan.Done(request);
         }
 
         if (text.Length < MinLength)
@@ -114,7 +114,7 @@ internal static class SearchEngine
             return plan.Done(request);
         }
 
-        var contexts = Contexts(data);
+        var contexts = Contexts(data, request.CategoryId);
         var read = QueryReader.Read(text, contexts, data.Dictionary, (category, canonical) => Owns(data, category, canonical));
         plan.PreferredBrand = read.BrandId;
         plan.Notices.AddRange(read.Notices);
@@ -294,15 +294,20 @@ internal static class SearchEngine
         return true;
     }
 
-    /// <summary>The automatic categories that have cards, and every belt category: where the text is read.</summary>
-    private static List<Guid> Contexts(SearchIndexData data)
+    /// <summary>
+    /// The automatic categories that have cards, and every belt category: where the text is read; with a category chosen,
+    /// only those of its tree.
+    /// </summary>
+    private static List<Guid> Contexts(SearchIndexData data, Guid? chosen)
     {
         var dictionary = data.Dictionary;
+        var root = chosen is { } category ? dictionary.Root(category) ?? category : (Guid?)null;
         return
         [
             .. data.Categories.Values
                 .Where(c => dictionary.Category(c.Id) is not null && !dictionary.IsManual(c.Id)
-                    && (c.Scheme == CodeScheme.Belt || data.HasCards(c.Id)))
+                    && (c.Scheme == CodeScheme.Belt || data.HasCards(c.Id))
+                    && (root is null || dictionary.Root(c.Id) == root))
                 .OrderBy(c => dictionary.Chain(c.Id).Count)
                 .ThenBy(c => c.Name, StringComparer.Ordinal)
                 .Select(c => c.Id),

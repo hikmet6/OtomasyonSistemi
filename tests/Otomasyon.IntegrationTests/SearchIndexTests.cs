@@ -1,8 +1,12 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog;
 using Otomasyon.Modules.Catalog.Contracts;
@@ -198,6 +202,92 @@ public sealed class SearchIndexTests(OtomasyonApiFactory factory) : IClassFixtur
         var card = await admin.CreateProductAsync(setup.ProductRequest("IDX-4001"));
 
         Assert.Contains(card.Id, index.Read(d => d.ByDesignation("IDX4001").ToList()));
+    }
+
+    [Fact]
+    public async Task A_search_sends_no_query_to_the_catalog_tables()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("IDX-5001 2RS") with { Barcodes = ["IDX8695001"] });
+        await Index.WaitIdleAsync();
+        var database = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon")!;
+
+        int searchCommands, resolveCommands, listCommands;
+        using (var counter = new CatalogCommandCounter(new SqlConnectionStringBuilder(database).InitialCatalog))
+        {
+            using var search = await admin.GetAsync("/api/search?q=IDX-5001%202RS", Ct);
+            using var barcode = await admin.GetAsync("/api/search?q=IDX8695001", Ct);
+            Assert.Equal(HttpStatusCode.OK, search.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, barcode.StatusCode);
+            searchCommands = counter.Count;
+
+            using var resolve = await admin.GetAsync($"/api/search/resolve?code={card.InternalCode}", Ct);
+            Assert.Equal(HttpStatusCode.OK, resolve.StatusCode);
+            resolveCommands = counter.Count - searchCommands;
+
+            using var list = await admin.GetAsync("/api/products?q=IDX-5001", Ct);
+            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+            listCommands = counter.Count - searchCommands - resolveCommands;
+        }
+
+        Assert.Equal((0, 0), (searchCommands, resolveCommands));
+        Assert.True(listCommands > 0, "The counter sees the management list's queries.");
+    }
+
+    /// <summary>Counts the commands any <see cref="CatalogDbContext"/> of the test's database sends while it lives.</summary>
+    private sealed class CatalogCommandCounter : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private readonly string database;
+        private readonly IDisposable all;
+        private readonly List<IDisposable> listeners = [];
+        private int count;
+
+        public CatalogCommandCounter(string database)
+        {
+            this.database = database;
+            all = DiagnosticListener.AllListeners.Subscribe(this);
+        }
+
+        public int Count => Volatile.Read(ref count);
+
+        public void OnNext(DiagnosticListener value)
+        {
+            if (value.Name == DbLoggerCategory.Name)
+            {
+                lock (listeners)
+                {
+                    listeners.Add(value.Subscribe(this));
+                }
+            }
+        }
+
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Key == RelationalEventId.CommandExecuting.Name
+                && value.Value is CommandEventData { Context: CatalogDbContext context }
+                && string.Equals(context.Database.GetDbConnection().Database, database, StringComparison.OrdinalIgnoreCase))
+            {
+                Interlocked.Increment(ref count);
+            }
+        }
+
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void Dispose()
+        {
+            all.Dispose();
+            lock (listeners)
+            {
+                listeners.ForEach(l => l.Dispose());
+            }
+        }
     }
 
     private sealed class FailingSubscriberFactory : OtomasyonApiFactory

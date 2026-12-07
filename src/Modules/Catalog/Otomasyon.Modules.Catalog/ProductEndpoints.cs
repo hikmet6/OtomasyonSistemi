@@ -33,6 +33,8 @@ internal static class ProductEndpoints
     /// the internal code, the name (by its folded search key), an alternative code, a barcode, or (for a belt code such as
     /// <c>SPC 5244 Li</c>) the belt base code it reads into; a size query (<c>17x1350</c>) finds only the cards of the belts of that
     /// size. The other parameters filter by category, brand, base code and parse status (<c>parseStatus=2</c>: the Belirsiz cards).
+    /// This is the management list (Ürün Kartları); the search screen uses <c>GET /api/search</c> (issue 08), whose text group
+    /// matches as this list does.
     /// </summary>
     private static async Task<IResult> SearchAsync(
         string? q, Guid? categoryId, Guid? brandId, Guid? baseCodeId, ParseStatus? parseStatus,

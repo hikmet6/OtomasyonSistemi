@@ -47,7 +47,7 @@ internal static class EquivalenceQueryEndpoints
     private static async Task<IResult> EquivalentsAsync(Guid id, CatalogDbContext db, EquivalenceSnapshots snapshots, CancellationToken cancellationToken)
     {
         var card = await db.Products.AsNoTracking().Where(p => p.Id == id)
-            .Select(p => new { p.EquivalenceKey, p.ParseStatus, p.EquivalenceRootCategoryId, p.EquivalenceGroupId })
+            .Select(p => new { p.EquivalenceKey, p.ParseStatus, p.EquivalenceRootCategoryId, p.EquivalenceGroupId, p.Designation, p.CategoryId, p.BrandId })
             .SingleOrDefaultAsync(cancellationToken);
         if (card is null)
         {
@@ -64,30 +64,30 @@ internal static class EquivalenceQueryEndpoints
 
         var exact = new List<EquivalentProduct>();
         var conditional = new List<EquivalentProduct>();
+        List<EquivalentReading>? readings = null;
         if (card is { ParseStatus: ParseStatus.Parsed, EquivalenceKey: { } key, EquivalenceRootCategoryId: { } root })
         {
-            exact.AddRange(await EquivalentRows.QueryAsync(
-                db.Products.Where(p => p.Id != id && p.ParseStatus == ParseStatus.Parsed && p.EquivalenceRootCategoryId == root && p.EquivalenceKey == key
-                    && !not.Contains(p.Id) && !equivalentByHand.Contains(p.Id)),
-                "Aynı anahtar",
-                MaxEquivalents,
-                cancellationToken));
-
             var dictionary = await snapshots.GetAsync(db, null, null, cancellationToken);
-            var keys = ConditionalKeys.For(key, dictionary.ClassRelations, dictionary.ConditionalAliasesUnder(root));
-            if (keys.Count > 0)
+            var (sameKey, nearKey) = await KeyedAsync(
+                db, id, root, key, dictionary, [.. not, .. equivalentByHand], [.. not, .. equivalentByHand, .. conditionalByHand], cancellationToken);
+            exact.AddRange(sameKey);
+            conditional.AddRange(nearKey);
+        }
+        else if (card is { ParseStatus: ParseStatus.Ambiguous })
+        {
+            // A full code read two ways (6082RS): the equivalents of each reading, each a group of its own (issue 08).
+            var dictionary = await snapshots.GetAsync(db, card.CategoryId, card.BrandId, cancellationToken);
+            var parse = DesignationParser.ParseReadings(card.Designation, card.CategoryId, card.BrandId, dictionary);
+            if (parse is { Readings: { } cuts, RootCategoryId: { } readRoot })
             {
-                var reasons = keys.GroupBy(k => k.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Reason, StringComparer.Ordinal);
-                var wanted = reasons.Keys.ToList();
-                var exclude = not.Concat(equivalentByHand).Concat(conditionalByHand).ToList();
-                var found = await db.Products.AsNoTracking()
-                    .Where(p => p.Id != id && p.ParseStatus == ParseStatus.Parsed && p.EquivalenceRootCategoryId == root && wanted.Contains(p.EquivalenceKey!)
-                        && !exclude.Contains(p.Id))
-                    .OrderBy(p => p.InternalCode)
-                    .Take(MaxEquivalents)
-                    .Select(p => new { Row = new EquivalentProduct(p.Id, p.InternalCode, p.Designation, p.BrandId, p.Name, p.IsActive, null), p.EquivalenceKey })
-                    .ToListAsync(cancellationToken);
-                conditional.AddRange(found.Select(f => f.Row with { Reason = reasons[f.EquivalenceKey!] }));
+                readings = [];
+                foreach (var cut in cuts)
+                {
+                    var (sameKey, nearKey) = cut is { Status: ParseStatus.Parsed, Key: { } cutKey }
+                        ? await KeyedAsync(db, id, readRoot, cutKey, dictionary, not, not, cancellationToken)
+                        : ([], []);
+                    readings.Add(new EquivalentReading(cut.Label, cut.Key, sameKey, nearKey));
+                }
             }
         }
 
@@ -104,7 +104,44 @@ internal static class EquivalenceQueryEndpoints
         }
 
         return Results.Ok(new ProductEquivalents(
-            card.EquivalenceKey, card.ParseStatus, [.. exact.Take(MaxEquivalents)], [.. conditional.Take(MaxEquivalents)], group));
+            card.EquivalenceKey, card.ParseStatus, [.. exact.Take(MaxEquivalents)], [.. conditional.Take(MaxEquivalents)], group, readings));
+    }
+
+    /// <summary>The parsed cards of a key under a root, and those of its conditional keys with the reason of each.</summary>
+    private static async Task<(List<EquivalentProduct> Exact, List<EquivalentProduct> Conditional)> KeyedAsync(
+        CatalogDbContext db,
+        Guid id,
+        Guid root,
+        string key,
+        EquivalenceDictionary dictionary,
+        List<Guid> notExact,
+        List<Guid> notConditional,
+        CancellationToken cancellationToken)
+    {
+        var exact = await EquivalentRows.QueryAsync(
+            db.Products.Where(p => p.Id != id && p.ParseStatus == ParseStatus.Parsed && p.EquivalenceRootCategoryId == root && p.EquivalenceKey == key
+                && !notExact.Contains(p.Id)),
+            "Aynı anahtar",
+            MaxEquivalents,
+            cancellationToken);
+
+        var conditional = new List<EquivalentProduct>();
+        var keys = ConditionalKeys.For(key, dictionary.ClassRelations, dictionary.ConditionalAliasesUnder(root));
+        if (keys.Count > 0)
+        {
+            var reasons = keys.GroupBy(k => k.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Reason, StringComparer.Ordinal);
+            var wanted = reasons.Keys.ToList();
+            var found = await db.Products.AsNoTracking()
+                .Where(p => p.Id != id && p.ParseStatus == ParseStatus.Parsed && p.EquivalenceRootCategoryId == root && wanted.Contains(p.EquivalenceKey!)
+                    && !notConditional.Contains(p.Id))
+                .OrderBy(p => p.InternalCode)
+                .Take(MaxEquivalents)
+                .Select(p => new { Row = new EquivalentProduct(p.Id, p.InternalCode, p.Designation, p.BrandId, p.Name, p.IsActive, null), p.EquivalenceKey })
+                .ToListAsync(cancellationToken);
+            conditional.AddRange(found.Select(f => f.Row with { Reason = reasons[f.EquivalenceKey!] }));
+        }
+
+        return (exact, conditional);
     }
 
     /// <summary>
@@ -171,14 +208,20 @@ internal static class EquivalenceQueryEndpoints
         }
 
         var dictionary = await snapshots.GetAsync(db, category, brandId, cancellationToken);
-        var parse = DesignationParser.Parse(designation, category, brandId, dictionary);
+        var parse = DesignationParser.ParseReadings(designation, category, brandId, dictionary);
         return Results.Ok(new DesignationPreview(
             parse.Status,
             parse.BeltCode ?? parse.BaseCode,
             parse.CanonicalBase,
             parse.Key,
-            [.. parse.Affixes.Select(a => new ProductAffixInfo(a.Token, a.Position, a.Entry is not null, a.Entry?.Classes ?? [], a.Entry?.Effect))],
+            Affixes(parse.Affixes),
             parse.Reason,
-            parse.BaseCodeDerivable ? parse.BaseCode : null));
+            parse.BaseCodeDerivable ? parse.BaseCode : null,
+            parse.Readings is { } readings
+                ? [.. readings.Select(r => new ReadingPreview(r.Label, r.BaseCode, r.CanonicalBase, r.Key, Affixes(r.Affixes), r.Status))]
+                : null));
     }
+
+    private static List<ProductAffixInfo> Affixes(IEnumerable<ParsedAffix> affixes) =>
+        [.. affixes.Select(a => new ProductAffixInfo(a.Token, a.Position, a.Entry is not null, a.Entry?.Classes ?? [], a.Entry?.Effect))];
 }

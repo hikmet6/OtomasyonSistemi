@@ -158,13 +158,22 @@ public sealed record SetEquivalenceGroupMembersRequest(IReadOnlyList<Guid> Produ
 /// <summary>A card in an equivalence list, with why it is there ("Aynı anahtar", "Sınıf ilişkisi …", "Kart istisnası", "Grup: …").</summary>
 public sealed record EquivalentProduct(Guid Id, string InternalCode, string Designation, Guid BrandId, string Name, bool IsActive, string? Reason = null);
 
-/// <summary>A card's equivalents: the same key (exact), a conditional key or exception (conditional), its group.</summary>
+/// <summary>
+/// A card's equivalents: the same key (exact), a conditional key or exception (conditional), its group.
+/// <paramref name="Readings"/> is set only when the card's full code reads two ways (issue 08: <c>6082RS</c>): the
+/// equivalents of each reading, which the panel draws as a group of its own.
+/// </summary>
 public sealed record ProductEquivalents(
     string? Key,
     ParseStatus Status,
     IReadOnlyList<EquivalentProduct> Exact,
     IReadOnlyList<EquivalentProduct> Conditional,
-    IReadOnlyList<EquivalentProduct> Group);
+    IReadOnlyList<EquivalentProduct> Group,
+    IReadOnlyList<EquivalentReading>? Readings = null);
+
+/// <summary>One reading of a full code read two ways (<c>608 · 2RS</c>) with the cards of its key and of its conditional keys.</summary>
+public sealed record EquivalentReading(
+    string Label, string? Key, IReadOnlyList<EquivalentProduct> Exact, IReadOnlyList<EquivalentProduct> Conditional);
 
 /// <summary>
 /// An entry of the Tanımsız Ekler queue: an affix no dictionary entry matched, with the cards that carry it.
@@ -185,6 +194,7 @@ public sealed record UndefinedAffix(
 /// How the engine reads a full code (the live preview): base code as written, affixes, key, status and the reason when
 /// it could not. <paramref name="DerivedCanonicalCode"/> is the canonical code of the base code a save takes (and opens
 /// when the category lacks it); null when the save keeps the chosen base code.
+/// <paramref name="Readings"/>: every reading when the base code can be cut in more than one place (issue 08, closes 07 R3).
 /// </summary>
 public sealed record DesignationPreview(
     ParseStatus Status,
@@ -193,4 +203,9 @@ public sealed record DesignationPreview(
     string? Key,
     IReadOnlyList<ProductAffixInfo> Affixes,
     string? Reason,
-    string? DerivedCanonicalCode = null);
+    string? DerivedCanonicalCode = null,
+    IReadOnlyList<ReadingPreview>? Readings = null);
+
+/// <summary>One reading of a full code that reads two ways: <c>608 · 2RS</c>, its base code, key (when parsed) and suffixes.</summary>
+public sealed record ReadingPreview(
+    string Label, string BaseCode, string? CanonicalBase, string? Key, IReadOnlyList<ProductAffixInfo> Affixes, ParseStatus Status);
