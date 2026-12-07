@@ -118,11 +118,25 @@ internal sealed partial class StockPosting(
     /// <summary>The request line of every ledger line; -1 throughout when they do not line up (they always should).</summary>
     private async Task<int[]> RequestIndexesAsync(PostingRequest request, IReadOnlyList<StockMovementLine> lines, CancellationToken cancellationToken)
     {
+        // One catalog question per card and unit (an import chunk repeats them), none for the base unit.
+        var products = request.Lines.Any(l => l.UnitId is not null)
+            ? await catalog.FindManyAsync([.. request.Lines.Where(l => l.UnitId is not null).Select(l => l.ProductId).Distinct()], cancellationToken)
+            : new Dictionary<Guid, ProductInfo>();
+        var factors = new Dictionary<(Guid, Guid), decimal>();
         var wanted = new decimal[request.Lines.Count];
         for (var i = 0; i < wanted.Length; i++)
         {
             var line = request.Lines[i];
-            var factor = line.UnitId is { } unitId ? await catalog.GetUnitFactorAsync(line.ProductId, unitId, cancellationToken) ?? 1m : 1m;
+            var factor = 1m;
+            if (line.UnitId is { } unitId && !(products.TryGetValue(line.ProductId, out var product) && product.BaseUnitId == unitId))
+            {
+                if (!factors.TryGetValue((line.ProductId, unitId), out factor))
+                {
+                    factor = await catalog.GetUnitFactorAsync(line.ProductId, unitId, cancellationToken) ?? 1m;
+                    factors[(line.ProductId, unitId)] = factor;
+                }
+            }
+
             wanted[i] = line.Quantity * factor;
         }
 
