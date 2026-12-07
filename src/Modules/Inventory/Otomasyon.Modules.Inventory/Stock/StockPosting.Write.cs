@@ -79,13 +79,13 @@ internal sealed partial class StockPosting
                 // SQL Server already rolled the transaction back.
                 logger.LogInformation("Stock posting attempt {Attempt} lost a deadlock; retrying.", attempt);
             }
-            catch (DbUpdateException exception) when (header.IdempotencyKey is { } key
+            catch (DbUpdateException exception) when (header.IdempotencyKey is not null
                 && ApiProblems.IsUniqueViolation(exception, InventoryDbContext.IdempotencyIndex))
             {
-                // A concurrent send of the same key won; answer with its result.
+                // A concurrent send of the same key won and committed; PostAsync answers with its result.
                 await transaction.RollbackAsync(cancellationToken);
                 db.ChangeTracker.Clear();
-                return (await ReplayAsync(companyId, key, header.RequestHash!, cancellationToken))!;
+                return new PostingFailure(PostingFailureCode.Conflict, BusyMessage);
             }
             catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, InventoryDbContext.ReversalIndex))
             {

@@ -182,6 +182,48 @@ internal sealed class StockWorld
             .ExecuteUpdateAsync(set => set.SetProperty(b => b.IsActive, false), Ct);
     }
 
+    /// <summary>
+    /// The ledger and the balances agree for the card: per balance key (bin, batch, condition, document) the lines put in
+    /// minus the lines taken out equal the balance, no balance is below zero, and no ledger key is left without its row.
+    /// </summary>
+    public async Task AssertLedgerMatchesBalancesAsync(Guid productId)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        var lines = await db.StockMovementLines.AsNoTracking().Where(l => l.ProductId == productId).ToListAsync(Ct);
+        var quants = await db.StockQuants.AsNoTracking().Where(q => q.ProductId == productId).ToListAsync(Ct);
+        var ledger = new Dictionary<(Guid Bin, Guid Batch, Guid Condition, DocumentKind Kind, Guid Document), decimal>();
+        foreach (var line in lines)
+        {
+            if (line.ToBinId is { } to)
+            {
+                var key = (to, line.BatchId, line.ToConditionId!.Value, line.ToDocumentKind, line.ToDocumentId);
+                ledger[key] = ledger.GetValueOrDefault(key) + line.Quantity;
+            }
+
+            if (line.FromBinId is { } from)
+            {
+                var key = (from, line.BatchId, line.FromConditionId!.Value, line.FromDocumentKind, line.FromDocumentId);
+                ledger[key] = ledger.GetValueOrDefault(key) - line.Quantity;
+            }
+        }
+
+        var problems = new List<string>();
+        foreach (var quant in quants)
+        {
+            var key = (quant.BinId, quant.BatchId, quant.ConditionId, quant.DocumentKind, quant.DocumentId);
+            if (ledger.GetValueOrDefault(key) != quant.Quantity || quant.Quantity < 0)
+            {
+                problems.Add($"{key}: ledger {ledger.GetValueOrDefault(key)}, balance {quant.Quantity}");
+            }
+
+            ledger.Remove(key);
+        }
+
+        problems.AddRange(ledger.Where(e => e.Value != 0).Select(e => $"{e.Key}: ledger {e.Value}, no balance row"));
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
     public async Task<int> MovementCountAsync()
     {
         await using var scope = Factory.Services.CreateAsyncScope();
