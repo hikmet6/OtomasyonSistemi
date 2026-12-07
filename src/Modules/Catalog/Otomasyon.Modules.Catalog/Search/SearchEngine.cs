@@ -791,10 +791,40 @@ internal static class SearchEngine
         public void Keep(Func<CardRow, bool> chips, IComparer<Candidate> order)
         {
             var kept = All.Where(c => chips(c.Card)).ToList();
-            kept.Sort(order);
             Total = kept.Count;
             Truncated = kept.Count > Limit;
-            Kept = Truncated ? kept[..Limit] : kept;
+            Kept = Truncated ? First(kept, Limit, order) : kept;
+            if (!Truncated)
+            {
+                kept.Sort(order);
+            }
+        }
+
+        /// <summary>The first <paramref name="count"/> in order without sorting them all (a name found in 50,000 cards).</summary>
+        private static List<Candidate> First(List<Candidate> all, int count, IComparer<Candidate> order)
+        {
+            // A max-heap of the best so far: the root is the worst kept, replaced when a better one comes.
+            var heap = new PriorityQueue<Candidate, Candidate>(count + 1, Comparer<Candidate>.Create((x, y) => order.Compare(y, x)));
+            foreach (var candidate in all)
+            {
+                if (heap.Count < count)
+                {
+                    heap.Enqueue(candidate, candidate);
+                }
+                else if (order.Compare(candidate, heap.Peek()) < 0)
+                {
+                    heap.EnqueueDequeue(candidate, candidate);
+                }
+            }
+
+            var first = new List<Candidate>(heap.Count);
+            while (heap.TryDequeue(out var candidate, out _))
+            {
+                first.Add(candidate);
+            }
+
+            first.Reverse();
+            return first;
         }
     }
 
