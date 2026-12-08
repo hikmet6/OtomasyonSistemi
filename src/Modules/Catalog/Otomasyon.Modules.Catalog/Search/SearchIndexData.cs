@@ -81,6 +81,9 @@ internal sealed record OverrideRow(Guid ProductA, Guid ProductB, EquivalenceOver
 /// What the drift check compares with the database, beside the definitions themselves: the card count, the latest card
 /// change, the sum of the key versions, the base code count, the dictionary version, the barcode and alternative code
 /// counts, and the Belirsiz cards read with another dictionary than the index's (always 0 in the database).
+/// <see cref="StaleReadings"/> is an assertion, not a drift signal: every refresh re-reads stale rows under the write lock,
+/// so the index count is 0 too and the field never differs while the index works as designed. It stays so that a stale
+/// row that ever slipped through would be repaired by the next drift check (review 08 fix round R5).
 /// </summary>
 internal sealed record IndexSignature(
     int Cards, DateTimeOffset? LatestChange, long KeyVersions, int BaseCodes, long DictionaryVersion, int Barcodes, int AltCodes, int StaleReadings);

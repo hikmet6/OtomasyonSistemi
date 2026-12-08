@@ -622,6 +622,8 @@ internal static class SearchEngine
             layers.Add(Layer(SearchLayer.SameSize, sameSize));
         }
 
+        // Only a sure card proves the base code is in the catalog: an Olası card listed under it (review 08 M5) may be read
+        // wrongly, so it does not count (review 08 fix round R2, kept on purpose).
         var hasBase = spec.CanonicalBase is { Length: > 0 } b && data.ByBase(root, b).Count > 0;
         return new GroupPlan(reading, layers) { Labelled = spec.Label is not null, HasBase = hasBase, Order = order };
 

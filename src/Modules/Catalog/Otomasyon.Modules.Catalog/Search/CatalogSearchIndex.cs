@@ -209,6 +209,8 @@ internal sealed partial class CatalogSearchIndex(IServiceScopeFactory scopes, Eq
         if (Read(d => rows.Any(r => !Knows(d, r))))
         {
             // A category, brand or unit the index has not seen (written without an event, as the defaults loader does).
+            // The definitions refresh re-reads every Belirsiz card and these rows are read again below: duplicate work on a
+            // rare path, left as it is (review 08 fix round R4).
             await RefreshDefinitionsAsync(withBases: false);
             dictionary = Read(d => d.Dictionary);
             rows = await SearchIndexLoader.CardsAsync(db, ids, dictionary, CancellationToken.None);
