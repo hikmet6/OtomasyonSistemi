@@ -446,6 +446,12 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ProductId"), new[] { "BranchId", "BinKind", "ConditionId", "Quantity" });
 
+                    b.HasIndex("DocumentKind", "DocumentId")
+                        .HasDatabaseName("IX_StockQuants_Document_Stocked")
+                        .HasFilter("[DocumentKind] <> 0 AND [Quantity] > 0");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentKind", "DocumentId"), new[] { "ProductId", "Quantity" });
+
                     b.HasIndex("ProductId", "BinId", "BatchId", "ConditionId", "DocumentKind", "DocumentId")
                         .IsUnique()
                         .HasDatabaseName("IX_StockQuants_Key");

@@ -64,7 +64,9 @@ internal sealed partial class ReservationService
             query = query.Where(r => r.Code.Contains(code));
         }
 
-        await RepairAsync(query, cancellationToken);
+        // Open rows are closed when empty across the whole filter, so the Açık list and its count are right; a closed row
+        // whose goods came back (a reversal, issue 15) opens again when it is read: on its page here or in its detail.
+        await CloseEmptyAsync(query, cancellationToken);
         query = wanted switch
         {
             "open" => query.Where(r => r.ClosedAt == null),
@@ -81,6 +83,13 @@ internal sealed partial class ReservationService
             .Skip(skip ?? 0)
             .Take(take ?? DefaultTake)
             .ToListAsync(cancellationToken);
+        var ids = page.Select(r => r.Id).ToList();
+        if (ids.Count > 0 && await RepairAsync(db.Reservations.Where(r => ids.Contains(r.Id)), cancellationToken) > 0)
+        {
+            var repaired = await db.Reservations.AsNoTracking().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, cancellationToken);
+            page = [.. ids.Select(id => repaired[id])];
+        }
+
         var items = await HeadersAsync(page, today, cancellationToken);
         return (new ReservationList(total, items), null);
     }
@@ -244,22 +253,39 @@ internal sealed partial class ReservationService
 
     /// <summary>
     /// Makes the open or closed state agree with the balance (ADR 0009), for the reservations of <paramref name="scope"/>:
-    /// an open one that posted goods and has none left is closed, a closed one with goods back in Ayrılanlar (a reversal)
-    /// is open again. A reservation whose first posting is still on its way has posted nothing and stays open. Two
-    /// statements, whatever the scope holds.
+    /// an open one that posted goods and has none left is closed (<see cref="CloseEmptyAsync"/>), a closed one with goods
+    /// back in Ayrılanlar (a reversal) is open again. A reservation whose first posting is still on its way has posted
+    /// nothing and stays open. Two statements, whatever the scope holds; the change is the system's, so it names no user.
+    /// Returns how many rows changed.
     /// </summary>
-    private async Task RepairAsync(IQueryable<Reservation> scope, CancellationToken cancellationToken)
+    private async Task<int> RepairAsync(IQueryable<Reservation> scope, CancellationToken cancellationToken)
+    {
+        var closed = await CloseEmptyAsync(scope, cancellationToken);
+        var now = clock.GetUtcNow();
+        var reopened = await scope
+            .Where(r => r.ClosedAt != null
+                && db.StockQuants.Any(q => q.DocumentKind == DocumentKind.Reservation && q.DocumentId == r.Id && q.Quantity > 0))
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(r => r.ClosedAt, (DateTimeOffset?)null).SetProperty(r => r.UpdatedAt, now).SetProperty(r => r.UpdatedBy, (Guid?)null),
+                cancellationToken);
+        return closed + reopened;
+    }
+
+    /// <summary>
+    /// Closes the open reservations of <paramref name="scope"/> that posted goods and have none left. It reads open rows
+    /// only (and the document index of the balances), so a list runs it over its whole filter at a cost that does not
+    /// grow with history (review 11, M4).
+    /// </summary>
+    private async Task<int> CloseEmptyAsync(IQueryable<Reservation> scope, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        await scope
+        return await scope
             .Where(r => r.ClosedAt == null
                 && db.StockMovements.Any(m => m.DocumentKind == DocumentKind.Reservation && m.DocumentId == r.Id)
                 && !db.StockQuants.Any(q => q.DocumentKind == DocumentKind.Reservation && q.DocumentId == r.Id && q.Quantity > 0))
-            .ExecuteUpdateAsync(set => set.SetProperty(r => r.ClosedAt, now).SetProperty(r => r.UpdatedAt, now), cancellationToken);
-        await scope
-            .Where(r => r.ClosedAt != null
-                && db.StockQuants.Any(q => q.DocumentKind == DocumentKind.Reservation && q.DocumentId == r.Id && q.Quantity > 0))
-            .ExecuteUpdateAsync(set => set.SetProperty(r => r.ClosedAt, (DateTimeOffset?)null).SetProperty(r => r.UpdatedAt, now), cancellationToken);
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(r => r.ClosedAt, now).SetProperty(r => r.UpdatedAt, now).SetProperty(r => r.UpdatedBy, (Guid?)null),
+                cancellationToken);
     }
 
     /// <summary>The reservation as it stands after its state is repaired; null when it does not exist.</summary>

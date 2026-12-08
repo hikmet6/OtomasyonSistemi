@@ -35,6 +35,24 @@ public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task A_documents_stocked_balances_have_their_own_index()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+
+        var filter = await db.Database.SqlQueryRaw<string>(
+            $"SELECT filter_definition AS [Value] FROM sys.indexes WHERE name = '{InventoryDbContext.DocumentStockIndex}'").SingleAsync(Ct);
+        var columns = await db.Database.SqlQueryRaw<string>(
+            "SELECT c.name AS [Value] FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id "
+            + "JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id "
+            + $"WHERE i.name = '{InventoryDbContext.DocumentStockIndex}' ORDER BY ic.is_included_column, ic.key_ordinal, c.name").ToListAsync(Ct);
+
+        Assert.Equal("([DocumentKind]<>(0) AND [Quantity]>(0))", filter);
+        Assert.Equal(["DocumentKind", "DocumentId", "ProductId", "Quantity"], columns);
+    }
+
+    [Fact]
     public async Task The_starting_reasons_are_seeded_once_and_a_second_run_adds_none()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

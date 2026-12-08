@@ -15,6 +15,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     /// <summary>One balance per product, bin, batch, condition and document; a concurrent first entry of the same key breaks it.</summary>
     public const string QuantKeyIndex = "IX_StockQuants_Key";
 
+    /// <summary>The stocked balances of a document (a reservation), found by the document alone.</summary>
+    public const string DocumentStockIndex = "IX_StockQuants_Document_Stocked";
+
     /// <summary>One batch per product and fingerprint.</summary>
     public const string BatchFingerprintIndex = "IX_Batches_ProductId_Fingerprint";
 
@@ -175,6 +178,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             // A bin's contents and whether a bin holds stock.
             quant.HasIndex(q => q.BinId).HasFilter("[Quantity] > 0").HasDatabaseName("IX_StockQuants_BinId_Stocked")
                 .IncludeProperties(q => new { q.ProductId, q.BatchId, q.ConditionId, q.Quantity });
+            // What a document still holds: a reservation's Kalan and the repair of its open or closed state (ADR 0009).
+            quant.HasIndex(q => new { q.DocumentKind, q.DocumentId }).HasFilter("[DocumentKind] <> 0 AND [Quantity] > 0")
+                .HasDatabaseName(DocumentStockIndex).IncludeProperties(q => new { q.ProductId, q.Quantity });
             quant.ToTable(t => t.HasCheckConstraint("CK_StockQuants_Quantity", "[Quantity] >= 0"));
         });
 

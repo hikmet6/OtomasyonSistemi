@@ -110,6 +110,43 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
     }
 
     [Fact]
+    public async Task A_list_repairs_its_open_rows_and_its_page_and_leaves_other_closed_rows_to_their_own_read()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 10);
+        var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)));
+        var id = opened.Reservation.Header.Id;
+        var document = new DocumentRef(DocumentKind.Reservation, id);
+        using (var extended = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(opened.Reservation.Header.ExpiresAt.AddDays(1)), Ct))
+        {
+            extended.EnsureSuccessStatusCode();
+        }
+
+        // Delivered behind the endpoints' back: the open row is closed by the next list, as the system, not as the user who extended it.
+        var delivery = await world.PostedAsync(new PostingRequest(MovementKind.Deliver,
+            [new PostingLine(product.Id, 2, From: new StockSource(world.Branch.Id, Document: document))], PartyId: customer.Id, Document: document));
+        Assert.DoesNotContain(id, (await ListAsync(world.Admin, $"?branchId={world.Branch.Id}")).Items.Select(i => i.Id));
+        var closedRow = await RowAsync(id);
+        Assert.Equal((true, (Guid?)null), (closedRow.ClosedAt is not null, closedRow.UpdatedBy));
+
+        // A reversal brings the goods back: an Açık list does not scan closed rows for it; reading its page reopens it.
+        Assert.True((await world.ReverseAsync(delivery.MovementId, "Yanlış teslim")).Succeeded);
+        Assert.DoesNotContain(id, (await ListAsync(world.Admin, $"?branchId={world.Branch.Id}")).Items.Select(i => i.Id));
+        Assert.NotNull((await RowAsync(id)).ClosedAt);
+        var closedPage = await ListAsync(world.Admin, $"?branchId={world.Branch.Id}&state=closed");
+        Assert.True(Assert.Single(closedPage.Items, i => i.Id == id).IsOpen);
+        Assert.Contains(id, (await ListAsync(world.Admin, $"?branchId={world.Branch.Id}")).Items.Select(i => i.Id));
+    }
+
+    private async Task<Reservation> RowAsync(Guid id)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().Reservations.AsNoTracking().SingleAsync(r => r.Id == id, Ct);
+    }
+
+    [Fact]
     public async Task A_page_of_fifty_reservations_is_read_with_the_same_number_of_queries_as_a_page_of_five()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
