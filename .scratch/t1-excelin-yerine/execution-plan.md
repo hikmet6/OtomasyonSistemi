@@ -279,6 +279,12 @@ Brif: `.superpowers/sdd/execution-plan/task-08-brief.md`; sahip kararları S1–
   - `IStockClient` (ürün stoğu, raf içeriği);
   - `IInventoryClient.ResolveBinAsync`;
   - `ICatalogClient` büyütülmedi.
-- Lokasyon (S5) `LocationPreference` ile çalışır: tarayıcıda hatırlanan seçim, yoksa cihaz, yoksa tüm lokasyonlar. Ürün Ara'nın lokasyon listesi `GET /api/bins/branches`'tan gelir; `Inventory.Bins.View` olmayan kullanıcı seçici görmez.
+- Lokasyon (S5) `LocationPreference` ile çalışır: tarayıcıda hatırlanan seçim, yoksa cihaz, yoksa tüm lokasyonlar. Ürün Ara'nın lokasyon listesi `GET /api/stock/branches`'tan gelir (`Inventory.Stock.View`); `Inventory.Bins.View` yalnız raf bağlantılarını açar (düzeltme turu 1). Raf Sorgula `GET /api/bins/branches` kullanır.
 - Ekranların otomatik testi yok; kabul tarayıcıda, rapordaki adımlarla yapılır (dev DB hazırlığı ve tohum çağrısı dahil).
+- **Düzeltme turu 1** (`899c27e..`, "Issue 08 fix: …"; iki incelemenin önemli ve küçük bulguları, rapordaki "Fix round 1"):
+  - Metin kilit dışında okunur; uzun önek dizisi doğrusal sürede okunur.
+  - Stok katmanı kesimden önce uygulanır; sayfalama ilk 1000'e ulaşır (`SearchLayerResult.Kept`), metin grubu da 1000 (50 değil). 2000'den çok adayda `IStockAvailability.GetStockedAsync` kullanılır.
+  - Tanım yenilemeleri biletli; dizin yeni sözlüğü yeniden hesaplamadan önce alır; sürüklenme denetimi tanımları tümüyle karşılaştırır.
+  - Ölçü sorgusu kod olarak okunmaz; sondaki boşluk tamamlamayı kapatır (istemci dahil); tam kod alternatif koddan önce gelir; iki türlü okunan Belirsiz kart her katmanda "Olası".
+  - Raf Sorgula eski yanıtı atar (`BinQuery`); `GET /api/stock/branches`; izinler istek başına bir kez okunur.
 - Sonraki işlere devir notları issue 08'in 2026-12-08 notunda: 11, 13, 16b, 17.

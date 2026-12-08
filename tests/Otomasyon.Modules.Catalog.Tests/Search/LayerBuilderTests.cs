@@ -461,4 +461,29 @@ public sealed class LayerBuilderTests
         Assert.True(swap.Tentative);
         Assert.StartsWith("Olası", swap.Reason, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task A_group_with_only_an_Olasi_card_in_its_first_layer_comes_after_one_with_a_sure_card()
+    {
+        // Both base codes have cards, so only the exact layer tells the groups apart (review 08 N4).
+        world.Card("6082RS", SabitBilyali, ORS);
+        world.Card("6082-RS", SabitBilyali, SKF);
+        world.Card("608 ZZ", SabitBilyali, FAG);
+
+        var answer = await world.SearchAsync("6082RS");
+
+        Assert.Equal(["6082 · RS", "608 · 2RS"], answer.Groups.Select(g => g.Reading?.Label));
+    }
+
+    [Fact]
+    public async Task The_chosen_category_narrows_the_cards_an_identifier_names()
+    {
+        world.Card("6204 2RS", SabitBilyali, FAG, barcodes: ["8690000000024"]);
+
+        var elsewhere = await world.SearchAsync(new SearchRequest("8690000000024", CategoryId: EgikBilyali));
+        var here = await world.SearchAsync(new SearchRequest("8690000000024", CategoryId: SabitBilyali));
+
+        Assert.Empty(elsewhere.Resolved!.Cards);
+        Assert.Single(here.Resolved!.Cards);
+    }
 }
