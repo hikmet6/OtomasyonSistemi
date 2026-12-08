@@ -21,6 +21,11 @@ internal static class StockOperationEndpoints
         ("/stock/sales", StockOperation.Sale),
         ("/stock/waste", StockOperation.Waste),
         ("/stock/internal-use", StockOperation.InternalUse),
+        ("/stock/moves", StockOperation.Move),
+        ("/stock/corrections", StockOperation.Correction),
+        ("/stock/condition-changes", StockOperation.ConditionChange),
+        ("/stock/damaged", StockOperation.MarkDamaged),
+        ("/stock/damaged/restore", StockOperation.Restore),
     ];
 
     public static void Map(IEndpointRouteBuilder api)
