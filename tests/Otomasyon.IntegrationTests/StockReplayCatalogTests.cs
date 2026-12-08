@@ -68,5 +68,10 @@ public sealed class CountingCatalogApiFactory : OtomasyonApiFactory
             Interlocked.Increment(ref owner.factorCalls);
             return inner.GetUnitFactorAsync(productId, unitId, cancellationToken);
         }
+
+        public Task<IReadOnlyList<ProductUnitInfo>> GetUnitsAsync(Guid productId, CancellationToken cancellationToken = default)
+        {
+            return inner.GetUnitsAsync(productId, cancellationToken);
+        }
     }
 }

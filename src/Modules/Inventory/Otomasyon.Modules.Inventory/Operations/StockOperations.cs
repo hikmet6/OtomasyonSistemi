@@ -1,0 +1,336 @@
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.SharedKernel;
+
+namespace Otomasyon.Modules.Inventory.Operations;
+
+/// <summary>
+/// Why an operation wrote nothing, as the endpoint answers it: a field with its message (400), no right (403), nothing
+/// there (404), or a conflict (409: stock short, with <see cref="Available"/>, or a key reused, or stock moving).
+/// </summary>
+internal sealed record OperationProblem(int Status, string Message, string? Field = null, decimal? Available = null)
+{
+    public static OperationProblem Invalid(string field, string message) => new(StatusCodes.Status400BadRequest, message, field);
+
+    public static OperationProblem Invalid((string Field, string Message) problem) => Invalid(problem.Field, problem.Message);
+
+    public IResult ToHttp() => Status switch
+    {
+        StatusCodes.Status400BadRequest => ApiProblems.Validation(Field ?? string.Empty, Message),
+        StatusCodes.Status403Forbidden => ApiProblems.Forbidden(Message),
+        StatusCodes.Status404NotFound => Results.Problem(statusCode: Status, title: Message, detail: Message),
+        _ => Results.Problem(
+            statusCode: Status,
+            title: Message,
+            detail: Message,
+            extensions: new Dictionary<string, object?> { ["field"] = Field, ["available"] = Available }),
+    };
+}
+
+/// <summary>Either what the operation wrote or why it wrote nothing.</summary>
+internal sealed record OperationOutcome(StockOperationResult? Result, OperationProblem? Problem)
+{
+    public static implicit operator OperationOutcome(StockOperationResult result) => new(result, null);
+
+    public static implicit operator OperationOutcome(OperationProblem problem) => new(null, problem);
+
+    public IResult ToHttp() => Problem is { } problem ? problem.ToHttp() : Results.Ok(Result);
+}
+
+/// <summary>A form turned into a posting: the request for the engine, who posts it, and the location it happens at.</summary>
+internal sealed record PreparedOperation(PostingRequest Request, PostingActor Actor, Guid BranchId);
+
+/// <summary>
+/// The stock forms of issue 11 on top of the posting engine (ADR 0007). One path for every operation, steered by its
+/// row in <see cref="OperationRules"/>: the form's shape is checked, the reason, customer, supplier and location are
+/// resolved, a price is kept only for one who may record it (otherwise dropped without a word), the areas the
+/// operation names (Hasarlı, Ayrılanlar) are found at the location, and the engine posts. Its answer never carries a
+/// price or a cost.
+/// </summary>
+internal sealed partial class StockOperations(
+    IStockPosting posting,
+    InventoryDbContext db,
+    IProductCatalog catalog,
+    IPartyDirectory parties,
+    IBranchDirectory branches,
+    ICurrentUser user,
+    IHttpContextAccessor http,
+    IAuthorizationService authorization)
+{
+    public const string NotCustomerMessage = "Müşteri olarak işaretli bir cari seçin.";
+
+    public const string UntrackedConditionMessage = "Bu kartta muhafaza durumu takip edilmiyor.";
+
+    public const string ReasonNotFoundMessage = "Gerekçe bulunamadı ya da bu işlem için kullanılmıyor.";
+
+    public const string SupplierMessage = "Tedarikçi, tedarikçi olarak işaretli, aktif bir cari olmalı.";
+
+    public async Task<OperationOutcome> RunAsync(StockOperation operation, StockOperationRequest request, CancellationToken cancellationToken)
+    {
+        var prepared = await PrepareAsync(OperationRules.For(operation), request, default, cancellationToken);
+        return prepared.Problem is { } problem ? problem : await PostAsync(prepared.Value!, cancellationToken);
+    }
+
+    /// <summary>Posts a prepared operation and turns the engine's answer into the endpoint's.</summary>
+    public async Task<OperationOutcome> PostAsync(PreparedOperation prepared, CancellationToken cancellationToken)
+    {
+        var outcome = await posting.PostAsync(prepared.Request, prepared.Actor, cancellationToken);
+        return outcome.Posted is { } posted ? ToResult(posted) : FromFailure(outcome.Failure!);
+    }
+
+    /// <summary>
+    /// Checks a form and builds its posting; <paramref name="document"/> is the document the target area carries (a
+    /// reservation). Nothing is written here.
+    /// </summary>
+    public async Task<(PreparedOperation? Value, OperationProblem? Problem)> PrepareAsync(
+        OperationSpec spec, StockOperationRequest request, DocumentRef document, CancellationToken cancellationToken)
+    {
+        if (OperationRules.Check(spec, request) is { } shape)
+        {
+            return (null, OperationProblem.Invalid(shape));
+        }
+
+        string? reasonText = null;
+        if (request.ReasonId is { } reasonId)
+        {
+            var reason = await db.StockReasons.AsNoTracking()
+                .SingleOrDefaultAsync(r => r.Id == reasonId && r.IsActive && r.Scope == spec.ReasonScope, cancellationToken);
+            if (reason is null)
+            {
+                return (null, OperationProblem.Invalid("reasonId", ReasonNotFoundMessage));
+            }
+
+            if (StockReasonRules.CheckNote(reason.RequiresNote, reason.Name, request.Note) is { } note)
+            {
+                return (null, OperationProblem.Invalid(note));
+            }
+
+            reasonText = StockReasonRules.Text(reason.Name, request.Note);
+        }
+
+        if (spec.Customer != FieldRule.Forbidden && request.PartyId is { } partyId)
+        {
+            var party = await parties.FindAsync(partyId, cancellationToken);
+            if (party is null)
+            {
+                return (null, OperationProblem.Invalid("partyId", "Cari bulunamadı."));
+            }
+
+            if (!party.IsCustomer)
+            {
+                return (null, OperationProblem.Invalid("partyId", NotCustomerMessage));
+            }
+
+            if (!party.IsActive)
+            {
+                return (null, OperationProblem.Invalid("partyId", "Pasif bir cari seçilemez."));
+            }
+        }
+
+        if (request.SupplierId is { } supplierId && await parties.FindAsync(supplierId, cancellationToken) is not { IsSupplier: true, IsActive: true })
+        {
+            return (null, OperationProblem.Invalid("supplierId", SupplierMessage));
+        }
+
+        var place = await ResolveLocationAsync(request, cancellationToken);
+        if (place.Problem is { } placeProblem)
+        {
+            return (null, placeProblem);
+        }
+
+        var branch = await branches.FindAsync(place.BranchId, cancellationToken);
+        if (branch is null)
+        {
+            return (null, OperationProblem.Invalid("branchId", "Lokasyon bulunamadı."));
+        }
+
+        Guid? area = null;
+        if (spec.Target is TargetRule.Damaged or TargetRule.Reserved)
+        {
+            if (spec.Target == TargetRule.Reserved && !branch.HasReservedArea)
+            {
+                return (null, OperationProblem.Invalid("branchId", ReservationRules.ClosedAreaMessage));
+            }
+
+            var kind = spec.Target == TargetRule.Damaged ? BinKind.Damaged : BinKind.Reserved;
+            area = await db.Bins.AsNoTracking().Where(b => b.BranchId == branch.Id && b.Kind == kind).Select(b => (Guid?)b.Id).FirstOrDefaultAsync(cancellationToken);
+            if (area is null)
+            {
+                return (null, OperationProblem.Invalid("branchId", "Bu lokasyonun alanı bulunamadı."));
+            }
+        }
+
+        if (spec.Operation == StockOperation.ConditionChange && await UntrackedLineAsync(request, cancellationToken) is { } untracked)
+        {
+            return (null, OperationProblem.Invalid($"lines[{untracked}].productId", UntrackedConditionMessage));
+        }
+
+        var mayRecordPrice = false;
+        var mayRecordCost = false;
+        if (spec.Price != FieldRule.Forbidden && request.Lines.Any(l => l.UnitPrice is not null))
+        {
+            var principal = http.HttpContext?.User;
+            mayRecordPrice = principal is not null && (await authorization.AuthorizeAsync(principal, PermissionPolicy.For(InventoryPermissions.PriceView))).Succeeded;
+            mayRecordCost = principal is not null && (await authorization.AuthorizeAsync(principal, PermissionPolicy.For(InventoryPermissions.CostView))).Succeeded;
+        }
+
+        var mayRecord = MovementRules.PriceIsCost(spec.Kind) ? mayRecordCost : mayRecordPrice;
+        var lines = new List<PostingLine>(request.Lines.Count);
+        for (var i = 0; i < request.Lines.Count; i++)
+        {
+            var line = request.Lines[i];
+            LinePrice? price = null;
+            if (mayRecord && line.UnitPrice is { } unitPrice)
+            {
+                if (CurrencyRules.Check(unitPrice, line.Currency, line.Rate) is { } priceProblem)
+                {
+                    return (null, OperationProblem.Invalid($"lines[{i}].{priceProblem.Field}", priceProblem.Message));
+                }
+
+                price = new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate);
+            }
+
+            lines.Add(new PostingLine(
+                line.ProductId,
+                line.Quantity,
+                line.UnitId,
+                Source(spec, line, branch.Id),
+                Target(spec, line, area, document),
+                spec.EntryFields ? new NewBatch(line.ReceiptDate, line.LotNo, request.SupplierId) : null,
+                price));
+        }
+
+        var postingRequest = new PostingRequest(
+            spec.Kind,
+            lines,
+            request.IdempotencyKey,
+            reasonText,
+            spec.Customer == FieldRule.Forbidden ? null : request.PartyId,
+            document,
+            request.Note);
+        return (new PreparedOperation(postingRequest, new PostingActor(user.UserId ?? Guid.Empty, mayRecordPrice, mayRecordCost), branch.Id), null);
+    }
+
+    /// <summary>
+    /// The one location of the form: the one it names, or the one of its bins. Every bin must exist and stand there
+    /// (between locations goods go by Transfer, T2).
+    /// </summary>
+    private async Task<(Guid BranchId, OperationProblem? Problem)> ResolveLocationAsync(StockOperationRequest request, CancellationToken cancellationToken)
+    {
+        var named = request.Lines.SelectMany(l => new[] { l.FromBinId, l.ToBinId }).OfType<Guid>().Distinct().ToList();
+        var bins = await db.Bins.AsNoTracking().Where(b => named.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.BranchId, cancellationToken);
+        var branchId = request.BranchId;
+        for (var i = 0; i < request.Lines.Count; i++)
+        {
+            foreach (var (field, binId) in new[] { ("fromBinId", request.Lines[i].FromBinId), ("toBinId", request.Lines[i].ToBinId) })
+            {
+                if (binId is not { } id)
+                {
+                    continue;
+                }
+
+                if (!bins.TryGetValue(id, out var binBranch))
+                {
+                    return (default, OperationProblem.Invalid($"lines[{i}].{field}", "Raf bulunamadı."));
+                }
+
+                branchId ??= binBranch;
+                if (binBranch != branchId)
+                {
+                    return (default, OperationProblem.Invalid($"lines[{i}].{field}", MovementRules.CrossBranchMessage));
+                }
+            }
+        }
+
+        return branchId is { } branch ? (branch, null) : (default, OperationProblem.Invalid("branchId", OperationRules.LocationRequiredMessage));
+    }
+
+    /// <summary>The first line whose card does not track the storage condition; null when every card does.</summary>
+    private async Task<int?> UntrackedLineAsync(StockOperationRequest request, CancellationToken cancellationToken)
+    {
+        var products = await catalog.FindManyAsync([.. request.Lines.Select(l => l.ProductId).Distinct()], cancellationToken);
+        for (var i = 0; i < request.Lines.Count; i++)
+        {
+            if (products.TryGetValue(request.Lines[i].ProductId, out var product) && !product.TracksStorageCondition)
+            {
+                return i;
+            }
+        }
+
+        return null;
+    }
+
+    private static StockSource? Source(OperationSpec spec, OperationLine line, Guid branchId) => spec.Source switch
+    {
+        SourceRule.None => null,
+        SourceRule.Bin => new StockSource(null, line.FromBinId, line.FromBatchId, line.FromConditionId),
+
+        // Without a bin the smart pick chooses at the location: shelves and Gelenler, or Hasarlı for a restore.
+        _ => new StockSource(line.FromBinId is null ? branchId : null, line.FromBinId, line.FromBatchId, line.FromConditionId),
+    };
+
+    private static StockTarget? Target(OperationSpec spec, OperationLine line, Guid? area, DocumentRef document) => spec.Target switch
+    {
+        TargetRule.None => null,
+        TargetRule.Bin => new StockTarget(line.ToBinId!.Value, line.ToConditionId),
+        TargetRule.SameBin => new StockTarget(line.FromBinId!.Value, line.ToConditionId),
+        TargetRule.Damaged => new StockTarget(area!.Value),
+        _ => new StockTarget(area!.Value, null, document),
+    };
+
+    private static StockOperationResult ToResult(PostedMovement posted) =>
+        new(posted.MovementId, posted.AlreadyPosted, [.. posted.Lines.Select(l =>
+            new OperationResultLine(l.LineNo, l.ProductId, l.Quantity, l.FromBinId, l.ToBinId, l.BatchId, l.FromConditionId, l.ToConditionId))]);
+
+    /// <summary>The engine's refusal in the form's words: its line fields are renamed to the form's (<c>to</c> → <c>toBinId</c>).</summary>
+    public static OperationProblem FromFailure(PostingFailure failure)
+    {
+        var field = FormField(failure.Field);
+        return failure.Code switch
+        {
+            PostingFailureCode.Invalid => OperationProblem.Invalid(field ?? string.Empty, failure.Message),
+            PostingFailureCode.NotFound when field is not null => OperationProblem.Invalid(field, failure.Message),
+            PostingFailureCode.NotFound => new OperationProblem(StatusCodes.Status404NotFound, failure.Message),
+            PostingFailureCode.Forbidden => new OperationProblem(StatusCodes.Status403Forbidden, failure.Message),
+            _ => new OperationProblem(StatusCodes.Status409Conflict, failure.Message, field, failure.Available),
+        };
+    }
+
+    private static string? FormField(string? field)
+    {
+        if (field is null)
+        {
+            return null;
+        }
+
+        var match = LineFieldPattern().Match(field);
+        if (!match.Success)
+        {
+            return field == "reason" ? "note" : field;
+        }
+
+        var name = match.Groups["name"].Value switch
+        {
+            "from" => "fromBinId",
+            "to" => "toBinId",
+            "conditionId" => "toConditionId",
+            "price" => "unitPrice",
+            "batch" => "lotNo",
+            "supplierId" => null,
+            var other => other,
+        };
+        return name is null ? "supplierId" : $"lines[{match.Groups["index"].Value}].{name}";
+    }
+
+    [GeneratedRegex(@"^lines\[(?<index>\d+)\]\.(?<name>\w+)$")]
+    private static partial Regex LineFieldPattern();
+}

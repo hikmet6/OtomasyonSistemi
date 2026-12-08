@@ -74,4 +74,26 @@ internal sealed class ProductCatalog(CatalogDbContext db) : IProductCatalog
 
         return product.UnitId == unitId ? 1m : product.Extra;
     }
+
+    public async Task<IReadOnlyList<ProductUnitInfo>> GetUnitsAsync(Guid productId, CancellationToken cancellationToken = default)
+    {
+        var product = await db.Products.AsNoTracking()
+            .Where(p => p.Id == productId)
+            .Select(p => new { p.UnitId, Extra = p.Units.Select(u => new { u.UnitId, u.Factor }).ToList() })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (product is null)
+        {
+            return [];
+        }
+
+        var ids = product.Extra.Select(e => e.UnitId).Append(product.UnitId).Distinct().ToList();
+        var names = await db.Units.AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name, cancellationToken);
+        return
+        [
+            new ProductUnitInfo(product.UnitId, names.GetValueOrDefault(product.UnitId) ?? string.Empty, 1m, true),
+            .. product.Extra
+                .OrderBy(e => e.Factor)
+                .Select(e => new ProductUnitInfo(e.UnitId, names.GetValueOrDefault(e.UnitId) ?? string.Empty, e.Factor, false)),
+        ];
+    }
 }

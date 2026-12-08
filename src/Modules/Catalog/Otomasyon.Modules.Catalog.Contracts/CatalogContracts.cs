@@ -218,6 +218,9 @@ public sealed record AltCode(string Code, AltCodeKind Kind);
 /// <summary>An additional unit of a product: one of it is <paramref name="Factor"/> of the product's base unit.</summary>
 public sealed record ProductUnit(Guid UnitId, decimal Factor);
 
+/// <summary>A unit a card is counted in, by name: <paramref name="Factor"/> base units make one (1 for the base unit).</summary>
+public sealed record ProductUnitInfo(Guid UnitId, string Name, decimal Factor, bool IsBase);
+
 /// <summary>The minimum and maximum stock wanted at a location; either can be left out.</summary>
 public sealed record LocationLevel(Guid BranchId, decimal? Min, decimal? Max);
 
@@ -317,6 +320,12 @@ public interface IProductCatalog
     /// an additional unit, null when the product does not use that unit (or does not exist).
     /// </summary>
     Task<decimal?> GetUnitFactorAsync(Guid productId, Guid unitId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The units a card is counted in (issue 11's stock forms): the base unit first (factor 1), then the additional units by
+    /// factor; empty when the card does not exist.
+    /// </summary>
+    Task<IReadOnlyList<ProductUnitInfo>> GetUnitsAsync(Guid productId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
