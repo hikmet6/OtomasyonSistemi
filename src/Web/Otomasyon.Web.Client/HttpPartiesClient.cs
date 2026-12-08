@@ -9,8 +9,21 @@ internal sealed class HttpPartiesClient(HttpClient http) : IPartiesClient
 {
     private readonly ApiHttp api = new(http);
 
-    public Task<ApiResult<IReadOnlyList<PartyListItem>>> SearchAsync(string? query) =>
-        api.GetListAsync<PartyListItem>(query is null ? "api/parties" : $"api/parties?q={Uri.EscapeDataString(query)}");
+    public Task<ApiResult<IReadOnlyList<PartyListItem>>> SearchAsync(string? query, string? role = null)
+    {
+        var parts = new List<string>();
+        if (query is not null)
+        {
+            parts.Add($"q={Uri.EscapeDataString(query)}");
+        }
+
+        if (role is not null)
+        {
+            parts.Add($"role={Uri.EscapeDataString(role)}");
+        }
+
+        return api.GetListAsync<PartyListItem>(parts.Count == 0 ? "api/parties" : "api/parties?" + string.Join("&", parts));
+    }
 
     public Task<ApiResult<PartySummary>> GetAsync(Guid id) => api.GetAsync<PartySummary>($"api/parties/{id}");
 

@@ -12,8 +12,9 @@ public interface IPartiesClient
     /// <summary>
     /// The cards by code when <paramref name="query"/> is null, otherwise the suggestions for it (at least 3 characters).
     /// Tax number and phone are filled only for holders of the details or manage permission.
+    /// <paramref name="role"/> (<see cref="PartyRoles"/>) keeps customers or suppliers only (issue 11).
     /// </summary>
-    Task<ApiResult<IReadOnlyList<PartyListItem>>> SearchAsync(string? query);
+    Task<ApiResult<IReadOnlyList<PartyListItem>>> SearchAsync(string? query, string? role = null);
 
     /// <summary>The full card; without the details or manage permission its personal fields are null.</summary>
     Task<ApiResult<PartySummary>> GetAsync(Guid id);

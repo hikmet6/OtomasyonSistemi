@@ -1,0 +1,231 @@
+@implements IDisposable
+@inject ISearchClient Search
+@inject IStockOperationsClient Operations
+
+@* The product box of the stock forms (issue 11): Ürün Ara's search box with its answers in a short list under it; Enter
+   (a barcode reader ends with it) goes to the identifier lookup and picks a single card at once. What it hands over is
+   what the form needs to know about the card: units, fraction, condition and lot flags. *@
+@if (Value is { } chosen)
+{
+    <MudPaper Outlined="true" Class="op-product pa-2">
+        <div class="op-product-main">
+            <MudText Typo="Typo.body1"><b>@chosen.Designation</b></MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">@chosen.InternalCode</MudText>
+            @if (!chosen.IsActive)
+            {
+                <MudChip T="string" Size="Size.Small">Pasif</MudChip>
+            }
+        </div>
+        @if (!Disabled)
+        {
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Ürünü değiştir" OnClick="ClearAsync" />
+        }
+    </MudPaper>
+}
+else
+{
+    <ProductSearchBox Text="@text" Placeholder="@Placeholder" AutoFocus="AutoFocus" OnSearch="SearchAsync" OnEnter="EnterAsync" Class="op-product-box" />
+    @if (busy)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    @if ((message ?? Error) is { } shown)
+    {
+        <MudText Typo="Typo.caption" Color="Color.Error">@shown</MudText>
+    }
+    @if (cards.Count > 0)
+    {
+        <div class="op-product-list">
+            @foreach (var card in cards)
+            {
+                <MudPaper Outlined="true" Class="search-row pa-2 mb-1" @onclick="() => PickAsync(card.Id)" tabindex="0" role="button"
+                          @onkeydown="args => RowKeyAsync(args, card.Id)">
+                    <div class="search-row-main">
+                        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                            <MudText Typo="Typo.body1"><b>@card.Designation</b></MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@card.InternalCode · @card.BrandName</MudText>
+                            @if (!card.IsActive)
+                            {
+                                <MudChip T="string" Size="Size.Small">Pasif</MudChip>
+                            }
+                        </MudStack>
+                    </div>
+                    @if (StockAt(card) is { } stock)
+                    {
+                        <div class="search-row-side">
+                            <MudText Typo="Typo.body2">@SearchNames.Number(stock) @card.UnitSymbol</MudText>
+                        </div>
+                    }
+                </MudPaper>
+            }
+        </div>
+    }
+}
+
+@code {
+    private const int MaxCards = 8;
+
+    private string text = string.Empty;
+    private List<SearchCard> cards = [];
+    private bool busy;
+    private string? message;
+    private CancellationTokenSource? running;
+
+    /// <summary>The card chosen, with its form facts; null while none is.</summary>
+    [Parameter]
+    public ProductStockForm? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<ProductStockForm?> ValueChanged { get; set; }
+
+    /// <summary>The location of the form: the list shows the available stock there.</summary>
+    [Parameter]
+    public Guid? BranchId { get; set; }
+
+    [Parameter]
+    public string Placeholder { get; set; } = "Ürün: kod, ad ya da barkod";
+
+    [Parameter]
+    public bool AutoFocus { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>The message of the API for this line's product, shown under the box.</summary>
+    [Parameter]
+    public string? Error { get; set; }
+
+    private decimal? StockAt(SearchCard card) =>
+        card.Stock?.Branches.FirstOrDefault(b => b.BranchId == BranchId) is { } level ? level.Available : BranchId is null ? null : 0m;
+
+    private async Task SearchAsync(string value)
+    {
+        text = value;
+        message = null;
+        if (value.Trim().Length < 2)
+        {
+            Cancel();
+            cards = [];
+            return;
+        }
+
+        var token = Restart();
+        busy = true;
+        try
+        {
+            var result = await Search.SearchAsync(new SearchQuery(value, BranchId, Take: MaxCards), token);
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            cards = result.Succeeded ? Cards(result.Value!) : [];
+            message = result.Succeeded ? (cards.Count == 0 ? "Bu aramaya uyan kart yok." : null) : result.ErrorText;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        busy = false;
+    }
+
+    /// <summary>A code read in full: one card is chosen at once; more than one (an alternative code) are listed.</summary>
+    private async Task EnterAsync(string value)
+    {
+        text = value;
+        if (value.Trim().Length == 0)
+        {
+            return;
+        }
+
+        var token = Restart();
+        busy = true;
+        message = null;
+        try
+        {
+            var resolved = await Search.ResolveAsync(value.Trim(), token);
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            busy = false;
+            switch (resolved.Value)
+            {
+                case { Kind: SearchResolveKind.Product, ProductIds: [var id] }:
+                    await PickAsync(id);
+                    return;
+                case { Kind: SearchResolveKind.Bin }:
+                    message = "Bu bir raf etiketi; ürünün kodunu ya da barkodunu okutun.";
+                    return;
+                default:
+                    await SearchAsync(value);
+                    return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task PickAsync(Guid productId)
+    {
+        Cancel();
+        busy = true;
+        var form = await Operations.GetFormAsync(productId);
+        busy = false;
+        if (!form.Succeeded)
+        {
+            message = form.ErrorText;
+            return;
+        }
+
+        cards = [];
+        text = string.Empty;
+        await ValueChanged.InvokeAsync(form.Value);
+    }
+
+    private async Task RowKeyAsync(KeyboardEventArgs args, Guid productId)
+    {
+        if (args.Key is "Enter" or " ")
+        {
+            await PickAsync(productId);
+        }
+    }
+
+    private async Task ClearAsync()
+    {
+        text = string.Empty;
+        cards = [];
+        await ValueChanged.InvokeAsync(null);
+    }
+
+    /// <summary>The cards the identifier named first, then every layer's, each once.</summary>
+    private static List<SearchCard> Cards(SearchResponse response) =>
+        [.. (response.Resolved?.Cards ?? [])
+            .Concat(response.Groups.SelectMany(g => g.Layers).SelectMany(l => l.Cards))
+            .DistinctBy(c => c.Id)
+            .Take(MaxCards)];
+
+    private CancellationToken Restart()
+    {
+        Cancel();
+        running = new CancellationTokenSource();
+        return running.Token;
+    }
+
+    private void Cancel()
+    {
+        if (running is { } source)
+        {
+            running = null;
+            source.Cancel();
+            source.Dispose();
+        }
+
+        busy = false;
+    }
+
+    public void Dispose() => Cancel();
+}

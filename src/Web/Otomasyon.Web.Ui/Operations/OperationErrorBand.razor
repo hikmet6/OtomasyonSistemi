@@ -1,0 +1,24 @@
+@* The messages of a refused stock form that belong to no line, and the band of a refusal for lack of stock (issue 11). *@
+@if (Failure is { Succeeded: false } failure)
+{
+    @if (failure.Available is { } available && Requested is { } requested)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-2">@OperationTexts.Insufficient(available, requested, Unit ?? string.Empty)</MudAlert>
+    }
+    @foreach (var message in OperationTexts.HeaderErrors(failure).Distinct())
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@message</MudAlert>
+    }
+}
+
+@code {
+    [Parameter]
+    public ApiResult? Failure { get; set; }
+
+    /// <summary>The quantity of the line that ran short, for the "Rafta 3 var, 5 istendi." band.</summary>
+    [Parameter]
+    public decimal? Requested { get; set; }
+
+    [Parameter]
+    public string? Unit { get; set; }
+}

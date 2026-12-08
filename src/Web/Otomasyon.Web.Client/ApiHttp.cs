@@ -18,7 +18,7 @@ internal sealed class ApiHttp(HttpClient http)
             using var response = await http.GetAsync(url);
             return response.IsSuccessStatusCode
                 ? ApiResult<IReadOnlyList<T>>.Success(await response.Content.ReadFromJsonAsync<List<T>>() ?? [])
-                : ApiResult<IReadOnlyList<T>>.Failed(await ErrorsAsync(response));
+                : ApiResult<IReadOnlyList<T>>.Failed(await FailureAsync(response));
         }
         catch (HttpRequestException)
         {
@@ -42,7 +42,7 @@ internal sealed class ApiHttp(HttpClient http)
 
             if (!response.IsSuccessStatusCode)
             {
-                return ApiResult<T>.Failed(await ErrorsAsync(response));
+                return ApiResult<T>.Failed(await FailureAsync(response));
             }
 
             var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
@@ -61,7 +61,7 @@ internal sealed class ApiHttp(HttpClient http)
             using var response = await SendRequestAsync(method, url, body);
             if (!response.IsSuccessStatusCode)
             {
-                return ApiResult<T>.Failed(await ErrorsAsync(response));
+                return ApiResult<T>.Failed(await FailureAsync(response));
             }
 
             var value = await response.Content.ReadFromJsonAsync<T>();
@@ -78,7 +78,7 @@ internal sealed class ApiHttp(HttpClient http)
         try
         {
             using var response = await SendRequestAsync(method, url, body);
-            return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await ErrorsAsync(response));
+            return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await FailureAsync(response));
         }
         catch (HttpRequestException)
         {
@@ -91,7 +91,7 @@ internal sealed class ApiHttp(HttpClient http)
         try
         {
             using var response = await http.DeleteAsync(url);
-            return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await ErrorsAsync(response));
+            return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await FailureAsync(response));
         }
         catch (HttpRequestException)
         {
@@ -104,58 +104,65 @@ internal sealed class ApiHttp(HttpClient http)
 
     private const string ConnectionError = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
 
-    /// <summary>The API's Turkish validation messages when it sent them, otherwise a message for the status.</summary>
-    private static async Task<List<string>> ErrorsAsync(HttpResponseMessage response)
+    /// <summary>
+    /// The API's Turkish messages when it sent them, otherwise a message for the status; with the fields they belong to
+    /// and the <c>available</c> quantity of a refusal for lack of stock.
+    /// </summary>
+    private static async Task<ApiResult> FailureAsync(HttpResponseMessage response)
     {
+        JsonElement root;
+        try
+        {
+            using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            root = document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return ApiResult.Failed([StatusMessage(response.StatusCode)]);
+        }
+
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return ApiResult.Failed([StatusMessage(response.StatusCode)]);
+        }
+
+        decimal? available = root.TryGetProperty("available", out var count) && count.ValueKind == JsonValueKind.Number ? count.GetDecimal() : null;
+
         // A 409 says why in its detail; a 403 the API explains (e.g. an administrator-only change) in its title.
         if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden)
         {
-            try
+            var member = response.StatusCode == HttpStatusCode.Conflict ? "detail" : "title";
+            if (root.TryGetProperty(member, out var detail) && detail.ValueKind == JsonValueKind.String && detail.GetString() is { Length: > 0 } text)
             {
-                var member = response.StatusCode == HttpStatusCode.Conflict ? "detail" : "title";
-                using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-                if (document.RootElement.TryGetProperty(member, out var detail) && detail.GetString() is { Length: > 0 } text)
-                {
-                    return [text];
-                }
-            }
-            catch (JsonException)
-            {
-                // Fall through to the generic message.
+                var fields = root.TryGetProperty("field", out var field) && field.ValueKind == JsonValueKind.String && field.GetString() is { Length: > 0 } name
+                    ? new Dictionary<string, IReadOnlyList<string>> { [name] = [text] }
+                    : new Dictionary<string, IReadOnlyList<string>>();
+                return new ApiResult { Errors = [text], Fields = fields, Available = available };
             }
         }
 
-        if (response.StatusCode == HttpStatusCode.BadRequest)
+        if (response.StatusCode == HttpStatusCode.BadRequest
+            && root.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Object)
         {
-            try
+            var fields = errors.EnumerateObject().ToDictionary(
+                field => field.Name,
+                field => (IReadOnlyList<string>)[.. field.Value.EnumerateArray().Select(message => message.GetString()).OfType<string>()]);
+            var messages = fields.Values.SelectMany(list => list).ToList();
+            if (messages.Count > 0)
             {
-                using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-                if (document.RootElement.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Object)
-                {
-                    var messages = errors.EnumerateObject()
-                        .SelectMany(field => field.Value.EnumerateArray())
-                        .Select(message => message.GetString())
-                        .OfType<string>()
-                        .ToList();
-                    if (messages.Count > 0)
-                    {
-                        return messages;
-                    }
-                }
-            }
-            catch (JsonException)
-            {
-                // Fall through to the generic message.
+                return new ApiResult { Errors = messages, Fields = fields, Available = available };
             }
         }
 
-        return [response.StatusCode switch
-        {
-            HttpStatusCode.Unauthorized => "Oturumunuz sona erdi. Lütfen yeniden giriş yapın.",
-            HttpStatusCode.Forbidden => "Bu işlem için yetkiniz yok.",
-            HttpStatusCode.NotFound => "Kayıt bulunamadı.",
-            HttpStatusCode.Conflict => "Kayıt siz düzenlerken değişti; yeniden açın.",
-            _ => "İşlem tamamlanamadı. Tekrar deneyin.",
-        }];
+        return ApiResult.Failed([StatusMessage(response.StatusCode)]);
     }
+
+    private static string StatusMessage(HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.Unauthorized => "Oturumunuz sona erdi. Lütfen yeniden giriş yapın.",
+        HttpStatusCode.Forbidden => "Bu işlem için yetkiniz yok.",
+        HttpStatusCode.NotFound => "Kayıt bulunamadı.",
+        HttpStatusCode.Conflict => "Kayıt siz düzenlerken değişti; yeniden açın.",
+        _ => "İşlem tamamlanamadı. Tekrar deneyin.",
+    };
 }

@@ -1,0 +1,63 @@
+@* The quantity of a stock form line (issue 11): the number and, when the card has other units (koli), the unit it is
+   counted in; the engine converts. A fraction only where the unit allows one (10-S4); the API checks it again. *@
+<div class="op-quantity">
+    <MudNumericField T="decimal?" Value="Quantity" ValueChanged="QuantityChanged" Label="@Label" Culture="OperationTexts.Turkish"
+                     Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                     Error="@(shown is not null)" ErrorText="@shown" UserAttributes="attributes" Disabled="Disabled"
+                     Class="@(Large ? "op-quantity-number op-quantity-large" : "op-quantity-number")" />
+    @if (Form is { Units.Count: > 0 } form)
+    {
+        <MudSelect T="Guid?" Value="UnitId" ValueChanged="UnitIdChanged" Label="Birim" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Disabled="Disabled" Class="op-quantity-unit">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">@form.BaseUnitName</MudSelectItem>
+            @foreach (var unit in form.Units)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)unit.UnitId)">@unit.Name (@SearchNames.Number(unit.Factor) @form.BaseUnitName)</MudSelectItem>
+            }
+        </MudSelect>
+    }
+    else if (Form is { } single)
+    {
+        <MudText Typo="Typo.body2" Class="op-quantity-base">@single.BaseUnitName</MudText>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public ProductStockForm? Form { get; set; }
+
+    [Parameter]
+    public decimal? Quantity { get; set; }
+
+    [Parameter]
+    public EventCallback<decimal?> QuantityChanged { get; set; }
+
+    /// <summary>The unit counted in; null is the card's base unit.</summary>
+    [Parameter]
+    public Guid? UnitId { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid?> UnitIdChanged { get; set; }
+
+    [Parameter]
+    public string Label { get; set; } = "Miktar";
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>The big field of Hızlı İşlem.</summary>
+    [Parameter]
+    public bool Large { get; set; }
+
+    private bool Fraction => UnitId is not null || Form?.BaseUnitAllowsFraction == true;
+
+    private Dictionary<string, object?> attributes => new() { ["inputmode"] = Fraction ? "decimal" : "numeric", ["enterkeyhint"] = "done" };
+
+    private string? shown => Error
+        ?? (Quantity is { } q && UnitId is null && Form is { BaseUnitAllowsFraction: false } && q != decimal.Truncate(q)
+            ? "Bu birimde kesirli miktar girilemez."
+            : null);
+}

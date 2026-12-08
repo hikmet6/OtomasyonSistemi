@@ -1,0 +1,114 @@
+@inject IInventoryClient Inventory
+
+@* The bin box of the stock forms (issue 11): a shelf code, an area ("gelenler") or a label read from the shelf's QR code
+   (B:LOKASYON:RAF), resolved the way Raf Sorgula resolves it, within the form's location. *@
+<MudTextField T="string" Value="text" ValueChanged="ChangedAsync" Label="@Label" Placeholder="@Placeholder" Disabled="Disabled"
+              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="100" UserAttributes="attributes"
+              Adornment="Adornment.End" AdornmentIcon="@(Value is null ? Icons.Material.Filled.Search : Icons.Material.Filled.Check)"
+              AdornmentColor="@(Value is null ? Color.Default : Color.Success)" OnAdornmentClick="() => ResolveAsync(text)"
+              Error="@(shown is not null)" ErrorText="@shown" HelperText="@HelperText" Class="op-bin" />
+
+@code {
+    private static readonly Dictionary<string, object?> attributes = new()
+    {
+        ["enterkeyhint"] = "done",
+        ["autocomplete"] = "off",
+        ["autocapitalize"] = "characters",
+        ["spellcheck"] = "false",
+    };
+
+    private string text = string.Empty;
+    private Guid? showing;
+    private string? message;
+
+    private string? shown => message ?? Error;
+
+    [Parameter]
+    public BinInfo? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<BinInfo?> ValueChanged { get; set; }
+
+    /// <summary>The form's location: a bare code is read as a bin of it, and a label of another location is refused.</summary>
+    [Parameter]
+    public Guid? BranchId { get; set; }
+
+    [Parameter]
+    public string? BranchCode { get; set; }
+
+    /// <summary>What may be chosen here; a shelf and Gelenler by default.</summary>
+    [Parameter]
+    public IReadOnlyCollection<BinKind> Kinds { get; set; } = [BinKind.Shelf, BinKind.Incoming];
+
+    /// <summary>A passive shelf may be taken from (goods left on it) but nothing is put on it.</summary>
+    [Parameter]
+    public bool AllowInactive { get; set; }
+
+    [Parameter]
+    public string Label { get; set; } = "Raf";
+
+    [Parameter]
+    public string Placeholder { get; set; } = "AA01, gelenler ya da etiket";
+
+    [Parameter]
+    public string? HelperText { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (Value?.Id != showing)
+        {
+            showing = Value?.Id;
+            text = Value is { } bin ? OperationTexts.BinName(bin) : string.Empty;
+            message = null;
+        }
+    }
+
+    private Task ChangedAsync(string? value) => ResolveAsync(value);
+
+    private async Task ResolveAsync(string? value)
+    {
+        text = value ?? string.Empty;
+        message = null;
+        var (label, error) = BinInput.Read(text, BranchCode);
+        if (label is null)
+        {
+            message = error;
+            await SetAsync(null);
+            return;
+        }
+
+        var found = await Inventory.ResolveBinAsync(label);
+        if (!found.Succeeded)
+        {
+            message = found.ErrorText;
+            await SetAsync(null);
+            return;
+        }
+
+        var bin = found.Value!;
+        message = BranchId is { } branch && bin.BranchId != branch ? BinInput.OtherLocation
+            : !Kinds.Contains(bin.Kind) ? $"{OperationTexts.BinName(bin)} burada seçilemez."
+            : !bin.IsActive && !AllowInactive ? "Bu raf pasif; başka bir raf seçin."
+            : null;
+        await SetAsync(message is null ? bin : null);
+        if (message is null)
+        {
+            text = OperationTexts.BinName(bin);
+        }
+    }
+
+    private async Task SetAsync(BinInfo? bin)
+    {
+        showing = bin?.Id;
+        if (Value?.Id != bin?.Id)
+        {
+            await ValueChanged.InvokeAsync(bin);
+        }
+    }
+}

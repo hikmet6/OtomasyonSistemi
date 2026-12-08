@@ -1,0 +1,45 @@
+@inject IPartiesClient Parties
+
+@* The party box of the stock forms (issue 11): the customer list or the supplier list opens after three characters;
+   passive cards are not offered. *@
+<MudAutocomplete T="PartyListItem" Value="Value" ValueChanged="ValueChanged" Label="@Label" Clearable="true" Disabled="Disabled"
+                 SearchFunc="SearchAsync" ToStringFunc="@(p => p is null ? string.Empty : $"{p.Title} ({p.Code})")"
+                 MinCharacters="PartySearch.MinLength" DebounceInterval="250" Strict="false"
+                 HelperText="@Helper" Error="@(Error is not null)" ErrorText="@Error"
+                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+
+@code {
+    [Parameter]
+    public PartyListItem? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<PartyListItem?> ValueChanged { get; set; }
+
+    /// <summary><see cref="PartyRoles.Customer"/> or <see cref="PartyRoles.Supplier"/>.</summary>
+    [Parameter, EditorRequired]
+    public string Role { get; set; } = PartyRoles.Customer;
+
+    [Parameter]
+    public string? Label { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private string Helper => Role == PartyRoles.Supplier
+        ? $"Tedarikçi adı yazdıkça cari listesi açılır (en az {PartySearch.MinLength} karakter)."
+        : $"Müşteri adı yazdıkça cari listesi açılır (en az {PartySearch.MinLength} karakter).";
+
+    private async Task<IEnumerable<PartyListItem>> SearchAsync(string? text, CancellationToken cancellationToken)
+    {
+        if (text is null || text.Trim().Length < PartySearch.MinLength)
+        {
+            return [];
+        }
+
+        var result = await Parties.SearchAsync(text.Trim(), Role);
+        return result.Succeeded ? result.Value!.Where(p => p.IsActive).ToList() : [];
+    }
+}

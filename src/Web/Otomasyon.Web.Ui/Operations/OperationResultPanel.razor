@@ -1,0 +1,36 @@
+@* What a stock form shows when it was written (issue 11): a green band with what moved, "Yeni işlem" and "Ürün Ara'da gör". *@
+<MudAlert Severity="Severity.Success" Class="mb-2 op-result" Dense="true">
+    Kaydedildi: @Summary
+    @if (AlreadyPosted)
+    {
+        <span> (bu işlem daha önce kaydedilmişti; ikinci kez yazılmadı)</span>
+    }
+</MudAlert>
+<MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-3">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnNew" StartIcon="@Icons.Material.Filled.Add">Yeni işlem</MudButton>
+    @if (SearchText is { Length: > 0 } search)
+    {
+        <MudButton Variant="Variant.Outlined" Href="@SearchNames.SearchUrl(search)" StartIcon="@Icons.Material.Filled.Search">Ürün Ara'da gör</MudButton>
+    }
+    @ChildContent
+</MudStack>
+
+@code {
+    /// <summary>"AA01 · Açık · 3 adet" (<see cref="OperationTexts.Summary"/>).</summary>
+    [Parameter, EditorRequired]
+    public string Summary { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool AlreadyPosted { get; set; }
+
+    [Parameter]
+    public EventCallback OnNew { get; set; }
+
+    /// <summary>The internal code Ürün Ara opens with; no button when null.</summary>
+    [Parameter]
+    public string? SearchText { get; set; }
+
+    /// <summary>More buttons (e.g. "Ayırmayı aç").</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

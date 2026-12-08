@@ -1,0 +1,71 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Operations;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>The texts and readings the stock operation screens share (issue 11). Pure.</summary>
+public sealed class OperationTextsTests
+{
+    [Theory]
+    [InlineData("aa01", "DEPO1", "B:DEPO1:AA01", null)]
+    [InlineData(" gelenler ", "DEPO1", "B:DEPO1:GELENLER", null)]
+    [InlineData("b:depo1:aa02", "DEPO1", "B:DEPO1:AA02", null)]
+    [InlineData("B:MAGAZA:AA02", "DEPO1", null, BinInput.OtherLocation)]
+    [InlineData("B:DEPO1", "DEPO1", null, BinInput.UnreadableLabel)]
+    [InlineData("AA01", null, null, BinInput.NoLocation)]
+    [InlineData("B:MAGAZA:AB01", null, "B:MAGAZA:AB01", null)]
+    [InlineData("  ", "DEPO1", null, null)]
+    public void A_bin_box_reads_a_code_of_its_location_or_a_label(string text, string? branchCode, string? label, string? error)
+    {
+        Assert.Equal((label, error), BinInput.Read(text, branchCode));
+    }
+
+    [Fact]
+    public void A_code_with_an_i_is_uppercased_without_the_Turkish_dotted_capital()
+    {
+        Assert.Equal("B:DEPO1:BI01", BinInput.Read("bi01", "DEPO1").Label);
+    }
+
+    [Theory]
+    [InlineData("lines[0].quantity", 0)]
+    [InlineData("lines[12].toBinId", 12)]
+    [InlineData("lines[3]", 3)]
+    [InlineData("partyId", null)]
+    [InlineData("idempotencyKey", null)]
+    public void The_line_of_a_field_is_read_from_its_name(string field, int? line)
+    {
+        Assert.Equal(line, OperationTexts.LineOf(field));
+    }
+
+    [Fact]
+    public void A_failure_splits_into_header_and_line_messages()
+    {
+        var failure = new ApiResult
+        {
+            Errors = ["Müşteri seçin.", "Miktar sıfırdan büyük olmalı."],
+            Fields = new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["partyId"] = ["Müşteri seçin."],
+                ["lines[1].quantity"] = ["Miktar sıfırdan büyük olmalı."],
+            },
+        };
+
+        Assert.Equal(["Müşteri seçin."], OperationTexts.HeaderErrors(failure));
+        Assert.Equal(["Miktar sıfırdan büyük olmalı."], OperationTexts.LineErrors(failure, 1));
+        Assert.Empty(OperationTexts.LineErrors(failure, 0));
+        Assert.Equal(1, OperationTexts.ShortLine(failure));
+        Assert.Equal(["Bir hata"], OperationTexts.HeaderErrors(ApiResult.Failed(["Bir hata"])));
+    }
+
+    [Fact]
+    public void The_texts_are_Turkish()
+    {
+        Assert.Equal("Rafta 3 adet var, 5 adet istendi.", OperationTexts.Insufficient(3, 5, "adet"));
+        Assert.Equal("Rafta 2,5 var, 4 istendi.", OperationTexts.Insufficient(2.5m, 4, string.Empty));
+        Assert.Equal("Süresi doldu · 3 gün", OperationTexts.ExpiredFor(new DateOnly(2026, 12, 5), new DateOnly(2026, 12, 8)));
+        Assert.Equal("125,00", OperationTexts.Price(125));
+        Assert.Equal("03.11.2026", OperationTexts.Date(new DateOnly(2026, 11, 3)));
+        Assert.Equal("Gelenler", OperationTexts.BinName(new BinInfo(Guid.NewGuid(), Guid.NewGuid(), "DEPO1", BinKind.Incoming, "GELENLER", null, true, true)));
+    }
+}
