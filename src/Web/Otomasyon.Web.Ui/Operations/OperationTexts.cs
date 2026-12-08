@@ -41,8 +41,17 @@ public static partial class OperationTexts
         LinePattern().Match(field) is { Success: true } match ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
 
     /// <summary>The messages of a failure that belong to no line (shown above the form).</summary>
-    public static IReadOnlyList<string> HeaderErrors(ApiResult result) =>
-        result.Fields.Count == 0 ? result.Errors : [.. result.Fields.Where(f => LineOf(f.Key) is null).SelectMany(f => f.Value)];
+    public static IReadOnlyList<string> HeaderErrors(ApiResult result, IReadOnlyCollection<string>? shownElsewhere = null) =>
+        result.Fields.Count == 0
+            ? result.Errors
+            : [.. result.Fields.Where(f => LineOf(f.Key) is null && shownElsewhere?.Contains(f.Key) != true).SelectMany(f => f.Value)];
+
+    /// <summary>The first message of a header field (<c>partyId</c>), to show under its box.</summary>
+    public static string? FieldError(ApiResult? result, string field) =>
+        result?.Fields.TryGetValue(field, out var messages) == true && messages.Count > 0 ? messages[0] : null;
+
+    /// <summary>The first message of a line field (<c>lines[0].toBinId</c>).</summary>
+    public static string? LineError(ApiResult? result, int line, string field) => FieldError(result, $"lines[{line}].{field}");
 
     /// <summary>The messages of a failure for one line.</summary>
     public static IReadOnlyList<string> LineErrors(ApiResult? result, int line) => result?.ErrorsOf($"lines[{line}]") ?? [];

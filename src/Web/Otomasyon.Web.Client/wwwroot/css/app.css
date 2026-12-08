@@ -171,3 +171,89 @@ code {
         padding: 4px !important;
     }
 }
+
+/* Stock operation forms (issue 11): one column on a phone, 16px inputs (no zoom), 44px touch targets, no sideways scroll. */
+.op-line input,
+.op-location input,
+.op-bin input,
+.op-product-box input {
+    font-size: 16px;
+}
+
+.op-product {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+}
+
+.op-product-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.op-product-list {
+    max-height: 360px;
+    overflow-y: auto;
+    margin-top: 4px;
+}
+
+.op-quantity {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+}
+
+.op-quantity-number {
+    flex: 1 1 120px;
+}
+
+.op-quantity-unit {
+    flex: 1 1 140px;
+}
+
+.op-quantity-base {
+    padding-top: 14px;
+    white-space: nowrap;
+}
+
+.op-quantity-large input {
+    font-size: 28px !important;
+    text-align: center;
+}
+
+.op-currency {
+    max-width: 120px;
+}
+
+.op-suggestions td,
+.op-suggestions th {
+    padding: 2px 8px !important;
+}
+
+.op-save,
+.op-action {
+    min-height: 44px;
+    min-width: 120px;
+}
+
+.op-quick-actions .mud-button-root {
+    min-height: 56px;
+    font-size: 1.05rem;
+}
+
+.op-expired-row td {
+    background-color: rgba(244, 67, 54, 0.06);
+}
+
+@media (max-width: 600px) {
+    .op-save,
+    .op-action {
+        width: 100%;
+    }
+
+    .op-suggestions {
+        overflow-x: auto;
+    }
+}

@@ -1,0 +1,413 @@
+@page "/stok-cikis"
+@attribute [Authorize]
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject IReservationsClient Reservations
+@inject IStockClient Stock
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+
+<PageTitle>Stok Çıkış</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-3">Stok Çıkış</MudText>
+
+@if (tabs.Count == 0 && !session.Loading)
+{
+    <MudAlert Severity="Severity.Warning">Stok çıkışı yetkiniz yok.</MudAlert>
+}
+else
+{
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4">
+            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" Disabled="busy" />
+        </MudItem>
+    </MudGrid>
+
+    @if (tabs.Count > 1)
+    {
+        <MudTabs ActivePanelIndex="tabs.IndexOf(tab)" ActivePanelIndexChanged="TabChangedAsync" Elevation="0" Class="mb-2" ApplyEffectsToContainer="true">
+            @foreach (var each in tabs)
+            {
+                <MudTabPanel Text="@TabName(each)" Disabled="@(each == ExitTab.Reserve && !ReserveOpen)" ToolTip="@(each == ExitTab.Reserve && !ReserveOpen ? ClosedAreaHint : null)" />
+            }
+        </MudTabs>
+    }
+    @if (tab == ExitTab.Reserve && !ReserveOpen && session.Branch is not null)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@ClosedAreaHint</MudAlert>
+    }
+
+    @if (saved is { } done)
+    {
+        <OperationResultPanel Summary="@summary" AlreadyPosted="done.AlreadyPosted" OnNew="NewForm" SearchText="@searchText">
+            @if (reservationId is { } opened)
+            {
+                <MudButton Variant="Variant.Outlined" Href="@($"/ayrilanlar/{opened}")" StartIcon="@Icons.Material.Filled.BookmarkAdded">Ayırmayı aç</MudButton>
+            }
+        </OperationResultPanel>
+    }
+    else
+    {
+        <MudGrid Spacing="2" Class="mb-2">
+            @if (tab is ExitTab.Sale or ExitTab.Reserve)
+            {
+                <MudItem xs="12" sm="6">
+                    <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync"
+                                 Error="@OperationTexts.FieldError(failure, "partyId")" />
+                </MudItem>
+            }
+            @if (tab == ExitTab.Waste)
+            {
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               Error="@(OperationTexts.FieldError(failure, "reasonId") is not null)" ErrorText="@OperationTexts.FieldError(failure, "reasonId")">
+                        @foreach (var reason in wasteReasons)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            }
+            @if (tab == ExitTab.Reserve)
+            {
+                <MudItem xs="12" sm="3">
+                    <MudDatePicker @bind-Date="expiresAt" Label="Ayırma süresi (son gün)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   Error="@(OperationTexts.FieldError(failure, "expiresAt") is not null)" ErrorText="@OperationTexts.FieldError(failure, "expiresAt")" />
+                </MudItem>
+            }
+            <MudItem xs="12" sm="@(tab == ExitTab.Reserve ? 3 : 6)">
+                <MudTextField T="string" @bind-Value="note" Label="@(NoteRequired ? "Açıklama (bu gerekçede zorunlu)" : "Not")" MaxLength="500"
+                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
+            </MudItem>
+        </MudGrid>
+
+        @for (var i = 0; i < lines.Count; i++)
+        {
+            var index = i;
+            var line = lines[index];
+            <MudPaper Outlined="true" Class="pa-2 mb-2 op-line">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="6">
+                        <ProductPicker Value="line.Product" ValueChanged="form => ProductChosenAsync(line, form)" BranchId="session.Branch?.BranchId"
+                                       AutoFocus="index == 0" Error="@OperationTexts.LineError(failure, index, "productId")" />
+                        <ExitStockInfo Line="line" Session="session" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6" md="3">
+                        <QuantityField Form="line.Product" Quantity="line.Quantity" QuantityChanged="q => QuantityChangedAsync(line, q)"
+                                       UnitId="line.UnitId" UnitIdChanged="u => UnitChangedAsync(line, u)"
+                                       Error="@(OperationTexts.LineError(failure, index, "quantity") ?? OperationTexts.LineError(failure, index, "unitId"))" />
+                    </MudItem>
+                    @if (tab == ExitTab.Sale && canPrice)
+                    {
+                        <MudItem xs="12" sm="6" md="3">
+                            <MudStack Row="true" Spacing="1">
+                                <MudNumericField T="decimal?" @bind-Value="line.UnitPrice" Label="Birim fiyat" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                 Error="@(OperationTexts.LineError(failure, index, "unitPrice") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "unitPrice")" />
+                                <MudSelect T="string" @bind-Value="line.Currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" Class="op-currency">
+                                    @foreach (var currency in OperationTexts.Currencies)
+                                    {
+                                        <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudStack>
+                            @if (line.Currency != OperationTexts.DefaultCurrency)
+                            {
+                                <MudNumericField T="decimal?" @bind-Value="line.Rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                 Error="@(OperationTexts.LineError(failure, index, "rate") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "rate")" />
+                            }
+                            @if (line.LastPrice is { } last)
+                            {
+                                <MudText Typo="Typo.caption" Class="op-last-price">
+                                    Son satış: @OperationTexts.Price(last.UnitPrice) @OperationTexts.CurrencySymbol(last.Currency) / @line.UnitName(last.UnitId) · @OperationTexts.Date(last.Date)
+                                </MudText>
+                            }
+                        </MudItem>
+                    }
+                    <MudItem xs="12">
+                        <PickChoice Line="line" Session="session" Error="@OperationTexts.LineError(failure, index, "fromBinId")" ChooseChanged="() => SuggestAsync(line)" />
+                    </MudItem>
+                    @if (lines.Count > 1)
+                    {
+                        <MudItem xs="12" Class="d-flex justify-end">
+                            <MudButton Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="() => lines.Remove(line)">Satırı sil</MudButton>
+                        </MudItem>
+                    }
+                </MudGrid>
+            </MudPaper>
+        }
+
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" />
+
+        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLine" Disabled="busy">Satır ekle</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(busy || session.Branch is null || (tab == ExitTab.Reserve && !ReserveOpen))" Class="op-save">
+                @(busy ? "Kaydediliyor…" : SaveText)
+            </MudButton>
+        </MudStack>
+    }
+}
+
+@code {
+    private const string ClosedAreaHint = "Bu lokasyonda Ayrılanlar alanı kapalı.";
+
+    private static readonly string[] shownElsewhere = ["partyId", "reasonId", "note", "expiresAt"];
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    /// <summary>The tab to open (?sekme=ayir from Ayrılanlar' "Yeni ayırma").</summary>
+    [SupplyParameterFromQuery(Name = "sekme")]
+    public string? Sekme { get; set; }
+
+    private OperationSession session = null!;
+    private readonly IdempotencyKeyHolder keys = new();
+    private List<ExitTab> tabs = [];
+    private ExitTab tab;
+    private bool canPrice;
+    private PartyListItem? customer;
+    private Guid? reasonId;
+    private IReadOnlyList<StockReasonInfo> wasteReasons = [];
+    private DateTime? expiresAt;
+    private string? note;
+    private List<OperationLineModel> lines = [];
+    private ApiResult? failure;
+    private StockOperationResult? saved;
+    private Guid? reservationId;
+    private string summary = string.Empty;
+    private string? searchText;
+    private bool busy;
+
+    private enum ExitTab
+    {
+        Sale,
+        Reserve,
+        Waste,
+        InternalUse,
+    }
+
+    private bool ReserveOpen => session.Branch is null || session.ReservedAreaOpen;
+
+    private bool NoteRequired => tab == ExitTab.Waste && wasteReasons.FirstOrDefault(r => r.Id == reasonId)?.RequiresNote == true;
+
+    private string SaveText => tab == ExitTab.Reserve ? "Ayır" : "Kaydet";
+
+    /// <summary>The line a refusal for lack of stock was about.</summary>
+    private OperationLineModel? ShortLine => failure is { Available: not null } f && OperationTexts.ShortLine(f) is var i && i < lines.Count ? lines[i] : null;
+
+    private static string TabName(ExitTab tab) => tab switch
+    {
+        ExitTab.Sale => "Sat",
+        ExitTab.Reserve => "Müşteri için ayır",
+        ExitTab.Waste => "Fire",
+        _ => "İç kullanım",
+    };
+
+    private static string PermissionOf(ExitTab tab) => tab switch
+    {
+        ExitTab.Sale => InventoryPermissions.StockExitSell,
+        ExitTab.Reserve => InventoryPermissions.ReservationsCreate,
+        ExitTab.Waste => InventoryPermissions.StockExitWaste,
+        _ => InventoryPermissions.StockExitInternalUse,
+    };
+
+    private static StockOperationKind KindOf(ExitTab tab) => tab switch
+    {
+        ExitTab.Sale => StockOperationKind.Sale,
+        ExitTab.Waste => StockOperationKind.Waste,
+        _ => StockOperationKind.InternalUse,
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = new OperationSession(Inventory, Operations, Location);
+        var user = (await AuthState).User;
+        canPrice = user.HasPermission(InventoryPermissions.PriceView);
+        tabs = [.. Enum.GetValues<ExitTab>().Where(t => user.HasPermission(PermissionOf(t)))];
+        tab = Sekme == "ayir" && tabs.Contains(ExitTab.Reserve) ? ExitTab.Reserve : tabs.FirstOrDefault();
+        NewForm();
+        await session.LoadAsync();
+        wasteReasons = tabs.Contains(ExitTab.Waste) ? await session.ReasonsAsync(StockReasonScope.Waste) : [];
+    }
+
+    private async Task TabChangedAsync(int index)
+    {
+        tab = tabs[index];
+        failure = null;
+        saved = null;
+        await LastPricesAsync();
+    }
+
+    private async Task LocationChangedAsync()
+    {
+        failure = null;
+        foreach (var line in lines)
+        {
+            line.FromBin = null;
+            await SuggestAsync(line);
+        }
+    }
+
+    private async Task CustomerChangedAsync(PartyListItem? value)
+    {
+        customer = value;
+        await LastPricesAsync();
+    }
+
+    private async Task ProductChosenAsync(OperationLineModel line, ProductStockForm? form)
+    {
+        line.Product = form;
+        line.UnitId = null;
+        line.FromBin = null;
+        line.Levels = null;
+        line.LastPrice = null;
+        line.Suggestions = [];
+        if (form is null)
+        {
+            return;
+        }
+
+        var stock = await Stock.GetProductStockAsync(form.ProductId);
+        line.Levels = stock.Value?.Levels;
+        await SuggestAsync(line);
+        await LastPriceAsync(line);
+    }
+
+    private async Task QuantityChangedAsync(OperationLineModel line, decimal? quantity)
+    {
+        line.Quantity = quantity;
+        await SuggestAsync(line);
+    }
+
+    private async Task UnitChangedAsync(OperationLineModel line, Guid? unitId)
+    {
+        line.UnitId = unitId;
+        await SuggestAsync(line);
+    }
+
+    /// <summary>The shelves the smart pick would take the line from; an answer for an older state of the line is dropped.</summary>
+    private async Task SuggestAsync(OperationLineModel line)
+    {
+        var asked = line.NextVersion();
+        if (line.Product is not { } product || line.BaseQuantity is not > 0 || session.Branch is not { } branch)
+        {
+            line.Suggestions = [];
+            return;
+        }
+
+        var result = await Operations.SuggestAsync(product.ProductId, line.BaseQuantity.Value, branch.BranchId);
+        if (line.IsCurrent(asked))
+        {
+            line.Suggestions = result.Value ?? [];
+        }
+    }
+
+    private async Task LastPricesAsync()
+    {
+        foreach (var line in lines)
+        {
+            await LastPriceAsync(line);
+        }
+    }
+
+    /// <summary>"Son satış: 125,00 TL / adet · 03.11.2026", only for a user who may see prices.</summary>
+    private async Task LastPriceAsync(OperationLineModel line)
+    {
+        line.LastPrice = null;
+        if (!canPrice || tab != ExitTab.Sale || customer is null || line.Product is not { } product)
+        {
+            return;
+        }
+
+        var result = await Operations.GetLastSalePriceAsync(customer.Id, product.ProductId);
+        line.LastPrice = result.Value?.Price;
+    }
+
+    private void AddLine() => lines.Add(new OperationLineModel());
+
+    private void NewForm()
+    {
+        lines = [new OperationLineModel()];
+        customer = null;
+        reasonId = null;
+        note = null;
+        expiresAt = DateTime.Today.AddDays(7);
+        failure = null;
+        saved = null;
+        reservationId = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy || session.Branch is not { } branch)
+        {
+            return;
+        }
+
+        busy = true;
+        failure = null;
+        var trimmed = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (tab == ExitTab.Reserve)
+        {
+            var request = new CreateReservationRequest(
+                null, branch.BranchId, customer?.Id ?? Guid.Empty, expiresAt is { } day ? DateOnly.FromDateTime(day) : null, trimmed,
+                [.. lines.Select(l => l.ToReserveLine())]);
+            var result = await Reservations.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
+            busy = false;
+            if (!result.Succeeded)
+            {
+                await FailedAsync(result);
+                return;
+            }
+
+            Saved(result.Value!.Operation);
+            reservationId = result.Value.Reservation.Header.Id;
+            summary = $"{result.Value.Reservation.Header.Code} · {summary}";
+            return;
+        }
+
+        var kind = KindOf(tab);
+        var operation = new StockOperationRequest(
+            null,
+            [.. lines.Select(l => l.ToLine(kind, canPrice))],
+            branch.BranchId,
+            PartyId: tab == ExitTab.Sale ? customer?.Id : null,
+            ReasonId: tab == ExitTab.Waste ? reasonId : null,
+            Note: trimmed);
+        var written = await Operations.PostAsync(kind, operation with { IdempotencyKey = keys.KeyFor(operation) });
+        busy = false;
+        if (!written.Succeeded)
+        {
+            await FailedAsync(written);
+            return;
+        }
+
+        Saved(written.Value!);
+    }
+
+    private void Saved(StockOperationResult result)
+    {
+        keys.Succeeded();
+        saved = result;
+        summary = OperationTexts.Summary(result, session.BinCode, session.Lookups, UnitOf);
+        searchText = lines.FirstOrDefault(l => l.Product is not null)?.Product!.InternalCode;
+    }
+
+    /// <summary>A refusal for lack of stock brings the suggestions up to date (the band says how much there is).</summary>
+    private async Task FailedAsync(ApiResult result)
+    {
+        failure = result;
+        if (result.Available is not null)
+        {
+            foreach (var line in lines)
+            {
+                await SuggestAsync(line);
+            }
+        }
+    }
+
+    private string UnitOf(Guid productId) => lines.FirstOrDefault(l => l.Product?.ProductId == productId)?.BaseUnitName ?? string.Empty;
+}

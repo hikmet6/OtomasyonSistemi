@@ -1,0 +1,104 @@
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.Web.Ui.Operations;
+
+/// <summary>
+/// What every stock operation screen loads once (issue 11): the locations the user may operate at and the one chosen
+/// (<see cref="LocationPreference"/> order), the storage conditions, the bins and areas of the chosen location, and the
+/// reason lists. One operation is one location; the screens never mix two.
+/// </summary>
+public sealed class OperationSession(IInventoryClient inventory, IStockOperationsClient operations, LocationPreference location)
+{
+    private readonly Dictionary<StockReasonScope, IReadOnlyList<StockReasonInfo>> reasons = [];
+
+    /// <summary>Every location whose bins the user may see; the ones they may operate at are <see cref="Branches"/>.</summary>
+    public IReadOnlyList<BinBranchSummary> Visible { get; private set; } = [];
+
+    public IReadOnlyList<BinBranchSummary> Branches { get; private set; } = [];
+
+    public BinBranchSummary? Branch { get; private set; }
+
+    public IReadOnlyList<StorageConditionInfo> Conditions { get; private set; } = [];
+
+    public StockLookups Lookups { get; private set; } = StockLookups.Empty;
+
+    /// <summary>The bins and areas of the chosen location.</summary>
+    public IReadOnlyDictionary<Guid, BinInfo> Bins { get; private set; } = new Dictionary<Guid, BinInfo>();
+
+    public bool Loading { get; private set; } = true;
+
+    public string? Error { get; private set; }
+
+    /// <summary>The conditions a form offers: the active ones, by priority.</summary>
+    public IEnumerable<StorageConditionInfo> ActiveConditions => Conditions.Where(c => c.IsActive).OrderBy(c => c.Priority);
+
+    /// <summary>The condition an entry starts with (Kutulu, the default of 10-S2).</summary>
+    public Guid? DefaultConditionId => (Conditions.FirstOrDefault(c => c.IsDefault) ?? Conditions.FirstOrDefault(c => !c.IsUnspecified))?.Id;
+
+    public BinInfo? Area(BinKind kind) => Bins.Values.FirstOrDefault(b => b.Kind == kind);
+
+    /// <summary>Whether the chosen location keeps reservations (its Ayrılanlar area is enabled).</summary>
+    public bool ReservedAreaOpen => Area(BinKind.Reserved) is { Enabled: true };
+
+    public string? BinCode(Guid id) => Bins.TryGetValue(id, out var bin) ? OperationTexts.BinName(bin) : null;
+
+    public string BranchName(Guid id) => Visible.FirstOrDefault(b => b.BranchId == id) is { } branch ? $"{branch.Name} ({branch.Code})" : "Başka lokasyon";
+
+    public async Task LoadAsync()
+    {
+        var branchCall = inventory.GetBinBranchesAsync();
+        var conditionCall = inventory.GetStorageConditionsAsync();
+        await Task.WhenAll(branchCall, conditionCall);
+        var (branchList, conditions) = (branchCall.Result, conditionCall.Result);
+        Visible = branchList.Succeeded ? branchList.Value! : [];
+        Branches = [.. Visible.Where(b => b.CanOperate)];
+        Error = branchList.Succeeded ? null : branchList.ErrorText;
+        Conditions = conditions.Succeeded ? conditions.Value! : [];
+        Lookups = new StockLookups(
+            Visible.ToDictionary(b => b.BranchId, b => new StockBranchSummary(b.BranchId, b.Code, b.Name)),
+            Conditions.ToDictionary(c => c.Id),
+            new Dictionary<Guid, UnitSummary>());
+        var initial = await location.InitialAsync([.. Branches.Select(b => b.BranchId)]) ?? (Branches.Count == 1 ? Branches[0].BranchId : null);
+        await SetBranchAsync(initial);
+        Loading = false;
+    }
+
+    /// <summary>A location chosen on a screen: remembered for the next screen, its bins read.</summary>
+    public async Task ChooseAsync(Guid? branchId)
+    {
+        await location.RememberAsync(branchId);
+        await SetBranchAsync(branchId);
+    }
+
+    /// <summary>The active reasons of a scope, read once per screen.</summary>
+    public async Task<IReadOnlyList<StockReasonInfo>> ReasonsAsync(StockReasonScope scope)
+    {
+        if (reasons.TryGetValue(scope, out var known))
+        {
+            return known;
+        }
+
+        var result = await operations.GetReasonsAsync(scope);
+        return reasons[scope] = result.Succeeded ? result.Value! : [];
+    }
+
+    /// <summary>The bins again, after something may have changed them (a Hasarlı list, a shelf made passive).</summary>
+    public Task RefreshBinsAsync() => SetBranchAsync(Branch?.BranchId);
+
+    private async Task SetBranchAsync(Guid? branchId)
+    {
+        Branch = Branches.FirstOrDefault(b => b.BranchId == branchId);
+        if (Branch is null)
+        {
+            Bins = new Dictionary<Guid, BinInfo>();
+            return;
+        }
+
+        var bins = await inventory.GetBinsAsync(Branch.BranchId);
+        Bins = bins.Succeeded ? bins.Value!.ToDictionary(b => b.Id) : new Dictionary<Guid, BinInfo>();
+        Error = bins.Succeeded ? Error : bins.ErrorText;
+    }
+}

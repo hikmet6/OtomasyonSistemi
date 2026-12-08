@@ -1,0 +1,37 @@
+@* The location of a stock operation screen (issue 11): only the ones the user may operate at; one operation is one location. *@
+@if (Session.Branches.Count == 0 && !Session.Loading)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-2">İşlem yapabileceğiniz bir lokasyon yok. Lokasyon erişimini yöneticiden isteyin.</MudAlert>
+}
+else
+{
+    <MudSelect T="Guid?" Value="Session.Branch?.BranchId" ValueChanged="ChooseAsync" Label="Lokasyon" Variant="Variant.Outlined"
+               Margin="Margin.Dense" Class="@("op-location " + Class)" AnchorOrigin="Origin.BottomCenter" Disabled="Disabled"
+               Error="@(Session.Branch is null && !Session.Loading)" ErrorText="Lokasyonu seçin.">
+        @foreach (var branch in Session.Branches)
+        {
+            <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+        }
+    </MudSelect>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public OperationSession Session { get; set; } = null!;
+
+    /// <summary>Raised after the location changed and its bins were read.</summary>
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    private async Task ChooseAsync(Guid? branchId)
+    {
+        await Session.ChooseAsync(branchId);
+        await OnChanged.InvokeAsync();
+    }
+}

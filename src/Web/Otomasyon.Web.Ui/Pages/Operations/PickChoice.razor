@@ -1,0 +1,74 @@
+@* The shelf of an exit line (issue 11): "Otomatik (önerilen)" by default, with the smart pick's shelves (shelf, condition,
+   receipt date, how much it takes of how much is there); "Raf seç" names the shelf by hand. *@
+@if (Line.Product is { } product)
+{
+    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+        <MudText Typo="Typo.body2"><b>Raf:</b> @(Line.ChooseBin ? "elle seçilen" : "Otomatik (önerilen)")</MudText>
+        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="ToggleAsync">@(Line.ChooseBin ? "Otomatik öneriye dön" : "Raf seç")</MudButton>
+    </MudStack>
+    @if (Line.ChooseBin)
+    {
+        <div class="op-pick-bin">
+            <BinPicker @bind-Value="Line.FromBin" BranchId="Session.Branch?.BranchId" BranchCode="@Session.Branch?.Code" Label="Kaynak raf" AllowInactive="true"
+                       Error="@Error" />
+        </div>
+    }
+    else
+    {
+        @if (Error is { } message)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Error">@message</MudText>
+        }
+        @if (Line.Suggestions.Count > 0)
+        {
+            <MudSimpleTable Dense="true" Elevation="0" Class="op-suggestions">
+                <thead>
+                    <tr><th>Raf</th><th>Muhafaza</th><th>Giriş</th><th class="text-right">Alınacak / var</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var suggestion in Line.Suggestions)
+                    {
+                        <tr>
+                            <td>@suggestion.BinCode</td>
+                            <td>@Session.Lookups.ConditionName(suggestion.ConditionId)</td>
+                            <td>@OperationTexts.Date(suggestion.ReceiptDate)</td>
+                            <td class="text-right">@SearchNames.Number(suggestion.Take) / @SearchNames.Number(suggestion.Available) @product.BaseUnitName</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+            @if (Line.BaseQuantity is { } wanted && Line.Suggestions.Sum(s => s.Take) < wanted)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Warning">
+                    Önerilen raflarda @SearchNames.Number(Line.Suggestions.Sum(s => s.Take)) @product.BaseUnitName var; @SearchNames.Number(wanted) istendi.
+                </MudText>
+            }
+        }
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public OperationLineModel Line { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public OperationSession Session { get; set; } = null!;
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    /// <summary>Raised when the user switches between the suggestion and a shelf of their own.</summary>
+    [Parameter]
+    public EventCallback ChooseChanged { get; set; }
+
+    private async Task ToggleAsync()
+    {
+        Line.ChooseBin = !Line.ChooseBin;
+        if (!Line.ChooseBin)
+        {
+            Line.FromBin = null;
+        }
+
+        await ChooseChanged.InvokeAsync();
+    }
+}

@@ -5,7 +5,7 @@
     {
         <MudAlert Severity="Severity.Warning" Class="mb-2">@OperationTexts.Insufficient(available, requested, Unit ?? string.Empty)</MudAlert>
     }
-    @foreach (var message in OperationTexts.HeaderErrors(failure).Distinct())
+    @foreach (var message in OperationTexts.HeaderErrors(failure, ShownElsewhere).Distinct())
     {
         <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@message</MudAlert>
     }
@@ -21,4 +21,8 @@
 
     [Parameter]
     public string? Unit { get; set; }
+
+    /// <summary>Header fields whose message the form shows under their own box.</summary>
+    [Parameter]
+    public IReadOnlyCollection<string>? ShownElsewhere { get; set; }
 }

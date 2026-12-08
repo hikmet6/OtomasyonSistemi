@@ -1,0 +1,263 @@
+@page "/stok-giris"
+@attribute [Authorize]
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject LocationPreference Location
+
+<PageTitle>Stok Giriş</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-3">Stok Giriş</MudText>
+
+@if (kinds.Count == 0 && !session.Loading)
+{
+    <MudAlert Severity="Severity.Warning">Stok girişi yetkiniz yok.</MudAlert>
+}
+else
+{
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4">
+            <OperationLocationSelect Session="session" OnChanged="LocationChanged" Disabled="busy" />
+        </MudItem>
+    </MudGrid>
+
+    @if (kinds.Count > 1)
+    {
+        <MudTabs ActivePanelIndex="kinds.IndexOf(kind)" ActivePanelIndexChanged="TabChanged" Elevation="0" Class="mb-2" ApplyEffectsToContainer="true">
+            @foreach (var each in kinds)
+            {
+                <MudTabPanel Text="@(each == StockOperationKind.Entry ? "Alış girişi" : "Düzeltme girişi")" />
+            }
+        </MudTabs>
+    }
+
+    @if (saved is { } done)
+    {
+        <OperationResultPanel Summary="@summary" AlreadyPosted="done.AlreadyPosted" OnNew="NewForm" SearchText="@searchText" />
+    }
+    else
+    {
+        <MudGrid Spacing="2" Class="mb-2">
+            @if (kind == StockOperationKind.Entry)
+            {
+                <MudItem xs="12" sm="6">
+                    <PartyPicker Role="@PartyRoles.Supplier" Label="Tedarikçi" @bind-Value="supplier" Error="@OperationTexts.FieldError(failure, "supplierId")" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" @bind-Value="note" Label="Fatura / irsaliye no ya da not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+            }
+            else
+            {
+                <MudItem xs="12">
+                    <MudAlert Severity="Severity.Info" Dense="true">Sistemde olmayan ama rafta bulunan mal için; her düzeltme kayıt altındadır.</MudAlert>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               Error="@(OperationTexts.FieldError(failure, "reasonId") is not null)" ErrorText="@OperationTexts.FieldError(failure, "reasonId")">
+                        @foreach (var reason in reasons)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" @bind-Value="note" Label="@(NoteRequired ? "Açıklama (bu gerekçede zorunlu)" : "Açıklama")" MaxLength="500"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
+                </MudItem>
+            }
+        </MudGrid>
+
+        @for (var i = 0; i < lines.Count; i++)
+        {
+            var index = i;
+            var line = lines[index];
+            <MudPaper Outlined="true" Class="pa-2 mb-2 op-line">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="5">
+                        <ProductPicker Value="line.Product" ValueChanged="form => ProductChosen(line, form)" BranchId="session.Branch?.BranchId"
+                                       AutoFocus="index == 0" Error="@OperationTexts.LineError(failure, index, "productId")" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6" md="4">
+                        <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
+                                       Error="@(OperationTexts.LineError(failure, index, "quantity") ?? OperationTexts.LineError(failure, index, "unitId"))" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6" md="3">
+                        <BinPicker @bind-Value="line.ToBin" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Raf"
+                                   HelperText="Gelenler de seçilebilir" Error="@OperationTexts.LineError(failure, index, "toBinId")" />
+                    </MudItem>
+                    @if (line.Product is { TracksStorageCondition: true })
+                    {
+                        <MudItem xs="12" sm="6" md="3">
+                            <MudSelect T="Guid?" @bind-Value="line.ToConditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                       Error="@(OperationTexts.LineError(failure, index, "toConditionId") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "toConditionId")">
+                                @foreach (var condition in session.ActiveConditions)
+                                {
+                                    <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                    }
+                    @if (line.Product is { AllowsLotNumber: true })
+                    {
+                        <MudItem xs="12" sm="6" md="3">
+                            <MudTextField T="string" @bind-Value="line.LotNo" Label="Lot numarası (isteğe bağlı)" MaxLength="50" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                          Error="@(OperationTexts.LineError(failure, index, "lotNo") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "lotNo")" />
+                        </MudItem>
+                    }
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudDatePicker @bind-Date="line.ReceiptDate" Label="Giriş tarihi" Editable="true" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
+                                       Variant="Variant.Outlined" Margin="Margin.Dense"
+                                       Error="@(OperationTexts.LineError(failure, index, "receiptDate") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "receiptDate")" />
+                    </MudItem>
+                    @if (kind == StockOperationKind.Entry && canCost)
+                    {
+                        <MudItem xs="6" sm="4" md="2">
+                            <MudNumericField T="decimal?" @bind-Value="line.UnitPrice" Label="Alış fiyatı" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense"
+                                             Error="@(OperationTexts.LineError(failure, index, "unitPrice") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "unitPrice")" />
+                        </MudItem>
+                        <MudItem xs="6" sm="4" md="2">
+                            <MudSelect T="string" @bind-Value="line.Currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                @foreach (var currency in OperationTexts.Currencies)
+                                {
+                                    <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        @if (line.Currency != OperationTexts.DefaultCurrency)
+                        {
+                            <MudItem xs="6" sm="4" md="2">
+                                <MudNumericField T="decimal?" @bind-Value="line.Rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                 Error="@(OperationTexts.LineError(failure, index, "rate") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "rate")" />
+                            </MudItem>
+                        }
+                    }
+                    @if (lines.Count > 1)
+                    {
+                        <MudItem xs="12" Class="d-flex justify-end">
+                            <MudButton Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="() => lines.Remove(line)">Satırı sil</MudButton>
+                        </MudItem>
+                    }
+                </MudGrid>
+            </MudPaper>
+        }
+
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+
+        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLine" Disabled="busy">Satır ekle</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(busy || session.Branch is null)" Class="op-save">
+                @(busy ? "Kaydediliyor…" : "Kaydet")
+            </MudButton>
+        </MudStack>
+    }
+}
+
+@code {
+    private static readonly string[] shownElsewhere = ["supplierId", "reasonId", "note"];
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private OperationSession session = null!;
+    private readonly IdempotencyKeyHolder keys = new();
+    private List<StockOperationKind> kinds = [];
+    private StockOperationKind kind = StockOperationKind.Entry;
+    private bool canCost;
+    private PartyListItem? supplier;
+    private Guid? reasonId;
+    private IReadOnlyList<StockReasonInfo> reasons = [];
+    private string? note;
+    private List<OperationLineModel> lines = [];
+    private ApiResult? failure;
+    private StockOperationResult? saved;
+    private string summary = string.Empty;
+    private string? searchText;
+    private bool busy;
+
+    private bool NoteRequired => reasons.FirstOrDefault(r => r.Id == reasonId)?.RequiresNote == true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = new OperationSession(Inventory, Operations, Location);
+        var user = (await AuthState).User;
+        canCost = user.HasPermission(InventoryPermissions.CostView);
+        kinds = [.. new[] { StockOperationKind.Entry, StockOperationKind.Adjustment }.Where(k => user.HasPermission(StockOperationRoutes.PermissionOf(k)))];
+        kind = kinds.FirstOrDefault();
+        NewForm();
+        await session.LoadAsync();
+        reasons = kinds.Contains(StockOperationKind.Adjustment) ? await session.ReasonsAsync(StockReasonScope.Adjustment) : [];
+    }
+
+    private void TabChanged(int index)
+    {
+        kind = kinds[index];
+        failure = null;
+        saved = null;
+    }
+
+    private void LocationChanged()
+    {
+        // A shelf belongs to one location: the lines start their shelves again.
+        foreach (var line in lines)
+        {
+            line.ToBin = null;
+        }
+
+        failure = null;
+    }
+
+    private void ProductChosen(OperationLineModel line, ProductStockForm? form)
+    {
+        line.Product = form;
+        line.UnitId = null;
+        line.LotNo = null;
+        line.ToConditionId = form is { TracksStorageCondition: true } ? session.DefaultConditionId : null;
+    }
+
+    private void AddLine() => lines.Add(new OperationLineModel { ToBin = lines.LastOrDefault()?.ToBin });
+
+    private void NewForm()
+    {
+        lines = [new OperationLineModel()];
+        supplier = null;
+        reasonId = null;
+        note = null;
+        failure = null;
+        saved = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy || session.Branch is not { } branch)
+        {
+            return;
+        }
+
+        var request = new StockOperationRequest(
+            null,
+            [.. lines.Select(l => l.ToLine(kind, canCost))],
+            branch.BranchId,
+            SupplierId: kind == StockOperationKind.Entry ? supplier?.Id : null,
+            ReasonId: kind == StockOperationKind.Adjustment ? reasonId : null,
+            Note: string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        busy = true;
+        failure = null;
+        var result = await Operations.PostAsync(kind, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            failure = result;
+            return;
+        }
+
+        keys.Succeeded();
+        saved = result.Value!;
+        summary = OperationTexts.Summary(saved, session.BinCode, session.Lookups, UnitOf);
+        searchText = lines.FirstOrDefault(l => l.Product is not null)?.Product!.InternalCode;
+    }
+
+    private string UnitOf(Guid productId) => lines.FirstOrDefault(l => l.Product?.ProductId == productId)?.BaseUnitName ?? string.Empty;
+}
