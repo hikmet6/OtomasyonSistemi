@@ -29,6 +29,8 @@ public sealed class OperationRulesTests
         StockOperation.MarkDamaged => new("k", [new(Product, 1, FromBinId: Bin)]),
         StockOperation.Restore => new("k", [new(Product, 1, ToBinId: OtherBin, ToConditionId: Condition)], Branch),
         StockOperation.Reserve => new("k", [new(Product, 1)], Branch, PartyId: Party),
+        StockOperation.Deliver => new("k", [new(Product, 1, UnitPrice: 130, Currency: "EUR")], Branch, PartyId: Party, Note: "teslim"),
+        StockOperation.Unreserve => new("k", [new(Product, 1, ToBinId: Bin)], Branch),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
 
@@ -58,6 +60,8 @@ public sealed class OperationRulesTests
                 (MovementKind.MarkDamaged, InventoryPermissions.DamagedMark),
                 (MovementKind.RestoreFromDamaged, InventoryPermissions.DamagedRestore),
                 (MovementKind.Reserve, InventoryPermissions.ReservationsCreate),
+                (MovementKind.Deliver, InventoryPermissions.ReservationsDeliver),
+                (MovementKind.Unreserve, InventoryPermissions.ReservationsCancel),
             ],
             OperationRules.All.Select(s => (s.Kind, s.Permission)));
     }
@@ -263,5 +267,21 @@ public sealed class OperationRulesTests
         Assert.Equal("lines", OperationRules.Check(spec, request with { Lines = [] })?.Field);
         Assert.Equal("lines", OperationRules.Check(spec, request with { Lines = null! })?.Field);
         Assert.Equal("lines[1].productId", OperationRules.Check(spec, request with { Lines = [request.Lines[0], request.Lines[0] with { ProductId = Guid.Empty }] })?.Field);
+    }
+
+    [Fact]
+    public void A_delivery_and_a_return_take_from_the_reservation_itself_and_only_a_delivery_takes_a_price()
+    {
+        var deliver = OperationRules.For(StockOperation.Deliver);
+        var unreserve = OperationRules.For(StockOperation.Unreserve);
+        var delivery = Valid(StockOperation.Deliver);
+        var back = Valid(StockOperation.Unreserve);
+
+        Assert.Equal("lines[0].fromBinId", OperationRules.Check(deliver, delivery with { Lines = [delivery.Lines[0] with { FromBinId = Bin }] })?.Field);
+        Assert.Equal("branchId", OperationRules.Check(deliver, delivery with { BranchId = null })?.Field);
+        Assert.Equal("partyId", OperationRules.Check(deliver, delivery with { PartyId = null })?.Field);
+        Assert.Equal("lines[0].toBinId", OperationRules.Check(unreserve, back with { Lines = [back.Lines[0] with { ToBinId = null }] })?.Field);
+        Assert.Equal("lines[0].unitPrice", OperationRules.Check(unreserve, back with { Lines = [back.Lines[0] with { UnitPrice = 1 }] })?.Field);
+        Assert.Equal("partyId", OperationRules.Check(unreserve, back with { PartyId = Party })?.Field);
     }
 }

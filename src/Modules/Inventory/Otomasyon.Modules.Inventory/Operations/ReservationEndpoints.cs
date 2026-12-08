@@ -6,7 +6,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
-/// <summary>Ayrılanlar (issue 11): open a reservation, add to it, list and read it.</summary>
+/// <summary>Ayrılanlar (issue 11): open a reservation, add to it, list and read it, deliver it, cancel it, extend it.</summary>
 internal static class ReservationEndpoints
 {
     public static void Map(IEndpointRouteBuilder api)
@@ -19,6 +19,9 @@ internal static class ReservationEndpoints
         api.MapGet("/reservations", ListAsync).RequireAuthorization(view);
         api.MapGet("/reservations/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/reservations/{id:guid}", DetailAsync).RequireAuthorization(view);
+        api.MapPost("/reservations/{id:guid}/deliver", DeliverAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsDeliver));
+        api.MapPost("/reservations/{id:guid}/cancel", CancelAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsCancel));
+        api.MapPost("/reservations/{id:guid}/extend", ExtendAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsExtend));
     }
 
     private static async Task<IResult> CreateAsync(CreateReservationRequest request, ReservationService reservations, CancellationToken cancellationToken) =>
@@ -45,6 +48,21 @@ internal static class ReservationEndpoints
     private static async Task<IResult> DetailAsync(Guid id, ReservationService reservations, CancellationToken cancellationToken)
     {
         var (detail, problem) = await reservations.DetailAsync(id, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> DeliverAsync(
+        Guid id, DeliverReservationRequest request, ReservationService reservations, CancellationToken cancellationToken) =>
+        (await reservations.DeliverAsync(id, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> CancelAsync(
+        Guid id, CancelReservationRequest request, ReservationService reservations, CancellationToken cancellationToken) =>
+        (await reservations.CancelAsync(id, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> ExtendAsync(
+        Guid id, ExtendReservationRequest request, ReservationService reservations, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await reservations.ExtendAsync(id, request, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(detail);
     }
 }

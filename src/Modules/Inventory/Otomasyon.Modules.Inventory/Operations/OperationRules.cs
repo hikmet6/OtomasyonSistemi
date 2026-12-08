@@ -33,6 +33,12 @@ public enum StockOperation
 
     /// <summary>Müşteri için ayır (through the reservation endpoints).</summary>
     Reserve,
+
+    /// <summary>Teslim et: out of a reservation's Ayrılanlar balance to its customer.</summary>
+    Deliver,
+
+    /// <summary>İptal et ve rafa geri al: out of a reservation's Ayrılanlar balance back to a shelf.</summary>
+    Unreserve,
 }
 
 public enum FieldRule
@@ -56,6 +62,9 @@ internal enum SourceRule
 
     /// <summary>The location's Hasarlı, or the Hasarlı bin named.</summary>
     Damaged,
+
+    /// <summary>The document's balance in the location's Ayrılanlar (a delivery or a return); no bin is named.</summary>
+    Reserved,
 }
 
 /// <summary>Where an operation puts goods.</summary>
@@ -135,6 +144,10 @@ internal static class OperationRules
             FieldRule.Forbidden, FieldRule.Forbidden, FieldRule.Forbidden, null, FieldRule.Forbidden, SourceRule.Damaged, TargetRule.Bin, FieldRule.Optional, false),
         new(StockOperation.Reserve, MovementKind.Reserve, InventoryPermissions.ReservationsCreate,
             FieldRule.Required, FieldRule.Forbidden, FieldRule.Forbidden, null, FieldRule.Forbidden, SourceRule.Pick, TargetRule.Reserved, FieldRule.Forbidden, false),
+        new(StockOperation.Deliver, MovementKind.Deliver, InventoryPermissions.ReservationsDeliver,
+            FieldRule.Required, FieldRule.Forbidden, FieldRule.Forbidden, null, FieldRule.Optional, SourceRule.Reserved, TargetRule.None, FieldRule.Forbidden, false),
+        new(StockOperation.Unreserve, MovementKind.Unreserve, InventoryPermissions.ReservationsCancel,
+            FieldRule.Forbidden, FieldRule.Forbidden, FieldRule.Forbidden, null, FieldRule.Forbidden, SourceRule.Reserved, TargetRule.Bin, FieldRule.Forbidden, false),
     ];
 
     public static OperationSpec For(StockOperation operation) => All.Single(s => s.Operation == operation);
@@ -206,7 +219,9 @@ internal static class OperationRules
                 return (Field("fromBinId"), $"{name} kaynak raf almaz.");
             case SourceRule.Bin when line.FromBinId is null:
                 return (Field("fromBinId"), SourceRequiredMessage);
-            case SourceRule.Pick or SourceRule.Damaged when line.FromBinId is null && request.BranchId is null:
+            case SourceRule.Reserved when line.FromBinId is not null:
+                return (Field("fromBinId"), "Mal ayırmanın kendisinden alınır; raf seçilmez.");
+            case SourceRule.Pick or SourceRule.Damaged or SourceRule.Reserved when line.FromBinId is null && request.BranchId is null:
                 return ("branchId", LocationRequiredMessage);
         }
 

@@ -25,6 +25,9 @@ internal sealed record OperationProblem(int Status, string Message, string? Fiel
 
     public IResult ToHttp() => Status switch
     {
+        StatusCodes.Status400BadRequest when Available is { } available => Results.ValidationProblem(
+            new Dictionary<string, string[]> { [Field ?? string.Empty] = [Message] },
+            extensions: new Dictionary<string, object?> { ["available"] = available }),
         StatusCodes.Status400BadRequest => ApiProblems.Validation(Field ?? string.Empty, Message),
         StatusCodes.Status403Forbidden => ApiProblems.Forbidden(Message),
         StatusCodes.Status404NotFound => Results.Problem(statusCode: Status, title: Message, detail: Message),
@@ -203,7 +206,7 @@ internal sealed partial class StockOperations(
                 line.ProductId,
                 line.Quantity,
                 line.UnitId,
-                Source(spec, line, branch.Id),
+                Source(spec, line, branch.Id, document),
                 Target(spec, line, area, document),
                 spec.EntryFields ? new NewBatch(line.ReceiptDate, line.LotNo, request.SupplierId) : null,
                 price));
@@ -269,9 +272,10 @@ internal sealed partial class StockOperations(
         return null;
     }
 
-    private static StockSource? Source(OperationSpec spec, OperationLine line, Guid branchId) => spec.Source switch
+    private static StockSource? Source(OperationSpec spec, OperationLine line, Guid branchId, DocumentRef document) => spec.Source switch
     {
         SourceRule.None => null,
+        SourceRule.Reserved => new StockSource(branchId, null, line.FromBatchId, line.FromConditionId, document),
         SourceRule.Bin => new StockSource(null, line.FromBinId, line.FromBatchId, line.FromConditionId),
 
         // Without a bin the smart pick chooses at the location: shelves and Gelenler, or Hasarlı for a restore.
