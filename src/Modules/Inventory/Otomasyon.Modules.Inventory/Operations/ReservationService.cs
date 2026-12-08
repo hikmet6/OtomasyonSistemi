@@ -83,47 +83,46 @@ internal sealed partial class ReservationService(
             return problem;
         }
 
-        var inserted = false;
-        if (!await db.Reservations.AsNoTracking().AnyAsync(r => r.Id == id, cancellationToken))
+        // Refused before anything is written, so a user who may only look at the location takes no code.
+        var branchId = prepared.Value!.BranchId;
+        if (!await access.CanOperateAsync(branchId, cancellationToken))
         {
-            db.Reservations.Add(new Reservation
-            {
-                Id = id,
-                CompanyId = companyId,
-                Code = await db.NextReservationCodeAsync(cancellationToken),
-                BranchId = prepared.Value!.BranchId,
-                PartyId = form.PartyId!.Value,
-                ExpiresAt = expiresAt,
-                Note = note,
-            });
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-                inserted = true;
-            }
-            catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, PrimaryKey))
-            {
-                // The same form, sent at the same moment, wrote the header first: its posting answers this one too.
-            }
-            finally
-            {
-                db.ChangeTracker.Clear();
-            }
+            return new OperationProblem(StatusCodes.Status403Forbidden, StockPosting.NoAccessMessage);
         }
 
-        var outcome = await operations.PostAsync(prepared.Value!, cancellationToken);
-        if (outcome.Problem is { } failure)
-        {
-            if (inserted && !await db.StockMovements.AnyAsync(m => m.DocumentKind == DocumentKind.Reservation && m.DocumentId == id, cancellationToken))
+        // The header goes into the posting's own transaction (ADR 0009): it stands only with its Reserve movement. The
+        // code is drawn once, when the posting is about to write; a deadlock retry reuses it.
+        string? code = null;
+        var header = new PostingDocumentHeader(
+            async (context, ct) =>
             {
-                await db.Reservations.Where(r => r.Id == id).ExecuteDeleteAsync(cancellationToken);
-            }
+                code ??= await context.NextReservationCodeAsync(ct);
+                context.Reservations.Add(new Reservation
+                {
+                    Id = id,
+                    CompanyId = companyId,
+                    Code = code,
+                    BranchId = branchId,
+                    PartyId = form.PartyId!.Value,
+                    ExpiresAt = expiresAt,
+                    Note = note,
+                });
+            },
+            PrimaryKey);
+        var posting = prepared.Value with
+        {
+            Request = prepared.Value.Request with { Fingerprint = ExpiryFingerprint(request.ExpiresAt), NewDocument = header },
+        };
 
-            return failure;
-        }
-
-        return await AnsweredAsync(id, outcome.Result!, created: !outcome.Result!.AlreadyPosted, cancellationToken);
+        var outcome = await operations.PostAsync(posting, cancellationToken);
+        return outcome.Problem is { } failure
+            ? failure
+            : await AnsweredAsync(id, outcome.Result!, created: !outcome.Result!.AlreadyPosted, cancellationToken);
     }
+
+    /// <summary>The last day as the form sent it (none: the default week) is part of the form's body under its key.</summary>
+    private static string ExpiryFingerprint(DateOnly? expiresAt) =>
+        "expiresAt:" + (expiresAt?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "default");
 
     /// <summary>Adds products to an open reservation: another Reserve movement under the same document.</summary>
     public async Task<ReservationOutcome> AddLinesAsync(Guid id, AddReservationLinesRequest request, CancellationToken cancellationToken)

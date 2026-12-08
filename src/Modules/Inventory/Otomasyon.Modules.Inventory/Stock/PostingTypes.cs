@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.Modules.Inventory.Stock;
 
@@ -11,7 +12,10 @@ internal sealed record PostingActor(Guid UserId, bool MayRecordPrice = false, bo
 
 /// <summary>
 /// One stock operation: a kind and its lines, posted in one transaction (ADR 0003, 0007). <see cref="IdempotencyKey"/>
-/// is the form's one-time key: the same key with the same body returns the first result.
+/// is the form's one-time key: the same key with the same body returns the first result. <see cref="Fingerprint"/> is
+/// what else the form said that the movement does not keep (a reservation's last day, "all that is left"); it counts
+/// in the body's hash only. <see cref="NewDocument"/> is the header of a document the posting opens, written in the
+/// same transaction.
 /// </summary>
 internal sealed record PostingRequest(
     MovementKind Kind,
@@ -20,7 +24,17 @@ internal sealed record PostingRequest(
     string? Reason = null,
     Guid? PartyId = null,
     DocumentRef Document = default,
-    string? Note = null);
+    string? Note = null,
+    string? Fingerprint = null,
+    PostingDocumentHeader? NewDocument = null);
+
+/// <summary>
+/// The header of a document a posting opens (a reservation, ADR 0009). It is added in the posting's own transaction just
+/// before the movement, so the two commit or roll back together: an exception, a cancelled request or a refusal leaves
+/// no header behind. <see cref="AddAsync"/> adds the row to the context and runs again on every attempt;
+/// <see cref="UniqueIndex"/> is the constraint a concurrent send of the same key breaks, answered like a key taken.
+/// </summary>
+internal sealed record PostingDocumentHeader(Func<InventoryDbContext, CancellationToken, Task> AddAsync, string UniqueIndex);
 
 /// <summary>
 /// One line: <see cref="Quantity"/> is in <see cref="UnitId"/> (the base unit when null). <see cref="From"/> is the

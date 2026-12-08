@@ -24,7 +24,7 @@ internal sealed partial class StockPosting
     /// <summary>The movement as it will be written, apart from its lines.</summary>
     private sealed record MovementHeader(
         MovementKind Kind, string? Reason, string? Note, Guid? PartyId, DocumentRef Document, string? IdempotencyKey, byte[]? RequestHash,
-        Guid? ReversesMovementId);
+        Guid? ReversesMovementId, PostingDocumentHeader? NewDocument = null);
 
     /// <summary>A price the actor may record, normalized.</summary>
     private sealed record KeptPrice(decimal UnitPrice, string Currency, decimal? Rate);

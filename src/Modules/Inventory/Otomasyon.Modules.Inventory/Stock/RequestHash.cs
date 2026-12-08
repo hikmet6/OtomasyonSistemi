@@ -20,6 +20,13 @@ internal static class RequestHash
             .Append(Document(request.Document)).Append('|')
             .Append(Text(request.Note)).Append('|')
             .Append(request.Lines.Count);
+
+        // Only a form that says more than its movement keeps adds this, so every other hash stays as it was.
+        if (request.Fingerprint is { } fingerprint)
+        {
+            text.Append("|X:").Append(Text(fingerprint));
+        }
+
         foreach (var line in request.Lines)
         {
             text.Append("\n")

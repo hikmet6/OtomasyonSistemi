@@ -65,6 +65,13 @@ internal sealed partial class StockPosting
                     return shortage;
                 }
 
+                // The document the posting opens is written first, in this transaction: it stands only with its movement.
+                if (header.NewDocument is { } document)
+                {
+                    await document.AddAsync(db, cancellationToken);
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+
                 var movement = NewMovement(companyId, actor, header, lines, batches);
                 db.StockMovements.Add(movement);
                 await db.SaveChangesAsync(cancellationToken);
@@ -86,9 +93,11 @@ internal sealed partial class StockPosting
                 logger.LogInformation("Stock posting lost deadlock {Deadlock}; retrying.", deadlocks);
             }
             catch (DbUpdateException exception) when (header.IdempotencyKey is not null
-                && ApiProblems.IsUniqueViolation(exception, InventoryDbContext.IdempotencyIndex))
+                && (ApiProblems.IsUniqueViolation(exception, InventoryDbContext.IdempotencyIndex)
+                    || (header.NewDocument is { } opened && ApiProblems.IsUniqueViolation(exception, opened.UniqueIndex))))
             {
-                // A concurrent send of the same key won and committed; PostAsync answers with its result.
+                // A concurrent send of the same key won and committed (its movement, or the document it opens); PostAsync
+                // answers with its result.
                 await transaction.RollbackAsync(cancellationToken);
                 db.ChangeTracker.Clear();
                 return new PostingFailure(PostingFailureCode.Conflict, BusyMessage);

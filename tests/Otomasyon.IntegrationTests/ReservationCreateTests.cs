@@ -114,6 +114,11 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
             (again.Reservation.Header.Id, again.Reservation.Header.Code, again.Operation.MovementId));
         Assert.Single(await RowsAsync(customer.Id));
         Assert.Equal(8m, await world.QuantityAsync(product.Id, "AA01"));
+
+        // The last day is part of the form: the same key with another day is another form (review 11, N1).
+        using var otherDay = await world.Admin.ReserveAsync(request with { ExpiresAt = Today.AddDays(3) });
+        Assert.Equal(HttpStatusCode.Conflict, otherDay.StatusCode);
+        Assert.Equal(first.Reservation.Header.ExpiresAt, (await world.Admin.ReservationAsync(first.Reservation.Header.Id)).Header.ExpiresAt);
     }
 
     [Fact]

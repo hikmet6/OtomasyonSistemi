@@ -66,7 +66,7 @@ internal sealed partial class StockPosting(
         }
 
         var movement = new MovementHeader(
-            request.Kind, request.Reason?.Trim(), request.Note?.Trim(), request.PartyId, request.Document, request.IdempotencyKey, hash, null);
+            request.Kind, request.Reason?.Trim(), request.Note?.Trim(), request.PartyId, request.Document, request.IdempotencyKey, hash, null, request.NewDocument);
         var outcome = await WriteAsync(companyId, actor, movement, context.Context!, ct => PlanPostingAsync(request, context.Context!, ct), cancellationToken);
 
         // A concurrent send of the same key may have won meanwhile: this one then waited on its rows and found the stock
