@@ -64,7 +64,7 @@
                                 {
                                     <tr>
                                         <td>
-                                            @if (Lookups.Branches.ContainsKey(row.BranchId))
+                                            @if (Lookups.ShelfLinks && Lookups.Branches.ContainsKey(row.BranchId))
                                             {
                                                 <MudLink Href="@SearchNames.BinQueryUrl(BinLabel.Format(Lookups.BranchCode(row.BranchId), row.BinCode))">@BinText(row)</MudLink>
                                             }

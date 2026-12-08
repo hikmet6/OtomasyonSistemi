@@ -73,3 +73,55 @@ public sealed class DeviceCurrentWithoutDeviceTests(OtomasyonApiFactory factory)
         Assert.Equal(new CurrentDeviceResponse(null, null, Channels.None, null), current);
     }
 }
+
+/// <summary>
+/// The device filter of <c>GET /api/devices/current</c> itself (review 08 platform M4): the test channel header lets a
+/// session in whatever its device, so only the endpoint keeps another user's device and a revoked one from showing.
+/// </summary>
+public sealed class DeviceCurrentFilterTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static readonly CurrentDeviceResponse None = new(null, null, Channels.None, null);
+
+    [Fact]
+    public async Task A_device_approved_for_other_users_is_not_shown()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (other, otherClient) = await factory.SignedInWithAsync(admin, "cihaz.sahibi");
+        otherClient.Dispose();
+        var (_, client) = await factory.SignedInWithAsync(admin, "cihaz.yabanci");
+        using var user = client;
+        var device = await PendingDeviceAsync(admin, "cihaz.yabanci");
+        using var approve = await admin.PostAsJsonAsync(
+            $"/api/devices/{device}/approve", new ApproveDeviceRequest("Başkasının telefonu", Channels.Phone, null, false, [other.Id]), Ct);
+        Assert.Equal(HttpStatusCode.NoContent, approve.StatusCode);
+
+        var current = await user.GetFromJsonAsync<CurrentDeviceResponse>("/api/devices/current", Ct);
+
+        Assert.Equal(None, current);
+    }
+
+    [Fact]
+    public async Task A_revoked_device_is_not_shown()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (_, client) = await factory.SignedInWithAsync(admin, "cihaz.geri");
+        using var user = client;
+        var device = await PendingDeviceAsync(admin, "cihaz.geri");
+        using var approve = await admin.PostAsJsonAsync(
+            $"/api/devices/{device}/approve", new ApproveDeviceRequest("Geri alınan telefon", Channels.Phone, null, true), Ct);
+        Assert.Equal(HttpStatusCode.NoContent, approve.StatusCode);
+        Assert.Equal(device, (await user.GetFromJsonAsync<CurrentDeviceResponse>("/api/devices/current", Ct))!.DeviceId);
+
+        using var revoke = await admin.PostAsync($"/api/devices/{device}/revoke", null, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+
+        Assert.Equal(None, await user.GetFromJsonAsync<CurrentDeviceResponse>("/api/devices/current", Ct));
+    }
+
+    private static async Task<Guid> PendingDeviceAsync(HttpClient admin, string userName) =>
+        Assert.Single(
+            (await admin.GetFromJsonAsync<List<RegisteredDeviceSummary>>("/api/devices", Ct))!,
+            d => d.Status == DeviceStatus.Pending && d.RequestedBy?.UserName == userName).Id;
+}

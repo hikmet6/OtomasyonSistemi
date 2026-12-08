@@ -3,7 +3,8 @@
 
 @if (Card.Stock is not { Branches.Count: > 0 } stock)
 {
-    <div class="search-stock" role="button" title="Stok ayrıntısı" @onclick="OpenAsync" @onclick:stopPropagation="true">
+    <div class="search-stock" role="button" tabindex="0" title="Stok ayrıntısı" @onclick="OpenAsync" @onclick:stopPropagation="true"
+         @onkeydown="KeyAsync" @onkeydown:stopPropagation="true">
         <MudText Typo="Typo.body2" Class="mud-text-disabled">Stok yok</MudText>
     </div>
 }
@@ -15,7 +16,8 @@ else
     var marks = BranchId is null
         ? SearchNames.Areas(stock.Branches.Sum(b => b.Reserved), stock.Branches.Sum(b => b.Outgoing), stock.Branches.Sum(b => b.InTransit), stock.Branches.Sum(b => b.Damaged)).ToList()
         : here is null ? [] : SearchNames.Areas(here.Reserved, here.Outgoing, here.InTransit, here.Damaged).ToList();
-    <div class="search-stock" role="button" title="Stok ayrıntısı" @onclick="OpenAsync" @onclick:stopPropagation="true">
+    <div class="search-stock" role="button" tabindex="0" title="Stok ayrıntısı" @onclick="OpenAsync" @onclick:stopPropagation="true"
+         @onkeydown="KeyAsync" @onkeydown:stopPropagation="true">
         <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
             @if (available > 0 || incoming > 0)
             {
@@ -27,8 +29,9 @@ else
             }
             @if (marks.Count > 0)
             {
+                @* Which areas, and how much, only on a click (ruling of 2026-12-08; review 08 platform N1). *@
                 <MudIcon Icon="@Icons.Material.Filled.Circle" Size="Size.Small" Color="Color.Secondary" Style="font-size: 10px"
-                         title="@string.Join(", ", marks.Select(m => $"{m.Name} {SearchNames.Number(m.Quantity)}"))" />
+                         title="@OtherAreas" aria-label="@OtherAreas" />
             }
         </MudStack>
         @if (!Compact)
@@ -77,5 +80,9 @@ else
     [Parameter]
     public EventCallback<SearchCard> OnOpen { get; set; }
 
+    private const string OtherAreas = "Başka alanlarda da stok var; ayrıntı için tıklayın.";
+
     private Task OpenAsync() => OnOpen.InvokeAsync(Card);
+
+    private Task KeyAsync(KeyboardEventArgs args) => args.Key is "Enter" or " " ? OpenAsync() : Task.CompletedTask;
 }

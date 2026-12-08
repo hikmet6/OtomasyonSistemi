@@ -56,7 +56,7 @@ public sealed class DevSeedEndpointTests(OtomasyonApiFactory factory) : IClassFi
     }
 
     [Fact]
-    public async Task Only_an_administrator_may_seed()
+    public async Task Without_the_bins_manage_permission_the_seed_is_refused()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
         var (_, client) = await factory.SignedInWithAsync(admin, "tohum.yasak", InventoryPermissions.StockView, CatalogPermissions.ProductsView);

@@ -164,6 +164,9 @@ public sealed record BinContentRow(
     decimal Quantity,
     DocumentRef Document);
 
+/// <summary>A location whose stock the caller may see (<c>GET /api/stock/branches</c>): what Ürün Ara names locations by.</summary>
+public sealed record StockBranchSummary(Guid BranchId, string Code, string Name);
+
 /// <summary>A page of what a bin or area holds, ordered by internal code and then receipt date; no cost or price.</summary>
 public sealed record BinContents(BinInfo Bin, int Total, IReadOnlyList<BinContentRow> Rows);
 

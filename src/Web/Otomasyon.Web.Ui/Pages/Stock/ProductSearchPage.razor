@@ -3,6 +3,7 @@
 @implements IDisposable
 @inject ISearchClient Search
 @inject IInventoryClient Inventory
+@inject IStockClient Stock
 @inject ICatalogClient Catalog
 @inject LocationPreference Location
 @inject NavigationManager Navigation
@@ -45,7 +46,7 @@
                     @foreach (var facet in withClasses.ClassFacets)
                     {
                         var on = classes.Contains(facet.Class);
-                        <MudChip T="string" Size="Size.Medium" Color="@(on ? Color.Primary : Color.Default)" Variant="@(on ? Variant.Filled : Variant.Outlined)"
+                        <MudChip T="string" Size="Size.Medium" Class="search-facet" Color="@(on ? Color.Primary : Color.Default)" Variant="@(on ? Variant.Filled : Variant.Outlined)"
                                  OnClick="() => ToggleClassAsync(facet.Class)">@facet.Class (@facet.Count)</MudChip>
                     }
                 </MudStack>
@@ -57,7 +58,7 @@
                     @foreach (var facet in withBrands.BrandFacets)
                     {
                         var on = brandId == facet.BrandId;
-                        <MudChip T="string" Size="Size.Medium" Color="@(on ? Color.Primary : Color.Default)" Variant="@(on ? Variant.Filled : Variant.Outlined)"
+                        <MudChip T="string" Size="Size.Medium" Class="search-facet" Color="@(on ? Color.Primary : Color.Default)" Variant="@(on ? Variant.Filled : Variant.Outlined)"
                                  OnClick="() => ToggleBrandAsync(facet.BrandId)">@facet.Name (@facet.Count)</MudChip>
                     }
                 </MudStack>
@@ -154,9 +155,12 @@ else
     [SupplyParameterFromQuery(Name = "q")]
     public string? Q { get; set; }
 
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
     private string text = string.Empty;
     private string? lastAddress;
-    private List<BinBranchSummary> branches = [];
+    private List<StockBranchSummary> branches = [];
     private StockLookups lookups = StockLookups.Empty;
     private Guid? branchId;
     private readonly HashSet<string> classes = new(StringComparer.Ordinal);
@@ -186,14 +190,25 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        var branchList = await Inventory.GetBinBranchesAsync();
+        // The locations come with the stock permission, not the bins one; Raf Sorgula links only with the bins one (review
+        // 08 platform M1). The lookups run at once (M6).
+        var user = (await AuthState).User;
+        var stockVisible = user.HasPermission(InventoryPermissions.StockView);
+        var branchCall = stockVisible
+            ? Stock.GetStockBranchesAsync()
+            : Task.FromResult(ApiResult<IReadOnlyList<StockBranchSummary>>.Success([]));
+        var conditionCall = Inventory.GetStorageConditionsAsync();
+        var unitCall = Catalog.GetUnitsAsync();
+        await Task.WhenAll(branchCall, conditionCall, unitCall);
+        var (branchList, conditions, units) = (branchCall.Result, conditionCall.Result, unitCall.Result);
         branches = branchList.Succeeded ? [.. branchList.Value!] : [];
-        var conditions = await Inventory.GetStorageConditionsAsync();
-        var units = await Catalog.GetUnitsAsync();
         lookups = new StockLookups(
             branches.ToDictionary(b => b.BranchId),
             conditions.Succeeded ? conditions.Value!.ToDictionary(c => c.Id) : new Dictionary<Guid, StorageConditionInfo>(),
-            units.Succeeded ? units.Value!.ToDictionary(u => u.Id) : new Dictionary<Guid, UnitSummary>());
+            units.Succeeded ? units.Value!.ToDictionary(u => u.Id) : new Dictionary<Guid, UnitSummary>())
+        {
+            ShelfLinks = user.HasPermission(InventoryPermissions.BinsView),
+        };
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         ready = true;
     }
@@ -249,6 +264,12 @@ else
             resolved = lookup.Value;
         }
         catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        // Something else typed while the code was resolved: that text's search stands (review 08 platform N4).
+        if (text != value)
         {
             return;
         }
@@ -334,6 +355,14 @@ else
         {
             // A newer search took over.
         }
+        finally
+        {
+            // A search taken over has no one left to cancel it (review 08 platform N5).
+            if (!ReferenceEquals(running, mine))
+            {
+                mine.Dispose();
+            }
+        }
     }
 
     private async Task MoreAsync(GroupView group, SearchLayerView layer)
@@ -380,9 +409,13 @@ else
         running?.Dispose();
     }
 
+    /// <summary>Enter or Space opens a row, as a click does (review 08 platform N2).</summary>
+    private Task RowKeyAsync(KeyboardEventArgs args, SearchCard card) => args.Key is "Enter" or " " ? OpenAsync(card) : Task.CompletedTask;
+
     private RenderFragment Row(SearchCard card) => __builder =>
     {
-        <MudPaper Outlined="true" Class="search-row pa-2 mb-1" @onclick="() => OpenAsync(card)">
+        <MudPaper Outlined="true" Class="search-row pa-2 mb-1" @onclick="() => OpenAsync(card)"
+                  tabindex="0" role="button" @onkeydown="args => RowKeyAsync(args, card)">
             <div class="search-row-main">
                 <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
                     <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">@card.BrandName</MudChip>

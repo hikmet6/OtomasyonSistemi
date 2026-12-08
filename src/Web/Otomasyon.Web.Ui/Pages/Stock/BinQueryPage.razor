@@ -40,17 +40,17 @@
             <MudAlert Severity="Severity.Info" Class="mb-2">Raflarını görebileceğiniz bir lokasyon yok. Lokasyon erişimini yöneticiden isteyin.</MudAlert>
         }
 
-        @if (busy)
+        @if (query.Busy)
         {
             <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
         }
 
-        @if (error is not null)
+        @if ((error ?? query.Error) is { } shownError)
         {
-            <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+            <MudAlert Severity="Severity.Error" Class="mb-2">@shownError</MudAlert>
         }
 
-        @if (bin is not null)
+        @if (query.Bin is { } bin)
         {
             <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2">
                 <MudText Typo="Typo.h6">@lookups.BranchName(bin.BranchId) · @(bin.Kind == BinKind.Shelf ? bin.Code : BinNames.KindOf(bin.Kind))</MudText>
@@ -58,20 +58,21 @@
                 {
                     <MudChip T="string" Size="Size.Small">Pasif</MudChip>
                 }
-                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@total kalem</MudChip>
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@query.Total kalem</MudChip>
             </MudStack>
             @if (bin.Kind == BinKind.Reserved && !bin.Enabled)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">Bu lokasyonda Ayrılanlar alanı kapalı.</MudAlert>
             }
 
-            @if (rows.Count == 0 && !busy)
+            @if (query.Rows.Count == 0 && !query.Busy)
             {
                 <MudText Typo="Typo.body1">Bu rafta stok yok</MudText>
             }
-            @foreach (var row in rows)
+            @foreach (var row in query.Rows)
             {
-                <MudPaper Outlined="true" Class="binquery-row search-row pa-2 mb-1" @onclick="() => OpenProduct(row)">
+                <MudPaper Outlined="true" Class="binquery-row search-row pa-2 mb-1" @onclick="() => OpenProduct(row)"
+                          tabindex="0" role="button" @onkeydown="args => RowKey(args, row)">
                     <div class="search-row-main">
                         <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
                             <MudText Typo="Typo.body1"><b>@row.Designation</b></MudText>
@@ -91,9 +92,9 @@
                     </div>
                 </MudPaper>
             }
-            @if (rows.Count < total)
+            @if (query.HasMore)
             {
-                <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="busy" Class="binquery-more" OnClick="MoreAsync">Daha fazla göster (@rows.Count / @total)</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="query.Busy" Class="binquery-more" OnClick="MoreAsync">Daha fazla göster (@query.Rows.Count / @query.Total)</MudButton>
             }
         }
     }
@@ -120,22 +121,25 @@
     private Guid? branchId;
     private string code = string.Empty;
     private string? shownLabel;
-    private BinInfo? bin;
-    private List<BinContentRow> rows = [];
-    private int total;
+    private BinQuery query = null!;
     private bool loading = true;
-    private bool busy;
     private string? error;
 
     protected override async Task OnInitializedAsync()
     {
-        var branchList = await Inventory.GetBinBranchesAsync();
+        query = new BinQuery(
+            (label, ct) => Inventory.ResolveBinAsync(label, ct), (id, skip, take, ct) => Stock.GetBinContentsAsync(id, skip, take, ct), PageSize);
+
+        // The three lookups at once (review 08 platform M6).
+        var branchCall = Inventory.GetBinBranchesAsync();
+        var conditionCall = Inventory.GetStorageConditionsAsync();
+        var unitCall = Catalog.GetUnitsAsync();
+        await Task.WhenAll(branchCall, conditionCall, unitCall);
+        var (branchList, conditions, units) = (branchCall.Result, conditionCall.Result, unitCall.Result);
         branches = branchList.Succeeded ? [.. branchList.Value!] : [];
         error = branchList.Succeeded ? null : branchList.ErrorText;
-        var conditions = await Inventory.GetStorageConditionsAsync();
-        var units = await Catalog.GetUnitsAsync();
         lookups = new StockLookups(
-            branches.ToDictionary(b => b.BranchId),
+            branches.ToDictionary(b => b.BranchId, b => new StockBranchSummary(b.BranchId, b.Code, b.Name)),
             conditions.Succeeded ? conditions.Value!.ToDictionary(c => c.Id) : new Dictionary<Guid, StorageConditionInfo>(),
             units.Succeeded ? units.Value!.ToDictionary(u => u.Id) : new Dictionary<Guid, UnitSummary>());
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]) ?? (branches.Count == 1 ? branches[0].BranchId : null);
@@ -207,49 +211,29 @@
         Navigation.NavigateTo(SearchNames.BinQueryUrl(label));
     }
 
+    /// <summary>A newer scan cancels this one; its answer is dropped then (review 08 platform I1).</summary>
     private async Task LoadAsync(string label)
     {
-        busy = true;
         error = null;
-        var found = await Inventory.ResolveBinAsync(label);
-        if (!found.Succeeded)
-        {
-            (bin, rows, total, busy, error) = (null, [], 0, false, found.ErrorText);
-            return;
-        }
-
-        bin = found.Value!;
-        if (branches.Any(b => b.BranchId == bin.BranchId))
+        if (await query.LoadAsync(label) && query.Bin is { } bin && branches.Any(b => b.BranchId == bin.BranchId))
         {
             branchId = bin.BranchId;
         }
-
-        var page = await Stock.GetBinContentsAsync(bin.Id, 0, PageSize);
-        busy = false;
-        rows = page.Succeeded ? [.. page.Value!.Rows] : [];
-        total = page.Value?.Total ?? 0;
-        error = page.Succeeded ? null : page.ErrorText;
     }
 
-    private async Task MoreAsync()
+    private Task MoreAsync()
     {
-        if (bin is null)
-        {
-            return;
-        }
-
-        busy = true;
-        var page = await Stock.GetBinContentsAsync(bin.Id, rows.Count, PageSize);
-        busy = false;
-        if (!page.Succeeded)
-        {
-            error = page.ErrorText;
-            return;
-        }
-
-        rows.AddRange(page.Value!.Rows);
-        total = page.Value.Total;
+        error = null;
+        return query.MoreAsync();
     }
 
     private void OpenProduct(BinContentRow row) => Navigation.NavigateTo(SearchNames.SearchUrl(row.InternalCode));
+
+    private void RowKey(KeyboardEventArgs args, BinContentRow row)
+    {
+        if (args.Key is "Enter" or " ")
+        {
+            OpenProduct(row);
+        }
+    }
 }

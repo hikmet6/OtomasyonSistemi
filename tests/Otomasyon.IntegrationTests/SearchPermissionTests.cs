@@ -1,6 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Search;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 
@@ -82,5 +87,73 @@ public sealed class SearchPermissionTests(OtomasyonApiFactory factory) : IClassF
 
         await BranchTests.AssertValidationAsync(category, "categoryId");
         await BranchTests.AssertValidationAsync(brand, "brandId");
+    }
+}
+
+/// <summary>Both search endpoints are closed without a session (review 08 platform M5).</summary>
+public sealed class SearchAnonymousTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    [Fact]
+    public async Task Without_a_session_both_endpoints_answer_401()
+    {
+        using var anonymous = factory.CreateClient();
+
+        using var search = await anonymous.GetAsync("/api/search?q=6204", TestContext.Current.CancellationToken);
+        using var resolve = await anonymous.GetAsync("/api/search/resolve?code=6204", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, search.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, resolve.StatusCode);
+    }
+}
+
+/// <summary>
+/// While the index is first built the search says so with 503 and its Turkish title; a bin label is still recognised,
+/// as it needs no index (review 08 platform M5).
+/// </summary>
+public sealed class SearchNotReadyTests(SearchNotReadyTests.NotReadyApiFactory factory) : IClassFixture<SearchNotReadyTests.NotReadyApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task The_search_answers_503_until_the_index_is_built_but_a_bin_label_still_resolves()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        using var search = await admin.GetAsync("/api/search?q=6204", Ct);
+        using var resolve = await admin.GetAsync("/api/search/resolve?code=6204", Ct);
+        var label = await admin.GetFromJsonAsync<SearchResolveResult>($"/api/search/resolve?code={Uri.EscapeDataString("B:DEPO1:AA01")}", Ct);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, search.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, resolve.StatusCode);
+        var problem = await search.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(SearchEndpoints.NotReady, problem.GetProperty("title").GetString());
+        Assert.Equal((SearchResolveKind.Bin, "DEPO1", "AA01"), (label!.Kind, label.BranchCode, label.BinCode));
+    }
+
+    /// <summary>The API with a search index that is never ready.</summary>
+    public sealed class NotReadyApiFactory : OtomasyonApiFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(services => services.AddSingleton<ICatalogSearchIndex, NeverReadyIndex>());
+        }
+    }
+
+    private sealed class NeverReadyIndex : ICatalogSearchIndex
+    {
+        public bool IsReady => false;
+
+        public Task<bool> WaitReadyAsync(TimeSpan timeout, CancellationToken cancellationToken) => Task.FromResult(false);
+
+        public Task RebuildAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<bool> CheckDriftAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+        public IReadOnlyList<string> Snapshot() => [];
+
+        public Task WaitIdleAsync() => Task.CompletedTask;
+
+        public T Read<T>(Func<SearchIndexData, T> read) => throw new InvalidOperationException("The index is not ready.");
     }
 }

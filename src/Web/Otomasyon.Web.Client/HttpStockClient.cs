@@ -12,6 +12,8 @@ internal sealed class HttpStockClient(HttpClient http) : IStockClient
     public Task<ApiResult<ProductStockDetail>> GetProductStockAsync(Guid productId) =>
         api.GetAsync<ProductStockDetail>($"api/stock/products/{productId}");
 
-    public Task<ApiResult<BinContents>> GetBinContentsAsync(Guid binId, int skip, int take) =>
-        api.GetAsync<BinContents>($"api/stock/bins/{binId}/contents?skip={skip}&take={take}");
+    public Task<ApiResult<IReadOnlyList<StockBranchSummary>>> GetStockBranchesAsync() => api.GetListAsync<StockBranchSummary>("api/stock/branches");
+
+    public Task<ApiResult<BinContents>> GetBinContentsAsync(Guid binId, int skip, int take, CancellationToken cancellationToken = default) =>
+        api.GetAsync<BinContents>($"api/stock/bins/{binId}/contents?skip={skip}&take={take}", cancellationToken);
 }

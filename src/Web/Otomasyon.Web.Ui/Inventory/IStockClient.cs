@@ -12,6 +12,9 @@ public interface IStockClient
     /// <summary>A product's stock at the locations the caller may see, with every balance behind the totals.</summary>
     Task<ApiResult<ProductStockDetail>> GetProductStockAsync(Guid productId);
 
+    /// <summary>The locations whose stock the caller may see, with their code and name.</summary>
+    Task<ApiResult<IReadOnlyList<StockBranchSummary>>> GetStockBranchesAsync();
+
     /// <summary>A page of what a bin or area holds, by internal code and then receipt date.</summary>
-    Task<ApiResult<BinContents>> GetBinContentsAsync(Guid binId, int skip, int take);
+    Task<ApiResult<BinContents>> GetBinContentsAsync(Guid binId, int skip, int take, CancellationToken cancellationToken = default);
 }

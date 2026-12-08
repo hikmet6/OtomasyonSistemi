@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
-using Otomasyon.Modules.Catalog.Search;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 
@@ -53,7 +52,9 @@ internal static class BeltProfileEndpoints
         profiles.MapGet("/", ListAsync).RequireAuthorization(view);
         profiles.MapGet("/{id:guid}", GetAsync).RequireAuthorization(view);
 
-        var manage = profiles.MapGroup("").RequireAuthorization(PermissionPolicy.For(CatalogPermissions.DefinitionsManage)).PublishesReferenceData();
+        // No reference-data filter: each save raises the dictionary version, which reloads the definitions and the reference
+        // data with them; the filter made a second reload (review 08 platform N9).
+        var manage = profiles.MapGroup("").RequireAuthorization(PermissionPolicy.For(CatalogPermissions.DefinitionsManage));
         manage.MapPost("/", CreateAsync);
         manage.MapPut("/{id:guid}", UpdateAsync);
         manage.MapDelete("/{id:guid}", DeleteAsync);
@@ -159,7 +160,8 @@ internal static class BeltProfileEndpoints
     /// Adds the standard profiles that are missing (by canonical code), with standard widths and heights and no
     /// Li/Lw/La offsets (the owner enters those), and the standard equivalent pairs whose two profiles exist.
     /// </summary>
-    private static async Task<IResult> LoadDefaultsAsync(CatalogDbContext db, ICompanyDirectory company, EquivalenceVersions versions, CancellationToken cancellationToken)
+    private static async Task<IResult> LoadDefaultsAsync(
+        CatalogDbContext db, ICompanyDirectory company, EquivalenceVersions versions, ICatalogChangeFeed feed, CancellationToken cancellationToken)
     {
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var existing = await db.BeltProfiles.ToDictionaryAsync(p => p.CanonicalCode, StringComparer.Ordinal, cancellationToken);
@@ -184,6 +186,7 @@ internal static class BeltProfileEndpoints
         }
 
         var pairs = await db.BeltProfileEquivalences.ToListAsync(cancellationToken);
+        var paired = false;
         foreach (var (first, second) in StandardBeltProfiles.Pairs)
         {
             if (existing.TryGetValue(first, out var a) && existing.TryGetValue(second, out var b))
@@ -192,13 +195,30 @@ internal static class BeltProfileEndpoints
                 if (!pairs.Any(p => p.ProfileAId == low && p.ProfileBId == high))
                 {
                     db.BeltProfileEquivalences.Add(new BeltProfileEquivalence { ProfileAId = low, ProfileBId = high });
+                    paired = true;
                 }
             }
         }
 
         var save = () => ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateCode);
-        var problem = added.Count == 0 ? await save() : await versions.SaveAndRaiseAsync(save, await versions.BeltScopeAsync(cancellationToken), cancellationToken);
-        return problem ?? Results.Ok(new LoadDefaultBeltProfilesResult(added));
+        if (added.Count > 0)
+        {
+            return await versions.SaveAndRaiseAsync(save, await versions.BeltScopeAsync(cancellationToken), cancellationToken)
+                ?? Results.Ok(new LoadDefaultBeltProfilesResult(added));
+        }
+
+        if (await save() is { } problem)
+        {
+            return problem;
+        }
+
+        // Only pairs added: no profile changed, but the index reads the pairs with the definitions.
+        if (paired)
+        {
+            await feed.DefinitionsChangedAsync();
+        }
+
+        return Results.Ok(new LoadDefaultBeltProfilesResult(added));
     }
 
     /// <summary>Checks the request and, when it is fine, copies it onto the profile and replaces its pairs; otherwise returns the 400.</summary>

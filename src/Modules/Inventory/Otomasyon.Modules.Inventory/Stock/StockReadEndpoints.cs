@@ -6,6 +6,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Stock;
 
@@ -23,6 +24,7 @@ internal static class StockReadEndpoints
 
         api.MapGet("/stock/bins/{binId:guid}/contents", BinContentsAsync).RequireAuthorization(view);
         api.MapGet("/stock/products/{productId:guid}", ProductAsync).RequireAuthorization(view);
+        api.MapGet("/stock/branches", BranchesAsync).RequireAuthorization(view);
     }
 
     /// <summary>
@@ -73,6 +75,17 @@ internal static class StockReadEndpoints
             .OrderBy(r => r.InternalCode, StringComparer.Ordinal).ThenBy(r => r.ReceiptDate).ThenBy(r => r.BatchId)
             .ToList();
         return Results.Ok(new BinContents(bin, rows.Count, [.. rows.Skip(skip ?? 0).Take(take ?? DefaultTake)]));
+    }
+
+    /// <summary>
+    /// The locations whose stock the caller may see, in the order the stock lists them: with the stock permission alone,
+    /// without the bins one (review 08 platform M1).
+    /// </summary>
+    private static async Task<IResult> BranchesAsync(StockAvailability availability, IBranchDirectory branches, CancellationToken cancellationToken)
+    {
+        var ids = await availability.VisibleBranchesAsync(cancellationToken) ?? [];
+        var named = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id);
+        return Results.Ok(ids.Where(named.ContainsKey).Select(id => new StockBranchSummary(id, named[id].Code, named[id].Name)).ToList());
     }
 
     /// <summary>A product's stock at the locations the caller may see: the totals per location and every balance behind them.</summary>

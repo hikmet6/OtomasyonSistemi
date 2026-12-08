@@ -141,9 +141,14 @@ code {
     text-align: right;
 }
 
+/* Touch targets of at least 44 px (review 08 platform N3). */
 .search-stock {
     cursor: pointer;
-    min-height: 32px;
+    min-height: 44px;
+}
+
+.search-facet {
+    min-height: 44px;
 }
 
 .search-more,

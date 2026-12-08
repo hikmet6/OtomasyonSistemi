@@ -72,6 +72,14 @@
         {
             return;
         }
+        finally
+        {
+            // A wait cut short by the next keystroke is not needed any more (review 08 platform N5).
+            if (!ReferenceEquals(waiting, mine))
+            {
+                mine.Dispose();
+            }
+        }
 
         // The page echoes the text back as Text; marking it as given keeps that echo from undoing what was typed meanwhile.
         given = text;

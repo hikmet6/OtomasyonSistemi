@@ -98,6 +98,28 @@ public sealed class StockReadEndpointTests(OtomasyonApiFactory factory) : IClass
         Assert.DoesNotContain("price", json, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task The_locations_of_the_stock_are_listed_with_the_stock_permission_alone()
+    {
+        // Ürün Ara names the locations from here, not from the bins list (review 08 platform M1).
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var other = await InventoryTestData.CreateBranchAsync(world.Admin, "R" + Guid.NewGuid().ToString("N")[..7].ToUpperInvariant());
+        var (_, stockOnly) = await InventoryTestData.UserAsync(factory, world.Admin, "stok.lokasyon", [InventoryPermissions.StockView],
+            new UserBranchAccessEntry(world.Branch.Id, BranchAccessLevel.View));
+        var (_, blind) = await InventoryTestData.UserAsync(factory, world.Admin, "stok.lokasyon.yok", [],
+            new UserBranchAccessEntry(world.Branch.Id, BranchAccessLevel.View));
+        using var _1 = stockOnly;
+        using var _2 = blind;
+
+        var seen = await stockOnly.GetFromJsonAsync<List<StockBranchSummary>>("/api/stock/branches", Ct);
+        var all = await world.Admin.GetFromJsonAsync<List<StockBranchSummary>>("/api/stock/branches", Ct);
+
+        var only = Assert.Single(seen!);
+        Assert.Equal((world.Branch.Id, world.Branch.Code, world.Branch.Name), (only.BranchId, only.Code, only.Name));
+        Assert.Contains(all!, b => b.BranchId == other.Id);
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(blind, "/api/stock/branches"));
+    }
+
     private static async Task<HttpStatusCode> StatusAsync(HttpClient client, string url)
     {
         using var response = await client.GetAsync(url, Ct);

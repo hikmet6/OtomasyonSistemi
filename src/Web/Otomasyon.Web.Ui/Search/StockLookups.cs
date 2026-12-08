@@ -5,16 +5,21 @@ using Otomasyon.Modules.Inventory.Contracts;
 namespace Otomasyon.Web.Ui.Search;
 
 /// <summary>
-/// The names the stock screens look ids up in: the locations the user may see, the storage conditions and the units.
-/// A list the user may not read stays empty and the screens fall back to plain text.
+/// The names the stock screens look ids up in: the locations whose stock the user may see, the storage conditions and
+/// the units. A list the user may not read stays empty and the screens fall back to plain text. <see cref="ShelfLinks"/>
+/// is set when the user may open Raf Sorgula (<c>Inventory.Bins.View</c>); the names never depend on it (review 08
+/// platform M1).
 /// </summary>
 public sealed record StockLookups(
-    IReadOnlyDictionary<Guid, BinBranchSummary> Branches,
+    IReadOnlyDictionary<Guid, StockBranchSummary> Branches,
     IReadOnlyDictionary<Guid, StorageConditionInfo> Conditions,
     IReadOnlyDictionary<Guid, UnitSummary> Units)
 {
     public static readonly StockLookups Empty = new(
-        new Dictionary<Guid, BinBranchSummary>(), new Dictionary<Guid, StorageConditionInfo>(), new Dictionary<Guid, UnitSummary>());
+        new Dictionary<Guid, StockBranchSummary>(), new Dictionary<Guid, StorageConditionInfo>(), new Dictionary<Guid, UnitSummary>());
+
+    /// <summary>The bin rows link to Raf Sorgula.</summary>
+    public bool ShelfLinks { get; init; }
 
     public string BranchCode(Guid id) => Branches.TryGetValue(id, out var branch) ? branch.Code : "Lokasyon";
 

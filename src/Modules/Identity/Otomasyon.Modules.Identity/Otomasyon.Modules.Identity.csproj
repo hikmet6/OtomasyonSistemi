@@ -21,4 +21,8 @@
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Otomasyon.IntegrationTests" />
+  </ItemGroup>
+
 </Project>

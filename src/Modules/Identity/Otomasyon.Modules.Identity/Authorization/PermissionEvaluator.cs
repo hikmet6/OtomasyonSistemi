@@ -7,9 +7,20 @@ namespace Otomasyon.Modules.Identity.Authorization;
 /// <summary>
 /// Effective permissions of a user on a channel (ADR 0004): everything the user's roles grant,
 /// plus the user's own grants, minus the user's own denies. A deny always wins.
+/// Scoped: a request reads a user's grants once per channel however many permissions it checks (review 08 platform
+/// M2), and again after it saves a change of its own (a role or a grant edited in the same request).
 /// </summary>
-internal sealed class PermissionEvaluator(IdentityModuleDbContext db)
+internal sealed class PermissionEvaluator
 {
+    private readonly IdentityModuleDbContext db;
+    private readonly Dictionary<(Guid UserId, Channels Channel), GrantSources> read = [];
+
+    public PermissionEvaluator(IdentityModuleDbContext db)
+    {
+        this.db = db;
+        db.SavedChanges += (_, _) => read.Clear();
+    }
+
     /// <summary>Every catalog permission for the user on the channel, granted or not, with its sources.</summary>
     public async Task<IReadOnlyList<EffectivePermission>> ExplainAsync(Guid userId, Channels channel, CancellationToken cancellationToken = default)
     {
@@ -29,6 +40,18 @@ internal sealed class PermissionEvaluator(IdentityModuleDbContext db)
         (await LoadAsync(userId, channel, cancellationToken)).Decide(permissionKey).Granted;
 
     private async Task<GrantSources> LoadAsync(Guid userId, Channels channel, CancellationToken cancellationToken)
+    {
+        if (read.TryGetValue((userId, channel), out var known))
+        {
+            return known;
+        }
+
+        var sources = await ReadAsync(userId, channel, cancellationToken);
+        read[(userId, channel)] = sources;
+        return sources;
+    }
+
+    private async Task<GrantSources> ReadAsync(Guid userId, Channels channel, CancellationToken cancellationToken)
     {
         var fromRoles = await (
             from membership in db.UserRoles

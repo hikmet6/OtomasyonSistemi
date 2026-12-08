@@ -31,8 +31,12 @@ internal static class DevStockSeedEndpoints
 
     private const string KeyPrefix = "dev-seed-08-";
 
+    /// <summary>
+    /// A permission, as every other endpoint checks, not a role name (review 08 platform N8): the seed opens bins and puts
+    /// stock on them, which is managing bins until stock posting has a permission of its own (issue 11).
+    /// </summary>
     public static void Map(IEndpointRouteBuilder api) =>
-        api.MapPost("/dev/stock/seed", SeedAsync).RequireAuthorization(policy => policy.RequireRole(StartingRoles.Administrator));
+        api.MapPost("/dev/stock/seed", SeedAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.BinsManage));
 
     private static async Task<IResult> SeedAsync(
         IStockPosting posting,
