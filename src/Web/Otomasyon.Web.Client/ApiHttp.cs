@@ -20,7 +20,7 @@ internal sealed class ApiHttp(HttpClient http)
                 ? ApiResult<IReadOnlyList<T>>.Success(await response.Content.ReadFromJsonAsync<List<T>>() ?? [])
                 : ApiResult<IReadOnlyList<T>>.Failed(await FailureAsync(response));
         }
-        catch (HttpRequestException)
+        catch (Exception exception) when (IsConnectionLost(exception))
         {
             return ApiResult<IReadOnlyList<T>>.Failed([ConnectionError]);
         }
@@ -48,7 +48,7 @@ internal sealed class ApiHttp(HttpClient http)
             var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
             return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
         }
-        catch (HttpRequestException)
+        catch (Exception exception) when (IsConnectionLost(exception))
         {
             return ApiResult<T>.Failed([ConnectionError]);
         }
@@ -67,7 +67,7 @@ internal sealed class ApiHttp(HttpClient http)
             var value = await response.Content.ReadFromJsonAsync<T>();
             return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
         }
-        catch (HttpRequestException)
+        catch (Exception exception) when (IsConnectionLost(exception))
         {
             return ApiResult<T>.Failed([ConnectionError]);
         }
@@ -80,7 +80,7 @@ internal sealed class ApiHttp(HttpClient http)
             using var response = await SendRequestAsync(method, url, body);
             return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await FailureAsync(response));
         }
-        catch (HttpRequestException)
+        catch (Exception exception) when (IsConnectionLost(exception))
         {
             return ApiResult.Failed([ConnectionError]);
         }
@@ -93,7 +93,7 @@ internal sealed class ApiHttp(HttpClient http)
             using var response = await http.DeleteAsync(url);
             return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await FailureAsync(response));
         }
-        catch (HttpRequestException)
+        catch (Exception exception) when (IsConnectionLost(exception))
         {
             return ApiResult.Failed([ConnectionError]);
         }
@@ -101,6 +101,14 @@ internal sealed class ApiHttp(HttpClient http)
 
     private Task<HttpResponseMessage> SendRequestAsync(HttpMethod method, string url, object body) =>
         http.SendAsync(new HttpRequestMessage(method, url) { Content = JsonContent.Create(body, body.GetType()) });
+
+    /// <summary>
+    /// No answer came: the connection failed, or the client's timeout ran out (a phone on a weak network). Either is
+    /// answered with <see cref="ConnectionError"/>, so the page and the idempotency key of its form survive and a resend
+    /// is answered from what was written (review 11, N13). A call the caller cancelled still throws.
+    /// </summary>
+    private static bool IsConnectionLost(Exception exception) =>
+        exception is HttpRequestException or TaskCanceledException { InnerException: TimeoutException };
 
     private const string ConnectionError = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
 

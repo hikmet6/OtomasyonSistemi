@@ -27,7 +27,7 @@
         }
 
         @if (CanEnter(context.User) || CanExit(context.User) || CanMove(context.User) || CanDamaged(context.User)
-            || context.User.HasPermission(InventoryPermissions.StockConditionChange))
+            || CanChangeCondition(context.User))
         {
             <MudNavGroup Title="Depo işlemleri" Icon="@Icons.Material.Filled.SwapHoriz" Expanded="true">
                 @if (CanEnter(context.User))
@@ -42,7 +42,7 @@
                 {
                     <MudNavLink Href="/raf-tasi" Icon="@Icons.Material.Filled.MoveDown">Raf Taşı / Düzelt</MudNavLink>
                 }
-                @if (context.User.HasPermission(InventoryPermissions.StockConditionChange))
+                @if (CanChangeCondition(context.User))
                 {
                     <MudNavLink Href="/muhafaza-degistir" Icon="@Icons.Material.Filled.Inventory">Muhafaza Değiştir</MudNavLink>
                 }
@@ -136,27 +136,36 @@
     private static bool CanQueryBins(System.Security.Claims.ClaimsPrincipal user) =>
         user.HasPermission(InventoryPermissions.BinsView) && user.HasPermission(InventoryPermissions.StockView);
 
+    /// <summary>
+    /// The stock operation pages read bins and stock (form, suggestion, shelf contents), so each also needs the bins and
+    /// the stock view; without them a custom role would open a page whose every read is refused (review 11, N2).
+    /// </summary>
+    private static bool CanOperate(System.Security.Claims.ClaimsPrincipal user, params string[] anyOf) =>
+        CanQueryBins(user) && anyOf.Any(user.HasPermission);
+
     /// <summary>Stok Giriş: a purchase or an adjustment entry (issue 11).</summary>
     private static bool CanEnter(System.Security.Claims.ClaimsPrincipal user) =>
-        user.HasPermission(InventoryPermissions.StockEntryCreate) || user.HasPermission(InventoryPermissions.StockEntryAdjust);
+        CanOperate(user, InventoryPermissions.StockEntryCreate, InventoryPermissions.StockEntryAdjust);
 
     /// <summary>Hızlı İşlem: any operation it offers (issue 11).</summary>
     private static bool CanQuick(System.Security.Claims.ClaimsPrincipal user) =>
-        user.HasPermission(InventoryPermissions.StockExitSell) || user.HasPermission(InventoryPermissions.StockExitWaste)
-        || user.HasPermission(InventoryPermissions.StockExitInternalUse) || user.HasPermission(InventoryPermissions.DamagedMark)
-        || user.HasPermission(InventoryPermissions.StockMoveMove) || user.HasPermission(InventoryPermissions.ReservationsCreate);
+        CanOperate(user, InventoryPermissions.StockExitSell, InventoryPermissions.StockExitWaste, InventoryPermissions.StockExitInternalUse,
+            InventoryPermissions.DamagedMark, InventoryPermissions.StockMoveMove, InventoryPermissions.ReservationsCreate);
 
     /// <summary>Raf Taşı / Düzelt (issue 11).</summary>
     private static bool CanMove(System.Security.Claims.ClaimsPrincipal user) =>
-        user.HasPermission(InventoryPermissions.StockMoveMove) || user.HasPermission(InventoryPermissions.StockMoveCorrect);
+        CanOperate(user, InventoryPermissions.StockMoveMove, InventoryPermissions.StockMoveCorrect);
+
+    /// <summary>Muhafaza Değiştir (issue 11).</summary>
+    private static bool CanChangeCondition(System.Security.Claims.ClaimsPrincipal user) =>
+        CanOperate(user, InventoryPermissions.StockConditionChange);
 
     /// <summary>Hasarlı / Bozuk: marking, writing off or restoring (issue 11).</summary>
     private static bool CanDamaged(System.Security.Claims.ClaimsPrincipal user) =>
-        user.HasPermission(InventoryPermissions.DamagedMark) || user.HasPermission(InventoryPermissions.DamagedRestore)
-        || user.HasPermission(InventoryPermissions.StockExitWaste);
+        CanOperate(user, InventoryPermissions.DamagedMark, InventoryPermissions.DamagedRestore, InventoryPermissions.StockExitWaste);
 
     /// <summary>Stok Çıkış: any of its four tabs (issue 11).</summary>
     private static bool CanExit(System.Security.Claims.ClaimsPrincipal user) =>
-        user.HasPermission(InventoryPermissions.StockExitSell) || user.HasPermission(InventoryPermissions.ReservationsCreate)
-        || user.HasPermission(InventoryPermissions.StockExitWaste) || user.HasPermission(InventoryPermissions.StockExitInternalUse);
+        CanOperate(user, InventoryPermissions.StockExitSell, InventoryPermissions.ReservationsCreate, InventoryPermissions.StockExitWaste,
+            InventoryPermissions.StockExitInternalUse);
 }
