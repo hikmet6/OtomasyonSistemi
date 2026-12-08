@@ -143,4 +143,53 @@ public sealed class OperationRetryTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal(14m, await world.QuantityAsync(product.Id, "AA01"));
         await world.AssertLedgerMatchesBalancesAsync(product.Id);
     }
+
+    [Fact]
+    public async Task A_fire_sent_again_after_its_reason_was_renamed_answers_with_the_first_movement()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "AA01", 10);
+        var name = "Kayıp " + Guid.NewGuid().ToString("N")[..6];
+        var reason = await world.Admin.PostAsync<StockReasonInfo>("/api/stock/reasons", new SaveStockReasonRequest(name, StockReasonScope.Waste));
+        var form = new StockOperationRequest(
+            StockOperationTestData.NewKey(), [new OperationLine(product.Id, 2)], world.Branch.Id, ReasonId: reason.Id, Note: "depoda bulunamadı");
+        var first = await world.Admin.OperatedAsync("/stock/waste", form);
+
+        // Review 11 fix round, R1: the retry is built with the reason text its key stored, not the reason's new name.
+        using var rename = await world.Admin.PutAsJsonAsync(
+            $"/api/stock/reasons/{reason.Id}", new SaveStockReasonRequest(name + " mal", StockReasonScope.Waste), Ct);
+        rename.EnsureSuccessStatusCode();
+        using var again = await world.Admin.OperateAsync("/stock/waste", form);
+
+        await AssertAgainAsync(again, first.MovementId);
+        Assert.Equal(8m, await world.QuantityAsync(product.Id, "AA01"));
+    }
+
+    [Fact]
+    public async Task A_key_of_another_movement_sent_to_add_products_is_a_conflict_even_on_a_closed_reservation()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 10);
+        var sale = new StockOperationRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1)], world.Branch.Id, customer.Id);
+        await world.Admin.OperatedAsync("/stock/sales", sale);
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Reservation.Header.Id;
+        var deliverKey = StockOperationTestData.NewKey();
+        using (var all = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", new DeliverReservationRequest(deliverKey), Ct))
+        {
+            all.EnsureSuccessStatusCode();
+        }
+
+        // Review 11 fix round, R2: only a key that added products to this reservation is a replay of /lines.
+        using var saleKey = await world.Admin.PostAsJsonAsync(
+            $"/api/reservations/{id}/lines", new AddReservationLinesRequest(sale.IdempotencyKey, [new OperationLine(product.Id, 1)]), Ct);
+        using var deliverKeyAsLines = await world.Admin.PostAsJsonAsync(
+            $"/api/reservations/{id}/lines", new AddReservationLinesRequest(deliverKey, [new OperationLine(product.Id, 1)]), Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, saleKey.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, deliverKeyAsLines.StatusCode);
+        Assert.Equal(7m, await world.QuantityAsync(product.Id, "AA01"));
+    }
 }

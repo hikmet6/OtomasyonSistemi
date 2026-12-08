@@ -127,6 +127,9 @@ internal sealed partial class ReservationService
             open = open.Where(r => r.BranchId == branch);
         }
 
+        // Bekleyen İşler (16) reads these counts: an open row whose goods are all gone is closed first, so it never counts
+        // as open. Cheap: open rows only, over the document index (review 11 fix round, R8).
+        await CloseEmptyAsync(open, cancellationToken);
         var counts = await open
             .GroupBy(r => 1)
             .Select(g => new { Open = g.Count(), Expired = g.Count(r => r.ExpiresAt < today) })
@@ -147,6 +150,8 @@ internal sealed partial class ReservationService
             where m.DocumentKind == DocumentKind.Reservation && m.DocumentId == document
             select new { MovementId = m.Id, m.Kind, m.ReversesMovementId, m.CreatedAt, l.LineNo, l.ProductId, l.Quantity, l.FromBinId })
             .ToListAsync(cancellationToken);
+        // The kind stays a literal in every balance predicate of a document: the filtered index (DocumentStockIndex) is
+        // matched only to a constant, so a captured variable would silently pass it by (review 11 fix round, R6).
         var remaining = await db.StockQuants.AsNoTracking()
             .Where(q => q.DocumentKind == DocumentKind.Reservation && q.DocumentId == document && q.Quantity > 0)
             .GroupBy(q => q.ProductId)
@@ -277,6 +282,7 @@ internal sealed partial class ReservationService
     /// Closes the open reservations of <paramref name="scope"/> that posted goods and have none left. It reads open rows
     /// only (and the document index of the balances), so a list runs it over its whole filter at a cost that does not
     /// grow with history (review 11, M4).
+    /// Keep <c>DocumentKind.Reservation</c> and <c>Quantity > 0</c> literal here: the filtered index matches constants only.
     /// </summary>
     private async Task<int> CloseEmptyAsync(IQueryable<Reservation> scope, CancellationToken cancellationToken)
     {

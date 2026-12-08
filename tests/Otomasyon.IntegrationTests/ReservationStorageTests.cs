@@ -103,4 +103,26 @@ public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClas
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
         Assert.Contains(InventoryDbContext.ReservationCodeIndex, error.InnerException!.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task A_reservations_reads_use_the_document_index_of_the_balances()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 5);
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Reservation.Header.Id;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        var sql = "SELECT CAST(ISNULL(SUM(s.user_seeks + s.user_scans), 0) AS int) AS [Value] FROM sys.dm_db_index_usage_stats s "
+            + "JOIN sys.indexes i ON i.object_id = s.object_id AND i.index_id = s.index_id "
+            + $"WHERE s.database_id = DB_ID() AND i.name = '{InventoryDbContext.DocumentStockIndex}'";
+        var before = await db.Database.SqlQueryRaw<int>(sql).SingleAsync(Ct);
+
+        await world.Admin.ReservationAsync(id);
+
+        // Review 11 fix round, R6: the filtered index serves the reads only while the queries name the document kind as a
+        // literal (a parameter cannot be matched to the filter); this fails if a change makes the optimizer pass it by.
+        Assert.True(await db.Database.SqlQueryRaw<int>(sql).SingleAsync(Ct) > before);
+    }
 }

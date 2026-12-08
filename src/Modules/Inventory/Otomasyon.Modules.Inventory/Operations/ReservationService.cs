@@ -22,9 +22,9 @@ internal sealed record ReservationOutcome(ReservationOperationResult? Result, Op
 }
 
 /// <summary>
-/// Ayırma (issue 11, ADR 0009): a thin document over the ledger. Opening one writes its header and then its Reserve
-/// movement; the header's id comes from the form's key, so the same form sent again finds the same document and the
-/// engine answers with the first posting. A posting that fails leaves no document behind.
+/// Ayırma (issue 11, ADR 0009): a thin document over the ledger. Opening one posts its Reserve movement, and the engine
+/// writes the header in the same transaction; the header's id comes from the form's key, so the same form sent again finds
+/// the same document and the engine answers with the first posting. A posting that fails leaves no document behind.
 /// </summary>
 internal sealed partial class ReservationService(
     InventoryDbContext db,
@@ -39,9 +39,10 @@ internal sealed partial class ReservationService(
     private const string PrimaryKey = "PK_Reservations";
 
     /// <summary>
-    /// Opens a reservation: (1) its id from the key; (2) the form checked before anything is written; (3) the header with
-    /// its code; (4) the Reserve posting into Ayrılanlar under the document; (5) the header removed again when the posting
-    /// fails; (6) a second send of the key (or a concurrent one, caught by the primary key) gets the first posting's answer.
+    /// Opens a reservation: (1) its id from the key; (2) the form and the right to operate at the location checked before
+    /// anything is written or a code is taken; (3) the Reserve posting into Ayrılanlar under the document, the engine adding
+    /// the header with its code in the same transaction, so a refused, cancelled or failed posting leaves no header; (4) a
+    /// second send of the key (or a concurrent one, caught by the primary key) gets the first posting's answer.
     /// </summary>
     public async Task<ReservationOutcome> CreateAsync(CreateReservationRequest request, CancellationToken cancellationToken)
     {
@@ -133,7 +134,14 @@ internal sealed partial class ReservationService(
     {
         // Products added before under this key are answered from that movement, even after the reservation closed (M2).
         var keyed = await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken);
-        var replaying = keyed is { DocumentKind: DocumentKind.Reservation } && keyed.DocumentId == id;
+        // A key that wrote anything else (another movement kind, another document) is a conflict, as on deliver and cancel
+        // (review 11 fix round, R2).
+        if (keyed is not null && (keyed.DocumentKind != DocumentKind.Reservation || keyed.DocumentId != id || keyed.Kind != MovementKind.Reserve))
+        {
+            return new OperationProblem(StatusCodes.Status409Conflict, Stock.StockPosting.KeyReusedMessage, "idempotencyKey");
+        }
+
+        var replaying = keyed is not null;
         var (reservation, problem) = await OpenAsync(id, cancellationToken, mustBeOpen: !replaying);
         if (problem is not null)
         {

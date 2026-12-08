@@ -52,8 +52,8 @@ internal sealed record OperationOutcome(StockOperationResult? Result, OperationP
 /// <summary>A form turned into a posting: the request for the engine, who posts it, and the location it happens at.</summary>
 internal sealed record PreparedOperation(PostingRequest Request, PostingActor Actor, Guid BranchId);
 
-/// <summary>The movement an idempotency key wrote: its kind and the document it names.</summary>
-internal sealed record KeyedMovement(Guid Id, MovementKind Kind, DocumentKind DocumentKind, Guid DocumentId);
+/// <summary>The movement an idempotency key wrote: its kind, the document it names and the reason text it recorded.</summary>
+internal sealed record KeyedMovement(Guid Id, MovementKind Kind, DocumentKind DocumentKind, Guid DocumentId, string? Reason = null);
 
 /// <summary>
 /// The stock forms of issue 11 on top of the posting engine (ADR 0007). One path for every operation, steered by its
@@ -83,8 +83,8 @@ internal sealed partial class StockOperations(
 
     public async Task<OperationOutcome> RunAsync(StockOperation operation, StockOperationRequest request, CancellationToken cancellationToken)
     {
-        var replaying = await FindKeyedAsync(request.IdempotencyKey, cancellationToken) is not null;
-        var prepared = await PrepareAsync(OperationRules.For(operation), request, default, cancellationToken, replaying);
+        var keyed = await FindKeyedAsync(request.IdempotencyKey, cancellationToken);
+        var prepared = await PrepareAsync(OperationRules.For(operation), request, default, cancellationToken, keyed is not null, keyed?.Reason);
         return prepared.Problem is { } problem ? problem : await PostAsync(prepared.Value!, cancellationToken);
     }
 
@@ -107,7 +107,7 @@ internal sealed partial class StockOperations(
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         return await db.StockMovements.AsNoTracking()
             .Where(m => m.CompanyId == companyId && m.IdempotencyKey == key)
-            .Select(m => new KeyedMovement(m.Id, m.Kind, m.DocumentKind, m.DocumentId))
+            .Select(m => new KeyedMovement(m.Id, m.Kind, m.DocumentKind, m.DocumentId, m.Reason))
             .SingleOrDefaultAsync(cancellationToken);
     }
 
@@ -123,9 +123,12 @@ internal sealed partial class StockOperations(
     /// reservation). Nothing is written here. A form <paramref name="replaying"/> its key is built as it was the first
     /// time and not held to today's state (a reason retired, a customer or supplier made passive, Ayrılanlar turned off):
     /// the engine answers it from the movement the key wrote, or refuses another body under the key.
+    /// A replay carries the reason text its key recorded (<paramref name="storedReason"/>), so a reason renamed since
+    /// does not turn the same form into another body (review 11 fix round, R1).
     /// </summary>
     public async Task<(PreparedOperation? Value, OperationProblem? Problem)> PrepareAsync(
-        OperationSpec spec, StockOperationRequest request, DocumentRef document, CancellationToken cancellationToken, bool replaying = false)
+        OperationSpec spec, StockOperationRequest request, DocumentRef document, CancellationToken cancellationToken, bool replaying = false,
+        string? storedReason = null)
     {
         if (OperationRules.Check(spec, request) is { } shape)
         {
@@ -147,7 +150,7 @@ internal sealed partial class StockOperations(
                 return (null, OperationProblem.Invalid(note));
             }
 
-            reasonText = StockReasonRules.Text(reason.Name, request.Note);
+            reasonText = replaying && storedReason is not null ? storedReason : StockReasonRules.Text(reason.Name, request.Note);
         }
 
         if (spec.Customer != FieldRule.Forbidden && request.PartyId is { } partyId && !replaying)
@@ -249,7 +252,10 @@ internal sealed partial class StockOperations(
             reasonText,
             spec.Customer == FieldRule.Forbidden ? null : request.PartyId,
             document,
-            request.Note);
+            request.Note,
+            // The reason counts by its id: its text is what the key recorded on a replay (R1), so another reason under the
+            // key still differs.
+            Fingerprint: request.ReasonId is { } chosen ? "reason:" + chosen.ToString("N") : null);
         return (new PreparedOperation(postingRequest, new PostingActor(user.UserId ?? Guid.Empty, mayRecordPrice, mayRecordCost), branch.Id), null);
     }
 

@@ -212,4 +212,25 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
 
         Assert.Equal(new ReservationSummary(2, 1), summary);
     }
+
+    [Fact]
+    public async Task The_summary_never_counts_an_emptied_reservation_as_open()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 10);
+        var emptied = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Reservation.Header.Id;
+        await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)));
+        var document = new DocumentRef(DocumentKind.Reservation, emptied);
+
+        // Delivered behind the endpoints' back, as when a delivery's answer was lost after its commit: 16's Bekleyen İşler
+        // reads this summary, so it closes the emptied row before counting (review 11 fix round, R8).
+        await world.PostedAsync(new PostingRequest(MovementKind.Deliver,
+            [new PostingLine(product.Id, 2, From: new StockSource(world.Branch.Id, Document: document))], PartyId: customer.Id, Document: document));
+        var summary = (await world.Admin.GetFromJsonAsync<ReservationSummary>($"/api/reservations/summary?branchId={world.Branch.Id}", Ct))!;
+
+        Assert.Equal(new ReservationSummary(1, 0), summary);
+        Assert.NotNull((await RowAsync(emptied)).ClosedAt);
+    }
 }

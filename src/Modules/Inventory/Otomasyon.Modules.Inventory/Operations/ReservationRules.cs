@@ -49,7 +49,9 @@ internal static class ReservationRules
     /// </summary>
     public const int MaxDays = ReservationLimits.MaxDays;
 
-    public const string LongerNeedsExtendMessage = "Ayırma en çok 7 gün için açılır; daha uzun süre için süre uzatma yetkisi gerekir.";
+    /// <summary>Names the default it enforces, so a changed default changes the message too (review 11 fix round, R7).</summary>
+    public static readonly string LongerNeedsExtendMessage =
+        $"Ayırma en çok {DefaultDays} gün için açılır; daha uzun süre için süre uzatma yetkisi gerekir.";
 
     public const string TooFarMessage = "Ayırmanın son günü en çok bir yıl sonrası olabilir.";
 
