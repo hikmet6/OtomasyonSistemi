@@ -13,6 +13,8 @@ internal sealed class StockReasonWriter(InventoryDbContext db, ICompanyDirectory
 {
     public const string DuplicateMessage = "Bu kapsamda bu adla bir gerekçe zaten var.";
 
+    public const string ScopeFixedMessage = "Gerekçenin kapsamı sonradan değiştirilemez; yeni bir gerekçe ekleyin.";
+
     public async Task<WriteResult<StockReason>> CreateAsync(SaveStockReasonRequest request, CancellationToken cancellationToken)
     {
         if (StockReasonRules.Check(request) is { } problem)
@@ -37,6 +39,12 @@ internal sealed class StockReasonWriter(InventoryDbContext db, ICompanyDirectory
         if (StockReasonRules.Check(request) is { } problem)
         {
             return WriteError.Invalid(problem.Field, problem.Message);
+        }
+
+        // The scope says which form offers the reason; moving it would make a Fire reason an adjustment one (review 11, N7).
+        if (request.Scope != reason.Scope)
+        {
+            return WriteError.Invalid("scope", ScopeFixedMessage);
         }
 
         Apply(reason, request);

@@ -74,5 +74,35 @@ public sealed class ReservationConcurrencyTests(OtomasyonApiFactory factory) : I
         Assert.Equal(Rounds * 1m, await world.QuantityAsync(product.Id, BinAreas.ReservedCode));
         await world.AssertLedgerMatchesBalancesAsync(product.Id);
     }
-}
 
+    [Fact]
+    public async Task Products_added_while_all_that_is_left_is_delivered_are_delivered_or_left_open_never_lost()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", Rounds * 3);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Reservation.Header.Id;
+
+            var statuses = await StartLine.RunAsync(2, async i =>
+            {
+                using var response = i == 0
+                    ? await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/lines",
+                        new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1)]), Ct)
+                    : await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey()), Ct);
+                Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict or HttpStatusCode.BadRequest, response.StatusCode.ToString());
+                return response.StatusCode;
+            });
+
+            var detail = await world.Admin.ReservationAsync(id);
+            var line = detail.Lines[0];
+            Assert.Equal(statuses[0] == HttpStatusCode.OK ? 3m : 2m, line.Reserved);
+            Assert.Equal(line.Reserved, line.Delivered + line.Remaining);
+            Assert.Equal(line.Remaining > 0, detail.Header.IsOpen);
+        }
+
+        await world.AssertLedgerMatchesBalancesAsync(product.Id);
+    }
+}

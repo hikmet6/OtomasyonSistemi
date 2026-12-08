@@ -61,6 +61,49 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
     }
 
     [Fact]
+    public async Task A_shelf_the_user_names_keeps_the_batch_and_condition_and_one_at_another_location_is_refused()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var other = await StockWorld.CreateAsync(factory, true, "BB01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        var received = await world.ReceiveAsync(product.Id, "AA01", 5, condition: world.Open);
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 3)))).Reservation.Header.Id;
+
+        using var named = await CancelAsync(world.Admin, id,
+            new CancelReservationRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 2, world.Bin("AA02").Id)]));
+        using var away = await CancelAsync(world.Admin, id,
+            new CancelReservationRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1, other.Bin("BB01").Id)]));
+
+        var back = Assert.Single((await StockOperationTestData.ReservationResultAsync(named)).Operation.Lines);
+        Assert.Equal(((Guid?)world.Bin("AA02").Id, received.Lines[0].BatchId, (Guid?)world.Open), (back.ToBinId, back.BatchId, back.ToConditionId));
+        Assert.Equal(("lines[0].toBinId", Otomasyon.Modules.Inventory.Stock.MovementRules.CrossBranchMessage), await StockOperationTestData.FieldErrorAsync(away));
+        Assert.Equal((1m, 2m, 2m), ((await world.Admin.ReservationAsync(id)).Lines[0].Remaining,
+            await world.QuantityAsync(product.Id, "AA01"), await world.QuantityAsync(product.Id, "AA02")));
+        await world.AssertLedgerMatchesBalancesAsync(product.Id);
+    }
+
+    [Fact]
+    public async Task The_suggested_shelf_leaves_out_a_reserve_that_was_reversed()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 5);
+        await world.ReceiveAsync(product.Id, "AA02", 5);
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id,
+            new OperationLine(product.Id, 2, FromBinId: world.Bin("AA01").Id)))).Reservation.Header.Id;
+        using var addResponse = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/lines",
+            new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1, FromBinId: world.Bin("AA02").Id)]), Ct);
+        var added = await StockOperationTestData.ReservationResultAsync(addResponse);
+        Assert.Equal("AA02", added.Reservation.Lines[0].SuggestedReturnBinCode);
+
+        Assert.True((await world.ReverseAsync(added.Operation.MovementId, "Yanlış raftan")).Succeeded);
+
+        Assert.Equal("AA01", (await world.Admin.ReservationAsync(id)).Lines[0].SuggestedReturnBinCode);
+    }
+
+    [Fact]
     public async Task An_inactive_source_shelf_sends_the_goods_to_Gelenler()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

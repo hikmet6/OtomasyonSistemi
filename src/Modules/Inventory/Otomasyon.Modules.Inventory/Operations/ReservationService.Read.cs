@@ -171,9 +171,11 @@ internal sealed partial class ReservationService
             };
         }
 
-        // The suggested shelf to take goods back to is where they were last taken from; Gelenler when it is gone or inactive.
+        // The suggested shelf to take goods back to is where they were last taken from, a reserve that was reversed left
+        // out (review 11, N6); Gelenler when it is gone or inactive.
+        var reversedIds = ledger.Where(x => x.Kind == MovementKind.Reversal).Select(x => x.ReversesMovementId).OfType<Guid>().ToHashSet();
         var lastSource = ledger
-            .Where(x => x.Kind == MovementKind.Reserve && x.FromBinId is not null)
+            .Where(x => x.Kind == MovementKind.Reserve && x.FromBinId is not null && !reversedIds.Contains(x.MovementId))
             .GroupBy(x => x.ProductId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.LineNo).First().FromBinId!.Value);
         var binIds = lastSource.Values.Distinct().ToList();

@@ -43,6 +43,19 @@ public sealed class StockReasonTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task A_reasons_scope_stays_what_it_was_made_with()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var name = "Kapsam " + Guid.NewGuid().ToString("N")[..6];
+        var created = await CreateAsync(admin, new SaveStockReasonRequest(name, StockReasonScope.Waste));
+
+        using var moved = await admin.PutAsJsonAsync($"/api/stock/reasons/{created.Id}", new SaveStockReasonRequest(name, StockReasonScope.Adjustment), Ct);
+
+        Assert.Equal(("scope", Otomasyon.Modules.Inventory.Operations.StockReasonWriter.ScopeFixedMessage), await StockOperationTestData.FieldErrorAsync(moved));
+        Assert.Contains(await ListAsync(admin, "?scope=Waste"), r => r.Id == created.Id);
+    }
+
+    [Fact]
     public async Task A_name_is_unique_in_its_scope_whatever_the_case_but_may_repeat_in_another_scope()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
