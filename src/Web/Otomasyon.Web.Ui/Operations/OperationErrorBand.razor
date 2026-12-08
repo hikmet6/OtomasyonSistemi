@@ -1,11 +1,11 @@
-@* The messages of a refused stock form that belong to no line, and the band of a refusal for lack of stock (issue 11). *@
+@* The messages of a refused stock form that the form shows under no box, and the band of a refusal for lack of stock (issue 11). *@
 @if (Failure is { Succeeded: false } failure)
 {
     @if (failure.Available is { } available && Requested is { } requested)
     {
-        <MudAlert Severity="Severity.Warning" Class="mb-2">@OperationTexts.Insufficient(available, requested, Unit ?? string.Empty)</MudAlert>
+        <MudAlert Severity="Severity.Warning" Class="mb-2">@OperationTexts.Shortage(failure, available, requested, Unit ?? string.Empty)</MudAlert>
     }
-    @foreach (var message in OperationTexts.HeaderErrors(failure, ShownElsewhere).Distinct())
+    @foreach (var message in OperationTexts.BandErrors(failure, ShownElsewhere, LineFields, NumberLines).Distinct())
     {
         <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@message</MudAlert>
     }
@@ -25,4 +25,15 @@
     /// <summary>Header fields whose message the form shows under their own box.</summary>
     [Parameter]
     public IReadOnlyCollection<string>? ShownElsewhere { get; set; }
+
+    /// <summary>
+    /// The line fields the form shows under a box of the line (<c>quantity</c>, <c>toBinId</c>…); a message of any other
+    /// line field is shown here, so a refusal never goes unseen (review 11, M1).
+    /// </summary>
+    [Parameter]
+    public IReadOnlyCollection<string>? LineFields { get; set; }
+
+    /// <summary>Whether the form has several lines, so a line message reads "Satır 2: …".</summary>
+    [Parameter]
+    public bool NumberLines { get; set; }
 }

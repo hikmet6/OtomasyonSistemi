@@ -46,6 +46,47 @@ public static partial class OperationTexts
             ? result.Errors
             : [.. result.Fields.Where(f => LineOf(f.Key) is null && shownElsewhere?.Contains(f.Key) != true).SelectMany(f => f.Value)];
 
+    /// <summary>
+    /// The messages a refused form shows in its band (review 11, M1): header messages not shown under their own box
+    /// (<paramref name="shownElsewhere"/>), and every line message of a field the screen draws no box for
+    /// (<paramref name="lineFields"/>, e.g. <c>quantity</c>), so no refusal is swallowed. With
+    /// <paramref name="numberLines"/> a line message reads "Satır 2: …".
+    /// </summary>
+    public static IReadOnlyList<string> BandErrors(
+        ApiResult result, IReadOnlyCollection<string>? shownElsewhere, IReadOnlyCollection<string>? lineFields, bool numberLines)
+    {
+        if (result.Fields.Count == 0)
+        {
+            return result.Errors;
+        }
+
+        var messages = new List<string>();
+        foreach (var (field, texts) in result.Fields)
+        {
+            if (LineOf(field) is { } line)
+            {
+                var name = field.IndexOf('.', StringComparison.Ordinal) is var dot and >= 0 ? field[(dot + 1)..] : string.Empty;
+                if (lineFields?.Contains(name) != true)
+                {
+                    messages.AddRange(texts.Select(text => numberLines ? $"Satır {line + 1}: {text}" : text));
+                }
+            }
+            else if (shownElsewhere?.Contains(field) != true)
+            {
+                messages.AddRange(texts);
+            }
+        }
+
+        return messages;
+    }
+
+    /// <summary>
+    /// The band of a refusal for lack of stock: the API's own words for the line that ran short when it gave them ("Bu
+    /// lokasyonda 3 var…", "AA01 rafında…"; review 11, N3), else "Rafta 3 var, 5 istendi.".
+    /// </summary>
+    public static string Shortage(ApiResult result, decimal available, decimal requested, string unit) =>
+        FieldError(result, $"lines[{ShortLine(result)}].quantity") ?? Insufficient(available, requested, unit);
+
     /// <summary>The first message of a header field (<c>partyId</c>), to show under its box.</summary>
     public static string? FieldError(ApiResult? result, string field) =>
         result?.Fields.TryGetValue(field, out var messages) == true && messages.Count > 0 ? messages[0] : null;
@@ -69,6 +110,21 @@ public static partial class OperationTexts
             var bin = (line.ToBinId ?? line.FromBinId) is { } id ? binCode(id) : null;
             var condition = (line.ToConditionId ?? line.FromConditionId) is { } c ? lookups.ConditionName(c) : null;
             var parts = new[] { bin, condition, $"{SearchNames.Number(line.Quantity)} {unitOf(line.ProductId)}".Trim() };
+            return string.Join(" · ", parts.Where(p => !string.IsNullOrEmpty(p)));
+        }));
+
+    /// <summary>
+    /// "AA01 → AA04 · Açık · 2 adet" per written line of a move: where each line was taken from (the smart pick's shelf
+    /// when the form named none; review 11, I1) and where it went.
+    /// </summary>
+    public static string MoveSummary(StockOperationResult result, Func<Guid, string?> binCode, StockLookups lookups, Func<Guid, string> unitOf) =>
+        string.Join(" ; ", result.Lines.Select(line =>
+        {
+            var from = line.FromBinId is { } source ? binCode(source) : null;
+            var to = line.ToBinId is { } target ? binCode(target) : null;
+            var place = from is not null && to is not null ? $"{from} → {to}" : from ?? to;
+            var condition = (line.ToConditionId ?? line.FromConditionId) is { } c ? lookups.ConditionName(c) : null;
+            var parts = new[] { place, condition, $"{SearchNames.Number(line.Quantity)} {unitOf(line.ProductId)}".Trim() };
             return string.Join(" · ", parts.Where(p => !string.IsNullOrEmpty(p)));
         }));
 

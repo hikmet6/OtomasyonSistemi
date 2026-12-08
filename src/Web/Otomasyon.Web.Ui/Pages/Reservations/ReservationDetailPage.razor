@@ -1,6 +1,7 @@
 @page "/ayrilanlar/{Id:guid}"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
 @inject IReservationsClient Reservations
+@inject IInventoryClient Inventory
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 
@@ -69,13 +70,13 @@
         <RowTemplate>
             <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
             <MudTd DataLabel="Ayrılan">@SearchNames.Number(context.Reserved) @context.BaseUnitName</MudTd>
-            <MudTd DataLabel="Teslim edilen">@SearchNames.Number(context.Delivered)</MudTd>
-            <MudTd DataLabel="Rafa dönen">@SearchNames.Number(context.Returned)</MudTd>
+            <MudTd DataLabel="Teslim edilen">@SearchNames.Number(context.Delivered) @context.BaseUnitName</MudTd>
+            <MudTd DataLabel="Rafa dönen">@SearchNames.Number(context.Returned) @context.BaseUnitName</MudTd>
             <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining) @context.BaseUnitName</b></MudTd>
         </RowTemplate>
     </MudTable>
 
-    @if (header.IsOpen)
+    @if (header.IsOpen && CanOperate)
     {
         <AuthorizeView Context="auth">
             <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
@@ -107,11 +108,26 @@
     private ReservationDetail? detail;
     private string? error;
 
+    /// <summary>
+    /// The locations the user may operate at: the action buttons show only there (review 11, N8). Null when the list could
+    /// not be read; the buttons then show and the API still refuses another location.
+    /// </summary>
+    private HashSet<Guid>? operable;
+
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
 
     private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
 
+    private bool CanOperate => detail is { } shown && operable?.Contains(shown.Header.BranchId) != false;
+
     protected override async Task OnParametersSetAsync()
+    {
+        var branches = await Inventory.GetBinBranchesAsync();
+        operable = branches.Succeeded ? [.. branches.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
     {
         var result = await Reservations.GetAsync(Id);
         detail = result.Value;
@@ -124,6 +140,10 @@
 
     private Task AddAsync() => ShowAsync<AddReservationLinesDialog>("Ürün ekle", "Ayırmaya eklendi");
 
+    /// <summary>
+    /// Opens an action's dialog; a dialog closed without a result reloads the reservation, since a refusal in it may have
+    /// come from a change someone else made meanwhile (review 11, M6).
+    /// </summary>
     private async Task ShowAsync<TDialog>(string title, string done) where TDialog : IComponent
     {
         var dialog = await Dialogs.ShowAsync<TDialog>(title, new DialogParameters { ["Reservation"] = detail }, options);
@@ -131,6 +151,10 @@
         {
             detail = result.Reservation;
             Snackbar.Add(result.Operation.AlreadyPosted ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", Severity.Success);
+        }
+        else
+        {
+            await LoadAsync();
         }
     }
 
@@ -142,6 +166,10 @@
         {
             detail = extended;
             Snackbar.Add($"Son gün {OperationTexts.Date(extended.Header.ExpiresAt)} oldu.", Severity.Success);
+        }
+        else
+        {
+            await LoadAsync();
         }
     }
 }

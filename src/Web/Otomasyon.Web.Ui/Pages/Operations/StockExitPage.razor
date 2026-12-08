@@ -141,7 +141,7 @@ else
             </MudPaper>
         }
 
-        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" LineFields="lineFields" NumberLines="true" />
 
         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLine" Disabled="busy">Satır ekle</MudButton>
@@ -153,6 +153,9 @@ else
 }
 
 @code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] lineFields = ["productId", "quantity", "unitId", "fromBinId", "unitPrice", "rate"];
+
     private const string ClosedAreaHint = "Bu lokasyonda Ayrılanlar alanı kapalı.";
 
     private static readonly string[] shownElsewhere = ["partyId", "reasonId", "note", "expiresAt"];
@@ -262,8 +265,14 @@ else
         await LastPricesAsync();
     }
 
+    /// <summary>
+    /// A chosen product reads its stock, its suggestion and its last price; choosing another product (or clearing it) before
+    /// the answers come drops them, so the line never shows another product's stock (review 11, M2).
+    /// </summary>
     private async Task ProductChosenAsync(OperationLineModel line, ProductStockForm? form)
     {
+        var asked = line.ProductRead.Start();
+        line.PriceRead.Start();
         line.Product = form;
         line.UnitId = null;
         line.FromBin = null;
@@ -276,6 +285,11 @@ else
         }
 
         var stock = await Stock.GetProductStockAsync(form.ProductId);
+        if (!line.ProductRead.IsLatest(asked))
+        {
+            return;
+        }
+
         line.Levels = stock.Value?.Levels;
         await SuggestAsync(line);
         await LastPriceAsync(line);
@@ -318,9 +332,13 @@ else
         }
     }
 
-    /// <summary>"Son satış: 125,00 TL / adet · 03.11.2026", only for a user who may see prices.</summary>
+    /// <summary>
+    /// "Son satış: 125,00 TL / adet · 03.11.2026", only for a user who may see prices. An answer for an older customer or
+    /// product is dropped, so the hint always names the customer on the form (review 11, M2).
+    /// </summary>
     private async Task LastPriceAsync(OperationLineModel line)
     {
+        var asked = line.PriceRead.Start();
         line.LastPrice = null;
         if (!canPrice || tab != ExitTab.Sale || customer is null || line.Product is not { } product)
         {
@@ -328,7 +346,10 @@ else
         }
 
         var result = await Operations.GetLastSalePriceAsync(customer.Id, product.ProductId);
-        line.LastPrice = result.Value?.Price;
+        if (line.PriceRead.IsLatest(asked))
+        {
+            line.LastPrice = result.Value?.Price;
+        }
     }
 
     private void AddLine() => lines.Add(new OperationLineModel());

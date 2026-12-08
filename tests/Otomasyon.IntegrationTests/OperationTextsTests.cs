@@ -1,6 +1,7 @@
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -67,5 +68,72 @@ public sealed class OperationTextsTests
         Assert.Equal("125,00", OperationTexts.Price(125));
         Assert.Equal("03.11.2026", OperationTexts.Date(new DateOnly(2026, 11, 3)));
         Assert.Equal("Gelenler", OperationTexts.BinName(new BinInfo(Guid.NewGuid(), Guid.NewGuid(), "DEPO1", BinKind.Incoming, "GELENLER", null, true, true)));
+    }
+
+    [Fact]
+    public void The_band_shows_every_line_message_the_form_draws_no_box_for()
+    {
+        var failure = new ApiResult
+        {
+            Errors = ["x"],
+            Fields = new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["partyId"] = ["Müşteri seçin."],
+                ["reasonId"] = ["Gerekçe seçin."],
+                ["lines[0].quantity"] = ["Miktar sıfırdan büyük olmalı."],
+                ["lines[1].fromConditionId"] = ["Bu muhafaza durumu bu rafta yok."],
+                ["lines[1].fromBatchId"] = ["Bu parti bu rafta yok."],
+            },
+        };
+
+        // Review 11 M1: a message of a line field with no box (fromConditionId on Raf Taşı's quick form) is not swallowed.
+        Assert.Equal(
+            ["Müşteri seçin.", "Satır 2: Bu muhafaza durumu bu rafta yok.", "Satır 2: Bu parti bu rafta yok."],
+            OperationTexts.BandErrors(failure, ["reasonId"], ["quantity"], numberLines: true));
+        Assert.Equal(
+            ["Müşteri seçin.", "Gerekçe seçin.", "Bu muhafaza durumu bu rafta yok."],
+            OperationTexts.BandErrors(failure, null, ["quantity", "fromBatchId"], numberLines: false));
+        Assert.Equal(["Bağlantı yok."], OperationTexts.BandErrors(ApiResult.Failed(["Bağlantı yok."]), null, null, numberLines: false));
+    }
+
+    [Fact]
+    public void A_shortage_band_uses_the_engines_words_for_the_line_that_ran_short()
+    {
+        var located = new ApiResult
+        {
+            Errors = ["Bu lokasyonda 3 adet var, 5 adet istendi."],
+            Fields = new Dictionary<string, IReadOnlyList<string>> { ["lines[1].quantity"] = ["Bu lokasyonda 3 adet var, 5 adet istendi."] },
+            Available = 3,
+        };
+        var bare = new ApiResult { Errors = ["Yetersiz stok."], Available = 3 };
+
+        // Review 11 N3: a location-wide pick is not "raf".
+        Assert.Equal("Bu lokasyonda 3 adet var, 5 adet istendi.", OperationTexts.Shortage(located, 3, 5, "adet"));
+        Assert.Equal("Rafta 3 adet var, 5 adet istendi.", OperationTexts.Shortage(bare, 3, 5, "adet"));
+    }
+
+    [Fact]
+    public void A_move_summary_names_where_each_line_was_taken_from_and_where_it_went()
+    {
+        var (aa01, aa04, open) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var lookups = StockLookups.Empty with
+        {
+            Conditions = new Dictionary<Guid, StorageConditionInfo> { [open] = new(open, "Açık", 1, true, false, true) },
+        };
+        var product = Guid.NewGuid();
+        var picked = new StockOperationResult(Guid.NewGuid(), false,
+        [
+            new OperationResultLine(1, product, 2, aa01, aa04, Guid.NewGuid(), open, open),
+            new OperationResultLine(2, product, 1, null, aa04, Guid.NewGuid(), null, open),
+        ]);
+        var codes = new Dictionary<Guid, string> { [aa01] = "AA01", [aa04] = "AA04" };
+
+        // Review 11 I1: the form named no source shelf (the smart pick chose it), and an unknown or missing one never throws.
+        Assert.Equal(
+            "AA01 → AA04 · Açık · 2 adet ; AA04 · Açık · 1 adet",
+            OperationTexts.MoveSummary(picked, id => codes.GetValueOrDefault(id), lookups, _ => "adet"));
+        Assert.Equal(
+            "Açık · 2 adet ; Açık · 1 adet",
+            OperationTexts.MoveSummary(picked, _ => null, lookups, _ => "adet"));
     }
 }

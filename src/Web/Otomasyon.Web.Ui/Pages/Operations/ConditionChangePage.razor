@@ -64,7 +64,7 @@ else
         </MudGrid>
     </MudPaper>
 
-    <OperationErrorBand Failure="failure" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" />
+    <OperationErrorBand Failure="failure" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" LineFields="lineFields" />
 
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="op-save mb-4"
                Disabled="@(busy || session.Branch is null || line.Product is { TracksStorageCondition: false })">
@@ -73,6 +73,9 @@ else
 }
 
 @code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] lineFields = ["productId", "fromBinId", "fromConditionId", "toConditionId", "quantity"];
+
     private static readonly BinKind[] kinds = [BinKind.Shelf, BinKind.Incoming, BinKind.Damaged];
 
     private OperationSession session = null!;

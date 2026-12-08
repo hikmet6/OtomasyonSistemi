@@ -24,7 +24,7 @@
             </MudPaper>
         }
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
-        <OperationErrorBand Failure="failure" />
+        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" />
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
@@ -33,6 +33,9 @@
 </MudDialog>
 
 @code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] lineFields = ["quantity", "toBinId"];
+
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
 

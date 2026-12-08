@@ -27,7 +27,7 @@
             </MudPaper>
         }
         <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="() => lines.Add(new OperationLineModel())">Satır ekle</MudButton>
-        <OperationErrorBand Failure="failure" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" />
+        <OperationErrorBand Failure="failure" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" LineFields="lineFields" NumberLines="true" />
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
@@ -36,6 +36,9 @@
 </MudDialog>
 
 @code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] lineFields = ["productId", "quantity", "fromBinId"];
+
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
 

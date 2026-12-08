@@ -84,7 +84,7 @@ else
                     </MudItem>
                     <MudItem xs="12" sm="6" md="3">
                         <BinPicker @bind-Value="line.ToBin" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Raf"
-                                   HelperText="Gelenler de seçilebilir" Error="@OperationTexts.LineError(failure, index, "toBinId")" />
+                                   HelperText="@(kind == StockOperationKind.Entry ? "Gelenler de seçilebilir" : null)" Error="@OperationTexts.LineError(failure, index, "toBinId")" />
                     </MudItem>
                     @if (line.Product is { TracksStorageCondition: true })
                     {
@@ -144,7 +144,7 @@ else
             </MudPaper>
         }
 
-        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" LineFields="lineFields" NumberLines="true" />
 
         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLine" Disabled="busy">Satır ekle</MudButton>
@@ -156,6 +156,9 @@ else
 }
 
 @code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] lineFields = ["productId", "quantity", "unitId", "toBinId", "toConditionId", "lotNo", "receiptDate", "unitPrice", "rate"];
+
     private static readonly string[] shownElsewhere = ["supplierId", "reasonId", "note"];
 
     [CascadingParameter]

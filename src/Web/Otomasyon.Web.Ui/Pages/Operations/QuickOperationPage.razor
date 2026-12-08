@@ -71,6 +71,7 @@ else
 
             @if (line.Product is { } product)
             {
+                <MudText Typo="Typo.subtitle1" Class="op-quick-product"><b>@product.Designation</b> · @product.InternalCode</MudText>
                 <MudText Typo="Typo.h6">3) Adet</MudText>
                 <QuantityField Form="product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId" Large="true"
                                Error="@(OperationTexts.LineError(failure, 0, "quantity") ?? OperationTexts.LineError(failure, 0, "productId"))" />
@@ -120,7 +121,7 @@ else
                         <BinPicker @bind-Value="line.ToBin" BranchId="shelf.BranchId" BranchCode="@session.Lookups.BranchCode(shelf.BranchId)" Label="Hedef raf"
                                    Error="@OperationTexts.LineError(failure, 0, "toBinId")" />
                     }
-                    <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" />
+                    <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" LineFields="lineFields" />
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true" Class="op-save" Disabled="busy" OnClick="SaveAsync">
                         @(busy ? "Kaydediliyor…" : $"{NameOf(act)} · kaydet")
                     </MudButton>
@@ -133,6 +134,9 @@ else
 }
 
 @code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] lineFields = ["productId", "quantity", "toBinId"];
+
     private const int Take = 100;
 
     private static readonly string[] shownElsewhere = ["partyId", "reasonId", "note"];
@@ -158,6 +162,7 @@ else
     private BinInfo? bin;
     private List<BinContentRow> rows = [];
     private BinContentRow? chosenRow;
+    private readonly LatestRead rowRead = new();
     private OperationLineModel line = new();
     private QuickAction? chosenAction;
     private PartyListItem? customer;
@@ -280,10 +285,21 @@ else
         ClearProduct();
     }
 
+    /// <summary>
+    /// A row chooses the product; a later tap overtakes a card still being read, so the form under step 3 always belongs to
+    /// the highlighted row (review 11, I2).
+    /// </summary>
     private async Task ChooseRowAsync(BinContentRow row)
     {
+        var asked = rowRead.Start();
         chosenRow = row;
+        line = new OperationLineModel();
         var form = await Operations.GetFormAsync(row.ProductId);
+        if (!rowRead.IsLatest(asked))
+        {
+            return;
+        }
+
         line = new OperationLineModel { Product = form.Value, FromBin = bin, FromBatchId = row.BatchId, FromConditionId = row.ConditionId };
         failure = form.Succeeded ? null : form;
     }
@@ -298,12 +314,14 @@ else
 
     private void ProductSearched(ProductStockForm? form)
     {
+        rowRead.Start();
         chosenRow = null;
         line = new OperationLineModel { Product = form, FromBin = bin };
     }
 
     private void ClearProduct()
     {
+        rowRead.Start();
         chosenRow = null;
         line = new OperationLineModel();
         chosenAction = null;

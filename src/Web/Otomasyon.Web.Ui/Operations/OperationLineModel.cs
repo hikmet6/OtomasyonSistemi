@@ -51,6 +51,12 @@ public sealed class OperationLineModel
 
     public LastSalePrice? LastPrice { get; set; }
 
+    /// <summary>The line's last price reads: a changed customer or product drops an answer still on its way (review 11, M2).</summary>
+    public LatestRead PriceRead { get; } = new();
+
+    /// <summary>The chosen product's stock reads: choosing another product drops an answer still on its way (review 11, M2).</summary>
+    public LatestRead ProductRead { get; } = new();
+
     /// <summary>The quantity in base units, as the suggestion and the "Rafta 3 var" band count it.</summary>
     public decimal? BaseQuantity => Quantity is not { } quantity ? null
         : UnitId is { } unit && Product?.Units.FirstOrDefault(u => u.UnitId == unit) is { } other ? quantity * other.Factor

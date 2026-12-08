@@ -85,7 +85,7 @@ else
             </MudGrid>
         </MudPaper>
 
-        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" LineFields="lineFields" />
 
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(busy || session.Branch is null)" Class="op-save mb-4">
             @(busy ? "Kaydediliyor…" : kind == StockOperationKind.Move ? "Taşı" : "Düzelt")
@@ -94,6 +94,9 @@ else
 }
 
 @code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] lineFields = ["productId", "fromBinId", "fromBatchId", "toBinId", "quantity"];
+
     private static readonly string[] shownElsewhere = ["reasonId", "note"];
 
     [CascadingParameter]
@@ -105,6 +108,7 @@ else
     private StockOperationKind kind;
     private OperationLineModel line = new();
     private BinContentRow? row;
+    private readonly LatestRead rowRead = new();
     private Guid? reasonId;
     private IReadOnlyList<StockReasonInfo> reasons = [];
     private string? note;
@@ -134,6 +138,7 @@ else
 
     private void ProductChosen(ProductStockForm? form)
     {
+        rowRead.Start();
         line.Product = form;
         line.UnitId = null;
         if (row is { } chosen && chosen.ProductId != form?.ProductId)
@@ -144,19 +149,28 @@ else
 
     private void FromChosen(BinInfo? bin)
     {
+        rowRead.Start();
         line.FromBin = bin;
         SetRow(null);
     }
 
-    /// <summary>A row of the shelf chooses the batch and condition, and the product when none was chosen.</summary>
+    /// <summary>
+    /// A row of the shelf chooses the batch and condition, and the product when none was chosen. A later tap overtakes a
+    /// card still being read, so the product always belongs to the highlighted row (review 11, I2).
+    /// </summary>
     private async Task RowChosenAsync(BinContentRow? value)
     {
+        var asked = rowRead.Start();
         SetRow(value);
         if (value is not null && line.Product?.ProductId != value.ProductId)
         {
-            var form = await Operations.GetFormAsync(value.ProductId);
-            line.Product = form.Value;
+            line.Product = null;
             line.UnitId = null;
+            var form = await Operations.GetFormAsync(value.ProductId);
+            if (rowRead.IsLatest(asked))
+            {
+                line.Product = form.Value;
+            }
         }
     }
 
@@ -199,6 +213,6 @@ else
 
         keys.Succeeded();
         saved = result.Value!;
-        summary = $"{session.BinCode(line.FromBin!.Id)} → {OperationTexts.Summary(saved, session.BinCode, session.Lookups, _ => line.BaseUnitName)}";
+        summary = OperationTexts.MoveSummary(saved, session.BinCode, session.Lookups, _ => line.BaseUnitName);
     }
 }

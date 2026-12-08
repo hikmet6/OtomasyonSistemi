@@ -11,7 +11,7 @@
 
 @if (!canMark && !canWaste && !canRestore && !session.Loading)
 {
-    <MudAlert Severity="Severity.Warning">Hasarlı işlemleri yetkiniz yok.</MudAlert>
+    <MudAlert Severity="Severity.Warning">Hasarlı işlemleri için yetkiniz yok.</MudAlert>
 }
 else
 {
@@ -56,7 +56,7 @@ else
                 </MudItem>
             </MudGrid>
         </MudPaper>
-        <OperationErrorBand Failure="markFailure" ShownElsewhere="shownElsewhere" Requested="mark.BaseQuantity" Unit="@mark.BaseUnitName" />
+        <OperationErrorBand Failure="markFailure" ShownElsewhere="shownElsewhere" Requested="mark.BaseQuantity" Unit="@mark.BaseUnitName" LineFields="markFields" />
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="MarkAsync" Disabled="@(busy || session.Branch is null)" Class="op-save mb-4">
             @(busy ? "Kaydediliyor…" : "Hasarlıya al")
         </MudButton>
@@ -137,7 +137,7 @@ else
                         }
                     }
                     <MudItem xs="12">
-                        <OperationErrorBand Failure="action.Failure" ShownElsewhere="shownElsewhere" Requested="action.Line.BaseQuantity" Unit="@action.Line.BaseUnitName" />
+                        <OperationErrorBand Failure="action.Failure" ShownElsewhere="shownElsewhere" Requested="action.Line.BaseQuantity" Unit="@action.Line.BaseUnitName" LineFields="actionFields" />
                         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
                             <MudButton Variant="Variant.Filled" Color="@(action.Kind == AreaAction.Waste ? Color.Error : Color.Primary)" Class="op-save"
                                        Disabled="busy" OnClick="RunAsync">@(action.Kind == AreaAction.Waste ? "Fire yaz" : "Rafa geri al")</MudButton>
@@ -151,6 +151,11 @@ else
 }
 
 @code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] markFields = ["productId", "fromBinId", "quantity"];
+
+    private static readonly string[] actionFields = ["quantity", "toBinId"];
+
     private const int Take = 200;
 
     private static readonly string[] shownElsewhere = ["reasonId", "note"];
