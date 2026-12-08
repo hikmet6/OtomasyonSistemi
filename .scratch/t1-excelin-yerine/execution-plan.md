@@ -297,19 +297,19 @@ Brif: `.superpowers/sdd/execution-plan/task-11-brief.md` (Adım 0 dahil). Rapor:
 
 - **Modül.** Inventory (`Operations/`: işleyici, uçlar, ayırma ve gerekçeler); sözleşmeler `OperationContracts.cs`. Catalog'a `IProductCatalog.GetUnitsAsync` ve `GetUnitNamesAsync` eklendi. Tek migration `AddReservationsAndReasons`: `Reservations`, `StockReasons` tabloları, `ReservationCodes` dizisi ve `StockMovements (PartyId, CreatedAt)` indeksi.
 - **Adımlar.**
-  1. `OperationRules` tablosu.
-  2. Gerekçeler.
-  3. İşleyici.
-  4. Giriş uçları.
-  5. Çıkış uçları.
-  6. Taşı, Düzelt, Muhafaza.
-  7. Hasarlı.
-  8. Ayırma belgesi (ADR 0009).
-  9. Ayırma yazmaları ve okumaları.
-  10. İzinler ve anahtar tekrarı.
+  1. Sözleşmeler, izin anahtarları ve saf kurallar (ayırma, işlem tablosu, gerekçeler, para birimi).
+  2. Rolüne göre cari arama.
+  3. Tablolar, `AYR-` dizisi, gerekçe tohumu, defterin müşteri indeksi.
+  4. Gerekçe uçları ve 16 izin.
+  5. İşlem yolu, Alış girişi ve Düzeltme girişi.
+  6. Sat, Fire, İç kullanım; önerilen raflar, son satış fiyatı.
+  7. Raf Taşı, Raf Düzelt, Muhafaza Değiştir, Hasarlıya al, Rafa geri al.
+  8. Ayırma açma, ürün ekleme, liste, ayrıntı, özet (ADR 0009).
+  9. Teslim, iptal ve rafa geri, süre uzatma.
+  10. Rol tablosu, izin ve kanal 403'leri, anahtar tekrarı.
   11. Ekran istemcileri ve ortak bileşenler.
   12. Stok Giriş ve Stok Çıkış.
-  13. Raf Taşı, Muhafaza, Hasarlı, Gerekçeler.
+  13. Raf Taşı / Düzelt, Muhafaza Değiştir, Hasarlı / Bozuk, Gerekçeler.
   14. Ayrılanlar.
   15. Hızlı İşlem.
   16. Belgeler: ADR 0009, GLOSSARY "Gerekçe", "Ayırma Süresi" ve "Ayırma", issue notları.
