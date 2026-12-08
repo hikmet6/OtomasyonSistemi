@@ -6,7 +6,10 @@ using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.IntegrationTests;
 
-/// <summary>The bin permissions reach the starting roles the owner chose (issue 09, S5: only the branch manager opens bins).</summary>
+/// <summary>
+/// The inventory permissions reach the starting roles the owner chose: bins (issue 09, S5: only the branch manager opens
+/// bins), stock (issue 10) and the operation keys of issue 11.
+/// </summary>
 public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -53,6 +56,54 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         var definition = Assert.Single(definitions);
         Assert.Equal([StartingRoles.BranchManager, StartingRoles.Sales], definition.DefaultRoles!);
         Assert.Equal(1, factory.Services.GetServices<PermissionDefinition>().Count(d => d.Key == InventoryPermissions.CostView && d.DefaultRoles is not { Count: > 0 }));
+    }
+
+    /// <summary>The starting roles of the issue 11 keys (brief, "İzin anahtarları"): every key once, under module "Stok".</summary>
+    public static TheoryData<string, string[]> OperationRoles => new()
+    {
+        { InventoryPermissions.StockEntryCreate, [StartingRoles.BranchManager, StartingRoles.Warehouse] },
+        { InventoryPermissions.StockEntryAdjust, [StartingRoles.BranchManager] },
+        { InventoryPermissions.StockExitSell, [StartingRoles.BranchManager, StartingRoles.Sales] },
+        { InventoryPermissions.StockExitWaste, [StartingRoles.BranchManager, StartingRoles.Warehouse] },
+        { InventoryPermissions.StockExitInternalUse, [StartingRoles.BranchManager, StartingRoles.Warehouse] },
+        { InventoryPermissions.StockMoveMove, [StartingRoles.BranchManager, StartingRoles.Warehouse] },
+        { InventoryPermissions.StockMoveCorrect, [StartingRoles.BranchManager, StartingRoles.Warehouse] },
+        { InventoryPermissions.StockConditionChange, [StartingRoles.BranchManager, StartingRoles.Warehouse] },
+        { InventoryPermissions.DamagedMark, [StartingRoles.BranchManager, StartingRoles.Warehouse] },
+        { InventoryPermissions.DamagedRestore, [StartingRoles.BranchManager] },
+        { InventoryPermissions.ReservationsView, [StartingRoles.BranchManager, StartingRoles.Sales, StartingRoles.Warehouse] },
+        { InventoryPermissions.ReservationsCreate, [StartingRoles.BranchManager, StartingRoles.Sales] },
+        { InventoryPermissions.ReservationsDeliver, [StartingRoles.BranchManager, StartingRoles.Sales] },
+        { InventoryPermissions.ReservationsCancel, [StartingRoles.BranchManager, StartingRoles.Sales, StartingRoles.Warehouse] },
+        { InventoryPermissions.ReservationsExtend, [StartingRoles.BranchManager] },
+        { InventoryPermissions.ReasonsManage, [StartingRoles.BranchManager] },
+    };
+
+    [Theory]
+    [MemberData(nameof(OperationRoles))]
+    public async Task Each_operation_permission_reaches_exactly_its_starting_roles_on_every_channel(string key, string[] roles)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var definition = Assert.Single(factory.Services.GetServices<PermissionDefinition>(), d => d.Key == key);
+
+        Assert.Equal("Stok", definition.Module);
+        Assert.Equal(roles, definition.DefaultRoles!);
+        foreach (var name in StartingRoles.NonAdministrators)
+        {
+            var role = await RoleAsync(admin, name);
+            Assert.Equal(roles.Contains(name), role.Permissions.Any(g => g.Key == key && g.Channels == Channels.All));
+        }
+
+        Assert.Contains((await RoleAsync(admin, StartingRoles.Administrator)).Permissions, g => g.Key == key && g.Channels == Channels.All);
+    }
+
+    [Fact]
+    public void The_operation_table_names_every_issue_11_key()
+    {
+        var keys = OperationRoles.Select(row => row.Data.Item1).ToList();
+
+        Assert.Equal(16, keys.Distinct().Count());
+        Assert.All(keys, key => Assert.Single(factory.Services.GetServices<PermissionDefinition>(), d => d.Key == key));
     }
 
     private static async Task<RoleSummary> RoleAsync(HttpClient admin, string name)
