@@ -91,4 +91,38 @@ public sealed class LastSalePriceTests(OtomasyonApiFactory factory) : IClassFixt
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+    [Fact]
+    public async Task A_box_sale_picked_from_two_batches_still_counts_in_boxes()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var box = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Koli"));
+        var product = await world.BearingAsync(units: [new ProductUnit(box.Id, 12)]);
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await world.ReceiveAsync(product.Id, "AA01", 10, today.AddDays(-20));
+        await world.ReceiveAsync(product.Id, "AA01", 14, today.AddDays(-10));
+
+        await SellAsync(world, customer.Id, new OperationLine(product.Id, 2, UnitId: box.Id, UnitPrice: 1400));
+
+        var last = (await LastAsync(world.Admin, customer.Id, product.Id))!;
+        Assert.Equal((1400m, (Guid?)box.Id, 2m), (last.UnitPrice, last.UnitId, last.Quantity));
+    }
+
+    [Fact]
+    public async Task A_sale_at_a_location_the_caller_may_not_see_is_not_the_answer()
+    {
+        var seen = await StockWorld.CreateAsync(factory, true, "AA01");
+        var unseen = await StockWorld.CreateAsync(factory, true, "BB01");
+        var product = await seen.BearingAsync();
+        var customer = await seen.Admin.CreatePartyAsync(isSupplier: false);
+        await seen.ReceiveAsync(product.Id, "AA01", 10);
+        await unseen.ReceiveAsync(product.Id, "BB01", 10);
+        await SellAsync(seen, customer.Id, new OperationLine(product.Id, 1, UnitPrice: 100));
+        await SellAsync(unseen, customer.Id, new OperationLine(product.Id, 1, UnitPrice: 125));
+        using var seller = await seen.OperatorAsync([InventoryPermissions.PriceView, InventoryPermissions.StockView]);
+
+        Assert.Equal(125m, (await LastAsync(seen.Admin, customer.Id, product.Id))!.UnitPrice);
+        Assert.Equal(100m, (await LastAsync(seller, customer.Id, product.Id))!.UnitPrice);
+    }
 }
