@@ -177,3 +177,15 @@ public sealed record ReservationSummary(int Open, int Expired);
 /// shows it without asking again. <see cref="StockOperationResult.AlreadyPosted"/> says the same form was sent before.
 /// </summary>
 public sealed record ReservationOperationResult(ReservationDetail Reservation, StockOperationResult Operation);
+
+/// <summary>
+/// How long a reservation may run (issue 11; defaults changeable later): it opens for <see cref="DefaultDays"/> unless the
+/// user may extend reservations, and no last day lies more than <see cref="MaxDays"/> days ahead. Screens bound their
+/// date pickers with these; the API enforces them.
+/// </summary>
+public static class ReservationLimits
+{
+    public const int DefaultDays = 7;
+
+    public const int MaxDays = 365;
+}

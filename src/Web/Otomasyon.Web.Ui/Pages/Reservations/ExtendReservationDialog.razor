@@ -4,6 +4,7 @@
 <MudDialog>
     <DialogContent>
         <MudDatePicker @bind-Date="date" Label="Yeni son gün" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
+                       MinDate="earliest" MaxDate="DateTime.Today.AddDays(ReservationLimits.MaxDays)"
                        Variant="Variant.Outlined" Margin="Margin.Dense"
                        Error="@(OperationTexts.FieldError(failure, "expiresAt") is not null)" ErrorText="@OperationTexts.FieldError(failure, "expiresAt")" />
         <MudTextField T="string" @bind-Value="note" Label="Not (boş bırakılırsa değişmez)" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
@@ -25,6 +26,10 @@
     public ReservationDetail Reservation { get; set; } = null!;
 
     private DateTime? date;
+
+    /// <summary>The day after the current last day, and never a day gone.</summary>
+    private DateTime earliest;
+
     private string? note;
     private ApiResult? failure;
     private bool busy;
@@ -32,7 +37,8 @@
     protected override void OnInitialized()
     {
         var from = Reservation.Header.ExpiresAt.ToDateTime(TimeOnly.MinValue);
-        date = (from < DateTime.Today ? DateTime.Today : from).AddDays(7);
+        earliest = from < DateTime.Today ? DateTime.Today : from.AddDays(1);
+        date = (from < DateTime.Today ? DateTime.Today : from).AddDays(ReservationLimits.DefaultDays);
     }
 
     private async Task SendAsync()

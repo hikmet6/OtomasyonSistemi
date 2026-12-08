@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -12,7 +13,7 @@ namespace Otomasyon.Modules.Inventory.Operations;
 internal static class ReservationRules
 {
     /// <summary>The default length of a reservation in days (Seçilen varsayılan 3; a code constant, no setting screen).</summary>
-    public const int DefaultDays = 7;
+    public const int DefaultDays = ReservationLimits.DefaultDays;
 
     public const int CodeLength = 20;
 
@@ -42,8 +43,28 @@ internal static class ReservationRules
 
     public static DateOnly DefaultExpiry(DateOnly today) => today.AddDays(DefaultDays);
 
-    /// <summary>A last day may be today or later.</summary>
-    public static string? CheckExpiry(DateOnly expiresAt, DateOnly today) => expiresAt < today ? PastMessage : null;
+    /// <summary>
+    /// The latest last day any reservation may have, counted from today (review 11, N4: a typo such as 2099 is refused).
+    /// A default changeable later, like <see cref="DefaultDays"/>.
+    /// </summary>
+    public const int MaxDays = ReservationLimits.MaxDays;
+
+    public const string LongerNeedsExtendMessage = "Ayırma en çok 7 gün için açılır; daha uzun süre için süre uzatma yetkisi gerekir.";
+
+    public const string TooFarMessage = "Ayırmanın son günü en çok bir yıl sonrası olabilir.";
+
+    /// <summary>
+    /// The latest last day a user may open a reservation with: the default week, or a year for one who may extend
+    /// reservations anyway (review 11, M3: opening one for longer would get around "Süre uzat").
+    /// </summary>
+    public static DateOnly LatestExpiry(DateOnly today, bool mayExtend) => today.AddDays(mayExtend ? MaxDays : DefaultDays);
+
+    /// <summary>A last day may be today or later, and no later than <see cref="LatestExpiry"/>.</summary>
+    public static string? CheckExpiry(DateOnly expiresAt, DateOnly today, bool mayExtend) =>
+        expiresAt < today ? PastMessage
+        : expiresAt > today.AddDays(MaxDays) ? TooFarMessage
+        : expiresAt > LatestExpiry(today, mayExtend) ? LongerNeedsExtendMessage
+        : null;
 
     /// <summary>A reservation holds until the evening of its last day; the day after, it is expired (and still holds its goods).</summary>
     public static bool IsExpired(DateOnly expiresAt, DateOnly today) => expiresAt < today;
@@ -51,9 +72,12 @@ internal static class ReservationRules
     /// <summary>How many days the last day is behind ("Süresi doldu · 3 gün"); 0 while it holds.</summary>
     public static int DaysOver(DateOnly expiresAt, DateOnly today) => Math.Max(0, today.DayNumber - expiresAt.DayNumber);
 
-    /// <summary>An extension moves the last day forward, and never to a day already gone.</summary>
+    /// <summary>An extension moves the last day forward, never to a day already gone nor past a year from today.</summary>
     public static string? CheckExtension(DateOnly current, DateOnly requested, DateOnly today) =>
-        requested < today ? PastMessage : requested <= current ? ExtendMessage : null;
+        requested < today ? PastMessage
+        : requested <= current ? ExtendMessage
+        : requested > today.AddDays(MaxDays) ? TooFarMessage
+        : null;
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"AYR-{number:D6}");
 }

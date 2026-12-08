@@ -65,9 +65,11 @@ internal sealed partial class ReservationService(
         var replaying = await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken) is not null;
         var today = IstanbulDate.Today(clock);
         var expiresAt = request.ExpiresAt ?? ReservationRules.DefaultExpiry(today);
-        if (!replaying && ReservationRules.CheckExpiry(expiresAt, today) is { } past)
+        // Past the default week only for one who may extend reservations anyway (review 11, M3; a default changeable later).
+        var mayExtend = request.ExpiresAt > ReservationRules.DefaultExpiry(today) && await operations.MayAsync(InventoryPermissions.ReservationsExtend);
+        if (!replaying && ReservationRules.CheckExpiry(expiresAt, today, mayExtend) is { } wrong)
         {
-            return OperationProblem.Invalid("expiresAt", past);
+            return OperationProblem.Invalid("expiresAt", wrong);
         }
 
         var companyId = await company.GetCompanyIdAsync(cancellationToken);

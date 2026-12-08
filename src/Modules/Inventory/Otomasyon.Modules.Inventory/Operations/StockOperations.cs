@@ -88,6 +88,10 @@ internal sealed partial class StockOperations(
         return prepared.Problem is { } problem ? problem : await PostAsync(prepared.Value!, cancellationToken);
     }
 
+    /// <summary>Whether the calling user holds a permission (on the channel of this request).</summary>
+    public async Task<bool> MayAsync(string permission) =>
+        http.HttpContext?.User is { } principal && (await authorization.AuthorizeAsync(principal, PermissionPolicy.For(permission))).Succeeded;
+
     /// <summary>
     /// The movement a key already wrote, or null. A form sent again under its key is answered by the engine from that
     /// movement (the same body: the first result; another body: 409), so it is not held to what changed since (review 11,

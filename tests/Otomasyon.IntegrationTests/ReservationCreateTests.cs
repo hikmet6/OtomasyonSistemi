@@ -80,6 +80,34 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
     }
 
     [Fact]
+    public async Task A_last_day_past_the_default_week_needs_the_right_to_extend_and_none_runs_past_a_year()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 10);
+        var seller = await world.OperatorAsync([InventoryPermissions.ReservationsCreate, InventoryPermissions.StockView]);
+        CreateReservationRequest Until(int days) =>
+            StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)) with { ExpiresAt = Today.AddDays(days) };
+
+        using var week = await seller.ReserveAsync(Until(ReservationRules.DefaultDays));
+        using var longer = await seller.ReserveAsync(Until(ReservationRules.DefaultDays + 1));
+        using var month = await world.Admin.ReserveAsync(Until(30));
+        using var tooFar = await world.Admin.ReserveAsync(Until(ReservationRules.MaxDays + 1));
+
+        Assert.Equal(HttpStatusCode.Created, week.StatusCode);
+        Assert.Equal(("expiresAt", ReservationRules.LongerNeedsExtendMessage), await StockOperationTestData.FieldErrorAsync(longer));
+        Assert.Equal(HttpStatusCode.Created, month.StatusCode);
+        Assert.Equal(("expiresAt", ReservationRules.TooFarMessage), await StockOperationTestData.FieldErrorAsync(tooFar));
+
+        var id = (await StockOperationTestData.ReservationResultAsync(month)).Reservation.Header.Id;
+        using var extended = await world.Admin.PostAsJsonAsync(
+            $"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(ReservationRules.MaxDays + 1)), Ct);
+        Assert.Equal(("expiresAt", ReservationRules.TooFarMessage), await StockOperationTestData.FieldErrorAsync(extended));
+        Assert.Equal(2, (await RowsAsync(customer.Id)).Count);
+    }
+
+    [Fact]
     public async Task A_posting_that_fails_leaves_no_document()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

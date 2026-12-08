@@ -36,9 +36,22 @@ public sealed class ReservationRulesTests
     {
         var today = new DateOnly(2026, 12, 8);
 
-        Assert.Equal(ReservationRules.PastMessage, ReservationRules.CheckExpiry(today.AddDays(-1), today));
-        Assert.Null(ReservationRules.CheckExpiry(today, today));
-        Assert.Null(ReservationRules.CheckExpiry(today.AddDays(30), today));
+        Assert.Equal(ReservationRules.PastMessage, ReservationRules.CheckExpiry(today.AddDays(-1), today, mayExtend: false));
+        Assert.Null(ReservationRules.CheckExpiry(today, today, mayExtend: false));
+        Assert.Null(ReservationRules.CheckExpiry(today.AddDays(30), today, mayExtend: true));
+    }
+
+    [Fact]
+    public void Past_the_default_week_a_reservation_needs_the_right_to_extend_and_never_runs_past_a_year()
+    {
+        var today = new DateOnly(2026, 12, 8);
+
+        Assert.Null(ReservationRules.CheckExpiry(today.AddDays(ReservationRules.DefaultDays), today, mayExtend: false));
+        Assert.Equal(ReservationRules.LongerNeedsExtendMessage, ReservationRules.CheckExpiry(today.AddDays(ReservationRules.DefaultDays + 1), today, mayExtend: false));
+        Assert.Null(ReservationRules.CheckExpiry(today.AddDays(ReservationRules.MaxDays), today, mayExtend: true));
+        Assert.Equal(ReservationRules.TooFarMessage, ReservationRules.CheckExpiry(today.AddDays(ReservationRules.MaxDays + 1), today, mayExtend: true));
+        Assert.Equal(today.AddDays(7), ReservationRules.LatestExpiry(today, mayExtend: false));
+        Assert.Equal(today.AddDays(365), ReservationRules.LatestExpiry(today, mayExtend: true));
     }
 
     [Fact]
@@ -64,6 +77,8 @@ public sealed class ReservationRulesTests
         Assert.Equal(ReservationRules.ExtendMessage, ReservationRules.CheckExtension(current, current.AddDays(-1), today));
         Assert.Equal(ReservationRules.PastMessage, ReservationRules.CheckExtension(expired, today.AddDays(-1), today));
         Assert.Null(ReservationRules.CheckExtension(expired, today, today));
+        Assert.Null(ReservationRules.CheckExtension(current, today.AddDays(ReservationRules.MaxDays), today));
+        Assert.Equal(ReservationRules.TooFarMessage, ReservationRules.CheckExtension(current, today.AddDays(ReservationRules.MaxDays + 1), today));
     }
 
     [Fact]

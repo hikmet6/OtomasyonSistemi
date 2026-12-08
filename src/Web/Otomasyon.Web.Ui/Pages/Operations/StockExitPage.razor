@@ -72,6 +72,7 @@ else
             {
                 <MudItem xs="12" sm="3">
                     <MudDatePicker @bind-Date="expiresAt" Label="Ayırma süresi (son gün)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
+                                   MinDate="DateTime.Today" MaxDate="DateTime.Today.AddDays(canExtend ? ReservationLimits.MaxDays : ReservationLimits.DefaultDays)"
                                    Variant="Variant.Outlined" Margin="Margin.Dense"
                                    Error="@(OperationTexts.FieldError(failure, "expiresAt") is not null)" ErrorText="@OperationTexts.FieldError(failure, "expiresAt")" />
                 </MudItem>
@@ -168,6 +169,9 @@ else
     private List<ExitTab> tabs = [];
     private ExitTab tab;
     private bool canPrice;
+
+    /// <summary>One who may extend reservations may also open one for longer than the default week (review 11, M3).</summary>
+    private bool canExtend;
     private PartyListItem? customer;
     private Guid? reasonId;
     private IReadOnlyList<StockReasonInfo> wasteReasons = [];
@@ -226,6 +230,7 @@ else
         session = new OperationSession(Inventory, Operations, Location);
         var user = (await AuthState).User;
         canPrice = user.HasPermission(InventoryPermissions.PriceView);
+        canExtend = user.HasPermission(InventoryPermissions.ReservationsExtend);
         tabs = [.. Enum.GetValues<ExitTab>().Where(t => user.HasPermission(PermissionOf(t)))];
         tab = Sekme == "ayir" && tabs.Contains(ExitTab.Reserve) ? ExitTab.Reserve : tabs.FirstOrDefault();
         NewForm();
@@ -334,7 +339,7 @@ else
         customer = null;
         reasonId = null;
         note = null;
-        expiresAt = DateTime.Today.AddDays(7);
+        expiresAt = DateTime.Today.AddDays(ReservationLimits.DefaultDays);
         failure = null;
         saved = null;
         reservationId = null;
