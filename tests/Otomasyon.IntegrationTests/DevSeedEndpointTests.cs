@@ -67,6 +67,21 @@ public sealed class DevSeedEndpointTests(OtomasyonApiFactory factory) : IClassFi
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Fact]
+    public async Task A_branch_manager_who_manages_bins_may_not_seed()
+    {
+        // Review 08 fix round R9: the seed writes stock, so managing bins is not enough; only who may manage roles (the
+        // administrator, of the starting roles) may run it.
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (_, client) = await factory.SignedInWithAsync(
+            admin, "tohum.sube", InventoryPermissions.BinsManage, InventoryPermissions.BinsView, InventoryPermissions.StockView);
+        using var user = client;
+
+        using var response = await user.PostAsync("/api/dev/stock/seed", null, Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     private async Task<IReadOnlyDictionary<Guid, ProductStockLevels>> LevelsAsync(params Guid[] ids)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
