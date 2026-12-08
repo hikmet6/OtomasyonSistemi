@@ -139,11 +139,23 @@ internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
     public Task<SearchResponse> SearchAsync(string query, Guid? branch = null, bool stockVisible = true) =>
         SearchAsync(new SearchRequest(query, branch), stockVisible);
 
+    /// <summary>The ids of the last <see cref="GetAsync"/> call.</summary>
+    public IReadOnlyCollection<Guid> LastStockIds { get; private set; } = [];
+
     public Task<IReadOnlyDictionary<Guid, ProductStockLevels>> GetAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
     {
         StockCalls++;
+        LastStockIds = productIds;
         IReadOnlyDictionary<Guid, ProductStockLevels> answer = productIds.Where(stock.ContainsKey).ToDictionary(id => id, id => stock[id]);
         return Task.FromResult(answer);
+    }
+
+    public Task<StockedProducts> GetStockedAsync(Guid? branchId, CancellationToken cancellationToken = default)
+    {
+        StockCalls++;
+        var anywhere = stock.Where(s => s.Value.Branches.Any(b => b.Available > 0)).Select(s => s.Key).ToHashSet();
+        var here = stock.Where(s => s.Value.Branches.Any(b => b.BranchId == branchId && b.Available > 0)).Select(s => s.Key).ToHashSet();
+        return Task.FromResult(new StockedProducts(here, anywhere));
     }
 }
 

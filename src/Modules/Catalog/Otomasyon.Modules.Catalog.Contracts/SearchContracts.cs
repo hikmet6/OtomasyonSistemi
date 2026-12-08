@@ -48,6 +48,9 @@ public enum SearchLayer
 
     /// <summary>Ölçüye uyanlar.</summary>
     Dimension = 7,
+
+    /// <summary>Süzgece uyanlar: a category or a brand listed without text.</summary>
+    Filter = 8,
 }
 
 /// <summary>Why a card is in the answer.</summary>
@@ -118,8 +121,12 @@ public sealed record SearchCard(
     string? Currency,
     SearchStock? Stock);
 
-/// <summary>One layer of a group: <paramref name="Total"/> candidates (at most 1000 read, <paramref name="Truncated"/> beyond), a page of them.</summary>
-public sealed record SearchLayerResult(SearchLayer Layer, int Total, bool Truncated, IReadOnlyList<SearchCard> Cards);
+/// <summary>
+/// One layer of a group: <paramref name="Total"/> candidates, a page of them. Paging reaches the first
+/// <paramref name="Kept"/> (at most 1000; <paramref name="Truncated"/> when there are more), stock first, so a card in stock
+/// is never out of reach while the layer holds at most 1000 of them.
+/// </summary>
+public sealed record SearchLayerResult(SearchLayer Layer, int Total, bool Truncated, IReadOnlyList<SearchCard> Cards, int Kept);
 
 /// <summary>
 /// A reading of the text (Okuma). <paramref name="Label"/> is set when the text reads more than one way (<c>608 · 2RS</c>,

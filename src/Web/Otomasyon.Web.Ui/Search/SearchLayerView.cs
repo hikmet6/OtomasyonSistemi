@@ -1,0 +1,51 @@
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Web.Ui.Identity;
+
+namespace Otomasyon.Web.Ui.Search;
+
+/// <summary>
+/// One layer of Ürün Ara as it grows with "Daha fazla göster". It offers more only up to what the server can page
+/// (<see cref="SearchLayerResult.Kept"/>), and only an empty page ends it: a page that fails leaves the button for another
+/// try (review 08 platform M3).
+/// </summary>
+public sealed class SearchLayerView(SearchLayerResult layer)
+{
+    public SearchLayer Layer { get; } = layer.Layer;
+
+    public int Total { get; } = layer.Total;
+
+    public int Kept { get; } = layer.Kept;
+
+    public bool Truncated { get; } = layer.Truncated;
+
+    public List<SearchCard> Cards { get; } = [.. layer.Cards];
+
+    public bool Loading { get; set; }
+
+    public bool Exhausted { get; private set; }
+
+    public bool HasMore => !Exhausted && Cards.Count < Kept;
+
+    /// <summary>How many are shown of how many can be: "30 / 1000+" when the server keeps only the first 1000.</summary>
+    public string Count => Truncated ? $"{Cards.Count} / {Kept}+" : $"{Cards.Count} / {Total}";
+
+    /// <summary>Takes the answer of a page call; returns the error to show, or null.</summary>
+    public string? Take(ApiResult<SearchResponse> result)
+    {
+        if (!result.Succeeded)
+        {
+            return result.ErrorText;
+        }
+
+        var page = result.Value?.Groups.FirstOrDefault()?.Layers.FirstOrDefault(l => l.Layer == Layer);
+        if (page is null || page.Cards.Count == 0)
+        {
+            Exhausted = true;
+            return null;
+        }
+
+        // A card shown already (the order moved between pages: a stock change) is not shown twice.
+        Cards.AddRange(page.Cards.Where(c => Cards.All(shown => shown.Id != c.Id)));
+        return null;
+    }
+}

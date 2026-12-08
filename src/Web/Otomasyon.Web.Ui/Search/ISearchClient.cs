@@ -94,6 +94,7 @@ public static class SearchNames
         SearchLayer.SameSize => "Aynı ebatta, farklı ana kod",
         SearchLayer.Dimension => "Ölçüye uyanlar",
         SearchLayer.Text => "Metin eşleşmeleri",
+        SearchLayer.Filter => "Süzgece uyan kartlar",
         _ => string.Empty,
     };
 

@@ -1,0 +1,60 @@
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// "Daha fazla göster" of Ürün Ara (review 08 platform M3): it offers only what the server can page, and a page that
+/// fails leaves the button for another try. Pure; no database.
+/// </summary>
+public sealed class SearchLayerViewTests
+{
+    private static SearchCard Card(int number) => new(
+        Guid.NewGuid(), $"RLM-{number:000000}", "6206", "6206", Guid.NewGuid(), "SKF", Guid.NewGuid(), "Sabit Bilyalı", "6206", "Adet",
+        true, ParseStatus.Parsed, [], null, SearchMatch.Key, false, false, null, null, null);
+
+    private static SearchLayerView View(int shown, int total, int kept) =>
+        new(new SearchLayerResult(SearchLayer.SameBaseWithQuery, total, total > kept, [.. Enumerable.Range(0, shown).Select(Card)], kept));
+
+    private static ApiResult<SearchResponse> Page(IReadOnlyList<SearchCard> cards) => ApiResult<SearchResponse>.Success(new SearchResponse(
+        "6206", SearchKind.Designation, null, [new SearchGroup(null, [new SearchLayerResult(SearchLayer.SameBaseWithQuery, 2142, true, cards, 1000)])],
+        [], [], [], true, 1));
+
+    [Fact]
+    public void A_cut_layer_offers_more_only_up_to_what_the_server_keeps()
+    {
+        var cut = View(shown: 1000, total: 2142, kept: 1000);
+        var open = View(shown: 30, total: 2142, kept: 1000);
+
+        Assert.False(cut.HasMore);
+        Assert.True(open.HasMore);
+        Assert.Equal("30 / 1000+", open.Count);
+        Assert.Equal("30 / 45", View(shown: 30, total: 45, kept: 45).Count);
+    }
+
+    [Fact]
+    public void A_page_that_fails_keeps_the_button_and_says_why()
+    {
+        var view = View(shown: 30, total: 2142, kept: 1000);
+
+        var error = view.Take(ApiResult<SearchResponse>.Failed(["Sunucuya ulaşılamadı."]));
+
+        Assert.Equal("Sunucuya ulaşılamadı.", error);
+        Assert.True(view.HasMore);
+        Assert.Equal(30, view.Cards.Count);
+    }
+
+    [Fact]
+    public void A_page_adds_the_cards_not_shown_yet_and_an_empty_page_ends_the_layer()
+    {
+        var view = View(shown: 2, total: 2142, kept: 1000);
+        var again = view.Cards[1];
+
+        Assert.Null(view.Take(Page([again, Card(7)])));
+        Assert.Equal(3, view.Cards.Count);
+
+        Assert.Null(view.Take(Page([])));
+        Assert.False(view.HasMore);
+    }
+}

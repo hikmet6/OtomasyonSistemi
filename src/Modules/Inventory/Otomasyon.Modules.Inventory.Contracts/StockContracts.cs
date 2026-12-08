@@ -121,6 +121,22 @@ public interface IStockAvailability
     /// </summary>
     Task<IReadOnlyDictionary<Guid, ProductStockLevels>> GetAsync(
         IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Which products have stock for sale (Satılabilir &gt; 0) at the locations the calling user may see, without naming
+    /// them first: the search asks it when a layer has more candidates than one <see cref="GetAsync"/> call reads, so a
+    /// card in stock is never cut off (issue 08). Empty under the same rules as <see cref="GetAsync"/>.
+    /// </summary>
+    Task<StockedProducts> GetStockedAsync(Guid? branchId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// The products with stock for sale: <paramref name="Here"/> at the location asked about (empty when none was),
+/// <paramref name="Anywhere"/> at any location the caller may see.
+/// </summary>
+public sealed record StockedProducts(IReadOnlySet<Guid> Here, IReadOnlySet<Guid> Anywhere)
+{
+    public static readonly StockedProducts None = new(new HashSet<Guid>(), new HashSet<Guid>());
 }
 
 /// <summary>Whether a stock card has stock or movements; the catalog asks it before changing a card's units or tracking.</summary>

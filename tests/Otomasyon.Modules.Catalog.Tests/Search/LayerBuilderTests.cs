@@ -222,6 +222,72 @@ public sealed class LayerBuilderTests
     }
 
     [Fact]
+    public async Task A_card_in_stock_is_never_cut_off_a_long_layer()
+    {
+        // 2,005 cards of one key (more than one stock call reads); only the last made (the last by internal code) is in
+        // stock (review 08 I2).
+        CardRow last = null!;
+        for (var i = 0; i < (2 * SearchEngine.MaxCandidates) + 5; i++)
+        {
+            last = world.Card("6204 2RS", SabitBilyali, FAG);
+        }
+
+        world.Stock(last, SearchWorld.Depo1, 3);
+
+        var answer = await world.SearchAsync(new SearchRequest("6204 2RS", SearchWorld.Depo1));
+
+        var exact = answer.Only().Layer(SearchLayer.Exact);
+        Assert.Equal(last.Id, exact.Cards[0].Id);
+        Assert.Equal(3m, exact.Cards[0].Stock!.Branches.Single().Available);
+        Assert.Equal(((2 * SearchEngine.MaxCandidates) + 5, SearchEngine.MaxCandidates, true), (exact.Total, exact.Kept, exact.Truncated));
+        Assert.All(exact.Cards.Skip(1), c => Assert.Null(c.Stock));
+    }
+
+    [Fact]
+    public async Task A_name_in_many_cards_lists_the_stocked_ones_first_and_pages_to_every_match()
+    {
+        var cards = Enumerable.Range(0, 300).Select(i => world.Card($"LGMT {i:000}", Gres, SKF, name: $"SKF LGMT gres {i:000}")).ToList();
+        foreach (var card in cards.Skip(280))
+        {
+            world.Stock(card, SearchWorld.Depo1, 1);
+        }
+
+        var first = await world.SearchAsync(new SearchRequest("lgmt", SearchWorld.Depo1));
+        var last = await world.SearchAsync(new SearchRequest("lgmt", SearchWorld.Depo1, Layer: SearchLayer.Text, Group: 0, Skip: 290, Take: 30));
+
+        var text = Assert.Single(first.Groups).Layer(SearchLayer.Text);
+        Assert.Equal((300, 300, false), (text.Total, text.Kept, text.Truncated));
+        Assert.Equal(cards.Skip(280).Select(c => c.Id), text.Cards.Take(20).Select(c => c.Id));
+        Assert.Equal(10, Assert.Single(Assert.Single(last.Groups).Layers).Cards.Count);
+    }
+
+    [Fact]
+    public async Task A_page_of_one_layer_asks_the_stock_of_that_layer_only()
+    {
+        world.Card("6204-2RSH", SabitBilyali, SKF);
+        world.Card("6204 2RS C3", SabitBilyali, NSK);
+        world.Card("6204ZZ", SabitBilyali, NSK);
+
+        await world.SearchAsync(new SearchRequest("6204 2RS", SearchWorld.Depo1, Layer: SearchLayer.Exact, Group: 0));
+
+        Assert.Single(world.LastStockIds);
+    }
+
+    [Fact]
+    public async Task A_brand_alone_lists_that_brands_cards_under_the_filter_title()
+    {
+        world.Card("6204 2RS", SabitBilyali, FAG);
+        world.Card("6205", SabitBilyali, SKF);
+
+        var answer = await world.SearchAsync(new SearchRequest(null, BrandId: FAG));
+
+        Assert.Equal(SearchKind.Filter, answer.Kind);
+        var layer = Assert.Single(Assert.Single(answer.Groups).Layers);
+        Assert.Equal((SearchLayer.Filter, 1), (layer.Layer, layer.Total));
+        Assert.Equal([("FAG", 1)], answer.BrandFacets.Select(f => (f.Name, f.Count)));
+    }
+
+    [Fact]
     public async Task The_chips_narrow_the_layers_and_are_counted_over_every_candidate()
     {
         world.Card("6204-2RSH", SabitBilyali, SKF);

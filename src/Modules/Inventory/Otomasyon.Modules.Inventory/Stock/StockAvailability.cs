@@ -32,6 +32,24 @@ internal sealed class StockAvailability(
         return await LevelsAsync(productIds, branchIds, cancellationToken);
     }
 
+    public async Task<StockedProducts> GetStockedAsync(Guid? branchId, CancellationToken cancellationToken = default)
+    {
+        if (await VisibleBranchesAsync(cancellationToken) is not { Count: > 0 } branchIds)
+        {
+            return StockedProducts.None;
+        }
+
+        // Satılabilir is what stands on shelves and in Gelenler; a balance is never below zero.
+        var rows = await db.StockQuants.AsNoTracking()
+            .Where(q => branchIds.Contains(q.BranchId) && q.Quantity > 0 && (q.BinKind == BinKind.Shelf || q.BinKind == BinKind.Incoming))
+            .Select(q => new { q.ProductId, q.BranchId })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        return new StockedProducts(
+            rows.Where(r => r.BranchId == branchId).Select(r => r.ProductId).ToHashSet(),
+            rows.Select(r => r.ProductId).ToHashSet());
+    }
+
     /// <summary>The locations the calling user may see stock at, in the order access lists them; null without a user or the permission.</summary>
     public async Task<IReadOnlyList<Guid>?> VisibleBranchesAsync(CancellationToken cancellationToken)
     {

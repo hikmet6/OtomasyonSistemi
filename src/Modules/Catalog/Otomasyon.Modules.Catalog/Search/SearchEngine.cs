@@ -48,7 +48,8 @@ internal static class SearchEngine
     public const int MaxCandidates = 1000;
     public const int DefaultTake = 30;
     public const int MaxTake = 200;
-    public const int TextLimit = 50;
+    /// <summary>Up to this many candidates their stock levels are read in one call; past it, the products in stock are asked.</summary>
+    public const int StockBatch = 2 * MaxCandidates;
     public const int MinLength = 2;
     public const int MaxLength = 100;
 
@@ -56,6 +57,8 @@ internal static class SearchEngine
     public const string NoSizes = "Bu ana kodun ölçüsü girilmemiş.";
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
+
+    private static readonly IReadOnlyDictionary<Guid, ProductStockLevels> NoLevels = new Dictionary<Guid, ProductStockLevels>();
 
     /// <summary>
     /// The search over an index (the unit tests hand one over without a lock). The text is read by
@@ -75,11 +78,35 @@ internal static class SearchEngine
             ? QueryReader.Read(prepared.Text, prepared.Contexts, prepared.Dictionary, (category, canonical) => index.Read(d => Owns(d, category, canonical)))
             : null;
         var plan = index.Read(data => Plan(data, request, reading));
-        var ids = plan.CandidateIds();
-        IReadOnlyDictionary<Guid, ProductStockLevels> levels = viewer.StockVisible && ids.Count > 0
-            ? await stock.GetAsync(ids, cancellationToken)
-            : new Dictionary<Guid, ProductStockLevels>();
-        return Finish(plan, request, viewer, levels, started.ElapsedMilliseconds);
+
+        // The stock tier orders each layer before it is cut, so a card in stock is never out of paging's reach (review 08
+        // I2): the levels of every candidate in one call, or, past that, which products are in stock at all.
+        IReadOnlyDictionary<Guid, ProductStockLevels> levels = NoLevels;
+        Func<Guid, int> tier = _ => 2;
+        StockedProducts? stocked = null;
+        var ids = plan.CandidateIds(request);
+        if (viewer.StockVisible && ids.Count > 0)
+        {
+            if (ids.Count <= StockBatch)
+            {
+                var all = levels = await stock.GetAsync(ids, cancellationToken);
+                tier = id => Tier(id, all, request.BranchId);
+            }
+            else
+            {
+                var found = stocked = await stock.GetStockedAsync(request.BranchId, cancellationToken);
+                tier = id => Tier(id, found, request.BranchId);
+            }
+        }
+
+        var pages = Pages(plan, request, tier);
+        if (stocked is not null)
+        {
+            var shown = pages.SelectMany(g => g.Layers).SelectMany(l => l.Page).Concat(plan.Resolved).Select(c => c.Card.Id).Distinct().ToList();
+            levels = shown.Count > 0 ? await stock.GetAsync(shown, cancellationToken) : NoLevels;
+        }
+
+        return Finish(plan, pages, viewer, levels, started.ElapsedMilliseconds);
     }
 
     /// <summary>What <see cref="QueryReader"/> needs, taken under the lock: null when the text is not read (too short, an identifier).</summary>
@@ -117,7 +144,7 @@ internal static class SearchEngine
             if (hasSizeFilter || request.CategoryId is not null || request.BrandId is not null)
             {
                 plan.Kind = SearchKind.Filter;
-                plan.Groups.Add(new GroupPlan(null, [Layer(SearchLayer.Dimension, FilterCandidates(data, request, filter))]));
+                plan.Groups.Add(new GroupPlan(null, [Layer(hasSizeFilter ?SearchLayer.Dimension : SearchLayer.Filter, FilterCandidates(data, request, filter))]));
             }
 
             return plan.Done(request);
@@ -182,43 +209,46 @@ internal static class SearchEngine
         return plan.Done(request);
     }
 
-    /// <summary>The page of each layer, the stock tier first; runs outside the lock.</summary>
-    internal static SearchResponse Finish(
-        SearchPlan plan, SearchRequest request, SearchViewer viewer, IReadOnlyDictionary<Guid, ProductStockLevels> levels, long elapsedMs)
+    /// <summary>The page of each layer asked for, ordered with the stock tier first; runs outside the lock.</summary>
+    internal static List<GroupPage> Pages(SearchPlan plan, SearchRequest request, Func<Guid, int> tier)
     {
         var take = Math.Clamp(request.Take <= 0 ? DefaultTake : request.Take, 1, MaxTake);
         var skip = Math.Max(0, request.Skip);
-        var groups = new List<SearchGroup>();
-        for (var i = 0; i < plan.Groups.Count; i++)
+        var order = new CandidateOrder(plan.PreferredBrand, c => tier(c.Card.Id));
+        var groups = new List<GroupPage>();
+        foreach (var (group, layers) in plan.Wanted(request))
         {
-            if (request.Group is { } only && only != i)
+            groups.Add(new GroupPage(group, [.. layers.Select(layer =>
             {
-                continue;
-            }
-
-            var group = plan.Groups[i];
-            var layers = new List<SearchLayerResult>();
-            foreach (var layer in group.Layers)
-            {
-                if (request.Layer is { } wanted && wanted != layer.Layer)
-                {
-                    continue;
-                }
-
-                var ordered = layer.Kept.OrderBy(c => c, new CandidateOrder(plan.PreferredBrand, c => Tier(c.Card.Id, levels, request.BranchId))).ToList();
-                layers.Add(new SearchLayerResult(
-                    layer.Layer, layer.Total, layer.Truncated, [.. ordered.Skip(skip).Take(take).Select(c => Card(plan, c, viewer, levels))]));
-            }
-
-            groups.Add(new SearchGroup(group.Reading, layers));
+                var reach = Math.Min(layer.Kept, skip + take);
+                var first = LayerPlan.First(layer.Matched, reach, order);
+                return new LayerPage(layer, [.. first.Skip(skip).Take(take)]);
+            })]));
         }
 
+        return groups;
+    }
+
+    /// <summary>The answer: each page's cards with their stock (the caller's view) and prices (when the caller may see them).</summary>
+    internal static SearchResponse Finish(
+        SearchPlan plan, IReadOnlyList<GroupPage> pages, SearchViewer viewer, IReadOnlyDictionary<Guid, ProductStockLevels> levels, long elapsedMs)
+    {
+        var groups = pages.Select(g => new SearchGroup(
+            g.Group.Reading,
+            [.. g.Layers.Select(l => new SearchLayerResult(
+                l.Layer.Layer, l.Layer.Total, l.Layer.Truncated, [.. l.Page.Select(c => Card(plan, c, viewer, levels))], l.Layer.Kept))])).ToList();
         var resolved = plan.ResolvedBy is { } by
             ? new SearchResolved(by, [.. plan.Resolved.Select(c => Card(plan, c, viewer, levels))])
             : null;
         return new SearchResponse(
             plan.Query, plan.Kind, resolved, groups, plan.ClassFacets, plan.BrandFacets, [.. plan.Notices.Distinct()], viewer.StockVisible, elapsedMs);
     }
+
+    /// <summary>The tier of a product from the products in stock (a search with more candidates than one levels call reads).</summary>
+    internal static int Tier(Guid id, StockedProducts stocked, Guid? branchId) =>
+        branchId is not null && stocked.Here.Contains(id) ? 0
+        : stocked.Anywhere.Contains(id) ? (branchId is null ? 0 : 1)
+        : 2;
 
     /// <summary>0: in stock at the chosen location; 1: in stock at another location the caller sees; 2: none (or no location chosen and none anywhere).</summary>
     internal static int Tier(Guid id, IReadOnlyDictionary<Guid, ProductStockLevels> levels, Guid? branchId)
@@ -636,7 +666,10 @@ internal static class SearchEngine
         return result;
     }
 
-    /// <summary>No text: the size filters, or every card of the chosen category or brand.</summary>
+    /// <summary>
+    /// No text: the size filters, or every card of the chosen category or brand; the brand is applied while the cards are
+    /// collected, so a brand alone does not gather the whole catalog (review 08 M8).
+    /// </summary>
     private static List<Candidate> FilterCandidates(SearchIndexData data, SearchRequest request, CandidateFilter filter)
     {
         if (request.Bore is not null || request.Outer is not null || request.Width is not null)
@@ -644,12 +677,12 @@ internal static class SearchEngine
             return BearingSize(data, request.Bore, request.Outer, request.Width, filter);
         }
 
-        return [.. data.Cards.Where(filter.Category).Select(c => new Candidate(c, SearchMatch.Text, null, BaseCodeOf(data, c)))];
+        return [.. data.Cards.Where(c => filter.Category(c) && (request.BrandId is not { } brand || c.BrandId == brand)).Select(c => new Candidate(c, SearchMatch.Text, null, BaseCodeOf(data, c)))];
     }
 
     /// <summary>
     /// The text inside a full code, an internal code, a name or an alternative code (as the admin list matches), the
-    /// cards of the layered groups left out; full codes that start with the text first, at most 50. A brand written in
+    /// cards of the layered groups left out; full codes that start with the text first. A brand written in
     /// front also finds the brand's cards with the rest of the text; a brand alone finds the brand's cards.
     /// </summary>
     private static GroupPlan TextGroup(SearchIndexData data, string text, QueryRead read, CandidateFilter filter, HashSet<Guid> taken)
@@ -685,7 +718,7 @@ internal static class SearchEngine
             }
         }
 
-        return new GroupPlan(null, [Layer(SearchLayer.Text, found, TextLimit)]);
+        return new GroupPlan(null, [Layer(SearchLayer.Text, found)]);
     }
 
     private static bool Matches(CardRow card, string normalized, string upper, string folded, string? size, string? sizeCode) =>
@@ -805,7 +838,10 @@ internal static class SearchEngine
         public int Rule { get; init; }
     }
 
-    /// <summary>One layer's candidates: all found (<see cref="All"/>), and the ones kept after the chips, ordered and cut.</summary>
+    /// <summary>
+    /// One layer's candidates: all found (<see cref="All"/>, the chips counted over them), and those the chips keep
+    /// (<see cref="Matched"/>). Paging reaches the first <see cref="Kept"/> of them in the order with the stock tier.
+    /// </summary>
     internal sealed class LayerPlan(SearchLayer layer, List<Candidate> all, int limit)
     {
         public SearchLayer Layer { get; } = layer;
@@ -814,27 +850,32 @@ internal static class SearchEngine
 
         public int Limit { get; } = limit;
 
-        public List<Candidate> Kept { get; private set; } = [];
+        public List<Candidate> Matched { get; private set; } = [];
 
-        public int Total { get; private set; }
+        public int Total => Matched.Count;
 
-        public bool Truncated { get; private set; }
+        /// <summary>How many of the matches paging can reach: at most <see cref="Limit"/>.</summary>
+        public int Kept => Math.Min(Total, Limit);
 
-        public void Keep(Func<CardRow, bool> chips, IComparer<Candidate> order)
+        public bool Truncated => Total > Limit;
+
+        public void Keep(Func<CardRow, bool> chips) => Matched = [.. All.Where(c => chips(c.Card))];
+
+        /// <summary>The first <paramref name="count"/> in order, without sorting them all when they are many (a name found in 50,000 cards).</summary>
+        public static List<Candidate> First(List<Candidate> all, int count, IComparer<Candidate> order)
         {
-            var kept = All.Where(c => chips(c.Card)).ToList();
-            Total = kept.Count;
-            Truncated = kept.Count > Limit;
-            Kept = Truncated ? First(kept, Limit, order) : kept;
-            if (!Truncated)
+            if (count <= 0)
             {
-                kept.Sort(order);
+                return [];
             }
-        }
 
-        /// <summary>The first <paramref name="count"/> in order without sorting them all (a name found in 50,000 cards).</summary>
-        private static List<Candidate> First(List<Candidate> all, int count, IComparer<Candidate> order)
-        {
+            if (all.Count <= count * 4)
+            {
+                var sorted = new List<Candidate>(all);
+                sorted.Sort(order);
+                return sorted.Count > count ? sorted[..count] : sorted;
+            }
+
             // A max-heap of the best so far: the root is the worst kept, replaced when a better one comes.
             var heap = new PriorityQueue<Candidate, Candidate>(count + 1, Comparer<Candidate>.Create((x, y) => order.Compare(y, x)));
             foreach (var candidate in all)
@@ -859,6 +900,12 @@ internal static class SearchEngine
             return first;
         }
     }
+
+    /// <summary>A page of one layer.</summary>
+    internal sealed record LayerPage(LayerPlan Layer, IReadOnlyList<Candidate> Page);
+
+    /// <summary>The pages of a group's layers asked for.</summary>
+    internal sealed record GroupPage(GroupPlan Group, IReadOnlyList<LayerPage> Layers);
 
     internal sealed class GroupPlan(SearchReading? reading, List<LayerPlan> layers)
     {
@@ -903,9 +950,9 @@ internal static class SearchEngine
         public IReadOnlyList<SearchBrandFacet> BrandFacets { get; private set; } = [];
 
         /// <summary>
-        /// Counts the chips over every candidate, applies the chips, orders and cuts the layers, drops the empty groups
-        /// without a label, and orders the groups: those with exact matches first, then those whose base code the catalog
-        /// has, then the engine's order.
+        /// Counts the chips over every candidate, applies the chips, drops the empty groups without a label, and orders the
+        /// groups: those with exact matches first (an Olası card alone does not count, review 08 N4), then those whose base
+        /// code the catalog has, then the engine's order. The layers are ordered and cut later, with the stock tier.
         /// </summary>
         public SearchPlan Done(SearchRequest request)
         {
@@ -917,24 +964,30 @@ internal static class SearchEngine
                 .OrderByDescending(f => f.Count).ThenBy(f => f.Name, StringComparer.Ordinal)];
 
             var chips = new CandidateFilter(data, request);
-            var order = new CandidateOrder(PreferredBrand, null);
             foreach (var layer in Groups.SelectMany(g => g.Layers))
             {
-                layer.Keep(chips.Chips, order);
+                layer.Keep(chips.Chips);
             }
 
             Groups = [.. Groups
                 .Where(g => g.Labelled || g.Layers.Any(l => l.Total > 0))
                 .Select((g, i) => (Group: g, Index: i))
                 .OrderBy(x => x.Group.Reading is null ? 1 : 0)
-                .ThenBy(x => x.Group.Layers.FirstOrDefault(l => l.Layer == SearchLayer.Exact)?.Total > 0 ? 0 : 1)
+                .ThenBy(x => x.Group.Layers.Any(l => l.Layer == SearchLayer.Exact && l.Matched.Any(c => !c.Tentative)) ? 0 : 1)
                 .ThenBy(x => x.Group.HasBase ? 0 : 1)
                 .ThenBy(x => x.Group.Reading is null ? x.Index : x.Group.Order)
                 .Select(x => x.Group)];
             return this;
         }
 
-        public IReadOnlyCollection<Guid> CandidateIds() =>
-            [.. Groups.SelectMany(g => g.Layers).SelectMany(l => l.Kept).Select(c => c.Card.Id).Concat(Resolved.Select(c => c.Card.Id)).Distinct()];
+        /// <summary>The groups and layers <paramref name="request"/> asks for: all, or one layer of one group ("Daha fazla göster").</summary>
+        public IEnumerable<(GroupPlan Group, List<LayerPlan> Layers)> Wanted(SearchRequest request) =>
+            Groups.Select((g, i) => (Group: g, Index: i))
+                .Where(x => request.Group is not { } only || only == x.Index)
+                .Select(x => (x.Group, x.Group.Layers.Where(l => request.Layer is not { } wanted || wanted == l.Layer).ToList()));
+
+        /// <summary>The cards whose stock orders the answer: those of the layers asked for (review 08 N3), and the resolved ones.</summary>
+        public IReadOnlyCollection<Guid> CandidateIds(SearchRequest request) =>
+            [.. Wanted(request).SelectMany(w => w.Layers).SelectMany(l => l.Matched).Select(c => c.Card.Id).Concat(Resolved.Select(c => c.Card.Id)).Distinct()];
     }
 }

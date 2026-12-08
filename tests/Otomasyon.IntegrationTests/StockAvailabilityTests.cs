@@ -80,4 +80,38 @@ public sealed class StockAvailabilityTests(OtomasyonApiFactory factory) : IClass
         Assert.Empty(background);
         Assert.Empty(await AsAsync(world.AdminId, sold.Id, untouched.Id));
     }
+
+    [Fact]
+    public async Task The_products_in_stock_are_named_per_location_the_caller_may_see_without_asking_for_them()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var other = await StockWorld.CreateAsync(factory, true, "B-01");
+        var here = await world.BearingAsync();
+        var incoming = await world.BearingAsync();
+        var elsewhere = await world.BearingAsync();
+        var damaged = await world.BearingAsync();
+        await world.ReceiveAsync(here.Id, "A-01", 2);
+        await world.ReceiveAsync(incoming.Id, BinAreas.IncomingCode, 1);
+        await other.ReceiveAsync(elsewhere.Id, "B-01", 4);
+        await world.ReceiveAsync(damaged.Id, "A-01", 1);
+        await world.PostedAsync(new PostingRequest(MovementKind.MarkDamaged,
+            [new PostingLine(damaged.Id, 1, From: new StockSource(BinId: world.Bin("A-01").Id), To: new StockTarget(world.Area(BinKind.Damaged).Id))]));
+        var (viewer, viewerClient) = await InventoryTestData.UserAsync(factory, world.Admin, "durum.stoklu", [InventoryPermissions.StockView],
+            new UserBranchAccessEntry(world.Branch.Id, BranchAccessLevel.View));
+        viewerClient.Dispose();
+
+        Task<StockedProducts> StockedAsync(Guid userId, Guid? branchId) =>
+            AsUser.RunAsync(factory, userId, services => services.GetRequiredService<IStockAvailability>().GetStockedAsync(branchId, TestContext.Current.CancellationToken));
+
+        var admin = await StockedAsync(world.AdminId, world.Branch.Id);
+        var seen = await StockedAsync(viewer.Id, null);
+
+        Assert.Superset(new HashSet<Guid> { here.Id, incoming.Id }, admin.Here.ToHashSet());
+        Assert.DoesNotContain(elsewhere.Id, admin.Here);
+        Assert.Contains(elsewhere.Id, admin.Anywhere);
+        Assert.DoesNotContain(damaged.Id, admin.Anywhere);
+        Assert.Empty(seen.Here);
+        Assert.DoesNotContain(elsewhere.Id, seen.Anywhere);
+        Assert.Contains(here.Id, seen.Anywhere);
+    }
 }

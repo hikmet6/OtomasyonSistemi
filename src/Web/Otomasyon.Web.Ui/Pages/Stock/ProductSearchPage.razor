@@ -139,7 +139,7 @@ else
                 @if (layer.HasMore)
                 {
                     <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="layer.Loading" Class="search-more"
-                               OnClick="() => MoreAsync(group, layer)">Daha fazla göster (@layer.Cards.Count / @layer.Total)</MudButton>
+                               OnClick="() => MoreAsync(group, layer)">Daha fazla göster (@layer.Count)</MudButton>
                 }
                 else if (layer.Truncated)
                 {
@@ -336,20 +336,12 @@ else
         }
     }
 
-    private async Task MoreAsync(GroupView group, LayerView layer)
+    private async Task MoreAsync(GroupView group, SearchLayerView layer)
     {
         layer.Loading = true;
         var result = await Search.SearchAsync(Query() with { Layer = layer.Layer, Group = groups.IndexOf(group), Skip = layer.Cards.Count });
         layer.Loading = false;
-        var page = result.Value?.Groups.FirstOrDefault()?.Layers.FirstOrDefault(l => l.Layer == layer.Layer);
-        if (page is null || page.Cards.Count == 0)
-        {
-            layer.Exhausted = true;
-            error = result.Succeeded ? null : result.ErrorText;
-            return;
-        }
-
-        layer.Cards.AddRange(page.Cards.Where(c => layer.Cards.All(shown => shown.Id != c.Id)));
+        error = layer.Take(result);
     }
 
     /// <summary>Keeps the address in step with the text, without a new history entry per keystroke.</summary>
@@ -446,25 +438,8 @@ else
     };
 
     /// <summary>A group of the answer with layers that grow as more pages are asked for.</summary>
-    private sealed record GroupView(SearchReading? Reading, List<LayerView> Layers)
+    private sealed record GroupView(SearchReading? Reading, List<SearchLayerView> Layers)
     {
-        public static GroupView From(SearchGroup group) => new(group.Reading, [.. group.Layers.Select(l => new LayerView(l.Layer, l.Total, l.Truncated, [.. l.Cards]))]);
-    }
-
-    private sealed class LayerView(SearchLayer layer, int total, bool truncated, List<SearchCard> cards)
-    {
-        public SearchLayer Layer { get; } = layer;
-
-        public int Total { get; } = total;
-
-        public bool Truncated { get; } = truncated;
-
-        public List<SearchCard> Cards { get; } = cards;
-
-        public bool Loading { get; set; }
-
-        public bool Exhausted { get; set; }
-
-        public bool HasMore => !Exhausted && Cards.Count < Total;
+        public static GroupView From(SearchGroup group) => new(group.Reading, [.. group.Layers.Select(l => new SearchLayerView(l))]);
     }
 }
