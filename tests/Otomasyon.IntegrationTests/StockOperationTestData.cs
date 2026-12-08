@@ -57,4 +57,29 @@ internal static class StockOperationTestData
         var (_, client) = await InventoryTestData.UserAsync(world.Factory, world.Admin, name, permissions, new UserBranchAccessEntry(world.Branch.Id, level));
         return client;
     }
+
+    /// <summary>A reservation form at the world's location, for the customer, open for the default week.</summary>
+    public static CreateReservationRequest Reservation(StockWorld world, Guid customerId, params OperationLine[] lines) =>
+        new(NewKey(), world.Branch.Id, customerId, null, null, lines);
+
+    public static Task<HttpResponseMessage> ReserveAsync(this HttpClient client, CreateReservationRequest request) =>
+        client.PostAsJsonAsync("/api/reservations", request, Ct);
+
+    /// <summary>Opens a reservation and fails the test unless it was written (201) or answered again (200).</summary>
+    public static async Task<ReservationOperationResult> ReservedAsync(this HttpClient client, CreateReservationRequest request)
+    {
+        using var response = await client.ReserveAsync(request);
+        return await ReservationResultAsync(response);
+    }
+
+    /// <summary>The answer of a reservation operation; fails the test unless it succeeded.</summary>
+    public static async Task<ReservationOperationResult> ReservationResultAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}: {text}");
+        return JsonSerializer.Deserialize<ReservationOperationResult>(text, JsonSerializerOptions.Web)!;
+    }
+
+    public static async Task<ReservationDetail> ReservationAsync(this HttpClient client, Guid id) =>
+        (await client.GetFromJsonAsync<ReservationDetail>($"/api/reservations/{id}", Ct))!;
 }

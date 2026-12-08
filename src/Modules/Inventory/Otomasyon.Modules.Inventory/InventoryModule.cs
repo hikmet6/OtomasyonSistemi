@@ -33,6 +33,7 @@ public static class InventoryModule
         services.AddScoped<Operations.StockReasonSeeder>();
         services.AddScoped<Operations.StockReasonWriter>();
         services.AddScoped<Operations.StockOperations>();
+        services.AddScoped<Operations.ReservationService>();
         services.AddScoped<StockPicker>();
         services.AddScoped<IStockPosting, StockPosting>();
         services.AddScoped<StockAvailability>();
@@ -110,6 +111,7 @@ public static class InventoryModule
         Operations.StockReasonEndpoints.Map(api);
         Operations.StockOperationEndpoints.Map(api);
         Operations.StockOperationReadEndpoints.Map(api);
+        Operations.ReservationEndpoints.Map(api);
 
         // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).
         if (api.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())

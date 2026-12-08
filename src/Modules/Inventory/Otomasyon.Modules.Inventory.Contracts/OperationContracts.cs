@@ -171,3 +171,9 @@ public sealed record ReservationDetail(ReservationListItem Header, IReadOnlyList
 
 /// <summary>How many reservations are open, and how many of them are past their last day (issue 16's Bekleyen İşler).</summary>
 public sealed record ReservationSummary(int Open, int Expired);
+
+/// <summary>
+/// What a reservation operation (open, add, deliver, cancel) wrote, and the reservation as it now stands, so a screen
+/// shows it without asking again. <see cref="StockOperationResult.AlreadyPosted"/> says the same form was sent before.
+/// </summary>
+public sealed record ReservationOperationResult(ReservationDetail Reservation, StockOperationResult Operation);

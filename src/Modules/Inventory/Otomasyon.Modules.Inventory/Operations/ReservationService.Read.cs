@@ -1,0 +1,271 @@
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+
+namespace Otomasyon.Modules.Inventory.Operations;
+
+internal sealed partial class ReservationService
+{
+    public const int DefaultTake = 50;
+
+    public const int MaxTake = 200;
+
+    public const string NoAccessMessage = "Bu lokasyonun ayırmalarına erişiminiz yok.";
+
+    private static readonly string[] States = ["open", "expired", "closed", "all"];
+
+    /// <summary>What was reserved, delivered and taken back of a product, in base units.</summary>
+    private readonly record struct LineTotals(decimal Reserved, decimal Delivered, decimal Returned);
+
+    /// <summary>
+    /// A page of the reservations at the locations the caller may see: open ones by default, the expired first, then by
+    /// last day and code. A constant number of queries whatever the page holds.
+    /// </summary>
+    public async Task<(ReservationList? Value, OperationProblem? Problem)> ListAsync(
+        Guid? branchId, Guid? partyId, string? state, string? q, int? skip, int? take, CancellationToken cancellationToken)
+    {
+        var wanted = string.IsNullOrWhiteSpace(state) ? "open" : state.Trim().ToLowerInvariant();
+        if (!States.Contains(wanted))
+        {
+            return (null, OperationProblem.Invalid("state", "Durum open, expired, closed ya da all olmalı."));
+        }
+
+        if (skip < 0)
+        {
+            return (null, OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz."));
+        }
+
+        if (take is < 1 or > MaxTake)
+        {
+            return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
+        }
+
+        var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
+        if (branchId is { } only && !visible.Contains(only))
+        {
+            return (null, new OperationProblem(403, NoAccessMessage));
+        }
+
+        var today = IstanbulDate.Today(clock);
+        var query = db.Reservations.AsNoTracking().Where(r => visible.Contains(r.BranchId));
+        if (branchId is { } branch)
+        {
+            query = query.Where(r => r.BranchId == branch);
+        }
+
+        if (partyId is { } party)
+        {
+            query = query.Where(r => r.PartyId == party);
+        }
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var code = q.Trim().ToUpperInvariant();
+            query = query.Where(r => r.Code.Contains(code));
+        }
+
+        await RepairAsync(query, cancellationToken);
+        query = wanted switch
+        {
+            "open" => query.Where(r => r.ClosedAt == null),
+            "expired" => query.Where(r => r.ClosedAt == null && r.ExpiresAt < today),
+            "closed" => query.Where(r => r.ClosedAt != null),
+            _ => query,
+        };
+
+        var total = await query.CountAsync(cancellationToken);
+        var page = await query
+            .OrderBy(r => r.ClosedAt == null && r.ExpiresAt < today ? 0 : 1)
+            .ThenBy(r => r.ExpiresAt)
+            .ThenBy(r => r.Code)
+            .Skip(skip ?? 0)
+            .Take(take ?? DefaultTake)
+            .ToListAsync(cancellationToken);
+        var items = await HeadersAsync(page, today, cancellationToken);
+        return (new ReservationList(total, items), null);
+    }
+
+    /// <summary>A reservation with its products, read from the ledger; 403 at a location the caller may not see.</summary>
+    public async Task<(ReservationDetail? Value, OperationProblem? Problem)> DetailAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var reservation = await db.Reservations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
+        if (reservation is null)
+        {
+            return (null, new OperationProblem(404, "Ayırma bulunamadı."));
+        }
+
+        if (!await access.CanViewAsync(reservation.BranchId, cancellationToken))
+        {
+            return (null, new OperationProblem(403, NoAccessMessage));
+        }
+
+        return (await ReadDetailAsync((await RepairedAsync(id, cancellationToken))!, cancellationToken), null);
+    }
+
+    /// <summary>How many reservations are open at the locations the caller may see, and how many of them are past their last day.</summary>
+    public async Task<(ReservationSummary? Value, OperationProblem? Problem)> SummaryAsync(Guid? branchId, CancellationToken cancellationToken)
+    {
+        var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
+        if (branchId is { } only && !visible.Contains(only))
+        {
+            return (null, new OperationProblem(403, NoAccessMessage));
+        }
+
+        var today = IstanbulDate.Today(clock);
+        var open = db.Reservations.AsNoTracking().Where(r => r.ClosedAt == null && visible.Contains(r.BranchId));
+        if (branchId is { } branch)
+        {
+            open = open.Where(r => r.BranchId == branch);
+        }
+
+        var counts = await open
+            .GroupBy(r => 1)
+            .Select(g => new { Open = g.Count(), Expired = g.Count(r => r.ExpiresAt < today) })
+            .SingleOrDefaultAsync(cancellationToken);
+        return (new ReservationSummary(counts?.Open ?? 0, counts?.Expired ?? 0), null);
+    }
+
+    /// <summary>The detail of a reservation whose state was repaired, read from the ledger and the balance.</summary>
+    private async Task<ReservationDetail> ReadDetailAsync(Reservation reservation, CancellationToken cancellationToken)
+    {
+        var today = IstanbulDate.Today(clock);
+        var header = (await HeadersAsync([reservation], today, cancellationToken))[0];
+        var document = reservation.Id;
+
+        var ledger = await (
+            from l in db.StockMovementLines.AsNoTracking()
+            join m in db.StockMovements on l.MovementId equals m.Id
+            where m.DocumentKind == DocumentKind.Reservation && m.DocumentId == document
+            select new { MovementId = m.Id, m.Kind, m.ReversesMovementId, m.CreatedAt, l.LineNo, l.ProductId, l.Quantity, l.FromBinId })
+            .ToListAsync(cancellationToken);
+        var remaining = await db.StockQuants.AsNoTracking()
+            .Where(q => q.DocumentKind == DocumentKind.Reservation && q.DocumentId == document && q.Quantity > 0)
+            .GroupBy(q => q.ProductId)
+            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(q => q.Quantity) })
+            .ToDictionaryAsync(g => g.ProductId, g => g.Quantity, cancellationToken);
+
+        // A reversal counts as the signed opposite of the movement it reverses, so the three totals stay true (issue 15).
+        var kinds = ledger.GroupBy(x => x.MovementId).ToDictionary(g => g.Key, g => g.First().Kind);
+        var totals = new Dictionary<Guid, LineTotals>();
+        foreach (var line in ledger)
+        {
+            var (kind, sign) = line.Kind == MovementKind.Reversal && line.ReversesMovementId is { } original && kinds.TryGetValue(original, out var reversed)
+                ? (reversed, -1m)
+                : (line.Kind, 1m);
+            var current = totals.GetValueOrDefault(line.ProductId);
+            totals[line.ProductId] = kind switch
+            {
+                MovementKind.Reserve => current with { Reserved = current.Reserved + (sign * line.Quantity) },
+                MovementKind.Deliver => current with { Delivered = current.Delivered + (sign * line.Quantity) },
+                MovementKind.Unreserve => current with { Returned = current.Returned + (sign * line.Quantity) },
+                _ => current,
+            };
+        }
+
+        // The suggested shelf to take goods back to is where they were last taken from; Gelenler when it is gone or inactive.
+        var lastSource = ledger
+            .Where(x => x.Kind == MovementKind.Reserve && x.FromBinId is not null)
+            .GroupBy(x => x.ProductId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.LineNo).First().FromBinId!.Value);
+        var binIds = lastSource.Values.Distinct().ToList();
+        var bins = await db.Bins.AsNoTracking()
+            .Where(b => binIds.Contains(b.Id) || (b.BranchId == reservation.BranchId && b.Kind == BinKind.Incoming))
+            .Select(b => new { b.Id, b.Code, b.Kind, b.IsActive, b.BranchId })
+            .ToListAsync(cancellationToken);
+        var incoming = bins.FirstOrDefault(b => b.Kind == BinKind.Incoming && b.BranchId == reservation.BranchId);
+
+        var productIds = totals.Keys.Union(remaining.Keys).ToList();
+        var products = await catalog.FindManyAsync(productIds, cancellationToken);
+        var unitNames = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
+        var lines = productIds
+            .Where(products.ContainsKey)
+            .Select(productId =>
+            {
+                var product = products[productId];
+                var total = totals.GetValueOrDefault(productId);
+                var source = lastSource.TryGetValue(productId, out var binId) ? bins.FirstOrDefault(b => b.Id == binId && b.IsActive) : null;
+                var suggested = source ?? incoming;
+                return new ReservationLine(
+                    productId,
+                    product.InternalCode,
+                    product.Designation,
+                    product.BaseUnitId,
+                    unitNames.GetValueOrDefault(product.BaseUnitId) ?? string.Empty,
+                    total.Reserved,
+                    total.Delivered,
+                    total.Returned,
+                    remaining.GetValueOrDefault(productId),
+                    suggested?.Id,
+                    suggested?.Code);
+            })
+            .OrderBy(l => l.InternalCode, StringComparer.Ordinal)
+            .ToList();
+        return new ReservationDetail(header, lines);
+    }
+
+    /// <summary>The list rows of these reservations (their state repaired already); a fixed number of queries for any count.</summary>
+    private async Task<List<ReservationListItem>> HeadersAsync(IReadOnlyList<Reservation> reservations, DateOnly today, CancellationToken cancellationToken)
+    {
+        if (reservations.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = reservations.Select(r => r.Id).ToList();
+        var productCounts = await (
+            from l in db.StockMovementLines.AsNoTracking()
+            join m in db.StockMovements on l.MovementId equals m.Id
+            where m.DocumentKind == DocumentKind.Reservation && ids.Contains(m.DocumentId) && m.Kind == MovementKind.Reserve
+            group l.ProductId by m.DocumentId into g
+            select new { DocumentId = g.Key, Count = g.Distinct().Count() })
+            .ToDictionaryAsync(g => g.DocumentId, g => g.Count, cancellationToken);
+        var partyNames = await parties.FindManyAsync([.. reservations.Select(r => r.PartyId).Distinct()], cancellationToken);
+        var branchCodes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
+        return [.. reservations.Select(r =>
+        {
+            var isOpen = r.ClosedAt is null;
+            var party = partyNames.GetValueOrDefault(r.PartyId);
+            return new ReservationListItem(
+                r.Id,
+                r.Code,
+                r.BranchId,
+                branchCodes.GetValueOrDefault(r.BranchId) ?? string.Empty,
+                r.PartyId,
+                party?.Code ?? string.Empty,
+                party?.Name ?? string.Empty,
+                r.CreatedAt,
+                r.ExpiresAt,
+                isOpen && ReservationRules.IsExpired(r.ExpiresAt, today),
+                isOpen,
+                productCounts.GetValueOrDefault(r.Id),
+                r.Note);
+        })];
+    }
+
+    /// <summary>
+    /// Makes the open or closed state agree with the balance (ADR 0009), for the reservations of <paramref name="scope"/>:
+    /// an open one that posted goods and has none left is closed, a closed one with goods back in Ayrılanlar (a reversal)
+    /// is open again. A reservation whose first posting is still on its way has posted nothing and stays open. Two
+    /// statements, whatever the scope holds.
+    /// </summary>
+    private async Task RepairAsync(IQueryable<Reservation> scope, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        await scope
+            .Where(r => r.ClosedAt == null
+                && db.StockMovements.Any(m => m.DocumentKind == DocumentKind.Reservation && m.DocumentId == r.Id)
+                && !db.StockQuants.Any(q => q.DocumentKind == DocumentKind.Reservation && q.DocumentId == r.Id && q.Quantity > 0))
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.ClosedAt, now).SetProperty(r => r.UpdatedAt, now), cancellationToken);
+        await scope
+            .Where(r => r.ClosedAt != null
+                && db.StockQuants.Any(q => q.DocumentKind == DocumentKind.Reservation && q.DocumentId == r.Id && q.Quantity > 0))
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.ClosedAt, (DateTimeOffset?)null).SetProperty(r => r.UpdatedAt, now), cancellationToken);
+    }
+
+    /// <summary>The reservation as it stands after its state is repaired; null when it does not exist.</summary>
+    private async Task<Reservation?> RepairedAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await RepairAsync(db.Reservations.Where(r => r.Id == id), cancellationToken);
+        return await db.Reservations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
+    }
+}

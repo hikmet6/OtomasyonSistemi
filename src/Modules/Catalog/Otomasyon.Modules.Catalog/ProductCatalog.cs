@@ -96,4 +96,9 @@ internal sealed class ProductCatalog(CatalogDbContext db) : IProductCatalog
                 .Select(e => new ProductUnitInfo(e.UnitId, names.GetValueOrDefault(e.UnitId) ?? string.Empty, e.Factor, false)),
         ];
     }
+
+    public async Task<IReadOnlyDictionary<Guid, string>> GetUnitNamesAsync(IReadOnlyCollection<Guid> unitIds, CancellationToken cancellationToken = default) =>
+        unitIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Units.AsNoTracking().Where(u => unitIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name, cancellationToken);
 }

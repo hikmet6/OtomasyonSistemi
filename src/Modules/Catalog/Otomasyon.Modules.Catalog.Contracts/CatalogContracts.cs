@@ -326,6 +326,9 @@ public interface IProductCatalog
     /// factor; empty when the card does not exist.
     /// </summary>
     Task<IReadOnlyList<ProductUnitInfo>> GetUnitsAsync(Guid productId, CancellationToken cancellationToken = default);
+
+    /// <summary>The names of these units in one read (a reservation names the base unit of each of its products); unknown ids are left out.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetUnitNamesAsync(IReadOnlyCollection<Guid> unitIds, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
