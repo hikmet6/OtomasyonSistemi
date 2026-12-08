@@ -7,7 +7,7 @@ public sealed class DeliverRow(ReservationLine line)
 {
     public ReservationLine Line { get; } = line;
 
-    public decimal? Quantity { get; set; } = line.Remaining;
+    public decimal? Quantity { get; set; } = OperationTexts.Plain(line.Remaining);
 
     public decimal? UnitPrice { get; set; }
 

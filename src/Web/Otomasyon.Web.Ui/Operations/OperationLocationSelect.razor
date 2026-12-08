@@ -1,4 +1,6 @@
-@* The location of a stock operation screen (issue 11): only the ones the user may operate at; one operation is one location. *@
+@* The location of a stock operation screen (issue 11): only the ones the user may operate at; one operation is one location.
+   The remembered (or the device's) location is chosen on load; with none chosen a helper says so, and "Lokasyonu seçin." shows
+   only once the box was touched, not on first load (browser check B2). *@
 @if (Session.Branches.Count == 0 && !Session.Loading)
 {
     <MudAlert Severity="Severity.Info" Class="mb-2">İşlem yapabileceğiniz bir lokasyon yok. Lokasyon erişimini yöneticiden isteyin.</MudAlert>
@@ -7,7 +9,8 @@ else
 {
     <MudSelect T="Guid?" Value="Session.Branch?.BranchId" ValueChanged="ChooseAsync" Label="Lokasyon" Variant="Variant.Outlined"
                Margin="Margin.Dense" Class="@("op-location " + Class)" AnchorOrigin="Origin.BottomCenter" Disabled="Disabled"
-               Error="@(Session.Branch is null && !Session.Loading)" ErrorText="Lokasyonu seçin.">
+               Required="true" RequiredError="Lokasyonu seçin."
+               HelperText="@(Session.Branch is null && !Session.Loading ? "İşlem yapılacak lokasyonu seçin; kaydetmek için gerekir." : null)">
         @foreach (var branch in Session.Branches)
         {
             <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>

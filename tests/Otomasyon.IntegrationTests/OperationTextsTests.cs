@@ -52,11 +52,11 @@ public sealed class OperationTextsTests
             },
         };
 
-        Assert.Equal(["Müşteri seçin."], OperationTexts.HeaderErrors(failure));
+        Assert.Equal(["Müşteri seçin."], OperationTexts.BandErrors(failure, null, ["quantity"], numberLines: false));
         Assert.Equal(["Miktar sıfırdan büyük olmalı."], OperationTexts.LineErrors(failure, 1));
         Assert.Empty(OperationTexts.LineErrors(failure, 0));
         Assert.Equal(1, OperationTexts.ShortLine(failure));
-        Assert.Equal(["Bir hata"], OperationTexts.HeaderErrors(ApiResult.Failed(["Bir hata"])));
+        Assert.Equal(["Bir hata"], OperationTexts.BandErrors(ApiResult.Failed(["Bir hata"]), null, null, numberLines: false));
     }
 
     [Fact]
@@ -94,6 +94,11 @@ public sealed class OperationTextsTests
             ["Müşteri seçin.", "Gerekçe seçin.", "Bu muhafaza durumu bu rafta yok."],
             OperationTexts.BandErrors(failure, null, ["quantity", "fromBatchId"], numberLines: false));
         Assert.Equal(["Bağlantı yok."], OperationTexts.BandErrors(ApiResult.Failed(["Bağlantı yok."]), null, null, numberLines: false));
+
+        // Review 11 fix round, R7: a dialog that sends only its filled rows numbers a message by the row the user sees.
+        Assert.Equal(
+            ["Müşteri seçin.", "Gerekçe seçin.", "Satır 4: Bu muhafaza durumu bu rafta yok.", "Satır 4: Bu parti bu rafta yok."],
+            OperationTexts.BandErrors(failure, null, ["quantity"], numberLines: true, rowOf: sent => sent + 2));
     }
 
     [Fact]

@@ -108,7 +108,7 @@
     private string? error;
     private int generation;
 
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+    private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
 
     protected override async Task OnInitializedAsync()
     {

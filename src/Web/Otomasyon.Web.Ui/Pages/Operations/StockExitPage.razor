@@ -72,7 +72,7 @@ else
             {
                 <MudItem xs="12" sm="3">
                     <MudDatePicker @bind-Date="expiresAt" Label="Ayırma süresi (son gün)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
-                                   MinDate="DateTime.Today" MaxDate="DateTime.Today.AddDays(canExtend ? ReservationLimits.MaxDays : ReservationLimits.DefaultDays)"
+                                   MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(ReservationDates.LatestOpen(Today, canExtend))"
                                    Variant="Variant.Outlined" Margin="Margin.Dense"
                                    Error="@(OperationTexts.FieldError(failure, "expiresAt") is not null)" ErrorText="@OperationTexts.FieldError(failure, "expiresAt")" />
                 </MudItem>
@@ -179,6 +179,9 @@ else
     private Guid? reasonId;
     private IReadOnlyList<StockReasonInfo> wasteReasons = [];
     private DateTime? expiresAt;
+
+    /// <summary>Today as the server counts it, in Istanbul (review 11 fix round, R5).</summary>
+    private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
     private string? note;
     private List<OperationLineModel> lines = [];
     private ApiResult? failure;
@@ -360,7 +363,7 @@ else
         customer = null;
         reasonId = null;
         note = null;
-        expiresAt = DateTime.Today.AddDays(ReservationLimits.DefaultDays);
+        expiresAt = ReservationDates.Picker(ReservationDates.DefaultOpen(Today));
         failure = null;
         saved = null;
         reservationId = null;

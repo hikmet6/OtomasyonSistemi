@@ -12,7 +12,7 @@
                 <MudGrid Spacing="2">
                     <MudItem xs="12" sm="4">
                         <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"Teslim ({row.Line.BaseUnitName})")" Min="0" Max="row.Line.Remaining"
-                                         HideSpinButtons="true" Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         HideSpinButtons="true" Culture="OperationTexts.Turkish" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
                                          Error="@(LineError(index, "quantity") is not null)" ErrorText="@LineError(index, "quantity")" />
                     </MudItem>
                     @if (canPrice)
@@ -42,7 +42,7 @@
             </MudPaper>
         }
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
-        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" />
+        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
@@ -66,7 +66,8 @@
 
     private readonly IdempotencyKeyHolder keys = new();
     private List<DeliverRow> rows = [];
-    private bool lastAll;
+    /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
+    private IReadOnlyList<DeliverRow> sent = [];
     private bool canPrice;
     private string? note;
     private ApiResult? failure;
@@ -80,13 +81,16 @@
 
     /// <summary>The message of a line field; the API counts only the lines the last send carried.</summary>
     private string? LineError(int index, string field) =>
-        failure is null ? null : OperationTexts.LineError(failure, IndexOf(DeliverRow.Sent(rows, lastAll), rows[index]), field);
+        failure is null ? null : OperationTexts.LineError(failure, IndexOf(sent, rows[index]), field);
 
-    private static int IndexOf(IReadOnlyList<DeliverRow> sent, DeliverRow row)
+    /// <summary>The row the user sees for a sent line, so "Satır n" names it (review 11 fix round, R7).</summary>
+    private int RowOf(int line) => line < sent.Count ? IndexOf(rows, sent[line]) : line;
+
+    private static int IndexOf(IReadOnlyList<DeliverRow> list, DeliverRow row)
     {
-        for (var i = 0; i < sent.Count; i++)
+        for (var i = 0; i < list.Count; i++)
         {
-            if (ReferenceEquals(sent[i], row))
+            if (ReferenceEquals(list[i], row))
             {
                 return i;
             }
@@ -106,7 +110,7 @@
         var request = new DeliverReservationRequest(null, DeliverRow.Lines(rows, all, canPrice), string.IsNullOrWhiteSpace(note) ? null : note.Trim());
         busy = true;
         failure = null;
-        lastAll = all;
+        sent = DeliverRow.Sent(rows, all);
         var result = await Reservations.DeliverAsync(Reservation.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
         if (result.Succeeded)

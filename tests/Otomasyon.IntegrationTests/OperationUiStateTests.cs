@@ -65,4 +65,44 @@ public sealed class OperationUiStateTests
 
     private static ReservationLine Line(string code, decimal remaining) =>
         new(Guid.NewGuid(), code, code, Guid.NewGuid(), "adet", remaining, 0, 0, remaining, null, null);
+
+    [Fact]
+    public void The_date_pickers_count_today_in_Istanbul_whatever_the_devices_zone()
+    {
+        // Review 11 fix round, R5: 22:30 UTC is already the next day in Istanbul, as the server counts it.
+        Assert.Equal(new DateOnly(2026, 12, 9), ReservationDates.Today(new DateTimeOffset(2026, 12, 8, 22, 30, 0, TimeSpan.Zero)));
+        Assert.Equal(new DateOnly(2026, 12, 8), ReservationDates.Today(new DateTimeOffset(2026, 12, 8, 20, 59, 0, TimeSpan.Zero)));
+        Assert.Equal(new DateOnly(2026, 12, 8), ReservationDates.Today(new DateTimeOffset(2026, 12, 8, 1, 0, 0, TimeSpan.FromHours(-5)).AddHours(-1)));
+
+        var today = new DateOnly(2026, 12, 8);
+        Assert.Equal(today.AddDays(ReservationLimits.DefaultDays), ReservationDates.LatestOpen(today, mayExtend: false));
+        Assert.Equal(today.AddDays(ReservationLimits.MaxDays), ReservationDates.LatestOpen(today, mayExtend: true));
+    }
+
+    [Fact]
+    public void Sure_uzat_suggests_a_day_within_its_own_bounds_or_none_when_a_year_is_already_reached()
+    {
+        var today = new DateOnly(2026, 12, 8);
+        var latest = today.AddDays(ReservationLimits.MaxDays);
+
+        Assert.Equal((today.AddDays(11), latest, today.AddDays(17)), ReservationDates.Extension(today.AddDays(10), today));
+        Assert.Equal((today, latest, today.AddDays(7)), ReservationDates.Extension(today.AddDays(-3), today));
+
+        // Review 11 fix round, R4: near the year's end the suggestion stops at the latest day; at the end there is none.
+        Assert.Equal((latest.AddDays(-2), latest, latest), ReservationDates.Extension(latest.AddDays(-3), today));
+        Assert.Null(ReservationDates.Extension(latest, today));
+    }
+
+    [Fact]
+    public void A_prefilled_quantity_shows_no_decimals_a_whole_number_unit_cannot_have()
+    {
+        // Browser check B1: the server sends 3.000 (its decimal(18,3) scale); the Teslim et box read "3,000" for an Adet unit.
+        var row = new DeliverRow(Line("6204", remaining: 3.000m));
+
+        Assert.Equal("3", row.Quantity!.Value.ToString(OperationTexts.Turkish));
+        Assert.Equal("2,5", OperationTexts.Plain(2.500m).ToString(OperationTexts.Turkish));
+        Assert.Equal("1,125", OperationTexts.Plain(1.125m).ToString(OperationTexts.Turkish));
+        Assert.Equal("3", 3.000m.ToString(OperationTexts.QuantityFormat, OperationTexts.Turkish));
+        Assert.Equal("0,75", 0.750m.ToString(OperationTexts.QuantityFormat, OperationTexts.Turkish));
+    }
 }

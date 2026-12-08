@@ -246,7 +246,7 @@ else
         var line = new OperationLineModel
         {
             Product = form.Value,
-            Quantity = row.Quantity,
+            Quantity = OperationTexts.Plain(row.Quantity),
             FromBatchId = row.BatchId,
             FromConditionId = row.ConditionId,
             ToConditionId = form.Value is { TracksStorageCondition: true } ? row.ConditionId : null,

@@ -19,6 +19,15 @@ public static partial class OperationTexts
     /// <summary>A date as the screens write it (03.11.2026).</summary>
     public static string Date(DateOnly date) => date.ToString("dd.MM.yyyy", Turkish);
 
+    /// <summary>
+    /// How a quantity box shows its number: no trailing zeros, so a whole-number unit (Adet) never reads "3,000" and a
+    /// fraction shows only its own decimals (browser check B1). Quantities have at most three decimals.
+    /// </summary>
+    public const string QuantityFormat = "0.###";
+
+    /// <summary>A quantity without the trailing zeros its stored scale carries (3.000 → 3), for a box it prefills.</summary>
+    public static decimal Plain(decimal value) => value / 1.000000000000000000000000000000000m;
+
     /// <summary>A price with two decimals (125,00).</summary>
     public static string Price(decimal price) => price.ToString("N2", Turkish);
 
@@ -40,20 +49,17 @@ public static partial class OperationTexts
     public static int? LineOf(string field) =>
         LinePattern().Match(field) is { Success: true } match ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
 
-    /// <summary>The messages of a failure that belong to no line (shown above the form).</summary>
-    public static IReadOnlyList<string> HeaderErrors(ApiResult result, IReadOnlyCollection<string>? shownElsewhere = null) =>
-        result.Fields.Count == 0
-            ? result.Errors
-            : [.. result.Fields.Where(f => LineOf(f.Key) is null && shownElsewhere?.Contains(f.Key) != true).SelectMany(f => f.Value)];
-
     /// <summary>
     /// The messages a refused form shows in its band (review 11, M1): header messages not shown under their own box
     /// (<paramref name="shownElsewhere"/>), and every line message of a field the screen draws no box for
     /// (<paramref name="lineFields"/>, e.g. <c>quantity</c>), so no refusal is swallowed. With
-    /// <paramref name="numberLines"/> a line message reads "Satır 2: …".
+    /// <paramref name="numberLines"/> a line message reads "Satır 2: …", counted by the row the user sees:
+    /// <paramref name="rowOf"/> turns the index of a sent line into its row when a form sends only its filled rows
+    /// (review 11 fix round, R7).
     /// </summary>
     public static IReadOnlyList<string> BandErrors(
-        ApiResult result, IReadOnlyCollection<string>? shownElsewhere, IReadOnlyCollection<string>? lineFields, bool numberLines)
+        ApiResult result, IReadOnlyCollection<string>? shownElsewhere, IReadOnlyCollection<string>? lineFields, bool numberLines,
+        Func<int, int>? rowOf = null)
     {
         if (result.Fields.Count == 0)
         {
@@ -68,7 +74,7 @@ public static partial class OperationTexts
                 var name = field.IndexOf('.', StringComparison.Ordinal) is var dot and >= 0 ? field[(dot + 1)..] : string.Empty;
                 if (lineFields?.Contains(name) != true)
                 {
-                    messages.AddRange(texts.Select(text => numberLines ? $"Satır {line + 1}: {text}" : text));
+                    messages.AddRange(texts.Select(text => numberLines ? $"Satır {(rowOf?.Invoke(line) ?? line) + 1}: {text}" : text));
                 }
             }
             else if (shownElsewhere?.Contains(field) != true)

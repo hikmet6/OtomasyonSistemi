@@ -61,7 +61,7 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
             Visible.ToDictionary(b => b.BranchId, b => new StockBranchSummary(b.BranchId, b.Code, b.Name)),
             Conditions.ToDictionary(c => c.Id),
             new Dictionary<Guid, UnitSummary>());
-        var initial = await location.InitialAsync([.. Branches.Select(b => b.BranchId)]) ?? (Branches.Count == 1 ? Branches[0].BranchId : null);
+        var initial = await location.InitialAsync([.. Branches.Select(b => b.BranchId)], allowAll: false) ?? (Branches.Count == 1 ? Branches[0].BranchId : null);
         await SetBranchAsync(initial);
         Loading = false;
     }

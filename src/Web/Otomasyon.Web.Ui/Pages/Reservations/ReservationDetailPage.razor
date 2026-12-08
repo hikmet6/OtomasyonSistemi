@@ -88,7 +88,7 @@
                 {
                     <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync">İptal et ve rafa geri al</MudButton>
                 }
-                @if (auth.User.HasPermission(InventoryPermissions.ReservationsExtend))
+                @if (auth.User.HasPermission(InventoryPermissions.ReservationsExtend) && ReservationDates.Extension(header.ExpiresAt, Today) is not null)
                 {
                     <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Event" OnClick="ExtendAsync">Süre uzat</MudButton>
                 }
@@ -114,7 +114,7 @@
     /// </summary>
     private HashSet<Guid>? operable;
 
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+    private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
 
     private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
 

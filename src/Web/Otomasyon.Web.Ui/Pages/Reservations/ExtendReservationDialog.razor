@@ -4,7 +4,7 @@
 <MudDialog>
     <DialogContent>
         <MudDatePicker @bind-Date="date" Label="Yeni son gün" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
-                       MinDate="earliest" MaxDate="DateTime.Today.AddDays(ReservationLimits.MaxDays)"
+                       MinDate="earliest" MaxDate="latest"
                        Variant="Variant.Outlined" Margin="Margin.Dense"
                        Error="@(OperationTexts.FieldError(failure, "expiresAt") is not null)" ErrorText="@OperationTexts.FieldError(failure, "expiresAt")" />
         <MudTextField T="string" @bind-Value="note" Label="Not (boş bırakılırsa değişmez)" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
@@ -30,15 +30,19 @@
     /// <summary>The day after the current last day, and never a day gone.</summary>
     private DateTime earliest;
 
+    /// <summary>A year from today in Istanbul, as the server counts it (review 11 fix round, R4 and R5).</summary>
+    private DateTime latest;
+
     private string? note;
     private ApiResult? failure;
     private bool busy;
 
     protected override void OnInitialized()
     {
-        var from = Reservation.Header.ExpiresAt.ToDateTime(TimeOnly.MinValue);
-        earliest = from < DateTime.Today ? DateTime.Today : from.AddDays(1);
-        date = (from < DateTime.Today ? DateTime.Today : from).AddDays(ReservationLimits.DefaultDays);
+        // The detail page offers Süre uzat only while a day is left to choose; the suggestion never lies past the latest.
+        var today = ReservationDates.Today(DateTimeOffset.UtcNow);
+        var (first, last, suggested) = ReservationDates.Extension(Reservation.Header.ExpiresAt, today) ?? (today, today, today);
+        (earliest, latest, date) = (ReservationDates.Picker(first), ReservationDates.Picker(last), ReservationDates.Picker(suggested));
     }
 
     private async Task SendAsync()

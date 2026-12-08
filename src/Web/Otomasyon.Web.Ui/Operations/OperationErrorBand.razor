@@ -5,7 +5,7 @@
     {
         <MudAlert Severity="Severity.Warning" Class="mb-2">@OperationTexts.Shortage(failure, available, requested, Unit ?? string.Empty)</MudAlert>
     }
-    @foreach (var message in OperationTexts.BandErrors(failure, ShownElsewhere, LineFields, NumberLines).Distinct())
+    @foreach (var message in OperationTexts.BandErrors(failure, ShownElsewhere, LineFields, NumberLines, RowOf).Distinct())
     {
         <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@message</MudAlert>
     }
@@ -36,4 +36,8 @@
     /// <summary>Whether the form has several lines, so a line message reads "Satır 2: …".</summary>
     [Parameter]
     public bool NumberLines { get; set; }
+
+    /// <summary>The row the user sees for the index of a sent line, when a form sends only its filled rows (R7).</summary>
+    [Parameter]
+    public Func<int, int>? RowOf { get; set; }
 }

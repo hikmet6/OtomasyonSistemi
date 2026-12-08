@@ -13,11 +13,14 @@ public sealed class LocationPreference(IJSRuntime js, ISearchClient search)
 
     private const string None = "none";
 
-    /// <summary>The starting location among the visible ones; null for all locations.</summary>
-    public async Task<Guid?> InitialAsync(IReadOnlyCollection<Guid> visible)
+    /// <summary>
+    /// The starting location among the visible ones; null for all locations. A screen that needs one location (a stock
+    /// form, <paramref name="allowAll"/> false) passes over "all locations" to the device's location (browser check B2).
+    /// </summary>
+    public async Task<Guid?> InitialAsync(IReadOnlyCollection<Guid> visible, bool allowAll = true)
     {
         var stored = await ReadAsync();
-        if (stored == None)
+        if (stored == None && allowAll)
         {
             return null;
         }
