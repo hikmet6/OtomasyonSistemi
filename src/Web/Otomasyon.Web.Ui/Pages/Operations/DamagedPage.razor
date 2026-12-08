@@ -1,0 +1,332 @@
+@page "/hasarli"
+@attribute [Authorize]
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject IStockClient Stock
+@inject LocationPreference Location
+
+<PageTitle>Hasarlı / Bozuk</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-3">Hasarlı / Bozuk</MudText>
+
+@if (!canMark && !canWaste && !canRestore && !session.Loading)
+{
+    <MudAlert Severity="Severity.Warning">Hasarlı işlemleri yetkiniz yok.</MudAlert>
+}
+else
+{
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4">
+            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" Disabled="busy" />
+        </MudItem>
+    </MudGrid>
+
+    @if (done is not null)
+    {
+        <OperationResultPanel Summary="@summary" AlreadyPosted="done.AlreadyPosted" OnNew="NewMark" SearchText="@searchText" />
+    }
+
+    @if (canMark && done is null)
+    {
+        <MudText Typo="Typo.h6" Class="mb-1">Hasarlıya al</MudText>
+        <MudPaper Outlined="true" Class="pa-2 mb-3 op-line">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" md="6">
+                    <ProductPicker @bind-Value="mark.Product" BranchId="session.Branch?.BranchId" Error="@OperationTexts.LineError(markFailure, 0, "productId")" />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <BinPicker @bind-Value="mark.FromBin" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Kaynak raf"
+                               AllowInactive="true" HelperText="Boş bırakılırsa önerilen raftan alınır" Error="@OperationTexts.LineError(markFailure, 0, "fromBinId")" />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <QuantityField Form="mark.Product" @bind-Quantity="mark.Quantity" @bind-UnitId="mark.UnitId" Error="@OperationTexts.LineError(markFailure, 0, "quantity")" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid?" @bind-Value="markReasonId" Label="Gerekçe (isteğe bağlı)" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               Error="@(OperationTexts.FieldError(markFailure, "reasonId") is not null)" ErrorText="@OperationTexts.FieldError(markFailure, "reasonId")">
+                        @foreach (var reason in damageReasons)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" @bind-Value="markNote" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Error="@(OperationTexts.FieldError(markFailure, "note") is not null)" ErrorText="@OperationTexts.FieldError(markFailure, "note")" />
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+        <OperationErrorBand Failure="markFailure" ShownElsewhere="shownElsewhere" Requested="mark.BaseQuantity" Unit="@mark.BaseUnitName" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="MarkAsync" Disabled="@(busy || session.Branch is null)" Class="op-save mb-4">
+            @(busy ? "Kaydediliyor…" : "Hasarlıya al")
+        </MudButton>
+    }
+
+    <MudText Typo="Typo.h6" Class="mb-1">Hasarlı alanındaki mal</MudText>
+    @if (loadingArea)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (areaRows.Count == 0)
+    {
+        <MudText Typo="Typo.body2" Class="mb-4">@(session.Branch is null ? "Lokasyonu seçin." : "Bu lokasyonun Hasarlı alanı boş.")</MudText>
+    }
+    @foreach (var row in areaRows)
+    {
+        var open = active?.Row == row;
+        <MudPaper Outlined="true" Class="pa-2 mb-1">
+            <div class="search-row">
+                <div class="search-row-main">
+                    <MudText Typo="Typo.body1"><b>@row.Designation</b> <span class="mud-text-secondary">@row.InternalCode</span></MudText>
+                    <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@session.Lookups.ConditionName(row.ConditionId)</MudChip>
+                        <MudText Typo="Typo.caption">Giriş @OperationTexts.Date(row.ReceiptDate)</MudText>
+                        <MudText Typo="Typo.body2"><b>@SearchNames.Number(row.Quantity)</b></MudText>
+                    </MudStack>
+                </div>
+                <div class="search-row-side">
+                    @if (canWaste)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" Class="op-action ma-1" OnClick="() => OpenAsync(row, AreaAction.Waste)">Fire yaz</MudButton>
+                    }
+                    @if (canRestore)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Class="op-action ma-1" OnClick="() => OpenAsync(row, AreaAction.Restore)">Rafa geri al</MudButton>
+                    }
+                </div>
+            </div>
+            @if (open && active is { } action)
+            {
+                <MudGrid Spacing="2" Class="mt-1">
+                    <MudItem xs="12" sm="4">
+                        <QuantityField Form="action.Line.Product" @bind-Quantity="action.Line.Quantity" @bind-UnitId="action.Line.UnitId"
+                                       Error="@OperationTexts.LineError(action.Failure, 0, "quantity")" />
+                    </MudItem>
+                    @if (action.Kind == AreaAction.Waste)
+                    {
+                        <MudItem xs="12" sm="4">
+                            <MudSelect T="Guid?" @bind-Value="action.ReasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                       Error="@(OperationTexts.FieldError(action.Failure, "reasonId") is not null)" ErrorText="@OperationTexts.FieldError(action.Failure, "reasonId")">
+                                @foreach (var reason in wasteReasons)
+                                {
+                                    <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudTextField T="string" @bind-Value="action.Note" Label="Açıklama" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                          Error="@(OperationTexts.FieldError(action.Failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(action.Failure, "note")" />
+                        </MudItem>
+                    }
+                    else
+                    {
+                        <MudItem xs="12" sm="4">
+                            <BinPicker @bind-Value="action.Line.ToBin" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Hedef raf"
+                                       Error="@OperationTexts.LineError(action.Failure, 0, "toBinId")" />
+                        </MudItem>
+                        @if (action.Line.Product is { TracksStorageCondition: true })
+                        {
+                            <MudItem xs="12" sm="4">
+                                <MudSelect T="Guid?" @bind-Value="action.Line.ToConditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var condition in session.ActiveConditions)
+                                    {
+                                        <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                        }
+                    }
+                    <MudItem xs="12">
+                        <OperationErrorBand Failure="action.Failure" ShownElsewhere="shownElsewhere" Requested="action.Line.BaseQuantity" Unit="@action.Line.BaseUnitName" />
+                        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                            <MudButton Variant="Variant.Filled" Color="@(action.Kind == AreaAction.Waste ? Color.Error : Color.Primary)" Class="op-save"
+                                       Disabled="busy" OnClick="RunAsync">@(action.Kind == AreaAction.Waste ? "Fire yaz" : "Rafa geri al")</MudButton>
+                            <MudButton Variant="Variant.Text" OnClick="() => active = null">Vazgeç</MudButton>
+                        </MudStack>
+                    </MudItem>
+                </MudGrid>
+            }
+        </MudPaper>
+    }
+}
+
+@code {
+    private const int Take = 200;
+
+    private static readonly string[] shownElsewhere = ["reasonId", "note"];
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private OperationSession session = null!;
+    private readonly IdempotencyKeyHolder markKeys = new();
+    private bool canMark;
+    private bool canWaste;
+    private bool canRestore;
+    private OperationLineModel mark = new();
+    private Guid? markReasonId;
+    private string? markNote;
+    private ApiResult? markFailure;
+    private IReadOnlyList<StockReasonInfo> damageReasons = [];
+    private IReadOnlyList<StockReasonInfo> wasteReasons = [];
+    private List<BinContentRow> areaRows = [];
+    private bool loadingArea;
+    private RowAction? active;
+    private StockOperationResult? done;
+    private string summary = string.Empty;
+    private string? searchText;
+    private bool busy;
+
+    private enum AreaAction
+    {
+        Waste,
+        Restore,
+    }
+
+    /// <summary>A Fire yaz or Rafa geri al form opened under a row of Hasarlı; one at a time.</summary>
+    private sealed class RowAction(BinContentRow row, AreaAction kind, OperationLineModel line)
+    {
+        public BinContentRow Row { get; } = row;
+
+        public AreaAction Kind { get; } = kind;
+
+        public OperationLineModel Line { get; } = line;
+
+        public IdempotencyKeyHolder Keys { get; } = new();
+
+        public Guid? ReasonId { get; set; }
+
+        public string? Note { get; set; }
+
+        public ApiResult? Failure { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = new OperationSession(Inventory, Operations, Location);
+        var user = (await AuthState).User;
+        canMark = user.HasPermission(InventoryPermissions.DamagedMark);
+        canWaste = user.HasPermission(InventoryPermissions.StockExitWaste);
+        canRestore = user.HasPermission(InventoryPermissions.DamagedRestore);
+        await session.LoadAsync();
+        damageReasons = canMark ? await session.ReasonsAsync(StockReasonScope.Damage) : [];
+        wasteReasons = canWaste ? await session.ReasonsAsync(StockReasonScope.Waste) : [];
+        await LoadAreaAsync();
+    }
+
+    private async Task LocationChangedAsync()
+    {
+        NewMark();
+        await LoadAreaAsync();
+    }
+
+    private async Task LoadAreaAsync()
+    {
+        active = null;
+        areaRows = [];
+        if (session.Area(BinKind.Damaged) is not { } area)
+        {
+            return;
+        }
+
+        loadingArea = true;
+        var page = await Stock.GetBinContentsAsync(area.Id, 0, Take);
+        loadingArea = false;
+        areaRows = page.Succeeded ? [.. page.Value!.Rows] : [];
+    }
+
+    private async Task OpenAsync(BinContentRow row, AreaAction kind)
+    {
+        var form = await Operations.GetFormAsync(row.ProductId);
+        var line = new OperationLineModel
+        {
+            Product = form.Value,
+            Quantity = row.Quantity,
+            FromBatchId = row.BatchId,
+            FromConditionId = row.ConditionId,
+            ToConditionId = form.Value is { TracksStorageCondition: true } ? row.ConditionId : null,
+        };
+        active = new RowAction(row, kind, line);
+    }
+
+    private void NewMark()
+    {
+        mark = new OperationLineModel();
+        markReasonId = null;
+        markNote = null;
+        markFailure = null;
+        done = null;
+    }
+
+    private async Task MarkAsync()
+    {
+        if (busy || session.Branch is not { } branch)
+        {
+            return;
+        }
+
+        var request = new StockOperationRequest(
+            null, [mark.ToLine(StockOperationKind.Damage, mayPrice: false)], branch.BranchId,
+            ReasonId: markReasonId, Note: string.IsNullOrWhiteSpace(markNote) ? null : markNote.Trim());
+        busy = true;
+        markFailure = null;
+        var result = await Operations.PostAsync(StockOperationKind.Damage, request with { IdempotencyKey = markKeys.KeyFor(request) });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            markFailure = result;
+            return;
+        }
+
+        markKeys.Succeeded();
+        Done(result.Value!, mark);
+        await LoadAreaAsync();
+    }
+
+    /// <summary>Fire yaz takes the row's batch and condition out of Hasarlı; Rafa geri al puts them on a shelf.</summary>
+    private async Task RunAsync()
+    {
+        if (busy || active is not { } action || session.Branch is not { } branch || session.Area(BinKind.Damaged) is not { } area)
+        {
+            return;
+        }
+
+        var line = action.Line;
+        StockOperationKind kind;
+        StockOperationRequest request;
+        if (action.Kind == AreaAction.Waste)
+        {
+            kind = StockOperationKind.Waste;
+            request = new StockOperationRequest(
+                null,
+                [new OperationLine(line.Product?.ProductId ?? action.Row.ProductId, line.Quantity ?? 0, line.UnitId,
+                    FromBinId: area.Id, FromBatchId: line.FromBatchId, FromConditionId: line.FromConditionId)],
+                branch.BranchId, ReasonId: action.ReasonId, Note: string.IsNullOrWhiteSpace(action.Note) ? null : action.Note.Trim());
+        }
+        else
+        {
+            kind = StockOperationKind.Restore;
+            request = new StockOperationRequest(null, [line.ToLine(StockOperationKind.Restore, mayPrice: false)], branch.BranchId);
+        }
+
+        busy = true;
+        action.Failure = null;
+        var result = await Operations.PostAsync(kind, request with { IdempotencyKey = action.Keys.KeyFor(request) });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            action.Failure = result;
+            return;
+        }
+
+        Done(result.Value!, line);
+        await LoadAreaAsync();
+    }
+
+    private void Done(StockOperationResult result, OperationLineModel line)
+    {
+        done = result;
+        summary = OperationTexts.Summary(result, session.BinCode, session.Lookups, _ => line.BaseUnitName);
+        searchText = line.Product?.InternalCode;
+    }
+}

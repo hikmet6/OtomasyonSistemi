@@ -22,7 +22,8 @@
             </MudNavGroup>
         }
 
-        @if (CanEnter(context.User) || CanExit(context.User))
+        @if (CanEnter(context.User) || CanExit(context.User) || CanMove(context.User) || CanDamaged(context.User)
+            || context.User.HasPermission(InventoryPermissions.StockConditionChange))
         {
             <MudNavGroup Title="Depo işlemleri" Icon="@Icons.Material.Filled.SwapHoriz" Expanded="true">
                 @if (CanEnter(context.User))
@@ -32,6 +33,18 @@
                 @if (CanExit(context.User))
                 {
                     <MudNavLink Href="/stok-cikis" Icon="@Icons.Material.Filled.Output">Stok Çıkış</MudNavLink>
+                }
+                @if (CanMove(context.User))
+                {
+                    <MudNavLink Href="/raf-tasi" Icon="@Icons.Material.Filled.MoveDown">Raf Taşı / Düzelt</MudNavLink>
+                }
+                @if (context.User.HasPermission(InventoryPermissions.StockConditionChange))
+                {
+                    <MudNavLink Href="/muhafaza-degistir" Icon="@Icons.Material.Filled.Inventory">Muhafaza Değiştir</MudNavLink>
+                }
+                @if (CanDamaged(context.User))
+                {
+                    <MudNavLink Href="/hasarli" Icon="@Icons.Material.Filled.BrokenImage">Hasarlı / Bozuk</MudNavLink>
                 }
             </MudNavGroup>
         }
@@ -53,6 +66,7 @@
                 @if (context.User.HasPermission(InventoryPermissions.StockView))
                 {
                     <MudNavLink Href="/muhafaza-durumlari" Icon="@Icons.Material.Filled.Inventory">Muhafaza Durumları</MudNavLink>
+                    <MudNavLink Href="/gerekceler" Icon="@Icons.Material.Filled.Notes">Gerekçeler</MudNavLink>
                 }
                 @if (context.User.HasPermission(PartiesPermissions.PartiesView))
                 {
@@ -114,6 +128,15 @@
     /// <summary>Stok Giriş: a purchase or an adjustment entry (issue 11).</summary>
     private static bool CanEnter(System.Security.Claims.ClaimsPrincipal user) =>
         user.HasPermission(InventoryPermissions.StockEntryCreate) || user.HasPermission(InventoryPermissions.StockEntryAdjust);
+
+    /// <summary>Raf Taşı / Düzelt (issue 11).</summary>
+    private static bool CanMove(System.Security.Claims.ClaimsPrincipal user) =>
+        user.HasPermission(InventoryPermissions.StockMoveMove) || user.HasPermission(InventoryPermissions.StockMoveCorrect);
+
+    /// <summary>Hasarlı / Bozuk: marking, writing off or restoring (issue 11).</summary>
+    private static bool CanDamaged(System.Security.Claims.ClaimsPrincipal user) =>
+        user.HasPermission(InventoryPermissions.DamagedMark) || user.HasPermission(InventoryPermissions.DamagedRestore)
+        || user.HasPermission(InventoryPermissions.StockExitWaste);
 
     /// <summary>Stok Çıkış: any of its four tabs (issue 11).</summary>
     private static bool CanExit(System.Security.Claims.ClaimsPrincipal user) =>

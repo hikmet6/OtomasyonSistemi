@@ -1,0 +1,123 @@
+@inject IStockClient Stock
+
+@* What a bin holds, to choose the batch and condition a line takes (issue 11: Raf Taşı, Raf Düzelt, Muhafaza Değiştir).
+   With a product given, only its rows; choosing a row of another product hands that product over. *@
+@if (Bin is not null)
+{
+    @if (loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (Rows.Count == 0)
+    {
+        <MudText Typo="Typo.body2" Class="mt-1">@(ProductId is null ? "Bu rafta stok yok." : "Bu ürün bu rafta yok.")</MudText>
+    }
+    else
+    {
+        <MudText Typo="Typo.caption" Class="d-block mt-1">Raftaki satırlardan birini seçin:</MudText>
+        @foreach (var row in Rows)
+        {
+            var chosen = Value is { } v && v.ProductId == row.ProductId && v.BatchId == row.BatchId && v.ConditionId == row.ConditionId;
+            <MudPaper Outlined="true" Class="@("search-row pa-2 mb-1" + (chosen ? " mud-theme-primary" : string.Empty))" @onclick="() => ChooseAsync(row)"
+                      tabindex="0" role="button" @onkeydown="args => KeyAsync(args, row)">
+                <div class="search-row-main">
+                    <MudText Typo="Typo.body2"><b>@row.Designation</b> <span class="mud-text-secondary">@row.InternalCode</span></MudText>
+                    <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@Lookups.ConditionName(row.ConditionId)</MudChip>
+                        <MudText Typo="Typo.caption">Giriş @OperationTexts.Date(row.ReceiptDate)</MudText>
+                        @if (SearchNames.DocumentText(row.Document) is { Length: > 0 } document)
+                        {
+                            <MudText Typo="Typo.caption">· @document</MudText>
+                        }
+                    </MudStack>
+                </div>
+                <div class="search-row-side">
+                    <MudText Typo="Typo.body2"><b>@SearchNames.Number(row.Quantity)</b></MudText>
+                </div>
+            </MudPaper>
+        }
+    }
+    @if (error is not null)
+    {
+        <MudText Typo="Typo.caption" Color="Color.Error">@error</MudText>
+    }
+}
+
+@code {
+    /// <summary>The page size read; a shelf rarely holds more distinct rows (Raf Sorgula pages by 100).</summary>
+    private const int Take = 200;
+
+    private List<BinContentRow> all = [];
+    private Guid? loadedBin;
+    private bool loading;
+    private string? error;
+
+    [Parameter]
+    public BinInfo? Bin { get; set; }
+
+    [Parameter]
+    public Guid? ProductId { get; set; }
+
+    [Parameter]
+    public BinContentRow? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<BinContentRow?> ValueChanged { get; set; }
+
+    [Parameter]
+    public StockLookups Lookups { get; set; } = StockLookups.Empty;
+
+    /// <summary>Only the rows without a document (a reservation's goods are moved through Ayrılanlar).</summary>
+    [Parameter]
+    public bool FreeOnly { get; set; } = true;
+
+    private List<BinContentRow> Rows => [.. all.Where(r => (ProductId is null || r.ProductId == ProductId) && (!FreeOnly || r.Document.IsNone))];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Bin?.Id == loadedBin)
+        {
+            return;
+        }
+
+        loadedBin = Bin?.Id;
+        all = [];
+        error = null;
+        if (Bin is not { } bin)
+        {
+            return;
+        }
+
+        loading = true;
+        var page = await Stock.GetBinContentsAsync(bin.Id, 0, Take);
+        loading = false;
+        if (loadedBin != bin.Id)
+        {
+            return;
+        }
+
+        all = page.Succeeded ? [.. page.Value!.Rows] : [];
+        error = page.Succeeded ? null : page.ErrorText;
+        if (Rows.Count == 1 && Value is null)
+        {
+            await ValueChanged.InvokeAsync(Rows[0]);
+        }
+    }
+
+    /// <summary>Reads the bin again (after a write changed it).</summary>
+    public async Task ReloadAsync()
+    {
+        loadedBin = null;
+        await OnParametersSetAsync();
+    }
+
+    private Task ChooseAsync(BinContentRow row) => ValueChanged.InvokeAsync(row);
+
+    private async Task KeyAsync(KeyboardEventArgs args, BinContentRow row)
+    {
+        if (args.Key is "Enter" or " ")
+        {
+            await ChooseAsync(row);
+        }
+    }
+}

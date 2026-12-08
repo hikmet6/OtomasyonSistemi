@@ -1,0 +1,204 @@
+@page "/raf-tasi"
+@attribute [Authorize]
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject LocationPreference Location
+
+<PageTitle>Raf Taşı / Düzelt</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-3">Raf Taşı / Düzelt</MudText>
+
+@if (kinds.Count == 0 && !session.Loading)
+{
+    <MudAlert Severity="Severity.Warning">Raf taşıma yetkiniz yok.</MudAlert>
+}
+else
+{
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4">
+            <OperationLocationSelect Session="session" OnChanged="NewForm" Disabled="busy" />
+        </MudItem>
+    </MudGrid>
+
+    @if (kinds.Count > 1)
+    {
+        <MudTabs ActivePanelIndex="kinds.IndexOf(kind)" ActivePanelIndexChanged="TabChanged" Elevation="0" Class="mb-2" ApplyEffectsToContainer="true">
+            @foreach (var each in kinds)
+            {
+                <MudTabPanel Text="@(each == StockOperationKind.Move ? "Raf Taşı" : "Raf Düzelt")" />
+            }
+        </MudTabs>
+    }
+
+    @if (saved is { } done)
+    {
+        <OperationResultPanel Summary="@summary" AlreadyPosted="done.AlreadyPosted" OnNew="NewForm" SearchText="@line.Product?.InternalCode" />
+    }
+    else
+    {
+        @if (kind == StockOperationKind.Correction)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Sistemde A rafında görünüyor, gerçekte B'de: malın kaydını gerçek rafına düzeltir; gerekçe zorunludur.</MudAlert>
+        }
+        <MudPaper Outlined="true" Class="pa-2 mb-2 op-line">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" md="6">
+                    <ProductPicker Value="line.Product" ValueChanged="ProductChosen" BranchId="session.Branch?.BranchId" AutoFocus="true"
+                                   Placeholder="Ürün (isteğe bağlı: raftaki satırları süzer)" Error="@OperationTexts.LineError(failure, 0, "productId")" />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <BinPicker Value="line.FromBin" ValueChanged="FromChosen" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code"
+                               Label="Kaynak raf" AllowInactive="true" Error="@OperationTexts.LineError(failure, 0, "fromBinId")" />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <BinPicker @bind-Value="line.ToBin" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Hedef raf"
+                               Error="@OperationTexts.LineError(failure, 0, "toBinId")" />
+                </MudItem>
+                <MudItem xs="12">
+                    <BinRowPicker Bin="line.FromBin" ProductId="line.Product?.ProductId" Value="row" ValueChanged="RowChosenAsync" Lookups="session.Lookups" />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="4">
+                    <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
+                                   Error="@(OperationTexts.LineError(failure, 0, "quantity") ?? OperationTexts.LineError(failure, 0, "fromBatchId"))" />
+                    @if (row is { } chosen)
+                    {
+                        <MudText Typo="Typo.caption">Bu satırda @SearchNames.Number(chosen.Quantity) @line.BaseUnitName var.</MudText>
+                    }
+                </MudItem>
+                @if (kind == StockOperationKind.Correction)
+                {
+                    <MudItem xs="12" sm="6" md="4">
+                        <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   Error="@(OperationTexts.FieldError(failure, "reasonId") is not null)" ErrorText="@OperationTexts.FieldError(failure, "reasonId")">
+                            @foreach (var reason in reasons)
+                            {
+                                <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                }
+                <MudItem xs="12" sm="6" md="4">
+                    <MudTextField T="string" @bind-Value="note" Label="@(NoteRequired ? "Açıklama (bu gerekçede zorunlu)" : "Not")" MaxLength="500"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" />
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(busy || session.Branch is null)" Class="op-save mb-4">
+            @(busy ? "Kaydediliyor…" : kind == StockOperationKind.Move ? "Taşı" : "Düzelt")
+        </MudButton>
+    }
+}
+
+@code {
+    private static readonly string[] shownElsewhere = ["reasonId", "note"];
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private OperationSession session = null!;
+    private readonly IdempotencyKeyHolder keys = new();
+    private List<StockOperationKind> kinds = [];
+    private StockOperationKind kind;
+    private OperationLineModel line = new();
+    private BinContentRow? row;
+    private Guid? reasonId;
+    private IReadOnlyList<StockReasonInfo> reasons = [];
+    private string? note;
+    private ApiResult? failure;
+    private StockOperationResult? saved;
+    private string summary = string.Empty;
+    private bool busy;
+
+    private bool NoteRequired => kind == StockOperationKind.Correction && reasons.FirstOrDefault(r => r.Id == reasonId)?.RequiresNote == true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = new OperationSession(Inventory, Operations, Location);
+        var user = (await AuthState).User;
+        kinds = [.. new[] { StockOperationKind.Move, StockOperationKind.Correction }.Where(k => user.HasPermission(StockOperationRoutes.PermissionOf(k)))];
+        kind = kinds.FirstOrDefault();
+        await session.LoadAsync();
+        reasons = kinds.Contains(StockOperationKind.Correction) ? await session.ReasonsAsync(StockReasonScope.Correction) : [];
+    }
+
+    private void TabChanged(int index)
+    {
+        kind = kinds[index];
+        failure = null;
+        saved = null;
+    }
+
+    private void ProductChosen(ProductStockForm? form)
+    {
+        line.Product = form;
+        line.UnitId = null;
+        if (row is { } chosen && chosen.ProductId != form?.ProductId)
+        {
+            SetRow(null);
+        }
+    }
+
+    private void FromChosen(BinInfo? bin)
+    {
+        line.FromBin = bin;
+        SetRow(null);
+    }
+
+    /// <summary>A row of the shelf chooses the batch and condition, and the product when none was chosen.</summary>
+    private async Task RowChosenAsync(BinContentRow? value)
+    {
+        SetRow(value);
+        if (value is not null && line.Product?.ProductId != value.ProductId)
+        {
+            var form = await Operations.GetFormAsync(value.ProductId);
+            line.Product = form.Value;
+            line.UnitId = null;
+        }
+    }
+
+    private void SetRow(BinContentRow? value)
+    {
+        row = value;
+        line.FromBatchId = value?.BatchId;
+        line.FromConditionId = value?.ConditionId;
+    }
+
+    private void NewForm()
+    {
+        line = new OperationLineModel();
+        row = null;
+        reasonId = null;
+        note = null;
+        failure = null;
+        saved = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy || session.Branch is not { } branch)
+        {
+            return;
+        }
+
+        var request = new StockOperationRequest(
+            null, [line.ToLine(kind, mayPrice: false)], branch.BranchId,
+            ReasonId: kind == StockOperationKind.Correction ? reasonId : null, Note: string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        busy = true;
+        failure = null;
+        var result = await Operations.PostAsync(kind, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            failure = result;
+            return;
+        }
+
+        keys.Succeeded();
+        saved = result.Value!;
+        summary = $"{session.BinCode(line.FromBin!.Id)} → {OperationTexts.Summary(saved, session.BinCode, session.Lookups, _ => line.BaseUnitName)}";
+    }
+}

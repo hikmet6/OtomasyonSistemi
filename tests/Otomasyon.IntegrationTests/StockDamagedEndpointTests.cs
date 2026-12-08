@@ -56,6 +56,25 @@ public sealed class StockDamagedEndpointTests(OtomasyonApiFactory factory) : ICl
     }
 
     [Fact]
+    public async Task Waste_is_written_from_Hasarli_when_the_area_is_named_and_the_shelves_stay_untouched()
+    {
+        var world = await WorldAsync();
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "AA01", 5, condition: world.Boxed);
+        await world.Admin.OperatedAsync(Damaged, new StockOperationRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 2)], world.Branch.Id));
+        var lost = await world.Admin.ReasonAsync(StockReasonScope.Waste, "Kayıp");
+        var area = world.Area(BinKind.Damaged).Id;
+
+        var result = await world.Admin.OperatedAsync("/stock/waste", new StockOperationRequest(
+            StockOperationTestData.NewKey(), [new OperationLine(product.Id, 2, FromBinId: area, FromConditionId: world.Boxed)], world.Branch.Id, ReasonId: lost.Id));
+
+        Assert.Equal((Guid?)area, Assert.Single(result.Lines).FromBinId);
+        Assert.Equal((MovementKind.Waste, "Kayıp"), ((await world.MovementAsync(result.MovementId)).Kind, (await world.MovementAsync(result.MovementId)).Reason));
+        Assert.Equal((0m, 3m), (await world.QuantityAsync(product.Id, BinAreas.DamagedCode), await world.QuantityAsync(product.Id, "AA01")));
+        await world.AssertLedgerMatchesBalancesAsync(product.Id);
+    }
+
+    [Fact]
     public async Task Marking_damaged_does_not_allow_restoring()
     {
         var world = await WorldAsync();
