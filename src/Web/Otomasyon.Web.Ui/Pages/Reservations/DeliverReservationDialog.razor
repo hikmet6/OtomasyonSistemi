@@ -1,0 +1,128 @@
+@inject IReservationsClient Reservations
+
+@* Teslim et (issue 11): per product how much goes to the customer (all that is left by default), with the sale price for
+   a user who may see prices; "Tamamını teslim et" sends everything left. *@
+<MudDialog>
+    <DialogContent>
+        @foreach (var row in rows)
+        {
+            var index = rows.IndexOf(row);
+            <MudPaper Outlined="true" Class="pa-2 mb-2">
+                <MudText Typo="Typo.body2"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span> · kalan @SearchNames.Number(row.Line.Remaining) @row.Line.BaseUnitName</MudText>
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="4">
+                        <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"Teslim ({row.Line.BaseUnitName})")" Min="0" Max="row.Line.Remaining"
+                                         HideSpinButtons="true" Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Error="@(LineError(index, "quantity") is not null)" ErrorText="@LineError(index, "quantity")" />
+                    </MudItem>
+                    @if (canPrice)
+                    {
+                        <MudItem xs="6" sm="3">
+                            <MudNumericField T="decimal?" @bind-Value="row.UnitPrice" Label="Birim fiyat" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense"
+                                             Error="@(LineError(index, "unitPrice") is not null)" ErrorText="@LineError(index, "unitPrice")" />
+                        </MudItem>
+                        <MudItem xs="6" sm="2">
+                            <MudSelect T="string" @bind-Value="row.Currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                @foreach (var currency in OperationTexts.Currencies)
+                                {
+                                    <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        @if (row.Currency != OperationTexts.DefaultCurrency)
+                        {
+                            <MudItem xs="12" sm="3">
+                                <MudNumericField T="decimal?" @bind-Value="row.Rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                        }
+                    }
+                </MudGrid>
+            </MudPaper>
+        }
+        <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        <OperationErrorBand Failure="failure" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Variant="Variant.Outlined" Disabled="busy" OnClick="() => SendAsync(all: true)">Tamamını teslim et</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="() => SendAsync(all: false)">Teslim et</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [Parameter]
+    public ReservationDetail Reservation { get; set; } = null!;
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private List<Row> rows = [];
+    private bool canPrice;
+    private string? note;
+    private ApiResult? failure;
+    private bool busy;
+
+    private sealed class Row(ReservationLine line)
+    {
+        public ReservationLine Line { get; } = line;
+
+        public decimal? Quantity { get; set; } = line.Remaining;
+
+        public decimal? UnitPrice { get; set; }
+
+        public string Currency { get; set; } = OperationTexts.DefaultCurrency;
+
+        public decimal? Rate { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        canPrice = (await AuthState).User.HasPermission(InventoryPermissions.PriceView);
+        rows = [.. Reservation.Lines.Where(l => l.Remaining > 0).Select(l => new Row(l))];
+    }
+
+    /// <summary>The message of a line field; the API counts only the lines sent.</summary>
+    private string? LineError(int index, string field) =>
+        failure is null ? null : OperationTexts.LineError(failure, Sent.IndexOf(rows[index]), field);
+
+    private List<Row> Sent => [.. rows.Where(r => r.Quantity is > 0)];
+
+    private async Task SendAsync(bool all)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        IReadOnlyList<DeliverLine>? lines = null;
+        if (!all || rows.Any(r => r.UnitPrice is not null))
+        {
+            // A price is written per line, so "all" with prices sends every line in full.
+            lines = [.. (all ? rows : Sent).Select(r => new DeliverLine(
+                r.Line.ProductId, all ? r.Line.Remaining : r.Quantity ?? 0,
+                canPrice ? r.UnitPrice : null,
+                canPrice && r.UnitPrice is not null ? r.Currency : null,
+                canPrice && r.UnitPrice is not null && r.Currency != OperationTexts.DefaultCurrency ? r.Rate : null))];
+        }
+
+        var request = new DeliverReservationRequest(null, lines, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        busy = true;
+        failure = null;
+        var result = await Reservations.DeliverAsync(Reservation.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

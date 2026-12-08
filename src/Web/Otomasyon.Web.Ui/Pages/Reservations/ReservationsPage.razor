@@ -1,0 +1,190 @@
+@page "/ayrilanlar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
+@inject IReservationsClient Reservations
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+
+<PageTitle>Ayrılanlar</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+        <MudText Typo="Typo.h4">Ayrılanlar</MudText>
+        <MudSpacer />
+        @if (auth.User.HasPermission(InventoryPermissions.ReservationsCreate))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Href="/stok-cikis?sekme=ayir">Yeni ayırma</MudButton>
+        }
+    </MudStack>
+
+    @if (summary is { Expired: > 0 } warned)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-2">
+            @warned.Expired ayırmanın süresi doldu. Teslim edin, süreyi uzatın ya da iptal edip rafa geri alın.
+        </MudAlert>
+    }
+
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4">
+            <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       AnchorOrigin="Origin.BottomCenter">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+                @foreach (var branch in branches)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="5">
+            <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Ayırma kodu" Placeholder="AYR-" Clearable="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+        </MudItem>
+    </MudGrid>
+
+    <MudChipSet T="ReservationState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
+                CheckMark="false" Class="mb-2">
+        <MudChip T="ReservationState" Value="ReservationState.Open" Color="Color.Primary" Class="search-facet">Açık@(summary is { } s1 ? $" ({s1.Open})" : string.Empty)</MudChip>
+        <MudChip T="ReservationState" Value="ReservationState.Expired" Color="Color.Error" Class="search-facet">Süresi dolanlar@(summary is { } s2 ? $" ({s2.Expired})" : string.Empty)</MudChip>
+        <MudChip T="ReservationState" Value="ReservationState.Closed" Class="search-facet">Kapalı</MudChip>
+        <MudChip T="ReservationState" Value="ReservationState.All" Class="search-facet">Tümü</MudChip>
+    </MudChipSet>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+
+    <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="ReservationListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+              OnRowClick="args => Open(args.Item!)" RowClassFunc="@((r, _) => r.IsExpired ? "op-expired-row search-stock" : "search-stock")">
+        <HeaderContent>
+            <MudTh>Kod</MudTh>
+            <MudTh>Müşteri</MudTh>
+            <MudTh>Lokasyon</MudTh>
+            <MudTh>Ürün sayısı</MudTh>
+            <MudTh>Oluşturma</MudTh>
+            <MudTh>Son gün</MudTh>
+            <MudTh>Not</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Kod"><b>@context.Code</b>@(context.IsOpen ? string.Empty : " · kapalı")</MudTd>
+            <MudTd DataLabel="Müşteri">@context.PartyName <span class="mud-text-secondary">@context.PartyCode</span></MudTd>
+            <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+            <MudTd DataLabel="Ürün sayısı">@context.ProductCount</MudTd>
+            <MudTd DataLabel="Oluşturma">@context.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)</MudTd>
+            <MudTd DataLabel="Son gün">
+                @OperationTexts.Date(context.ExpiresAt)
+                @if (context.IsExpired)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">@OperationTexts.ExpiredFor(context.ExpiresAt, Today)</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Not">@context.Note</MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Bu süzgece uyan ayırma yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    @if (items.Count < total)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    private const int PageSize = 50;
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private PartyListItem? customer;
+    private string? code;
+    private ReservationState state = ReservationState.Open;
+    private List<ReservationListItem> items = [];
+    private int total;
+    private ReservationSummary? summary;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task CustomerChangedAsync(PartyListItem? value)
+    {
+        customer = value;
+        await LoadAsync();
+    }
+
+    private async Task CodeChangedAsync(string? value)
+    {
+        code = value;
+        await LoadAsync();
+    }
+
+    private async Task StateChangedAsync(ReservationState value)
+    {
+        state = value;
+        await LoadAsync();
+    }
+
+    /// <summary>The first page and the counts; an answer overtaken by a newer filter is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        var listCall = Reservations.ListAsync(new ReservationListQuery(state, branchId, customer?.Id, code, 0, PageSize));
+        var summaryCall = Reservations.GetSummaryAsync(branchId);
+        await Task.WhenAll(listCall, summaryCall);
+        if (mine != generation)
+        {
+            return;
+        }
+
+        var (page, counts) = (listCall.Result, summaryCall.Result);
+        loading = false;
+        error = page.Succeeded ? null : page.ErrorText;
+        items = page.Succeeded ? [.. page.Value!.Items] : [];
+        total = page.Value?.Total ?? 0;
+        summary = counts.Value;
+    }
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        loading = true;
+        var page = await Reservations.ListAsync(new ReservationListQuery(state, branchId, customer?.Id, code, items.Count, PageSize));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            items.AddRange(page.Value!.Items);
+            total = page.Value.Total;
+        }
+        else
+        {
+            error = page.ErrorText;
+        }
+    }
+
+    private void Open(ReservationListItem item) => Navigation.NavigateTo($"/ayrilanlar/{item.Id}");
+}

@@ -1,0 +1,73 @@
+@inject IReservationsClient Reservations
+
+@* Ürün ekle (issue 11): more products into an open reservation, from the shelves of its location (the smart pick when no
+   shelf is named). *@
+<MudDialog>
+    <DialogContent>
+        @for (var i = 0; i < lines.Count; i++)
+        {
+            var index = i;
+            var line = lines[index];
+            <MudPaper Outlined="true" Class="pa-2 mb-2 op-line">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12">
+                        <ProductPicker @bind-Value="line.Product" BranchId="Reservation.Header.BranchId" AutoFocus="index == 0"
+                                       Error="@OperationTexts.LineError(failure, index, "productId")" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
+                                       Error="@OperationTexts.LineError(failure, index, "quantity")" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <BinPicker Value="line.FromBin" ValueChanged="bin => { line.FromBin = bin; line.ChooseBin = bin is not null; }"
+                                   BranchId="Reservation.Header.BranchId" BranchCode="@Reservation.Header.BranchCode" Label="Kaynak raf" AllowInactive="true"
+                                   HelperText="Boş bırakılırsa önerilen raftan alınır" Error="@OperationTexts.LineError(failure, index, "fromBinId")" />
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+        }
+        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="() => lines.Add(new OperationLineModel())">Satır ekle</MudButton>
+        <OperationErrorBand Failure="failure" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Ayır</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public ReservationDetail Reservation { get; set; } = null!;
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private readonly List<OperationLineModel> lines = [new()];
+    private ApiResult? failure;
+    private bool busy;
+
+    private OperationLineModel? ShortLine => failure is { Available: not null } f && OperationTexts.ShortLine(f) is var i && i < lines.Count ? lines[i] : null;
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        var request = new AddReservationLinesRequest(null, [.. lines.Select(l => l.ToReserveLine())]);
+        busy = true;
+        failure = null;
+        var result = await Reservations.AddLinesAsync(Reservation.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

@@ -1,0 +1,59 @@
+@inject IReservationsClient Reservations
+
+@* Süre uzat (issue 11): the last day moves only forward; a note written here replaces the reservation's note. *@
+<MudDialog>
+    <DialogContent>
+        <MudDatePicker @bind-Date="date" Label="Yeni son gün" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Error="@(OperationTexts.FieldError(failure, "expiresAt") is not null)" ErrorText="@OperationTexts.FieldError(failure, "expiresAt")" />
+        <MudTextField T="string" @bind-Value="note" Label="Not (boş bırakılırsa değişmez)" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || date is null)" OnClick="SendAsync">Uzat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] shownElsewhere = ["expiresAt"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public ReservationDetail Reservation { get; set; } = null!;
+
+    private DateTime? date;
+    private string? note;
+    private ApiResult? failure;
+    private bool busy;
+
+    protected override void OnInitialized()
+    {
+        var from = Reservation.Header.ExpiresAt.ToDateTime(TimeOnly.MinValue);
+        date = (from < DateTime.Today ? DateTime.Today : from).AddDays(7);
+    }
+
+    private async Task SendAsync()
+    {
+        if (busy || date is not { } day)
+        {
+            return;
+        }
+
+        busy = true;
+        failure = null;
+        var result = await Reservations.ExtendAsync(
+            Reservation.Header.Id, new ExtendReservationRequest(DateOnly.FromDateTime(day), string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

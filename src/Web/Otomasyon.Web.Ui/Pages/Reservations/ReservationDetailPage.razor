@@ -1,0 +1,147 @@
+@page "/ayrilanlar/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
+@inject IReservationsClient Reservations
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Ayırma @detail?.Header.Code</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/ayrilanlar" Class="mb-2">Ayrılanlar</MudButton>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (detail is null && error is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (detail is { } shown)
+{
+    var header = shown.Header;
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+        <MudText Typo="Typo.h4">@header.Code</MudText>
+        @if (!header.IsOpen)
+        {
+            <MudChip T="string" Size="Size.Small">Kapalı</MudChip>
+        }
+        else if (header.IsExpired)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Error">@OperationTexts.ExpiredFor(header.ExpiresAt, Today)</MudChip>
+        }
+        else
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">Açık</MudChip>
+        }
+    </MudStack>
+
+    <MudPaper Outlined="true" Class="pa-3 mb-3">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Müşteri</MudText><MudText>@header.PartyName <span class="mud-text-secondary">@header.PartyCode</span></MudText></MudItem>
+            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@header.BranchCode</MudText></MudItem>
+            <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Son gün</MudText><MudText>@OperationTexts.Date(header.ExpiresAt)</MudText></MudItem>
+            <MudItem xs="12" sm="3"><MudText Typo="Typo.caption">Oluşturma</MudText><MudText>@header.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)</MudText></MudItem>
+            @if (header.Note is { Length: > 0 } text)
+            {
+                <MudItem xs="12"><MudText Typo="Typo.caption">Not</MudText><MudText>@text</MudText></MudItem>
+            }
+        </MudGrid>
+    </MudPaper>
+
+    @if (!header.IsOpen)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-2">Bu ayırma kapandı.</MudAlert>
+    }
+    else if (header.IsExpired)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-2">Bu ayırmanın süresi doldu; mal hâlâ Ayrılanlar'da. Teslim edin, süreyi uzatın ya da iptal edip rafa geri alın.</MudAlert>
+    }
+
+    <MudTable Items="shown.Lines" Dense="true" T="ReservationLine" Breakpoint="Breakpoint.Sm" Class="mb-3">
+        <HeaderContent>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Ayrılan</MudTh>
+            <MudTh>Teslim edilen</MudTh>
+            <MudTh>Rafa dönen</MudTh>
+            <MudTh>Kalan</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+            <MudTd DataLabel="Ayrılan">@SearchNames.Number(context.Reserved) @context.BaseUnitName</MudTd>
+            <MudTd DataLabel="Teslim edilen">@SearchNames.Number(context.Delivered)</MudTd>
+            <MudTd DataLabel="Rafa dönen">@SearchNames.Number(context.Returned)</MudTd>
+            <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining) @context.BaseUnitName</b></MudTd>
+        </RowTemplate>
+    </MudTable>
+
+    @if (header.IsOpen)
+    {
+        <AuthorizeView Context="auth">
+            <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
+                @if (auth.User.HasPermission(InventoryPermissions.ReservationsDeliver))
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" OnClick="DeliverAsync">Teslim et</MudButton>
+                }
+                @if (auth.User.HasPermission(InventoryPermissions.ReservationsCancel))
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync">İptal et ve rafa geri al</MudButton>
+                }
+                @if (auth.User.HasPermission(InventoryPermissions.ReservationsExtend))
+                {
+                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Event" OnClick="ExtendAsync">Süre uzat</MudButton>
+                }
+                @if (auth.User.HasPermission(InventoryPermissions.ReservationsCreate))
+                {
+                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Ürün ekle</MudButton>
+                }
+            </MudStack>
+        </AuthorizeView>
+    }
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private ReservationDetail? detail;
+    private string? error;
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+
+    private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var result = await Reservations.GetAsync(Id);
+        detail = result.Value;
+        error = result.Succeeded ? null : result.ErrorText;
+    }
+
+    private Task DeliverAsync() => ShowAsync<DeliverReservationDialog>("Teslim et", "Teslim edildi");
+
+    private Task CancelAsync() => ShowAsync<CancelReservationDialog>("İptal et ve rafa geri al", "Rafa geri alındı");
+
+    private Task AddAsync() => ShowAsync<AddReservationLinesDialog>("Ürün ekle", "Ayırmaya eklendi");
+
+    private async Task ShowAsync<TDialog>(string title, string done) where TDialog : IComponent
+    {
+        var dialog = await Dialogs.ShowAsync<TDialog>(title, new DialogParameters { ["Reservation"] = detail }, options);
+        if (await dialog.Result is { Canceled: false, Data: ReservationOperationResult result })
+        {
+            detail = result.Reservation;
+            Snackbar.Add(result.Operation.AlreadyPosted ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", Severity.Success);
+        }
+    }
+
+    private async Task ExtendAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<ExtendReservationDialog>("Süre uzat", new DialogParameters { ["Reservation"] = detail },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: ReservationDetail extended })
+        {
+            detail = extended;
+            Snackbar.Add($"Son gün {OperationTexts.Date(extended.Header.ExpiresAt)} oldu.", Severity.Success);
+        }
+    }
+}

@@ -1,0 +1,86 @@
+@inject IReservationsClient Reservations
+
+@* İptal et ve rafa geri al (issue 11): per product how much goes back and to which shelf; empty is the suggested shelf
+   (where the goods were last taken from; Gelenler when it is passive). *@
+<MudDialog>
+    <DialogContent>
+        @foreach (var row in rows)
+        {
+            var index = rows.IndexOf(row);
+            <MudPaper Outlined="true" Class="pa-2 mb-2">
+                <MudText Typo="Typo.body2"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span> · kalan @SearchNames.Number(row.Line.Remaining) @row.Line.BaseUnitName</MudText>
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="5">
+                        <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"Geri alınacak ({row.Line.BaseUnitName})")" Min="0" Max="row.Line.Remaining"
+                                         HideSpinButtons="true" Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Error="@(LineError(index, "quantity") is not null)" ErrorText="@LineError(index, "quantity")" />
+                    </MudItem>
+                    <MudItem xs="12" sm="7">
+                        <BinPicker @bind-Value="row.ToBin" BranchId="Reservation.Header.BranchId" BranchCode="@Reservation.Header.BranchCode" Label="Raf"
+                                   HelperText="@($"Boş bırakılırsa önerilen raf: {row.Line.SuggestedReturnBinCode ?? "yok"}")"
+                                   Error="@LineError(index, "toBinId")" />
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+        }
+        <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        <OperationErrorBand Failure="failure" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Rafa geri al</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public ReservationDetail Reservation { get; set; } = null!;
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private List<Row> rows = [];
+    private string? note;
+    private ApiResult? failure;
+    private bool busy;
+
+    private sealed class Row(ReservationLine line)
+    {
+        public ReservationLine Line { get; } = line;
+
+        public decimal? Quantity { get; set; } = line.Remaining;
+
+        public BinInfo? ToBin { get; set; }
+    }
+
+    protected override void OnInitialized() => rows = [.. Reservation.Lines.Where(l => l.Remaining > 0).Select(l => new Row(l))];
+
+    private List<Row> Sent => [.. rows.Where(r => r.Quantity is > 0)];
+
+    private string? LineError(int index, string field) =>
+        failure is null ? null : OperationTexts.LineError(failure, Sent.IndexOf(rows[index]), field);
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        var request = new CancelReservationRequest(
+            null, [.. Sent.Select(r => new ReturnLine(r.Line.ProductId, r.Quantity ?? 0, r.ToBin?.Id))], string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        busy = true;
+        failure = null;
+        var result = await Reservations.CancelAsync(Reservation.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}
