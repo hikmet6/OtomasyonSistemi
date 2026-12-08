@@ -1,7 +1,7 @@
 namespace Otomasyon.Modules.Catalog.Equivalence;
 
-/// <summary>A key that is conditionally equivalent (Koşullu Eşdeğer) to another, and why in Turkish.</summary>
-internal sealed record ConditionalKey(string Key, string Reason);
+/// <summary>A key that is conditionally equivalent (Koşullu Eşdeğer) to another, why in Turkish, and how many parts were swapped (one or two).</summary>
+internal sealed record ConditionalKey(string Key, string Reason, int Swaps = 1);
 
 /// <summary>
 /// The keys conditionally equivalent to a key: one or two of its parts (a class, or the base code) swapped for a
@@ -80,7 +80,7 @@ internal static class ConditionalKeys
             var newKey = EquivalenceKeyBuilder.Build(newBase, newClasses);
             if (seen.Add(newKey))
             {
-                result.Add(new ConditionalKey(newKey, string.Join(", ", made.Select(s => s.Reason))));
+                result.Add(new ConditionalKey(newKey, string.Join(", ", made.Select(s => s.Reason)), made.Length));
             }
         }
     }

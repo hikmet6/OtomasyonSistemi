@@ -56,7 +56,9 @@ internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
     public SearchIndexData Data { get; }
 
     /// <summary>A card as the product writer and the index loader would keep it.</summary>
-    public CardRow Card(string designation, Guid category, Guid brand, bool active = true, string? name = null, Guid? baseCodeId = null)
+    public CardRow Card(
+        string designation, Guid category, Guid brand, bool active = true, string? name = null, Guid? baseCodeId = null,
+        IReadOnlyList<string>? altCodes = null, IReadOnlyList<string>? barcodes = null)
     {
         var parse = DesignationParser.Parse(designation, category, brand, words);
         var status = ProductEquivalence.StatusFor(parse, baseCodeId is not null);
@@ -79,8 +81,8 @@ internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
             status,
             null,
             active,
-            [],
-            [],
+            [.. barcodes ?? []],
+            [.. (altCodes ?? []).Select(a => new CardAltCode(a, CodeNormalizer.Normalize(a), AltCodeKind.Supplier))],
             Unit,
             100m,
             "TRY",

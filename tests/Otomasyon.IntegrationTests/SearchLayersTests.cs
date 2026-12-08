@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -154,6 +155,24 @@ public sealed class SearchLayersTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Null(single.Reading!.Label);
         Assert.Equal(["6204-2RSH"], Codes(single, SearchLayer.Exact));
         Assert.Equal(2, twoWaysToo.Groups.Count(g => g.Reading?.Label is not null));
+    }
+
+    [Fact]
+    public async Task A_trailing_blank_reaches_the_reader_and_ends_the_token_being_typed()
+    {
+        // The client keeps the blank and the API reads it (review 08 M2).
+        var (admin, bearings) = await ArrangeAsync();
+        await bearings.CardAsync("SKF", "6204-2RSH");
+        await bearings.CardAsync("SKF", "6204-2RSL");
+        var query = new SearchQuery("  6204 2R ", CategoryId: bearings.Setup.Category.ParentId, Take: 200).ToQueryString();
+
+        var ended = (await admin.GetFromJsonAsync<SearchResponse>($"/api/search?{query}", Ct))!;
+        var typing = Assert.Single((await SearchAsync(admin, bearings, "6204 2R")).Groups);
+
+        Assert.StartsWith("q=6204%202R%20&", query, StringComparison.Ordinal);
+        Assert.Empty(Codes(ended.Groups.Single(g => g.Reading is not null), SearchLayer.Exact));
+        Assert.Contains("Ek kodu tanımlı değil: 2R", ended.Notices);
+        Assert.Equal(["6204-2RSH", "6204-2RSL"], Codes(typing, SearchLayer.Exact));
     }
 
     private async Task<(HttpClient Admin, EquivalenceTestData.Bearings Bearings)> ArrangeAsync(string categoryName = "Sabit Bilyalı")

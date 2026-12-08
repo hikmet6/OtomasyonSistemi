@@ -38,7 +38,7 @@ internal sealed record QueryRead(
 /// <item>a brand's own affix read with that brand (<c>6204 VV</c>: NSK), the keys of every brand merged;</item>
 /// <item>the last token, still being typed, completed to the dictionary's tokens (<c>6004 2R</c> → 2RS, 2RSH, 2RSL…),
 /// the keys merged into one reading; at most <see cref="MaxCompletedKeys"/> keys, a token of at least two characters,
-/// no trailing separator;</item>
+/// no trailing separator (a blank ends the token too); one character after affixes already read keeps those;</item>
 /// <item>otherwise the base code alone, with a notice naming the unknown affix.</item>
 /// </list>
 /// Pure.
@@ -107,10 +107,16 @@ internal static class QueryReader
 
         if (clean.Count > 0)
         {
-            foreach (var found in Owned(clean, ownsBase).DistinctBy(f => (f.Label, f.CanonicalBase, f.Key)))
+            // One reading per base code and key, a labelled one kept over the same reading found unlabelled in another
+            // context; a label only while two or more readings stand in the tree (review 08 M9).
+            var kept = Owned(clean, ownsBase)
+                .GroupBy(f => (f.CanonicalBase, f.Key))
+                .Select(g => g.FirstOrDefault(f => f.Label is not null) ?? g.First())
+                .ToList();
+            foreach (var found in kept)
             {
                 readings.Add(new QueryReading(
-                    found.Label, root, found.Context, found.BaseCode, found.CanonicalBase, [found.Key], ParseStatus.Parsed, found.Affixes, found.Belt));
+                    kept.Count > 1 ? found.Label : null, root, found.Context, found.BaseCode, found.CanonicalBase, [found.Key], ParseStatus.Parsed, found.Affixes, found.Belt));
             }
 
             return;
@@ -153,7 +159,19 @@ internal static class QueryReader
             }
             else
             {
-                BaseOnly(TooManyCompletions);
+                // One character after affixes already read (6204 2RS D): those affixes still read, and the notice says
+                // to go on (review 08 M3); without any, the base code alone.
+                var typed = Merged(Head(text[..^partial.Length], standard, brandId, dictionary), ownsBase);
+                if (typed.Count > 0)
+                {
+                    Add(typed);
+                    notices.Add(TooManyCompletions);
+                }
+                else
+                {
+                    BaseOnly(TooManyCompletions);
+                }
+
                 return;
             }
         }
@@ -278,27 +296,55 @@ internal static class QueryReader
         return found;
     }
 
-    /// <summary>A known brand name written as the first word (<c>SKF 6204-2RSH</c>), folded as names are.</summary>
+    /// <summary>The text read in every context without the token being typed, when what is left carries a class.</summary>
+    private static List<Found> Head(
+        string head, IReadOnlyList<(Guid Context, DesignationParse Parse)> contexts, Guid? brandId, EquivalenceDictionary dictionary)
+    {
+        var found = new List<Found>();
+        foreach (var (context, _) in contexts)
+        {
+            if (DesignationParser.Parse(head, context, brandId, dictionary) is { Status: ParseStatus.Parsed, CanonicalBase: { } canonical, Key: { } key } parse
+                && EquivalenceKeyBuilder.TryRead(key, out _, out var classes) && classes.Count > 0)
+            {
+                found.Add(new Found(context, null, parse.BaseCode!, canonical, key, parse.Affixes, null));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// A known brand name written in front (<c>SKF 6204-2RSH</c>, <c>Koyo Seiko 6204</c>), folded as names are: the
+    /// longest name that matches whole words wins (review 08 N10).
+    /// </summary>
     private static (Guid? BrandId, string Remainder) StripBrand(string text, EquivalenceDictionary dictionary)
     {
         var trimmed = text.TrimStart();
-        var end = 0;
-        while (end < trimmed.Length && !char.IsWhiteSpace(trimmed[end]))
+        var wordEnds = new List<int>();
+        for (var at = 0; at < trimmed.Length; at++)
         {
-            end++;
-        }
-
-        var word = SearchText.Fold(trimmed[..end]);
-        if (word.Length == 0)
-        {
-            return (null, text);
-        }
-
-        foreach (var (id, name) in dictionary.BrandNames.OrderBy(b => b.Value, StringComparer.Ordinal))
-        {
-            if (SearchText.Fold(name) == word)
+            if (!char.IsWhiteSpace(trimmed[at]) && (at + 1 == trimmed.Length || char.IsWhiteSpace(trimmed[at + 1])))
             {
-                return (id, trimmed[end..].TrimStart());
+                wordEnds.Add(at + 1);
+            }
+        }
+
+        var names = dictionary.BrandNames
+            .Select(b => (Id: b.Key, Name: b.Value, Folded: SearchText.Fold(b.Value)))
+            .Where(b => b.Folded.Length > 0)
+            .OrderBy(b => b.Name, StringComparer.Ordinal)
+            .ToList();
+        var longest = names.Count == 0 ? 0 : names.Max(b => b.Folded.Count(c => c == ' ') + 1);
+        for (var words = Math.Min(longest, wordEnds.Count); words >= 1; words--)
+        {
+            var end = wordEnds[words - 1];
+            var written = SearchText.Fold(trimmed[..end]);
+            foreach (var brand in names)
+            {
+                if (brand.Folded == written)
+                {
+                    return (brand.Id, trimmed[end..].TrimStart());
+                }
             }
         }
 

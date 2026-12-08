@@ -53,7 +53,8 @@ public sealed record SearchQuery(
             }
         }
 
-        Add("q", Text?.Trim());
+        // A blank at the end stays: it ends the token being typed (review 08 M2).
+        Add("q", Text?.TrimStart());
         Add("branchId", BranchId?.ToString());
         Add("categoryId", CategoryId?.ToString());
         Add("brandId", BrandId?.ToString());

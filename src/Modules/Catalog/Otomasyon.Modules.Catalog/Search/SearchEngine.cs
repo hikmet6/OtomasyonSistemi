@@ -112,30 +112,35 @@ internal static class SearchEngine
     /// <summary>What <see cref="QueryReader"/> needs, taken under the lock: null when the text is not read (too short, an identifier).</summary>
     private static ReadingInput? Prepare(SearchIndexData data, SearchRequest request)
     {
-        var text = (request.Query ?? string.Empty).Trim();
-        if (text.Length > MaxLength)
-        {
-            text = text[..MaxLength];
-        }
-
-        if (text.Length < MinLength || IsIdentifier(data, text))
+        var (text, typed) = Texts(request);
+        if (text.Length < MinLength || IsIdentifier(data, text) || SizeQueryParser.Parse(text) is not null)
         {
             return null;
         }
 
-        return new ReadingInput(text, Contexts(data, request.CategoryId), data.Dictionary);
+        return new ReadingInput(typed, Contexts(data, request.CategoryId), data.Dictionary);
+    }
+
+    /// <summary>
+    /// The text trimmed (identifiers, sizes, the text group) and the text as typed, blanks in front taken off: a blank at
+    /// the end ends the token being typed, so the reader must see it (review 08 M2).
+    /// </summary>
+    private static (string Text, string Typed) Texts(SearchRequest request)
+    {
+        var typed = (request.Query ?? string.Empty).TrimStart();
+        if (typed.Length > MaxLength)
+        {
+            typed = typed[..MaxLength];
+        }
+
+        return (typed.TrimEnd(), typed);
     }
 
     /// <summary>Finds and pre-orders the candidates; runs under the index's read lock. <paramref name="read"/> is the text as read outside it.</summary>
     internal static SearchPlan Plan(SearchIndexData data, SearchRequest request, QueryRead? read = null)
     {
         var plan = new SearchPlan(data);
-        var text = (request.Query ?? string.Empty).Trim();
-        if (text.Length > MaxLength)
-        {
-            text = text[..MaxLength];
-        }
-
+        var (text, typed) = Texts(request);
         plan.Query = text;
         var filter = new CandidateFilter(data, request);
         var hasSizeFilter = request.Bore is not null || request.Outer is not null || request.Width is not null;
@@ -162,7 +167,11 @@ internal static class SearchEngine
             return plan.Done(request);
         }
 
-        read ??= QueryReader.Read(text, Contexts(data, request.CategoryId), data.Dictionary, (category, canonical) => Owns(data, category, canonical));
+        // A size (20x47x14) is not read as a code: it would read as base code 20 with an unknown affix (review 08 M1).
+        var size = SizeQueryParser.Parse(text);
+        read = size is not null
+            ? new QueryRead(null, null, text, [], [])
+            : read ?? QueryReader.Read(typed, Contexts(data, request.CategoryId), data.Dictionary, (category, canonical) => Owns(data, category, canonical));
         plan.PreferredBrand = read.BrandId;
         plan.Notices.AddRange(read.Notices);
         plan.NormalizedText = CodeNormalizer.Normalize(read.Text);
@@ -176,11 +185,11 @@ internal static class SearchEngine
             }
         }
 
-        var labelled = plan.Groups.Count(g => g.Reading is not null);
+        // No reading is a text search (a brand alone too), even when no group finds a card (review 08 N1).
         plan.Kind = read.Readings.Any(r => r.Belt is not null) ? SearchKind.Belt : read.Readings.Count > 0 ? SearchKind.Designation : SearchKind.Text;
 
         var sizeFound = false;
-        if (SizeQueryParser.Parse(text) is { } size)
+        if (size is not null)
         {
             var sizeGroups = SizeGroups(data, size, filter);
             if (sizeGroups.Any(g => g.Layers[0].All.Count > 0))
@@ -198,11 +207,6 @@ internal static class SearchEngine
             if (textGroup.Layers[0].All.Count > 0)
             {
                 plan.Groups.Add(textGroup);
-            }
-
-            if (plan.Groups.Count == 0 || (labelled == 0 && plan.Groups.All(g => g.Reading is null)))
-            {
-                plan.Kind = read.BrandOnly is not null || read.Readings.Count == 0 ? SearchKind.Text : plan.Kind;
             }
         }
 
@@ -316,12 +320,22 @@ internal static class SearchEngine
             return ([byInternal], SearchMatch.InternalCode);
         }
 
-        if (data.ByAltCode(IdentifierKeys.AltCode(text)) is { Count: > 0 } alt)
+        if (AltCodeCards(data, text) is { Count: > 0 } alt)
         {
             return ([.. alt.Select(data.Card).OfType<CardRow>().OrderBy(c => c.InternalCode, StringComparer.Ordinal)], SearchMatch.AltCode);
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The cards an alternative code names, unless the text is also a card's full code: a supplier or OEM code is often
+    /// another brand's designation, and the code as written is then read (review 08 M4).
+    /// </summary>
+    internal static IReadOnlyCollection<Guid> AltCodeCards(SearchIndexData data, string text)
+    {
+        var alt = data.ByAltCode(IdentifierKeys.AltCode(text));
+        return alt.Count > 0 && data.ByDesignation(CodeNormalizer.Normalize(text)).Count == 0 ? alt : [];
     }
 
     private static bool Identify(SearchIndexData data, string text, CandidateFilter filter, SearchPlan plan)
@@ -332,25 +346,53 @@ internal static class SearchEngine
         }
 
         plan.ResolvedBy = by;
-        plan.Resolved.AddRange(cards.Select(c => new Candidate(c, by, null, BaseCodeOf(data, c))));
+        // The category chosen narrows the cards named too, as it does their groups (review 08 N5).
+        plan.Resolved.AddRange(cards.Where(filter.Category).Select(c => new Candidate(c, by, null, BaseCodeOf(data, c))));
         var order = 0;
         foreach (var anchor in cards.DistinctBy(c => (c.RootId, c.EquivalenceKey ?? c.Id.ToString(), c.EquivalenceBase)))
         {
-            var spec = new ReadingSpec(
-                null,
-                anchor.RootId ?? anchor.CategoryId,
-                anchor.CategoryId,
-                anchor.EquivalenceBase ?? string.Empty,
-                anchor.EquivalenceBase,
-                anchor is { ParseStatus: ParseStatus.Parsed, EquivalenceKey: { } key } ? [key] : [],
-                anchor.Classes,
-                anchor.ParseStatus,
-                false,
-                anchor);
-            plan.Groups.Add(ReadingGroup(data, spec, filter, plan, order++));
+            foreach (var spec in AnchorSpecs(data, anchor))
+            {
+                plan.Groups.Add(ReadingGroup(data, spec, filter, plan, order++));
+            }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The readings of a card an identifier named: its own key, or, for a Belirsiz card whose full code reads two ways,
+    /// one labelled reading per way, as typing the code gives (review 08 M5).
+    /// </summary>
+    private static IEnumerable<ReadingSpec> AnchorSpecs(SearchIndexData data, CardRow anchor)
+    {
+        var root = anchor.RootId ?? anchor.CategoryId;
+        if (anchor is { ParseStatus: ParseStatus.Ambiguous, TentativeKeys.Count: > 0 }
+            && DesignationParser.ParseReadings(anchor.Designation, anchor.CategoryId, anchor.BrandId, data.Dictionary).Readings is { } cuts
+            && cuts.Where(r => r is { Status: ParseStatus.Parsed, Key: not null, CanonicalBase: not null }).ToList() is { Count: > 0 } parsed)
+        {
+            foreach (var cut in parsed)
+            {
+                IReadOnlyList<string> classes = EquivalenceKeyBuilder.TryRead(cut.Key!, out _, out var keyClasses) ? keyClasses : [];
+                yield return new ReadingSpec(
+                    parsed.Count > 1 ? cut.Label : null, root, anchor.CategoryId, cut.BaseCode, cut.CanonicalBase, [cut.Key!], classes,
+                    ParseStatus.Parsed, false, anchor);
+            }
+
+            yield break;
+        }
+
+        yield return new ReadingSpec(
+            null,
+            root,
+            anchor.CategoryId,
+            anchor.EquivalenceBase ?? string.Empty,
+            anchor.EquivalenceBase,
+            anchor is { ParseStatus: ParseStatus.Parsed, EquivalenceKey: { } key } ? [key] : [],
+            anchor.Classes,
+            anchor.ParseStatus,
+            false,
+            anchor);
     }
 
     /// <summary>
@@ -465,11 +507,27 @@ internal static class SearchEngine
             var conditionalKeys = spec.Keys
                 .SelectMany(k => ConditionalKeys.For(k, dictionary.ClassRelations, dictionary.ConditionalAliasesUnder(root)))
                 .Where(k => !spec.Keys.Contains(k.Key, StringComparer.Ordinal))
-                .DistinctBy(k => k.Key, StringComparer.Ordinal);
+                .DistinctBy(k => k.Key, StringComparer.Ordinal)
+                .ToList();
             foreach (var conditionalKey in conditionalKeys)
             {
-                var swaps = conditionalKey.Reason.Split(", ").Length;
-                Add(conditional, data.ByKey(root, conditionalKey.Key), SearchMatch.Conditional, conditionalKey.Reason, swaps);
+                Add(conditional, data.ByKey(root, conditionalKey.Key), SearchMatch.Conditional, conditionalKey.Reason, conditionalKey.Swaps);
+            }
+
+            // A Belirsiz card one of whose readings has a conditional key, after the keyed ones (review 08 M5).
+            foreach (var conditionalKey in conditionalKeys)
+            {
+                foreach (var id in data.ByTentativeKey(root, conditionalKey.Key))
+                {
+                    if (!taken.Contains(id) && !not.Contains(id) && data.Card(id) is { } card && filter.Category(card))
+                    {
+                        taken.Add(id);
+                        conditional.Add(new Candidate(card, SearchMatch.Conditional, $"Olası: {conditionalKey.Reason}", BaseCodeOf(data, card))
+                        {
+                            Tentative = true, Super = 1, Rule = conditionalKey.Swaps,
+                        });
+                    }
+                }
             }
         }
 
@@ -512,6 +570,29 @@ internal static class SearchEngine
                 {
                     otherVariants.Add(new Candidate(card, SearchMatch.BaseCode, card.ParseStatus == ParseStatus.Parsed ? null : "Belirsiz: ek kodu okunamadı", BaseCodeOf(data, card)));
                 }
+            }
+
+            // A Belirsiz card one of whose readings has this base code (6082RS for 608 and for 6082), with the classes of
+            // that reading, after the cards read for sure (review 08 M5).
+            foreach (var id in data.ByTentativeBase(root, canonical))
+            {
+                if (taken.Contains(id) || data.Card(id) is not { } card || !filter.Category(card))
+                {
+                    continue;
+                }
+
+                taken.Add(id);
+                var classes = card.TentativeKeys
+                    .Select(k => EquivalenceKeyBuilder.TryRead(k, out var cardBase, out var c) && cardBase == canonical ? c : null)
+                    .OfType<IReadOnlyList<string>>()
+                    .FirstOrDefault() ?? [];
+                var extra = keyClasses.Where(k => k.Count < classes.Count && k.All(c => classes.Contains(c, StringComparer.Ordinal)))
+                    .Select(k => classes.Count - k.Count).DefaultIfEmpty(-1).Min();
+                var candidate = new Candidate(card, SearchMatch.BaseCode, "Olası: tam kodu bu ana kodla da okunuyor", BaseCodeOf(data, card))
+                {
+                    Tentative = true, Super = 1, Rule = Math.Max(extra, 0),
+                };
+                (extra > 0 ? withQuery : otherVariants).Add(candidate);
             }
 
             if (!spec.IsBelt)
@@ -617,12 +698,13 @@ internal static class SearchEngine
             {
                 foreach (var baseId in data.BasesByBelt(profile.Id, beltSize.LengthMm))
                 {
-                    var code = data.Base(baseId)?.Code;
+                    var row = data.Base(baseId);
                     foreach (var id in data.ByBaseCode(baseId))
                     {
                         if (taken.Add(id) && data.Card(id) is { } card && filter.Category(card))
                         {
-                            belt.Add(new Candidate(card, SearchMatch.Size, null, code) { SuperText = code ?? string.Empty, Super = card.Classes.Count });
+                            // Sorted by the canonical base code, as the bearing group is (review 08 N7).
+                            belt.Add(new Candidate(card, SearchMatch.Size, null, row?.Code) { SuperText = row?.CanonicalCode ?? string.Empty, Super = card.Classes.Count });
                         }
                     }
                 }
@@ -749,7 +831,12 @@ internal static class SearchEngine
 
         public bool Chips(CardRow card) =>
             (request.BrandId is not { } brand || card.BrandId == brand)
-            && (request.Classes is not { Count: > 0 } classes || classes.All(c => card.Classes.Contains(c, StringComparer.OrdinalIgnoreCase)));
+            && (request.Classes is not { Count: > 0 } classes || Carries(card.Classes, classes)
+                || card.TentativeKeys.Any(k => EquivalenceKeyBuilder.TryRead(k, out _, out var tentative) && Carries(tentative, classes)));
+
+        /// <summary>A Belirsiz card counts by the classes of any of its readings too (review 08 N9).</summary>
+        private static bool Carries(IReadOnlyList<string> classes, IReadOnlyList<string> chips) =>
+            chips.All(c => classes.Contains(c, StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>The text and what it is read with, taken from the index under its lock and read outside it.</summary>

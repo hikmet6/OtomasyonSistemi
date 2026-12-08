@@ -41,6 +41,7 @@ internal sealed class TestDictionary
     private readonly List<AliasEntry> aliases = [];
     private readonly List<RuleEntry> rules = [];
     private readonly List<ClassRelation> relations = [];
+    private readonly Dictionary<Guid, string> brands = new(Brands);
 
     public static IReadOnlyList<CategoryNode> Categories { get; } =
     [
@@ -85,6 +86,12 @@ internal sealed class TestDictionary
         return this;
     }
 
+    public TestDictionary Brand(Guid id, string name)
+    {
+        brands[id] = name;
+        return this;
+    }
+
     public EquivalenceDictionary Build(long version = 1) =>
-        new(version, Categories, affixes, aliases, rules, relations, Brands, BeltTestProfiles.All);
+        new(version, Categories, affixes, aliases, rules, relations, brands, BeltTestProfiles.All);
 }

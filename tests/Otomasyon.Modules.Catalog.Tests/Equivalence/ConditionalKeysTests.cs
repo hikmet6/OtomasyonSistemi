@@ -33,8 +33,9 @@ public sealed class ConditionalKeysTests
     {
         var keys = ConditionalKeys.For("6004|MUHUR-1+MUHUR-2", Relations, [("6004", "6004A")]);
 
-        Assert.Contains(keys, k => k.Key == "6004|MUHUR-1-TEMASSIZ+MUHUR-2-TEMASSIZ");
-        Assert.Contains(keys, k => k.Key == "6004A|MUHUR-1+MUHUR-2-TEMASSIZ");
+        Assert.Equal(2, keys.Single(k => k.Key == "6004|MUHUR-1-TEMASSIZ+MUHUR-2-TEMASSIZ").Swaps);
+        Assert.Equal(2, keys.Single(k => k.Key == "6004A|MUHUR-1+MUHUR-2-TEMASSIZ").Swaps);
+        Assert.Equal(1, keys.Single(k => k.Key == "6004A|MUHUR-1+MUHUR-2").Swaps);
         Assert.DoesNotContain(keys, k => k.Key == "6004A|MUHUR-1-TEMASSIZ+MUHUR-2-TEMASSIZ");
         Assert.DoesNotContain(keys, k => k.Key == "6004|MUHUR-1+MUHUR-2");
     }

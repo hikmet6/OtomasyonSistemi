@@ -110,6 +110,7 @@ internal sealed class SearchIndexData
     private readonly Dictionary<string, HashSet<Guid>> designations = new(StringComparer.Ordinal);
     private readonly Dictionary<(Guid Root, string Key), HashSet<Guid>> keys = [];
     private readonly Dictionary<(Guid Root, string Key), HashSet<Guid>> tentative = [];
+    private readonly Dictionary<(Guid Root, string Base), HashSet<Guid>> tentativeBases = [];
     private readonly Dictionary<(Guid Root, string Base), HashSet<Guid>> bases = [];
     private readonly Dictionary<Guid, HashSet<Guid>> byBaseCode = [];
     private readonly Dictionary<Guid, HashSet<Guid>> byGroup = [];
@@ -161,6 +162,9 @@ internal sealed class SearchIndexData
     public IReadOnlyCollection<Guid> ByKey(Guid root, string key) => keys.GetValueOrDefault((root, key)) ?? (IReadOnlyCollection<Guid>)[];
 
     public IReadOnlyCollection<Guid> ByTentativeKey(Guid root, string key) => tentative.GetValueOrDefault((root, key)) ?? (IReadOnlyCollection<Guid>)[];
+
+    /// <summary>The Belirsiz cards one of whose readings has this canonical base code (review 08 M5).</summary>
+    public IReadOnlyCollection<Guid> ByTentativeBase(Guid root, string canonicalBase) => tentativeBases.GetValueOrDefault((root, canonicalBase)) ?? (IReadOnlyCollection<Guid>)[];
 
     public IReadOnlyCollection<Guid> ByBase(Guid root, string canonicalBase) => bases.GetValueOrDefault((root, canonicalBase)) ?? (IReadOnlyCollection<Guid>)[];
 
@@ -493,6 +497,11 @@ internal sealed class SearchIndexData
                 Add(tentative, (root, tentativeKey), row.Id);
             }
 
+            foreach (var tentativeBase in TentativeBases(row))
+            {
+                Add(tentativeBases, (root, tentativeBase), row.Id);
+            }
+
             if (row.EquivalenceBase is { } canonical)
             {
                 Add(bases, (root, canonical), row.Id);
@@ -553,6 +562,11 @@ internal sealed class SearchIndexData
                 Drop(tentative, (root, tentativeKey), row.Id);
             }
 
+            foreach (var tentativeBase in TentativeBases(row))
+            {
+                Drop(tentativeBases, (root, tentativeBase), row.Id);
+            }
+
             if (row.EquivalenceBase is { } canonical)
             {
                 Drop(bases, (root, canonical), row.Id);
@@ -588,6 +602,9 @@ internal sealed class SearchIndexData
         // The latest change is left as it is: a card save stamps a later one, and cards are not deleted (a card the
         // database no longer has makes the signature differ, and the drift check rebuilds).
     }
+
+    private static IEnumerable<string> TentativeBases(CardRow row) =>
+        row.TentativeKeys.Select(k => EquivalenceKeyBuilder.TryRead(k, out var canonical, out _) ? canonical : null).OfType<string>().Distinct(StringComparer.Ordinal);
 
     private static void Add<TKey>(Dictionary<TKey, HashSet<Guid>> map, TKey key, Guid id)
         where TKey : notnull

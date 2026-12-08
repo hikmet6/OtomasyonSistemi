@@ -139,7 +139,8 @@ internal static class SearchEndpoints
             return new SearchResolveResult(SearchResolveKind.Product, SearchMatch.InternalCode, [internalCode], null, null);
         }
 
-        var alt = data.ByAltCode(IdentifierKeys.AltCode(text));
+        // A full code as written is searched, not resolved, even when it is also an alternative code (review 08 M4).
+        var alt = SearchEngine.AltCodeCards(data, text);
         return alt.Count switch
         {
             0 => new SearchResolveResult(SearchResolveKind.None, null, [], null, null),

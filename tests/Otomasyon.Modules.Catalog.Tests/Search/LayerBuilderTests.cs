@@ -363,4 +363,102 @@ public sealed class LayerBuilderTests
         Assert.Empty(answer.Groups);
         Assert.Contains(SearchEngine.TooShort, answer.Notices);
     }
+
+    [Fact]
+    public async Task A_size_is_not_read_as_a_code_and_says_nothing_of_affixes()
+    {
+        // 20x47x14 used to read as base 20 with the unknown affix X47X14 (review 08 M1).
+        var deep = world.Base("6204", SabitBilyali, 20, 47, 14);
+        world.Card("6204 2RS", SabitBilyali, FAG, baseCodeId: deep.Id);
+        world.Card("20", SabitBilyali, ORS);
+
+        var found = await world.SearchAsync("20x47x14");
+        var none = await world.SearchAsync("17x1350");
+
+        Assert.Equal(SearchKind.Size, found.Kind);
+        Assert.Empty(found.Notices);
+        Assert.Equal(["6204 2RS"], Assert.Single(found.Groups).Codes(SearchLayer.Dimension));
+        Assert.Empty(none.Notices);
+        Assert.Equal(SearchKind.Text, none.Kind);
+    }
+
+    [Fact]
+    public async Task A_trailing_blank_ends_the_token_being_typed()
+    {
+        world.Card("6204-2RSH", SabitBilyali, SKF);
+        world.Card("6204-2RSL", SabitBilyali, SKF);
+
+        var typing = (await world.SearchAsync("6204 2R")).Only();
+        var ended = await world.SearchAsync("6204 2R ");
+
+        Assert.Equal(["6204-2RSH", "6204-2RSL"], typing.Codes(SearchLayer.Exact));
+        Assert.Empty(ended.Only().Codes(SearchLayer.Exact));
+        Assert.Contains("Ek kodu tanımlı değil: 2R", ended.Notices);
+    }
+
+    [Fact]
+    public async Task One_character_after_a_full_affix_keeps_its_cards_in_the_first_layer()
+    {
+        world.Card("6204 2RS", SabitBilyali, FAG);
+        world.Card("6204 2RS C3", SabitBilyali, NSK);
+
+        var group = (await world.SearchAsync("6204 2RS D")).Only();
+
+        Assert.Equal(["6204 2RS"], group.Codes(SearchLayer.Exact));
+        Assert.Equal(["6204 2RS C3"], group.Codes(SearchLayer.SameBaseWithQuery));
+    }
+
+    [Fact]
+    public async Task A_full_code_written_is_read_even_when_it_is_another_cards_alternative_code()
+    {
+        // A supplier code is often another brand's designation (review 08 M4).
+        world.Card("6204.2RSR", SabitBilyali, FAG, altCodes: ["6204-2RS"]);
+        var koyo = world.Card("6204-2RS", SabitBilyali, Koyo);
+        var only = world.Card("6205.2RSR", SabitBilyali, FAG, altCodes: ["F-6205-X"]);
+
+        var answer = await world.SearchAsync("6204 2RS");
+
+        Assert.Equal(SearchKind.Designation, answer.Kind);
+        Assert.Null(answer.Resolved);
+        var exact = answer.Only().Layer(SearchLayer.Exact).Cards;
+        Assert.Equal(["6204-2RS", "6204.2RSR"], exact.Select(c => c.Designation).Order(StringComparer.Ordinal));
+        Assert.True(exact.Single(c => c.Id == koyo.Id).SameCode);
+        Assert.Equal(SearchResolveKind.None, SearchEndpoints.Resolve(world.Data, "6204 2RS").Kind);
+        Assert.Equal([only.Id], SearchEndpoints.Resolve(world.Data, "F 6205 X").ProductIds);
+        Assert.Equal(SearchKind.Identifier, (await world.SearchAsync("F-6205-X")).Kind);
+    }
+
+    [Fact]
+    public async Task The_barcode_of_a_code_read_two_ways_lists_a_labelled_group_per_reading()
+    {
+        world.Card("6082RS", SabitBilyali, ORS, barcodes: ["8690000000017"]);
+        world.Card("6082-RS", SabitBilyali, SKF);
+        world.Card("608 2RS", SabitBilyali, FAG);
+
+        var answer = await world.SearchAsync("8690000000017");
+
+        Assert.Equal(SearchKind.Identifier, answer.Kind);
+        var groups = answer.Groups.ToDictionary(g => g.Reading!.Label!);
+        Assert.Equal(["608 · 2RS", "6082 · RS"], groups.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["6082-RS"], groups["6082 · RS"].Codes(SearchLayer.Exact));
+        Assert.Equal(["608 2RS"], groups["608 · 2RS"].Codes(SearchLayer.Exact));
+    }
+
+    [Fact]
+    public async Task A_card_read_two_ways_is_tentative_in_the_conditional_and_base_layers_of_each_base_code()
+    {
+        var ors = world.Card("6082RS", SabitBilyali, ORS);
+
+        var bare = (await world.SearchAsync("608")).Only();
+        var chip = (await world.SearchAsync(new SearchRequest("608", Classes: ["MUHUR-2"]))).Only();
+        var other = (await world.SearchAsync("6082")).Only();
+        var conditional = (await world.SearchAsync("608 2RSL")).Only();
+
+        Assert.True(Assert.Single(bare.Layer(SearchLayer.SameBaseWithQuery).Cards, c => c.Id == ors.Id).Tentative);
+        Assert.Contains(chip.Layer(SearchLayer.SameBaseWithQuery).Cards, c => c.Id == ors.Id);
+        Assert.True(Assert.Single(other.Layer(SearchLayer.SameBaseWithQuery).Cards, c => c.Id == ors.Id).Tentative);
+        var swap = Assert.Single(conditional.Layer(SearchLayer.Conditional).Cards, c => c.Id == ors.Id);
+        Assert.True(swap.Tentative);
+        Assert.StartsWith("Olası", swap.Reason, StringComparison.Ordinal);
+    }
 }

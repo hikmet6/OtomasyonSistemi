@@ -223,6 +223,53 @@ public sealed class QueryReaderTests
     }
 
     [Fact]
+    public void One_character_after_a_full_affix_keeps_the_affix_and_says_to_go_on()
+    {
+        // 6204 2RS D, on the way to a D affix: the 2RS already typed still reads (review 08 M3).
+        var read = Read("6204 2RS D");
+
+        var reading = Assert.Single(read.Readings);
+        Assert.Equal(["6204|MUHUR-2"], reading.Keys);
+        Assert.Equal(ParseStatus.Parsed, reading.Status);
+        Assert.Contains(QueryReader.TooManyCompletions, read.Notices);
+    }
+
+    [Fact]
+    public void A_reading_found_both_labelled_and_unlabelled_in_one_tree_is_one_labelled_reading()
+    {
+        // 2RS is known in the whole tree, RS only in Sabit Bilyalı: Rulman reads 6082RS one way, Sabit Bilyalı two ways (review 08 M9).
+        var dictionary = new TestDictionary().Suffix("2RS", "MUHUR-2").Add("RS", AffixPosition.Suffix, SabitBilyali, null, "MUHUR-1").Build();
+
+        var read = QueryReader.Read("6082RS", [Rulman, SabitBilyali], dictionary);
+
+        Assert.Equal(
+            [("608 · 2RS", "608|MUHUR-2"), ("6082 · RS", "6082|MUHUR-1")],
+            read.Readings.Select(r => (r.Label, Assert.Single(r.Keys))).Order());
+    }
+
+    [Fact]
+    public void A_lone_reading_left_of_a_code_cut_two_ways_has_no_label()
+    {
+        // RS's classes make the key of 6082 + RS too long, so only 608 + 2RS reads.
+        var dictionary = new TestDictionary().Suffix("2RS", "MUHUR-2").Suffix("RS", new string('M', EquivalenceRules.KeyLength)).Build();
+
+        var reading = Assert.Single(QueryReader.Read("6082RS", [Rulman], dictionary).Readings);
+
+        Assert.Equal((null, "608|MUHUR-2"), (reading.Label, Assert.Single(reading.Keys)));
+    }
+
+    [Fact]
+    public void A_brand_name_of_two_words_is_taken_off()
+    {
+        var dictionary = new TestDictionary().Suffix("2RS", "MUHUR-2").Brand(Koyo, "Koyo Seiko").Build();
+
+        var read = QueryReader.Read("koyo seiko 6204 2RS", [Rulman], dictionary);
+
+        Assert.Equal(Koyo, read.BrandId);
+        Assert.Equal(["6204|MUHUR-2"], Assert.Single(read.Readings).Keys);
+    }
+
+    [Fact]
     public void Completions_list_the_suffix_tokens_that_start_with_the_text()
     {
         var table = Dictionary.TableFor(SabitBilyali, null);

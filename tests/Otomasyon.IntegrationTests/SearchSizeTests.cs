@@ -21,6 +21,7 @@ public sealed class SearchSizeTests(OtomasyonApiFactory factory) : IClassFixture
             var answer = await SearchAsync(admin, $"q={Uri.EscapeDataString(query)}&categoryId={category}");
 
             Assert.Equal(SearchKind.Size, answer.Kind);
+            Assert.Empty(answer.Notices);
             var group = Assert.Single(answer.Groups);
             Assert.Equal(["SZ-6204", "SZ-6204 2RS"], group.Layers.Single().Cards.Select(c => c.Designation));
             Assert.Equal(SearchLayer.Dimension, group.Layers.Single().Layer);
@@ -43,6 +44,7 @@ public sealed class SearchSizeTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal(["SZ-6204", "SZ-6204 2RS"], bore.Groups.Single().Layers.Single().Cards.Select(c => c.Designation));
         Assert.Equal(["SZ-6206"], width.Groups.Single().Layers.Single().Cards.Select(c => c.Designation));
         Assert.NotEqual(SearchKind.Size, none.Kind);
+        Assert.Empty(none.Notices);
         Assert.Equal(["SZ-ÇUBUK 99x199"], none.Groups.SelectMany(g => g.Layers).SelectMany(l => l.Cards).Select(c => c.Designation));
     }
 
