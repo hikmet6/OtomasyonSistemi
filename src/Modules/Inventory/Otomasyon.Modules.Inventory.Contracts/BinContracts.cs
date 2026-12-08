@@ -152,4 +152,38 @@ public static class InventoryPermissions
 
     /// <summary>The sale price (list price and line price); the same key the catalog checks for the list price.</summary>
     public const string PriceView = "Inventory.Price.View";
+
+    /// <summary>Stok Giriş › Alış girişi (Receipt, with a supplier).</summary>
+    public const string StockEntryCreate = "Inventory.StockEntry.Create";
+
+    /// <summary>Stok Giriş › Düzeltme girişi: goods found on a shelf that the system does not know (CountAdjustment, reasoned).</summary>
+    public const string StockEntryAdjust = "Inventory.StockEntry.Adjust";
+
+    public const string StockExitSell = "Inventory.StockExit.Sell";
+
+    public const string StockExitWaste = "Inventory.StockExit.Waste";
+
+    public const string StockExitInternalUse = "Inventory.StockExit.InternalUse";
+
+    public const string StockMoveMove = "Inventory.StockMove.Move";
+
+    public const string StockMoveCorrect = "Inventory.StockMove.Correct";
+
+    public const string StockConditionChange = "Inventory.StockCondition.Change";
+
+    public const string DamagedMark = "Inventory.Damaged.Mark";
+
+    public const string DamagedRestore = "Inventory.Damaged.Restore";
+
+    public const string ReservationsView = "Inventory.Reservations.View";
+
+    public const string ReservationsCreate = "Inventory.Reservations.Create";
+
+    public const string ReservationsDeliver = "Inventory.Reservations.Deliver";
+
+    public const string ReservationsCancel = "Inventory.Reservations.Cancel";
+
+    public const string ReservationsExtend = "Inventory.Reservations.Extend";
+
+    public const string ReasonsManage = "Inventory.Reasons.Manage";
 }
