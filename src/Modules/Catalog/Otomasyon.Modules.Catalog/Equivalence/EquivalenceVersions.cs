@@ -59,8 +59,11 @@ internal sealed class EquivalenceVersions(CatalogDbContext db, EquivalenceSignal
 
         await RaiseAsync(scope, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        signal.Notify();
+
+        // The search index takes the new dictionary before the recompute wakes, so the cards it re-keys are read with it
+        // (review 08 I3).
         await feed.DefinitionsChangedAsync();
+        signal.Notify();
         return null;
     }
 

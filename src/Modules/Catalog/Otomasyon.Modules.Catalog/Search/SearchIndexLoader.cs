@@ -40,9 +40,27 @@ internal static class SearchIndexLoader
                 return new CardRow(
                     p.Id, p.InternalCode, p.Designation, p.NormalizedDesignation, p.Name, p.NameSearchKey, p.BrandId, p.CategoryId,
                     p.EquivalenceRootCategoryId, p.BaseCodeId, p.EquivalenceBase, p.EquivalenceKey, classes, p.ParseStatus, p.EquivalenceGroupId,
-                    p.IsActive, [.. barcodes[p.Id]], [.. altCodes[p.Id]], p.UnitId, p.ListPrice, p.Currency, tentative, p.KeyVersion, p.UpdatedAt);
+                    p.IsActive, [.. barcodes[p.Id]], [.. altCodes[p.Id]], p.UnitId, p.ListPrice, p.Currency, tentative, p.KeyVersion, p.UpdatedAt)
+                {
+                    ReadWith = dictionary,
+                };
             }),
         ];
+    }
+
+    /// <summary>A card's classes and Olası keys read again with another dictionary (pure).</summary>
+    public static CardRow ReadAgain(CardRow row, EquivalenceDictionary dictionary)
+    {
+        var (classes, tentative) = Read(row.Designation, row.CategoryId, row.BrandId, row.ParseStatus, row.EquivalenceKey, dictionary);
+        return row with { Classes = classes, TentativeKeys = tentative, ReadWith = dictionary };
+    }
+
+    /// <summary>The dictionary, the reference data, the exceptions, the groups and their members, as one refresh reads them.</summary>
+    public static async Task<IndexDefinitions> AllDefinitionsAsync(CatalogDbContext db, EquivalenceDictionary dictionary, CancellationToken cancellationToken)
+    {
+        var (categories, brands, units) = await ReferenceAsync(db, cancellationToken);
+        var (overrides, groups, members) = await DefinitionsAsync(db, cancellationToken);
+        return new IndexDefinitions(dictionary, categories, brands, units, overrides, groups, members);
     }
 
     /// <summary>
@@ -127,6 +145,8 @@ internal static class SearchIndexLoader
             .SingleOrDefaultAsync(cancellationToken);
         var bases = await db.BaseCodes.AsNoTracking().CountAsync(cancellationToken);
         var version = await db.EquivalenceStates.AsNoTracking().Where(s => s.Id == EquivalenceState.SingleId).Select(s => s.Version).SingleAsync(cancellationToken);
-        return new IndexSignature(cards?.Count ?? 0, cards?.Latest, cards?.Sum ?? 0, bases, version);
+        var barcodes = await db.Products.AsNoTracking().SelectMany(p => p.Barcodes).CountAsync(cancellationToken);
+        var altCodes = await db.Products.AsNoTracking().SelectMany(p => p.AltCodes).CountAsync(cancellationToken);
+        return new IndexSignature(cards?.Count ?? 0, cards?.Latest, cards?.Sum ?? 0, bases, version, barcodes, altCodes, 0);
     }
 }

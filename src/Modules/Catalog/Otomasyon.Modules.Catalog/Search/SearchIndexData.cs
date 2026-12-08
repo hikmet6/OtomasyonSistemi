@@ -41,6 +41,12 @@ internal sealed record CardRow(
 {
     public string InternalKey { get; } = IdentifierKeys.InternalCode(InternalCode);
 
+    /// <summary>
+    /// The dictionary <see cref="Classes"/> and <see cref="TentativeKeys"/> were read with. A Belirsiz card's depend on
+    /// it, so the index reads them again when its dictionary changes (review 08 I3); not part of <see cref="Describe"/>.
+    /// </summary>
+    public EquivalenceDictionary? ReadWith { get; init; }
+
     /// <summary>A canonical line for comparing two indexes (<see cref="SearchIndexData.Describe"/>).</summary>
     public string Describe() => string.Join(
         '¦',
@@ -72,10 +78,22 @@ internal sealed record BrandInfo(Guid Id, string Name, bool IsActive);
 internal sealed record OverrideRow(Guid ProductA, Guid ProductB, EquivalenceOverrideKind Kind);
 
 /// <summary>
-/// What the drift check compares with the database: the card count, the latest card change, the sum of the key
-/// versions, the base code count and the dictionary version.
+/// What the drift check compares with the database, beside the definitions themselves: the card count, the latest card
+/// change, the sum of the key versions, the base code count, the dictionary version, the barcode and alternative code
+/// counts, and the Belirsiz cards read with another dictionary than the index's (always 0 in the database).
 /// </summary>
-internal sealed record IndexSignature(int Cards, DateTimeOffset? LatestChange, long KeyVersions, int BaseCodes, long DictionaryVersion);
+internal sealed record IndexSignature(
+    int Cards, DateTimeOffset? LatestChange, long KeyVersions, int BaseCodes, long DictionaryVersion, int Barcodes, int AltCodes, int StaleReadings);
+
+/// <summary>Everything a definitions refresh reads: the dictionary, the reference data, the exceptions, the groups and their members.</summary>
+internal sealed record IndexDefinitions(
+    EquivalenceDictionary Dictionary,
+    IReadOnlyDictionary<Guid, CategoryInfo> Categories,
+    IReadOnlyDictionary<Guid, BrandInfo> Brands,
+    IReadOnlyDictionary<Guid, string> Units,
+    IReadOnlyList<OverrideRow> Overrides,
+    IReadOnlyDictionary<Guid, string> Groups,
+    IReadOnlyDictionary<Guid, Guid> Members);
 
 /// <summary>
 /// The search index's data (issue 08): the cards, the base codes and the definitions, with the lookups the search reads.
@@ -101,8 +119,14 @@ internal sealed class SearchIndexData
     private readonly Dictionary<string, HashSet<Guid>> baseCodes = new(StringComparer.Ordinal);
     private readonly Dictionary<(Guid Profile, int Length), HashSet<Guid>> belts = [];
     private readonly Dictionary<Guid, List<(Guid Other, EquivalenceOverrideKind Kind)>> overrides = [];
+    private readonly HashSet<OverrideRow> overrideRows = [];
+    private readonly Dictionary<Guid, long> baseTickets = [];
     private DateTimeOffset? latestChange;
     private long keyVersions;
+    private long definitionsTicket = long.MinValue;
+    private long basesTicket = long.MinValue;
+    private int barcodeCount;
+    private int altCodeCount;
 
     public SearchIndexData(EquivalenceDictionary dictionary) => Dictionary = dictionary;
 
@@ -169,6 +193,12 @@ internal sealed class SearchIndexData
         }
 
         tickets[row.Id] = ticket;
+        if (IsStale(row))
+        {
+            // Read before a definitions refresh swapped the dictionary in: read again with the index's (rare, one card).
+            row = SearchIndexLoader.ReadAgain(row, Dictionary);
+        }
+
         if (cards.TryGetValue(row.Id, out var old))
         {
             Unlink(old);
@@ -193,6 +223,57 @@ internal sealed class SearchIndexData
             Unlink(old);
         }
     }
+
+    /// <summary>A base code read with <paramref name="ticket"/>; skipped when one read later is in already.</summary>
+    public void SetBase(BaseRow row, long ticket)
+    {
+        if (Newer(row.Id, ticket))
+        {
+            return;
+        }
+
+        baseTickets[row.Id] = ticket;
+        SetBase(row);
+    }
+
+    /// <summary>Takes out a base code the database no longer has, unless one read later is in.</summary>
+    public void RemoveBase(Guid id, long ticket)
+    {
+        if (Newer(id, ticket))
+        {
+            return;
+        }
+
+        baseTickets[id] = ticket;
+        RemoveBase(id);
+    }
+
+    /// <summary>
+    /// Every base code as read with <paramref name="ticket"/> (the size roles changed); a base code read later on its own
+    /// keeps its newer row, and an older full read is skipped (review 08 I3).
+    /// </summary>
+    public void SetBases(IReadOnlyCollection<BaseRow> rows, long ticket)
+    {
+        if (ticket < basesTicket)
+        {
+            return;
+        }
+
+        basesTicket = ticket;
+        var read = rows.Select(r => r.Id).ToHashSet();
+        foreach (var gone in baseRows.Keys.Where(id => !read.Contains(id)).ToList())
+        {
+            RemoveBase(gone, ticket);
+        }
+
+        foreach (var row in rows)
+        {
+            SetBase(row, ticket);
+        }
+    }
+
+    private bool Newer(Guid baseId, long ticket) =>
+        (baseTickets.TryGetValue(baseId, out var current) && current > ticket) || basesTicket > ticket;
 
     public void SetBase(BaseRow row)
     {
@@ -251,14 +332,53 @@ internal sealed class SearchIndexData
         Units = units;
     }
 
-    /// <summary>The dictionary snapshot, the card exceptions and the group names; the group of each card comes with <see cref="SetGroups"/>.</summary>
-    public void SetDefinitions(EquivalenceDictionary dictionary, IEnumerable<OverrideRow> rows, IReadOnlyDictionary<Guid, string> groups)
+    /// <summary>
+    /// What a definitions refresh read with <paramref name="ticket"/>; false (and nothing changes) when a refresh that read
+    /// later is in already: of two refreshes the later read wins, as for cards (review 08 I3). <paramref name="readAgain"/>
+    /// holds Belirsiz cards already read with the new dictionary outside the lock, each with the row it was read from.
+    /// </summary>
+    public bool Apply(IndexDefinitions definitions, long ticket, IReadOnlyDictionary<Guid, (CardRow From, CardRow To)>? readAgain = null)
+    {
+        if (ticket < definitionsTicket)
+        {
+            return false;
+        }
+
+        definitionsTicket = ticket;
+        SetReference(definitions.Categories, definitions.Brands, definitions.Units);
+        SetDefinitions(definitions.Dictionary, definitions.Overrides, definitions.Groups, readAgain);
+        SetGroups(definitions.Members);
+        return true;
+    }
+
+    /// <summary>
+    /// The dictionary snapshot, the card exceptions and the group names; the group of each card comes with
+    /// <see cref="SetGroups"/>. A new dictionary reads every Belirsiz card again (its classes and Olası keys depend on it).
+    /// </summary>
+    public void SetDefinitions(
+        EquivalenceDictionary dictionary,
+        IEnumerable<OverrideRow> rows,
+        IReadOnlyDictionary<Guid, string> groups,
+        IReadOnlyDictionary<Guid, (CardRow From, CardRow To)>? readAgain = null)
     {
         Dictionary = dictionary;
         Groups = groups;
+        foreach (var stale in cards.Values.Where(IsStale).ToList())
+        {
+            var fresh = readAgain is not null && readAgain.TryGetValue(stale.Id, out var pair) && ReferenceEquals(pair.From, stale)
+                && ReferenceEquals(pair.To.ReadWith, dictionary)
+                ? pair.To
+                : SearchIndexLoader.ReadAgain(stale, dictionary);
+            Unlink(stale);
+            cards[stale.Id] = fresh;
+            Link(fresh);
+        }
+
         overrides.Clear();
+        overrideRows.Clear();
         foreach (var row in rows)
         {
+            overrideRows.Add(row);
             Pair(row.ProductA, row.ProductB, row.Kind);
             Pair(row.ProductB, row.ProductA, row.Kind);
         }
@@ -293,7 +413,28 @@ internal sealed class SearchIndexData
         }
     }
 
-    public IndexSignature Signature() => new(cards.Count, latestChange, keyVersions, baseRows.Count, Dictionary.Version);
+    public IndexSignature Signature() => new(
+        cards.Count, latestChange, keyVersions, baseRows.Count, Dictionary.Version, barcodeCount, altCodeCount, cards.Values.Count(IsStale));
+
+    /// <summary>Whether a card's classes and Olası keys were read with another dictionary than the index's.</summary>
+    public bool IsStale(CardRow row) => row.ParseStatus == ParseStatus.Ambiguous && !ReferenceEquals(row.ReadWith, Dictionary);
+
+    /// <summary>
+    /// Whether the definitions as the database has them now are the index's: the reference data, the exceptions, the
+    /// groups and their members, and every base code (sizes, size roles, belt values). The drift check rebuilds when not:
+    /// these change without a card's <c>UpdatedAt</c> (review 08 M7).
+    /// </summary>
+    public bool SameDefinitions(IndexDefinitions definitions, IReadOnlyCollection<BaseRow> bases)
+    {
+        return Same(Categories, definitions.Categories) && Same(Brands, definitions.Brands) && Same(Units, definitions.Units)
+            && Same(Groups, definitions.Groups) && overrideRows.SetEquals(definitions.Overrides)
+            && cards.Values.Count(c => c.GroupId is not null) == definitions.Members.Count
+            && definitions.Members.All(m => cards.TryGetValue(m.Key, out var card) && card.GroupId == m.Value)
+            && baseRows.Count == bases.Count && bases.All(b => baseRows.TryGetValue(b.Id, out var row) && row == b);
+
+        static bool Same<TValue>(IReadOnlyDictionary<Guid, TValue> mine, IReadOnlyDictionary<Guid, TValue> theirs) =>
+            mine.Count == theirs.Count && theirs.All(t => mine.TryGetValue(t.Key, out var value) && EqualityComparer<TValue>.Default.Equals(value, t.Value));
+    }
 
     /// <summary>
     /// Every card, base code and lookup entry as sorted text lines: two indexes with the same lines answer every search
@@ -370,6 +511,8 @@ internal sealed class SearchIndexData
 
         perCategory[row.CategoryId] = perCategory.GetValueOrDefault(row.CategoryId) + 1;
         keyVersions += row.KeyVersion;
+        barcodeCount += row.Barcodes.Count;
+        altCodeCount += row.AltCodes.Count;
         if (row.UpdatedAt is { } updated && (latestChange is null || updated > latestChange))
         {
             latestChange = updated;
@@ -439,6 +582,8 @@ internal sealed class SearchIndexData
         }
 
         keyVersions -= row.KeyVersion;
+        barcodeCount -= row.Barcodes.Count;
+        altCodeCount -= row.AltCodes.Count;
 
         // The latest change is left as it is: a card save stamps a later one, and cards are not deleted (a card the
         // database no longer has makes the signature differ, and the drift check rebuilds).

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
 
@@ -99,33 +100,39 @@ internal sealed partial class CatalogSearchIndex(IServiceScopeFactory scopes, Eq
                 touched = new Touched();
             }
 
-            var started = Interlocked.Increment(ref ticket);
-            SearchIndexData fresh;
-            await using (var scope = scopes.CreateAsyncScope())
-            {
-                var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
-                snapshots.Invalidate();
-                var dictionary = await snapshots.GetAsync(db, null, null, cancellationToken);
-                var (categories, brands, units) = await SearchIndexLoader.ReferenceAsync(db, cancellationToken);
-                var (overrides, groups, _) = await SearchIndexLoader.DefinitionsAsync(db, cancellationToken);
-                var bases = await SearchIndexLoader.BasesAsync(db, null, cancellationToken);
-                var cards = await SearchIndexLoader.CardsAsync(db, null, dictionary, cancellationToken);
-
-                fresh = new SearchIndexData(dictionary);
-                fresh.SetReference(categories, brands, units);
-                fresh.SetDefinitions(dictionary, overrides, groups);
-                fresh.SetBases(bases);
-                foreach (var card in cards)
-                {
-                    fresh.Upsert(card, started);
-                }
-            }
-
-            Write(_ => data = fresh);
             Touched? missed;
-            lock (touchGate)
+            try
             {
-                (missed, touched) = (touched, null);
+                var started = Interlocked.Increment(ref ticket);
+                SearchIndexData fresh;
+                await using (var scope = scopes.CreateAsyncScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+                    snapshots.Invalidate();
+                    var dictionary = await snapshots.GetAsync(db, null, null, cancellationToken);
+                    var definitions = await SearchIndexLoader.AllDefinitionsAsync(db, dictionary, cancellationToken);
+                    var bases = await SearchIndexLoader.BasesAsync(db, null, cancellationToken);
+                    var cards = await SearchIndexLoader.CardsAsync(db, null, dictionary, cancellationToken);
+
+                    fresh = new SearchIndexData(dictionary);
+                    foreach (var card in cards)
+                    {
+                        fresh.Upsert(card, started);
+                    }
+
+                    fresh.Apply(definitions, started);
+                    fresh.SetBases(bases, started);
+                }
+
+                Write(_ => data = fresh);
+            }
+            finally
+            {
+                // Taken back on failure too, so a failed rebuild leaves nothing that keeps growing (review 08 N6).
+                lock (touchGate)
+                {
+                    (missed, touched) = (touched, null);
+                }
             }
 
             dirty = false;
@@ -150,12 +157,17 @@ internal sealed partial class CatalogSearchIndex(IServiceScopeFactory scopes, Eq
         }
 
         IndexSignature stored;
+        IndexDefinitions definitions;
+        List<BaseRow> bases;
         await using (var scope = scopes.CreateAsyncScope())
         {
-            stored = await SearchIndexLoader.SignatureAsync(scope.ServiceProvider.GetRequiredService<CatalogDbContext>(), cancellationToken);
+            var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+            stored = await SearchIndexLoader.SignatureAsync(db, cancellationToken);
+            definitions = await SearchIndexLoader.AllDefinitionsAsync(db, Read(d => d.Dictionary), cancellationToken);
+            bases = await SearchIndexLoader.BasesAsync(db, null, cancellationToken);
         }
 
-        if (Read(d => d.Signature()) == stored)
+        if (Read(d => d.Signature() == stored && d.SameDefinitions(definitions, bases)))
         {
             return false;
         }
@@ -172,6 +184,9 @@ internal sealed partial class CatalogSearchIndex(IServiceScopeFactory scopes, Eq
     public Task BaseCodeSavedAsync(Guid baseCodeId) => GuardAsync(() => RefreshBasesAsync([baseCodeId]));
 
     public Task ReferenceDataChangedAsync() => GuardAsync(() => RefreshDefinitionsAsync(withBases: true));
+
+    /// <summary>Whether a refresh failed since the last build (the drift check then rebuilds).</summary>
+    internal bool IsDirty => dirty;
 
     public void Dispose()
     {
@@ -214,7 +229,7 @@ internal sealed partial class CatalogSearchIndex(IServiceScopeFactory scopes, Eq
 
             foreach (var row in bases)
             {
-                d.SetBase(row);
+                d.SetBase(row, read);
             }
         });
     }
@@ -226,23 +241,28 @@ internal sealed partial class CatalogSearchIndex(IServiceScopeFactory scopes, Eq
             return;
         }
 
+        var read = Interlocked.Increment(ref ticket);
         await using var scope = scopes.CreateAsyncScope();
         var rows = await SearchIndexLoader.BasesAsync(scope.ServiceProvider.GetRequiredService<CatalogDbContext>(), ids, CancellationToken.None);
         Write(d =>
         {
             foreach (var id in ids.Except(rows.Select(r => r.Id)))
             {
-                d.RemoveBase(id);
+                d.RemoveBase(id, read);
             }
 
             foreach (var row in rows)
             {
-                d.SetBase(row);
+                d.SetBase(row, read);
             }
         });
     }
 
-    /// <summary>The dictionary, exceptions, groups and the reference data; with <paramref name="withBases"/> every base code too (size roles).</summary>
+    /// <summary>
+    /// The dictionary, exceptions, groups and the reference data; with <paramref name="withBases"/> every base code too
+    /// (size roles). Of two refreshes the later read wins (a ticket, as for cards). A new dictionary reads the Belirsiz
+    /// cards again, outside the lock, so their classes and Olası keys follow it (review 08 I3).
+    /// </summary>
     private async Task RefreshDefinitionsAsync(bool withBases)
     {
         if (!Touch(t => (t.Definitions, t.Reference) = (true, t.Reference || withBases)))
@@ -250,21 +270,21 @@ internal sealed partial class CatalogSearchIndex(IServiceScopeFactory scopes, Eq
             return;
         }
 
+        var read = Interlocked.Increment(ref ticket);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
         snapshots.Invalidate();
         var dictionary = await snapshots.GetAsync(db, null, null, CancellationToken.None);
-        var (categories, brands, units) = await SearchIndexLoader.ReferenceAsync(db, CancellationToken.None);
-        var (overrides, groups, members) = await SearchIndexLoader.DefinitionsAsync(db, CancellationToken.None);
+        var definitions = await SearchIndexLoader.AllDefinitionsAsync(db, dictionary, CancellationToken.None);
         var bases = withBases ? await SearchIndexLoader.BasesAsync(db, null, CancellationToken.None) : null;
+        var stale = Read(d => ReferenceEquals(d.Dictionary, dictionary) ? [] : d.Cards.Where(c => c.ParseStatus == ParseStatus.Ambiguous).ToList());
+        var readAgain = stale.ToDictionary(c => c.Id, c => (From: c, To: SearchIndexLoader.ReadAgain(c, dictionary)));
         Write(d =>
         {
-            d.SetReference(categories, brands, units);
-            d.SetDefinitions(dictionary, overrides, groups);
-            d.SetGroups(members);
+            d.Apply(definitions, read, readAgain);
             if (bases is not null)
             {
-                d.SetBases(bases);
+                d.SetBases(bases, read);
             }
         });
     }
@@ -287,21 +307,22 @@ internal sealed partial class CatalogSearchIndex(IServiceScopeFactory scopes, Eq
         return data is not null;
     }
 
+    /// <summary>The refreshes noted during a rebuild, again on the new data; each guarded, so a failure marks the index dirty (review 08 M6).</summary>
     private async Task ApplyAgainAsync(Touched missed)
     {
         if (missed.Reference || missed.Definitions)
         {
-            await RefreshDefinitionsAsync(missed.Reference);
+            await GuardAsync(() => RefreshDefinitionsAsync(missed.Reference));
         }
 
         if (missed.Bases.Count > 0)
         {
-            await RefreshBasesAsync(missed.Bases);
+            await GuardAsync(() => RefreshBasesAsync(missed.Bases));
         }
 
         if (missed.Cards.Count > 0)
         {
-            await RefreshCardsAsync(missed.Cards);
+            await GuardAsync(() => RefreshCardsAsync(missed.Cards));
         }
     }
 
@@ -387,7 +408,7 @@ internal sealed partial class CatalogSearchIndexService(ICatalogSearchIndex inde
                 {
                     await index.CheckDriftAsync(stoppingToken);
                 }
-                catch (Exception exception) when (exception is not OperationCanceledException)
+                catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
                 {
                     Failed(logger, exception);
                 }

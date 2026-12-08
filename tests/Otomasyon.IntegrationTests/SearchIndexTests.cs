@@ -115,6 +115,74 @@ public sealed class SearchIndexTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.False(await Index.CheckDriftAsync(Ct));
     }
 
+    [Fact]
+    public async Task Names_sizes_and_barcodes_written_straight_to_the_database_are_taken_in_by_the_drift_check()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("IDX-6001"));
+        var category = await admin.CreateCategoryAsync(attributes:
+        [
+            new(null, "İç çap", "mm", AttributeValueType.Number, true, true, AttributeSizeRole.Bore),
+            new(null, "Dış çap", "mm", AttributeValueType.Number, true, true, AttributeSizeRole.Outer),
+        ]);
+        var saved = await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest(
+            "IDX6001", category.Id, [new(category.Attributes[0].Id, 20, null), new(category.Attributes[1].Id, 47, null)]));
+        await Index.WaitIdleAsync();
+        Assert.False(await Index.CheckDriftAsync(Ct));
+
+        async Task WriteAsync(Func<CatalogDbContext, Task> write)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            await write(scope.ServiceProvider.GetRequiredService<CatalogDbContext>());
+        }
+
+        // Each of these bypasses the change feed and leaves the card signature as it was (review 08 M7).
+        await WriteAsync(db => db.Brands.Where(b => b.Id == setup.Brand.Id).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, "Doğrudan Marka"), Ct));
+        Assert.True(await Index.CheckDriftAsync(Ct));
+        Assert.Equal("Doğrudan Marka", Index.Read(d => d.Brands[setup.Brand.Id].Name));
+
+        await WriteAsync(db => db.BaseCodeValues.Where(v => v.BaseCodeId == saved.Id && v.AttributeId == category.Attributes[0].Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.NumberValue, 25m), Ct));
+        Assert.True(await Index.CheckDriftAsync(Ct));
+        Assert.Equal(25m, Index.Read(d => d.Base(saved.Id)!.Bore));
+
+        await WriteAsync(async db =>
+        {
+            db.Add(new ProductBarcode { Id = Guid.CreateVersion7(), ProductId = card.Id, Barcode = "IDX8696001" });
+            await db.SaveChangesAsync(Ct);
+        });
+        Assert.True(await Index.CheckDriftAsync(Ct));
+        Assert.Equal(card.Id, Index.Read(d => d.ByBarcode(IdentifierKeys.Barcode("IDX8696001"))));
+
+        Assert.False(await Index.CheckDriftAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_refresh_that_fails_when_it_is_applied_again_after_a_rebuild_marks_the_index_dirty()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("IDX-7001"));
+        var scopes = new GatedScopes(factory.Services.GetRequiredService<IServiceScopeFactory>());
+        using var index = new CatalogSearchIndex(
+            scopes, factory.Services.GetRequiredService<EquivalenceSnapshots>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<CatalogSearchIndex>.Instance);
+        await index.RebuildAsync(Ct);
+
+        // A rebuild waits at its read; a card refresh comes meanwhile and is noted; applying it again then fails (review 08 M6).
+        var held = scopes.HoldNext();
+        var rebuild = Task.Run(() => index.RebuildAsync(Ct), Ct);
+        await held.Reached.WaitAsync(Ct);
+        await index.ProductsChangedAsync([card.Id]);
+        scopes.FailNext();
+        held.Release();
+        await rebuild;
+
+        Assert.True(index.IsDirty);
+        Assert.True(await index.CheckDriftAsync(Ct));
+        Assert.False(index.IsDirty);
+    }
+
     [Theory]
     [InlineData(8)]
     [InlineData(2026)]
@@ -287,6 +355,44 @@ public sealed class SearchIndexTests(OtomasyonApiFactory factory) : IClassFixtur
             {
                 listeners.ForEach(l => l.Dispose());
             }
+        }
+    }
+
+    /// <summary>Scopes of the app; the next one can be held until released, or made to fail.</summary>
+    private sealed class GatedScopes(IServiceScopeFactory inner) : IServiceScopeFactory
+    {
+        private Hold? hold;
+        private bool fail;
+
+        public Hold HoldNext() => hold = new Hold();
+
+        public void FailNext() => fail = true;
+
+        public IServiceScope CreateScope()
+        {
+            if (Interlocked.Exchange(ref hold, null) is { } waiting)
+            {
+                waiting.Reached.Release();
+                waiting.Go.Wait();
+                return inner.CreateScope();
+            }
+
+            if (fail)
+            {
+                fail = false;
+                throw new InvalidOperationException("Veritabanına ulaşılamadı.");
+            }
+
+            return inner.CreateScope();
+        }
+
+        public sealed class Hold
+        {
+            public SemaphoreSlim Reached { get; } = new(0, 1);
+
+            public ManualResetEventSlim Go { get; } = new();
+
+            public void Release() => Go.Set();
         }
     }
 

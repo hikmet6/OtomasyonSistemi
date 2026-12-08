@@ -18,7 +18,7 @@ internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
     public static readonly Guid Depo1 = Guid.Parse("00000000-0000-0000-0000-0000000000b1");
     public static readonly Guid Magaza = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
 
-    private static readonly EquivalenceDictionary Dictionary = SeedDictionary.Seeded;
+    private readonly EquivalenceDictionary words;
 
     private readonly Dictionary<Guid, ProductStockLevels> stock = [];
     private readonly Dictionary<Guid, string> groups = [];
@@ -27,9 +27,10 @@ internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
     private long ticket;
     private int number;
 
-    public SearchWorld()
+    public SearchWorld(EquivalenceDictionary? dictionary = null)
     {
-        Data = new SearchIndexData(Dictionary);
+        words = dictionary ?? SeedDictionary.Seeded;
+        Data = new SearchIndexData(words);
         var names = new Dictionary<Guid, string>
         {
             [Rulman] = "Rulman", [SabitBilyali] = "Sabit Bilyalı", [EgikBilyali] = "Eğik Bilyalı", [SilindirikMakarali] = "Silindirik Makaralı",
@@ -41,7 +42,7 @@ internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
             n => n.Key,
             n => new CategoryInfo(
                 n.Key,
-                Dictionary.Category(n.Key)?.ParentId,
+                words.Category(n.Key)?.ParentId,
                 n.Value,
                 n.Key == Gres ? EquivalenceMode.Manual : EquivalenceMode.Automatic,
                 n.Key == Kayis ? CodeScheme.Belt : CodeScheme.Standard));
@@ -49,7 +50,7 @@ internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
             categories,
             SeedDictionary.AllBrands.ToDictionary(b => b.Key, b => new BrandInfo(b.Key, b.Value, true)),
             new Dictionary<Guid, string> { [Unit] = "Adet" });
-        Data.SetDefinitions(Dictionary, [], groups);
+        Data.SetDefinitions(words, [], groups);
     }
 
     public SearchIndexData Data { get; }
@@ -57,10 +58,10 @@ internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
     /// <summary>A card as the product writer and the index loader would keep it.</summary>
     public CardRow Card(string designation, Guid category, Guid brand, bool active = true, string? name = null, Guid? baseCodeId = null)
     {
-        var parse = DesignationParser.Parse(designation, category, brand, Dictionary);
+        var parse = DesignationParser.Parse(designation, category, brand, words);
         var status = ProductEquivalence.StatusFor(parse, baseCodeId is not null);
         var key = status == ParseStatus.Parsed ? parse.Key : null;
-        var (classes, tentative) = SearchIndexLoader.Read(designation, category, brand, status, key, Dictionary);
+        var (classes, tentative) = SearchIndexLoader.Read(designation, category, brand, status, key, words);
         var row = new CardRow(
             Guid.NewGuid(),
             $"RLM-{++number:000000}",
@@ -85,7 +86,10 @@ internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
             "TRY",
             tentative,
             1,
-            null);
+            null)
+        {
+            ReadWith = words,
+        };
         Data.Upsert(row, ++ticket);
         return row;
     }
@@ -106,14 +110,14 @@ internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
             members[card.Id] = id;
         }
 
-        Data.SetDefinitions(Dictionary, overrides, groups);
+        Data.SetDefinitions(words, overrides, groups);
         Data.SetGroups(members);
     }
 
     public void Override(CardRow a, CardRow b, EquivalenceOverrideKind kind)
     {
         overrides.Add(new OverrideRow(a.Id, b.Id, kind));
-        Data.SetDefinitions(Dictionary, overrides, groups);
+        Data.SetDefinitions(words, overrides, groups);
         Data.SetGroups(members);
     }
 
