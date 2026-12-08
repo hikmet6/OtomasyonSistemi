@@ -148,6 +148,27 @@ public sealed class DesignationParserTests
         Assert.Equal(prefix.Key, fag.Key);
     }
 
+    [Theory]
+    [InlineData("ABC6204", "A", "BC")]
+    [InlineData("XYZ6204", "X", "YZ")]
+    public void Two_heads_of_equal_count_that_both_end_in_a_series_read_as_the_search_before_review_08_did(
+        string code, string prefix, string series)
+    {
+        // A · BC and AB · C both read the head in two tokens ending in a series. The search that tried every cut kept the
+        // last one found (the shortest first token); the reading from the digits back must keep it too, or a card saved
+        // before and recomputed after would change key (review 08 fix round R6).
+        var dictionary = new TestDictionary()
+            .Add(prefix, AffixPosition.Prefix, Rulman, null).Add(code[..2], AffixPosition.Prefix, Rulman, null)
+            .Add(series, AffixPosition.Series, Rulman, null).Add(code[2..3], AffixPosition.Series, Rulman, null)
+            .Build();
+
+        var parsed = DesignationParser.Parse(code, SabitBilyali, SKF, dictionary);
+
+        Assert.Equal(
+            [(prefix, AffixPosition.Prefix), (series, AffixPosition.Series)],
+            parsed.Affixes.Where(a => a.Position != AffixPosition.Suffix).Select(a => (a.Token, a.Position)));
+    }
+
     [Fact]
     public void A_brand_prefix_counts_only_for_its_brand()
     {

@@ -289,9 +289,11 @@ internal static class DesignationParser
                     continue;
                 }
 
+                // Of equal counts, a later reading that ends in a series replaces an earlier one, even one that ends in a series
+                // too: the search that tried every cut kept the last such reading it found (review 08 fix round R6).
                 var candidate = new Node(new ParsedAffix(code.Substring(at, match.Length), position, match.Entry), rest);
                 if (best[at] is not { } current || candidate.Count < current.Count
-                    || (candidate.Count == current.Count && candidate.EndsInSeries && !current.EndsInSeries))
+                    || (candidate.Count == current.Count && candidate.EndsInSeries))
                 {
                     best[at] = candidate;
                 }
