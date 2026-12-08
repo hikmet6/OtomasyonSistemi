@@ -6,16 +6,20 @@ using Otomasyon.Modules.Catalog.Persistence;
 
 namespace Otomasyon.Modules.Catalog.Search;
 
+/// <summary>Reads the search index's data under its read lock.</summary>
+internal interface ISearchIndexReader
+{
+    /// <summary>Runs <paramref name="read"/> on the data under the read lock: it must not wait on anything.</summary>
+    T Read<T>(Func<SearchIndexData, T> read);
+}
+
 /// <summary>The search index as the search and the tests use it (issue 08).</summary>
-internal interface ICatalogSearchIndex
+internal interface ICatalogSearchIndex : ISearchIndexReader
 {
     bool IsReady { get; }
 
     /// <summary>Waits until the first build is done; false when <paramref name="timeout"/> passes first.</summary>
     Task<bool> WaitReadyAsync(TimeSpan timeout, CancellationToken cancellationToken);
-
-    /// <summary>Runs <paramref name="read"/> on the data under the read lock: it must not wait on anything.</summary>
-    T Read<T>(Func<SearchIndexData, T> read);
 
     /// <summary>Reads everything again from the database and swaps it in; searches go on with the old data meanwhile.</summary>
     Task RebuildAsync(CancellationToken cancellationToken = default);

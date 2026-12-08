@@ -265,6 +265,8 @@ internal static class DesignationParser
     /// <summary>
     /// The text before <paramref name="start"/> read as prefixes and at most one series right before the digits, using
     /// dictionary tokens only; null when it cannot be read so. Of several readings, the fewest tokens, then a series.
+    /// The best reading from each position on is worked out once, from the digits back (as <see cref="AffixSegmenter"/>
+    /// does): trying every cut made a run like <c>SSSS…</c> (S and SS both prefixes) grow as Fibonacci (review 08 I1).
     /// </summary>
     private static List<ParsedAffix>? KnownHead(string code, int start, AffixTable table)
     {
@@ -273,35 +275,63 @@ internal static class DesignationParser
             return [];
         }
 
-        List<ParsedAffix>? best = null;
-        Search(0, []);
-        return best;
-
-        void Search(int at, List<ParsedAffix> path)
+        // best[i]: the best reading of code[i..start] as a list built from its end, null when there is none.
+        var best = new Node?[start + 1];
+        best[start] = Node.End;
+        for (var at = start - 1; at >= 0; at--)
         {
             foreach (var match in table.MatchesAt(code, at, start, Heads))
             {
                 var position = match.Entry.Position;
                 var next = at + match.Length;
-                if (position == AffixPosition.Series && next != start)
+                if ((position == AffixPosition.Series && next != start) || best[next] is not { } rest)
                 {
                     continue;
                 }
 
-                var token = new ParsedAffix(code.Substring(at, match.Length), position, match.Entry);
-                if (next == start)
+                var candidate = new Node(new ParsedAffix(code.Substring(at, match.Length), position, match.Entry), rest);
+                if (best[at] is not { } current || candidate.Count < current.Count
+                    || (candidate.Count == current.Count && candidate.EndsInSeries && !current.EndsInSeries))
                 {
-                    List<ParsedAffix> head = [.. path, token];
-                    if (best is null || head.Count < best.Count || (head.Count == best.Count && position == AffixPosition.Series))
-                    {
-                        best = head;
-                    }
-                }
-                else
-                {
-                    Search(next, [.. path, token]);
+                    best[at] = candidate;
                 }
             }
+        }
+
+        return best[0]?.ToList();
+    }
+
+    /// <summary>A reading of a head from some position to the digits: a token and the reading after it.</summary>
+    private sealed class Node
+    {
+        public static readonly Node End = new(null, null);
+
+        public Node(ParsedAffix? token, Node? rest)
+        {
+            Token = token;
+            Rest = rest;
+            Count = rest is null ? 0 : rest.Count + 1;
+            EndsInSeries = rest is null ? false : rest.Rest is null ? token!.Position == AffixPosition.Series : rest.EndsInSeries;
+        }
+
+        public ParsedAffix? Token { get; }
+
+        public Node? Rest { get; }
+
+        public int Count { get; }
+
+        /// <summary>Whether the token right before the digits is a series.</summary>
+        public bool EndsInSeries { get; }
+
+        public List<ParsedAffix> ToList()
+        {
+            var list = new List<ParsedAffix>(Count);
+            for (var node = this; node.Token is not null; node = node.Rest!)
+            {
+                list.Add(node.Token);
+            }
+
+            return list;
         }
     }
 

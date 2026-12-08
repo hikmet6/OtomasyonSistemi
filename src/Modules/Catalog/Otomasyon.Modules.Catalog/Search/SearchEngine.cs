@@ -57,20 +57,24 @@ internal static class SearchEngine
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
-    public static Task<SearchResponse> SearchAsync(
-        SearchRequest request, SearchViewer viewer, ICatalogSearchIndex index, IStockAvailability stock, CancellationToken cancellationToken) =>
-        SearchAsync(request, viewer, plan => index.Read(plan), stock, cancellationToken);
-
-    /// <summary>The search over an index the caller reads (the unit tests hand one over without a lock).</summary>
+    /// <summary>
+    /// The search over an index (the unit tests hand one over without a lock). The text is read by
+    /// <see cref="QueryReader"/> outside the index's lock, on the dictionary snapshot of the moment, so a long parse
+    /// never holds a writer (and every search queued behind it) back (review 08 I1); the candidates are then found under
+    /// one short read.
+    /// </summary>
     internal static async Task<SearchResponse> SearchAsync(
         SearchRequest request,
         SearchViewer viewer,
-        Func<Func<SearchIndexData, SearchPlan>, SearchPlan> read,
+        ISearchIndexReader index,
         IStockAvailability stock,
         CancellationToken cancellationToken)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var plan = read(data => Plan(data, request));
+        var reading = index.Read(data => Prepare(data, request)) is { } prepared
+            ? QueryReader.Read(prepared.Text, prepared.Contexts, prepared.Dictionary, (category, canonical) => index.Read(d => Owns(d, category, canonical)))
+            : null;
+        var plan = index.Read(data => Plan(data, request, reading));
         var ids = plan.CandidateIds();
         IReadOnlyDictionary<Guid, ProductStockLevels> levels = viewer.StockVisible && ids.Count > 0
             ? await stock.GetAsync(ids, cancellationToken)
@@ -78,8 +82,25 @@ internal static class SearchEngine
         return Finish(plan, request, viewer, levels, started.ElapsedMilliseconds);
     }
 
-    /// <summary>Finds and pre-orders the candidates; runs under the index's read lock.</summary>
-    internal static SearchPlan Plan(SearchIndexData data, SearchRequest request)
+    /// <summary>What <see cref="QueryReader"/> needs, taken under the lock: null when the text is not read (too short, an identifier).</summary>
+    private static ReadingInput? Prepare(SearchIndexData data, SearchRequest request)
+    {
+        var text = (request.Query ?? string.Empty).Trim();
+        if (text.Length > MaxLength)
+        {
+            text = text[..MaxLength];
+        }
+
+        if (text.Length < MinLength || IsIdentifier(data, text))
+        {
+            return null;
+        }
+
+        return new ReadingInput(text, Contexts(data, request.CategoryId), data.Dictionary);
+    }
+
+    /// <summary>Finds and pre-orders the candidates; runs under the index's read lock. <paramref name="read"/> is the text as read outside it.</summary>
+    internal static SearchPlan Plan(SearchIndexData data, SearchRequest request, QueryRead? read = null)
     {
         var plan = new SearchPlan(data);
         var text = (request.Query ?? string.Empty).Trim();
@@ -114,8 +135,7 @@ internal static class SearchEngine
             return plan.Done(request);
         }
 
-        var contexts = Contexts(data, request.CategoryId);
-        var read = QueryReader.Read(text, contexts, data.Dictionary, (category, canonical) => Owns(data, category, canonical));
+        read ??= QueryReader.Read(text, Contexts(data, request.CategoryId), data.Dictionary, (category, canonical) => Owns(data, category, canonical));
         plan.PreferredBrand = read.BrandId;
         plan.Notices.AddRange(read.Notices);
         plan.NormalizedText = CodeNormalizer.Normalize(read.Text);
@@ -251,23 +271,32 @@ internal static class SearchEngine
     }
 
     /// <summary>A barcode, an internal code, an alternative code: the first kind that names a card wins.</summary>
-    private static bool Identify(SearchIndexData data, string text, CandidateFilter filter, SearchPlan plan)
+    private static bool IsIdentifier(SearchIndexData data, string text) => Identified(data, text) is not null;
+
+    /// <summary>The cards a barcode, an internal code or an alternative code names; null when none does.</summary>
+    private static (List<CardRow> Cards, SearchMatch By)? Identified(SearchIndexData data, string text)
     {
-        List<CardRow> cards;
-        SearchMatch by;
         if (data.ByBarcode(IdentifierKeys.Barcode(text)) is { } barcode && data.Card(barcode) is { } byBarcode)
         {
-            (cards, by) = ([byBarcode], SearchMatch.Barcode);
+            return ([byBarcode], SearchMatch.Barcode);
         }
-        else if (data.ByInternalCode(IdentifierKeys.InternalCode(text)) is { } internalId && data.Card(internalId) is { } byInternal)
+
+        if (data.ByInternalCode(IdentifierKeys.InternalCode(text)) is { } internalId && data.Card(internalId) is { } byInternal)
         {
-            (cards, by) = ([byInternal], SearchMatch.InternalCode);
+            return ([byInternal], SearchMatch.InternalCode);
         }
-        else if (data.ByAltCode(IdentifierKeys.AltCode(text)) is { Count: > 0 } alt)
+
+        if (data.ByAltCode(IdentifierKeys.AltCode(text)) is { Count: > 0 } alt)
         {
-            (cards, by) = ([.. alt.Select(data.Card).OfType<CardRow>().OrderBy(c => c.InternalCode, StringComparer.Ordinal)], SearchMatch.AltCode);
+            return ([.. alt.Select(data.Card).OfType<CardRow>().OrderBy(c => c.InternalCode, StringComparer.Ordinal)], SearchMatch.AltCode);
         }
-        else
+
+        return null;
+    }
+
+    private static bool Identify(SearchIndexData data, string text, CandidateFilter filter, SearchPlan plan)
+    {
+        if (Identified(data, text) is not var (cards, by))
         {
             return false;
         }
@@ -689,6 +718,9 @@ internal static class SearchEngine
             (request.BrandId is not { } brand || card.BrandId == brand)
             && (request.Classes is not { Count: > 0 } classes || classes.All(c => card.Classes.Contains(c, StringComparer.OrdinalIgnoreCase)));
     }
+
+    /// <summary>The text and what it is read with, taken from the index under its lock and read outside it.</summary>
+    private sealed record ReadingInput(string Text, IReadOnlyList<Guid> Contexts, EquivalenceDictionary Dictionary);
 
     /// <summary>A reading as the layers need it; <see cref="Anchor"/> is the card an identifier named.</summary>
     private sealed record ReadingSpec(

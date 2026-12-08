@@ -12,7 +12,7 @@ namespace Otomasyon.Modules.Catalog.Tests.Search;
 /// A search index built in memory from full codes read with the shipped dictionary, as the loader would read the cards,
 /// and a stock answer the test sets (the fake <see cref="IStockAvailability"/>).
 /// </summary>
-internal sealed class SearchWorld : IStockAvailability
+internal sealed class SearchWorld : IStockAvailability, ISearchIndexReader
 {
     public static readonly Guid Unit = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
     public static readonly Guid Depo1 = Guid.Parse("00000000-0000-0000-0000-0000000000b1");
@@ -128,7 +128,9 @@ internal sealed class SearchWorld : IStockAvailability
     public int StockCalls { get; private set; }
 
     public Task<SearchResponse> SearchAsync(SearchRequest request, bool stockVisible = true, bool priceVisible = true) =>
-        SearchEngine.SearchAsync(request, new SearchViewer(stockVisible, priceVisible), plan => plan(Data), this, TestContext.Current.CancellationToken);
+        SearchEngine.SearchAsync(request, new SearchViewer(stockVisible, priceVisible), this, this, TestContext.Current.CancellationToken);
+
+    public T Read<T>(Func<SearchIndexData, T> read) => read(Data);
 
     public Task<SearchResponse> SearchAsync(string query, Guid? branch = null, bool stockVisible = true) =>
         SearchAsync(new SearchRequest(query, branch), stockVisible);

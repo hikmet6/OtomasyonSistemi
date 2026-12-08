@@ -208,6 +208,21 @@ public sealed class QueryReaderTests
     }
 
     [Fact]
+    public void A_head_of_one_prefix_written_many_times_reads_at_once()
+    {
+        // S and SS are both prefixes for FAG: every way to cut the run used to be tried (review 08 I1).
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var read = Read("FAG " + new string('S', 60) + "6204");
+        var parse = DesignationParser.ParseReadings(new string('S', 60) + "6204", SabitBilyali, FAG, Dictionary);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"Took {watch.Elapsed}.");
+        Assert.Equal(FAG, read.BrandId);
+        Assert.Equal(ParseStatus.Parsed, parse.Status);
+        Assert.Equal(30, parse.Affixes.Count(a => a.Token == "SS"));
+    }
+
+    [Fact]
     public void Completions_list_the_suffix_tokens_that_start_with_the_text()
     {
         var table = Dictionary.TableFor(SabitBilyali, null);
