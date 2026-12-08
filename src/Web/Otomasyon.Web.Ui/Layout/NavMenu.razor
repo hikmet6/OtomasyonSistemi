@@ -8,7 +8,7 @@
     <MudNavMenu>
         <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Ana Sayfa</MudNavLink>
 
-        @if (context.User.HasPermission(CatalogPermissions.ProductsView) || CanQueryBins(context.User))
+        @if (context.User.HasPermission(CatalogPermissions.ProductsView) || CanQueryBins(context.User) || CanQuick(context.User))
         {
             <MudNavGroup Title="Stok" Icon="@Icons.Material.Filled.Warehouse" Expanded="true">
                 @if (context.User.HasPermission(CatalogPermissions.ProductsView))
@@ -18,6 +18,10 @@
                 @if (CanQueryBins(context.User))
                 {
                     <MudNavLink Href="/raf-sorgula" Icon="@Icons.Material.Filled.QrCodeScanner">Raf Sorgula</MudNavLink>
+                }
+                @if (CanQuick(context.User))
+                {
+                    <MudNavLink Href="/hizli-islem" Icon="@Icons.Material.Filled.Bolt">Hızlı İşlem</MudNavLink>
                 }
             </MudNavGroup>
         }
@@ -46,6 +50,13 @@
                 {
                     <MudNavLink Href="/hasarli" Icon="@Icons.Material.Filled.BrokenImage">Hasarlı / Bozuk</MudNavLink>
                 }
+            </MudNavGroup>
+        }
+
+        @if (context.User.HasPermission(InventoryPermissions.ReservationsView))
+        {
+            <MudNavGroup Title="Müşteri" Icon="@Icons.Material.Filled.People" Expanded="true">
+                <MudNavLink Href="/ayrilanlar" Icon="@Icons.Material.Filled.BookmarkAdded">Ayrılanlar</MudNavLink>
             </MudNavGroup>
         }
 
@@ -128,6 +139,12 @@
     /// <summary>Stok Giriş: a purchase or an adjustment entry (issue 11).</summary>
     private static bool CanEnter(System.Security.Claims.ClaimsPrincipal user) =>
         user.HasPermission(InventoryPermissions.StockEntryCreate) || user.HasPermission(InventoryPermissions.StockEntryAdjust);
+
+    /// <summary>Hızlı İşlem: any operation it offers (issue 11).</summary>
+    private static bool CanQuick(System.Security.Claims.ClaimsPrincipal user) =>
+        user.HasPermission(InventoryPermissions.StockExitSell) || user.HasPermission(InventoryPermissions.StockExitWaste)
+        || user.HasPermission(InventoryPermissions.StockExitInternalUse) || user.HasPermission(InventoryPermissions.DamagedMark)
+        || user.HasPermission(InventoryPermissions.StockMoveMove) || user.HasPermission(InventoryPermissions.ReservationsCreate);
 
     /// <summary>Raf Taşı / Düzelt (issue 11).</summary>
     private static bool CanMove(System.Security.Claims.ClaimsPrincipal user) =>

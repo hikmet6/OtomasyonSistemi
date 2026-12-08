@@ -1,0 +1,374 @@
+@page "/hizli-islem"
+@attribute [Authorize]
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject IReservationsClient Reservations
+@inject IStockClient Stock
+@inject LocationPreference Location
+
+<PageTitle>Hızlı İşlem</PageTitle>
+
+@* The phone flow of issue 11: 1) the shelf (typed or its QR label), 2) a product on it (or searched), 3) how many, 4) the
+   operation; what the operation still needs (customer, reason, target shelf) is asked as one question. A new entry is not
+   here (it needs a supplier): Stok Giriş. *@
+<MudText Typo="Typo.h4" Class="mb-2">Hızlı İşlem</MudText>
+
+@if (actions.Count == 0 && !session.Loading)
+{
+    <MudAlert Severity="Severity.Warning">Hızlı işlem yapabileceğiniz bir yetkiniz yok.</MudAlert>
+}
+else
+{
+    <MudStack Spacing="2" Class="op-quick">
+        <OperationLocationSelect Session="session" OnChanged="ResetBin" Disabled="busy" />
+
+        <MudText Typo="Typo.h6">1) Raf</MudText>
+        <MudTextField T="string" @bind-Value="binText" Immediate="true" OnKeyDown="BinKeyAsync" Label="Raf kodu ya da etiket" Placeholder="AA01, gelenler ya da B:DEPO1:AA01"
+                      Variant="Variant.Outlined" Class="binquery-input" MaxLength="100" UserAttributes="binAttributes" AutoFocus="true"
+                      Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" OnAdornmentClick="LoadBinAsync"
+                      Error="@(binError is not null)" ErrorText="@binError" />
+        @if (loadingBin)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+
+        @if (saved is not null)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true">Kaydedildi: @saved</MudAlert>
+        }
+
+        @if (bin is { } shelf)
+        {
+            <MudText Typo="Typo.subtitle1"><b>@session.Lookups.BranchCode(shelf.BranchId) · @OperationTexts.BinName(shelf)</b> · @rows.Count kalem</MudText>
+
+            <MudText Typo="Typo.h6">2) Ürün</MudText>
+            @if (rows.Count == 0)
+            {
+                <MudText Typo="Typo.body2">Bu rafta stok yok</MudText>
+            }
+            @foreach (var row in rows)
+            {
+                var chosen = row == chosenRow;
+                <MudPaper Outlined="true" Class="@("search-row pa-2" + (chosen ? " mud-theme-primary" : string.Empty))" @onclick="() => ChooseRowAsync(row)"
+                          tabindex="0" role="button" @onkeydown="args => RowKeyAsync(args, row)">
+                    <div class="search-row-main">
+                        <MudText Typo="Typo.body1"><b>@row.Designation</b></MudText>
+                        <MudText Typo="Typo.caption">@row.InternalCode · @session.Lookups.ConditionName(row.ConditionId) · Giriş @OperationTexts.Date(row.ReceiptDate)</MudText>
+                    </div>
+                    <div class="search-row-side">
+                        <MudText Typo="Typo.body1"><b>@SearchNames.Number(row.Quantity)</b></MudText>
+                    </div>
+                </MudPaper>
+            }
+            @if (chosenRow is null)
+            {
+                <ProductPicker Value="line.Product" ValueChanged="ProductSearched" BranchId="shelf.BranchId" Placeholder="ya da ürünü arayın / barkod okutun" />
+            }
+            else
+            {
+                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="ClearProduct">Başka ürün seç</MudButton>
+            }
+
+            @if (line.Product is { } product)
+            {
+                <MudText Typo="Typo.h6">3) Adet</MudText>
+                <QuantityField Form="product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId" Large="true"
+                               Error="@(OperationTexts.LineError(failure, 0, "quantity") ?? OperationTexts.LineError(failure, 0, "productId"))" />
+
+                <MudText Typo="Typo.h6">4) İşlem</MudText>
+                <div class="op-quick-actions">
+                    <MudGrid Spacing="1">
+                        @foreach (var action in actions)
+                        {
+                            <MudItem xs="6" sm="4">
+                                <MudButton FullWidth="true" Variant="@(chosenAction == action ? Variant.Filled : Variant.Outlined)" Color="Color.Primary"
+                                           Disabled="@(busy || (action == QuickAction.Reserve && !session.ReservedAreaOpen))" OnClick="() => ChooseActionAsync(action)">
+                                    @NameOf(action)
+                                </MudButton>
+                            </MudItem>
+                        }
+                    </MudGrid>
+                </div>
+                @if (actions.Contains(QuickAction.Reserve) && !session.ReservedAreaOpen)
+                {
+                    <MudText Typo="Typo.caption">Bu lokasyonda Ayrılanlar alanı kapalı.</MudText>
+                }
+
+                @if (chosenAction is { } act)
+                {
+                    @if (act is QuickAction.Sale or QuickAction.Reserve)
+                    {
+                        <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" @bind-Value="customer" Error="@OperationTexts.FieldError(failure, "partyId")" />
+                    }
+                    @if (act == QuickAction.Waste)
+                    {
+                        <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined"
+                                   Error="@(OperationTexts.FieldError(failure, "reasonId") is not null)" ErrorText="@OperationTexts.FieldError(failure, "reasonId")">
+                            @foreach (var reason in wasteReasons)
+                            {
+                                <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                        @if (wasteReasons.FirstOrDefault(r => r.Id == reasonId) is { RequiresNote: true })
+                        {
+                            <MudTextField T="string" @bind-Value="note" Label="Açıklama (bu gerekçede zorunlu)" MaxLength="500" Variant="Variant.Outlined"
+                                          Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
+                        }
+                    }
+                    @if (act == QuickAction.Move)
+                    {
+                        <BinPicker @bind-Value="line.ToBin" BranchId="shelf.BranchId" BranchCode="@session.Lookups.BranchCode(shelf.BranchId)" Label="Hedef raf"
+                                   Error="@OperationTexts.LineError(failure, 0, "toBinId")" />
+                    }
+                    <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true" Class="op-save" Disabled="busy" OnClick="SaveAsync">
+                        @(busy ? "Kaydediliyor…" : $"{NameOf(act)} · kaydet")
+                    </MudButton>
+                }
+            }
+        }
+
+        <MudText Typo="Typo.caption">Yeni mal girişi tedarikçi ister: <MudLink Href="/stok-giris">Stok Giriş</MudLink>.</MudText>
+    </MudStack>
+}
+
+@code {
+    private const int Take = 100;
+
+    private static readonly string[] shownElsewhere = ["partyId", "reasonId", "note"];
+
+    private static readonly Dictionary<string, object?> binAttributes = new()
+    {
+        ["enterkeyhint"] = "search",
+        ["autocomplete"] = "off",
+        ["autocapitalize"] = "characters",
+        ["spellcheck"] = "false",
+    };
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private OperationSession session = null!;
+    private readonly IdempotencyKeyHolder keys = new();
+    private List<QuickAction> actions = [];
+    private IReadOnlyList<StockReasonInfo> wasteReasons = [];
+    private string binText = string.Empty;
+    private string? binError;
+    private bool loadingBin;
+    private BinInfo? bin;
+    private List<BinContentRow> rows = [];
+    private BinContentRow? chosenRow;
+    private OperationLineModel line = new();
+    private QuickAction? chosenAction;
+    private PartyListItem? customer;
+    private Guid? reasonId;
+    private string? note;
+    private ApiResult? failure;
+    private string? saved;
+    private bool busy;
+
+    private enum QuickAction
+    {
+        Sale,
+        Waste,
+        InternalUse,
+        Damage,
+        Move,
+        Reserve,
+    }
+
+    private static string NameOf(QuickAction action) => action switch
+    {
+        QuickAction.Sale => "Sat",
+        QuickAction.Waste => "Fire",
+        QuickAction.InternalUse => "İç kullanım",
+        QuickAction.Damage => "Hasarlıya al",
+        QuickAction.Move => "Raf taşı",
+        _ => "Ayır",
+    };
+
+    private static string PermissionOf(QuickAction action) => action switch
+    {
+        QuickAction.Sale => InventoryPermissions.StockExitSell,
+        QuickAction.Waste => InventoryPermissions.StockExitWaste,
+        QuickAction.InternalUse => InventoryPermissions.StockExitInternalUse,
+        QuickAction.Damage => InventoryPermissions.DamagedMark,
+        QuickAction.Move => InventoryPermissions.StockMoveMove,
+        _ => InventoryPermissions.ReservationsCreate,
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = new OperationSession(Inventory, Operations, Location);
+        var user = (await AuthState).User;
+        actions = [.. Enum.GetValues<QuickAction>().Where(a => user.HasPermission(PermissionOf(a)))];
+        await session.LoadAsync();
+        wasteReasons = actions.Contains(QuickAction.Waste) ? await session.ReasonsAsync(StockReasonScope.Waste) : [];
+    }
+
+    private async Task BinKeyAsync(KeyboardEventArgs args)
+    {
+        if (args.Key is "Enter" or "NumpadEnter")
+        {
+            await LoadBinAsync();
+        }
+    }
+
+    /// <summary>The shelf of a code or a label (Raf Sorgula's reading and messages); a label of another location the user may operate at moves the form there.</summary>
+    private async Task LoadBinAsync()
+    {
+        saved = null;
+        var (label, error) = BinInput.Read(binText, session.Branch?.Code);
+        if (error == BinInput.OtherLocation && BinLabel.TryParse(binText, out var branchCode, out _)
+            && session.Branches.FirstOrDefault(b => b.Code == branchCode) is { } other)
+        {
+            await session.ChooseAsync(other.BranchId);
+            (label, error) = BinInput.Read(binText, other.Code);
+        }
+
+        if (label is null)
+        {
+            binError = error;
+            return;
+        }
+
+        binError = null;
+        loadingBin = true;
+        var found = await Inventory.ResolveBinAsync(label);
+        if (!found.Succeeded)
+        {
+            loadingBin = false;
+            binError = found.ErrorText;
+            ResetBin();
+            return;
+        }
+
+        if (session.Branch?.BranchId != found.Value!.BranchId)
+        {
+            if (session.Branches.FirstOrDefault(b => b.BranchId == found.Value.BranchId) is null)
+            {
+                loadingBin = false;
+                binError = "Bu lokasyonda işlem yetkiniz yok.";
+                return;
+            }
+
+            await session.ChooseAsync(found.Value.BranchId);
+        }
+
+        bin = found.Value;
+        binText = OperationTexts.BinName(bin);
+        await LoadRowsAsync();
+        loadingBin = false;
+    }
+
+    private async Task LoadRowsAsync()
+    {
+        if (bin is null)
+        {
+            return;
+        }
+
+        var page = await Stock.GetBinContentsAsync(bin.Id, 0, Take);
+        rows = page.Succeeded ? [.. page.Value!.Rows.Where(r => r.Document.IsNone)] : [];
+        binError = page.Succeeded ? null : page.ErrorText;
+    }
+
+    private void ResetBin()
+    {
+        bin = null;
+        rows = [];
+        ClearProduct();
+    }
+
+    private async Task ChooseRowAsync(BinContentRow row)
+    {
+        chosenRow = row;
+        var form = await Operations.GetFormAsync(row.ProductId);
+        line = new OperationLineModel { Product = form.Value, FromBin = bin, FromBatchId = row.BatchId, FromConditionId = row.ConditionId };
+        failure = form.Succeeded ? null : form;
+    }
+
+    private async Task RowKeyAsync(KeyboardEventArgs args, BinContentRow row)
+    {
+        if (args.Key is "Enter" or " ")
+        {
+            await ChooseRowAsync(row);
+        }
+    }
+
+    private void ProductSearched(ProductStockForm? form)
+    {
+        chosenRow = null;
+        line = new OperationLineModel { Product = form, FromBin = bin };
+    }
+
+    private void ClearProduct()
+    {
+        chosenRow = null;
+        line = new OperationLineModel();
+        chosenAction = null;
+        failure = null;
+    }
+
+    private Task ChooseActionAsync(QuickAction action)
+    {
+        chosenAction = action;
+        failure = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy || chosenAction is not { } action || bin is null || line.Product is not { } product)
+        {
+            return;
+        }
+
+        var source = new OperationLine(product.ProductId, line.Quantity ?? 0, line.UnitId,
+            FromBinId: bin.Id, FromBatchId: line.FromBatchId, FromConditionId: line.FromConditionId,
+            ToBinId: action == QuickAction.Move ? line.ToBin?.Id : null);
+        busy = true;
+        failure = null;
+        StockOperationResult? written;
+        if (action == QuickAction.Reserve)
+        {
+            var request = new CreateReservationRequest(null, bin.BranchId, customer?.Id ?? Guid.Empty, null, null, [source]);
+            var result = await Reservations.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
+            written = result.Value?.Operation;
+            failure = result.Succeeded ? null : result;
+        }
+        else
+        {
+            var kind = action switch
+            {
+                QuickAction.Sale => StockOperationKind.Sale,
+                QuickAction.Waste => StockOperationKind.Waste,
+                QuickAction.InternalUse => StockOperationKind.InternalUse,
+                QuickAction.Damage => StockOperationKind.Damage,
+                _ => StockOperationKind.Move,
+            };
+            var request = new StockOperationRequest(
+                null, [source], bin.BranchId,
+                PartyId: action == QuickAction.Sale ? customer?.Id : null,
+                ReasonId: action == QuickAction.Waste ? reasonId : null,
+                Note: action == QuickAction.Waste && !string.IsNullOrWhiteSpace(note) ? note.Trim() : null);
+            var result = await Operations.PostAsync(kind, request with { IdempotencyKey = keys.KeyFor(request) });
+            written = result.Value;
+            failure = result.Succeeded ? null : result;
+        }
+
+        busy = false;
+        if (written is null)
+        {
+            return;
+        }
+
+        // Back to the shelf: what it now holds, ready for the next product.
+        keys.Succeeded();
+        saved = $"{NameOf(action)} · {product.Designation} · {OperationTexts.Summary(written, session.BinCode, session.Lookups, _ => line.BaseUnitName)}";
+        ClearProduct();
+        reasonId = null;
+        note = null;
+        await LoadRowsAsync();
+    }
+}
