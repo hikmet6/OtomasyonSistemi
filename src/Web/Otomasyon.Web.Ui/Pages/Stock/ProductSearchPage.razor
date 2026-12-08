@@ -368,7 +368,7 @@ else
     private async Task MoreAsync(GroupView group, SearchLayerView layer)
     {
         layer.Loading = true;
-        var result = await Search.SearchAsync(Query() with { Layer = layer.Layer, Group = groups.IndexOf(group), Skip = layer.Cards.Count });
+        var result = await Search.SearchAsync(Query() with { Layer = layer.Layer, Group = groups.IndexOf(group), Skip = layer.Skip });
         layer.Loading = false;
         error = layer.Take(result);
     }

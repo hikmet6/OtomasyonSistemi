@@ -20,11 +20,17 @@ public sealed class SearchLayerView(SearchLayerResult layer)
 
     public List<SearchCard> Cards { get; } = [.. layer.Cards];
 
+    /// <summary>
+    /// Where the next page starts on the server: every card the server sent, shown or not. A page made only of cards shown
+    /// already (the order moved) still moves it on, so the next click does not ask for the same page (review 08 fix round R8).
+    /// </summary>
+    public int Skip { get; private set; } = layer.Cards.Count;
+
     public bool Loading { get; set; }
 
     public bool Exhausted { get; private set; }
 
-    public bool HasMore => !Exhausted && Cards.Count < Kept;
+    public bool HasMore => !Exhausted && Skip < Kept;
 
     /// <summary>How many are shown of how many can be: "30 / 1000+" when the server keeps only the first 1000.</summary>
     public string Count => Truncated ? $"{Cards.Count} / {Kept}+" : $"{Cards.Count} / {Total}";
@@ -43,6 +49,8 @@ public sealed class SearchLayerView(SearchLayerResult layer)
             Exhausted = true;
             return null;
         }
+
+        Skip += page.Cards.Count;
 
         // A card shown already (the order moved between pages: a stock change) is not shown twice.
         Cards.AddRange(page.Cards.Where(c => Cards.All(shown => shown.Id != c.Id)));

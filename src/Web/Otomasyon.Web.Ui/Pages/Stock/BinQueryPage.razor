@@ -1,5 +1,6 @@
 @page "/raf-sorgula"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.BinsView)]
+@implements IDisposable
 @inject IInventoryClient Inventory
 @inject IStockClient Stock
 @inject ICatalogClient Catalog
@@ -236,4 +237,7 @@
             OpenProduct(row);
         }
     }
+
+    /// <summary>Leaving the page cancels a scan still running (review 08 fix round R7).</summary>
+    public void Dispose() => query?.Dispose();
 }

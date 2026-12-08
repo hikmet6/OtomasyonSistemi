@@ -57,4 +57,19 @@ public sealed class SearchLayerViewTests
         Assert.Null(view.Take(Page([])));
         Assert.False(view.HasMore);
     }
+
+    [Fact]
+    public void A_page_of_cards_shown_already_still_moves_the_next_page_on()
+    {
+        // Review 08 fix round R8: a stock change reorders the layer and a page brings back only cards shown already; the
+        // next "more" asks past it instead of for the same page again.
+        var view = View(shown: 3, total: 2142, kept: 1000);
+        Assert.Equal(3, view.Skip);
+
+        Assert.Null(view.Take(Page([view.Cards[0], view.Cards[2]])));
+
+        Assert.Equal(3, view.Cards.Count);
+        Assert.Equal(5, view.Skip);
+        Assert.True(view.HasMore);
+    }
 }

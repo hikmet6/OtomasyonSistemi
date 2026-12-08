@@ -11,7 +11,7 @@ namespace Otomasyon.Web.Ui.Search;
 public sealed class BinQuery(
     Func<string, CancellationToken, Task<ApiResult<BinInfo>>> resolve,
     Func<Guid, int, int, CancellationToken, Task<ApiResult<BinContents>>> contents,
-    int pageSize)
+    int pageSize) : IDisposable
 {
     public const string TimedOut = "Sunucu yanıt vermedi; yeniden deneyin.";
 
@@ -29,6 +29,21 @@ public sealed class BinQuery(
     public string? Error { get; private set; }
 
     public bool HasMore => Bin is not null && Rows.Count < Total;
+
+    /// <summary>
+    /// The page is gone (review 08 fix round R7): the call in flight is cancelled and its answer dropped like that of a
+    /// superseded load; nothing more is asked.
+    /// </summary>
+    public void Dispose()
+    {
+        generation++;
+        if (running is { } source)
+        {
+            running = null;
+            source.Cancel();
+            source.Dispose();
+        }
+    }
 
     /// <summary>Opens the bin of a label: its first page. Returns false when a newer load took its place.</summary>
     public async Task<bool> LoadAsync(string label)

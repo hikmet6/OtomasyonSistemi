@@ -94,6 +94,25 @@ public sealed class BinQueryTests
         Assert.False(query.HasMore);
     });
 
+    [Fact]
+    public Task Leaving_the_page_cancels_the_scan_in_flight_and_drops_its_answer() => Outside(async () =>
+    {
+        // Review 08 fix round R7: the page disposes its query, so a scan still running does not finish into a dead page.
+        var query = Query();
+        var bin = Bin("AA01");
+        var load = query.LoadAsync("B:DEPO1:AA01");
+        Answer(resolves, "B:DEPO1:AA01", bin);
+
+        query.Dispose();
+        Answer(pages, (bin.Id, 0), Contents(bin, 1, "RLM-000001"));
+
+        Assert.False(await load);
+        Assert.True(tokens[^1].IsCancellationRequested);
+        Assert.Empty(query.Rows);
+        await query.MoreAsync();
+        Assert.Empty(query.Rows);
+    });
+
     /// <summary>Without a synchronization context an answer runs the waiting load on at once, so the order of the steps is the test's.</summary>
     private static Task Outside(Func<Task> test) => Task.Run(test, TestContext.Current.CancellationToken);
 
