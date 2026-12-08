@@ -83,3 +83,11 @@ GLOSSARY: Ayırma, Ayrılanlar, Hasarlı, Muhafaza Durumu, Cari
   - Ayrıntı sayfası, kullanıcının yalnız görüntüleyebildiği lokasyonda işlem düğmelerini göstermez.
   - İstemci zaman aşımı "Sunucuya ulaşılamadı" der ve formun anahtarı korunur.
   - Menü, bir stok sayfasını ancak o sayfanın okuduğu raf ve stok görüntüleme yetkisiyle birlikte gösterir.
+
+**2026-12-08 — 11 inceleme düzeltmeleri, ikinci tur (Fix round 2, `fd03f6a..`; rapor `task-11-report.md` › Fix round 2).**
+- **Gerekçeli bir işlemin tekrarı.** Tekrar, anahtarın kaydettiği gerekçe metniyle kurulur; adı sonradan değişen gerekçe tekrarı 409'a çevirmez. Gerekçe özete kimliğiyle girer, bu yüzden aynı anahtarla başka bir gerekçe 409 alır.
+- **Ürün ekleme tekrarı.** `/lines` yalnız bu ayırmaya ürün eklemiş bir anahtarı tekrar sayar; başka bir anahtar 409 alır.
+- **Ayırma özeti** (`/summary`, 16'nın Bekleyen İşler'i), saymadan önce bakiyesi bitmiş açık ayırmaları kapatır.
+- **Tarih seçicileri.** "Bugün" İstanbul'a göre sayılır (sunucu gibi). Süre uzat yalnız gönderilebilecek bir gün önerir; son gün zaten bir yıl ilerideyse düğme görünmez.
+- **Miktar kutuları.** Teslim et ve İptal et pencereleri "3,000" yerine "3" gösterir.
+- **Lokasyon.** Stok formları, aramada "Tüm lokasyonlar" seçilmiş olsa bile hatırlanan ya da cihazın lokasyonuyla açılır. "Lokasyonu seçin." ilk açılışta değil, kutuya dokunulduktan sonra görünür.
