@@ -61,9 +61,11 @@ internal sealed partial class ReservationService(
             return OperationProblem.Invalid("note", $"Not en çok {ReservationRules.NoteLength} karakter olabilir.");
         }
 
+        // A form sent again under its key is answered from what it wrote, whatever changed since (review 11, M2).
+        var replaying = await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken) is not null;
         var today = IstanbulDate.Today(clock);
         var expiresAt = request.ExpiresAt ?? ReservationRules.DefaultExpiry(today);
-        if (ReservationRules.CheckExpiry(expiresAt, today) is { } past)
+        if (!replaying && ReservationRules.CheckExpiry(expiresAt, today) is { } past)
         {
             return OperationProblem.Invalid("expiresAt", past);
         }
@@ -77,7 +79,7 @@ internal sealed partial class ReservationService(
             request.BranchId == Guid.Empty ? null : request.BranchId,
             request.PartyId == Guid.Empty ? null : request.PartyId,
             Note: note);
-        var prepared = await operations.PrepareAsync(OperationRules.For(StockOperation.Reserve), form, document, cancellationToken);
+        var prepared = await operations.PrepareAsync(OperationRules.For(StockOperation.Reserve), form, document, cancellationToken, replaying);
         if (prepared.Problem is { } problem)
         {
             return problem;
@@ -127,7 +129,10 @@ internal sealed partial class ReservationService(
     /// <summary>Adds products to an open reservation: another Reserve movement under the same document.</summary>
     public async Task<ReservationOutcome> AddLinesAsync(Guid id, AddReservationLinesRequest request, CancellationToken cancellationToken)
     {
-        var (reservation, problem) = await OpenAsync(id, cancellationToken);
+        // Products added before under this key are answered from that movement, even after the reservation closed (M2).
+        var keyed = await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken);
+        var replaying = keyed is { DocumentKind: DocumentKind.Reservation } && keyed.DocumentId == id;
+        var (reservation, problem) = await OpenAsync(id, cancellationToken, mustBeOpen: !replaying);
         if (problem is not null)
         {
             return problem;
@@ -135,7 +140,7 @@ internal sealed partial class ReservationService(
 
         var form = new StockOperationRequest(request.IdempotencyKey, request.Lines, reservation!.BranchId, reservation.PartyId);
         var prepared = await operations.PrepareAsync(
-            OperationRules.For(StockOperation.Reserve), form, new DocumentRef(DocumentKind.Reservation, id), cancellationToken);
+            OperationRules.For(StockOperation.Reserve), form, new DocumentRef(DocumentKind.Reservation, id), cancellationToken, replaying);
         if (prepared.Problem is { } invalid)
         {
             return invalid;
@@ -147,9 +152,9 @@ internal sealed partial class ReservationService(
 
     /// <summary>
     /// The reservation to change: it exists (404), the caller sees its location (403; the posting checks İşlem), and,
-    /// with its state repaired against the balance, it is still open (400).
+    /// with its state repaired against the balance, it is still open (400) unless <paramref name="mustBeOpen"/> is false.
     /// </summary>
-    private async Task<(Reservation? Value, OperationProblem? Problem)> OpenAsync(Guid id, CancellationToken cancellationToken)
+    private async Task<(Reservation? Value, OperationProblem? Problem)> OpenAsync(Guid id, CancellationToken cancellationToken, bool mustBeOpen = true)
     {
         var reservation = await db.Reservations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
         if (reservation is null)
@@ -163,7 +168,7 @@ internal sealed partial class ReservationService(
         }
 
         reservation = await RepairedAsync(id, cancellationToken);
-        return reservation!.ClosedAt is null ? (reservation, null) : (null, OperationProblem.Invalid("reservation", ReservationRules.ClosedMessage));
+        return reservation!.ClosedAt is null || !mustBeOpen ? (reservation, null) : (null, OperationProblem.Invalid("reservation", ReservationRules.ClosedMessage));
     }
 
     private async Task<ReservationOutcome> AnsweredAsync(Guid id, StockOperationResult operation, bool created, CancellationToken cancellationToken)

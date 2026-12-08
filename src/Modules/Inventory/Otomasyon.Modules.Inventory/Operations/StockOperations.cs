@@ -52,6 +52,9 @@ internal sealed record OperationOutcome(StockOperationResult? Result, OperationP
 /// <summary>A form turned into a posting: the request for the engine, who posts it, and the location it happens at.</summary>
 internal sealed record PreparedOperation(PostingRequest Request, PostingActor Actor, Guid BranchId);
 
+/// <summary>The movement an idempotency key wrote: its kind and the document it names.</summary>
+internal sealed record KeyedMovement(Guid Id, MovementKind Kind, DocumentKind DocumentKind, Guid DocumentId);
+
 /// <summary>
 /// The stock forms of issue 11 on top of the posting engine (ADR 0007). One path for every operation, steered by its
 /// row in <see cref="OperationRules"/>: the form's shape is checked, the reason, customer, supplier and location are
@@ -67,7 +70,8 @@ internal sealed partial class StockOperations(
     IBranchDirectory branches,
     ICurrentUser user,
     IHttpContextAccessor http,
-    IAuthorizationService authorization)
+    IAuthorizationService authorization,
+    ICompanyDirectory company)
 {
     public const string NotCustomerMessage = "Müşteri olarak işaretli bir cari seçin.";
 
@@ -79,8 +83,28 @@ internal sealed partial class StockOperations(
 
     public async Task<OperationOutcome> RunAsync(StockOperation operation, StockOperationRequest request, CancellationToken cancellationToken)
     {
-        var prepared = await PrepareAsync(OperationRules.For(operation), request, default, cancellationToken);
+        var replaying = await FindKeyedAsync(request.IdempotencyKey, cancellationToken) is not null;
+        var prepared = await PrepareAsync(OperationRules.For(operation), request, default, cancellationToken, replaying);
         return prepared.Problem is { } problem ? problem : await PostAsync(prepared.Value!, cancellationToken);
+    }
+
+    /// <summary>
+    /// The movement a key already wrote, or null. A form sent again under its key is answered by the engine from that
+    /// movement (the same body: the first result; another body: 409), so it is not held to what changed since (review 11,
+    /// M2): a reason retired, a customer made passive or Ayrılanlar turned off meanwhile does not refuse it.
+    /// </summary>
+    public async Task<KeyedMovement?> FindKeyedAsync(string? key, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return null;
+        }
+
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        return await db.StockMovements.AsNoTracking()
+            .Where(m => m.CompanyId == companyId && m.IdempotencyKey == key)
+            .Select(m => new KeyedMovement(m.Id, m.Kind, m.DocumentKind, m.DocumentId))
+            .SingleOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>Posts a prepared operation and turns the engine's answer into the endpoint's.</summary>
@@ -92,10 +116,12 @@ internal sealed partial class StockOperations(
 
     /// <summary>
     /// Checks a form and builds its posting; <paramref name="document"/> is the document the target area carries (a
-    /// reservation). Nothing is written here.
+    /// reservation). Nothing is written here. A form <paramref name="replaying"/> its key is built as it was the first
+    /// time and not held to today's state (a reason retired, a customer or supplier made passive, Ayrılanlar turned off):
+    /// the engine answers it from the movement the key wrote, or refuses another body under the key.
     /// </summary>
     public async Task<(PreparedOperation? Value, OperationProblem? Problem)> PrepareAsync(
-        OperationSpec spec, StockOperationRequest request, DocumentRef document, CancellationToken cancellationToken)
+        OperationSpec spec, StockOperationRequest request, DocumentRef document, CancellationToken cancellationToken, bool replaying = false)
     {
         if (OperationRules.Check(spec, request) is { } shape)
         {
@@ -106,13 +132,13 @@ internal sealed partial class StockOperations(
         if (request.ReasonId is { } reasonId)
         {
             var reason = await db.StockReasons.AsNoTracking()
-                .SingleOrDefaultAsync(r => r.Id == reasonId && r.IsActive && r.Scope == spec.ReasonScope, cancellationToken);
+                .SingleOrDefaultAsync(r => r.Id == reasonId && (r.IsActive || replaying) && r.Scope == spec.ReasonScope, cancellationToken);
             if (reason is null)
             {
                 return (null, OperationProblem.Invalid("reasonId", ReasonNotFoundMessage));
             }
 
-            if (StockReasonRules.CheckNote(reason.RequiresNote, reason.Name, request.Note) is { } note)
+            if (!replaying && StockReasonRules.CheckNote(reason.RequiresNote, reason.Name, request.Note) is { } note)
             {
                 return (null, OperationProblem.Invalid(note));
             }
@@ -120,7 +146,7 @@ internal sealed partial class StockOperations(
             reasonText = StockReasonRules.Text(reason.Name, request.Note);
         }
 
-        if (spec.Customer != FieldRule.Forbidden && request.PartyId is { } partyId)
+        if (spec.Customer != FieldRule.Forbidden && request.PartyId is { } partyId && !replaying)
         {
             var party = await parties.FindAsync(partyId, cancellationToken);
             if (party is null)
@@ -139,7 +165,7 @@ internal sealed partial class StockOperations(
             }
         }
 
-        if (request.SupplierId is { } supplierId && await parties.FindAsync(supplierId, cancellationToken) is not { IsSupplier: true, IsActive: true })
+        if (request.SupplierId is { } supplierId && !replaying && await parties.FindAsync(supplierId, cancellationToken) is not { IsSupplier: true, IsActive: true })
         {
             return (null, OperationProblem.Invalid("supplierId", SupplierMessage));
         }
@@ -159,7 +185,7 @@ internal sealed partial class StockOperations(
         Guid? area = null;
         if (spec.Target is TargetRule.Damaged or TargetRule.Reserved)
         {
-            if (spec.Target == TargetRule.Reserved && !branch.HasReservedArea)
+            if (spec.Target == TargetRule.Reserved && !branch.HasReservedArea && !replaying)
             {
                 return (null, OperationProblem.Invalid("branchId", ReservationRules.ClosedAreaMessage));
             }

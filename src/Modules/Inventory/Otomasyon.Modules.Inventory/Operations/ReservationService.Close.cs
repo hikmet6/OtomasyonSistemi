@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -10,6 +11,9 @@ internal sealed partial class ReservationService
     public const string NotInReservationMessage = "Bu ürün bu ayırmada yok.";
 
     public const string NoReturnShelfMessage = "Geri alınacak rafı seçin.";
+
+    /// <summary>What a form of "all that is left" (no lines) adds to its body under its key, so it differs from one of named lines.</summary>
+    private const string WholeRestFingerprint = "lines:rest";
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
@@ -20,13 +24,16 @@ internal sealed partial class ReservationService
     /// </summary>
     public async Task<ReservationOutcome> DeliverAsync(Guid id, DeliverReservationRequest request, CancellationToken cancellationToken)
     {
-        var (answer, reservation, detail, replaying) = await StartAsync(id, request.IdempotencyKey, request.Lines is null, cancellationToken);
+        var (answer, reservation, detail, stored) = await StartAsync(id, request.IdempotencyKey, MovementKind.Deliver, cancellationToken);
         if (answer is not null)
         {
             return answer;
         }
 
-        var wanted = request.Lines ?? [.. detail!.Lines.Where(l => l.Remaining > 0).Select(l => new DeliverLine(l.ProductId, l.Remaining))];
+        var replaying = stored is not null;
+        var wanted = request.Lines ?? (replaying
+            ? [.. Rebuilt(stored!).Select(l => new DeliverLine(l.ProductId, l.Quantity))]
+            : [.. detail!.Lines.Where(l => l.Remaining > 0).Select(l => new DeliverLine(l.ProductId, l.Remaining))]);
         if (!replaying && CheckLeft(detail!, wanted.Select(l => (l?.ProductId ?? Guid.Empty, l?.Quantity ?? 0m)).ToList()) is { } left)
         {
             return left;
@@ -38,7 +45,7 @@ internal sealed partial class ReservationService
             reservation!.BranchId,
             reservation.PartyId,
             Note: request.Note);
-        return await PostAsync(id, StockOperation.Deliver, form, cancellationToken);
+        return await PostAsync(id, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken);
     }
 
     /// <summary>
@@ -49,19 +56,24 @@ internal sealed partial class ReservationService
     /// </summary>
     public async Task<ReservationOutcome> CancelAsync(Guid id, CancelReservationRequest request, CancellationToken cancellationToken)
     {
-        var (answer, reservation, detail, replaying) = await StartAsync(id, request.IdempotencyKey, request.Lines is null, cancellationToken);
+        var (answer, reservation, detail, stored) = await StartAsync(id, request.IdempotencyKey, MovementKind.Unreserve, cancellationToken);
         if (answer is not null)
         {
             return answer;
         }
 
-        var wanted = request.Lines ?? [.. detail!.Lines.Where(l => l.Remaining > 0).Select(l => new ReturnLine(l.ProductId, l.Remaining))];
+        var replaying = stored is not null;
+        var wanted = request.Lines ?? (replaying
+            ? [.. Rebuilt(stored!).Select(l => new ReturnLine(l.ProductId, l.Quantity, l.ToBinId))]
+            : [.. detail!.Lines.Where(l => l.Remaining > 0).Select(l => new ReturnLine(l.ProductId, l.Remaining))]);
         if (!replaying && CheckLeft(detail!, wanted.Select(l => (l?.ProductId ?? Guid.Empty, l?.Quantity ?? 0m)).ToList()) is { } left)
         {
             return left;
         }
 
+        // A form sent again goes back to the shelves it chose the first time, not to today's suggestion.
         var suggested = detail!.Lines.ToDictionary(l => l.ProductId, l => l.SuggestedReturnBinId);
+        var chosen = replaying ? Rebuilt(stored!).ToDictionary(l => l.ProductId, l => l.ToBinId) : [];
         var lines = new List<OperationLine>(wanted.Count);
         for (var i = 0; i < wanted.Count; i++)
         {
@@ -70,7 +82,7 @@ internal sealed partial class ReservationService
                 return OperationProblem.Invalid("lines", "Boş satır gönderilemez.");
             }
 
-            var target = wanted[i].ToBinId ?? suggested.GetValueOrDefault(wanted[i].ProductId);
+            var target = wanted[i].ToBinId ?? chosen.GetValueOrDefault(wanted[i].ProductId) ?? suggested.GetValueOrDefault(wanted[i].ProductId);
             if (target is null)
             {
                 return OperationProblem.Invalid($"lines[{i}].toBinId", NoReturnShelfMessage);
@@ -80,7 +92,7 @@ internal sealed partial class ReservationService
         }
 
         var form = new StockOperationRequest(request.IdempotencyKey, lines, reservation!.BranchId, Note: request.Note);
-        return await PostAsync(id, StockOperation.Unreserve, form, cancellationToken);
+        return await PostAsync(id, StockOperation.Unreserve, form, request.Lines is null, replaying, cancellationToken);
     }
 
     /// <summary>
@@ -160,93 +172,66 @@ internal sealed partial class ReservationService
         return null;
     }
 
-    private async Task<ReservationOutcome> PostAsync(Guid id, StockOperation operation, StockOperationRequest form, CancellationToken cancellationToken)
+
+    private async Task<ReservationOutcome> PostAsync(
+        Guid id, StockOperation operation, StockOperationRequest form, bool wholeRest, bool replaying, CancellationToken cancellationToken)
     {
         var prepared = await operations.PrepareAsync(
-            OperationRules.For(operation), form, new DocumentRef(DocumentKind.Reservation, id), cancellationToken);
+            OperationRules.For(operation), form, new DocumentRef(DocumentKind.Reservation, id), cancellationToken, replaying);
         if (prepared.Problem is { } invalid)
         {
             return invalid;
         }
 
-        var outcome = await operations.PostAsync(prepared.Value!, cancellationToken);
+        var posting = wholeRest
+            ? prepared.Value! with { Request = prepared.Value!.Request with { Fingerprint = WholeRestFingerprint } }
+            : prepared.Value!;
+        var outcome = await operations.PostAsync(posting, cancellationToken);
         return outcome.Problem is { } failure ? failure : await AnsweredAsync(id, outcome.Result!, created: false, cancellationToken);
     }
 
     /// <summary>
-    /// The answer to a form sent again after it was written. A form that named its lines goes to the posting, which
-    /// answers with the first result or a conflict (another body). A form of "all that is left" cannot be built again
-    /// (nothing is left now), so the movement its key wrote is the answer; a key used for another document is a conflict.
-    /// Null when the key wrote nothing yet.
+    /// The lines a form of "all that is left" asked for, read back from the movement its key wrote: one per product in
+    /// the order written, the parts of a picked line added up, with the shelf it went to. Built again, the form gives the
+    /// same body, so the engine answers with the first result (review 11, M1); a form of named lines does not, since it
+    /// carried no <see cref="WholeRestFingerprint"/>.
     /// </summary>
-    private async Task<(ReservationOutcome? Answer, bool Replaying)> ReplayAsync(Guid id, string? key, bool wholeRest, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            return (null, false);
-        }
-
-        var companyId = await company.GetCompanyIdAsync(cancellationToken);
-        var movement = await db.StockMovements.AsNoTracking()
-            .Where(m => m.CompanyId == companyId && m.IdempotencyKey == key)
-            .Select(m => new { m.Id, m.DocumentKind, m.DocumentId, m.Kind })
-            .SingleOrDefaultAsync(cancellationToken);
-        if (movement is null)
-        {
-            return (null, false);
-        }
-
-        if (movement.DocumentKind != DocumentKind.Reservation || movement.DocumentId != id)
-        {
-            return (new OperationProblem(StatusCodes.Status409Conflict, Stock.StockPosting.KeyReusedMessage, "idempotencyKey"), false);
-        }
-
-        var reservation = await db.Reservations.AsNoTracking().SingleAsync(r => r.Id == id, cancellationToken);
-        if (!await access.CanOperateAsync(reservation.BranchId, cancellationToken))
-        {
-            return (new OperationProblem(StatusCodes.Status403Forbidden, Stock.StockPosting.NoAccessMessage), false);
-        }
-
-        if (!wholeRest)
-        {
-            return (null, true);
-        }
-
-        var lines = await db.StockMovementLines.AsNoTracking().Where(l => l.MovementId == movement.Id).OrderBy(l => l.LineNo).ToListAsync(cancellationToken);
-        var result = new StockOperationResult(movement.Id, AlreadyPosted: true, [.. lines.Select(l =>
-            new OperationResultLine(l.LineNo, l.ProductId, l.Quantity, l.FromBinId, l.ToBinId, l.BatchId, l.FromConditionId, l.ToConditionId))]);
-        return (await AnsweredAsync(id, result, created: false, cancellationToken), true);
-    }
+    private static List<(Guid ProductId, decimal Quantity, Guid? ToBinId)> Rebuilt(IReadOnlyList<StockMovementLine> stored) =>
+        [.. stored.GroupBy(l => l.ProductId).Select(g => (g.Key, g.Sum(l => l.Quantity), g.First().ToBinId))];
 
     /// <summary>
-    /// The reservation a delivery or a return works on, with its detail: open (repaired against the balance) and visible
-    /// to the caller; or, when the form was sent before, whatever its state now, since the posting answers it.
+    /// The reservation a delivery or a return works on, with its detail. Open (repaired against the balance) and visible
+    /// to the caller; or, when the key already wrote a movement of this kind under this reservation, whatever its state
+    /// now, with that movement's lines: the posting then answers the form from it. A key that wrote anything else is a
+    /// conflict.
     /// </summary>
-    private async Task<(ReservationOutcome? Answer, Persistence.Reservation? Reservation, ReservationDetail? Detail, bool Replaying)> StartAsync(
-        Guid id, string? key, bool wholeRest, CancellationToken cancellationToken)
+    private async Task<(ReservationOutcome? Answer, Reservation? Reservation, ReservationDetail? Detail, IReadOnlyList<StockMovementLine>? Stored)> StartAsync(
+        Guid id, string? key, MovementKind kind, CancellationToken cancellationToken)
     {
-        var (answer, replaying) = await ReplayAsync(id, key, wholeRest, cancellationToken);
-        if (answer is not null)
-        {
-            return (answer, null, null, replaying);
-        }
-
-        Persistence.Reservation? reservation;
-        if (replaying)
-        {
-            reservation = await db.Reservations.AsNoTracking().SingleAsync(r => r.Id == id, cancellationToken);
-        }
-        else
+        var keyed = await operations.FindKeyedAsync(key, cancellationToken);
+        if (keyed is null)
         {
             var (open, problem) = await OpenAsync(id, cancellationToken);
-            if (problem is not null)
-            {
-                return (problem, null, null, false);
-            }
-
-            reservation = open;
+            return problem is not null ? (problem, null, null, null) : (null, open, await ReadDetailAsync(open!, cancellationToken), null);
         }
 
-        return (null, reservation, await ReadDetailAsync(reservation!, cancellationToken), replaying);
+        if (keyed.DocumentKind != DocumentKind.Reservation || keyed.DocumentId != id || keyed.Kind != kind)
+        {
+            return (new OperationProblem(StatusCodes.Status409Conflict, Stock.StockPosting.KeyReusedMessage, "idempotencyKey"), null, null, null);
+        }
+
+        var (reservation, missing) = await OpenAsync(id, cancellationToken, mustBeOpen: false);
+        if (missing is not null)
+        {
+            return (missing, null, null, null);
+        }
+
+        if (!await access.CanOperateAsync(reservation!.BranchId, cancellationToken))
+        {
+            return (new OperationProblem(StatusCodes.Status403Forbidden, Stock.StockPosting.NoAccessMessage), null, null, null);
+        }
+
+        var stored = await db.StockMovementLines.AsNoTracking().Where(l => l.MovementId == keyed.Id).OrderBy(l => l.LineNo).ToListAsync(cancellationToken);
+        return (null, reservation, await ReadDetailAsync(reservation, cancellationToken), stored);
     }
 }
