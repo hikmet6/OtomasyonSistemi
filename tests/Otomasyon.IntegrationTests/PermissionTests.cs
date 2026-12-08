@@ -149,7 +149,13 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
              CatalogPermissions.ProductsView, CatalogPermissions.ProductsManage, CatalogPermissions.DefinitionsManage, CatalogPermissions.PriceView,
              CatalogPermissions.EquivalenceView, CatalogPermissions.EquivalenceManage, CatalogPermissions.EquivalenceExceptionsManage,
              InventoryPermissions.BinsView, InventoryPermissions.BinsManage, InventoryPermissions.BinsPrintLabels,
-             InventoryPermissions.StockView, InventoryPermissions.StorageConditionsManage, InventoryPermissions.CostView];
+             InventoryPermissions.StockView, InventoryPermissions.StorageConditionsManage, InventoryPermissions.CostView,
+             InventoryPermissions.StockEntryCreate, InventoryPermissions.StockEntryAdjust, InventoryPermissions.StockExitSell,
+             InventoryPermissions.StockExitWaste, InventoryPermissions.StockExitInternalUse, InventoryPermissions.StockMoveMove,
+             InventoryPermissions.StockMoveCorrect, InventoryPermissions.StockConditionChange, InventoryPermissions.DamagedMark,
+             InventoryPermissions.DamagedRestore, InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate,
+             InventoryPermissions.ReservationsDeliver, InventoryPermissions.ReservationsCancel, InventoryPermissions.ReservationsExtend,
+             InventoryPermissions.ReasonsManage];
         Assert.Equal(expected.Order(StringComparer.Ordinal), catalog!.Select(p => p.Key).Order(StringComparer.Ordinal));
     }
 

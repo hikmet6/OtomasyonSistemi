@@ -31,6 +31,7 @@ public static class InventoryModule
         services.AddScoped<StorageConditionSeeder>();
         services.AddScoped<StorageConditionWriter>();
         services.AddScoped<Operations.StockReasonSeeder>();
+        services.AddScoped<Operations.StockReasonWriter>();
         services.AddScoped<StockPicker>();
         services.AddScoped<IStockPosting, StockPosting>();
         services.AddScoped<StockAvailability>();
@@ -64,8 +65,39 @@ public static class InventoryModule
             InventoryPermissions.CostView, "Stok", "Alış Maliyeti", "Görüntüle",
             "Partilerin ve giriş satırlarının alış fiyatını görür ve girer; izin yoksa girilen maliyet yok sayılır"));
 
+        // Issue 11: one permission per operation (ADR 0004), on every channel at first; Roller narrows them per channel.
+        string[] manager = [StartingRoles.BranchManager];
+        string[] managerAndWarehouse = [StartingRoles.BranchManager, StartingRoles.Warehouse];
+        string[] managerAndSales = [StartingRoles.BranchManager, StartingRoles.Sales];
+        Define(services, InventoryPermissions.StockEntryCreate, "Stok Giriş", "Alış girişi",
+            "Tedarikçiden gelen malı rafa ya da Gelenler'e girer", managerAndWarehouse);
+        Define(services, InventoryPermissions.StockEntryAdjust, "Stok Giriş", "Düzeltme girişi (sayım fazlası)",
+            "Rafta bulunan ama sistemde olmayan malı gerekçeyle girer", manager);
+        Define(services, InventoryPermissions.StockExitSell, "Stok Çıkış", "Sat", "Müşteriye satış çıkışı yazar", managerAndSales);
+        Define(services, InventoryPermissions.StockExitWaste, "Stok Çıkış", "Fire", "Gerekçeyle fire yazar", managerAndWarehouse);
+        Define(services, InventoryPermissions.StockExitInternalUse, "Stok Çıkış", "İç kullanım", "İç kullanım çıkışı yazar", managerAndWarehouse);
+        Define(services, InventoryPermissions.StockMoveMove, "Raf İşlemleri", "Raf Taşı", "Malı aynı lokasyonda başka rafa taşır", managerAndWarehouse);
+        Define(services, InventoryPermissions.StockMoveCorrect, "Raf İşlemleri", "Raf Düzelt",
+            "Sistemde başka rafta görünen malın yerini gerekçeyle düzeltir", managerAndWarehouse);
+        Define(services, InventoryPermissions.StockConditionChange, "Muhafaza", "Muhafaza Değiştir",
+            "Raftaki malın muhafaza durumunu değiştirir (kutudan açığa…)", managerAndWarehouse);
+        Define(services, InventoryPermissions.DamagedMark, "Hasarlı", "Hasarlıya al", "Malı Hasarlı alanına alır", managerAndWarehouse);
+        Define(services, InventoryPermissions.DamagedRestore, "Hasarlı", "Rafa geri al", "Hasarlı alanındaki malı rafa geri alır", manager);
+        Define(services, InventoryPermissions.ReservationsView, "Ayırma", "Görüntüle", "Ayrılanlar listesini ve ayırmaların ayrıntısını görür",
+            [.. StartingRoles.NonAdministrators]);
+        Define(services, InventoryPermissions.ReservationsCreate, "Ayırma", "Ayır / ürün ekle",
+            "Müşteri için ayırma açar ve açık ayırmaya ürün ekler", managerAndSales);
+        Define(services, InventoryPermissions.ReservationsDeliver, "Ayırma", "Teslim et", "Ayrılan malı müşteriye teslim eder (satış)", managerAndSales);
+        Define(services, InventoryPermissions.ReservationsCancel, "Ayırma", "İptal et ve rafa geri al",
+            "Ayırmayı iptal edip malı rafa geri alır", [StartingRoles.BranchManager, StartingRoles.Sales, StartingRoles.Warehouse]);
+        Define(services, InventoryPermissions.ReservationsExtend, "Ayırma", "Süre uzat", "Ayırmanın son gününü ileri alır", manager);
+        Define(services, InventoryPermissions.ReasonsManage, "Gerekçeler", "Yönet", "Stok işlemlerinin gerekçe listelerini düzenler", manager);
+
         return services;
     }
+
+    private static void Define(IServiceCollection services, string key, string feature, string action, string description, string[] roles) =>
+        services.AddSingleton(new PermissionDefinition(key, "Stok", feature, action, description, roles));
 
     /// <summary>Maps the module's endpoints under the host's <c>/api</c> group.</summary>
     public static IEndpointRouteBuilder MapInventoryEndpoints(this IEndpointRouteBuilder api)
@@ -74,6 +106,7 @@ public static class InventoryModule
         BinLabelEndpoints.Map(api);
         StorageConditionEndpoints.Map(api);
         StockReadEndpoints.Map(api);
+        Operations.StockReasonEndpoints.Map(api);
 
         // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).
         if (api.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())
