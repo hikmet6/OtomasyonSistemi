@@ -66,3 +66,20 @@ GLOSSARY: Ayırma, Ayrılanlar, Hasarlı, Muhafaza Durumu, Cari
   - İzin: her yazma ucu izinsiz, yalnız Görüntüle erişimli lokasyonda ve yalnız telefona verilmiş izinle bilgisayardan 403 döner (`StockOperationPermissionTests`).
 - **Tarayıcı kabulü** (B-1…B-24) denetleyicide; hazırlık ve adımlar raporda. Ekranların otomatik testi yoktur (16a kararı).
 - **T2'ye devir.** `CustomerOrder` (Sipariş türü) ve tahsis `Reservation`'ın yanına gelir. "Ayırma tek tıkla siparişe dönüşür" bu belgeye başvurur ya da onu devralır; `DocumentKind` sayıları saklıdır. Transfer, Yoldaki, Gidecekler ve "başka lokasyondan karşılama" T2'dedir. Ekran şimdilik yalnız "X lokasyonunda var (Transfer ile; sonraki sürümde)" bilgisini verir.
+
+**2026-12-08 — 11 inceleme düzeltmeleri (Fix round 1, `fb78315..`; rapor `task-11-report.md` › Fix round 1).** Sahibe soru sorulmadı; aşağıdaki sınırlar varsayılandır ve sonradan değiştirilebilir.
+- **Ayırma başlığı hareketle aynı transaction'da yazılır.** Lokasyon yetkisi ve form denetimi koddan önce yapılır. Reddedilen, iptal edilen ya da yarışı kaybeden açılış başlıksız iz bırakmaz (ADR 0009).
+- **Aynı anahtarla tekrar, yazdığıyla yanıtlanır.** Tekrarda gerekçenin, müşterinin ya da belgenin bugünkü durumu sorulmaz. "Kalanın tamamı" tekrarı, o anahtarın yazdığı hareketten kurulur. Son gün isteğin özetine girer; başka bir son günle aynı anahtar 409 döner.
+- **Son gün sınırı.** Açılışta en çok 7 gün sonrası seçilebilir. Daha ileri bir gün için Süre uzat yetkisi gerekir. Hiçbir son gün bir yıldan ileri olamaz. Tarih seçicileri aynı sınırla açılır.
+- **Son satış ipucu.** Yalnız kullanıcının görebildiği lokasyonlardaki satış ve teslimlerden gelir.
+- **Gerekçenin kapsamı sonradan değişmez.** Kapsamı değişecekse yeni bir gerekçe eklenir.
+- **Ayrılanlar listesi.** Liste yalnız gösterdiği sayfayı onarır. Ayırmanın bakiyeleri kendi indeksinden okunur (`AddDocumentStockIndex` migration'ı).
+- **15'e devir.** Ayırma hareketini ters çeviren yol, ayırmasını kendisi onarmalıdır (`RepairAsync`).
+- **Ekranlar.**
+  - Raf Taşı'nın özeti, akıllı seçimin aldığı rafı da yazar.
+  - Hızlı İşlem'de ve Raf Taşı'nda sonraki dokunuş, yolda olan kart okumasını geçersiz kılar. Stok Çıkış'ta da sonraki müşteri ya da ürün seçimi, yolda olan fiyat ve stok okumasını geçersiz kılar.
+  - Kutusu olmayan bir alanın hatası artık banda düşer ("Satır 2: …"). Stok yetersizliği bandı motorun kendi cümlesini kullanır.
+  - "Tamamını teslim et" yalnız pencerenin gösterdiği kalanı teslim eder. Başarısız ya da kapatılan bir pencereden sonra ayrıntı yeniden okunur.
+  - Ayrıntı sayfası, kullanıcının yalnız görüntüleyebildiği lokasyonda işlem düğmelerini göstermez.
+  - İstemci zaman aşımı "Sunucuya ulaşılamadı" der ve formun anahtarı korunur.
+  - Menü, bir stok sayfasını ancak o sayfanın okuduğu raf ve stok görüntüleme yetkisiyle birlikte gösterir.
