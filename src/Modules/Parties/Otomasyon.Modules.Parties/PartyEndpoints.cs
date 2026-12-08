@@ -47,14 +47,31 @@ internal static class PartyEndpoints
     /// Type-ahead search over title and code, and for holders of the details permission also over tax number
     /// and phone; needs <see cref="PartySearch.MinLength"/> characters. Without <c>q</c> it lists the cards by
     /// code. Rows are <see cref="PartyListItem"/>s; their tax number and phone are null without the details permission.
+    /// <c>role</c> (<see cref="PartyRoles"/>) keeps customers or suppliers only, in SQL before the suggestion cap, so a
+    /// stock form's customer picker is never filled with suppliers (issue 11).
     /// </summary>
     private static async Task<IResult> SearchAsync(
-        string? q, ClaimsPrincipal user, IAuthorizationService authorization, PartiesDbContext db, CancellationToken cancellationToken)
+        string? q, string? role, ClaimsPrincipal user, IAuthorizationService authorization, PartiesDbContext db, CancellationToken cancellationToken)
     {
+        var parties = db.Parties.AsNoTracking();
+        switch (role)
+        {
+            case null or "":
+                break;
+            case PartyRoles.Customer:
+                parties = parties.Where(p => p.IsCustomer);
+                break;
+            case PartyRoles.Supplier:
+                parties = parties.Where(p => p.IsSupplier);
+                break;
+            default:
+                return ApiProblems.Validation("role", $"Rol {PartyRoles.Customer} ya da {PartyRoles.Supplier} olmalı.");
+        }
+
         var showDetails = await CanSeeDetailsAsync(user, authorization);
         if (q is null)
         {
-            return Results.Ok(await ListItems(db.Parties.AsNoTracking().OrderBy(p => p.Code).Take(PartyRules.ListCount), showDetails, cancellationToken));
+            return Results.Ok(await ListItems(parties.OrderBy(p => p.Code).Take(PartyRules.ListCount), showDetails, cancellationToken));
         }
 
         var text = q.Trim();
@@ -71,7 +88,7 @@ internal static class PartyEndpoints
             return Results.Ok(Array.Empty<PartyListItem>());
         }
 
-        var matches = db.Parties.AsNoTracking()
+        var matches = parties
             .Where(p => p.TitleSearchKey.Contains(folded)
                 || p.Code.Contains(text)
                 || (showDetails && p.TaxNumber != null && p.TaxNumber.Contains(text))

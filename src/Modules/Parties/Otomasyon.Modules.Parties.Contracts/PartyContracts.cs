@@ -75,11 +75,24 @@ public static class PartySearch
     public const int MinLength = 3;
 }
 
-/// <summary>The few facts other modules may know about a party; no tax number, phone or address.</summary>
-public sealed record PartyReference(Guid Id, string Code, string Name, bool IsSupplier, bool IsActive);
+/// <summary>
+/// The few facts other modules may know about a party; no tax number, phone or address. <see cref="IsCustomer"/> comes
+/// last with a default (issue 11), so existing constructions keep compiling.
+/// </summary>
+public sealed record PartyReference(Guid Id, string Code, string Name, bool IsSupplier, bool IsActive, bool IsCustomer = false);
 
 /// <summary>What other modules ask about parties (ADR 0001); they never read the module's tables.</summary>
 public interface IPartyDirectory
 {
     Task<PartyReference?> FindAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>The parties of the given ids in one query (a list of reservations names its customers); unknown ids are left out.</summary>
+    Task<IReadOnlyDictionary<Guid, PartyReference>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
+}
+
+/// <summary>The role filter of the party search (<c>GET /api/parties?role=customer|supplier</c>).</summary>
+public static class PartyRoles
+{
+    public const string Customer = "customer";
+    public const string Supplier = "supplier";
 }

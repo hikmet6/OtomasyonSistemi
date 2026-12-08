@@ -6,9 +6,29 @@ namespace Otomasyon.Modules.Parties;
 
 internal sealed class PartyDirectory(PartiesDbContext db) : IPartyDirectory
 {
+    private const int Chunk = 1000;
+
     public Task<PartyReference?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.Parties.AsNoTracking()
             .Where(p => p.Id == id)
-            .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive))
+            .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive, p.IsCustomer))
             .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyDictionary<Guid, PartyReference>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var found = new Dictionary<Guid, PartyReference>();
+        foreach (var chunk in ids.Distinct().Chunk(Chunk))
+        {
+            var rows = await db.Parties.AsNoTracking()
+                .Where(p => chunk.Contains(p.Id))
+                .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive, p.IsCustomer))
+                .ToListAsync(cancellationToken);
+            foreach (var row in rows)
+            {
+                found[row.Id] = row;
+            }
+        }
+
+        return found;
+    }
 }
