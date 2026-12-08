@@ -15,3 +15,5 @@ Blocked by: 10
 ## Comments
 
 **2026-12-07 — 10'dan devralınanlar.** Her başarılı stok işleminden sonra (commit'ten sonra) kayıtlı tüm `IStockPostedHandler`'lar çağrılır. `StockPostedEvent` hareket kimliğini ve dokunulan ürünleri, rafları ve lokasyonları taşır. İkisi de şimdilik Inventory içidir (`internal`); yayın başka bir projeden yapılacaksa bu iş onları `Inventory.Contracts`'a taşır. Hata günlüğe yazılır, işlemi geri almaz. SignalR yayını bu kancaya bağlanır. Aynı anahtarla tekrarlanan gönderim (`AlreadyPosted`) kancayı yeniden çağırmaz.
+
+**2026-12-08 — 11'den.** Bütün yazma uçları motordan geçtiği için `IStockPostedHandler` kancası her yazmada çalışır. Ayırma ekranları (liste, ayrıntı) ve Hızlı İşlem'in raf listesi açıkken yenilenmeye abone olacak ekranlardır. Ayırma başlığının kapanması (onarım) ayrı bir olay üretmez, ekran ayrıntıyı yeniden okuyunca görür.

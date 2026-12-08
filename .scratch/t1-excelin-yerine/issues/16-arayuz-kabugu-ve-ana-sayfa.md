@@ -26,3 +26,9 @@ ADR 0004 · GLOSSARY: Kanal
 **2026-12-01 — 16a uygulandı (kabuk ve kimlik/yetki ekranları).** MudBlazor 9.14.0; düzen, gezinme (yalnızca `permission` iddiası olan ekranlar), Giriş, Kullanıcılar, Roller & İzinler, Kişisel İzinler ve `tr-TR` kültürü eklendi; 401 işleyicisi (`SessionExpiryHandler`) `/api/auth/*` dışında 401 alınca oturumu düşürür. Kararlar: `/api/users` yanıtı `UserSummary.Roles` (id + ad) taşıyor (rol atama ekranı mevcut rolleri bilmek zorundaydı; entegrasyon testiyle eklendi). Sayfa yetkisi `[Authorize(Policy = "permission:<anahtar>")]` ile, `PermissionPolicyProvider` iddiaya bakar. Tipli istemci arayüzü `IIdentityAdminClient` Web.Ui içinde, HTTP uygulaması Web.Client içinde. Rol atama/seçme `GET /api/roles` (Identity.Roles.Manage) gerektirir; yalnızca Users.Manage olan kullanıcı rol listesini göremez. 16b: ana sayfa kutucukları, favoriler, kamera, mobil alt çubuk, PWA.
 
 **2026-12-06 — 09'dan devralınanlar.** Tara düğmesi raf QR'ını `BinLabel.TryParse` ile tanır (önek `B:`), sonra `GET /api/bins/resolve?label=` ile rafı açar (Raf Sorgula, 08). Menüde "Tanımlar" altında "Raflar" (`/raflar`, `Inventory.Bins.View`) eklendi. Etiket yazdırma sayfası (`/raflar/etiket`) menüsüz `PrintLayout` kullanır.
+
+**2026-12-08 — 11'den.**
+- **Bekleyen İşler.** "Süresi dolan ayırma" sayısı `GET /api/reservations/summary?branchId=` cevabının `Expired` alanından okunur (`IReservationsClient.GetSummaryAsync`).
+- **Ana sayfa.** Kutucuklar için rotalar: Stok Giriş `/stok-giris`, Stok Çıkış `/stok-cikis` (`?sekme=ayir` Müşteri için ayır sekmesini açar), Ayrılanlar `/ayrilanlar`, Hızlı İşlem `/hizli-islem`.
+- **Üst çubuk.** Tara düğmesi Hızlı İşlem'in raf adımına bağlanabilir; raf kutusu `B:` etiketini Raf Sorgula gibi çözer (`BinInput`).
+- **Lokasyon seçimi.** İşlem ekranları da `LocationPreference`'ı kullanıyor (yalnız İşlem erişimli lokasyonlar listelenir).

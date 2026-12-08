@@ -150,6 +150,10 @@ Bir **Stok Kartı**'nın bir **Raf** ya da **Alan**'da, bir **Parti** ve **Muhaf
 **Ters Hareket** (Reversal):
 Yanlış bir **Hareket**'i geri alan, kaynağı ve hedefi yer değiştirmiş **Hareket**; bir **Hareket** yalnızca bir kez ters çevrilir.
 
+**Gerekçe** (Reason):
+Fire, Raf Düzelt, Hasarlıya al ve düzeltme girişi gibi işlemlerde seçilen neden; işleme göre ayrı listelerden seçilir ve Tanımlar › Gerekçeler'den düzenlenir. **Hareket**'e gerekçenin adı (varsa notuyla: "Diğer: kırık kutu") yazılır; gerekçeyi sonradan değiştirmek ya da pasife almak eski kayıtları değiştirmez.
+_Avoid_: sebep, açıklama
+
 **Sayım Kilidi** (Count lock):
 **Sayım** sürerken bir **Raf**ın üzerindeki kilit; kilitli raftan mal çıkamaz.
 
@@ -179,8 +183,12 @@ _Avoid_: picklist
 Bir müşteri için ayrılan ya da hazırlanan ürünleri tutan belge; türü **Ayırma** veya **Sipariş**'tir.
 
 **Ayırma** (Reservation):
-Müşterisi belli ama satışı yapılmamış, **Ayrılanlar**'da bekleyen **Müşteri Siparişi**.
+Müşterisi belli ama satışı yapılmamış, **Ayrılanlar**'da bekleyen **Müşteri Siparişi**; koduyla (`AYR-000001`) anılır. Sonradan ürün eklenebilir; mal ya **Teslim** edilir ya da iptal edilip rafa geri alınır. İçinde mal kalmayınca kapanır, **Ayırma Süresi** dolunca kendiliğinden düşmez. 11'de yalnız bu tür vardır; **Sipariş** T2'dedir (ADR 0009).
 _Avoid_: rezervasyon
+
+**Ayırma Süresi** (Reservation expiry):
+Bir **Ayırma**'nın son günü; varsayılan açılış gününden 7 gün sonradır, ayırma başına değiştirilir ve yalnız ileri alınır. Son gün geçince ayırma "süresi doldu" diye uyarılır ama mal **Ayrılanlar**'da kalır.
+_Avoid_: rezervasyon süresi, vade
 
 **Sipariş** (Order):
 Toplanıp **Gidecekler**'e konan ve teslim edilecek **Müşteri Siparişi**.

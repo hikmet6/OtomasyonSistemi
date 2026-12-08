@@ -28,3 +28,11 @@ GLOSSARY: Hareket, Muhafaza Durumu, Alan
 - **Ters hareket.** `IStockPosting.ReverseAsync(movementId, reason, actor)` hazır; ucu, izni ve ekrandaki "Geri al" düğmesi bu işin. Bir hareket bir kez ters çevrilir, ters hareketin tersi alınmaz. Mal başka yere gittiyse "Geri alınamıyor: … rafında yeterli mal yok" döner.
 - **Görünürlük.** Maliyet (`Batch.UnitCost`, giriş satırı fiyatı) yalnız `Inventory.Cost.View` ile, satış fiyatı `Inventory.Price.View` ile gösterilir. 10'un okuma uçları ikisini de döndürmez. `Cost.View` hiçbir başlangıç rolünde yok (S6).
 - **Hazır uçlar.** Stok durumu için `IStockAvailability` ve `GET /api/stock/products/{id}`.
+
+**2026-12-08 — 11'den devralınanlar.**
+- **Geri al.** Ters hareketin ucu, izni (anahtar adı 15'in) ve "Geri al" düğmesi 15'te.
+- **Ayırma ile ters hareket.** Ayırma belgesine yazılan ters hareket, okumada asıl hareketin işaretli karşıtı olarak sayılır; Ayrılan, Teslim edilen ve Rafa dönen toplamları bozulmaz (testi var). Belge bakiyesi yeniden oluşursa belge kendiliğinden yeniden açılır (`ReservationService.RepairAsync`).
+- **Satış raporu.** Müşteri × ürün satış raporu `StockMovements.PartyId` ile `Sale` ve `Deliver` hareketlerinden okunur. İndeks hazır: `(PartyId, CreatedAt) WHERE PartyId IS NOT NULL`. Alış girişinin tedarikçisi harekette değil partidedir.
+- **Süresi Dolan Ayırmalar raporu.** `inventory.Reservations.ExpiresAt` üzerinden okunur. `GET /api/reservations?state=expired` hazır.
+- **Gerekçe kapsamı.** `StockReasonScope.Reversal` (5) tanımlı ama tohumu yok.
+- **Rapor denetimi.** 08 tohumunun belgesiz Ayrılanlar bakiyesi hiçbir ayırmada görünmez. İstenirse "belgesiz Ayrılanlar bakiyesi" bir denetim satırı olarak eklenebilir.

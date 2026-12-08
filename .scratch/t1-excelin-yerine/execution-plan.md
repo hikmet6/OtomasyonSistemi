@@ -288,3 +288,33 @@ Brif: `.superpowers/sdd/execution-plan/task-08-brief.md`; sahip kararları S1–
   - Ölçü sorgusu kod olarak okunmaz; sondaki boşluk tamamlamayı kapatır (istemci dahil); tam kod alternatif koddan önce gelir; iki türlü okunan Belirsiz kart her katmanda "Olası".
   - Raf Sorgula eski yanıtı atar (`BinQuery`); `GET /api/stock/branches`; izinler istek başına bir kez okunur.
 - Sonraki işlere devir notları issue 08'in 2026-12-08 notunda: 11, 13, 16b, 17.
+
+## Task 11: Stok işlemleri ve basit ayırma
+
+Brif: `.superpowers/sdd/execution-plan/task-11-brief.md` (Adım 0 dahil). Rapor: `.superpowers/sdd/execution-plan/task-11-report.md`. Commit'ler `fc3683b..`: önce Adım 0 (R2–R9), sonra "Issue 11 step 1–16".
+
+### Denetleyici notları
+
+- **Modül.** Inventory (`Operations/`: işleyici, uçlar, ayırma ve gerekçeler); sözleşmeler `OperationContracts.cs`. Catalog'a `IProductCatalog.GetUnitsAsync` ve `GetUnitNamesAsync` eklendi. Tek migration `AddReservationsAndReasons`: `Reservations`, `StockReasons` tabloları, `ReservationCodes` dizisi ve `StockMovements (PartyId, CreatedAt)` indeksi.
+- **Adımlar.**
+  1. `OperationRules` tablosu.
+  2. Gerekçeler.
+  3. İşleyici.
+  4. Giriş uçları.
+  5. Çıkış uçları.
+  6. Taşı, Düzelt, Muhafaza.
+  7. Hasarlı.
+  8. Ayırma belgesi (ADR 0009).
+  9. Ayırma yazmaları ve okumaları.
+  10. İzinler ve anahtar tekrarı.
+  11. Ekran istemcileri ve ortak bileşenler.
+  12. Stok Giriş ve Stok Çıkış.
+  13. Raf Taşı, Muhafaza, Hasarlı, Gerekçeler.
+  14. Ayrılanlar.
+  15. Hızlı İşlem.
+  16. Belgeler: ADR 0009, GLOSSARY "Gerekçe", "Ayırma Süresi" ve "Ayırma", issue notları.
+  - Adım 15'ten sonraki bir commit, hiçbir cevap sözleşmesinin fiyat, maliyet ya da para birimi taşımadığını sınar.
+- **Ekran istemcileri.** `IStockOperationsClient`, `IReservationsClient` ve `IPartiesClient.SearchAsync(q, role)`. `ApiResult` alan hatalarını (`Fields`) ve `available`'ı taşır.
+- **Lokasyon.** İşlem ekranları `LocationPreference`'ı kullanır; yalnız İşlem erişimli lokasyonlar listelenir.
+- **Test kapsamı.** Ekranların otomatik testi yok (16a kararı). Saf yardımcıların birim testi var (`IdempotencyKeyHolder`, `OperationTexts`, `BinInput`). Kabul tarayıcıda, rapordaki B-1…B-24 adımlarıyla yapılır.
+- **Devir notları.** Issue 11'in 2026-12-08 notunda (T2), ayrıca 12, 13, 14, 15, 16 ve 17'nin notlarında. 08 ve 09 "kapandı".

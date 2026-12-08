@@ -46,3 +46,5 @@ Yetki (S5): `Inventory.Bins.View` admin dışı tüm başlangıç rollerinde, `I
 - Tarayıcıda kayıtlı etiket kâğıdı artık listede yoksa varsayılan 24'lük seçilir ve uyarı gösterilir (sessizce "Özel"e düşmez).
 
 **2026-12-07 — 10'dan sonra.** `NoBinUsage` kaldırıldı, gerçek `BinUsage` kayıtlı (`AddScoped`); `BinUsageApiFactory` testleri sahte uygulamayla çalışmaya devam ediyor. Gerçek bakiyeyle kabul: `RealBinUsageTests` (stoklu raf pasife alınamaz, boşalınca alınır; geçmişi olan raf silinemez). Pasife alma artık önce kaydeder, sonra aynı transaction'da stoğa yeniden bakar; eşzamanlı girişle yarış `StockConcurrencyTests` (e) ile sınandı. Sayım kilidi sütunu (`CountLockId`) 12'de değil 10'da açıldı. Stoklu rafın pasife alınmasının tarayıcı doğrulaması 11'in denetim listesine taşındı (yazma ekranları onunla gelir).
+
+**2026-12-08 — 11'de kapandı.** "Stoklu raf pasife alınamaz" kuralının tarayıcı doğrulaması 11'in kabul listesinde (B-20). Yazma ekranları geldiği için raf artık ekrandan doldurulup boşaltılarak denenebiliyor. Raf seçimi bütün işlem formlarında `B:` etiketini kabul ediyor.

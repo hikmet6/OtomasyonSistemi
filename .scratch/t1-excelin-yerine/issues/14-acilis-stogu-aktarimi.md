@@ -31,3 +31,5 @@ ADR 0003 · GLOSSARY: Parti, Giriş Tarihi, Muhafaza Durumu
 - **Parti.** `NewBatch.ReceiptDate` boşsa bugün (İstanbul) olur; açılış tarihini açıkça verin. Aynı ürün, tarih, lot ve tedarikçi tek partide toplanır; aynı rafa ve aynı duruma düşen satırlar da tek bakiyede birleşir.
 - **Tekrar ve parçalar.** İkinci çalıştırmaya karşı parça başına `IdempotencyKey` kullanın; ret ya da geri alma kararı bu işin triage'ında. Ölçüm: 500 satırlık parçalarla 60.000 satır yaklaşık 24 s (`StockBenchmark`), toplu yazma yolu gerekmedi.
 - **Maliyet.** Açılışta maliyet yazılacaksa `PostingActor.MayRecordCost` true olmalı; aktarımı yapanın `Inventory.Cost.View` izni yoksa false verin.
+
+**2026-12-08 — 11'den.** Açılış stoğu 11'in uçlarından geçmez: `IStockPosting` ile `OpeningBalance` + `DocumentKind.OpeningImport` olarak yazılır. 11'in Düzeltme girişi (`CountAdjustment`) "açılışta eksik kalmış" mal içindir; gerekçe tohumunda "Açılış stoğunda eksik kalmıştı" satırı var.
