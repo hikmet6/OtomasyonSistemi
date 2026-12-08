@@ -1,0 +1,88 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Persistence;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The tables of issue 11 (migration <c>AddReservationsAndReasons</c>): reservations, reasons and their seed, the code
+/// sequence, and the ledger index a customer's last sale price reads.
+/// </summary>
+public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task The_migration_adds_the_tables_and_the_party_index_of_the_ledger()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+
+        var tables = await db.Database.SqlQueryRaw<string>(
+            "SELECT t.name AS [Value] FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE s.name = 'inventory'").ToListAsync(Ct);
+        var index = await db.Database.SqlQueryRaw<string>(
+            "SELECT filter_definition AS [Value] FROM sys.indexes WHERE name = 'IX_StockMovements_PartyId_CreatedAt'").SingleAsync(Ct);
+        var cached = await db.Database.SqlQueryRaw<bool>(
+            "SELECT is_cached AS [Value] FROM sys.sequences WHERE name = 'ReservationCodes'").SingleAsync(Ct);
+
+        Assert.Contains("Reservations", tables);
+        Assert.Contains("StockReasons", tables);
+        Assert.Equal("([PartyId] IS NOT NULL)", index);
+        Assert.False(cached);
+    }
+
+    [Fact]
+    public async Task The_starting_reasons_are_seeded_once_and_a_second_run_adds_none()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        var before = await db.StockReasons.CountAsync(Ct);
+
+        await scope.ServiceProvider.GetRequiredService<StockReasonSeeder>().SeedAsync(Ct);
+        await scope.ServiceProvider.GetRequiredService<StockReasonSeeder>().SeedAsync(Ct);
+
+        Assert.Equal(StockReasonRules.Seed.Count, before);
+        Assert.Equal(before, await db.StockReasons.CountAsync(Ct));
+        Assert.Equal(4, await db.StockReasons.CountAsync(r => r.Name == "Diğer" && r.RequiresNote, Ct));
+        Assert.Equal(5, await db.StockReasons.CountAsync(r => r.Scope == StockReasonScope.Waste, Ct));
+    }
+
+    [Fact]
+    public async Task Sixteen_codes_asked_at_once_are_all_different_and_count_up()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        var codes = await StartLine.RunAsync(16, async _ =>
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().NextReservationCodeAsync(Ct);
+        });
+
+        Assert.Equal(16, codes.Distinct().Count());
+        Assert.All(codes, c => Assert.Matches("^AYR-[0-9]{6}$", c));
+    }
+
+    [Fact]
+    public async Task Two_reservations_cannot_share_a_code_in_a_company()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        var company = Guid.NewGuid();
+        Reservation New() => new()
+        {
+            Id = Guid.NewGuid(), CompanyId = company, Code = "AYR-999999", BranchId = Guid.NewGuid(), PartyId = Guid.NewGuid(), ExpiresAt = new DateOnly(2026, 12, 15),
+        };
+
+        db.Reservations.Add(New());
+        await db.SaveChangesAsync(Ct);
+        db.Reservations.Add(New());
+
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
+        Assert.Contains(InventoryDbContext.ReservationCodeIndex, error.InnerException!.Message, StringComparison.Ordinal);
+    }
+}

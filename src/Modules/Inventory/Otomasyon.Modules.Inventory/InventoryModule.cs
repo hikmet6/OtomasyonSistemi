@@ -30,6 +30,7 @@ public static class InventoryModule
         services.AddScoped<BinAreaProvisioner>();
         services.AddScoped<StorageConditionSeeder>();
         services.AddScoped<StorageConditionWriter>();
+        services.AddScoped<Operations.StockReasonSeeder>();
         services.AddScoped<StockPicker>();
         services.AddScoped<IStockPosting, StockPosting>();
         services.AddScoped<StockAvailability>();
@@ -96,5 +97,6 @@ public static class InventoryModule
         // Locations created before this module existed, or whose hook failed, get their special areas now.
         await scope.ServiceProvider.GetRequiredService<BinAreaProvisioner>().EnsureAllAsync(cancellationToken);
         await scope.ServiceProvider.GetRequiredService<StorageConditionSeeder>().SeedAsync(cancellationToken);
+        await scope.ServiceProvider.GetRequiredService<Operations.StockReasonSeeder>().SeedAsync(cancellationToken);
     }
 }

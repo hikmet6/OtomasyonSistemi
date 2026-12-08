@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -31,6 +32,15 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public const string BatchesTrigger = "TR_Batches_Immutable";
 
+    /// <summary>One reason name per company and scope.</summary>
+    public const string ReasonNameIndex = "IX_StockReasons_CompanyId_Scope_SearchKey";
+
+    /// <summary>One reservation code per company.</summary>
+    public const string ReservationCodeIndex = "IX_Reservations_CompanyId_Code";
+
+    /// <summary>The reservation code numbers; a sequence never hands the same number out twice, however many requests race.</summary>
+    public const string ReservationCodeSequence = "ReservationCodes";
+
     public DbSet<Bin> Bins => Set<Bin>();
 
     public DbSet<StorageCondition> StorageConditions => Set<StorageCondition>();
@@ -42,6 +52,31 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
 
     public DbSet<StockMovementLine> StockMovementLines => Set<StockMovementLine>();
+
+    public DbSet<Reservation> Reservations => Set<Reservation>();
+
+    public DbSet<StockReason> StockReasons => Set<StockReason>();
+
+    /// <summary>The next reservation number (<c>AYR-000001</c>), like the party codes: NEXT VALUE FOR as a plain command.</summary>
+    public async Task<string> NextReservationCodeAsync(CancellationToken cancellationToken)
+    {
+        await Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await using var command = Database.GetDbConnection().CreateCommand();
+            command.CommandText = $"SELECT NEXT VALUE FOR [{Schema}].[{ReservationCodeSequence}]";
+            if (Database.CurrentTransaction is { } transaction)
+            {
+                command.Transaction = transaction.GetDbTransaction();
+            }
+
+            return Operations.ReservationRules.CodeFor(Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            await Database.CloseConnectionAsync();
+        }
+    }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -58,6 +93,28 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.HasDefaultSchema(Schema);
+        builder.HasSequence<long>(ReservationCodeSequence, Schema).StartsAt(1).IncrementsBy(1);
+
+        builder.Entity<Reservation>(reservation =>
+        {
+            reservation.HasKey(r => r.Id);
+            reservation.Property(r => r.Id).ValueGeneratedNever();
+            reservation.Property(r => r.Code).HasMaxLength(Operations.ReservationRules.CodeLength).IsRequired();
+            reservation.Property(r => r.Note).HasMaxLength(Operations.ReservationRules.NoteLength);
+            reservation.HasIndex(r => new { r.CompanyId, r.Code }).IsUnique().HasDatabaseName(ReservationCodeIndex);
+            reservation.HasIndex(r => new { r.BranchId, r.ClosedAt, r.ExpiresAt });
+            reservation.HasIndex(r => new { r.PartyId, r.ClosedAt });
+        });
+
+        builder.Entity<StockReason>(reason =>
+        {
+            reason.HasKey(r => r.Id);
+            reason.Property(r => r.Id).ValueGeneratedNever();
+            reason.Property(r => r.Name).HasMaxLength(Operations.StockReasonRules.NameLength).IsRequired();
+            reason.Property(r => r.SearchKey).HasMaxLength(Operations.StockReasonRules.NameLength).IsRequired();
+            reason.Property(r => r.Scope).HasConversion<byte>();
+            reason.HasIndex(r => new { r.CompanyId, r.Scope, r.SearchKey }).IsUnique().HasDatabaseName(ReasonNameIndex);
+        });
 
         builder.Entity<Bin>(bin =>
         {
@@ -137,6 +194,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             movement.HasIndex(m => m.ReversesMovementId).IsUnique().HasFilter("[ReversesMovementId] IS NOT NULL").HasDatabaseName(ReversalIndex);
             movement.HasIndex(m => m.CreatedAt);
             movement.HasIndex(m => new { m.DocumentKind, m.DocumentId });
+            // A customer's last sale price (issue 11) and the customer reports of issue 15.
+            movement.HasIndex(m => new { m.PartyId, m.CreatedAt }).HasFilter("[PartyId] IS NOT NULL");
             movement.ToTable(t => t.HasTrigger(MovementsTrigger));
         });
 
