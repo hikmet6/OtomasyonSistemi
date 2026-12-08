@@ -87,6 +87,27 @@ public sealed class StockReasonTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(HttpStatusCode.Forbidden, hidden.StatusCode);
     }
 
+    [Fact]
+    public async Task Renaming_or_retiring_a_reason_leaves_the_text_of_a_movement_written_with_it()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "AA01", 3);
+        var name = "Düştü " + Guid.NewGuid().ToString("N")[..6];
+        var reason = await CreateAsync(world.Admin, new SaveStockReasonRequest(name, StockReasonScope.Waste));
+        var waste = await world.Admin.OperatedAsync("/stock/waste", new StockOperationRequest(
+            StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1)], world.Branch.Id, ReasonId: reason.Id, Note: "forklift"));
+
+        using var rename = await world.Admin.PutAsJsonAsync(
+            $"/api/stock/reasons/{reason.Id}", new SaveStockReasonRequest(name + " yeni", StockReasonScope.Waste, IsActive: false), Ct);
+        using var retired = await world.Admin.OperateAsync("/stock/waste", new StockOperationRequest(
+            StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1)], world.Branch.Id, ReasonId: reason.Id));
+
+        Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
+        Assert.Equal($"{name}: forklift", (await world.MovementAsync(waste.MovementId)).Reason);
+        Assert.Equal("reasonId", (await StockOperationTestData.FieldErrorAsync(retired)).Field);
+    }
+
     private static async Task<List<StockReasonInfo>> ListAsync(HttpClient client, string query) =>
         (await client.GetFromJsonAsync<List<StockReasonInfo>>("/api/stock/reasons" + query, Ct))!;
 

@@ -109,6 +109,7 @@ public static class InventoryModule
         StockReadEndpoints.Map(api);
         Operations.StockReasonEndpoints.Map(api);
         Operations.StockOperationEndpoints.Map(api);
+        Operations.StockOperationReadEndpoints.Map(api);
 
         // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).
         if (api.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())
