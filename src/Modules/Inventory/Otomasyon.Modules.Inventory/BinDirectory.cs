@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Inventory;
@@ -10,7 +12,8 @@ namespace Otomasyon.Modules.Inventory;
 /// about a special area first fills in the location's missing areas (the same idempotent repair as the Raflar list), so
 /// stock (10) and Raf Sorgula (08) never miss an area because a location's creation hook failed.
 /// </summary>
-internal sealed class BinDirectory(InventoryDbContext db, IBranchDirectory branches, BinAreaProvisioner areas) : IBinDirectory
+internal sealed class BinDirectory(
+    InventoryDbContext db, IBranchDirectory branches, BinAreaProvisioner areas, IOptionsMonitor<CountLockOptions> countLock) : IBinDirectory
 {
     public async Task<BinInfo?> FindAsync(Guid binId, CancellationToken cancellationToken = default)
     {
@@ -76,7 +79,13 @@ internal sealed class BinDirectory(InventoryDbContext db, IBranchDirectory branc
     internal static IQueryable<Bin> Ordered(IQueryable<Bin> bins) =>
         bins.OrderBy(b => b.Kind == BinKind.Shelf ? 1 : 0).ThenBy(b => b.Kind).ThenBy(b => b.SortKey).ThenBy(b => b.Code);
 
-    internal static BinInfo ToInfo(Bin bin, BranchInfo branch) =>
+    /// <summary>
+    /// The bin as the screens see it. <see cref="BinInfo.EntryLocked"/> follows the count lock setting, so the "Sayımda"
+    /// hints say what is really locked without a call that needs Counts.View (re-review 12, m-1).
+    /// </summary>
+    internal BinInfo ToInfo(Bin bin, BranchInfo branch) =>
         new(bin.Id, bin.BranchId, branch.Code, bin.Kind, bin.Code, bin.Note, bin.IsActive,
-            Enabled: bin.Kind != BinKind.Reserved || branch.HasReservedArea, CountLocked: bin.CountLockId is not null);
+            Enabled: bin.Kind != BinKind.Reserved || branch.HasReservedArea,
+            CountLocked: bin.CountLockId is not null,
+            EntryLocked: bin.CountLockId is not null && countLock.CurrentValue.BlocksEntry);
 }

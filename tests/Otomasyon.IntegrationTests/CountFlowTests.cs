@@ -52,6 +52,19 @@ public sealed class CountFlowTests
     }
 
     [Fact]
+    public void A_line_is_added_by_Ekle_or_Enter_only_with_a_card_and_a_quantity_above_zero()
+    {
+        var card = Card();
+
+        Assert.True(CountFlow.CanAdd(card, 3));
+        Assert.True(CountFlow.CanAdd(card, 0.5m));
+        Assert.False(CountFlow.CanAdd(null, 3));
+        Assert.False(CountFlow.CanAdd(card, null));
+        Assert.False(CountFlow.CanAdd(card, 0));
+        Assert.False(CountFlow.CanAdd(card, -1));
+    }
+
+    [Fact]
     public void A_sent_line_is_pending_on_top_until_the_server_holds_it_under_the_same_id()
     {
         var card = Card();

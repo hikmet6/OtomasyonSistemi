@@ -87,6 +87,7 @@ internal static class BinEndpoints
         BinAccess access,
         InventoryDbContext db,
         BinAreaProvisioner areas,
+        BinDirectory directory,
         CancellationToken cancellationToken)
     {
         var branch = await branches.FindAsync(branchId, cancellationToken);
@@ -121,7 +122,7 @@ internal static class BinEndpoints
         }
 
         var bins = await BinDirectory.Ordered(query).Take(BinRules.MaxListed).ToListAsync(cancellationToken);
-        return Results.Ok(bins.Select(b => BinDirectory.ToInfo(b, branch)).ToList());
+        return Results.Ok(bins.Select(b => directory.ToInfo(b, branch)).ToList());
     }
 
     private static async Task<IResult> GetAsync(Guid id, IBinDirectory bins, BinAccess access, CancellationToken cancellationToken)
@@ -141,6 +142,7 @@ internal static class BinEndpoints
         IBranchDirectory branches,
         BinAccess access,
         BinWriter writer,
+        BinDirectory directory,
         CancellationToken cancellationToken)
     {
         var branch = await branches.FindAsync(branchId, cancellationToken);
@@ -157,7 +159,7 @@ internal static class BinEndpoints
         var result = await writer.CreateAsync(branchId, request, cancellationToken);
         return result.Error is { } error
             ? error.ToHttp()
-            : Results.Created($"/api/bins/{result.Value!.Id}", BinDirectory.ToInfo(result.Value, branch));
+            : Results.Created($"/api/bins/{result.Value!.Id}", directory.ToInfo(result.Value, branch));
     }
 
     private static async Task<IResult> BatchAsync(
@@ -189,6 +191,7 @@ internal static class BinEndpoints
         IBranchDirectory branches,
         BinAccess access,
         BinWriter writer,
+        BinDirectory directory,
         CancellationToken cancellationToken)
     {
         if (await OperableAsync(id, bins, access, cancellationToken) is { } refused)
@@ -203,7 +206,7 @@ internal static class BinEndpoints
         }
 
         var branch = await branches.FindAsync(result.Value!.BranchId, cancellationToken);
-        return Results.Ok(BinDirectory.ToInfo(result.Value, branch!));
+        return Results.Ok(directory.ToInfo(result.Value, branch!));
     }
 
     private static async Task<IResult> DeleteAsync(

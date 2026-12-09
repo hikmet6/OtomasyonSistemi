@@ -301,6 +301,11 @@ code {
 }
 
 @media (max-width: 600px) {
+    /* The shelf box takes the row and "Başla" (full width on phones) goes under it, so "AA01 ya da raf etiketi" fits. */
+    .count-start-bin {
+        flex-basis: 100%;
+    }
+
     .count-bar .op-action {
         flex: 1 1 140px;
         width: auto;

@@ -40,8 +40,9 @@ public sealed class BinCountLockTests(OtomasyonApiFactory factory) : IClassFixtu
         var list = await InventoryTestData.ListAsync(world.Admin, world.Branch.Id);
         var resolved = await world.Admin.GetFromJsonAsync<BinInfo>($"/api/bins/resolve?label={Uri.EscapeDataString($"B:{world.Branch.Code}:A-01")}", Ct);
 
-        Assert.True(list.Single(b => b.Code == "A-01").CountLocked);
-        Assert.False(list.Single(b => b.Code == "A-02").CountLocked);
-        Assert.True(resolved!.CountLocked);
+        // The bin also says that, as the setting ships, entries are locked too, so the hints need no count summary (m-1).
+        Assert.Equal((true, true), (list.Single(b => b.Code == "A-01").CountLocked, list.Single(b => b.Code == "A-01").EntryLocked));
+        Assert.Equal((false, false), (list.Single(b => b.Code == "A-02").CountLocked, list.Single(b => b.Code == "A-02").EntryLocked));
+        Assert.Equal((true, true), (resolved!.CountLocked, resolved.EntryLocked));
     }
 }

@@ -139,10 +139,10 @@ public static partial class OperationTexts
 
     /// <summary>
     /// What a counted shelf says on Raf Sorgula and under a bin box (issue 12; the engine refuses the operation itself):
-    /// entries too only when the setting locks them (review 12, platform I2); while the setting is unknown, only what is
-    /// always locked.
+    /// entries too only when the setting locks them (review 12, platform I2), as the bin itself says
+    /// (<see cref="BinInfo.EntryLocked"/>, re-review 12 m-1).
     /// </summary>
-    public static string CountLockedHint(bool? locksEntry) => locksEntry == true
+    public static string CountLockedHint(bool entryLocked) => entryLocked
         ? "Bu raf sayımda; mal girişi ve çıkışı kilitli."
         : "Bu raf sayımda; sayım bitene kadar mal çıkışı kilitli.";
 

@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -24,5 +25,20 @@ public sealed class CountLockSettingTests(PostingProbeApiFactory factory) : ICla
         Assert.True(entry.Succeeded, entry.Failure?.Message);
         Assert.Equal(CountLockPolicy.ExitMessage, exit.Failure!.Message);
         Assert.Equal(6m, await world.QuantityAsync(product.Id, "A-01"));
+    }
+
+    [Fact]
+    public async Task With_the_entry_lock_off_a_counted_shelf_says_only_its_exits_are_locked()
+    {
+        // Re-review 12, m-1: the hints read the setting from the bin itself, so a role without Counts.View sees it right.
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        await world.SetCountLockAsync("A-01", Guid.NewGuid());
+
+        var list = await InventoryTestData.ListAsync(world.Admin, world.Branch.Id);
+        var resolved = await world.Admin.GetFromJsonAsync<BinInfo>(
+            $"/api/bins/resolve?label={Uri.EscapeDataString($"B:{world.Branch.Code}:A-01")}", TestContext.Current.CancellationToken);
+
+        Assert.Equal((true, false), (list.Single(b => b.Code == "A-01").CountLocked, list.Single(b => b.Code == "A-01").EntryLocked));
+        Assert.Equal((true, false), (resolved!.CountLocked, resolved.EntryLocked));
     }
 }

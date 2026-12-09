@@ -104,9 +104,8 @@ public sealed class CountTextsTests
     [Fact]
     public void The_count_lock_hint_names_entries_only_when_the_setting_locks_them()
     {
-        Assert.Equal("Bu raf sayımda; mal girişi ve çıkışı kilitli.", OperationTexts.CountLockedHint(true));
-        Assert.Equal("Bu raf sayımda; sayım bitene kadar mal çıkışı kilitli.", OperationTexts.CountLockedHint(false));
-        Assert.Equal(OperationTexts.CountLockedHint(false), OperationTexts.CountLockedHint(null));
+        Assert.Equal("Bu raf sayımda; mal girişi ve çıkışı kilitli.", OperationTexts.CountLockedHint(entryLocked: true));
+        Assert.Equal("Bu raf sayımda; sayım bitene kadar mal çıkışı kilitli.", OperationTexts.CountLockedHint(entryLocked: false));
     }
 
     [Fact]

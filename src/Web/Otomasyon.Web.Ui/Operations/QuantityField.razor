@@ -3,7 +3,7 @@
 <div class="op-quantity">
     <MudNumericField T="decimal?" Value="Quantity" ValueChanged="QuantityChanged" Label="@Label" Culture="OperationTexts.Turkish"
                      Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
-                     Error="@(shown is not null)" ErrorText="@shown" UserAttributes="attributes" Disabled="Disabled"
+                     Error="@(shown is not null)" ErrorText="@shown" UserAttributes="attributes" Disabled="Disabled" OnKeyDown="KeyDownAsync"
                      Class="@(Large ? "op-quantity-number op-quantity-large" : "op-quantity-number")" />
     @if (Form is { Units.Count: > 0 } form)
     {
@@ -51,6 +51,16 @@
     /// <summary>The big field of Hızlı İşlem.</summary>
     [Parameter]
     public bool Large { get; set; }
+
+    /// <summary>
+    /// Enter (the phone keyboard's "Git") in the number box: the page's own add action, e.g. the count screen's "Ekle". A
+    /// held key fires once; the page keeps its own guards.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnEnter { get; set; }
+
+    private Task KeyDownAsync(KeyboardEventArgs args) =>
+        args.Key is "Enter" or "NumpadEnter" && !args.Repeat && !Disabled && OnEnter.HasDelegate ? OnEnter.InvokeAsync() : Task.CompletedTask;
 
     private bool Fraction => UnitId is not null || Form?.BaseUnitAllowsFraction == true;
 

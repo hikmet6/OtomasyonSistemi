@@ -27,7 +27,7 @@
             <MudItem xs="12" sm="8">
                 @if (Operable is { } here)
                 {
-                    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Start" Class="count-start">
+                    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Start" Wrap="Wrap.Wrap" Class="count-start">
                         <div class="count-start-bin">
                             <BinPicker @bind-Value="startBin" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="shelves" Label="Sayılacak raf"
                                        Placeholder="AA01 ya da raf etiketi" />
@@ -48,15 +48,16 @@
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@stale.Stale sayım 24 saatten uzun süredir açık; raf kilitli kalıyor. Bitirin ya da iptal edin.</MudAlert>
     }
 
-    <MudChipSet T="CountTab" SelectedValue="tab" SelectedValueChanged="TabChangedAsync" SelectionMode="SelectionMode.SingleSelection" CheckMark="false" Class="mb-2">
-        <MudChip T="CountTab" Value="CountTab.Open" Color="Color.Primary" Class="search-facet">Açık@(summary is { } s1 ? $" ({s1.Open})" : string.Empty)</MudChip>
+    <MudChipSet T="CountTab" SelectedValue="tab" SelectedValueChanged="TabChangedAsync" SelectionMode="SelectionMode.SingleSelection" CheckMark="false"
+                Color="Color.Default" SelectedColor="Color.Primary" Class="mb-2">
+        <MudChip T="CountTab" Value="CountTab.Open" Variant="@Facet(CountTab.Open)" Class="search-facet">Açık@(summary is { } s1 ? $" ({s1.Open})" : string.Empty)</MudChip>
         @if (auth.User.HasPermission(InventoryPermissions.CountsApprove))
         {
-            <MudChip T="CountTab" Value="CountTab.Pending" Color="Color.Warning" Class="search-facet">Onay bekleyenler@(summary is { } s2 ? $" ({s2.PendingApproval})" : string.Empty)</MudChip>
+            <MudChip T="CountTab" Value="CountTab.Pending" Variant="@Facet(CountTab.Pending)" Class="search-facet">Onay bekleyenler@(summary is { } s2 ? $" ({s2.PendingApproval})" : string.Empty)</MudChip>
         }
-        <MudChip T="CountTab" Value="CountTab.Uncounted" Color="Color.Info" Class="search-facet">Sayılmamış raflar</MudChip>
-        <MudChip T="CountTab" Value="CountTab.Done" Class="search-facet">Geçmiş</MudChip>
-        <MudChip T="CountTab" Value="CountTab.Cancelled" Class="search-facet">İptal edilenler</MudChip>
+        <MudChip T="CountTab" Value="CountTab.Uncounted" Variant="@Facet(CountTab.Uncounted)" Class="search-facet">Sayılmamış raflar</MudChip>
+        <MudChip T="CountTab" Value="CountTab.Done" Variant="@Facet(CountTab.Done)" Class="search-facet">Geçmiş</MudChip>
+        <MudChip T="CountTab" Value="CountTab.Cancelled" Variant="@Facet(CountTab.Cancelled)" Class="search-facet">İptal edilenler</MudChip>
     </MudChipSet>
 
     @if (error is not null)
@@ -152,6 +153,12 @@
         await Location.RememberAsync(value);
         await LoadAsync();
     }
+
+    /// <summary>
+    /// The chosen filter chip is filled, the others outlined, as on Ürün Ara's filter chips; the set's own selected colour
+    /// (inherit) made the chosen one the lighter one.
+    /// </summary>
+    private Variant Facet(CountTab value) => tab == value ? Variant.Filled : Variant.Outlined;
 
     private async Task TabChangedAsync(CountTab value)
     {

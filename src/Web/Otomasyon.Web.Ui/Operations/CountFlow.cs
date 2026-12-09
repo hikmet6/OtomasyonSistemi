@@ -20,6 +20,12 @@ public static class CountFlow
             : free.FirstOrDefault(s => NaturalCode.Compare(s.Code, currentCode) > 0) ?? free.FirstOrDefault();
     }
 
+    /// <summary>
+    /// Whether "Ekle" (or Enter in the quantity box) may put a line on the sheet: a card is chosen and a quantity above zero
+    /// is entered. Adding clears both at once, so a second press before the answer adds nothing.
+    /// </summary>
+    public static bool CanAdd(ProductStockForm? product, decimal? quantity) => product is not null && quantity is > 0;
+
     /// <summary>The conditions a counted line may take: the active ones, by priority.</summary>
     public static IReadOnlyList<StorageConditionInfo> Conditions(IEnumerable<StorageConditionInfo> conditions) =>
         [.. conditions.Where(c => c.IsActive).OrderBy(c => c.Priority).ThenBy(c => c.Name, StringComparer.Ordinal)];

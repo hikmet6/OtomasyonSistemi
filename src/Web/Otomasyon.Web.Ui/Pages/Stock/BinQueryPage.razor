@@ -6,7 +6,6 @@
 @inject ICatalogClient Catalog
 @inject LocationPreference Location
 @inject NavigationManager Navigation
-@inject CountLockSetting CountLock
 
 <PageTitle>Raf Sorgula</PageTitle>
 
@@ -68,7 +67,7 @@
             </MudStack>
             @if (bin.CountLocked)
             {
-                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@Otomasyon.Web.Ui.Operations.OperationTexts.CountLockedHint(locksEntry)</MudAlert>
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@Otomasyon.Web.Ui.Operations.OperationTexts.CountLockedHint(bin.EntryLocked)</MudAlert>
             }
 
             @if (bin.Kind == BinKind.Reserved && !bin.Enabled)
@@ -135,7 +134,6 @@
     private BinQuery query = null!;
     private bool loading = true;
     private string? error;
-    private bool? locksEntry;
 
     protected override async Task OnInitializedAsync()
     {
@@ -230,12 +228,6 @@
         if (await query.LoadAsync(label) && query.Bin is { } bin && branches.Any(b => b.BranchId == bin.BranchId))
         {
             branchId = bin.BranchId;
-        }
-
-        // The hint says entries are locked only when the setting locks them (review 12, platform I2).
-        if (query.Bin is { CountLocked: true } && locksEntry is null)
-        {
-            locksEntry = await CountLock.LocksEntryAsync();
         }
     }
 

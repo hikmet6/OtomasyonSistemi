@@ -72,11 +72,12 @@
                     </MudItem>
                 }
                 <MudItem xs="12" sm="6" md="4">
-                    <QuantityField Form="product" @bind-Quantity="quantity" @bind-UnitId="unitId" Label="Sayılan miktar" Large="true" Disabled="@(product is null)" />
+                    <QuantityField Form="product" @bind-Quantity="quantity" @bind-UnitId="unitId" Label="Sayılan miktar" Large="true" Disabled="@(product is null)"
+                                   OnEnter="AddAsync" />
                 </MudItem>
             </MudGrid>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-save mt-2" StartIcon="@Icons.Material.Filled.Add"
-                       Disabled="@(product is null || quantity is not > 0)" OnClick="AddAsync">Ekle</MudButton>
+                       Disabled="@(!CountFlow.CanAdd(product, quantity))" OnClick="AddAsync">Ekle</MudButton>
         </MudPaper>
     }
     else if (finished is null && !Reviewing)
@@ -270,10 +271,13 @@
         pickerTurn++;
     }
 
-    /// <summary>Puts the line on the sheet at once and clears the boxes for the next pile; the server's answer follows.</summary>
+    /// <summary>
+    /// "Ekle" or Enter in the quantity box: puts the line on the sheet at once and clears the boxes for the next pile; the
+    /// server's answer follows. The boxes are cleared before anything is awaited, so a second press adds nothing.
+    /// </summary>
     private async Task AddAsync()
     {
-        if (product is not { } card || quantity is not { } counted || counted <= 0)
+        if (!CountFlow.CanAdd(product, quantity) || product is not { } card || quantity is not { } counted)
         {
             return;
         }
