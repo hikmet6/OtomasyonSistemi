@@ -7,6 +7,14 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <PackageReference Include="QRCoder" />
+    <PackageReference Include="ClosedXML" />
+    <!-- Pinned to the Apache-2.0 line; see Directory.Packages.props. -->
+    <PackageReference Include="SixLabors.Fonts" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Otomasyon.SharedKernel.Tests" />
+    <InternalsVisibleTo Include="Otomasyon.IntegrationTests" />
   </ItemGroup>
 
   <PropertyGroup>

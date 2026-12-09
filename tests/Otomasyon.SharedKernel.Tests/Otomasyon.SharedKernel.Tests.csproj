@@ -6,6 +6,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\BuildingBlocks\Otomasyon.SharedKernel\Otomasyon.SharedKernel.csproj" />
+    <!-- The Excel reader and builder (issue 13) live in Infrastructure, which has no test project of its own. -->
+    <ProjectReference Include="..\..\src\BuildingBlocks\Otomasyon.Infrastructure\Otomasyon.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
