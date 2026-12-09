@@ -257,3 +257,52 @@ code {
         overflow-x: auto;
     }
 }
+
+/* Raf Sayımı (issue 12): phone first; 18px boxes, a large number box, the finish bar stays at the bottom of the screen. */
+.count-entry input,
+.count-start input {
+    font-size: 18px;
+}
+
+.count-start-bin {
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+.count-line-quantity {
+    white-space: nowrap;
+}
+
+.count-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 0;
+    margin-top: 8px;
+    background-color: var(--mud-palette-background);
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.count-same td {
+    color: var(--mud-palette-text-secondary);
+}
+
+.count-short {
+    color: var(--mud-palette-error);
+    font-weight: 600;
+}
+
+.count-over {
+    color: var(--mud-palette-info);
+    font-weight: 600;
+}
+
+@media (max-width: 600px) {
+    .count-bar .op-action {
+        flex: 1 1 140px;
+        width: auto;
+    }
+}

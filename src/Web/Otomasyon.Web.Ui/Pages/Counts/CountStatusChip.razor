@@ -1,0 +1,15 @@
+@* A count's state as a chip (issue 12): the word carries it, the colour only helps. *@
+<MudChip T="string" Size="Size.Small" Color="@color" Variant="@(Status == CountStatus.Counting ? Variant.Outlined : Variant.Filled)">@CountTexts.Status(Status)</MudChip>
+
+@code {
+    [Parameter, EditorRequired]
+    public CountStatus Status { get; set; }
+
+    private Color color => Status switch
+    {
+        CountStatus.Counting => Color.Primary,
+        CountStatus.PendingApproval => Color.Warning,
+        CountStatus.Approved => Color.Success,
+        _ => Color.Default,
+    };
+}

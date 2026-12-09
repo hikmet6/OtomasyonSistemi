@@ -1,0 +1,222 @@
+@page "/sayim"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.CountsView)]
+@inject ICountsClient Counts
+@inject IInventoryClient Inventory
+@inject IDialogService Dialogs
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+
+<PageTitle>Raf Sayımı</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudText Typo="Typo.h4" Class="mb-3">Raf Sayımı</MudText>
+
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4">
+            <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       AnchorOrigin="Origin.BottomCenter" Class="op-location">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+                @foreach (var branch in branches)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        @if (auth.User.HasPermission(InventoryPermissions.CountsPerform))
+        {
+            <MudItem xs="12" sm="8">
+                @if (Operable is { } here)
+                {
+                    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Start" Class="count-start">
+                        <div class="count-start-bin">
+                            <BinPicker @bind-Value="startBin" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="shelves" Label="Sayılacak raf"
+                                       Placeholder="AA01 ya da raf etiketi" />
+                        </div>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" Disabled="@(busy || startBin is null)" OnClick="StartAsync">Başla</MudButton>
+                    </MudStack>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary pt-3">Sayıma başlamak için işlem yapabileceğiniz bir lokasyon seçin.</MudText>
+                }
+            </MudItem>
+        }
+    </MudGrid>
+
+    @if (summary is { Stale: > 0 } stale)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@stale.Stale sayım 24 saatten uzun süredir açık; raf kilitli kalıyor. Bitirin ya da iptal edin.</MudAlert>
+    }
+
+    <MudChipSet T="CountTab" SelectedValue="tab" SelectedValueChanged="TabChangedAsync" SelectionMode="SelectionMode.SingleSelection" CheckMark="false" Class="mb-2">
+        <MudChip T="CountTab" Value="CountTab.Open" Color="Color.Primary" Class="search-facet">Açık@(summary is { } s1 ? $" ({s1.Open})" : string.Empty)</MudChip>
+        @if (auth.User.HasPermission(InventoryPermissions.CountsApprove))
+        {
+            <MudChip T="CountTab" Value="CountTab.Pending" Color="Color.Warning" Class="search-facet">Onay bekleyenler@(summary is { } s2 ? $" ({s2.PendingApproval})" : string.Empty)</MudChip>
+        }
+        <MudChip T="CountTab" Value="CountTab.Done" Class="search-facet">Geçmiş</MudChip>
+        <MudChip T="CountTab" Value="CountTab.Cancelled" Class="search-facet">İptal edilenler</MudChip>
+    </MudChipSet>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+
+    <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="CountListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+              OnRowClick="args => Open(args.Item!)" RowClassFunc="@((r, _) => r.IsStale ? "op-expired-row search-stock" : "search-stock")">
+        <HeaderContent>
+            <MudTh>Kod</MudTh>
+            <MudTh>Raf</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh>Sayan</MudTh>
+            <MudTh>Başlangıç</MudTh>
+            <MudTh>Satır</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Kod"><b>@context.Code</b></MudTd>
+            <MudTd DataLabel="Raf">@context.BinCode <span class="mud-text-secondary">@context.BranchCode</span></MudTd>
+            <MudTd DataLabel="Durum">
+                <CountStatusChip Status="context.Status" />
+                @if (context.IsStale)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">@CountTexts.StaleChip</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Sayan">@context.StartedByName</MudTd>
+            <MudTd DataLabel="Başlangıç">@CountTexts.Moment(context.StartedAt)</MudTd>
+            <MudTd DataLabel="Satır">@context.LineCount</MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Bu süzgece uyan sayım yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    @if (items.Count < total)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    private const int PageSize = 50;
+
+    private static readonly BinKind[] shelves = [BinKind.Shelf];
+
+    private enum CountTab
+    {
+        Open,
+        Pending,
+        Done,
+        Cancelled,
+    }
+
+    private CountStarter starter = null!;
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private CountTab tab = CountTab.Open;
+    private List<CountListItem> items = [];
+    private int total;
+    private CountSummary? summary;
+    private BinInfo? startBin;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private int generation;
+
+    /// <summary>The chosen location when the user may operate there: counts start only at one.</summary>
+    private BinBranchSummary? Operable => branches.FirstOrDefault(b => b.BranchId == branchId && b.CanOperate);
+
+    protected override async Task OnInitializedAsync()
+    {
+        starter = new CountStarter(Counts, Dialogs);
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        startBin = null;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task TabChangedAsync(CountTab value)
+    {
+        tab = value;
+        await LoadAsync();
+    }
+
+    private CountState State => tab switch
+    {
+        CountTab.Pending => CountState.Pending,
+        CountTab.Done => CountState.Done,
+        CountTab.Cancelled => CountState.Cancelled,
+        _ => CountState.Open,
+    };
+
+    /// <summary>The first page and the counts; an answer overtaken by a newer filter is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        var listCall = Counts.ListAsync(new CountListQuery(State, branchId, null, 0, PageSize));
+        var summaryCall = Counts.GetSummaryAsync(branchId);
+        await Task.WhenAll(listCall, summaryCall);
+        if (mine != generation)
+        {
+            return;
+        }
+
+        var (page, counts) = (listCall.Result, summaryCall.Result);
+        loading = false;
+        error = page.Succeeded ? null : page.ErrorText;
+        items = page.Succeeded ? [.. page.Value!.Items] : [];
+        total = page.Value?.Total ?? 0;
+        summary = counts.Value;
+        starter.LocksEntry = summary?.LocksEntry ?? true;
+    }
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        loading = true;
+        var page = await Counts.ListAsync(new CountListQuery(State, branchId, null, items.Count, PageSize));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            items.AddRange(page.Value!.Items);
+            total = page.Value.Total;
+        }
+        else
+        {
+            error = page.ErrorText;
+        }
+    }
+
+    private async Task StartAsync()
+    {
+        if (busy || startBin is not { } bin || Operable is not { } here)
+        {
+            return;
+        }
+
+        busy = true;
+        var (started, refused) = await starter.AskAndStartAsync(here.BranchId, bin.Id, bin.Code);
+        busy = false;
+        error = refused;
+        if (started is not null)
+        {
+            Navigation.NavigateTo($"/sayim/{started.Header.Id}");
+        }
+    }
+
+    private void Open(CountListItem item) => Navigation.NavigateTo($"/sayim/{item.Id}");
+}

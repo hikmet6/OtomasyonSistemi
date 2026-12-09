@@ -1,0 +1,47 @@
+@inject ICountsClient Counts
+
+@* "Sayımı bitir" (issue 12): what is sent and that what is not on the list counts as 0; with no line the shelf must be
+   marked empty. The answer tells only whether the count waits for approval, never the difference itself. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Class="mb-2">@CountTexts.SubmitQuestion(LineCount)</MudText>
+        @if (LineCount == 0)
+        {
+            <MudCheckBox T="bool" @bind-Value="empty" Label="@CountTexts.EmptyShelfLabel" Color="Color.Primary" />
+        }
+        <OperationErrorBand Failure="failure" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Success" Variant="Variant.Filled" Disabled="@(busy || (LineCount == 0 && !empty))" OnClick="SendAsync">Gönder</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public Guid CountId { get; set; }
+
+    [Parameter]
+    public int LineCount { get; set; }
+
+    private bool empty;
+    private bool busy;
+    private ApiResult? failure;
+
+    private async Task SendAsync()
+    {
+        busy = true;
+        var result = await Counts.SubmitAsync(CountId, new SubmitCountRequest(LineCount == 0 && empty));
+        busy = false;
+        if (result.Value is { } value)
+        {
+            MudDialog.Close(DialogResult.Ok(value));
+            return;
+        }
+
+        failure = result;
+    }
+}

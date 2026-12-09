@@ -1,0 +1,368 @@
+@page "/sayim/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.CountsView)]
+@inject ICountsClient Counts
+@inject IInventoryClient Inventory
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<PageTitle>Sayım @detail?.Header.Code</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/sayim" Class="mb-2">Raf Sayımı</MudButton>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (detail is null && error is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (detail is { } shown)
+{
+    var header = shown.Header;
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+        <MudText Typo="Typo.h5">@header.Code · @header.BinCode</MudText>
+        <CountStatusChip Status="header.Status" />
+        @if (header.IsStale)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Error">@CountTexts.StaleChip</MudChip>
+        }
+    </MudStack>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+        @header.BranchCode · @(header.StartedByName ?? "—") · @CountTexts.Moment(header.StartedAt)@(header.Note is { Length: > 0 } note ? " · " + note : string.Empty)
+    </MudText>
+
+    @if (finished is { } result)
+    {
+        <MudAlert Severity="Severity.Success" Class="mb-2">@(result.Status == CountStatus.PendingApproval ? CountTexts.Sent(header.BinCode) : CountTexts.ClosedWithoutDifference)</MudAlert>
+        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="NextShelfAsync">Sonraki raf</MudButton>
+            <MudButton Variant="Variant.Outlined" Class="op-action" Href="/sayim">Sayımlarıma dön</MudButton>
+        </MudStack>
+    }
+
+    @if (Counting)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@CountTexts.BlindBand</MudAlert>
+        @if (shown.ReturnNote is { Length: > 0 } returned)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-2">@CountTexts.Returned(returned)</MudAlert>
+        }
+
+        <MudPaper Outlined="true" Class="pa-2 mb-2 op-line count-entry">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" md="5">
+                    <ProductPicker @key="pickerTurn" Value="product" ValueChanged="ProductChosen" AutoFocus="true" Error="@entryError" />
+                </MudItem>
+                @if (product is { TracksStorageCondition: true })
+                {
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudSelect T="Guid?" @bind-Value="conditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var condition in CountFlow.Conditions(conditions))
+                            {
+                                <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                }
+                <MudItem xs="12" sm="6" md="4">
+                    <QuantityField Form="product" @bind-Quantity="quantity" @bind-UnitId="unitId" Label="Sayılan miktar" Large="true" Disabled="@(product is null)" />
+                </MudItem>
+            </MudGrid>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-save mt-2" StartIcon="@Icons.Material.Filled.Add"
+                       Disabled="@(product is null || quantity is not > 0)" OnClick="AddAsync">Ekle</MudButton>
+        </MudPaper>
+    }
+    else if (finished is null)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@ReadOnlyNote(header.Status)</MudAlert>
+    }
+
+    <MudText Typo="Typo.h6" Class="mt-2 mb-1">Sayılanlar (@sheet.Lines.Count)</MudText>
+    @if (sheet.Lines.Count == 0)
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Henüz satır yok.</MudText>
+    }
+    @foreach (var line in sheet.Lines)
+    {
+        <MudPaper Outlined="true" Class="pa-2 mb-1 count-line">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <div class="op-product-main">
+                    <MudText Typo="Typo.body1"><b>@line.Designation</b></MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@line.InternalCode@(line.ConditionName is { } name ? " · " + name : string.Empty)</MudText>
+                    @if (sheet.TotalOf(line.ProductId, line.ConditionId) is { } sum)
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block">Bu üründe toplam @SearchNames.Number(sum) @line.BaseUnitName</MudText>
+                    }
+                    @if (line.Error is { } refused)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@refused</MudText>
+                    }
+                </div>
+                <MudText Typo="Typo.h6" Class="count-line-quantity">@SearchNames.Number(line.Quantity) @line.UnitName</MudText>
+                @if (line.Pending)
+                {
+                    @if (line.Error is null)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                    }
+                    else
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Yeniden gönder" OnClick="() => SendAsync(line)" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Close" aria-label="Kaldır" OnClick="() => sheet.Drop(line.LineId)" />
+                    }
+                }
+                else if (Counting)
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" aria-label="Düzenle" Disabled="busy" OnClick="() => EditAsync(line.LineId)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" aria-label="Sil" Disabled="busy" OnClick="() => DeleteAsync(line)" />
+                }
+            </MudStack>
+        </MudPaper>
+    }
+
+    @if (Counting)
+    {
+        <div class="count-bar">
+            <MudButton Variant="Variant.Filled" Color="Color.Success" Class="op-action" StartIcon="@Icons.Material.Filled.Done" Disabled="@(busy || sheet.Unsent.Count > 0)"
+                       OnClick="SubmitAsync">Sayımı bitir (@sheet.StoredCount)</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" Disabled="busy" OnClick="CancelAsync">İptal et</MudButton>
+        </div>
+    }
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private CountDetail? detail;
+    private readonly CountSheet sheet = new();
+    private IReadOnlyList<StorageConditionInfo> conditions = [];
+    private HashSet<Guid> operable = [];
+    private bool mayPerform;
+    private bool mayApprove;
+    private CountStarter starter = null!;
+    private SubmitCountResult? finished;
+    private ProductStockForm? product;
+    private Guid? conditionId;
+    private decimal? quantity;
+    private Guid? unitId;
+    private int pickerTurn;
+    private string? entryError;
+    private string? error;
+    private bool busy;
+    private Guid loaded;
+
+    /// <summary>The count is open for counting here: the state, the right to count and the location's operate access.</summary>
+    private bool Counting => detail is { Header.Status: CountStatus.Counting } shown && mayPerform && operable.Contains(shown.Header.BranchId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        starter = new CountStarter(Counts, Dialogs);
+        var user = (await AuthState).User;
+        mayPerform = user.HasPermission(InventoryPermissions.CountsPerform);
+        mayApprove = user.HasPermission(InventoryPermissions.CountsApprove);
+        var branchCall = Inventory.GetBinBranchesAsync();
+        var conditionCall = Inventory.GetStorageConditionsAsync();
+        var summaryCall = Counts.GetSummaryAsync(null);
+        await Task.WhenAll(branchCall, conditionCall, summaryCall);
+        operable = branchCall.Result.Succeeded ? [.. branchCall.Result.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : [];
+        conditions = conditionCall.Result.Value ?? [];
+        starter.LocksEntry = summaryCall.Result.Value?.LocksEntry ?? true;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loaded != Id)
+        {
+            loaded = Id;
+            finished = null;
+            NewEntry();
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Counts.GetAsync(Id);
+        error = result.Succeeded ? null : result.ErrorText;
+        if (result.Value is { } value)
+        {
+            Show(value);
+        }
+    }
+
+    private void Show(CountDetail value)
+    {
+        detail = value;
+        sheet.Load(value);
+    }
+
+    private static string ReadOnlyNote(CountStatus status) => status switch
+    {
+        CountStatus.PendingApproval => "Sayım bitti, onay bekliyor. Onaylanana kadar raf kilitli kalır.",
+        CountStatus.Approved => "Sayım onaylandı; raf kilidi kalktı.",
+        CountStatus.Cancelled => "Sayım iptal edildi; stok değişmedi, raf kilidi kalktı.",
+        _ => "Bu sayımda satır giremezsiniz: sayma yetkiniz ya da bu lokasyonda işlem erişiminiz yok.",
+    };
+
+    private void ProductChosen(ProductStockForm? form)
+    {
+        product = form;
+        unitId = null;
+        entryError = null;
+        conditionId = form is { TracksStorageCondition: true } ? CountFlow.DefaultCondition(conditions) : null;
+    }
+
+    private void NewEntry()
+    {
+        product = null;
+        quantity = null;
+        unitId = null;
+        conditionId = null;
+        pickerTurn++;
+    }
+
+    /// <summary>Puts the line on the sheet at once and clears the boxes for the next pile; the server's answer follows.</summary>
+    private async Task AddAsync()
+    {
+        if (product is not { } card || quantity is not { } counted || counted <= 0)
+        {
+            return;
+        }
+
+        var condition = card.TracksStorageCondition ? conditions.FirstOrDefault(c => c.Id == conditionId) : null;
+        var line = sheet.Add(card, counted, unitId, condition?.Id, condition?.Name);
+        NewEntry();
+        await SendAsync(line);
+    }
+
+    private async Task SendAsync(CountSheetLine line)
+    {
+        var result = await Counts.AddLinesAsync(Id, new AddCountLinesRequest([line.Input!]));
+        if (result.Value is { } value)
+        {
+            Show(value);
+            return;
+        }
+
+        sheet.Refused(line.LineId, result.ErrorText);
+        if (result.Fields.ContainsKey("count"))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task EditAsync(Guid lineId)
+    {
+        if (detail?.Lines.FirstOrDefault(l => l.LineId == lineId) is not { } line)
+        {
+            return;
+        }
+
+        var dialog = await Dialogs.ShowAsync<ChangeCountLineDialog>("Satırı düzenle",
+            new DialogParameters { ["CountId"] = Id, ["Line"] = line, ["Conditions"] = conditions },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: CountDetail changed })
+        {
+            Show(changed);
+        }
+        else
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(CountSheetLine line)
+    {
+        var answer = await Dialogs.ShowMessageBoxAsync("Satırı sil", $"{line.InternalCode} · {SearchNames.Number(line.Quantity)} {line.UnitName} satırı silinsin mi?",
+            yesText: "Sil", cancelText: "Vazgeç");
+        if (answer != true)
+        {
+            return;
+        }
+
+        busy = true;
+        var result = await Counts.DeleteLineAsync(Id, line.LineId);
+        busy = false;
+        if (!result.Succeeded)
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task SubmitAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<SubmitCountDialog>("Sayımı bitir",
+            new DialogParameters { ["CountId"] = Id, ["LineCount"] = sheet.StoredCount },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: SubmitCountResult result })
+        {
+            finished = result;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task CancelAsync()
+    {
+        var answer = await Dialogs.ShowMessageBoxAsync("Sayımı iptal et", "Sayım iptal edilsin mi? Stok değişmez, raf kilidi kalkar; girilen satırlar kayıtta kalır.",
+            yesText: "İptal et", cancelText: "Vazgeç");
+        if (answer != true)
+        {
+            return;
+        }
+
+        busy = true;
+        var result = await Counts.CancelAsync(Id, new CancelCountRequest());
+        busy = false;
+        if (result.Value is { } value)
+        {
+            Show(value);
+            Snackbar.Add("Sayım iptal edildi; raf kilidi kalktı.", Severity.Success);
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>"Sonraki raf": the next uncounted shelf in walking order, opened with the start question.</summary>
+    private async Task NextShelfAsync()
+    {
+        if (detail is not { } shown)
+        {
+            return;
+        }
+
+        busy = true;
+        var shelves = await Counts.GetUncountedAsync(new UncountedQuery(shown.Header.BranchId));
+        var next = shelves.Value is { } list ? CountFlow.NextShelf(list.Items, shown.Header.BinCode) : null;
+        if (next is null)
+        {
+            busy = false;
+            Snackbar.Add(shelves.Succeeded ? "Sayılmamış stoklu raf kalmadı." : shelves.ErrorText, shelves.Succeeded ? Severity.Info : Severity.Error);
+            return;
+        }
+
+        var (started, refused) = await starter.AskAndStartAsync(shown.Header.BranchId, next.BinId, next.Code);
+        busy = false;
+        if (refused is not null)
+        {
+            Snackbar.Add(refused, Severity.Error);
+        }
+
+        if (started is not null)
+        {
+            Navigation.NavigateTo($"/sayim/{started.Header.Id}");
+        }
+    }
+}

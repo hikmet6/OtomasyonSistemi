@@ -1,0 +1,74 @@
+@inject ICountsClient Counts
+@inject IStockOperationsClient Operations
+
+@* Changes a counted line (issue 12): the quantity, its unit and, on a card that tracks it, the condition. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Class="mb-2"><b>@Line.Designation</b> <span class="mud-text-secondary">@Line.InternalCode</span></MudText>
+        @if (form is { TracksStorageCondition: true })
+        {
+            <MudSelect T="Guid?" @bind-Value="conditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2"
+                       Error="@(OperationTexts.FieldError(failure, "conditionId") is not null)" ErrorText="@OperationTexts.FieldError(failure, "conditionId")">
+                @foreach (var condition in CountFlow.Conditions(Conditions))
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        <QuantityField Form="form" @bind-Quantity="quantity" @bind-UnitId="unitId" Label="Sayılan miktar" Large="true"
+                       Error="@OperationTexts.FieldError(failure, "quantity")" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || form is null || quantity is not > 0)" OnClick="SendAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] shownElsewhere = ["quantity", "conditionId"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public Guid CountId { get; set; }
+
+    [Parameter]
+    public CountLineInfo Line { get; set; } = null!;
+
+    [Parameter]
+    public IReadOnlyList<StorageConditionInfo> Conditions { get; set; } = [];
+
+    private ProductStockForm? form;
+    private decimal? quantity;
+    private Guid? unitId;
+    private Guid? conditionId;
+    private bool busy;
+    private ApiResult? failure;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Operations.GetFormAsync(Line.ProductId);
+        form = result.Value;
+        failure = result.Succeeded ? null : result;
+        unitId = Line.EnteredUnitId is { } unit && unit != Line.BaseUnitId ? unit : null;
+        quantity = OperationTexts.Plain(Line.EnteredQuantity ?? Line.Quantity);
+        conditionId = Line.ConditionId;
+    }
+
+    private async Task SendAsync()
+    {
+        busy = true;
+        var result = await Counts.ChangeLineAsync(CountId, Line.LineId,
+            new ChangeCountLineRequest(quantity!.Value, unitId, form is { TracksStorageCondition: true } ? conditionId : null));
+        busy = false;
+        if (result.Value is { } value)
+        {
+            MudDialog.Close(DialogResult.Ok(value));
+            return;
+        }
+
+        failure = result;
+    }
+}
