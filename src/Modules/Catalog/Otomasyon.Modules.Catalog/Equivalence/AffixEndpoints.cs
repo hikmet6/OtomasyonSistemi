@@ -39,7 +39,13 @@ internal static class AffixEndpoints
     /// ancestors') and those of its subcategories; <c>q</c> matches the token or the description.
     /// </summary>
     private static async Task<IResult> ListAsync(
-        string? q, Guid? categoryId, AffixPosition? position, Guid? brandId, bool? isActive, string? classCode, CatalogDbContext db, CancellationToken cancellationToken)
+        string? q, Guid? categoryId, AffixPosition? position, Guid? brandId, bool? isActive, string? classCode, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await ListRowsAsync(q, categoryId, position, brandId, isActive, classCode, db, EquivalenceRules.ListCount, cancellationToken));
+
+    /// <summary>The dictionary list's query; the screen takes <see cref="EquivalenceRules.ListCount"/>, the Excel export all.</summary>
+    internal static async Task<List<AffixDefinitionSummary>> ListRowsAsync(
+        string? q, Guid? categoryId, AffixPosition? position, Guid? brandId, bool? isActive, string? classCode, CatalogDbContext db, int limit,
+        CancellationToken cancellationToken)
     {
         var rows = db.AffixDefinitions.AsNoTracking();
         if (categoryId is { } category)
@@ -88,8 +94,8 @@ internal static class AffixEndpoints
             rows = rows.Where(a => a.Token.Contains(token) || (a.Description != null && a.Description.Contains(text)));
         }
 
-        var list = await rows.OrderBy(a => a.Token).ThenBy(a => a.Position).Take(EquivalenceRules.ListCount).ToListAsync(cancellationToken);
-        return Results.Ok(await AffixWriter.SummariesAsync(list, db, cancellationToken));
+        var list = await rows.OrderBy(a => a.Token).ThenBy(a => a.Position).Take(limit).ToListAsync(cancellationToken);
+        return await AffixWriter.SummariesAsync(list, db, cancellationToken);
     }
 
     private static async Task<IResult> CreateAsync(

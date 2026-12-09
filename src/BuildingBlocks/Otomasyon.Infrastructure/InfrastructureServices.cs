@@ -17,6 +17,7 @@ public static class InfrastructureServices
         services.AddScoped<AuditingInterceptor>();
         services.TryAddSingleton<ImportLocks>();
         services.TryAddScoped<ImportEngine>();
+        services.TryAddSingleton<ExportEngine>();
         return services;
     }
 }

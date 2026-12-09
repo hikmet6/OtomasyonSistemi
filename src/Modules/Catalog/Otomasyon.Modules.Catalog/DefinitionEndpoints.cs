@@ -116,7 +116,7 @@ internal static class DefinitionEndpoints
     }
 
     /// <summary>Lists the units by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
-    private static async Task<IResult> ListUnitsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+    internal static async Task<IResult> ListUnitsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
         Results.Ok((await DefinitionRules.NameContains(db.Units.AsNoTracking(), q).OrderBy(u => u.Name).ToListAsync(cancellationToken)).Select(ToSummary).ToList());
 
     private static async Task<IResult> CreateUnitAsync(
@@ -193,7 +193,7 @@ internal static class DefinitionEndpoints
     private static UnitSummary ToSummary(Unit unit) => new(unit.Id, unit.Name, unit.Symbol, unit.AllowsFraction);
 
     /// <summary>Lists the brands by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
-    private static async Task<IResult> ListBrandsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+    internal static async Task<IResult> ListBrandsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
         Results.Ok((await DefinitionRules.NameContains(db.Brands.AsNoTracking(), q).OrderBy(b => b.Name).ToListAsync(cancellationToken)).Select(ToSummary).ToList());
 
     private static async Task<IResult> CreateBrandAsync(

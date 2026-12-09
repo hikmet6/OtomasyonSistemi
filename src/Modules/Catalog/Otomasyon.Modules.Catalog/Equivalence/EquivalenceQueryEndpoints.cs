@@ -148,7 +148,10 @@ internal static class EquivalenceQueryEndpoints
     /// The Tanımsız Ekler queue: affixes no dictionary entry matched, once per root category, position and text, the
     /// most common first, with up to five example full codes and the brands that write them.
     /// </summary>
-    private static async Task<IResult> UndefinedAsync(Guid? rootCategoryId, string? q, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> UndefinedAsync(Guid? rootCategoryId, string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await UndefinedRowsAsync(rootCategoryId, q, db, EquivalenceRules.ListCount, cancellationToken));
+
+    internal static async Task<List<UndefinedAffix>> UndefinedRowsAsync(Guid? rootCategoryId, string? q, CatalogDbContext db, int limit, CancellationToken cancellationToken)
     {
         var rows = db.ProductAffixes.AsNoTracking().Where(a => a.AffixDefinitionId == null)
             .Join(db.Products, a => a.ProductId, p => p.Id, (a, p) => new { a.Token, a.Position, p.EquivalenceRootCategoryId, p.Id, p.Designation, p.BrandId, p.CategoryId });
@@ -188,9 +191,9 @@ internal static class EquivalenceQueryEndpoints
             })
             .OrderByDescending(u => u.CardCount)
             .ThenBy(u => u.Token, StringComparer.Ordinal)
-            .Take(EquivalenceRules.ListCount)
+            .Take(limit)
             .ToList();
-        return Results.Ok(queue);
+        return queue;
     }
 
     /// <summary>Reads a full code as a card of this category and brand would be read, without saving anything.</summary>

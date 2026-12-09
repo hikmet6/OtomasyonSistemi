@@ -27,6 +27,7 @@ public static class PartiesModule
         services.AddScoped<IPartyDirectory, PartyDirectory>();
         services.AddScoped<PartyWriter>();
         services.AddScoped<IImportTemplate, PartyImportTemplate>();
+        services.AddScoped<IExportSource, PartyExportSource>();
 
         services.AddSingleton(new PermissionDefinition(
             PartiesPermissions.PartiesView, "Cari", "Cari Kartlar", "Görüntüle",

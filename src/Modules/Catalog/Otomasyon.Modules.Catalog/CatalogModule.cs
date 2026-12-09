@@ -102,6 +102,19 @@ public static class CatalogModule
         services.AddScoped<IImportTemplate, Excel.BaseCodeAliasImportTemplate>();
         services.AddScoped<IImportTemplate, Excel.EquivalenceOverrideImportTemplate>();
         services.AddScoped<IImportTemplate, Excel.EquivalenceGroupImportTemplate>();
+        services.AddScoped<IExportSource, Excel.ProductExportSource>();
+        services.AddScoped<IExportSource, Excel.MinMaxExportSource>();
+        services.AddScoped<IExportSource, Excel.BaseCodeExportSource>();
+        services.AddScoped<IExportSource, Excel.CategoryExportSource>();
+        services.AddScoped<IExportSource, Excel.BrandExportSource>();
+        services.AddScoped<IExportSource, Excel.UnitExportSource>();
+        services.AddScoped<IExportSource, Excel.BeltProfileExportSource>();
+        services.AddScoped<IExportSource, Excel.AffixExportSource>();
+        services.AddScoped<IExportSource, Excel.ClassRelationExportSource>();
+        services.AddScoped<IExportSource, Excel.BaseCodeAliasExportSource>();
+        services.AddScoped<IExportSource, Excel.EquivalenceOverrideExportSource>();
+        services.AddScoped<IExportSource, Excel.EquivalenceGroupExportSource>();
+        services.AddScoped<IExportSource, Excel.UndefinedAffixExportSource>();
 
         return services;
     }

@@ -104,6 +104,13 @@ internal static class BinEndpoints
         // Self-repair: a location whose creation hook failed gets its areas the first time it is looked at.
         await areas.EnsureAsync(branchId, cancellationToken);
 
+        var bins = await ListQuery(db, branchId, kind, q, isActive).Take(BinRules.MaxListed).ToListAsync(cancellationToken);
+        return Results.Ok(bins.Select(b => directory.ToInfo(b, branch)).ToList());
+    }
+
+    /// <summary>A location's bin list query, ordered (the screen takes the first <see cref="BinRules.MaxListed"/>; the Excel export all).</summary>
+    internal static IQueryable<Bin> ListQuery(InventoryDbContext db, Guid branchId, BinKind? kind, string? q, bool? isActive)
+    {
         var query = db.Bins.AsNoTracking().Where(b => b.BranchId == branchId);
         if (kind is { } wanted)
         {
@@ -121,8 +128,7 @@ internal static class BinEndpoints
             query = query.Where(b => b.IsActive == active);
         }
 
-        var bins = await BinDirectory.Ordered(query).Take(BinRules.MaxListed).ToListAsync(cancellationToken);
-        return Results.Ok(bins.Select(b => directory.ToInfo(b, branch)).ToList());
+        return BinDirectory.Ordered(query);
     }
 
     private static async Task<IResult> GetAsync(Guid id, IBinDirectory bins, BinAccess access, CancellationToken cancellationToken)

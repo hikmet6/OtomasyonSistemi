@@ -36,6 +36,21 @@ internal static class BaseCodeEndpoints
         string? q, Guid? categoryId, Guid? attributeId, decimal? min, decimal? max, CatalogDbContext db, BeltSearch beltSearch,
         CancellationToken cancellationToken)
     {
+        var (query, problem) = await QueryAsync(q, categoryId, attributeId, min, max, db, beltSearch, cancellationToken);
+        if (query is null)
+        {
+            return ApiProblems.Validation(problem!.Value.Field, problem.Value.Message);
+        }
+
+        var found = await query.Take(BaseCodeRules.ListCount).ToListAsync(cancellationToken);
+        return Results.Ok(found.Select(ToSummary).ToList());
+    }
+
+    /// <summary>The base code list's query, ordered (the screen takes the first page; the Excel export pages through it).</summary>
+    internal static async Task<(IQueryable<BaseCode>? Query, (string Field, string Message)? Problem)> QueryAsync(
+        string? q, Guid? categoryId, Guid? attributeId, decimal? min, decimal? max, CatalogDbContext db, BeltSearch beltSearch,
+        CancellationToken cancellationToken)
+    {
         IQueryable<BaseCode> query = WithChildren(db.BaseCodes.AsNoTracking());
         if (categoryId is { } category)
         {
@@ -72,11 +87,10 @@ internal static class BaseCodeEndpoints
         }
         else if (min is not null || max is not null)
         {
-            return ApiProblems.Validation("attributeId", "Değer aralığı için özellik seçin.");
+            return (null, ("attributeId", "Değer aralığı için özellik seçin."));
         }
 
-        var found = await query.OrderBy(b => b.Code).Take(BaseCodeRules.ListCount).ToListAsync(cancellationToken);
-        return Results.Ok(found.Select(ToSummary).ToList());
+        return (query.OrderBy(b => b.Code), null);
     }
 
     private static async Task<IResult> GetAsync(Guid id, CatalogDbContext db, CancellationToken cancellationToken)
@@ -103,7 +117,7 @@ internal static class BaseCodeEndpoints
         return ToSummary(baseCode, profile);
     }
 
-    private static IQueryable<BaseCode> WithChildren(IQueryable<BaseCode> baseCodes) =>
+    internal static IQueryable<BaseCode> WithChildren(IQueryable<BaseCode> baseCodes) =>
         baseCodes.Include(b => b.Values).Include(b => b.Belt).ThenInclude(s => s!.Profile);
 
     internal static BaseCodeSummary ToSummary(BaseCode b) => ToSummary(b, b.Belt?.Profile);

@@ -40,6 +40,22 @@ internal static class ProductEndpoints
         string? q, Guid? categoryId, Guid? brandId, Guid? baseCodeId, ParseStatus? parseStatus,
         ClaimsPrincipal user, IAuthorizationService authorization, CatalogDbContext db, BeltSearch beltSearch, CancellationToken cancellationToken)
     {
+        var query = await QueryAsync(q, categoryId, brandId, baseCodeId, parseStatus, db, beltSearch, cancellationToken);
+        if (query is null)
+        {
+            return Results.Ok(Array.Empty<ProductSummary>());
+        }
+
+        var found = await query.Take(ProductRules.ListCount).ToListAsync(cancellationToken);
+        var showPrice = await CanSeePriceAsync(user, authorization);
+        return Results.Ok(found.Select(p => ToSummary(p, showPrice)).ToList());
+    }
+
+    /// <summary>The card list's query, ordered (the screen takes the first page; the Excel export pages through it); null finds nothing.</summary>
+    internal static async Task<IQueryable<Product>?> QueryAsync(
+        string? q, Guid? categoryId, Guid? brandId, Guid? baseCodeId, ParseStatus? parseStatus, CatalogDbContext db, BeltSearch beltSearch,
+        CancellationToken cancellationToken)
+    {
         IQueryable<Product> query = WithChildren(db.Products.AsNoTracking());
         if (categoryId is { } category)
         {
@@ -77,7 +93,7 @@ internal static class ProductEndpoints
             if (folded.Length == 0)
             {
                 // Only marks or invisible characters: nothing to look for, rather than every card.
-                return Results.Ok(Array.Empty<ProductSummary>());
+                return null;
             }
 
             var hasCode = normalized.Length > 0;
@@ -99,9 +115,7 @@ internal static class ProductEndpoints
                 || (hasSize && p.NormalizedDesignation.Replace("*", "X").Replace("×", "X").Contains(sizeCode)));
         }
 
-        var found = await query.OrderBy(p => p.Designation).ThenBy(p => p.InternalCode).Take(ProductRules.ListCount).ToListAsync(cancellationToken);
-        var showPrice = await CanSeePriceAsync(user, authorization);
-        return Results.Ok(found.Select(p => ToSummary(p, showPrice)).ToList());
+        return query.OrderBy(p => p.Designation).ThenBy(p => p.InternalCode);
     }
 
     private static async Task<IResult> GetAsync(

@@ -27,6 +27,7 @@ internal static class ExcelEndpoints
     public const string NoFile = "Bir Excel (.xlsx) dosyası seçin.";
     public const string FileTooLarge = "Dosya 40 MB'tan büyük; dosyayı bölün.";
     public const string Forbidden = "Bu şablonu kullanma izniniz yok.";
+    public const string ExportForbidden = "Bu listeyi Excel'e aktarma izniniz yok.";
 
     /// <summary>Room for the multipart envelope around a 40 MB file.</summary>
     private const long RequestLimit = ExcelLimits.MaxFileBytes + (1024 * 1024);
@@ -40,6 +41,67 @@ internal static class ExcelEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(RequestLimit), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = RequestLimit });
         excel.MapPost("/imports/{key}/error-report", ErrorReportAsync)
             .WithMetadata(new RequestSizeLimitAttribute(RequestLimit), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = RequestLimit });
+    }
+
+    /// <summary>
+    /// "Excel'e aktar" (issue 13): GET /api/excel/exports/{key}?&lt;the list screen's filters&gt;. Needs the source's export
+    /// permission and the list's own view permission; at most 100,000 rows, else 400.
+    /// </summary>
+    public static void MapExports(IEndpointRouteBuilder api)
+    {
+        var excel = api.MapGroup("/excel");
+        excel.MapGet("/exports", ExportsAsync);
+        excel.MapGet("/exports/{key}", ExportAsync);
+    }
+
+    private static async Task<IResult> ExportsAsync(IEnumerable<IExportSource> sources, IImportPermissions permissions, CancellationToken cancellationToken)
+    {
+        var list = new List<ExportSourceInfo>();
+        foreach (var source in sources)
+        {
+            if (await permissions.HasAsync(source.ExportPermission, cancellationToken) && await permissions.HasAsync(source.ViewPermission, cancellationToken))
+            {
+                list.Add(new ExportSourceInfo(source.Key, source.Title));
+            }
+        }
+
+        return Results.Ok(list);
+    }
+
+    private static async Task<IResult> ExportAsync(
+        string key, HttpRequest request, IEnumerable<IExportSource> sources, IImportPermissions permissions, ExportEngine engine, TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        var source = sources.FirstOrDefault(s => string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase));
+        if (source is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (!await permissions.HasAsync(source.ExportPermission, cancellationToken) || !await permissions.HasAsync(source.ViewPermission, cancellationToken))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: ExportForbidden);
+        }
+
+        ExportRun run;
+        try
+        {
+            run = await engine.RunAsync(source, new ExportContext(permissions, Parameters(request)), cancellationToken);
+        }
+        catch (ExportRefusedException refused)
+        {
+            return refused.Status == StatusCodes.Status400BadRequest
+                ? Validation(refused.Field, refused.Message)
+                : Results.Problem(statusCode: refused.Status, title: refused.Message);
+        }
+
+        if (run.Status == ExportRunStatus.TooManyRows)
+        {
+            return Validation("filter", ExportEngine.TooManyRows);
+        }
+
+        var day = clock.GetLocalNow().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        return Results.File(run.File!, ExcelContentType, $"{source.Title} {day}.xlsx");
     }
 
     private static async Task<IResult> ListAsync(IEnumerable<IImportTemplate> templates, IImportPermissions permissions, CancellationToken cancellationToken)

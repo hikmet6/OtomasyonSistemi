@@ -22,7 +22,7 @@ internal static class StorageConditionEndpoints
     }
 
     /// <summary>The conditions in consumption order (priority, then "Belirtilmemiş" last among equals, then name); inactive ones too unless asked otherwise.</summary>
-    private static async Task<IResult> ListAsync(bool? includeInactive, InventoryDbContext db, CancellationToken cancellationToken)
+    internal static async Task<IResult> ListAsync(bool? includeInactive, InventoryDbContext db, CancellationToken cancellationToken)
     {
         var query = db.StorageConditions.AsNoTracking();
         if (includeInactive == false)

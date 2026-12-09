@@ -64,3 +64,6 @@ public sealed record ImportReport(
 
 /// <summary>A list the caller may download as Excel.</summary>
 public sealed record ExportInfo(string Key, string Title);
+
+/// <summary>A list the caller may export ("Excel'e aktar"): <c>GET /api/excel/exports/{Key}</c> with the list's filters.</summary>
+public sealed record ExportSourceInfo(string Key, string Title);

@@ -52,6 +52,24 @@ internal static class PartyEndpoints
     private static async Task<IResult> SearchAsync(
         string? q, string? role, ClaimsPrincipal user, IAuthorizationService authorization, PartiesDbContext db, CancellationToken cancellationToken)
     {
+        var showDetails = await CanSeeDetailsAsync(user, authorization);
+        var (query, field, message) = Query(q, role, showDetails, db);
+        if (field is not null)
+        {
+            return ApiProblems.Validation(field, message!);
+        }
+
+        return query is null
+            ? Results.Ok(Array.Empty<PartyListItem>())
+            : Results.Ok(await ListItems(query.Take(q is null ? PartyRules.ListCount : PartyRules.SuggestionCount), showDetails, cancellationToken));
+    }
+
+    /// <summary>
+    /// The party list's query, ordered: the whole list by code, or the matches of a search by title (the screen takes the
+    /// first page or the suggestions; the Excel export pages through it). Null finds nothing; a field and message refuse.
+    /// </summary>
+    internal static (IQueryable<Party>? Query, string? Field, string? Message) Query(string? q, string? role, bool showDetails, PartiesDbContext db)
+    {
         var parties = db.Parties.AsNoTracking();
         switch (role)
         {
@@ -64,19 +82,18 @@ internal static class PartyEndpoints
                 parties = parties.Where(p => p.IsSupplier);
                 break;
             default:
-                return ApiProblems.Validation("role", $"Rol {PartyRoles.Customer} ya da {PartyRoles.Supplier} olmalı.");
+                return (null, "role", $"Rol {PartyRoles.Customer} ya da {PartyRoles.Supplier} olmalı.");
         }
 
-        var showDetails = await CanSeeDetailsAsync(user, authorization);
         if (q is null)
         {
-            return Results.Ok(await ListItems(parties.OrderBy(p => p.Code).Take(PartyRules.ListCount), showDetails, cancellationToken));
+            return (parties.OrderBy(p => p.Code), null, null);
         }
 
         var text = q.Trim();
         if (text.Length < PartySearch.MinLength)
         {
-            return ApiProblems.Validation("q", $"Aramak için en az {PartySearch.MinLength} karakter yazın.");
+            return (null, "q", $"Aramak için en az {PartySearch.MinLength} karakter yazın.");
         }
 
         // Titles are matched by their folded key, so "istanbul" finds "İSTANBUL RULMAN" whatever the collation.
@@ -84,17 +101,15 @@ internal static class PartyEndpoints
         if (folded.Length == 0)
         {
             // Only marks or invisible characters: nothing to look for, rather than every card.
-            return Results.Ok(Array.Empty<PartyListItem>());
+            return (null, null, null);
         }
 
-        var matches = parties
+        return (parties
             .Where(p => p.TitleSearchKey.Contains(folded)
                 || p.Code.Contains(text)
                 || (showDetails && p.TaxNumber != null && p.TaxNumber.Contains(text))
                 || (showDetails && p.Phone != null && p.Phone.Contains(text)))
-            .OrderBy(p => p.Title).ThenBy(p => p.Code)
-            .Take(PartyRules.SuggestionCount);
-        return Results.Ok(await ListItems(matches, showDetails, cancellationToken));
+            .OrderBy(p => p.Title).ThenBy(p => p.Code), null, null);
     }
 
     /// <summary>The full card; without the details permission its personal fields come back null.</summary>

@@ -59,7 +59,10 @@ internal static class EquivalenceTableEndpoints
             .ToList());
     }
 
-    private static async Task<IResult> RelationsAsync(string? classCode, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> RelationsAsync(string? classCode, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await RelationRowsAsync(classCode, db, EquivalenceRules.ListCount, cancellationToken));
+
+    internal static async Task<List<ClassRelationSummary>> RelationRowsAsync(string? classCode, CatalogDbContext db, int limit, CancellationToken cancellationToken)
     {
         var rows = db.EquivalenceClassRelations.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(classCode))
@@ -68,8 +71,8 @@ internal static class EquivalenceTableEndpoints
             rows = rows.Where(r => r.ClassA == code || r.ClassB == code);
         }
 
-        var list = await rows.OrderBy(r => r.ClassA).ThenBy(r => r.ClassB).Take(EquivalenceRules.ListCount).ToListAsync(cancellationToken);
-        return Results.Ok(list.Select(r => new ClassRelationSummary(r.Id, r.ClassA, r.ClassB, r.Note)).ToList());
+        var list = await rows.OrderBy(r => r.ClassA).ThenBy(r => r.ClassB).Take(limit).ToListAsync(cancellationToken);
+        return list.Select(r => new ClassRelationSummary(r.Id, r.ClassA, r.ClassB, r.Note)).ToList();
     }
 
     private static async Task<IResult> CreateRelationAsync(
@@ -116,7 +119,11 @@ internal static class EquivalenceTableEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> AliasesAsync(Guid? categoryId, string? q, BaseCodeAliasKind? kind, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> AliasesAsync(Guid? categoryId, string? q, BaseCodeAliasKind? kind, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await AliasRowsAsync(categoryId, q, kind, db, EquivalenceRules.ListCount, cancellationToken));
+
+    internal static async Task<List<BaseCodeAliasSummary>> AliasRowsAsync(
+        Guid? categoryId, string? q, BaseCodeAliasKind? kind, CatalogDbContext db, int limit, CancellationToken cancellationToken)
     {
         var rows = db.BaseCodeAliases.AsNoTracking();
         if (categoryId is { } category)
@@ -135,8 +142,8 @@ internal static class EquivalenceTableEndpoints
             rows = rows.Where(a => a.FromCode.Contains(code) || a.ToCode.Contains(code));
         }
 
-        var list = await rows.OrderBy(a => a.FromCode).Take(EquivalenceRules.ListCount).ToListAsync(cancellationToken);
-        return Results.Ok(await AliasSummariesAsync(list, db, cancellationToken));
+        var list = await rows.OrderBy(a => a.FromCode).Take(limit).ToListAsync(cancellationToken);
+        return await AliasSummariesAsync(list, db, cancellationToken);
     }
 
     private static async Task<IResult> CreateAliasAsync(

@@ -62,9 +62,12 @@ internal static class BeltProfileEndpoints
     }
 
     /// <summary>Lists every profile, passive ones included, by kind and code.</summary>
+    /// <summary>The profile list's query (the screen and the Excel export).</summary>
+    internal static IQueryable<BeltProfile> ListQuery(CatalogDbContext db) => db.BeltProfiles.AsNoTracking().OrderBy(p => p.Kind).ThenBy(p => p.CanonicalCode);
+
     private static async Task<IResult> ListAsync(CatalogDbContext db, CancellationToken cancellationToken)
     {
-        var profiles = await db.BeltProfiles.AsNoTracking().OrderBy(p => p.Kind).ThenBy(p => p.CanonicalCode).ToListAsync(cancellationToken);
+        var profiles = await ListQuery(db).ToListAsync(cancellationToken);
         return Results.Ok(await SummariesAsync(profiles, db, cancellationToken));
     }
 

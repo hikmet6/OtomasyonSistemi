@@ -15,12 +15,16 @@ public sealed class FakeTemplateApiFactory : OtomasyonApiFactory
 {
     internal FakeImportTemplate Template { get; } = new();
 
+    internal FakeExportSource Export { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IImportTemplate>(Template);
+            services.AddSingleton<IExportSource>(Export);
+            services.AddSingleton(new PermissionDefinition(FakeExportSource.View, "Test", "Deneme", "Görüntüle", "Deneme listesi"));
             services.AddSingleton(new PermissionDefinition(FakeImportTemplate.Import, "Test", "Deneme", "İçe aktar", "Deneme şablonu"));
             services.AddSingleton(new PermissionDefinition(FakeImportTemplate.Export, "Test", "Deneme", "Dışa aktar", "Deneme listesi"));
         });
@@ -274,4 +278,51 @@ public sealed class ExcelEndpointTests(FakeTemplateApiFactory factory) : IClassF
         Assert.Equal("4", rows[2][0]);
         Assert.StartsWith("2. satırla aynı", rows[2][2], StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task An_export_over_100_000_rows_is_400_and_one_at_the_limit_is_written()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (_, client) = await factory.SignedInWithAsync(admin, "excel-disa", FakeImportTemplate.Export, FakeExportSource.View);
+
+        factory.Export.Rows = ExcelLimits.MaxRows + 1;
+        using var tooMany = await client.GetAsync("/api/excel/exports/deneme-liste", Ct);
+        factory.Export.Rows = 3;
+        using var three = await client.GetAsync("/api/excel/exports/deneme-liste", Ct);
+        var (_, exportOnly) = await factory.SignedInWithAsync(admin, "excel-yalniz-disa", FakeImportTemplate.Export);
+        using var noView = await exportOnly.GetAsync("/api/excel/exports/deneme-liste", Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
+        var problem = await tooMany.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct);
+        Assert.Equal(ExportEngine.TooManyRows, Assert.Single(problem!.Errors["filter"]));
+        Assert.Equal(HttpStatusCode.OK, three.StatusCode);
+        var rows = ExcelTestData.ReadSheet(await three.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal(["Kod", "Not"], rows[0]);
+        Assert.Equal(["=1+1", "@SUM(A1)"], rows[1]);
+        Assert.Equal(4, rows.Count);
+        Assert.Equal(HttpStatusCode.Forbidden, noView.StatusCode);
+    }
+}
+
+/// <summary>A list of <see cref="Rows"/> rows, read in pages of 500; its first row holds formula-like text.</summary>
+internal sealed class FakeExportSource : IExportSource
+{
+    public const string View = "Test.Fake.View";
+
+    public int Rows { get; set; } = 3;
+
+    public string Key => "deneme-liste";
+
+    public string Title => "Deneme listesi";
+
+    public string ExportPermission => FakeImportTemplate.Export;
+
+    public string ViewPermission => View;
+
+    public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExportColumn>>([new ExcelColumn("Kod", ExcelColumnKind.Code), new ExcelColumn("Not")]);
+
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<IReadOnlyList<object?>>>([.. Enumerable.Range(skip, Math.Max(0, Math.Min(take, Rows - skip)))
+            .Select(i => (IReadOnlyList<object?>)(i == 0 ? ["=1+1", "@SUM(A1)"] : [$"K{i}", null]))]);
 }

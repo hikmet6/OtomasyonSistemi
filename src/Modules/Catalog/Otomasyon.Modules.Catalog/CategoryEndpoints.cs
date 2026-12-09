@@ -24,7 +24,7 @@ internal static class CategoryEndpoints
     }
 
     /// <summary>Lists the categories by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
-    private static async Task<IResult> ListAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken)
+    internal static async Task<IResult> ListAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken)
     {
         var categories = await DefinitionRules.NameContains(db.Categories.AsNoTracking(), q).Include(c => c.Attributes).OrderBy(c => c.Name).ToListAsync(cancellationToken);
         return Results.Ok(categories.Select(ToSummary).ToList());

@@ -1,0 +1,282 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Counts;
+using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Organization.Contracts;
+
+namespace Otomasyon.Modules.Inventory;
+
+/// <summary>
+/// "Excel'e aktar" for the inventory and location lists (issue 13). Inventory has one export key,
+/// <see cref="InventoryPermissions.BinsExport"/>; each list also needs its own view permission. The paged lists read
+/// through their screen's service (same filters, same location access) in pages of 200; a refusal of the service is
+/// the export's refusal.
+/// </summary>
+internal static class InventoryExport
+{
+    public const int ServicePage = 200;
+
+    public static T Value<T>(IResult result) => (T)((IValueHttpResult)result).Value!;
+
+    public static T Checked<T>((T? Value, OperationProblem? Problem) answer)
+        where T : class =>
+        answer.Problem is { } problem ? throw new ExportRefusedException(problem.Status, problem.Message, problem.Field ?? "filter") : answer.Value!;
+
+    public static string StatusText(CountStatus status) => status switch
+    {
+        CountStatus.Counting => "Sayılıyor",
+        CountStatus.PendingApproval => "Onay bekliyor",
+        CountStatus.Approved => "Onaylandı",
+        _ => status.ToString(),
+    };
+}
+
+/// <summary>
+/// Raflar: the bin list of one location (<c>branchId</c>) or of every location the user may see, with the import
+/// template's columns. Without a <c>kind</c> filter only shelves are written: the areas (GELENLER, …) are opened by the
+/// system and the template refuses them, so an exported file imports back unchanged.
+/// </summary>
+internal sealed class BinExportSource(InventoryDbContext db, IBranchDirectory branches, BinAccess access) : IExportSource
+{
+    public string Key => "raflar";
+
+    public string Title => "Raflar";
+
+    public string ExportPermission => InventoryPermissions.BinsExport;
+
+    public string ViewPermission => InventoryPermissions.BinsView;
+
+    public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExportColumn>>(
+        [
+            new ExcelColumn(BinImportTemplate.BranchColumn, ExcelColumnKind.Code, Required: true, IsKey: true),
+            new ExcelColumn(BinImportTemplate.CodeColumn, ExcelColumnKind.Code, Required: true, IsKey: true),
+            new ExcelColumn(BinImportTemplate.NoteColumn),
+        ]);
+
+    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    {
+        var all = await branches.ListAsync(cancellationToken);
+        var wanted = context.Id("branchId");
+        if (wanted is { } id && all.All(b => b.Id != id))
+        {
+            throw new ExportRefusedException(StatusCodes.Status404NotFound, "Lokasyon bulunamadı.");
+        }
+
+        var visible = new List<BranchInfo>();
+        foreach (var branch in all.Where(b => wanted is null || b.Id == wanted).OrderBy(b => b.Code, StringComparer.Ordinal))
+        {
+            if (await access.CanViewAsync(branch.Id, cancellationToken))
+            {
+                visible.Add(branch);
+            }
+            else if (wanted is not null)
+            {
+                throw new ExportRefusedException(StatusCodes.Status403Forbidden, ApiProblems.NoBranchAccess);
+            }
+        }
+
+        var kind = context.Enum<BinKind>("kind") ?? BinKind.Shelf;
+        var rows = new List<IReadOnlyList<object?>>();
+        var position = 0;
+        foreach (var branch in visible)
+        {
+            var query = BinEndpoints.ListQuery(db, branch.Id, kind, context.Text("q"), context.Flag("isActive"));
+            var count = await query.CountAsync(cancellationToken);
+            if (position + count <= skip)
+            {
+                position += count;
+                continue;
+            }
+
+            var from = Math.Max(0, skip - position);
+            var bins = await query.Skip(from).Take(take - rows.Count).Select(b => new { b.Code, b.Note }).ToListAsync(cancellationToken);
+            rows.AddRange(bins.Select(b => (IReadOnlyList<object?>)[branch.Code, b.Code, b.Note]));
+            position += count;
+            if (rows.Count >= take)
+            {
+                break;
+            }
+        }
+
+        return rows;
+    }
+}
+
+/// <summary>Lokasyonlar: the location list; the IP ranges only for whoever may manage locations, as on the screen.</summary>
+internal sealed class BranchExportSource(IBranchDirectory branches) : ListExportSource
+{
+    public override string Key => "lokasyonlar";
+
+    public override string Title => "Lokasyonlar";
+
+    public override string ExportPermission => InventoryPermissions.BinsExport;
+
+    public override string ViewPermission => OrganizationPermissions.BranchesView;
+
+    public override Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExportColumn>>(
+        [
+            new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code), new ExcelColumn("Ad"), new ExcelColumn("Tür"),
+            new ExcelColumn("Ayrılmış alan", ExcelColumnKind.Boolean),
+            new ExportColumn(new ExcelColumn("İzinli IP aralıkları"), OrganizationPermissions.BranchesManage),
+        ]);
+
+    protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        [.. (await branches.ListAsync(cancellationToken)).Select(b => (IReadOnlyList<object?>)
+        [
+            b.Code, b.Name, b.Type == BranchType.Store ? "Mağaza" : "Depo", b.HasReservedArea, string.Join(";", b.AllowedIpRanges),
+        ])];
+}
+
+internal sealed class ReservationExportSource(ReservationService reservations) : IExportSource
+{
+    public string Key => "ayirmalar";
+
+    public string Title => "Ayırmalar";
+
+    public string ExportPermission => InventoryPermissions.BinsExport;
+
+    public string ViewPermission => InventoryPermissions.ReservationsView;
+
+    public int PageSize => InventoryExport.ServicePage;
+
+    public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExportColumn>>(
+        [
+            new ExcelColumn("Ayırma no", ExcelColumnKind.Code), new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code),
+            new ExcelColumn("Cari kodu", ExcelColumnKind.Code), new ExcelColumn("Cari"), new ExcelColumn("Tarih", ExcelColumnKind.Date),
+            new ExcelColumn("Son gün", ExcelColumnKind.Date), new ExcelColumn("Durum"), new ExcelColumn("Ürün sayısı", ExcelColumnKind.Integer),
+            new ExcelColumn("Not"),
+        ]);
+
+    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    {
+        var list = InventoryExport.Checked(await reservations.ListAsync(
+            context.Id("branchId"), context.Id("partyId"), context.Text("state"), context.Text("q"), skip, take, cancellationToken));
+        return [.. list.Items.Select(r => (IReadOnlyList<object?>)
+        [
+            r.Code, r.BranchCode, r.PartyCode, r.PartyName, r.CreatedAt, r.ExpiresAt,
+            r.IsOpen ? (r.IsExpired ? "Süresi geçti" : "Açık") : "Kapandı", r.ProductCount, r.Note,
+        ])];
+    }
+}
+
+internal sealed class CountExportSource(CountService counts) : IExportSource
+{
+    public string Key => "sayimlar";
+
+    public string Title => "Sayımlar";
+
+    public string ExportPermission => InventoryPermissions.BinsExport;
+
+    public string ViewPermission => InventoryPermissions.CountsView;
+
+    public int PageSize => InventoryExport.ServicePage;
+
+    public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExportColumn>>(
+        [
+            new ExcelColumn("Sayım no", ExcelColumnKind.Code), new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code),
+            new ExcelColumn("Raf kodu", ExcelColumnKind.Code), new ExcelColumn("Durum"), new ExcelColumn("Başlangıç", ExcelColumnKind.Date),
+            new ExcelColumn("Sayan"), new ExcelColumn("Satır sayısı", ExcelColumnKind.Integer), new ExcelColumn("Bekliyor", ExcelColumnKind.Boolean),
+            new ExcelColumn("İnceleme", ExcelColumnKind.Date), new ExcelColumn("Not"),
+        ]);
+
+    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    {
+        var list = InventoryExport.Checked(await counts.ListAsync(
+            context.Id("branchId"), context.Text("state"), context.Text("q"), context.Id("binId"), skip, take, cancellationToken));
+        return [.. list.Items.Select(c => (IReadOnlyList<object?>)
+        [
+            c.Code, c.BranchCode, c.BinCode, InventoryExport.StatusText(c.Status), c.StartedAt, c.StartedByName, c.LineCount, c.IsStale,
+            c.ReviewedAt, c.Note,
+        ])];
+    }
+}
+
+/// <summary>Sayım Farkları: the approved differences (issue 12's report), with its own permission.</summary>
+internal sealed class CountDifferenceExportSource(CountService counts) : IExportSource
+{
+    public string Key => "sayim-farklari";
+
+    public string Title => "Sayım farkları";
+
+    public string ExportPermission => InventoryPermissions.BinsExport;
+
+    public string ViewPermission => InventoryPermissions.CountsDifferences;
+
+    public int PageSize => InventoryExport.ServicePage;
+
+    public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExportColumn>>(
+        [
+            new ExcelColumn("Sayım no", ExcelColumnKind.Code), new ExcelColumn("Onay", ExcelColumnKind.Date),
+            new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code), new ExcelColumn("Raf kodu", ExcelColumnKind.Code),
+            new ExcelColumn("İç kod", ExcelColumnKind.Code), new ExcelColumn("Tam kod", ExcelColumnKind.Code), new ExcelColumn("Muhafaza"),
+            new ExcelColumn("Birim"), new ExcelColumn("Sistem", ExcelColumnKind.Number), new ExcelColumn("Sayılan", ExcelColumnKind.Number),
+            new ExcelColumn("Fark", ExcelColumnKind.Number), new ExcelColumn("Gerekçe"), new ExcelColumn("Onaylayan"),
+        ]);
+
+    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    {
+        var from = DateOnly.TryParse(context.Text("from"), System.Globalization.CultureInfo.InvariantCulture, out var start) ? start : (DateOnly?)null;
+        var to = DateOnly.TryParse(context.Text("to"), System.Globalization.CultureInfo.InvariantCulture, out var end) ? end : (DateOnly?)null;
+        var list = InventoryExport.Checked(await counts.DifferencesAsync(
+            context.Id("branchId"), from, to, context.Id("productId"), context.Id("binId"), skip, take, cancellationToken));
+        return [.. list.Items.Select(d => (IReadOnlyList<object?>)
+        [
+            d.SessionCode, d.ApprovedAt, d.BranchCode, d.BinCode, d.InternalCode, d.Designation, d.ConditionName, d.BaseUnitName,
+            d.System, d.Counted, d.Difference, d.Reason, d.ApprovedByName,
+        ])];
+    }
+}
+
+internal sealed class StorageConditionExportSource(InventoryDbContext db) : ListExportSource
+{
+    public override string Key => "muhafaza-durumlari";
+
+    public override string Title => "Muhafaza durumları";
+
+    public override string ExportPermission => InventoryPermissions.BinsExport;
+
+    public override string ViewPermission => InventoryPermissions.StockView;
+
+    public override Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExportColumn>>(
+        [
+            new ExcelColumn("Ad"), new ExcelColumn("Öncelik", ExcelColumnKind.Integer), new ExcelColumn("Varsayılan", ExcelColumnKind.Boolean),
+            new ExcelColumn("Belirtilmemiş", ExcelColumnKind.Boolean), new ExcelColumn("Aktif", ExcelColumnKind.Boolean),
+        ]);
+
+    protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        [.. InventoryExport.Value<List<StorageConditionInfo>>(await StorageConditionEndpoints.ListAsync(context.Flag("includeInactive"), db, cancellationToken))
+            .Select(c => (IReadOnlyList<object?>)[c.Name, c.Priority, c.IsDefault, c.IsUnspecified, c.IsActive])];
+}
+
+internal sealed class StockReasonExportSource(InventoryDbContext db) : ListExportSource
+{
+    public override string Key => "gerekceler";
+
+    public override string Title => "Gerekçeler";
+
+    public override string ExportPermission => InventoryPermissions.BinsExport;
+
+    public override string ViewPermission => InventoryPermissions.StockView;
+
+    public override Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExportColumn>>(
+        [
+            new ExcelColumn("Ad"), new ExcelColumn("Kapsam"), new ExcelColumn("Not zorunlu", ExcelColumnKind.Boolean),
+            new ExcelColumn("Sıra", ExcelColumnKind.Integer), new ExcelColumn("Aktif", ExcelColumnKind.Boolean),
+        ]);
+
+    protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        [.. InventoryExport.Value<List<StockReasonInfo>>(await StockReasonEndpoints.ListAsync(
+                context.Enum<StockReasonScope>("scope"), context.Flag("includeInactive"), db, cancellationToken))
+            .Select(r => (IReadOnlyList<object?>)[r.Name, r.Scope.ToString(), r.RequiresNote, r.SortOrder, r.IsActive])];
+}

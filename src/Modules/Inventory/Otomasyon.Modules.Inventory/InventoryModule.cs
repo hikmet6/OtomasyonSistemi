@@ -112,6 +112,13 @@ public static class InventoryModule
         Define(services, InventoryPermissions.BinsImport, "Raflar", "Excel'den içe aktar", "Raflar şablonuyla Excel dosyasından raf açar", []);
         Define(services, InventoryPermissions.BinsExport, "Raflar", "Excel'e aktar", "Raf listesini Excel dosyası olarak indirir", manager);
         services.AddScoped<IImportTemplate, BinImportTemplate>();
+        services.AddScoped<IExportSource, BinExportSource>();
+        services.AddScoped<IExportSource, BranchExportSource>();
+        services.AddScoped<IExportSource, ReservationExportSource>();
+        services.AddScoped<IExportSource, CountExportSource>();
+        services.AddScoped<IExportSource, CountDifferenceExportSource>();
+        services.AddScoped<IExportSource, StorageConditionExportSource>();
+        services.AddScoped<IExportSource, StockReasonExportSource>();
 
         return services;
     }

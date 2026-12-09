@@ -51,6 +51,7 @@ api.MapPartiesEndpoints();
 api.MapCatalogEndpoints();
 api.MapInventoryEndpoints();
 ExcelEndpoints.Map(api);
+ExcelEndpoints.MapExports(api);
 
 // An unknown API route is a real 404 for API callers, never the client shell.
 app.MapFallback("/api/{**path}", () => Results.NotFound());

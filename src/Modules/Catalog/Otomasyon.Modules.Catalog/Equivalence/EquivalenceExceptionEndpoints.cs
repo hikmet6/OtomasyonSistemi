@@ -43,7 +43,10 @@ internal static class EquivalenceExceptionEndpoints
         equivalence.MapPut("/groups/{id:guid}/members", SetMembersAsync).RequireAuthorization(manage);
     }
 
-    private static async Task<IResult> OverridesAsync(Guid? productId, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> OverridesAsync(Guid? productId, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await OverrideRowsAsync(productId, db, EquivalenceRules.ListCount, cancellationToken));
+
+    internal static async Task<List<EquivalenceOverrideSummary>> OverrideRowsAsync(Guid? productId, CatalogDbContext db, int limit, CancellationToken cancellationToken)
     {
         var rows = db.EquivalenceOverrides.AsNoTracking();
         if (productId is { } id)
@@ -51,8 +54,8 @@ internal static class EquivalenceExceptionEndpoints
             rows = rows.Where(o => o.ProductAId == id || o.ProductBId == id);
         }
 
-        var list = await rows.OrderByDescending(o => o.CreatedAt).Take(EquivalenceRules.ListCount).ToListAsync(cancellationToken);
-        return Results.Ok(await OverrideSummariesAsync(list, db, cancellationToken));
+        var list = await rows.OrderByDescending(o => o.CreatedAt).Take(limit).ToListAsync(cancellationToken);
+        return await OverrideSummariesAsync(list, db, cancellationToken);
     }
 
     private static async Task<IResult> CreateOverrideAsync(
@@ -117,7 +120,10 @@ internal static class EquivalenceExceptionEndpoints
         return EquivalenceExceptionRules.ApplyOverride(request, pair, found) is { } problem ? ApiProblems.Validation(problem.Field, problem.Message) : null;
     }
 
-    private static async Task<IResult> GroupsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> GroupsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await GroupRowsAsync(q, db, EquivalenceRules.ListCount, cancellationToken));
+
+    internal static async Task<List<EquivalenceGroupSummary>> GroupRowsAsync(string? q, CatalogDbContext db, int limit, CancellationToken cancellationToken)
     {
         var rows = db.EquivalenceGroups.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(q))
@@ -126,8 +132,8 @@ internal static class EquivalenceExceptionEndpoints
             rows = rows.Where(g => g.NameSearchKey.Contains(key));
         }
 
-        var list = await rows.OrderBy(g => g.Name).Take(EquivalenceRules.ListCount).ToListAsync(cancellationToken);
-        return Results.Ok(await GroupSummariesAsync(list, db, cancellationToken));
+        var list = await rows.OrderBy(g => g.Name).Take(limit).ToListAsync(cancellationToken);
+        return await GroupSummariesAsync(list, db, cancellationToken);
     }
 
     private static async Task<IResult> MembersAsync(Guid id, CatalogDbContext db, CancellationToken cancellationToken)
