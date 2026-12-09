@@ -19,6 +19,7 @@ internal static class CountEndpoints
         api.MapGet("/counts", ListAsync).RequireAuthorization(view);
         api.MapGet("/counts/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/counts/uncounted", UncountedAsync).RequireAuthorization(view);
+        api.MapGet("/counts/differences", DifferencesAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.CountsDifferences));
         api.MapGet("/counts/{id:guid}", DetailAsync).RequireAuthorization(view);
         api.MapPost("/counts/{id:guid}/lines", AddLinesAsync).RequireAuthorization(perform);
         api.MapPut("/counts/{id:guid}/lines/{lineId:guid}", ChangeLineAsync).RequireAuthorization(perform);
@@ -104,6 +105,14 @@ internal static class CountEndpoints
     {
         var (detail, problem) = await counts.CancelAsync(id, request, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> DifferencesAsync(
+        Guid? branchId, DateOnly? from, DateOnly? to, Guid? productId, Guid? binId, int? skip, int? take, CountService counts,
+        CancellationToken cancellationToken)
+    {
+        var (list, problem) = await counts.DifferencesAsync(branchId, from, to, productId, binId, skip, take, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(list);
     }
 
     private static async Task<IResult> DetailAsync(Guid id, CountService counts, CancellationToken cancellationToken)

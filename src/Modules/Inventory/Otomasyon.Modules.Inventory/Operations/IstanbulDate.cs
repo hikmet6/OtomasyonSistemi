@@ -9,6 +9,13 @@ internal static class IstanbulDate
 
     public static DateOnly Today(TimeProvider clock) => Of(clock.GetUtcNow());
 
+    /// <summary>The instant the day starts in Istanbul (local midnight).</summary>
+    public static DateTimeOffset StartOf(DateOnly day)
+    {
+        var midnight = day.ToDateTime(TimeOnly.MinValue);
+        return new DateTimeOffset(midnight, Zone.GetUtcOffset(midnight));
+    }
+
     private static TimeZoneInfo Find()
     {
         foreach (var id in new[] { "Europe/Istanbul", "Turkey Standard Time" })

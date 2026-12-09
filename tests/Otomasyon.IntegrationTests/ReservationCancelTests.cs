@@ -40,6 +40,27 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
     }
 
     [Fact]
+    public async Task A_shelf_under_count_is_not_the_suggested_return_shelf_and_the_goods_go_to_Gelenler()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 5);
+        var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id,
+            new OperationLine(product.Id, 2, FromBinId: world.Bin("AA01").Id)));
+        var id = opened.Reservation.Header.Id;
+        await world.Admin.StartedAsync(world.Bin("AA01").Id);
+
+        var detail = await world.Admin.ReservationAsync(id);
+        using var cancelled = await CancelAsync(world.Admin, id, new CancelReservationRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1)]));
+        var result = await StockOperationTestData.ReservationResultAsync(cancelled);
+
+        Assert.Equal(BinAreas.IncomingCode, detail.Lines[0].SuggestedReturnBinCode);
+        Assert.Equal((Guid?)world.Area(BinKind.Incoming).Id, Assert.Single(result.Operation.Lines).ToBinId);
+        Assert.Equal(3m, await world.QuantityAsync(product.Id, "AA01"));
+    }
+
+    [Fact]
     public async Task Taking_back_all_that_is_left_closes_the_reservation_and_Satilabilir_grows_again()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

@@ -112,6 +112,26 @@ internal static class CountTestData
             .ExecuteUpdateAsync(set => set.SetProperty(c => c.CreatedAt, c => c.CreatedAt.AddMinutes(-by.TotalMinutes)), Ct);
     }
 
+    /// <summary>Counts a shelf with these lines and, when it differs, approves it with "Sayım farkı": the count and its approval.</summary>
+    public static async Task<(CountDetail Count, ApproveCountResult? Approval)> CountedAndApprovedAsync(
+        this StockWorld world, string binCode, params CountLineInput[] lines)
+    {
+        var count = await world.Admin.StartedAsync(world.Bin(binCode).Id);
+        if (lines.Length > 0)
+        {
+            await world.Admin.CountedAsync(count.Header.Id, lines);
+        }
+
+        if ((await world.Admin.SubmittedAsync(count.Header.Id, confirmEmpty: lines.Length == 0)).Status == CountStatus.Approved)
+        {
+            return (count, null);
+        }
+
+        var review = await world.Admin.ReviewAsync(count.Header.Id);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.CountDifference, "Sayım farkı");
+        return (count, await world.Admin.ApprovedAsync(count.Header.Id, new ApproveCountRequest(StockOperationTestData.NewKey(), review.Stamp, reason.Id)));
+    }
+
     /// <summary>The body of a successful answer; fails the test on any other status.</summary>
     public static async Task<T> ReadAsync<T>(HttpResponseMessage response)
     {

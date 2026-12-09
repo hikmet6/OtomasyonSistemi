@@ -177,7 +177,7 @@ internal sealed partial class ReservationService
         }
 
         // The suggested shelf to take goods back to is where they were last taken from, a reserve that was reversed left
-        // out (review 11, N6); Gelenler when it is gone or inactive.
+        // out (review 11, N6); Gelenler when it is gone, inactive or held by a count (issue 12: the engine would refuse it).
         var reversedIds = ledger.Where(x => x.Kind == MovementKind.Reversal).Select(x => x.ReversesMovementId).OfType<Guid>().ToHashSet();
         var lastSource = ledger
             .Where(x => x.Kind == MovementKind.Reserve && x.FromBinId is not null && !reversedIds.Contains(x.MovementId))
@@ -186,7 +186,7 @@ internal sealed partial class ReservationService
         var binIds = lastSource.Values.Distinct().ToList();
         var bins = await db.Bins.AsNoTracking()
             .Where(b => binIds.Contains(b.Id) || (b.BranchId == reservation.BranchId && b.Kind == BinKind.Incoming))
-            .Select(b => new { b.Id, b.Code, b.Kind, b.IsActive, b.BranchId })
+            .Select(b => new { b.Id, b.Code, b.Kind, b.IsActive, b.BranchId, b.CountLockId })
             .ToListAsync(cancellationToken);
         var incoming = bins.FirstOrDefault(b => b.Kind == BinKind.Incoming && b.BranchId == reservation.BranchId);
 
@@ -199,7 +199,7 @@ internal sealed partial class ReservationService
             {
                 var product = products[productId];
                 var total = totals.GetValueOrDefault(productId);
-                var source = lastSource.TryGetValue(productId, out var binId) ? bins.FirstOrDefault(b => b.Id == binId && b.IsActive) : null;
+                var source = lastSource.TryGetValue(productId, out var binId) ? bins.FirstOrDefault(b => b.Id == binId && b.IsActive && b.CountLockId == null) : null;
                 var suggested = source ?? incoming;
                 return new ReservationLine(
                     productId,
