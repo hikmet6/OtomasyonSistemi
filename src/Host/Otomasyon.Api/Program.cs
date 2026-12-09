@@ -1,4 +1,6 @@
 using Otomasyon.Api;
+using Otomasyon.Api.Excel;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Infrastructure;
 using Otomasyon.Modules.Catalog;
 using Otomasyon.Modules.Identity;
@@ -14,6 +16,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddOtomasyonInfrastructure();
+builder.Services.AddScoped<IImportPermissions, HttpImportPermissions>();
 builder.Services.AddOrganizationModule(builder.Configuration);
 builder.Services.AddPartiesModule(builder.Configuration);
 builder.Services.AddCatalogModule(builder.Configuration);
@@ -47,6 +50,7 @@ api.MapOrganizationEndpoints();
 api.MapPartiesEndpoints();
 api.MapCatalogEndpoints();
 api.MapInventoryEndpoints();
+ExcelEndpoints.Map(api);
 
 // An unknown API route is a real 404 for API callers, never the client shell.
 app.MapFallback("/api/{**path}", () => Results.NotFound());

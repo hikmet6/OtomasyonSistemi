@@ -200,3 +200,6 @@ public static class ImportRows
     /// <summary>The folded form a name is matched by (marka, kategori, birim).</summary>
     public static string NameKey(string text) => SearchText.Fold(text);
 }
+
+/// <summary>A template's query parameter is missing or wrong; the host answers 400 with <see cref="Exception.Message"/>.</summary>
+public sealed class ImportParameterException(string message) : Exception(message);
