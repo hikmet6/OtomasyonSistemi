@@ -63,7 +63,9 @@ internal sealed partial class StockPosting
             l.FromBinId is { } from ? new TargetPlan(from, l.FromConditionId!.Value, new DocumentRef(l.FromDocumentKind, l.FromDocumentId)) : null,
             l.BatchId,
             null,
-            null)).ToList();
+            null,
+            // The reversal's sources are fixed, never picked: a locked one is refused at once (review 12, I-1).
+            SourceNamed: true)).ToList();
         var context = new PostingContext
         {
             BranchId = branchId, Bins = bins, Conditions = [], Lines = [], Kind = MovementKind.Reversal,

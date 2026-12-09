@@ -123,6 +123,29 @@ public sealed class CountLockEngineTests(OtomasyonApiFactory factory) : IClassFi
     }
 
     [Fact]
+    public async Task A_reversal_off_or_onto_a_counted_shelf_is_refused_at_once_with_the_lock_message()
+    {
+        // Review 12, I-1: a reversal's sources are fixed, so a locked one is refused, never picked again 32 times.
+        var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02");
+        var product = await world.BearingAsync();
+        var receipt = await world.ReceiveAsync(product.Id, "A-01", 5);
+        await world.ReceiveAsync(product.Id, "A-02", 5);
+        var sale = await world.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 1, world.Bin("A-02").Id)]));
+        await world.SetCountLockAsync("A-01", Guid.NewGuid());
+        await world.SetCountLockAsync("A-02", Guid.NewGuid());
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var offLocked = await world.ReverseAsync(receipt.MovementId, "Yanlış raf");
+        var ontoLocked = await world.ReverseAsync(sale.MovementId, "Yanlış satış");
+        watch.Stop();
+
+        Assert.Equal((CountLockPolicy.ExitMessage, "lines[0].from"), (offLocked.Failure!.Message, offLocked.Failure.Field));
+        Assert.Equal((CountLockPolicy.EntryMessage, "lines[0].to"), (ontoLocked.Failure!.Message, ontoLocked.Failure.Field));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"The two reversals took {watch.Elapsed}.");
+        Assert.Equal((5m, 4m), (await world.QuantityAsync(product.Id, "A-01"), await world.QuantityAsync(product.Id, "A-02")));
+    }
+
+    [Fact]
     public async Task When_the_lock_is_gone_everything_passes_again()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02");
