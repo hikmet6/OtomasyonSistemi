@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.SharedKernel.Excel;
@@ -17,6 +18,8 @@ public sealed class FakeTemplateApiFactory : OtomasyonApiFactory
 
     internal FakeExportSource Export { get; } = new();
 
+    internal CapturingLoggerProvider Logs { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
@@ -24,6 +27,7 @@ public sealed class FakeTemplateApiFactory : OtomasyonApiFactory
         {
             services.AddSingleton<IImportTemplate>(Template);
             services.AddSingleton<IExportSource>(Export);
+            services.AddSingleton<ILoggerProvider>(Logs);
             services.AddSingleton(new PermissionDefinition(FakeExportSource.View, "Test", "Deneme", "Görüntüle", "Deneme listesi"));
             services.AddSingleton(new PermissionDefinition(FakeImportTemplate.Import, "Test", "Deneme", "İçe aktar", "Deneme şablonu"));
             services.AddSingleton(new PermissionDefinition(FakeImportTemplate.Export, "Test", "Deneme", "Dışa aktar", "Deneme listesi"));
@@ -57,9 +61,19 @@ internal sealed class FakeImportTemplate : IImportTemplate
 
     public string? KeyOf(ExcelRow row) => ExcelValue.Upper(row["Kod"]);
 
-    public Task<IReadOnlyList<ImportOutcome>> ValidateAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ImportOutcome>>([.. part.Select(row =>
+    /// <summary>The cells each dry run or write read (Kod, Not), last file only.</summary>
+    public List<(string Kod, string Not)> Seen { get; } = [];
+
+    public Task<IReadOnlyList<ImportOutcome>> ValidateAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
+    {
+        lock (Seen)
+        {
+            Seen.AddRange(part.Select(row => (row["Kod"], row["Not"])));
+        }
+
+        return Task.FromResult<IReadOnlyList<ImportOutcome>>([.. part.Select(row =>
             row["Kod"].StartsWith("BAD", StringComparison.Ordinal) ? ImportOutcome.Invalid("Kod", "Kötü kod.") : ImportOutcome.Create)]);
+    }
 
     public async Task<IReadOnlyList<ImportOutcome>> ApplyAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
     {
@@ -325,4 +339,43 @@ internal sealed class FakeExportSource : IExportSource
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<IReadOnlyList<object?>>>([.. Enumerable.Range(skip, Math.Max(0, Math.Min(take, Rows - skip)))
             .Select(i => (IReadOnlyList<object?>)(i == 0 ? ["=1+1", "@SUM(A1)"] : [$"K{i}", null]))]);
+}
+
+/// <summary>Keeps every log line the host writes (the robustness tests check no file content is logged).</summary>
+internal sealed class CapturingLoggerProvider : ILoggerProvider
+{
+    private readonly List<string> lines = [];
+
+    public IReadOnlyList<string> Lines
+    {
+        get
+        {
+            lock (lines)
+            {
+                return [.. lines];
+            }
+        }
+    }
+
+    public ILogger CreateLogger(string categoryName) => new Logger(this);
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class Logger(CapturingLoggerProvider owner) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (owner.lines)
+            {
+                owner.lines.Add(formatter(state, exception) + (exception is null ? string.Empty : " " + exception));
+            }
+        }
+    }
 }
