@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Infrastructure.Excel;
 
 namespace Otomasyon.Infrastructure;
 
@@ -14,6 +15,8 @@ public static class InfrastructureServices
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<AuditingInterceptor>();
+        services.TryAddSingleton<ImportLocks>();
+        services.TryAddScoped<ImportEngine>();
         return services;
     }
 }
