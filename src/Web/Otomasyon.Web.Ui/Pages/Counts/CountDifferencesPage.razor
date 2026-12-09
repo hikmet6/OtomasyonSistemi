@@ -50,7 +50,7 @@
 }
 
 <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="CountDifferenceRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
-          OnRowClick="args => Open(args.Item!)" RowClass="search-stock">
+          OnRowClick="args => Open(args.Item!)" RowClass="@(mayOpen ? "search-stock" : string.Empty)">
     <HeaderContent>
         <MudTh>Tarih</MudTh>
         <MudTh>Sayım</MudTh>
@@ -97,12 +97,17 @@
     private BinInfo? bin;
     private List<CountDifferenceRow> items = [];
     private int total;
+    private bool mayOpen;
     private bool loading = true;
     private string? error;
     private int generation;
 
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
     protected override async Task OnInitializedAsync()
     {
+        mayOpen = (await AuthState).User.HasPermission(InventoryPermissions.CountsView);
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
@@ -160,7 +165,14 @@
         total = page.Value?.Total ?? 0;
     }
 
-    private void Open(CountDifferenceRow row) => Navigation.NavigateTo($"/sayim/{row.SessionId}");
+    /// <summary>A row opens its count only for a user who may see counts (review 12, platform M4).</summary>
+    private void Open(CountDifferenceRow row)
+    {
+        if (mayOpen)
+        {
+            Navigation.NavigateTo($"/sayim/{row.SessionId}");
+        }
+    }
 
     private async Task MoreAsync()
     {

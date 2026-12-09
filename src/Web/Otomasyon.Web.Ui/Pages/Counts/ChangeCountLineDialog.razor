@@ -4,19 +4,22 @@
 @* Changes a counted line (issue 12): the quantity, its unit and, on a card that tracks it, the condition. *@
 <MudDialog>
     <DialogContent>
-        <MudText Class="mb-2"><b>@Line.Designation</b> <span class="mud-text-secondary">@Line.InternalCode</span></MudText>
-        @if (form is { TracksStorageCondition: true })
-        {
-            <MudSelect T="Guid?" @bind-Value="conditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2"
-                       Error="@(OperationTexts.FieldError(failure, "conditionId") is not null)" ErrorText="@OperationTexts.FieldError(failure, "conditionId")">
-                @foreach (var condition in CountFlow.Conditions(Conditions))
-                {
-                    <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>
-                }
-            </MudSelect>
-        }
-        <QuantityField Form="form" @bind-Quantity="quantity" @bind-UnitId="unitId" Label="Sayılan miktar" Large="true"
-                       Error="@OperationTexts.FieldError(failure, "quantity")" />
+        @* .count-entry: 18 px boxes, so iOS does not zoom in on focus (review 12, platform N5). *@
+        <div class="count-entry">
+            <MudText Class="mb-2"><b>@Line.Designation</b> <span class="mud-text-secondary">@Line.InternalCode</span></MudText>
+            @if (form is { TracksStorageCondition: true })
+            {
+                <MudSelect T="Guid?" @bind-Value="conditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2"
+                           Error="@(OperationTexts.FieldError(failure, "conditionId") is not null)" ErrorText="@OperationTexts.FieldError(failure, "conditionId")">
+                    @foreach (var condition in CountFlow.Conditions(Conditions))
+                    {
+                        <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+            <QuantityField Form="form" @bind-Quantity="quantity" @bind-UnitId="unitId" Label="Sayılan miktar" Large="true"
+                           Error="@OperationTexts.FieldError(failure, "quantity")" />
+        </div>
         <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
     </DialogContent>
     <DialogActions>

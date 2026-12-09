@@ -14,6 +14,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         services.AddScoped<Inventory.LabelPrintSelection>();
         services.AddScoped<Search.LocationPreference>();
+        services.AddScoped<Inventory.CountLockSetting>();
         return services;
     }
 }

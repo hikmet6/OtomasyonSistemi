@@ -81,6 +81,35 @@ public sealed class CountTextsTests
     }
 
     [Fact]
+    public void The_approval_texts_leave_out_a_side_with_nothing_on_it()
+    {
+        // Review 12, platform N9.
+        Assert.Equal("2 ürün fazla olarak yazılacak. Onaylanınca raf kilidi kalkar.", CountTexts.ApproveQuestion(0, 2));
+        Assert.Equal("1 ürün eksik olarak yazılacak. Onaylanınca raf kilidi kalkar.", CountTexts.ApproveQuestion(1, 0));
+        Assert.Equal("Fark kalmadı; sayım fark yazılmadan kapanır. Onaylanınca raf kilidi kalkar.", CountTexts.ApproveQuestion(0, 0));
+        Assert.Equal("Sayım onaylandı: 2 ürün fazla yazıldı. Raf kilidi kalktı.", CountTexts.Approved(new ApproveCountResult(Guid.NewGuid(), false, 0, 2)));
+        Assert.Equal("Sayım onaylandı; fark yazılmadı. Raf kilidi kalktı.", CountTexts.Approved(new ApproveCountResult(null, false, 0, 0)));
+    }
+
+    [Fact]
+    public void Goods_that_came_in_since_the_start_are_named_with_their_quantity_and_time()
+    {
+        // Review 12, platform I2: the approver sees them when entries are let in.
+        var entry = new CountEntrySinceStart(Guid.NewGuid(), "RLM-000001", "6204-2RS", 3, "Adet", new DateTimeOffset(2026, 11, 3, 22, 30, 0, TimeSpan.Zero));
+
+        Assert.Equal("6204-2RS · RLM-000001 · 3 Adet · 04.11.2026 01:30", CountTexts.EntrySinceStart(entry));
+        Assert.Equal("Sayım başladıktan sonra bu rafa giren mal", CountTexts.EntriesSinceStartTitle);
+    }
+
+    [Fact]
+    public void The_count_lock_hint_names_entries_only_when_the_setting_locks_them()
+    {
+        Assert.Equal("Bu raf sayımda; mal girişi ve çıkışı kilitli.", OperationTexts.CountLockedHint(true));
+        Assert.Equal("Bu raf sayımda; sayım bitene kadar mal çıkışı kilitli.", OperationTexts.CountLockedHint(false));
+        Assert.Equal(OperationTexts.CountLockedHint(false), OperationTexts.CountLockedHint(null));
+    }
+
+    [Fact]
     public void The_dialogs_and_bands_say_what_happens()
     {
         Assert.Equal("2 ürün eksik, 1 ürün fazla olarak yazılacak. Onaylanınca raf kilidi kalkar.", CountTexts.ApproveQuestion(2, 1));
@@ -114,6 +143,7 @@ public sealed class CountTextsTests
 
         Assert.Equal("state=pending&skip=0&take=50", new CountListQuery(CountState.Pending).ToQueryString());
         Assert.Equal($"state=open&skip=0&take=50&branchId={branch}&q=AA%2001", new CountListQuery(BranchId: branch, Code: " AA 01 ").ToQueryString());
+        Assert.Equal($"state=done&skip=0&take=1&branchId={branch}&binId={branch}", new CountListQuery(CountState.Done, branch, Take: 1, BinId: branch).ToQueryString());
         Assert.Equal($"branchId={branch}&olderThanDays=30&includeEmpty=true", new UncountedQuery(branch, 30, true).ToQueryString());
         Assert.Equal("skip=0&take=100&from=2026-11-01&to=2026-11-30",
             new CountDifferenceQuery(From: new DateOnly(2026, 11, 1), To: new DateOnly(2026, 11, 30)).ToQueryString());

@@ -12,6 +12,9 @@ public sealed class LatestRead
     /// <summary>Starts a read and returns its number; also call it to drop whatever read is on its way.</summary>
     public int Start() => ++turn;
 
+    /// <summary>The number of the latest read started.</summary>
+    public int Current => turn;
+
     /// <summary>Whether no read was started (or dropped) after <paramref name="started"/>.</summary>
     public bool IsLatest(int started) => started == turn;
 }

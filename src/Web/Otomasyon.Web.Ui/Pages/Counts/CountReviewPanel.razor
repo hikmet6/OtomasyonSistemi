@@ -19,6 +19,19 @@
 }
 else
 {
+    @if (review.EntriesSinceStart.Count > 0)
+    {
+        @* Goods put on the shelf after the count started (entries let in; review 12, platform I2): the counter may not
+           have counted them, so a shortage may be only these. *@
+        <MudAlert Severity="Severity.Warning" Class="mb-2">
+            <b>@CountTexts.EntriesSinceStartTitle</b>
+            @foreach (var entry in review.EntriesSinceStart)
+            {
+                <div>@CountTexts.EntrySinceStart(entry)</div>
+            }
+        </MudAlert>
+    }
+
     <MudText Typo="Typo.h6" Class="mt-2 mb-1">Farklar</MudText>
     <MudTable Items="review.Rows" Dense="true" Hover="false" T="CountReviewRow" Breakpoint="Breakpoint.Sm" Class="mb-2"
               RowClassFunc="@((r, _) => r.Difference == 0 ? "count-same" : string.Empty)">
@@ -57,7 +70,11 @@ else
 
 <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
 
-@if (review is not null)
+@if (review is not null && !CanAct)
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Bu lokasyonda yalnız görüntüleme erişiminiz var; onaylayamaz, geri gönderemez ve iptal edemezsiniz.</MudAlert>
+}
+else if (review is not null)
 {
     <div class="count-bar">
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.FactCheck" Disabled="@(busy || reasonId is null)"
@@ -72,6 +89,10 @@ else
 
     [Parameter, EditorRequired]
     public Guid CountId { get; set; }
+
+    /// <summary>The approver operates at the count's location; with view access only the actions are hidden (review 12, platform M1).</summary>
+    [Parameter]
+    public bool CanAct { get; set; } = true;
 
     /// <summary>Raised after the count closed or went back to counting, with the count as it now stands (null: read it again).</summary>
     [Parameter]
@@ -147,6 +168,8 @@ else
         failure = result;
         if (result.Fields.ContainsKey("count"))
         {
+            // The count moved on meanwhile (sent back, cancelled, approved elsewhere): say what happened, then show it.
+            Snackbar.Add(result.ErrorText, Severity.Warning);
             await OnChanged.InvokeAsync(null);
         }
     }
@@ -182,5 +205,10 @@ else
         }
 
         failure = result;
+        if (result.Fields.ContainsKey("count"))
+        {
+            Snackbar.Add(result.ErrorText, Severity.Warning);
+            await OnChanged.InvokeAsync(null);
+        }
     }
 }

@@ -72,13 +72,30 @@ public static class CountTexts
     /// <summary>The band of a count sent back to counting.</summary>
     public static string Returned(string note) => $"Onaylayan yeniden sayılmasını istedi: {note}";
 
-    /// <summary>The approval dialog: "{a} ürün eksik, {b} ürün fazla olarak yazılacak. Onaylanınca raf kilidi kalkar."</summary>
+    /// <summary>
+    /// The approval dialog: "{a} ürün eksik, {b} ürün fazla olarak yazılacak. Onaylanınca raf kilidi kalkar.", leaving out a
+    /// side with nothing on it (review 12, platform N9).
+    /// </summary>
     public static string ApproveQuestion(int shortages, int surpluses) =>
-        $"{shortages} ürün eksik, {surpluses} ürün fazla olarak yazılacak. Onaylanınca raf kilidi kalkar.";
+        (Sides(shortages, surpluses) is { Length: > 0 } sides ? $"{sides} olarak yazılacak." : "Fark kalmadı; sayım fark yazılmadan kapanır.")
+        + " Onaylanınca raf kilidi kalkar.";
 
     /// <summary>The band after an approval.</summary>
     public static string Approved(ApproveCountResult result) =>
-        $"Sayım onaylandı: {result.ShortageCount} ürün eksik, {result.SurplusCount} ürün fazla yazıldı. Raf kilidi kalktı.";
+        (Sides(result.ShortageCount, result.SurplusCount) is { Length: > 0 } sides ? $"Sayım onaylandı: {sides} yazıldı." : "Sayım onaylandı; fark yazılmadı.")
+        + " Raf kilidi kalktı.";
+
+    public const string EntriesSinceStartTitle = "Sayım başladıktan sonra bu rafa giren mal";
+
+    /// <summary>One entry the approver sees (review 12, platform I2): "6204-2RS · RLM-000001 · 3 Adet · 04.11.2026 01:30".</summary>
+    public static string EntrySinceStart(CountEntrySinceStart entry) =>
+        $"{entry.Designation} · {entry.InternalCode} · {SearchNames.Number(entry.Quantity)} {entry.BaseUnitName} · {Moment(entry.At)}";
+
+    private static string Sides(int shortages, int surpluses) => string.Join(", ", new[]
+    {
+        shortages > 0 ? $"{shortages} ürün eksik" : null,
+        surpluses > 0 ? $"{surpluses} ürün fazla" : null,
+    }.OfType<string>());
 
     /// <summary>"48 stoklu raftan 12'si sayıldı", with the suffix the number takes when read aloud in Turkish.</summary>
     public static string Progress(int shelves, int counted) => $"{shelves} stoklu raftan {counted}{Possessive(counted)} sayıldı";
@@ -113,17 +130,20 @@ public static class CountTexts
     public static bool IsStale(ApiResult result) => result.Fields.ContainsKey("stamp");
 
     /// <summary>Istanbul's offset at a moment; Turkey keeps UTC+3 all year, used when the zone is unknown.</summary>
-    private static TimeSpan IstanbulOffset(DateTimeOffset at)
+    private static TimeSpan IstanbulOffset(DateTimeOffset at) => Istanbul.Value?.GetUtcOffset(at) ?? TimeSpan.FromHours(3);
+
+    /// <summary>The zone, looked up once (review 12, platform N6); null when the device has no usable zone data.</summary>
+    private static readonly Lazy<TimeZoneInfo?> Istanbul = new(() =>
     {
         try
         {
-            return TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul").GetUtcOffset(at);
+            return TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
         }
-        catch (TimeZoneNotFoundException)
+        catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException)
         {
-            return TimeSpan.FromHours(3);
+            return null;
         }
-    }
+    });
 
     private static bool IsVowel(char letter) => "aeıioöuü".Contains(letter, StringComparison.Ordinal);
 

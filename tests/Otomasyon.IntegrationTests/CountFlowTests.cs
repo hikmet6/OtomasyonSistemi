@@ -109,6 +109,67 @@ public sealed class CountFlowTests
         Assert.Equal(condition, sheet.Add(Card(tracks: true), 1, null, condition, "Kutulu").Input!.ConditionId);
     }
 
+    [Fact]
+    public void An_older_answer_arriving_last_does_not_hide_a_line_a_newer_answer_showed()
+    {
+        // Review 12, platform I1: A is sent, then B; B's answer [A, B] comes first, A's older [A] after it.
+        var card = Card();
+        var sheet = new CountSheet();
+        var a = sheet.Add(card, 1, null, null, null);
+        var aTurn = sheet.Begin();
+        var b = sheet.Add(card, 2, null, null, null);
+        var bTurn = sheet.Begin();
+
+        Assert.True(sheet.Load(Detail(Line(b.LineId, card, 2, Adet, 2), Line(a.LineId, card, 1, Adet, 1)), bTurn));
+        Assert.False(sheet.Load(Detail(Line(a.LineId, card, 1, Adet, 1)), aTurn));
+
+        Assert.Equal([b.LineId, a.LineId], sheet.Lines.Select(l => l.LineId));
+        Assert.Equal(2, sheet.StoredCount);
+        Assert.Empty(sheet.Unsent);
+    }
+
+    [Fact]
+    public void A_line_its_own_answer_confirmed_stays_when_a_newer_answer_read_before_it_was_written()
+    {
+        // A's answer [A] comes first; B's newer answer [B] was read before A's line was written.
+        var card = Card();
+        var sheet = new CountSheet();
+        var a = sheet.Add(card, 1, null, null, null);
+        var aTurn = sheet.Begin();
+        var b = sheet.Add(card, 2, null, null, null);
+        var bTurn = sheet.Begin();
+
+        Assert.False(sheet.Load(Detail(Line(a.LineId, card, 1, Adet, 1)), aTurn));
+        Assert.Equal([b.LineId, a.LineId], sheet.Lines.Select(l => l.LineId));
+        Assert.Equal([b.LineId], sheet.Unsent.Select(l => l.LineId));
+
+        Assert.True(sheet.Load(Detail(Line(b.LineId, card, 2, Adet, 2)), bTurn));
+        Assert.Equal(2, sheet.StoredCount);
+        Assert.Empty(sheet.Unsent);
+
+        // A read started after both answers is the truth: a line it does not hold is gone (deleted meanwhile).
+        Assert.True(sheet.Load(Detail(Line(b.LineId, card, 2, Adet, 2)), sheet.Begin()));
+        Assert.Equal([b.LineId], sheet.Lines.Select(l => l.LineId));
+    }
+
+    [Fact]
+    public void A_cleared_sheet_shows_nothing_of_the_count_before_it()
+    {
+        // Review 12, platform M2: moving to another count starts an empty sheet; answers for the old count are dropped.
+        var card = Card();
+        var sheet = new CountSheet();
+        var refused = sheet.Add(card, 2.5m, null, null, null);
+        sheet.Refused(refused.LineId, "Adet kesirli olamaz.");
+        var late = sheet.Add(card, 1, null, null, null);
+        var lateTurn = sheet.Begin();
+
+        sheet.Clear();
+        Assert.False(sheet.Load(Detail(Line(late.LineId, card, 1, Adet, 1)), lateTurn));
+
+        Assert.Empty(sheet.Lines);
+        Assert.Equal(0, sheet.StoredCount);
+    }
+
     private static CountLineInfo Line(Guid id, ProductStockForm card, decimal quantity, Guid unit, decimal entered) =>
         new(id, card.ProductId, card.InternalCode, card.Designation, Guid.NewGuid(), "Belirtilmemiş", quantity, Adet, "Adet", unit, entered);
 

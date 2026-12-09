@@ -45,7 +45,7 @@
 
     @if (Reviewing)
     {
-        <CountReviewPanel @key="reviewTurn" CountId="Id" OnChanged="ReviewedAsync" />
+        <CountReviewPanel @key="reviewTurn" CountId="Id" CanAct="@operable.Contains(header.BranchId)" OnChanged="ReviewedAsync" />
     }
     else if (Counting)
     {
@@ -108,7 +108,7 @@
                         }
                     </div>
                     <MudText Typo="Typo.h6" Class="count-line-quantity">@SearchNames.Number(line.Quantity) @line.UnitName</MudText>
-                    @if (line.Pending)
+                    @if (line.Pending && Counting)
                     {
                         @if (line.Error is null)
                         {
@@ -194,6 +194,10 @@
         {
             loaded = Id;
             finished = null;
+            detail = null;
+            // Blazor keeps this component for another count: nothing of the previous one stays, and its answers still on
+            // their way are dropped (review 12, platform M2).
+            sheet.Clear();
             NewEntry();
             await LoadAsync();
         }
@@ -201,18 +205,29 @@
 
     private async Task LoadAsync()
     {
+        var turn = sheet.Begin();
         var result = await Counts.GetAsync(Id);
-        error = result.Succeeded ? null : result.ErrorText;
         if (result.Value is { } value)
         {
-            Show(value);
+            Show(value, turn);
+        }
+        else if (sheet.IsLatest(turn))
+        {
+            error = result.ErrorText;
         }
     }
 
-    private void Show(CountDetail value)
+    /// <summary>
+    /// The count from the answer to request <paramref name="turn"/>: answers may arrive out of order, so only the newest
+    /// request's answer replaces the screen (review 12, platform I1); an older one only settles its own lines.
+    /// </summary>
+    private void Show(CountDetail value, int turn)
     {
-        detail = value;
-        sheet.Load(value);
+        if (sheet.Load(value, turn))
+        {
+            detail = value;
+            error = null;
+        }
     }
 
     private static string ReadOnlyNote(CountStatus status) => status switch
@@ -234,7 +249,7 @@
         }
         else
         {
-            Show(changed);
+            Show(changed, sheet.Begin());
         }
     }
 
@@ -271,10 +286,11 @@
 
     private async Task SendAsync(CountSheetLine line)
     {
+        var turn = sheet.Begin();
         var result = await Counts.AddLinesAsync(Id, new AddCountLinesRequest([line.Input!]));
         if (result.Value is { } value)
         {
-            Show(value);
+            Show(value, turn);
             return;
         }
 
@@ -287,17 +303,18 @@
 
     private async Task EditAsync(Guid lineId)
     {
-        if (detail?.Lines.FirstOrDefault(l => l.LineId == lineId) is not { } line)
+        if (sheet.Lines.FirstOrDefault(l => l.LineId == lineId)?.Stored is not { } line)
         {
             return;
         }
 
+        var turn = sheet.Begin();
         var dialog = await Dialogs.ShowAsync<ChangeCountLineDialog>("Satırı düzenle",
             new DialogParameters { ["CountId"] = Id, ["Line"] = line, ["Conditions"] = conditions },
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         if (await dialog.Result is { Canceled: false, Data: CountDetail changed })
         {
-            Show(changed);
+            Show(changed, turn);
         }
         else
         {
@@ -348,11 +365,12 @@
         }
 
         busy = true;
+        var turn = sheet.Begin();
         var result = await Counts.CancelAsync(Id, new CancelCountRequest());
         busy = false;
         if (result.Value is { } value)
         {
-            Show(value);
+            Show(value, turn);
             Snackbar.Add("Sayım iptal edildi; raf kilidi kalktı.", Severity.Success);
         }
         else

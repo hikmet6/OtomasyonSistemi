@@ -1,4 +1,5 @@
 @inject IInventoryClient Inventory
+@inject Otomasyon.Web.Ui.Inventory.CountLockSetting CountLock
 
 @* The bin box of the stock forms (issue 11): a shelf code, an area ("gelenler") or a label read from the shelf's QR code
    (B:LOKASYON:RAF), resolved the way Raf Sorgula resolves it, within the form's location. *@
@@ -6,7 +7,7 @@
               Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="100" UserAttributes="attributes"
               Adornment="Adornment.End" AdornmentIcon="@(Value is null ? Icons.Material.Filled.Search : Icons.Material.Filled.Check)"
               AdornmentColor="@(Value is null ? Color.Default : Color.Success)" OnAdornmentClick="() => ResolveAsync(text)"
-              Error="@(shown is not null)" ErrorText="@shown" HelperText="@(Value is { CountLocked: true } ? "(sayımda) " + OperationTexts.CountLockedHint : HelperText)" Class="op-bin" />
+              Error="@(shown is not null)" ErrorText="@shown" HelperText="@(Value is { CountLocked: true } ? "(sayımda) " + OperationTexts.CountLockedHint(locksEntry) : HelperText)" Class="op-bin" />
 
 @code {
     private static readonly Dictionary<string, object?> attributes = new()
@@ -20,6 +21,7 @@
     private string text = string.Empty;
     private Guid? showing;
     private string? message;
+    private bool? locksEntry;
 
     private string? shown => message ?? Error;
 
@@ -59,13 +61,19 @@
     [Parameter]
     public bool Disabled { get; set; }
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         if (Value?.Id != showing)
         {
             showing = Value?.Id;
             text = Value is { } bin ? OperationTexts.BinName(bin) : string.Empty;
             message = null;
+        }
+
+        // Whether a count also locks entries, read once the first counted shelf is shown (review 12, platform I2).
+        if (Value is { CountLocked: true } && locksEntry is null)
+        {
+            locksEntry = await CountLock.LocksEntryAsync();
         }
     }
 

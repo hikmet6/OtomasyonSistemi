@@ -58,7 +58,8 @@ public sealed record CountSheetLine(
     string BaseUnitName,
     bool Pending,
     string? Error = null,
-    CountLineInput? Input = null);
+    CountLineInput? Input = null,
+    CountLineInfo? Stored = null);
 
 /// <summary>
 /// The counting screen's list (issue 12): the lines the server holds, newest first, and above them the lines sent and not
@@ -98,19 +99,78 @@ public sealed class CountSheet
         return line;
     }
 
-    /// <summary>The server's lines; a pending line the server now has leaves the pending list.</summary>
-    public void Load(CountDetail detail)
+    /// <summary>The requests that answer with the count, numbered in the order they were sent.</summary>
+    private readonly LatestRead reads = new();
+
+    /// <summary>
+    /// This screen's lines an answer showed written, with the newest request number sent when that answer came: a snapshot
+    /// read by a request sent before then may not hold them yet.
+    /// </summary>
+    private readonly Dictionary<Guid, (CountSheetLine Line, int Turn)> confirmed = [];
+
+    /// <summary>Numbers a request that answers with the count (an add, a change, a delete, a read); pass it to <see cref="Load(CountDetail, int)"/>.</summary>
+    public int Begin() => reads.Start();
+
+    /// <summary>Whether no request was numbered after <paramref name="turn"/>.</summary>
+    public bool IsLatest(int turn) => reads.IsLatest(turn);
+
+    /// <summary>Empties the sheet for another count; answers still on their way for this one are dropped.</summary>
+    public void Clear()
     {
-        stored = [.. detail.Lines.Select(l =>
+        reads.Start();
+        pending.Clear();
+        stored = [];
+        confirmed.Clear();
+    }
+
+    /// <summary>
+    /// The server's lines from the answer to request <paramref name="turn"/> (review 12, platform I1). Answers may arrive out
+    /// of order: any answer takes this screen's pending lines it holds off the pending list (they are written); only the
+    /// newest request's answer replaces the list, keeping this screen's lines confirmed after that request was sent; an
+    /// older answer only adds the pending lines it confirms. True when this was the newest request's answer.
+    /// </summary>
+    public bool Load(CountDetail detail, int turn)
+    {
+        var lines = detail.Lines.Select(ToLine).ToList();
+        var held = lines.ToDictionary(l => l.LineId);
+        foreach (var mine in pending.Where(l => held.ContainsKey(l.LineId)).ToList())
         {
-            // The line as it was entered when its unit is known here (the base unit, or one of a card chosen on this screen).
-            var name = l.EnteredUnitId is not { } unit || unit == l.BaseUnitId ? l.BaseUnitName : KnownUnits.GetValueOrDefault(unit);
-            return new CountSheetLine(
-                l.LineId, l.ProductId, l.InternalCode, l.Designation, l.ConditionId, l.ConditionName,
-                name is null ? l.Quantity : l.EnteredQuantity ?? l.Quantity, name ?? l.BaseUnitName, l.Quantity, l.BaseUnitName, false);
-        })];
-        var held = stored.Select(l => l.LineId).ToHashSet();
-        pending.RemoveAll(l => held.Contains(l.LineId));
+            confirmed[mine.LineId] = (held[mine.LineId], reads.Current);
+            pending.Remove(mine);
+            if (!reads.IsLatest(turn) && stored.All(l => l.LineId != mine.LineId))
+            {
+                stored.Insert(0, held[mine.LineId]);
+            }
+        }
+
+        if (!reads.IsLatest(turn))
+        {
+            return false;
+        }
+
+        // A line this screen saw written after the request was sent may be missing from its snapshot: keep it. A line
+        // confirmed before the request was sent and missing from it is gone (deleted meanwhile).
+        var later = confirmed.Values.Where(c => c.Turn >= turn && !held.ContainsKey(c.Line.LineId)).Select(c => c.Line).ToList();
+        foreach (var settled in confirmed.Where(c => c.Value.Turn < turn).Select(c => c.Key).ToList())
+        {
+            confirmed.Remove(settled);
+        }
+
+        stored = [.. later, .. lines];
+        return true;
+    }
+
+    /// <summary>The server's lines, as the answer to a request sent now (one read nothing else overtakes).</summary>
+    public void Load(CountDetail detail) => Load(detail, Begin());
+
+    /// <summary>A stored line as the sheet shows it.</summary>
+    private CountSheetLine ToLine(CountLineInfo l)
+    {
+        // The line as it was entered when its unit is known here (the base unit, or one of a card chosen on this screen).
+        var name = l.EnteredUnitId is not { } unit || unit == l.BaseUnitId ? l.BaseUnitName : KnownUnits.GetValueOrDefault(unit);
+        return new CountSheetLine(
+            l.LineId, l.ProductId, l.InternalCode, l.Designation, l.ConditionId, l.ConditionName,
+            name is null ? l.Quantity : l.EnteredQuantity ?? l.Quantity, name ?? l.BaseUnitName, l.Quantity, l.BaseUnitName, false, Stored: l);
     }
 
     /// <summary>A pending line the server refused: it stays with the message, to be corrected or removed.</summary>
