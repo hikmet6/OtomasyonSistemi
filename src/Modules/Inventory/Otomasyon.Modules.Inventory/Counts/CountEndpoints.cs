@@ -13,6 +13,7 @@ internal static class CountEndpoints
     {
         var view = PermissionPolicy.For(InventoryPermissions.CountsView);
         var perform = PermissionPolicy.For(InventoryPermissions.CountsPerform);
+        var approve = PermissionPolicy.For(InventoryPermissions.CountsApprove);
 
         api.MapPost("/counts", StartAsync).RequireAuthorization(perform);
         api.MapGet("/counts", ListAsync).RequireAuthorization(view);
@@ -22,6 +23,12 @@ internal static class CountEndpoints
         api.MapPost("/counts/{id:guid}/lines", AddLinesAsync).RequireAuthorization(perform);
         api.MapPut("/counts/{id:guid}/lines/{lineId:guid}", ChangeLineAsync).RequireAuthorization(perform);
         api.MapDelete("/counts/{id:guid}/lines/{lineId:guid}", DeleteLineAsync).RequireAuthorization(perform);
+        api.MapPost("/counts/{id:guid}/submit", SubmitAsync).RequireAuthorization(perform);
+        api.MapGet("/counts/{id:guid}/review", ReviewAsync).RequireAuthorization(approve);
+        api.MapPost("/counts/{id:guid}/approve", ApproveAsync).RequireAuthorization(approve);
+        api.MapPost("/counts/{id:guid}/return", ReturnAsync).RequireAuthorization(approve);
+        // Counts.View guards the route; who may cancel which count (Say: counting, Farkı onayla: also waiting) is the handler's rule.
+        api.MapPost("/counts/{id:guid}/cancel", CancelAsync).RequireAuthorization(view);
     }
 
     private static async Task<IResult> StartAsync(StartCountRequest request, CountService counts, CancellationToken cancellationToken)
@@ -66,6 +73,36 @@ internal static class CountEndpoints
     private static async Task<IResult> DeleteLineAsync(Guid id, Guid lineId, CountService counts, CancellationToken cancellationToken)
     {
         var (detail, problem) = await counts.DeleteLineAsync(id, lineId, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> SubmitAsync(Guid id, SubmitCountRequest request, CountService counts, CancellationToken cancellationToken)
+    {
+        var (result, problem) = await counts.SubmitAsync(id, request, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(result);
+    }
+
+    private static async Task<IResult> ReviewAsync(Guid id, CountService counts, CancellationToken cancellationToken)
+    {
+        var (review, problem) = await counts.ReviewAsync(id, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(review);
+    }
+
+    private static async Task<IResult> ApproveAsync(Guid id, ApproveCountRequest request, CountService counts, CancellationToken cancellationToken)
+    {
+        var (result, problem) = await counts.ApproveAsync(id, request, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(result);
+    }
+
+    private static async Task<IResult> ReturnAsync(Guid id, ReturnCountRequest request, CountService counts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await counts.ReturnAsync(id, request, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> CancelAsync(Guid id, CancelCountRequest request, CountService counts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await counts.CancelAsync(id, request, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(detail);
     }
 

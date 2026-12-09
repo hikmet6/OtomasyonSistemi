@@ -1,0 +1,444 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
+
+namespace Otomasyon.Modules.Inventory.Counts;
+
+internal sealed partial class CountService
+{
+    /// <summary>
+    /// Finishes counting. No line needs "Raf boş". Compared with the shelf: no difference closes the count at once (results
+    /// written, Onaylandı, the lock lifted, no movement); a difference waits for an approver and the shelf stays locked. The
+    /// counter learns only which of the two happened. Finishing again answers the same; a cancelled count is closed.
+    /// </summary>
+    public async Task<(SubmitCountResult? Value, OperationProblem? Problem)> SubmitAsync(Guid id, SubmitCountRequest request, CancellationToken cancellationToken)
+    {
+        var (count, problem) = await OperableAsync(id, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
+        switch (count!.Status)
+        {
+            case CountStatus.PendingApproval or CountStatus.Approved:
+                return (new SubmitCountResult(count.Status), null);
+            case CountStatus.Cancelled:
+                return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count"));
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // The shelf first, then the count (the order every count step takes): postings into it finish before the shelf
+        // is compared, and none starts until this commits.
+        await HoldShelfAsync(db, count.BinId, cancellationToken);
+        if (!await HoldCountingAsync(id, cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(cancellationToken);
+            return now == CountStatus.Cancelled
+                ? (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count"))
+                : (new SubmitCountResult(now), null);
+        }
+
+        var counted = await CountedAsync(id, cancellationToken);
+        if (counted.Count == 0 && !request.ConfirmEmpty)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return (null, OperationProblem.Invalid("confirmEmpty", CountRules.ConfirmEmptyMessage));
+        }
+
+        var rows = CountDifference.Compute(await SystemAsync(db, count.BinId, cancellationToken), counted);
+        var at = clock.GetUtcNow();
+        if (rows.Any(r => r.Differs))
+        {
+            await db.CountSessions.Where(c => c.Id == id).ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(c => c.Status, CountStatus.PendingApproval)
+                    .SetProperty(c => c.SubmittedAt, at)
+                    .SetProperty(c => c.SubmittedBy, user.UserId),
+                cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return (new SubmitCountResult(CountStatus.PendingApproval), null);
+        }
+
+        await db.CountSessions.Where(c => c.Id == id).ExecuteUpdateAsync(
+            set => set
+                .SetProperty(c => c.Status, CountStatus.Approved)
+                .SetProperty(c => c.SubmittedAt, at)
+                .SetProperty(c => c.SubmittedBy, user.UserId)
+                .SetProperty(c => c.ReviewedAt, at)
+                .SetProperty(c => c.HadDifference, false),
+            cancellationToken);
+        await WriteResultsAsync(db, id, rows, cancellationToken);
+        await ReleaseAsync(db, count.BinId, id, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return (new SubmitCountResult(CountStatus.Approved), null);
+    }
+
+    /// <summary>
+    /// What an approver sees of a count waiting for approval: the lines, per key the counted, the system's quantity and the
+    /// difference (differing keys first), the stamp to send back, and goods that came into the shelf since the start.
+    /// </summary>
+    public async Task<(CountReview? Value, OperationProblem? Problem)> ReviewAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var (count, problem) = await VisibleAsync(id, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
+        if (count!.Status != CountStatus.PendingApproval)
+        {
+            return (null, OperationProblem.Invalid("count", count.Status == CountStatus.Counting ? CountRules.NotFinishedMessage : CountRules.NotPendingMessage));
+        }
+
+        var system = await SystemAsync(db, count.BinId, cancellationToken);
+        var counted = await CountedAsync(id, cancellationToken);
+        var detail = await DetailOfAsync(id, cancellationToken);
+        var products = await catalog.FindManyAsync([.. system.Select(s => s.ProductId).Union(counted.Select(c => c.ProductId))], cancellationToken);
+        var conditions = await db.StorageConditions.AsNoTracking().ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Priority }, cancellationToken);
+        var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
+        var rows = CountDifference.Compute(
+                system, counted, p => products.GetValueOrDefault(p)?.InternalCode, c => conditions.GetValueOrDefault(c)?.Priority ?? 0)
+            .OrderBy(r => r.Differs ? 0 : 1)
+            .Select(r =>
+            {
+                var product = products.GetValueOrDefault(r.ProductId);
+                var unit = product?.BaseUnitId ?? Guid.Empty;
+                return new CountReviewRow(
+                    r.ProductId,
+                    product?.InternalCode ?? string.Empty,
+                    product?.Designation ?? string.Empty,
+                    r.ConditionId,
+                    conditions.GetValueOrDefault(r.ConditionId)?.Name ?? string.Empty,
+                    unit,
+                    units.GetValueOrDefault(unit, string.Empty),
+                    r.System,
+                    r.Counted,
+                    r.Difference);
+            })
+            .ToList();
+        var entries = await EntriesSinceStartAsync(count, cancellationToken);
+        return (new CountReview(detail.Header, detail.Lines, rows, CountReviewStamp.Compute(system, counted), entries), null);
+    }
+
+    /// <summary>
+    /// Writes the difference (Counts.Approve): (1) a key that already wrote this approval answers with it; (2) the count
+    /// waits for approval; (3) the reason of scope CountDifference, its note when it asks for one; (4) the stamp the approver
+    /// saw still matches the shelf and the count; (5) one CountAdjustment movement carrying the count (its own lock lets it
+    /// through) whose in-transaction step closes the count, checks the shelf now holds what was counted, writes the results
+    /// and lifts the lock. A refusal of the engine leaves the count waiting and locked.
+    /// </summary>
+    public async Task<(ApproveCountResult? Value, OperationProblem? Problem)> ApproveAsync(Guid id, ApproveCountRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            return (null, OperationProblem.Invalid("idempotencyKey", CountRules.KeyRequiredMessage));
+        }
+
+        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
+        {
+            return (null, OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir."));
+        }
+
+        var (count, problem) = await OperableAsync(id, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
+        if (await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken) is { } keyed)
+        {
+            return keyed.Kind == MovementKind.CountAdjustment && keyed.DocumentKind == DocumentKind.CountSession && keyed.DocumentId == id
+                ? (await ApprovedAgainAsync(id, keyed.Id, cancellationToken), null)
+                : (null, new OperationProblem(StatusCodes.Status409Conflict, StockPosting.KeyReusedMessage, "idempotencyKey"));
+        }
+
+        switch (count!.Status)
+        {
+            case CountStatus.Counting:
+                return (null, OperationProblem.Invalid("count", CountRules.NotFinishedMessage));
+            case CountStatus.Approved:
+                return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ApprovedElsewhereMessage, "count"));
+            case CountStatus.Cancelled:
+                return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count"));
+        }
+
+        var reason = await db.StockReasons.AsNoTracking()
+            .SingleOrDefaultAsync(r => r.Id == request.ReasonId && r.Scope == StockReasonScope.CountDifference && r.IsActive, cancellationToken);
+        if (reason is null)
+        {
+            return (null, OperationProblem.Invalid("reasonId", StockOperations.ReasonNotFoundMessage));
+        }
+
+        if (StockReasonRules.CheckNote(reason.RequiresNote, reason.Name, request.Note) is { } wrongNote)
+        {
+            return (null, OperationProblem.Invalid(wrongNote));
+        }
+
+        var system = await SystemAsync(db, count.BinId, cancellationToken);
+        var counted = await CountedAsync(id, cancellationToken);
+        if (!string.Equals(CountReviewStamp.Compute(system, counted), request.Stamp, StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessage, "stamp"));
+        }
+
+        var rows = CountDifference.Compute(system, counted);
+        var text = StockReasonRules.Text(reason.Name, request.Note);
+        var document = new DocumentRef(DocumentKind.CountSession, id);
+        var lines = rows.Where(r => r.Differs).Select(r => r.Difference < 0
+                ? new PostingLine(r.ProductId, -r.Difference, From: new StockSource(BinId: count.BinId, ConditionId: r.ConditionId))
+                : new PostingLine(r.ProductId, r.Difference, To: new StockTarget(count.BinId, r.ConditionId), Batch: new NewBatch(SourceDocument: document)))
+            .ToList();
+        var (shortages, surpluses) = (rows.Count(r => r.Difference < 0), rows.Count(r => r.Difference > 0));
+        var reviewer = user.UserId;
+        var countedTotals = CountDifference.Totals(counted);
+
+        // The count closes with its movement: the step runs in the posting's transaction just before the movement is
+        // written, after the balances changed, and its refusal rolls the whole posting back.
+        async Task<PostingFailure?> CloseAsync(InventoryDbContext context, CancellationToken ct)
+        {
+            var at = clock.GetUtcNow();
+            var closed = await context.CountSessions.Where(c => c.Id == id && c.Status == CountStatus.PendingApproval).ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(c => c.Status, CountStatus.Approved)
+                    .SetProperty(c => c.ReviewedAt, at)
+                    .SetProperty(c => c.ReviewedBy, reviewer)
+                    .SetProperty(c => c.ReasonId, reason.Id)
+                    .SetProperty(c => c.ReasonText, text)
+                    .SetProperty(c => c.HadDifference, lines.Count > 0),
+                ct);
+            if (closed == 0)
+            {
+                var state = await context.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(ct);
+                return new PostingFailure(
+                    PostingFailureCode.Conflict, state == CountStatus.Approved ? CountRules.ApprovedElsewhereMessage : CountRules.ClosedMessage, Field: "count");
+            }
+
+            // The shelf must now hold what was counted, key by key: anything else means it changed since the stamp.
+            var after = CountDifference.Totals(await SystemAsync(context, count.BinId, ct));
+            if (after.Count != countedTotals.Count(t => t.Value != 0)
+                || after.Any(a => countedTotals.GetValueOrDefault(a.Key) != a.Value))
+            {
+                return new PostingFailure(PostingFailureCode.Conflict, CountRules.StampMessage, Field: "stamp");
+            }
+
+            await WriteResultsAsync(context, id, rows, ct);
+            await ReleaseAsync(context, count.BinId, id, ct);
+            return null;
+        }
+
+        if (lines.Count == 0)
+        {
+            // Nothing differs any more (goods came in meanwhile while entries were allowed): close without a movement.
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await HoldShelfAsync(db, count.BinId, cancellationToken);
+            if (await CloseAsync(db, cancellationToken) is { } refused)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return (null, StockOperations.FromFailure(refused));
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return (new ApproveCountResult(null, false, 0, 0), null);
+        }
+
+        var outcome = await posting.PostAsync(
+            new PostingRequest(MovementKind.CountAdjustment, lines, request.IdempotencyKey, text, Document: document,
+                NewDocument: new PostingDocumentHeader(CloseAsync)),
+            new PostingActor(reviewer ?? Guid.Empty),
+            cancellationToken);
+        if (outcome.Failure is { } failure)
+        {
+            return (null, StockOperations.FromFailure(failure));
+        }
+
+        return (new ApproveCountResult(outcome.Posted!.MovementId, outcome.Posted.AlreadyPosted, shortages, surpluses), null);
+    }
+
+    /// <summary>Sends a count back to counting ("Yeniden say"): the lines stay, the shelf stays locked, the note goes to the counter.</summary>
+    public async Task<(CountDetail? Value, OperationProblem? Problem)> ReturnAsync(Guid id, ReturnCountRequest request, CancellationToken cancellationToken)
+    {
+        var note = request.Note?.Trim();
+        if (string.IsNullOrEmpty(note))
+        {
+            return (null, OperationProblem.Invalid("note", CountRules.ReturnNoteMessage));
+        }
+
+        if (note.Length > CountLimits.NoteLength)
+        {
+            return (null, OperationProblem.Invalid("note", $"Not en çok {CountLimits.NoteLength} karakter olabilir."));
+        }
+
+        var (_, problem) = await OperableAsync(id, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
+        var returned = await db.CountSessions.Where(c => c.Id == id && c.Status == CountStatus.PendingApproval).ExecuteUpdateAsync(
+            set => set
+                .SetProperty(c => c.Status, CountStatus.Counting)
+                .SetProperty(c => c.ReturnNote, note)
+                .SetProperty(c => c.SubmittedAt, (DateTimeOffset?)null)
+                .SetProperty(c => c.SubmittedBy, (Guid?)null)
+                .SetProperty(c => c.UpdatedAt, clock.GetUtcNow())
+                .SetProperty(c => c.UpdatedBy, user.UserId),
+            cancellationToken);
+        if (returned == 0)
+        {
+            var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => new { c.Status, c.ReturnNote }).SingleAsync(cancellationToken);
+            // Sent back already with this note (a repeated tap) is answered the same.
+            if (now.Status != CountStatus.Counting || now.ReturnNote != note)
+            {
+                return (null, OperationProblem.Invalid("count", CountRules.NotPendingMessage));
+            }
+        }
+
+        return (await DetailOfAsync(id, cancellationToken), null);
+    }
+
+    /// <summary>
+    /// Cancels an open count: nothing is written to stock, the lines stay for the record, the lock is lifted. A counting
+    /// count by one who counts or approves; a count waiting for approval only by an approver. Cancelling again answers the same.
+    /// </summary>
+    public async Task<(CountDetail? Value, OperationProblem? Problem)> CancelAsync(Guid id, CancelCountRequest request, CancellationToken cancellationToken)
+    {
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        if (note?.Length > MovementRules.ReasonLength)
+        {
+            return (null, OperationProblem.Invalid("note", $"Not en çok {MovementRules.ReasonLength} karakter olabilir."));
+        }
+
+        var (count, problem) = await OperableAsync(id, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
+        switch (count!.Status)
+        {
+            case CountStatus.Cancelled:
+                return (await DetailOfAsync(id, cancellationToken), null);
+            case CountStatus.Approved:
+                return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count"));
+            case CountStatus.PendingApproval when !await operations.MayAsync(InventoryPermissions.CountsApprove):
+                return (null, new OperationProblem(StatusCodes.Status403Forbidden, CountRules.CancelPendingMessage));
+            case CountStatus.Counting when !await operations.MayAsync(InventoryPermissions.CountsPerform) && !await operations.MayAsync(InventoryPermissions.CountsApprove):
+                return (null, new OperationProblem(StatusCodes.Status403Forbidden, CountRules.NoOperateMessage));
+        }
+
+        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        {
+            await HoldShelfAsync(db, count.BinId, cancellationToken);
+            // Only the state it was in when the caller's right was checked: a count that moved on meanwhile is read again.
+            var cancelled = await db.CountSessions.Where(c => c.Id == id && c.Status == count.Status).ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(c => c.Status, CountStatus.Cancelled)
+                    .SetProperty(c => c.ReviewedAt, clock.GetUtcNow())
+                    .SetProperty(c => c.ReviewedBy, user.UserId)
+                    .SetProperty(c => c.ReasonText, note),
+                cancellationToken);
+            if (cancelled == 0)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(cancellationToken);
+                return now switch
+                {
+                    CountStatus.Cancelled => (await DetailOfAsync(id, cancellationToken), null),
+                    CountStatus.Approved => (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count")),
+                    _ => (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessage, "count")),
+                };
+            }
+
+            await ReleaseAsync(db, count.BinId, id, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return (await DetailOfAsync(id, cancellationToken), null);
+    }
+
+    /// <summary>An approval answered again from what it wrote: the movement, and the shortages and surpluses of the results.</summary>
+    private async Task<ApproveCountResult> ApprovedAgainAsync(Guid id, Guid movementId, CancellationToken cancellationToken)
+    {
+        var results = await db.CountResults.AsNoTracking().Where(r => r.SessionId == id).Select(r => r.CountedQuantity - r.SystemQuantity).ToListAsync(cancellationToken);
+        return new ApproveCountResult(movementId, true, results.Count(d => d < 0), results.Count(d => d > 0));
+    }
+
+    /// <summary>
+    /// What the shelf holds per key: its balances outside any document (a shelf holds none), over zero. Called with the
+    /// posting's context inside its transaction, it sees the balances the movement just changed.
+    /// </summary>
+    private static async Task<List<CountKeyQuantity>> SystemAsync(InventoryDbContext context, Guid binId, CancellationToken cancellationToken) =>
+        await context.StockQuants.AsNoTracking()
+            .Where(q => q.BinId == binId && q.Quantity > 0 && q.DocumentKind == DocumentKind.None)
+            .GroupBy(q => new { q.ProductId, q.ConditionId })
+            .Select(g => new CountKeyQuantity(g.Key.ProductId, g.Key.ConditionId, g.Sum(q => q.Quantity)))
+            .ToListAsync(cancellationToken);
+
+    private async Task<List<CountKeyQuantity>> CountedAsync(Guid id, CancellationToken cancellationToken) =>
+        await db.CountLines.AsNoTracking()
+            .Where(l => l.SessionId == id)
+            .Select(l => new CountKeyQuantity(l.ProductId, l.ConditionId, l.Quantity))
+            .ToListAsync(cancellationToken);
+
+    /// <summary>Goods put on the shelf since the count started by anything but the count itself (only while entries are let in).</summary>
+    private async Task<List<CountEntrySinceStart>> EntriesSinceStartAsync(CountSession count, CancellationToken cancellationToken)
+    {
+        var entries = await (
+            from l in db.StockMovementLines.AsNoTracking()
+            join m in db.StockMovements on l.MovementId equals m.Id
+            where l.ToBinId == count.BinId && m.CreatedAt >= count.CreatedAt
+                && !(m.DocumentKind == DocumentKind.CountSession && m.DocumentId == count.Id)
+            orderby m.CreatedAt, l.LineNo
+            select new { l.ProductId, l.Quantity, m.CreatedAt })
+            .ToListAsync(cancellationToken);
+        if (entries.Count == 0)
+        {
+            return [];
+        }
+
+        var products = await catalog.FindManyAsync([.. entries.Select(e => e.ProductId).Distinct()], cancellationToken);
+        var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
+        return [.. entries.Select(e =>
+        {
+            var product = products.GetValueOrDefault(e.ProductId);
+            return new CountEntrySinceStart(
+                e.ProductId,
+                product?.InternalCode ?? string.Empty,
+                product?.Designation ?? string.Empty,
+                e.Quantity,
+                units.GetValueOrDefault(product?.BaseUnitId ?? Guid.Empty, string.Empty),
+                e.CreatedAt);
+        })];
+    }
+
+    /// <summary>
+    /// Takes the shelf's row exclusively for the transaction: it waits for postings that share-lock it and holds new ones
+    /// off, so the shelf does not change while a count step compares or closes. Every count step takes the shelf before the count.
+    /// </summary>
+    private static async Task HoldShelfAsync(InventoryDbContext context, Guid binId, CancellationToken cancellationToken) =>
+        await context.Database.SqlQueryRaw<Guid>(
+            "SELECT Id AS [Value] FROM inventory.Bins WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE Id = {0}", binId).ToListAsync(cancellationToken);
+
+    /// <summary>The results of a closed count, per key that is not zero on both sides.</summary>
+    private static async Task WriteResultsAsync(InventoryDbContext context, Guid id, IReadOnlyList<CountComparison> rows, CancellationToken cancellationToken)
+    {
+        context.CountResults.AddRange(rows.Select(r => new CountResult
+        {
+            SessionId = id,
+            ProductId = r.ProductId,
+            ConditionId = r.ConditionId,
+            SystemQuantity = r.System,
+            CountedQuantity = r.Counted,
+        }));
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>Lifts the shelf's lock, only if this count holds it.</summary>
+    private static Task<int> ReleaseAsync(InventoryDbContext context, Guid binId, Guid id, CancellationToken cancellationToken) =>
+        context.Bins.Where(b => b.Id == binId && b.CountLockId == id).ExecuteUpdateAsync(set => set.SetProperty(b => b.CountLockId, (Guid?)null), cancellationToken);
+}

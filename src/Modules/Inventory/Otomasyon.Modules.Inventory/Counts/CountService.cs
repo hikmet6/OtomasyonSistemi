@@ -19,12 +19,14 @@ namespace Otomasyon.Modules.Inventory.Counts;
 /// </summary>
 internal sealed partial class CountService(
     InventoryDbContext db,
+    IStockPosting posting,
     IProductCatalog catalog,
     IBranchDirectory branches,
     ICompanyDirectory company,
     IUserDirectory users,
     BinAccess access,
     ICurrentUser user,
+    StockOperations operations,
     IOptionsMonitor<CountLockOptions> countLock,
     TimeProvider clock)
 {
