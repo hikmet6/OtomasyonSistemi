@@ -32,15 +32,14 @@ internal static class CountRules
 
     public const string NotPendingMessage = "Sayım onay beklemiyor.";
 
-    public const string ClosedMessage = "Sayım kapandı.";
-
     public const string ConfirmEmptyMessage = "Satır yok; rafın boş olduğunu onaylayın.";
 
     public const string ReturnNoteMessage = "Yeniden sayılma nedenini yazın.";
 
     public const string StampMessage = "Rafın stoğu ya da sayım siz bakarken değişti; ekranı yenileyin.";
 
-    public const string LinesFullMessage = "Bir sayımda en çok 500 satır olur; sayımı bitirin ve rafın kalanını yeni bir sayımla sayın.";
+    public static readonly string LinesFullMessage =
+        $"Bir sayımda en çok {CountLimits.MaxLines} satır olur; sayımı bitirin ve rafın kalanını yeni bir sayımla sayın.";
 
     public const string LineConflictMessage = "Bu satır başka bilgilerle girildi; ekranı yenileyin.";
 
@@ -51,6 +50,31 @@ internal static class CountRules
     public const string CancelPendingMessage = "Onay bekleyen sayımı yalnız onaylayan iptal eder.";
 
     public const string ApprovedElsewhereMessage = "Sayım başka bir onayla onaylandı.";
+
+    public const string ReturnedMessage = "Sayım yeniden saymaya gönderildi.";
+
+    public const string SubmittedMessage = "Sayım bitirildi; onay bekliyor.";
+
+    public const string ApprovedMessage = "Sayım onaylandı.";
+
+    public const string CancelledMessage = "Sayım iptal edildi.";
+
+    /// <summary>What a step that met (or lost to) another step on the same count answers: what the count became (review 12, M-4).</summary>
+    public static string MovedOnMessage(CountStatus now) => now switch
+    {
+        CountStatus.Counting => ReturnedMessage,
+        CountStatus.PendingApproval => SubmittedMessage,
+        CountStatus.Approved => ApprovedMessage,
+        _ => CancelledMessage,
+    };
+
+    /// <summary>
+    /// A surplus counted in a condition that may take no goods any more (made passive, or the card's category stopped
+    /// tracking conditions since): the approver sends the count back so the counter fixes the line (review 12, M-3).
+    /// </summary>
+    public static string ConditionGoneMessage(string internalCode) =>
+        $"{internalCode} sayıldığı muhafaza durumuna artık yazılamaz (durum pasif ya da kategoride takip edilmiyor). "
+        + "Sayımı \"Yeniden say\" ile geri gönderin; sayan satırın durumunu düzeltsin.";
 
     /// <summary>The bin is already under a count: "Bu raf SAY-000007 sayımında.".</summary>
     public static string InCountMessage(string code) => $"Bu raf {code} sayımında.";

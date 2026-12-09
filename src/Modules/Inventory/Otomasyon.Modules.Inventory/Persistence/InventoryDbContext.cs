@@ -130,6 +130,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             count.Property(c => c.Note).HasMaxLength(CountLimits.NoteLength);
             count.Property(c => c.ReturnNote).HasMaxLength(CountLimits.NoteLength);
             count.Property(c => c.ReasonText).HasMaxLength(MovementRules.ReasonLength);
+            count.Property(c => c.ApprovalKey).HasMaxLength(MovementRules.KeyLength);
             // A shelf that was ever counted keeps its counts: it cannot be deleted (it has history anyway).
             count.HasOne<Bin>().WithMany().HasForeignKey(c => c.BinId).OnDelete(DeleteBehavior.Restrict);
             count.HasIndex(c => new { c.CompanyId, c.Code }).IsUnique().HasDatabaseName(CountCodeIndex);

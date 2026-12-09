@@ -90,7 +90,7 @@ public sealed class CountReturnCancelTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal((HttpStatusCode.Forbidden, CountRules.CancelPendingMessage), await CountTestData.RefusedAsync(byCounter));
         Assert.Equal(HttpStatusCode.Forbidden, byLooker.StatusCode);
         Assert.Equal(CountStatus.Cancelled, (await CountTestData.ReadAsync<CountDetail>(byApprover)).Header.Status);
-        Assert.Equal((HttpStatusCode.Conflict, CountRules.ClosedMessage), await CountTestData.RefusedAsync(closedOne));
+        Assert.Equal((HttpStatusCode.Conflict, CountRules.ApprovedMessage), await CountTestData.RefusedAsync(closedOne));
         Assert.Equal(("count", CountRules.NotPendingMessage), await StockOperationTestData.FieldErrorAsync(returnClosed));
         Assert.Equal(5m, await world.QuantityAsync(bearing.Id, "AA01"));
     }

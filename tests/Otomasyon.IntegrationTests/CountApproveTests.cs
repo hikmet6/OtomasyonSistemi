@@ -209,6 +209,40 @@ public sealed class CountApproveTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal(1, approved.SurplusCount);
         Assert.Equal(2m, await world.QuantityAsync(bearing.Id, "AA01"));
     }
+
+    [Fact]
+    public async Task A_surplus_counted_in_a_condition_that_takes_no_goods_any_more_asks_for_a_recount_and_writes_nothing()
+    {
+        // Review 12, M-3: the condition was made passive, or the card's category stopped tracking conditions, after counting.
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var condition = await world.Admin.PostAsync<StorageConditionInfo>(
+            "/api/stock/conditions", new SaveStorageConditionRequest(CatalogTestData.NewName("Durum"), 7));
+        var passiveCount = await PendingAsync(world, CountTestData.Pile(bearing.Id, 2, condition.Id));
+        using (var off = await world.Admin.PutAsJsonAsync(
+            $"/api/stock/conditions/{condition.Id}", new SaveStorageConditionRequest(condition.Name, condition.Priority, IsActive: false), Ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        }
+
+        var other = await StockWorld.CreateAsync(factory, true, "AA01");
+        var card = await other.BearingAsync();
+        var untrackedCount = await PendingAsync(other, CountTestData.Pile(card.Id, 1, other.Boxed));
+        using (var off = await other.Admin.PutAsJsonAsync($"/api/categories/{other.Bearings.Id}", new SaveCategoryRequest(
+            other.Bearings.Name, other.Bearings.CodePrefix, TracksStorageCondition: false, AllowsLotNumber: true), Ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        }
+
+        using var passive = await world.Admin.ApproveCountAsync(passiveCount.Header.Id, await ApprovalAsync(world, passiveCount.Header.Id));
+        using var untracked = await other.Admin.ApproveCountAsync(untrackedCount.Header.Id, await ApprovalAsync(other, untrackedCount.Header.Id));
+
+        Assert.Equal((HttpStatusCode.Conflict, CountRules.ConditionGoneMessage(bearing.InternalCode)), await CountTestData.RefusedAsync(passive));
+        Assert.Equal((HttpStatusCode.Conflict, CountRules.ConditionGoneMessage(card.InternalCode)), await CountTestData.RefusedAsync(untracked));
+        Assert.Equal(CountStatus.PendingApproval, (await StoredAsync(passiveCount.Header.Id)).Count.Status);
+        Assert.Equal(CountStatus.PendingApproval, (await StoredAsync(untrackedCount.Header.Id)).Count.Status);
+        Assert.Equal((0m, 0m), (await world.QuantityAsync(bearing.Id, "AA01"), await other.QuantityAsync(card.Id, "AA01")));
+    }
 }
 
 /// <summary>
@@ -249,5 +283,62 @@ public sealed class CountApproveRaceTests(PostingProbeApiFactory factory) : ICla
         var after = await world.Admin.CountAsync(count.Header.Id);
         Assert.Equal(CountStatus.PendingApproval, after.Header.Status);
         Assert.True((await InventoryTestData.ListAsync(world.Admin, world.Branch.Id)).Single(b => b.Code == "AA01").CountLocked);
+    }
+
+    [Fact]
+    public async Task An_approval_that_loses_to_a_send_back_or_a_cancel_says_which_and_writes_nothing()
+    {
+        // Review 12, M-4: the loser is told what happened to the count, not "Sayım kapandı.".
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var bearing = await world.BearingAsync();
+        await world.ReceiveAsync(bearing.Id, "AA01", 5);
+        await world.ReceiveAsync(bearing.Id, "AA02", 5);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.CountDifference, "Sayım farkı");
+
+        async Task<HttpResponseMessage> ApproveMeanwhileAsync(string shelf, Func<Guid, Task<HttpResponseMessage>> meanwhile)
+        {
+            var count = await world.Admin.StartedAsync(world.Bin(shelf).Id);
+            await world.Admin.CountedAsync(count.Header.Id, CountTestData.Pile(bearing.Id, 3, world.Boxed));
+            await world.Admin.SubmittedAsync(count.Header.Id);
+            var review = await world.Admin.ReviewAsync(count.Header.Id);
+            factory.Probe.Next(async _ =>
+            {
+                using var response = await meanwhile(count.Header.Id);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            });
+            return await world.Admin.ApproveCountAsync(count.Header.Id, new ApproveCountRequest(StockOperationTestData.NewKey(), review.Stamp, reason.Id));
+        }
+
+        using var returned = await ApproveMeanwhileAsync("AA01", id => world.Admin.ReturnCountAsync(id, "tekrar say"));
+        using var cancelled = await ApproveMeanwhileAsync("AA02", id => world.Admin.CancelCountAsync(id, "vazgeçildi"));
+
+        Assert.Equal((HttpStatusCode.Conflict, CountRules.ReturnedMessage), await CountTestData.RefusedAsync(returned));
+        Assert.Equal((HttpStatusCode.Conflict, CountRules.CancelledMessage), await CountTestData.RefusedAsync(cancelled));
+        Assert.Equal((5m, 5m), (await world.QuantityAsync(bearing.Id, "AA01"), await world.QuantityAsync(bearing.Id, "AA02")));
+    }
+
+    [Fact]
+    public async Task An_approval_that_finds_nothing_different_any_more_answers_its_own_key_again()
+    {
+        // Review 12, M-2: with entries let in, goods may make the count right before the approval; that approval writes no
+        // movement, and its key is still answered with the first result, while another key finds the count approved.
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        await world.ReceiveAsync(bearing.Id, "AA01", 5, condition: world.Boxed);
+        var count = await world.Admin.StartedAsync(world.Bin("AA01").Id);
+        await world.Admin.CountedAsync(count.Header.Id, CountTestData.Pile(bearing.Id, 6, world.Boxed));
+        Assert.Equal(CountStatus.PendingApproval, (await world.Admin.SubmittedAsync(count.Header.Id)).Status);
+        await world.ReceiveAsync(bearing.Id, "AA01", 1, condition: world.Boxed);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.CountDifference, "Sayım farkı");
+        var approval = new ApproveCountRequest(StockOperationTestData.NewKey(), (await world.Admin.ReviewAsync(count.Header.Id)).Stamp, reason.Id);
+
+        var first = await world.Admin.ApprovedAsync(count.Header.Id, approval);
+        var again = await world.Admin.ApprovedAsync(count.Header.Id, approval);
+        using var another = await world.Admin.ApproveCountAsync(count.Header.Id, approval with { IdempotencyKey = StockOperationTestData.NewKey() });
+
+        Assert.Equal(new ApproveCountResult(null, false, 0, 0), first);
+        Assert.Equal(new ApproveCountResult(null, true, 0, 0), again);
+        Assert.Equal((HttpStatusCode.Conflict, CountRules.ApprovedElsewhereMessage), await CountTestData.RefusedAsync(another));
+        Assert.Equal(6m, await world.QuantityAsync(bearing.Id, "AA01"));
     }
 }

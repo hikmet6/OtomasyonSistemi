@@ -246,6 +246,10 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ApprovalKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<Guid>("BinId")
                         .HasColumnType("uniqueidentifier");
 

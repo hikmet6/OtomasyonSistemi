@@ -44,6 +44,12 @@ internal sealed class CountSession : IAuditable
 
     public string? ReasonText { get; set; }
 
+    /// <summary>
+    /// The key of the approval that closed it: the same approval sent again is answered with its first result, also when it
+    /// wrote no movement because nothing differed any more (review 12, M-2).
+    /// </summary>
+    public string? ApprovalKey { get; set; }
+
     /// <summary>Set when it closes: whether a difference was written.</summary>
     public bool? HadDifference { get; set; }
 

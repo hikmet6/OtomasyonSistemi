@@ -231,7 +231,8 @@ public sealed class CountConcurrencyTests(OtomasyonApiFactory factory) : IClassF
 
             var status = (await world.Admin.CountAsync(id)).Header.Status;
             Assert.Equal(1, answers.Count(a => a.StatusCode == HttpStatusCode.OK));
-            Assert.Equal((HttpStatusCode.Conflict, CountRules.ClosedMessage), await CountTestData.RefusedAsync(answers.Single(a => a.StatusCode != HttpStatusCode.OK)));
+            // The loser is told what the winner did (review 12, M-4).
+            Assert.Equal((HttpStatusCode.Conflict, CountRules.MovedOnMessage(status)), await CountTestData.RefusedAsync(answers.Single(a => a.StatusCode != HttpStatusCode.OK)));
             Assert.Equal(status == CountStatus.Approved ? 0 : 1, Array.FindIndex(answers, a => a.StatusCode == HttpStatusCode.OK));
             Assert.Equal(status == CountStatus.Approved ? before - 1 : before, await world.QuantityAsync(grease.Id, "AA01"));
             Assert.Equal(status == CountStatus.Approved ? 1 : 0, await CountMovementsAsync(id));

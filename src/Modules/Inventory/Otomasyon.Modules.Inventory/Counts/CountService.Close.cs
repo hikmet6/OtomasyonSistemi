@@ -27,7 +27,7 @@ internal sealed partial class CountService
             case CountStatus.PendingApproval or CountStatus.Approved:
                 return (new SubmitCountResult(count.Status), null);
             case CountStatus.Cancelled:
-                return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count"));
+                return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.CancelledMessage, "count"));
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -39,7 +39,7 @@ internal sealed partial class CountService
             await transaction.RollbackAsync(cancellationToken);
             var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(cancellationToken);
             return now == CountStatus.Cancelled
-                ? (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count"))
+                ? (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.CancelledMessage, "count"))
                 : (new SubmitCountResult(now), null);
         }
 
@@ -160,11 +160,19 @@ internal sealed partial class CountService
         switch (count!.Status)
         {
             case CountStatus.Counting:
-                return (null, OperationProblem.Invalid("count", CountRules.NotFinishedMessage));
+                return (null, OperationProblem.Invalid("count", count.ReturnNote is null ? CountRules.NotFinishedMessage : CountRules.ReturnedMessage));
+            case CountStatus.Approved when count.ApprovalKey == request.IdempotencyKey:
+                // This approval, sent again, that wrote no movement because nothing differed any more (review 12, M-2).
+                return (new ApproveCountResult(null, true, 0, 0), null);
             case CountStatus.Approved:
                 return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ApprovedElsewhereMessage, "count"));
             case CountStatus.Cancelled:
-                return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count"));
+                return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.CancelledMessage, "count"));
+        }
+
+        if (user.UserId is not { } reviewer)
+        {
+            return (null, new OperationProblem(StatusCodes.Status403Forbidden, CountRules.NoOperateMessage));
         }
 
         var reason = await db.StockReasons.AsNoTracking()
@@ -188,6 +196,11 @@ internal sealed partial class CountService
         }
 
         var rows = CountDifference.Compute(system, counted);
+        if (await ConditionGoneAsync(rows, cancellationToken) is { } gone)
+        {
+            return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ConditionGoneMessage(gone), "count"));
+        }
+
         var text = StockReasonRules.Text(reason.Name, request.Note);
         var document = new DocumentRef(DocumentKind.CountSession, id);
         var lines = rows.Where(r => r.Differs).Select(r => r.Difference < 0
@@ -195,7 +208,7 @@ internal sealed partial class CountService
                 : new PostingLine(r.ProductId, r.Difference, To: new StockTarget(count.BinId, r.ConditionId), Batch: new NewBatch(SourceDocument: document)))
             .ToList();
         var (shortages, surpluses) = (rows.Count(r => r.Difference < 0), rows.Count(r => r.Difference > 0));
-        var reviewer = user.UserId;
+        var key = request.IdempotencyKey;
         var countedTotals = CountDifference.Totals(counted);
 
         // The count closes with its movement: the step runs in the posting's transaction just before the movement is
@@ -210,13 +223,16 @@ internal sealed partial class CountService
                     .SetProperty(c => c.ReviewedBy, reviewer)
                     .SetProperty(c => c.ReasonId, reason.Id)
                     .SetProperty(c => c.ReasonText, text)
+                    .SetProperty(c => c.ApprovalKey, key)
                     .SetProperty(c => c.HadDifference, lines.Count > 0),
                 ct);
             if (closed == 0)
             {
                 var state = await context.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(ct);
                 return new PostingFailure(
-                    PostingFailureCode.Conflict, state == CountStatus.Approved ? CountRules.ApprovedElsewhereMessage : CountRules.ClosedMessage, Field: "count");
+                    PostingFailureCode.Conflict,
+                    state == CountStatus.Approved ? CountRules.ApprovedElsewhereMessage : CountRules.MovedOnMessage(state),
+                    Field: "count");
             }
 
             // The shelf must now hold what was counted, key by key: anything else means it changed since the stamp.
@@ -240,7 +256,7 @@ internal sealed partial class CountService
             if (await CloseAsync(db, cancellationToken) is { } refused)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return (null, StockOperations.FromFailure(refused));
+                return await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken) ?? (null, StockOperations.FromFailure(refused));
             }
 
             await transaction.CommitAsync(cancellationToken);
@@ -250,7 +266,7 @@ internal sealed partial class CountService
         var outcome = await posting.PostAsync(
             new PostingRequest(MovementKind.CountAdjustment, lines, request.IdempotencyKey, text, Document: document,
                 NewDocument: new PostingDocumentHeader(CloseAsync)),
-            new PostingActor(reviewer ?? Guid.Empty),
+            new PostingActor(reviewer),
             cancellationToken);
         if (outcome.Failure is { } failure)
         {
@@ -325,7 +341,7 @@ internal sealed partial class CountService
             case CountStatus.Cancelled:
                 return (await DetailOfAsync(id, cancellationToken), null);
             case CountStatus.Approved:
-                return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count"));
+                return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ApprovedMessage, "count"));
             case CountStatus.PendingApproval when !await operations.MayAsync(InventoryPermissions.CountsApprove):
                 return (null, new OperationProblem(StatusCodes.Status403Forbidden, CountRules.CancelPendingMessage));
             case CountStatus.Counting when !await operations.MayAsync(InventoryPermissions.CountsPerform) && !await operations.MayAsync(InventoryPermissions.CountsApprove):
@@ -347,12 +363,10 @@ internal sealed partial class CountService
             {
                 await transaction.RollbackAsync(cancellationToken);
                 var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(cancellationToken);
-                return now switch
-                {
-                    CountStatus.Cancelled => (await DetailOfAsync(id, cancellationToken), null),
-                    CountStatus.Approved => (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count")),
-                    _ => (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessage, "count")),
-                };
+                // Lost to another step: say what the count became (finished, sent back or approved; review 12, M-4).
+                return now == CountStatus.Cancelled
+                    ? (await DetailOfAsync(id, cancellationToken), null)
+                    : (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.MovedOnMessage(now), "count"));
             }
 
             await ReleaseAsync(db, count.BinId, id, cancellationToken);
@@ -363,25 +377,48 @@ internal sealed partial class CountService
     }
 
     /// <summary>
-    /// An approval that lost to another step on the same count (it read the shelf or posted after the other closed it):
-    /// the answer of the count's state, the first answer when that step was this same approval, or null while the count is
-    /// still waiting.
+    /// An approval that lost to another step on the same count (it read the shelf or posted after the other closed it or
+    /// sent it back): the answer of the count's state, the first answer when that step was this same approval, or null
+    /// while the count is still waiting.
     /// </summary>
     private async Task<(ApproveCountResult? Value, OperationProblem? Problem)?> ClosedMeanwhileAsync(Guid id, string key, CancellationToken cancellationToken)
     {
-        var status = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(cancellationToken);
-        if (status == CountStatus.Approved && await operations.FindKeyedAsync(key, cancellationToken) is { } keyed
-            && keyed.DocumentKind == DocumentKind.CountSession && keyed.DocumentId == id)
+        var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => new { c.Status, c.ApprovalKey }).SingleAsync(cancellationToken);
+        if (now.Status == CountStatus.Approved && now.ApprovalKey == key)
         {
-            return (await ApprovedAgainAsync(id, keyed.Id, cancellationToken), null);
+            return await operations.FindKeyedAsync(key, cancellationToken) is { } keyed && keyed.DocumentKind == DocumentKind.CountSession && keyed.DocumentId == id
+                ? (await ApprovedAgainAsync(id, keyed.Id, cancellationToken), null)
+                : (new ApproveCountResult(null, true, 0, 0), null);
         }
 
-        return status switch
+        return now.Status switch
         {
+            CountStatus.PendingApproval => null,
             CountStatus.Approved => (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ApprovedElsewhereMessage, "count")),
-            CountStatus.Cancelled => (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count")),
-            _ => null,
+            _ => (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.MovedOnMessage(now.Status), "count")),
         };
+    }
+
+    /// <summary>
+    /// The code of a card whose surplus cannot be written in the condition it was counted in any more: the condition was made
+    /// passive, or the card's category stopped tracking conditions, after counting (review 12, M-3). The engine would refuse
+    /// it with a message about a line; the approver needs to know to send the count back. Null when every surplus fits.
+    /// </summary>
+    private async Task<string?> ConditionGoneAsync(IReadOnlyList<CountComparison> rows, CancellationToken cancellationToken)
+    {
+        var surpluses = rows.Where(r => r.Difference > 0).ToList();
+        if (surpluses.Count == 0)
+        {
+            return null;
+        }
+
+        var products = await catalog.FindManyAsync([.. surpluses.Select(r => r.ProductId).Distinct()], cancellationToken);
+        var conditions = (await db.StorageConditions.AsNoTracking().ToListAsync(cancellationToken)).Select(StorageConditionWriter.ToInfo).ToList();
+        return surpluses
+            .Where(r => products.TryGetValue(r.ProductId, out var product)
+                && StorageConditionRules.ForEntry(product.TracksStorageCondition, r.ConditionId, conditions).Problem is not null)
+            .Select(r => products[r.ProductId].InternalCode)
+            .FirstOrDefault();
     }
 
     /// <summary>An approval answered again from what it wrote: the movement, and the shortages and surpluses of the results.</summary>

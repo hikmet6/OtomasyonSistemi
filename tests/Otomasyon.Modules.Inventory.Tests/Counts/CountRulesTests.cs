@@ -63,4 +63,16 @@ public sealed class CountRulesTests
 
     [Fact]
     public void A_count_holds_at_most_five_hundred_lines() => Assert.Equal(500, CountLimits.MaxLines);
+
+    [Theory]
+    [InlineData(CountStatus.Counting, "Sayım yeniden saymaya gönderildi.")]
+    [InlineData(CountStatus.PendingApproval, "Sayım bitirildi; onay bekliyor.")]
+    [InlineData(CountStatus.Approved, "Sayım onaylandı.")]
+    [InlineData(CountStatus.Cancelled, "Sayım iptal edildi.")]
+    public void A_step_that_lost_to_another_says_what_the_count_became(CountStatus now, string message) =>
+        Assert.Equal(message, CountRules.MovedOnMessage(now));
+
+    [Fact]
+    public void The_lines_full_message_names_the_limit() =>
+        Assert.Contains($"en çok {CountLimits.MaxLines} satır", CountRules.LinesFullMessage, StringComparison.Ordinal);
 }
