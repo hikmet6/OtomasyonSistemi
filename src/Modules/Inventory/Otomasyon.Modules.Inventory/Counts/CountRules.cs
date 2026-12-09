@@ -46,6 +46,8 @@ internal static class CountRules
 
     public const string LineNotFoundMessage = "Sayım satırı bulunamadı.";
 
+    public const string ConditionRequiredMessage = "Muhafaza durumunu seçin.";
+
     public const string CancelPendingMessage = "Onay bekleyen sayımı yalnız onaylayan iptal eder.";
 
     public const string ApprovedElsewhereMessage = "Sayım başka bir onayla onaylandı.";

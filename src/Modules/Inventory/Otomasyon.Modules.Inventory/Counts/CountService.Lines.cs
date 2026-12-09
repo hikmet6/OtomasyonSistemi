@@ -50,7 +50,8 @@ internal sealed partial class CountService
             }
         }
 
-        var (lines, invalid) = await CheckAsync([.. inputs.Select(l => (l.ProductId, l.Quantity, l.UnitId, l.ConditionId))], i => $"lines[{i}].", cancellationToken);
+        var (lines, invalid) = await CheckAsync(
+            [.. inputs.Select(l => (l.ProductId, l.Quantity, l.UnitId, l.ConditionId, (Guid?)null))], i => $"lines[{i}].", cancellationToken);
         if (invalid is not null)
         {
             return (null, invalid);
@@ -124,7 +125,9 @@ internal sealed partial class CountService
             return (null, new OperationProblem(StatusCodes.Status404NotFound, CountRules.LineNotFoundMessage));
         }
 
-        var (lines, invalid) = await CheckAsync([(stored.ProductId, request.Quantity, request.UnitId, request.ConditionId)], _ => string.Empty, cancellationToken);
+        // A change that leaves the condition out keeps the one the line was counted in (review 12, M-1).
+        var (lines, invalid) = await CheckAsync(
+            [(stored.ProductId, request.Quantity, request.UnitId, request.ConditionId, stored.ConditionId)], _ => string.Empty, cancellationToken);
         if (invalid is not null)
         {
             return (null, invalid);
@@ -199,19 +202,22 @@ internal sealed partial class CountService
     /// <summary>
     /// Checks lines against their cards, as a stock entry would: the card exists (404) and is not serial-tracked; the unit
     /// is the card's; the quantity converts to whole base units unless they allow fractions, with at most three decimals;
-    /// the condition only on a card that tracks it (none: Belirtilmemiş); a passive card may be counted (10-S5).
+    /// the condition only on a card that tracks it, and there it must be named (or <c>Kept</c>, the stored line's, on a
+    /// change): a blind count never guesses it, since a wrong default would rebook good stock (review 12, M-1); an untracked
+    /// card is Belirtilmemiş; a passive card may be counted (10-S5).
     /// </summary>
     private async Task<(List<CheckedLine>? Lines, OperationProblem? Problem)> CheckAsync(
-        IReadOnlyList<(Guid ProductId, decimal Quantity, Guid? UnitId, Guid? ConditionId)> inputs, Func<int, string> prefix, CancellationToken cancellationToken)
+        IReadOnlyList<(Guid ProductId, decimal Quantity, Guid? UnitId, Guid? ConditionId, Guid? Kept)> inputs,
+        Func<int, string> prefix,
+        CancellationToken cancellationToken)
     {
         var products = await catalog.FindManyAsync([.. inputs.Select(l => l.ProductId).Distinct()], cancellationToken);
         var conditions = (await db.StorageConditions.AsNoTracking().ToListAsync(cancellationToken)).Select(StorageConditionWriter.ToInfo).ToList();
-        var unspecified = conditions.Single(c => c.IsUnspecified).Id;
         var factors = new Dictionary<(Guid, Guid), decimal?>();
         var checkedLines = new List<CheckedLine>(inputs.Count);
         for (var i = 0; i < inputs.Count; i++)
         {
-            var (productId, quantity, unitId, conditionId) = inputs[i];
+            var (productId, quantity, unitId, conditionId, kept) = inputs[i];
             string Field(string name) => prefix(i) + name;
 
             if (!products.TryGetValue(productId, out var product))
@@ -253,9 +259,10 @@ internal sealed partial class CountService
                 return (null, OperationProblem.Invalid(Field("quantity"), conversion));
             }
 
-            var condition = product.TracksStorageCondition && conditionId is null
-                ? ConditionChoice.Of(unspecified)
-                : StorageConditionRules.ForEntry(product.TracksStorageCondition, conditionId, conditions);
+            var named = product.TracksStorageCondition ? conditionId ?? kept : conditionId;
+            var condition = product.TracksStorageCondition && named is null
+                ? ConditionChoice.Refused(CountRules.ConditionRequiredMessage)
+                : StorageConditionRules.ForEntry(product.TracksStorageCondition, named, conditions);
             if (condition.Problem is { } wrongCondition)
             {
                 return (null, OperationProblem.Invalid(Field("conditionId"), wrongCondition));

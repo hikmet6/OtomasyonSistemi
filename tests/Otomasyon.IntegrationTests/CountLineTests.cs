@@ -58,8 +58,8 @@ public sealed class CountLineTests(OtomasyonApiFactory factory) : IClassFixture<
         var count = await world.Admin.StartedAsync(world.Bin("AA01").Id);
 
         var detail = await world.Admin.CountedAsync(count.Header.Id,
-            CountTestData.Pile(boxed.Id, 2, unitId: box.Id), CountTestData.Pile(grease.Id, 2.5m));
-        using var half = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(boxed.Id, 2.5m));
+            CountTestData.Pile(boxed.Id, 2, world.Boxed, box.Id), CountTestData.Pile(grease.Id, 2.5m));
+        using var half = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(boxed.Id, 2.5m, world.Boxed));
         using var foreign = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(grease.Id, 1, unitId: box.Id));
         using var zero = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(grease.Id, 0));
         using var fine = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(grease.Id, 1.0001m));
@@ -89,14 +89,21 @@ public sealed class CountLineTests(OtomasyonApiFactory factory) : IClassFixture<
 
         var count = await world.Admin.StartedAsync(world.Bin("AA01").Id);
 
-        var detail = await world.Admin.CountedAsync(count.Header.Id,
-            CountTestData.Pile(bearing.Id, 1), CountTestData.Pile(grease.Id, 1), CountTestData.Pile(passive.Id, 1, world.Boxed));
+        var tracked = CountTestData.Pile(bearing.Id, 1, world.Open);
+        await world.Admin.CountedAsync(count.Header.Id, tracked, CountTestData.Pile(grease.Id, 1), CountTestData.Pile(passive.Id, 1, world.Boxed));
+        using var noCondition = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(grease.Id, 1), CountTestData.Pile(bearing.Id, 1));
+        using var keptOnChange = await world.Admin.PutAsJsonAsync(
+            $"/api/counts/{count.Header.Id}/lines/{tracked.LineId}", new ChangeCountLineRequest(4), Ct);
+        var detail = await CountTestData.ReadAsync<CountDetail>(keptOnChange);
         using var untracked = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(grease.Id, 1, world.Boxed));
         using var serialLine = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(serial.Id, 1));
         using var unknown = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(Guid.NewGuid(), 1));
         using var badCondition = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(bearing.Id, 1, Guid.NewGuid()));
 
-        Assert.Equal(world.Unspecified, detail.Lines.Single(l => l.ProductId == bearing.Id).ConditionId);
+        // Review 12, M-1: a tracked card is counted in a named condition, and a change that leaves it out keeps it.
+        Assert.Equal(("lines[1].conditionId", CountRules.ConditionRequiredMessage), await StockOperationTestData.FieldErrorAsync(noCondition));
+        Assert.Equal((4m, world.Open), (detail.Lines.Single(l => l.ProductId == bearing.Id).Quantity, detail.Lines.Single(l => l.ProductId == bearing.Id).ConditionId));
+        Assert.Equal(3, detail.Lines.Count);
         Assert.Equal(world.Unspecified, detail.Lines.Single(l => l.ProductId == grease.Id).ConditionId);
         Assert.Equal(world.Boxed, detail.Lines.Single(l => l.ProductId == passive.Id).ConditionId);
         Assert.Equal("lines[0].conditionId", (await StockOperationTestData.FieldErrorAsync(untracked)).Field);
@@ -130,13 +137,13 @@ public sealed class CountLineTests(OtomasyonApiFactory factory) : IClassFixture<
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
         var product = await world.BearingAsync();
         var count = await world.Admin.StartedAsync(world.Bin("AA01").Id);
-        var line = CountTestData.Pile(product.Id, 1);
+        var line = CountTestData.Pile(product.Id, 1, world.Boxed);
         await world.Admin.CountedAsync(count.Header.Id, line);
         var viewer = await world.OperatorAsync(CountTestData.Counter, BranchAccessLevel.View);
 
-        using var looking = await viewer.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(product.Id, 1));
+        using var looking = await viewer.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(product.Id, 1, world.Boxed));
         await world.SetCountStateAsync(count.Header.Id, CountStatus.PendingApproval);
-        using var added = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(product.Id, 1));
+        using var added = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(product.Id, 1, world.Boxed));
         using var changed = await world.Admin.PutAsJsonAsync($"/api/counts/{count.Header.Id}/lines/{line.LineId}", new ChangeCountLineRequest(2), Ct);
         using var deleted = await world.Admin.DeleteAsync($"/api/counts/{count.Header.Id}/lines/{line.LineId}", Ct);
 
@@ -157,7 +164,7 @@ public sealed class CountLineTests(OtomasyonApiFactory factory) : IClassFixture<
 
         await StartLine.RunAsync(16, async i =>
         {
-            using var response = await (i % 2 == 0 ? world.Admin : counter).AddCountLinesAsync(count.Header.Id, CountTestData.Pile(product.Id, i + 1));
+            using var response = await (i % 2 == 0 ? world.Admin : counter).AddCountLinesAsync(count.Header.Id, CountTestData.Pile(product.Id, i + 1, world.Boxed));
             return await CountTestData.ReadAsync<CountDetail>(response);
         });
 

@@ -53,7 +53,7 @@ public sealed class CountReturnCancelTests(OtomasyonApiFactory factory) : IClass
         await world.ReceiveAsync(bearing.Id, "AA01", 5);
         var counter = await world.OperatorAsync(CountTestData.Counter);
         var count = await counter.StartedAsync(world.Bin("AA01").Id);
-        await counter.CountedAsync(count.Header.Id, CountTestData.Pile(bearing.Id, 1));
+        await counter.CountedAsync(count.Header.Id, CountTestData.Pile(bearing.Id, 1, world.Boxed));
 
         using var cancelled = await counter.CancelCountAsync(count.Header.Id, "yanlış raf");
         using var twice = await counter.CancelCountAsync(count.Header.Id);
