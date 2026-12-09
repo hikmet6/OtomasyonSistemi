@@ -79,35 +79,68 @@ public sealed class CountConcurrencyTests(OtomasyonApiFactory factory) : IClassF
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
         var grease = await world.GreaseAsync();
-        await world.ReceiveAsync(grease.Id, "AA01", 1000);
+        const int Sellers = 16;
+        const int MaxSalesEach = 40;
+        var refusedInAll = 0;
         for (var round = 0; round < Rounds; round++)
         {
+            if (await world.QuantityAsync(grease.Id, "AA01") < Sellers * (MaxSalesEach + 1))
+            {
+                await world.ReceiveAsync(grease.Id, "AA01", Sellers * (MaxSalesEach + 1));
+            }
+
             var before = await world.QuantityAsync(grease.Id, "AA01");
-            Guid? started = null;
-            var sales = await StartLine.RunAsync(17, async i =>
+            var started = new TaskCompletionSource<(Guid Id, decimal OnShelf)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sales = await StartLine.RunAsync<List<PostingOutcome>>(Sellers + 1, async i =>
             {
                 if (i == 0)
                 {
                     using var response = await world.Admin.StartCountAsync(world.Bin("AA01").Id);
                     Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-                    started = (await CountTestData.ReadAsync<CountDetail>(response)).Header.Id;
-                    return null;
+                    var id = (await CountTestData.ReadAsync<CountDetail>(response)).Header.Id;
+
+                    // Read the moment the start answered: nothing may leave the shelf after this.
+                    started.SetResult((id, await world.QuantityAsync(grease.Id, "AA01")));
+                    return [];
                 }
 
-                return await world.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(grease.Id, 1, world.Bin("AA01").Id)]));
+                // Each seller keeps selling until the start has answered, then sells once more; that last sale must be refused.
+                var mine = new List<PostingOutcome>();
+                while (!started.Task.IsCompleted && mine.Count < MaxSalesEach)
+                {
+                    mine.Add(await world.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(grease.Id, 1, world.Bin("AA01").Id)])));
+                }
+
+                await started.Task;
+                mine.Add(await world.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(grease.Id, 1, world.Bin("AA01").Id)])));
+                return mine;
             });
 
-            var outcomes = sales.OfType<PostingOutcome>().ToList();
+            var (countId, onShelfAtStart) = await started.Task;
+            var outcomes = sales.SelectMany(s => s).ToList();
             Assert.All(outcomes.Where(o => !o.Succeeded), o => Assert.Equal(CountLockPolicy.ExitMessage, o.Failure!.Message));
+            Assert.All(sales.Skip(1), s => Assert.False(s[^1].Succeeded, "A sale after the start answered went through."));
+            refusedInAll += outcomes.Count(o => !o.Succeeded);
             var after = await world.QuantityAsync(grease.Id, "AA01");
             Assert.Equal(before - outcomes.Count(o => o.Succeeded), after);
+            Assert.Equal(onShelfAtStart, after);
+
+            // No sale from the shelf was written after the count was: the start's row comes after its update of the shelf
+            // waited for every sale that held it.
+            var countCreated = await DbAsync(db => db.CountSessions.Where(c => c.Id == countId).Select(c => c.CreatedAt).SingleAsync(Ct));
+            var lateSales = await DbAsync(db => db.StockMovements.CountAsync(
+                m => m.Kind == MovementKind.Sale && m.CreatedAt > countCreated && m.Lines.Any(l => l.FromBinId == world.Bin("AA01").Id), Ct));
+            Assert.Equal(0, lateSales);
             await AssertSoundAsync(world, grease.Id);
 
             // What the count sees is what the shelf holds once it is locked: counting that closes it without a difference.
-            await world.Admin.CountedAsync(started!.Value, CountTestData.Pile(grease.Id, after));
-            Assert.Equal(CountStatus.Approved, (await world.Admin.SubmittedAsync(started.Value)).Status);
+            await world.Admin.CountedAsync(countId, CountTestData.Pile(grease.Id, after));
+            Assert.Equal(CountStatus.Approved, (await world.Admin.SubmittedAsync(countId)).Status);
             Assert.Null(await LockAsync(world, "AA01"));
         }
+
+        // The race was really run: sales were refused by the lock, not only allowed before it.
+        Assert.True(refusedInAll >= Rounds * Sellers, $"Only {refusedInAll} sales were refused.");
     }
 
     [Fact]
