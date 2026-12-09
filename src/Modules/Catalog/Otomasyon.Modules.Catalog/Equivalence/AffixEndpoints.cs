@@ -89,7 +89,7 @@ internal static class AffixEndpoints
         }
 
         var list = await rows.OrderBy(a => a.Token).ThenBy(a => a.Position).Take(EquivalenceRules.ListCount).ToListAsync(cancellationToken);
-        return Results.Ok(await SummariesAsync(list, db, cancellationToken));
+        return Results.Ok(await AffixWriter.SummariesAsync(list, db, cancellationToken));
     }
 
     private static async Task<IResult> CreateAsync(
@@ -104,7 +104,7 @@ internal static class AffixEndpoints
         affix.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
         db.AffixDefinitions.Add(affix);
         return await versions.SaveAndRaiseAsync(() => ApiProblems.SaveUniqueAsync(db, cancellationToken, Duplicates), [Scope(affix)], cancellationToken)
-            ?? Results.Created($"/api/affixes/{affix.Id}", (await SummariesAsync([affix], db, cancellationToken))[0]);
+            ?? Results.Created($"/api/affixes/{affix.Id}", (await AffixWriter.SummariesAsync([affix], db, cancellationToken))[0]);
     }
 
     private static async Task<IResult> UpdateAsync(
@@ -130,7 +130,7 @@ internal static class AffixEndpoints
         try
         {
             return await versions.SaveAndRaiseAsync(() => ApiProblems.SaveUniqueAsync(db, cancellationToken, Duplicates), [before, Scope(affix)], cancellationToken)
-                ?? Results.Ok((await SummariesAsync([affix], db, cancellationToken))[0]);
+                ?? Results.Ok((await AffixWriter.SummariesAsync([affix], db, cancellationToken))[0]);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -169,29 +169,36 @@ internal static class AffixEndpoints
 
     private static EquivalenceScope Scope(AffixDefinition affix) => new(affix.CategoryId, affix.BrandId);
 
-    /// <summary>Checks the request and, when it is fine, copies it onto the entry; otherwise returns the 400.</summary>
-    private static async Task<IResult?> ApplyAsync(SaveAffixDefinitionRequest request, AffixDefinition affix, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult?> ApplyAsync(SaveAffixDefinitionRequest request, AffixDefinition affix, CatalogDbContext db, CancellationToken cancellationToken) =>
+        await AffixWriter.ApplyAsync(request, affix, db, cancellationToken) is { } problem ? ApiProblems.Validation(problem.Field, problem.Message) : null;
+}
+
+/// <summary>The dictionary entry rules, shared by the screen and the Excel template (issue 13).</summary>
+internal static class AffixWriter
+{
+    /// <summary>Checks the request and, when it is fine, copies it onto the entry; otherwise the field and the Turkish reason.</summary>
+    public static async Task<(string Field, string Message)?> ApplyAsync(SaveAffixDefinitionRequest request, AffixDefinition affix, CatalogDbContext db, CancellationToken cancellationToken)
     {
         var (checkedAffix, field, message) = AffixRules.Check(request.Token, request.Position, request.BrandId is not null, request.Classes, request.Effect);
         if (checkedAffix is null)
         {
-            return ApiProblems.Validation(field!, message!);
+            return (field!, message!);
         }
 
         if (!await db.Categories.AnyAsync(c => c.Id == request.CategoryId, cancellationToken))
         {
-            return ApiProblems.Validation("categoryId", "Kategori bulunamadı.");
+            return ("categoryId", "Kategori bulunamadı.");
         }
 
         if (request.BrandId is { } brand && !await db.Brands.AnyAsync(b => b.Id == brand, cancellationToken))
         {
-            return ApiProblems.Validation("brandId", "Marka bulunamadı.");
+            return ("brandId", "Marka bulunamadı.");
         }
 
         var description = request.Description?.Trim();
         if (description?.Length > EquivalenceRules.DescriptionLength)
         {
-            return ApiProblems.Validation("description", $"Açıklama en fazla {EquivalenceRules.DescriptionLength} karakter olabilir.");
+            return ("description", $"Açıklama en fazla {EquivalenceRules.DescriptionLength} karakter olabilir.");
         }
 
         affix.Token = checkedAffix.Token;
@@ -205,7 +212,7 @@ internal static class AffixEndpoints
         return null;
     }
 
-    private static async Task<List<AffixDefinitionSummary>> SummariesAsync(
+    internal static async Task<List<AffixDefinitionSummary>> SummariesAsync(
         IReadOnlyList<AffixDefinition> affixes, CatalogDbContext db, CancellationToken cancellationToken)
     {
         var categoryIds = affixes.Select(a => a.CategoryId).Distinct().ToList();

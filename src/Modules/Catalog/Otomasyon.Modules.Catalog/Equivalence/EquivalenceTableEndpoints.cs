@@ -75,40 +75,14 @@ internal static class EquivalenceTableEndpoints
     private static async Task<IResult> CreateRelationAsync(
         SaveClassRelationRequest request, CatalogDbContext db, ICompanyDirectory company, ICatalogChangeFeed feed, CancellationToken cancellationToken)
     {
-        var a = AffixRules.NormalizeClass(request.ClassA ?? string.Empty);
-        var b = AffixRules.NormalizeClass(request.ClassB ?? string.Empty);
-        if (a.Length == 0 || a.Length > EquivalenceRules.ClassLength)
-        {
-            return ApiProblems.Validation("classA", "Birinci sınıf gerekli.");
-        }
-
-        if (b.Length == 0 || b.Length > EquivalenceRules.ClassLength)
-        {
-            return ApiProblems.Validation("classB", "İkinci sınıf gerekli.");
-        }
-
-        if (a == b)
-        {
-            return ApiProblems.Validation("classB", "Bir sınıf kendisiyle ilişkilendirilemez.");
-        }
-
         var used = (await db.AffixDefinitions.AsNoTracking().Select(d => d.ClassCodes).ToListAsync(cancellationToken))
             .SelectMany(AffixDefinition.SplitClasses).ToHashSet(StringComparer.Ordinal);
-        foreach (var (field, code) in new[] { ("classA", a), ("classB", b) })
+        var (low, high, note, field, message) = EquivalenceTableRules.Relation(request, used);
+        if (field is not null)
         {
-            if (!used.Contains(code))
-            {
-                return ApiProblems.Validation(field, $"{code} sınıfı sözlükte hiçbir ekte geçmiyor; önce sözlükte bir eke verin.");
-            }
+            return ApiProblems.Validation(field, message!);
         }
 
-        var note = Note(request.Note, out var noteProblem);
-        if (noteProblem is not null)
-        {
-            return noteProblem;
-        }
-
-        var (low, high) = string.CompareOrdinal(a, b) < 0 ? (a, b) : (b, a);
         var relation = new EquivalenceClassRelation
         {
             Id = Guid.CreateVersion7(),
@@ -252,47 +226,14 @@ internal static class EquivalenceTableEndpoints
             return ApiProblems.Validation("categoryId", "Kategori bulunamadı.");
         }
 
-        if (!Enum.IsDefined(request.Kind))
-        {
-            return ApiProblems.Validation("kind", "Tür Tam ya da Koşullu olmalı.");
-        }
-
-        var from = CodeNormalizer.Normalize(request.FromCode);
-        var to = CodeNormalizer.Normalize(request.ToCode);
-        if (from.Length == 0 || from.Length > EquivalenceRules.BaseLength)
-        {
-            return ApiProblems.Validation("fromCode", $"Ana kod gerekli ve en fazla {EquivalenceRules.BaseLength} karakter olabilir.");
-        }
-
-        if (to.Length == 0 || to.Length > EquivalenceRules.BaseLength)
-        {
-            return ApiProblems.Validation("toCode", $"Eş kod gerekli ve en fazla {EquivalenceRules.BaseLength} karakter olabilir.");
-        }
-
-        if (from == to)
-        {
-            return ApiProblems.Validation("toCode", "Bir ana kod kendisinin eşi olamaz.");
-        }
-
         var others = await db.BaseCodeAliases.AsNoTracking()
             .Where(a => a.CategoryId == request.CategoryId && a.Id != alias.Id)
-            .Select(a => new { a.FromCode, a.ToCode, a.Kind })
+            .Select(a => new { a.FromCode, a.ToCode })
             .ToListAsync(cancellationToken);
-        if (others.Any(o => o.FromCode == to && o.ToCode == from))
+        var (from, to, note, field, message) = EquivalenceTableRules.Alias(request, others.Select(o => (o.FromCode, o.ToCode)));
+        if (field is not null)
         {
-            return ApiProblems.Validation("fromCode", "Bu iki kod zaten eş (ters yönde).");
-        }
-
-        if (others.FirstOrDefault(o => o.FromCode == to || o.ToCode == from) is { } chained)
-        {
-            return ApiProblems.Validation(
-                "toCode", $"Eşler zincirlenemez: bu kategoride zaten {chained.FromCode} → {chained.ToCode} var; eşi doğrudan son koda yazın.");
-        }
-
-        var note = Note(request.Note, out var noteProblem);
-        if (noteProblem is not null)
-        {
-            return noteProblem;
+            return ApiProblems.Validation(field, message!);
         }
 
         alias.CategoryId = request.CategoryId;
