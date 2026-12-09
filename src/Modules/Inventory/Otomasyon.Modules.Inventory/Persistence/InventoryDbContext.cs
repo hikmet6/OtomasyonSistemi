@@ -44,6 +44,15 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     /// <summary>The reservation code numbers; a sequence never hands the same number out twice, however many requests race.</summary>
     public const string ReservationCodeSequence = "ReservationCodes";
 
+    /// <summary>One count code per company.</summary>
+    public const string CountCodeIndex = "IX_CountSessions_CompanyId_Code";
+
+    /// <summary>At most one open count (Sayılıyor or Onay bekliyor) per shelf.</summary>
+    public const string OpenCountIndex = "IX_CountSessions_OpenBin";
+
+    /// <summary>The count code numbers (<c>SAY-000001</c>).</summary>
+    public const string CountCodeSequence = "CountCodes";
+
     public DbSet<Bin> Bins => Set<Bin>();
 
     public DbSet<StorageCondition> StorageConditions => Set<StorageCondition>();
@@ -60,20 +69,33 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<StockReason> StockReasons => Set<StockReason>();
 
+    public DbSet<CountSession> CountSessions => Set<CountSession>();
+
+    public DbSet<CountLine> CountLines => Set<CountLine>();
+
+    public DbSet<CountResult> CountResults => Set<CountResult>();
+
     /// <summary>The next reservation number (<c>AYR-000001</c>), like the party codes: NEXT VALUE FOR as a plain command.</summary>
-    public async Task<string> NextReservationCodeAsync(CancellationToken cancellationToken)
+    public async Task<string> NextReservationCodeAsync(CancellationToken cancellationToken) =>
+        Operations.ReservationRules.CodeFor(await NextValueAsync(ReservationCodeSequence, cancellationToken));
+
+    /// <summary>The next count number (<c>SAY-000001</c>), the same way.</summary>
+    public async Task<string> NextCountCodeAsync(CancellationToken cancellationToken) =>
+        Counts.CountRules.CodeFor(await NextValueAsync(CountCodeSequence, cancellationToken));
+
+    private async Task<long> NextValueAsync(string sequence, CancellationToken cancellationToken)
     {
         await Database.OpenConnectionAsync(cancellationToken);
         try
         {
             await using var command = Database.GetDbConnection().CreateCommand();
-            command.CommandText = $"SELECT NEXT VALUE FOR [{Schema}].[{ReservationCodeSequence}]";
+            command.CommandText = $"SELECT NEXT VALUE FOR [{Schema}].[{sequence}]";
             if (Database.CurrentTransaction is { } transaction)
             {
                 command.Transaction = transaction.GetDbTransaction();
             }
 
-            return Operations.ReservationRules.CodeFor(Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture));
+            return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
         }
         finally
         {
@@ -97,6 +119,50 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     {
         builder.HasDefaultSchema(Schema);
         builder.HasSequence<long>(ReservationCodeSequence, Schema).StartsAt(1).IncrementsBy(1);
+        builder.HasSequence<long>(CountCodeSequence, Schema).StartsAt(1).IncrementsBy(1);
+
+        builder.Entity<CountSession>(count =>
+        {
+            count.HasKey(c => c.Id);
+            count.Property(c => c.Id).ValueGeneratedNever();
+            count.Property(c => c.Code).HasMaxLength(Counts.CountRules.CodeLength).IsRequired();
+            count.Property(c => c.Status).HasConversion<byte>();
+            count.Property(c => c.Note).HasMaxLength(CountLimits.NoteLength);
+            count.Property(c => c.ReturnNote).HasMaxLength(CountLimits.NoteLength);
+            count.Property(c => c.ReasonText).HasMaxLength(MovementRules.ReasonLength);
+            // A shelf that was ever counted keeps its counts: it cannot be deleted (it has history anyway).
+            count.HasOne<Bin>().WithMany().HasForeignKey(c => c.BinId).OnDelete(DeleteBehavior.Restrict);
+            count.HasIndex(c => new { c.CompanyId, c.Code }).IsUnique().HasDatabaseName(CountCodeIndex);
+            // One open count per shelf, whatever races: the start's lock update and this index agree.
+            count.HasIndex(c => c.BinId).IsUnique()
+                .HasFilter($"[Status] IN ({(byte)CountStatus.Counting}, {(byte)CountStatus.PendingApproval})").HasDatabaseName(OpenCountIndex);
+            count.HasIndex(c => new { c.BranchId, c.Status, c.CreatedAt });
+            // A shelf's last approved count ("Son sayım", the uncounted shelves).
+            count.HasIndex(c => new { c.BinId, c.Status, c.ReviewedAt });
+        });
+
+        builder.Entity<CountLine>(line =>
+        {
+            line.HasKey(l => l.Id);
+            line.Property(l => l.Id).ValueGeneratedNever();
+            line.Property(l => l.Quantity).HasPrecision(18, 3);
+            line.Property(l => l.EnteredQuantity).HasPrecision(18, 3);
+            line.HasOne<CountSession>().WithMany().HasForeignKey(l => l.SessionId).OnDelete(DeleteBehavior.Restrict);
+            line.HasOne<StorageCondition>().WithMany().HasForeignKey(l => l.ConditionId).OnDelete(DeleteBehavior.Restrict);
+            line.HasIndex(l => l.SessionId);
+            line.ToTable(t => t.HasCheckConstraint("CK_CountLines_Quantity", "[Quantity] > 0"));
+        });
+
+        builder.Entity<CountResult>(result =>
+        {
+            result.HasKey(r => new { r.SessionId, r.ProductId, r.ConditionId });
+            result.Property(r => r.SystemQuantity).HasPrecision(18, 3);
+            result.Property(r => r.CountedQuantity).HasPrecision(18, 3);
+            result.HasOne<CountSession>().WithMany().HasForeignKey(r => r.SessionId).OnDelete(DeleteBehavior.Restrict);
+            result.HasOne<StorageCondition>().WithMany().HasForeignKey(r => r.ConditionId).OnDelete(DeleteBehavior.Restrict);
+            result.HasIndex(r => r.ProductId);
+            result.ToTable(t => t.HasCheckConstraint("CK_CountResults_Quantities", "[SystemQuantity] >= 0 AND [CountedQuantity] >= 0"));
+        });
 
         builder.Entity<Reservation>(reservation =>
         {

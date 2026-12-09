@@ -20,7 +20,7 @@ public sealed class StockReasonTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(["Kırık / hasarlı", "Paslanma / bozulma", "Kayıp", "Numune / deneme", "Diğer"], waste.Select(r => r.Name));
         Assert.All(waste, r => Assert.Equal(StockReasonScope.Waste, r.Scope));
         Assert.True(waste[^1].RequiresNote);
-        Assert.Equal(4, all.Select(r => r.Scope).Distinct().Count());
+        Assert.Equal(5, all.Select(r => r.Scope).Distinct().Count());
     }
 
     [Fact]

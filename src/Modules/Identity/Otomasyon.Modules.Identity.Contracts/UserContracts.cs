@@ -37,3 +37,12 @@ public sealed record UserSummary(
 
 /// <summary>A role by id and name, as shown on a user.</summary>
 public sealed record RoleReference(Guid Id, string Name);
+
+/// <summary>
+/// What other modules ask about users by id (ADR 0001): the names a list shows ("Sayan", "Onaylayan", issue 12). An
+/// unknown id is left out of the answer; an inactive user is still named (the record outlives the account).
+/// </summary>
+public interface IUserDirectory
+{
+    Task<IReadOnlyDictionary<Guid, UserReference>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
+}

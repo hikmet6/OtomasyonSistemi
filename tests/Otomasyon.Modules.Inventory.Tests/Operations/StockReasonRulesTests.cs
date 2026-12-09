@@ -64,10 +64,10 @@ public sealed class StockReasonRulesTests
     }
 
     [Fact]
-    public void The_starting_list_covers_four_scopes_and_each_ends_with_Diger_which_needs_a_note()
+    public void The_starting_list_covers_five_scopes_and_each_ends_with_Diger_which_needs_a_note()
     {
         Assert.Equal(
-            [StockReasonScope.Waste, StockReasonScope.Correction, StockReasonScope.Damage, StockReasonScope.Adjustment],
+            [StockReasonScope.Waste, StockReasonScope.Correction, StockReasonScope.Damage, StockReasonScope.Adjustment, StockReasonScope.CountDifference],
             StockReasonRules.Seed.Select(s => s.Scope).Distinct());
         foreach (var scope in StockReasonRules.Seed.GroupBy(s => s.Scope))
         {

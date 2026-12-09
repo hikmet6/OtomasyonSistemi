@@ -90,6 +90,7 @@ public static class IdentityModule
         services.AddScoped<DeviceCookie>();
         services.AddScoped<DeviceRegistry>();
         services.AddScoped<IBranchAccess, BranchAccess>();
+        services.AddScoped<IUserDirectory, UserDirectory>();
         services.TryAddScoped<IRequestChannel, DeviceRequestChannel>();
 
         services.AddSingleton(new PermissionDefinition(

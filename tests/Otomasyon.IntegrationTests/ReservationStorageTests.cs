@@ -65,7 +65,7 @@ public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClas
 
         Assert.Equal(StockReasonRules.Seed.Count, before);
         Assert.Equal(before, await db.StockReasons.CountAsync(Ct));
-        Assert.Equal(4, await db.StockReasons.CountAsync(r => r.Name == "Diğer" && r.RequiresNote, Ct));
+        Assert.Equal(5, await db.StockReasons.CountAsync(r => r.Name == "Diğer" && r.RequiresNote, Ct));
         Assert.Equal(5, await db.StockReasons.CountAsync(r => r.Scope == StockReasonScope.Waste, Ct));
     }
 
