@@ -153,9 +153,9 @@ internal sealed partial class StockPosting
                     return PostingFailure.Invalid(Field("to"), InactiveTargetMessage, line.RequestIndex);
                 }
 
-                if (CountLockPolicy.BlocksEntry && target.CountLockId is not null)
+                if (CountLockPolicy.Check(LockDirection.Entry, target.CountLockId, null, blocksEntry: false) is { } entryLock)
                 {
-                    return PostingFailure.Invalid(Field("to"), CountLockPolicy.EntryMessage, line.RequestIndex);
+                    return PostingFailure.Invalid(Field("to"), entryLock, line.RequestIndex);
                 }
             }
 

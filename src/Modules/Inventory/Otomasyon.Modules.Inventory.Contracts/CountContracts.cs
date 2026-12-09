@@ -1,0 +1,165 @@
+namespace Otomasyon.Modules.Inventory.Contracts;
+
+/// <summary>
+/// Where a count (Sayım, issue 12) stands. Counting and PendingApproval are open: the shelf stays locked. The numbers are
+/// stored; never renumber them.
+/// </summary>
+public enum CountStatus
+{
+    /// <summary>Sayılıyor: lines are entered; nothing of the system's quantity is shown.</summary>
+    Counting = 1,
+
+    /// <summary>Onay bekliyor: the count found a difference; an approver writes it or sends the count back.</summary>
+    PendingApproval = 2,
+
+    /// <summary>Onaylandı: the difference was written (or there was none) and the lock is gone.</summary>
+    Approved = 3,
+
+    /// <summary>İptal: nothing was written and the lock is gone.</summary>
+    Cancelled = 4,
+}
+
+/// <summary>Opens a shelf count: the key makes the count's id, so the same form sent twice is one count.</summary>
+public sealed record StartCountRequest(string? IdempotencyKey, Guid BinId, string? Note = null);
+
+/// <summary>
+/// One counted pile: the client makes <see cref="LineId"/>, so the same line sent again is one line. <see cref="Quantity"/>
+/// is in <see cref="UnitId"/> (the base unit when null); <see cref="ConditionId"/> only on a card that tracks it.
+/// </summary>
+public sealed record CountLineInput(Guid LineId, Guid ProductId, decimal Quantity, Guid? UnitId = null, Guid? ConditionId = null);
+
+public sealed record AddCountLinesRequest(IReadOnlyList<CountLineInput> Lines);
+
+public sealed record ChangeCountLineRequest(decimal Quantity, Guid? UnitId = null, Guid? ConditionId = null);
+
+/// <summary>A line as the counter entered it (base units, and the unit it was typed in); never the system's quantity.</summary>
+public sealed record CountLineInfo(
+    Guid LineId,
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    Guid ConditionId,
+    string ConditionName,
+    decimal Quantity,
+    Guid BaseUnitId,
+    string BaseUnitName,
+    Guid? EnteredUnitId,
+    decimal? EnteredQuantity);
+
+/// <summary>A count in a list: who started it, how many lines it has, whether it is open for too long. No system quantity, no difference.</summary>
+public sealed record CountListItem(
+    Guid Id,
+    string Code,
+    Guid BranchId,
+    string BranchCode,
+    Guid BinId,
+    string BinCode,
+    CountStatus Status,
+    DateTimeOffset StartedAt,
+    Guid? StartedBy,
+    string? StartedByName,
+    int LineCount,
+    bool IsStale,
+    string? Note);
+
+public sealed record CountList(int Total, IReadOnlyList<CountListItem> Items);
+
+/// <summary>A count as the counter sees it: blind (the lines entered, the note of a send-back).</summary>
+public sealed record CountDetail(CountListItem Header, string? ReturnNote, IReadOnlyList<CountLineInfo> Lines);
+
+/// <summary>Finishes counting; a count with no line needs <see cref="ConfirmEmpty"/> ("Raf boş").</summary>
+public sealed record SubmitCountRequest(bool ConfirmEmpty = false);
+
+/// <summary>Approved: there was no difference and the lock is gone. PendingApproval: an approver decides.</summary>
+public sealed record SubmitCountResult(CountStatus Status);
+
+/// <summary>A key of the review (product and storage condition): counted, the system's quantity and the difference (counted − system), base units.</summary>
+public sealed record CountReviewRow(
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    Guid ConditionId,
+    string ConditionName,
+    Guid BaseUnitId,
+    string BaseUnitName,
+    decimal System,
+    decimal Counted,
+    decimal Difference);
+
+/// <summary>
+/// Goods that came into the shelf after the count started (only possible while the count lock lets entries in, a
+/// setting): the approver sees them next to the difference. Empty while entries are locked.
+/// </summary>
+public sealed record CountEntrySinceStart(Guid ProductId, string InternalCode, string Designation, decimal Quantity, string BaseUnitName, DateTimeOffset At);
+
+/// <summary>
+/// What an approver sees (Counts.Approve): the lines, the system's quantity per key and the difference; <see cref="Stamp"/>
+/// is sent back with the approval so a shelf that changed meanwhile is not approved blind.
+/// </summary>
+public sealed record CountReview(
+    CountListItem Header,
+    IReadOnlyList<CountLineInfo> Lines,
+    IReadOnlyList<CountReviewRow> Rows,
+    string Stamp,
+    IReadOnlyList<CountEntrySinceStart> EntriesSinceStart);
+
+/// <summary>Writes the difference: the stamp of the review shown, and the reason (scope CountDifference) with its note.</summary>
+public sealed record ApproveCountRequest(string? IdempotencyKey, string Stamp, Guid ReasonId, string? Note = null);
+
+/// <summary>The movement written (none when the approval came again under the same key and nothing new was posted).</summary>
+public sealed record ApproveCountResult(Guid? MovementId, bool AlreadyPosted, int ShortageCount, int SurplusCount);
+
+/// <summary>Sends a count back to counting ("Yeniden say"); the note is required and shown to the counter.</summary>
+public sealed record ReturnCountRequest(string Note);
+
+public sealed record CancelCountRequest(string? Note = null);
+
+/// <summary>
+/// A shelf of the uncounted list: whether it holds goods (never how many), when it was last counted (an approved count) and
+/// the code of a count open on it.
+/// </summary>
+public sealed record UncountedBin(Guid BinId, string Code, bool HasStock, DateTimeOffset? LastCountedAt, string? LastCountCode, string? OpenCountCode);
+
+/// <summary>The uncounted shelves; <see cref="ShelfTotal"/> and <see cref="CountedTotal"/> are the progress over the stocked shelves, whatever the filter.</summary>
+public sealed record UncountedBinList(int ShelfTotal, int CountedTotal, IReadOnlyList<UncountedBin> Items);
+
+/// <summary>A row of the Sayım Farkları report: one key of an approved count whose difference is not zero. No price or cost.</summary>
+public sealed record CountDifferenceRow(
+    Guid SessionId,
+    string SessionCode,
+    DateTimeOffset ApprovedAt,
+    string BranchCode,
+    string BinCode,
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    string ConditionName,
+    string BaseUnitName,
+    decimal System,
+    decimal Counted,
+    decimal Difference,
+    string? Reason,
+    string? ApprovedByName);
+
+public sealed record CountDifferenceList(int Total, IReadOnlyList<CountDifferenceRow> Items);
+
+/// <summary>
+/// The counts that need someone (issue 16's Bekleyen İşler): open, waiting for approval, open for too long.
+/// <see cref="LocksEntry"/> says whether a count also keeps goods from coming into its shelf (a setting).
+/// </summary>
+public sealed record CountSummary(int Open, int PendingApproval, int Stale, bool LocksEntry = true);
+
+/// <summary>The count's limits (issue 12; defaults changeable later in code).</summary>
+public static class CountLimits
+{
+    /// <summary>The most lines one count holds.</summary>
+    public const int MaxLines = 500;
+
+    /// <summary>A count open longer than this gets the "24 saatten uzun süredir açık" chip and counts as stale.</summary>
+    public const int StaleHours = 24;
+
+    public const int NoteLength = 500;
+
+    /// <summary>The "older than" choices of the uncounted list, in days.</summary>
+    public static readonly IReadOnlyList<int> OlderThanDays = [30, 90, 180];
+}

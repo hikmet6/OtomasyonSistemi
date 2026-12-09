@@ -186,4 +186,16 @@ public static class InventoryPermissions
     public const string ReservationsExtend = "Inventory.Reservations.Extend";
 
     public const string ReasonsManage = "Inventory.Reasons.Manage";
+
+    /// <summary>Raf Sayımı › Görüntüle: the count list, the uncounted shelves and a count's blind detail.</summary>
+    public const string CountsView = "Inventory.Counts.View";
+
+    /// <summary>Raf Sayımı › Say: start a count, enter lines, finish, cancel a count still being counted.</summary>
+    public const string CountsPerform = "Inventory.Counts.Perform";
+
+    /// <summary>Raf Sayımı › Farkı onayla: sees the system's quantity, writes the difference, sends back, cancels.</summary>
+    public const string CountsApprove = "Inventory.Counts.Approve";
+
+    /// <summary>Raf Sayımı › Sayım farkları raporu.</summary>
+    public const string CountsDifferences = "Inventory.Counts.Differences";
 }
