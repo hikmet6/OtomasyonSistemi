@@ -183,7 +183,8 @@ internal sealed partial class CountService
         var counted = await CountedAsync(id, cancellationToken);
         if (!string.Equals(CountReviewStamp.Compute(system, counted), request.Stamp, StringComparison.OrdinalIgnoreCase))
         {
-            return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessage, "stamp"));
+            return await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken)
+                ?? (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessage, "stamp"));
         }
 
         var rows = CountDifference.Compute(system, counted);
@@ -253,7 +254,7 @@ internal sealed partial class CountService
             cancellationToken);
         if (outcome.Failure is { } failure)
         {
-            return (null, StockOperations.FromFailure(failure));
+            return await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken) ?? (null, StockOperations.FromFailure(failure));
         }
 
         return (new ApproveCountResult(outcome.Posted!.MovementId, outcome.Posted.AlreadyPosted, shortages, surpluses), null);
@@ -359,6 +360,28 @@ internal sealed partial class CountService
         }
 
         return (await DetailOfAsync(id, cancellationToken), null);
+    }
+
+    /// <summary>
+    /// An approval that lost to another step on the same count (it read the shelf or posted after the other closed it):
+    /// the answer of the count's state, the first answer when that step was this same approval, or null while the count is
+    /// still waiting.
+    /// </summary>
+    private async Task<(ApproveCountResult? Value, OperationProblem? Problem)?> ClosedMeanwhileAsync(Guid id, string key, CancellationToken cancellationToken)
+    {
+        var status = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(cancellationToken);
+        if (status == CountStatus.Approved && await operations.FindKeyedAsync(key, cancellationToken) is { } keyed
+            && keyed.DocumentKind == DocumentKind.CountSession && keyed.DocumentId == id)
+        {
+            return (await ApprovedAgainAsync(id, keyed.Id, cancellationToken), null);
+        }
+
+        return status switch
+        {
+            CountStatus.Approved => (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ApprovedElsewhereMessage, "count")),
+            CountStatus.Cancelled => (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ClosedMessage, "count")),
+            _ => null,
+        };
     }
 
     /// <summary>An approval answered again from what it wrote: the movement, and the shortages and surpluses of the results.</summary>
