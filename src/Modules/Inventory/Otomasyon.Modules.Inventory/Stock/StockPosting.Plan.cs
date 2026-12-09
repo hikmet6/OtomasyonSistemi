@@ -36,7 +36,10 @@ internal sealed partial class StockPosting
     /// <summary>Where a planned line puts its goods; the batch is the source's, or the new batch's once it is found or opened.</summary>
     private sealed record TargetPlan(Guid BinId, Guid ConditionId, DocumentRef Document);
 
-    /// <summary>One ledger line to write, with the balance it takes from and the place it puts into.</summary>
+    /// <summary>
+    /// One ledger line to write, with the balance it takes from and the place it puts into. <see cref="SourceNamed"/>: the
+    /// line itself named its source bin, so a count lock on it is a refusal; a source the pick chose is picked again.
+    /// </summary>
     private sealed record PlannedLine(
         int RequestIndex,
         Guid ProductId,
@@ -47,7 +50,8 @@ internal sealed partial class StockPosting
         TargetPlan? To,
         Guid? BatchId,
         NewBatchPlan? NewBatch,
-        KeptPrice? Price);
+        KeptPrice? Price,
+        bool SourceNamed = false);
 
     /// <summary>A plan, or why there is none. <see cref="Retry"/>: the stock moved meanwhile; read again.</summary>
     private sealed record PlanResult(IReadOnlyList<PlannedLine>? Lines, PostingFailure? Failure, bool Retry = false)
@@ -137,7 +141,7 @@ internal sealed partial class StockPosting
                     line.Index, line.Product.Id, pick.Take, line.Line.UnitId,
                     entered is { } e && StockQuantityRules.HasAtMostThreeDecimals(e) ? e : null,
                     new QuantKey(c.ProductId, c.BinId, c.BatchId, c.ConditionId, c.Document), to, c.BatchId, null,
-                    MovementRules.PriceIsCost(kind) ? null : line.Price));
+                    MovementRules.PriceIsCost(kind) ? null : line.Price, SourceNamed: binId is not null));
             }
         }
 

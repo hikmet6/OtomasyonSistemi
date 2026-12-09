@@ -54,6 +54,11 @@ internal sealed partial class StockPosting
                 }
 
                 var lines = planned.Lines!;
+                foreach (var probe in probes)
+                {
+                    await probe.AfterPlanAsync(cancellationToken);
+                }
+
                 if (await CheckLockedBinsAsync(context, lines, cancellationToken) is { } binFailure)
                 {
                     return binFailure;
@@ -156,8 +161,9 @@ internal sealed partial class StockPosting
 
             if (line.From is { } from && locked.TryGetValue(from.BinId, out var source) && CountLockPolicy.BlocksExit && source.CountLockId is not null)
             {
-                // A bin the worker named is refused; a bin the pick chose got locked meanwhile, so pick again.
-                if (context.Bins.ContainsKey(from.BinId))
+                // A bin the line named is refused; a bin the pick chose got locked meanwhile, so pick again, even when another
+                // line of the posting names that bin (review 10, M-5).
+                if (line.SourceNamed)
                 {
                     return PostingFailure.Invalid(Field("from"), CountLockPolicy.ExitMessage, line.RequestIndex);
                 }

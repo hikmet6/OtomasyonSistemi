@@ -29,6 +29,7 @@ internal sealed partial class StockPosting(
     ICompanyDirectory company,
     TimeProvider clock,
     IEnumerable<IStockPostedHandler> handlers,
+    IEnumerable<IPostingProbe> probes,
     ILogger<StockPosting> logger) : IStockPosting
 {
     /// <summary>Attempts in all when the posting keeps losing deadlocks.</summary>
