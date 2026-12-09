@@ -106,4 +106,21 @@ public sealed class CountSubmitTests(OtomasyonApiFactory factory) : IClassFixtur
         var row = Assert.Single(review.Rows);
         Assert.Equal((2m, 0m, -2m), (row.System, row.Counted, row.Difference));
     }
+
+    [Fact]
+    public async Task A_finish_a_send_back_or_a_cancel_with_an_empty_body_gets_the_counts_own_answers()
+    {
+        // Review 12, platform N4: an empty JSON body is the default request, answered in Turkish, not the framework 400.
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var count = await world.Admin.StartedAsync(world.Bin("AA01").Id);
+        static StringContent Empty() => new(string.Empty, System.Text.Encoding.UTF8, "application/json");
+
+        using var submit = await world.Admin.PostAsync($"/api/counts/{count.Header.Id}/submit", Empty(), Ct);
+        using var sendBack = await world.Admin.PostAsync($"/api/counts/{count.Header.Id}/return", Empty(), Ct);
+        using var cancel = await world.Admin.PostAsync($"/api/counts/{count.Header.Id}/cancel", Empty(), Ct);
+
+        Assert.Equal(("confirmEmpty", CountRules.ConfirmEmptyMessage), await StockOperationTestData.FieldErrorAsync(submit));
+        Assert.Equal(("note", CountRules.ReturnNoteMessage), await StockOperationTestData.FieldErrorAsync(sendBack));
+        Assert.Equal(CountStatus.Cancelled, (await CountTestData.ReadAsync<CountDetail>(cancel)).Header.Status);
+    }
 }

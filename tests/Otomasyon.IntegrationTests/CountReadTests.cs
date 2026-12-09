@@ -109,6 +109,25 @@ public sealed class CountReadTests(OtomasyonApiFactory factory) : IClassFixture<
         Assert.Equal([stale.Header.Id], listed.Where(i => i.IsStale).Select(i => i.Id));
         Assert.True((await world.Admin.CountAsync(stale.Header.Id)).Header.IsStale);
     }
+
+    [Fact]
+    public async Task A_shelfs_last_count_is_found_by_the_shelf_not_by_a_code_that_contains_it()
+    {
+        // Review 12, platform M3: "AA1" is in AA10…AA12's codes too; the start question needs AA1's own last count.
+        var world = await StockWorld.CreateAsync(factory, true, "AA1", "AA10", "AA11", "AA12");
+        var mine = await world.CountedAndApprovedAsync("AA1");
+        foreach (var other in new[] { "AA10", "AA11", "AA12" })
+        {
+            await world.CountedAndApprovedAsync(other);
+        }
+
+        var last = (await world.Admin.CountsAsync($"?state=done&branchId={world.Branch.Id}&binId={world.Bin("AA1").Id}&take=1")).Items;
+
+        var only = Assert.Single(last);
+        Assert.Equal((mine.Count.Header.Id, world.Bin("AA1").Id), (only.Id, only.BinId));
+        Assert.NotNull(only.ReviewedAt);
+        Assert.True(only.ReviewedAt >= only.StartedAt);
+    }
 }
 
 /// <summary>The stale flag follows the clock: a count turns stale once it has been open for a day (issue 12).</summary>

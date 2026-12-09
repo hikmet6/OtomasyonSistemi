@@ -46,7 +46,10 @@ public sealed record CountLineInfo(
     Guid? EnteredUnitId,
     decimal? EnteredQuantity);
 
-/// <summary>A count in a list: who started it, how many lines it has, whether it is open for too long. No system quantity, no difference.</summary>
+/// <summary>
+/// A count in a list: who started it, how many lines it has, whether it is open for too long, and when it was approved or
+/// cancelled (<see cref="ReviewedAt"/>). No system quantity, no difference.
+/// </summary>
 public sealed record CountListItem(
     Guid Id,
     string Code,
@@ -60,7 +63,8 @@ public sealed record CountListItem(
     string? StartedByName,
     int LineCount,
     bool IsStale,
-    string? Note);
+    string? Note,
+    DateTimeOffset? ReviewedAt = null);
 
 public sealed record CountList(int Total, IReadOnlyList<CountListItem> Items);
 

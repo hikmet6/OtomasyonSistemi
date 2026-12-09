@@ -50,12 +50,6 @@ internal sealed partial class CountService(
             return (null, OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir."), false);
         }
 
-        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
-        if (note?.Length > CountLimits.NoteLength)
-        {
-            return (null, OperationProblem.Invalid("note", $"Not en çok {CountLimits.NoteLength} karakter olabilir."), false);
-        }
-
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var id = CountRules.IdFor(companyId, request.IdempotencyKey);
         if (await ReplayAsync(id, request.BinId, cancellationToken) is { } replayed)
@@ -82,6 +76,13 @@ internal sealed partial class CountService(
         if (!bin.IsActive)
         {
             return (null, OperationProblem.Invalid("binId", CountRules.InactiveMessage), false);
+        }
+
+        // The note after the access check: a caller without access learns nothing from the form (review 12, platform N3).
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        if (note?.Length > CountLimits.NoteLength)
+        {
+            return (null, OperationProblem.Invalid("note", $"Not en çok {CountLimits.NoteLength} karakter olabilir."), false);
         }
 
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))

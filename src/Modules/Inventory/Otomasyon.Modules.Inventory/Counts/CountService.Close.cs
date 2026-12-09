@@ -198,7 +198,7 @@ internal sealed partial class CountService
         var rows = CountDifference.Compute(system, counted);
         if (await ConditionGoneAsync(rows, cancellationToken) is { } gone)
         {
-            return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ConditionGoneMessage(gone), "count"));
+            return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ConditionGoneMessage(gone)));
         }
 
         var text = StockReasonRules.Text(reason.Name, request.Note);
@@ -279,6 +279,12 @@ internal sealed partial class CountService
     /// <summary>Sends a count back to counting ("Yeniden say"): the lines stay, the shelf stays locked, the note goes to the counter.</summary>
     public async Task<(CountDetail? Value, OperationProblem? Problem)> ReturnAsync(Guid id, ReturnCountRequest request, CancellationToken cancellationToken)
     {
+        var (_, problem) = await OperableAsync(id, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
         var note = request.Note?.Trim();
         if (string.IsNullOrEmpty(note))
         {
@@ -288,12 +294,6 @@ internal sealed partial class CountService
         if (note.Length > CountLimits.NoteLength)
         {
             return (null, OperationProblem.Invalid("note", $"Not en çok {CountLimits.NoteLength} karakter olabilir."));
-        }
-
-        var (_, problem) = await OperableAsync(id, cancellationToken);
-        if (problem is not null)
-        {
-            return (null, problem);
         }
 
         var returned = await db.CountSessions.Where(c => c.Id == id && c.Status == CountStatus.PendingApproval).ExecuteUpdateAsync(
@@ -324,16 +324,16 @@ internal sealed partial class CountService
     /// </summary>
     public async Task<(CountDetail? Value, OperationProblem? Problem)> CancelAsync(Guid id, CancelCountRequest request, CancellationToken cancellationToken)
     {
-        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
-        if (note?.Length > MovementRules.ReasonLength)
-        {
-            return (null, OperationProblem.Invalid("note", $"Not en çok {MovementRules.ReasonLength} karakter olabilir."));
-        }
-
         var (count, problem) = await OperableAsync(id, cancellationToken);
         if (problem is not null)
         {
             return (null, problem);
+        }
+
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        if (note?.Length > MovementRules.ReasonLength)
+        {
+            return (null, OperationProblem.Invalid("note", $"Not en çok {MovementRules.ReasonLength} karakter olabilir."));
         }
 
         switch (count!.Status)

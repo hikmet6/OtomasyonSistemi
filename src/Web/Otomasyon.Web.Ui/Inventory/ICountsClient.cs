@@ -14,7 +14,7 @@ public enum CountState
 }
 
 /// <summary>One page of Raf Sayımı's list.</summary>
-public sealed record CountListQuery(CountState State = CountState.Open, Guid? BranchId = null, string? Code = null, int Skip = 0, int Take = 50)
+public sealed record CountListQuery(CountState State = CountState.Open, Guid? BranchId = null, string? Code = null, int Skip = 0, int Take = 50, Guid? BinId = null)
 {
     public string ToQueryString()
     {
@@ -27,6 +27,11 @@ public sealed record CountListQuery(CountState State = CountState.Open, Guid? Br
         if (!string.IsNullOrWhiteSpace(Code))
         {
             parts.Add($"q={Uri.EscapeDataString(Code.Trim())}");
+        }
+
+        if (BinId is { } bin)
+        {
+            parts.Add($"binId={bin}");
         }
 
         return string.Join("&", parts);

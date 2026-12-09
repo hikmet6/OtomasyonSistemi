@@ -39,9 +39,9 @@ internal static class CountEndpoints
     }
 
     private static async Task<IResult> ListAsync(
-        Guid? branchId, string? state, string? q, int? skip, int? take, CountService counts, CancellationToken cancellationToken)
+        Guid? branchId, string? state, string? q, Guid? binId, int? skip, int? take, CountService counts, CancellationToken cancellationToken)
     {
-        var (list, problem) = await counts.ListAsync(branchId, state, q, skip, take, cancellationToken);
+        var (list, problem) = await counts.ListAsync(branchId, state, q, binId, skip, take, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(list);
     }
 
@@ -77,9 +77,10 @@ internal static class CountEndpoints
         return problem?.ToHttp() ?? Results.Ok(detail);
     }
 
-    private static async Task<IResult> SubmitAsync(Guid id, SubmitCountRequest request, CountService counts, CancellationToken cancellationToken)
+    // No body is the default request (review 12, platform N4): a bare POST gets the Turkish answers, not the framework 400.
+    private static async Task<IResult> SubmitAsync(Guid id, SubmitCountRequest? request, CountService counts, CancellationToken cancellationToken)
     {
-        var (result, problem) = await counts.SubmitAsync(id, request, cancellationToken);
+        var (result, problem) = await counts.SubmitAsync(id, request ?? new SubmitCountRequest(), cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(result);
     }
 
@@ -95,15 +96,15 @@ internal static class CountEndpoints
         return problem?.ToHttp() ?? Results.Ok(result);
     }
 
-    private static async Task<IResult> ReturnAsync(Guid id, ReturnCountRequest request, CountService counts, CancellationToken cancellationToken)
+    private static async Task<IResult> ReturnAsync(Guid id, ReturnCountRequest? request, CountService counts, CancellationToken cancellationToken)
     {
-        var (detail, problem) = await counts.ReturnAsync(id, request, cancellationToken);
+        var (detail, problem) = await counts.ReturnAsync(id, request ?? new ReturnCountRequest(string.Empty), cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(detail);
     }
 
-    private static async Task<IResult> CancelAsync(Guid id, CancelCountRequest request, CountService counts, CancellationToken cancellationToken)
+    private static async Task<IResult> CancelAsync(Guid id, CancelCountRequest? request, CountService counts, CancellationToken cancellationToken)
     {
-        var (detail, problem) = await counts.CancelAsync(id, request, cancellationToken);
+        var (detail, problem) = await counts.CancelAsync(id, request ?? new CancelCountRequest(), cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(detail);
     }
 

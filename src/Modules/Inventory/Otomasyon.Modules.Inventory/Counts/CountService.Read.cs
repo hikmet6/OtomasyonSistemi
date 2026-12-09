@@ -22,7 +22,7 @@ internal sealed partial class CountService
     /// top, then the closed, the latest first. A constant number of queries whatever the page holds. Blind: no quantity.
     /// </summary>
     public async Task<(CountList? Value, OperationProblem? Problem)> ListAsync(
-        Guid? branchId, string? state, string? q, int? skip, int? take, CancellationToken cancellationToken)
+        Guid? branchId, string? state, string? q, Guid? binId, int? skip, int? take, CancellationToken cancellationToken)
     {
         var wanted = string.IsNullOrWhiteSpace(state) ? "open" : state.Trim().ToLowerInvariant();
         if (!States.Contains(wanted))
@@ -50,6 +50,12 @@ internal sealed partial class CountService
         if (branchId is { } branch)
         {
             query = query.Where(c => c.BranchId == branch);
+        }
+
+        // One shelf's counts, exactly (its last count for the start question; review 12, platform M3).
+        if (binId is { } shelf)
+        {
+            query = query.Where(c => c.BinId == shelf);
         }
 
         if (!string.IsNullOrWhiteSpace(q))
@@ -195,7 +201,8 @@ internal sealed partial class CountService
             r.Session.CreatedBy is { } by && names.TryGetValue(by, out var name) ? name.FullName : null,
             r.LineCount,
             CountRules.IsStale(r.Session.Status, r.Session.CreatedAt, now),
-            r.Session.Note))];
+            r.Session.Note,
+            r.Session.ReviewedAt))];
     }
 
     /// <summary>The lines as entered, the newest first: cards, conditions and unit names in one call each.</summary>

@@ -19,8 +19,9 @@ public sealed class CountStarter(ICountsClient counts, IDialogService dialogs)
     /// <summary>The count started, or why not; both null when the user said "Vazgeç".</summary>
     public async Task<(CountDetail? Started, string? Error)> AskAndStartAsync(Guid branchId, Guid binId, string binCode)
     {
-        var history = await counts.ListAsync(new CountListQuery(CountState.Done, branchId, binCode, 0, 20));
-        var last = history.Value?.Items.FirstOrDefault(i => i.BinId == binId)?.StartedAt;
+        // The shelf's own latest approved count, by its id (a code search for AA1 also finds AA10…; review 12, platform M3).
+        var history = await counts.ListAsync(new CountListQuery(CountState.Done, branchId, Take: 1, BinId: binId));
+        var last = history.Value?.Items.FirstOrDefault(i => i.BinId == binId) is { } done ? done.ReviewedAt ?? done.StartedAt : (DateTimeOffset?)null;
         var answer = await dialogs.ShowMessageBoxAsync(
             $"Sayıma başla: {binCode}", CountTexts.StartQuestion(binCode, last, LocksEntry), yesText: "Sayıma başla", cancelText: "Vazgeç");
         if (answer != true)
