@@ -1,0 +1,121 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Operations;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>The texts the count screens share (issue 12). Pure.</summary>
+public sealed class CountTextsTests
+{
+    [Theory]
+    [InlineData(-2, "Eksik 2")]
+    [InlineData(1, "Fazla 1")]
+    [InlineData(0, "Aynı")]
+    [InlineData(-0.5, "Eksik 0,5")]
+    public void A_difference_reads_as_words(decimal difference, string text)
+    {
+        Assert.Equal(text, CountTexts.Difference(difference));
+    }
+
+    [Theory]
+    [InlineData(CountStatus.Counting, "Sayılıyor")]
+    [InlineData(CountStatus.PendingApproval, "Onay bekliyor")]
+    [InlineData(CountStatus.Approved, "Onaylandı")]
+    [InlineData(CountStatus.Cancelled, "İptal")]
+    public void Every_state_has_its_chip(CountStatus status, string text)
+    {
+        Assert.Equal(text, CountTexts.Status(status));
+    }
+
+    [Theory]
+    [InlineData(0, "'ı")]
+    [InlineData(1, "'i")]
+    [InlineData(2, "'si")]
+    [InlineData(3, "'ü")]
+    [InlineData(4, "'ü")]
+    [InlineData(5, "'i")]
+    [InlineData(6, "'sı")]
+    [InlineData(7, "'si")]
+    [InlineData(8, "'i")]
+    [InlineData(9, "'u")]
+    [InlineData(10, "'u")]
+    [InlineData(12, "'si")]
+    [InlineData(20, "'si")]
+    [InlineData(30, "'u")]
+    [InlineData(40, "'ı")]
+    [InlineData(50, "'si")]
+    [InlineData(60, "'ı")]
+    [InlineData(70, "'i")]
+    [InlineData(80, "'i")]
+    [InlineData(90, "'ı")]
+    [InlineData(100, "'ü")]
+    [InlineData(1000, "'i")]
+    [InlineData(2000000, "'u")]
+    public void The_possessive_follows_the_number_as_it_is_read(long number, string suffix)
+    {
+        Assert.Equal(suffix, CountTexts.Possessive(number));
+    }
+
+    [Fact]
+    public void The_progress_line_counts_the_stocked_shelves()
+    {
+        Assert.Equal("48 stoklu raftan 12'si sayıldı", CountTexts.Progress(48, 12));
+        Assert.Equal("3 stoklu raftan 0'ı sayıldı", CountTexts.Progress(3, 0));
+    }
+
+    [Fact]
+    public void The_start_question_names_the_shelf_and_its_last_count_but_nothing_on_it()
+    {
+        Assert.Equal(
+            "AA03 rafı sayıma açılacak. Sayım bitip onaylanana kadar bu rafa mal giremez, raftan mal çıkamaz. Son sayım: Hiç sayılmadı.",
+            CountTexts.StartQuestion("AA03", null));
+        Assert.EndsWith("Son sayım: 04.11.2026.", CountTexts.StartQuestion("AA03", new DateTimeOffset(2026, 11, 3, 22, 30, 0, TimeSpan.Zero)), StringComparison.Ordinal);
+        Assert.DoesNotContain("rafa mal giremez", CountTexts.StartQuestion("AA03", null, locksEntry: false), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Moments_are_written_in_Istanbul_time()
+    {
+        Assert.Equal("04.11.2026 01:30", CountTexts.Moment(new DateTimeOffset(2026, 11, 3, 22, 30, 0, TimeSpan.Zero)));
+    }
+
+    [Fact]
+    public void The_dialogs_and_bands_say_what_happens()
+    {
+        Assert.Equal("2 ürün eksik, 1 ürün fazla olarak yazılacak. Onaylanınca raf kilidi kalkar.", CountTexts.ApproveQuestion(2, 1));
+        Assert.Equal("4 satır gönderilecek. Listede olmayan ürünler 0 sayılır.", CountTexts.SubmitQuestion(4));
+        Assert.Contains("Raf boşsa", CountTexts.SubmitQuestion(0), StringComparison.Ordinal);
+        Assert.Equal("Sayım gönderildi. Onaylanana kadar AA03 rafı kilitli kalır.", CountTexts.Sent("AA03"));
+        Assert.Equal("Onaylayan yeniden sayılmasını istedi: 6204'ü tekrar say", CountTexts.Returned("6204'ü tekrar say"));
+        Assert.Equal("SAY-000007 · AA03 · Sayılıyor", CountTexts.Title(new CountListItem(
+            Guid.NewGuid(), "SAY-000007", Guid.NewGuid(), "DEPO1", Guid.NewGuid(), "AA03", CountStatus.Counting, DateTimeOffset.UtcNow, null, null, 0, false, null)));
+    }
+
+    [Fact]
+    public void The_report_totals_count_shortages_and_surpluses()
+    {
+        CountDifferenceRow Row(decimal difference) => new(Guid.NewGuid(), "SAY-1", DateTimeOffset.UtcNow, "DEPO1", "AA01", Guid.NewGuid(), "6204", "6204", "Kutulu", "Adet", 5, 5 + difference, difference, null, null);
+
+        Assert.Equal("2 eksik, 1 fazla", CountTexts.Totals([Row(-1), Row(-3), Row(2)]));
+    }
+
+    [Fact]
+    public void Only_the_stamp_refusal_asks_for_a_fresh_review()
+    {
+        Assert.True(CountTexts.IsStale(new ApiResult { Errors = ["x"], Fields = new Dictionary<string, IReadOnlyList<string>> { ["stamp"] = ["x"] } }));
+        Assert.False(CountTexts.IsStale(new ApiResult { Errors = ["x"], Fields = new Dictionary<string, IReadOnlyList<string>> { ["reasonId"] = ["x"] } }));
+    }
+
+    [Fact]
+    public void The_query_strings_carry_only_what_is_set()
+    {
+        var branch = Guid.NewGuid();
+
+        Assert.Equal("state=pending&skip=0&take=50", new CountListQuery(CountState.Pending).ToQueryString());
+        Assert.Equal($"state=open&skip=0&take=50&branchId={branch}&q=AA%2001", new CountListQuery(BranchId: branch, Code: " AA 01 ").ToQueryString());
+        Assert.Equal($"branchId={branch}&olderThanDays=30&includeEmpty=true", new UncountedQuery(branch, 30, true).ToQueryString());
+        Assert.Equal("skip=0&take=100&from=2026-11-01&to=2026-11-30",
+            new CountDifferenceQuery(From: new DateOnly(2026, 11, 1), To: new DateOnly(2026, 11, 30)).ToQueryString());
+    }
+}

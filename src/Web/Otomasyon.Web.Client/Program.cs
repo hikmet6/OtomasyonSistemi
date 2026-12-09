@@ -36,6 +36,7 @@ builder.Services.AddScoped<IInventoryClient, HttpInventoryClient>();
 builder.Services.AddScoped<IStockClient, HttpStockClient>();
 builder.Services.AddScoped<IStockOperationsClient, HttpStockOperationsClient>();
 builder.Services.AddScoped<IReservationsClient, HttpReservationsClient>();
+builder.Services.AddScoped<ICountsClient, HttpCountsClient>();
 builder.Services.AddScoped<ISearchClient, HttpSearchClient>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<CookieAuthenticationStateProvider>();
