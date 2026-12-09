@@ -75,12 +75,13 @@ internal static class BeltProfileEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        SaveBeltProfileRequest request, CatalogDbContext db, ICompanyDirectory company, EquivalenceVersions versions, CancellationToken cancellationToken)
+        SaveBeltProfileRequest request, CatalogDbContext db, BeltProfileWriter writer, ICompanyDirectory company, EquivalenceVersions versions,
+        CancellationToken cancellationToken)
     {
         var profile = new BeltProfile { Id = Guid.CreateVersion7() };
-        if (await ApplyAsync(request, profile, isUsed: false, db, cancellationToken) is { } problem)
+        if (await writer.ApplyAsync(request, profile, isUsed: false, cancellationToken) is { } problem)
         {
-            return problem;
+            return ApiProblems.Validation(problem.Field, problem.Message);
         }
 
         profile.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
@@ -89,7 +90,7 @@ internal static class BeltProfileEndpoints
             ?? Results.Created($"/api/belt-profiles/{profile.Id}", (await SummariesAsync([profile], db, cancellationToken))[0]);
     }
 
-    private static async Task<IResult> UpdateAsync(Guid id, SaveBeltProfileRequest request, CatalogDbContext db, EquivalenceVersions versions, CancellationToken cancellationToken)
+    private static async Task<IResult> UpdateAsync(Guid id, SaveBeltProfileRequest request, CatalogDbContext db, BeltProfileWriter writer, EquivalenceVersions versions, CancellationToken cancellationToken)
     {
         var profile = await db.BeltProfiles.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
         if (profile is null)
@@ -98,9 +99,9 @@ internal static class BeltProfileEndpoints
         }
 
         var isUsed = await db.BeltSpecs.AnyAsync(s => s.ProfileId == id, cancellationToken);
-        if (await ApplyAsync(request, profile, isUsed, db, cancellationToken) is { } problem)
+        if (await writer.ApplyAsync(request, profile, isUsed, cancellationToken) is { } problem)
         {
-            return problem;
+            return ApiProblems.Validation(problem.Field, problem.Message);
         }
 
         // Even when only a pair changed, the profile itself counts as changed (who, when and its version).
@@ -221,133 +222,10 @@ internal static class BeltProfileEndpoints
         return Results.Ok(new LoadDefaultBeltProfilesResult(added));
     }
 
-    /// <summary>Checks the request and, when it is fine, copies it onto the profile and replaces its pairs; otherwise returns the 400.</summary>
-    private static async Task<IResult?> ApplyAsync(
-        SaveBeltProfileRequest request, BeltProfile profile, bool isUsed, CatalogDbContext db, CancellationToken cancellationToken)
-    {
-        var code = DefinitionRules.Text(request.Code, BeltProfileRules.CodeLength);
-        var canonical = CodeNormalizer.Normalize(code);
-        if (code is null || canonical.Length > BeltProfileRules.CanonicalLength || !BeltProfileRules.CanonicalFormat().IsMatch(canonical))
-        {
-            return ApiProblems.Validation(
-                "code", $"Profil kodu gerekli; en fazla {BeltProfileRules.CanonicalLength} harf ve rakamdan oluşmalı ve en az bir harf içermeli.");
-        }
-
-        if (BeltProfileRules.Reserved.Contains(canonical))
-        {
-            return ApiProblems.Validation("code", "Profil kodu bir uzunluk tipi (Li, Lw, Ld, Lp, La) ya da HTD olamaz.");
-        }
-
-        if (!Enum.IsDefined(request.Kind))
-        {
-            return ApiProblems.Validation("kind", "Tür Klasik, Dar, Triger ya da Poly-V olmalı.");
-        }
-
-        var isVBelt = BeltProfileRules.IsVBelt(request.Kind);
-        if (request.Structure is { } structure ? !Enum.IsDefined(structure) : isVBelt)
-        {
-            return ApiProblems.Validation("structure", "V kayış profilinde yapı Düz ya da Dişli olmalı.");
-        }
-
-        if (request.TopWidthMm is { } width && width is <= 0 or > BeltProfileRules.MaxDimension)
-        {
-            return ApiProblems.Validation("topWidthMm", $"Üst genişlik sıfırdan büyük ve en fazla {BeltProfileRules.MaxDimension} mm olmalı.");
-        }
-
-        if (request.HeightMm is { } height && height is <= 0 or > BeltProfileRules.MaxDimension)
-        {
-            return ApiProblems.Validation("heightMm", $"Yükseklik sıfırdan büyük ve en fazla {BeltProfileRules.MaxDimension} mm olmalı.");
-        }
-
-        if ((isVBelt && request.DefaultLengthType is null) || (request.DefaultLengthType is { } given && !Enum.IsDefined(given)))
-        {
-            return ApiProblems.Validation("defaultLengthType", "V kayış profilinde varsayılan uzunluk tipi Li, Lw ya da La olmalı.");
-        }
-
-        if (!isVBelt && request.DefaultLengthType is not null)
-        {
-            return ApiProblems.Validation("defaultLengthType", "Triger ve poly-V profillerinde uzunluk tipi yoktur; uzunluk çevrilmez.");
-        }
-
-        foreach (var (field, offset) in new[] { ("effectiveOffsetMm", request.EffectiveOffsetMm), ("outerOffsetMm", request.OuterOffsetMm) })
-        {
-            if (offset is null)
-            {
-                continue;
-            }
-
-            if (!isVBelt)
-            {
-                return ApiProblems.Validation(field, "Triger ve poly-V profillerinde Li/Lw/La farkı girilmez.");
-            }
-
-            if (Math.Abs(offset.Value) > BeltProfileRules.MaxOffset)
-            {
-                return ApiProblems.Validation(field, $"Uzunluk farkı en fazla {BeltProfileRules.MaxOffset} mm olabilir.");
-            }
-        }
-
-        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
-        if (note?.Length > BeltProfileRules.NoteLength)
-        {
-            return ApiProblems.Validation("note", $"Açıklama en fazla {BeltProfileRules.NoteLength} karakter olabilir.");
-        }
-
-        if (isUsed && Locked(request, canonical, profile) is { } locked)
-        {
-            return ApiProblems.Validation(locked.Field, $"Ana kodda kullanılan profilin {locked.Name} değiştirilemez; kanonik kodlar ve referans uzunluklar bozulur.");
-        }
-
-        var equivalents = (request.EquivalentProfileIds ?? []).Distinct().ToList();
-        if (equivalents.Contains(profile.Id))
-        {
-            return ApiProblems.Validation("equivalentProfileIds", "Bir profil kendisinin eşi olamaz.");
-        }
-
-        if (await db.BeltProfiles.CountAsync(p => equivalents.Contains(p.Id), cancellationToken) != equivalents.Count)
-        {
-            return ApiProblems.Validation("equivalentProfileIds", "Eş profillerden biri bulunamadı.");
-        }
-
-        profile.Code = code;
-        profile.CanonicalCode = canonical;
-        profile.Kind = request.Kind;
-        profile.Structure = request.Structure;
-        profile.TopWidthMm = request.TopWidthMm;
-        profile.HeightMm = request.HeightMm;
-        profile.DefaultLengthType = request.DefaultLengthType;
-        profile.EffectiveOffsetMm = request.EffectiveOffsetMm;
-        profile.OuterOffsetMm = request.OuterOffsetMm;
-        profile.IsActive = request.IsActive;
-        profile.Note = note;
-
-        var pairs = await db.BeltProfileEquivalences.Where(e => e.ProfileAId == profile.Id || e.ProfileBId == profile.Id).ToListAsync(cancellationToken);
-        db.BeltProfileEquivalences.RemoveRange(pairs.Where(p => !equivalents.Contains(Other(p, profile.Id))));
-        foreach (var other in equivalents.Where(o => pairs.All(p => Other(p, profile.Id) != o)))
-        {
-            var (low, high) = Ordered(profile.Id, other);
-            db.BeltProfileEquivalences.Add(new BeltProfileEquivalence { ProfileAId = low, ProfileBId = high });
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// The first field a used profile may not change that the request changes, or null. A missing offset may be
-    /// filled in (no reference length was read with it); an entered one may not be changed or cleared.
-    /// </summary>
-    private static (string Field, string Name)? Locked(SaveBeltProfileRequest request, string canonical, BeltProfile profile) =>
-        canonical != profile.CanonicalCode ? ("code", "kodu")
-        : request.Kind != profile.Kind ? ("kind", "türü")
-        : request.DefaultLengthType != profile.DefaultLengthType ? ("defaultLengthType", "varsayılan uzunluk tipi")
-        : profile.EffectiveOffsetMm is not null && request.EffectiveOffsetMm != profile.EffectiveOffsetMm ? ("effectiveOffsetMm", "Lw−Li farkı")
-        : profile.OuterOffsetMm is not null && request.OuterOffsetMm != profile.OuterOffsetMm ? ("outerOffsetMm", "La−Li farkı")
-        : null;
-
-    private static Guid Other(BeltProfileEquivalence pair, Guid id) => pair.ProfileAId == id ? pair.ProfileBId : pair.ProfileAId;
+    internal static Guid Other(BeltProfileEquivalence pair, Guid id) => pair.ProfileAId == id ? pair.ProfileBId : pair.ProfileAId;
 
     /// <summary>The pair in the order the check constraint wants: SQL Server's uniqueidentifier order, not <see cref="Guid.CompareTo(Guid)"/>.</summary>
-    private static (Guid Low, Guid High) Ordered(Guid x, Guid y) => new SqlGuid(x).CompareTo(new SqlGuid(y)) < 0 ? (x, y) : (y, x);
+    internal static (Guid Low, Guid High) Ordered(Guid x, Guid y) => new SqlGuid(x).CompareTo(new SqlGuid(y)) < 0 ? (x, y) : (y, x);
 
     private static async Task<List<BeltProfileSummary>> SummariesAsync(IReadOnlyList<BeltProfile> profiles, CatalogDbContext db, CancellationToken cancellationToken)
     {

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
@@ -73,8 +74,32 @@ public static class CatalogModule
             CatalogPermissions.EquivalenceExceptionsManage, "Katalog", "Eşdeğerlik İstisnaları", "Yönet",
             "Kart istisnalarını ve eşdeğer gruplarını (üyelikleriyle) düzenler", [StartingRoles.BranchManager]));
 
+        // Issue 13: Excel. Import only for the administrator (who holds every permission); export for the branch manager.
+        string[] manager = [StartingRoles.BranchManager];
+        Excel(services, CatalogPermissions.ProductsImport, "Stok Kartları", "Excel'den içe aktar",
+            "Ürün kartları, ana kodlar ve ölçüler, min/maks şablonlarıyla Excel dosyasından yazar", []);
+        Excel(services, CatalogPermissions.ProductsExport, "Stok Kartları", "Excel'e aktar",
+            "Stok kartı ve ana kod listelerini Excel dosyası olarak indirir (fiyat yalnız fiyat izniyle)", manager);
+        Excel(services, CatalogPermissions.DefinitionsImport, "Tanımlar", "Excel'den içe aktar",
+            "Kayış profilleri şablonuyla Excel dosyasından yazar", []);
+        Excel(services, CatalogPermissions.DefinitionsExport, "Tanımlar", "Excel'e aktar",
+            "Kategori, marka, birim ve kayış profili listelerini Excel dosyası olarak indirir", manager);
+        Excel(services, CatalogPermissions.EquivalenceImport, "Eşdeğerlik", "Excel'den içe aktar",
+            "Ek kod sözlüğü, sınıf ilişkileri ve ana kod eşleri şablonlarıyla Excel dosyasından yazar", []);
+        Excel(services, CatalogPermissions.EquivalenceExport, "Eşdeğerlik", "Excel'e aktar",
+            "Eşdeğerlik tablolarını ve tanımsız ekleri Excel dosyası olarak indirir", manager);
+        Excel(services, CatalogPermissions.EquivalenceExceptionsImport, "Eşdeğerlik İstisnaları", "Excel'den içe aktar",
+            "Kart istisnaları ve eşdeğer gruplar şablonlarıyla Excel dosyasından yazar", []);
+        Excel(services, CatalogPermissions.EquivalenceExceptionsExport, "Eşdeğerlik İstisnaları", "Excel'e aktar",
+            "Kart istisnalarını ve eşdeğer gruplarını Excel dosyası olarak indirir", manager);
+        services.AddScoped<BeltProfileWriter>();
+        services.AddScoped<IImportTemplate, BeltProfileImportTemplate>();
+
         return services;
     }
+
+    private static void Excel(IServiceCollection services, string key, string feature, string action, string description, string[] roles) =>
+        services.AddSingleton(new PermissionDefinition(key, "Katalog", feature, action, description, roles));
 
     /// <summary>Maps the module's endpoints under the host's <c>/api</c> group.</summary>
     public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder api)

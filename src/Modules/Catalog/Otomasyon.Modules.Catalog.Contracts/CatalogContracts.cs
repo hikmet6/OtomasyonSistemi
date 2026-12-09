@@ -89,6 +89,16 @@ public static class CatalogPermissions
 
     /// <summary>Card exceptions and equivalence groups, membership included.</summary>
     public const string EquivalenceExceptionsManage = "Catalog.EquivalenceExceptions.Manage";
+
+    // Issue 13: Excel import (on its own the right to write with the template) and export (with the list's view permission).
+    public const string ProductsImport = "Catalog.Products.Import";
+    public const string ProductsExport = "Catalog.Products.Export";
+    public const string DefinitionsImport = "Catalog.Definitions.Import";
+    public const string DefinitionsExport = "Catalog.Definitions.Export";
+    public const string EquivalenceImport = "Catalog.Equivalence.Import";
+    public const string EquivalenceExport = "Catalog.Equivalence.Export";
+    public const string EquivalenceExceptionsImport = "Catalog.EquivalenceExceptions.Import";
+    public const string EquivalenceExceptionsExport = "Catalog.EquivalenceExceptions.Export";
 }
 
 /// <summary>Currencies a list price can be in.</summary>
