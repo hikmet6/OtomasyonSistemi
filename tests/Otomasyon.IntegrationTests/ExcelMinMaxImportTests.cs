@@ -1,0 +1,66 @@
+using System.Net.Http.Json;
+using Otomasyon.Modules.Catalog.Contracts;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>The "Min/maks" Excel template (issue 13, step 8): a card update that touches the location levels only.</summary>
+public sealed class ExcelMinMaxImportTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private const string Key = "min-maks";
+
+    private static readonly string[] Headers = ["İç kod", "Marka", "Tam kod", "Lokasyon kodu", "Min", "Maks"];
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Levels_are_added_and_changed_and_nothing_else_of_the_card_moves()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var first = await admin.CreateBranchAsync();
+        var second = await admin.CreateBranchAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("32204", "Konik") with
+        {
+            Note = "Kalsın", LocationLevels = [new LocationLevel(first.Id, 2, 10)],
+        });
+        var file = ExcelTestData.Xlsx(Headers,
+            [card.InternalCode, "", "", first.Code, "", "12"],
+            ["", setup.Brand.Name, "32204", second.Code.ToLowerInvariant(), "1", "4"]);
+
+        var report = await admin.ImportAsync(Key, file);
+
+        Assert.True(report.Committed, report.Describe());
+        Assert.Equal((1, 1), (report.Created, report.Updated));
+        var after = (await admin.GetFromJsonAsync<ProductSummary>($"/api/products/{card.Id}", Ct))!;
+        Assert.Equal(("Konik", "Kalsın", card.InternalCode), (after.Name, after.Note!, after.InternalCode));
+        Assert.Contains(new LocationLevel(first.Id, 2, 12), after.LocationLevels);
+        Assert.Contains(new LocationLevel(second.Id, 1, 4), after.LocationLevels);
+
+        var again = await admin.ImportAsync(Key, file);
+        Assert.Equal(2, again.Unchanged);
+    }
+
+    [Fact]
+    public async Task Bad_rows_are_reported_and_nothing_is_written()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var branch = await admin.CreateBranchAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("32205") with { LocationLevels = [new LocationLevel(branch.Id, 2, 10)] });
+        var file = ExcelTestData.Xlsx(Headers,
+            [card.InternalCode, "", "", branch.Code, "11", ""],
+            ["", setup.Brand.Name, "99999", branch.Code, "1", "2"],
+            [card.InternalCode, "", "", "YOKBOYLE", "1", "2"],
+            [card.InternalCode, "", "", branch.Code, "1", "2"]);
+
+        var report = await admin.ImportAsync(Key, file);
+
+        Assert.False(report.Committed);
+        Assert.Contains(report.Issues, i => i.Row == 2 && i.Column == "Min" && i.Message.Contains("büyük olamaz", StringComparison.Ordinal));
+        Assert.Contains(report.Issues, i => i.Row == 3 && i.Column == "Tam kod");
+        Assert.Contains(report.Issues, i => i.Row == 4 && i.Column == "Lokasyon kodu");
+        Assert.Contains(report.Issues, i => i.Row == 5 && i.Message.StartsWith("2. satırla aynı", StringComparison.Ordinal));
+        var after = (await admin.GetFromJsonAsync<ProductSummary>($"/api/products/{card.Id}", Ct))!;
+        Assert.Equal([new LocationLevel(branch.Id, 2, 10)], after.LocationLevels);
+    }
+}
