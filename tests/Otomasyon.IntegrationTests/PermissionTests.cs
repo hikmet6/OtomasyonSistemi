@@ -156,7 +156,8 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
              InventoryPermissions.DamagedRestore, InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate,
              InventoryPermissions.ReservationsDeliver, InventoryPermissions.ReservationsCancel, InventoryPermissions.ReservationsExtend,
              InventoryPermissions.ReasonsManage, InventoryPermissions.CountsView, InventoryPermissions.CountsPerform,
-             InventoryPermissions.CountsApprove, InventoryPermissions.CountsDifferences];
+             InventoryPermissions.CountsApprove, InventoryPermissions.CountsDifferences,
+             InventoryPermissions.BinsImport, InventoryPermissions.BinsExport];
         Assert.Equal(expected.Order(StringComparer.Ordinal), catalog!.Select(p => p.Key).Order(StringComparer.Ordinal));
     }
 

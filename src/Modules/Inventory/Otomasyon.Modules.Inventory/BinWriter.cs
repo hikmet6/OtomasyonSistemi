@@ -146,7 +146,8 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
     /// bin is written in one save, so the list goes in whole or not at all.
     /// </summary>
     public async Task<WriteResult<BinBatchResult>> CreateManyAsync(
-        Guid branchId, IReadOnlyList<string?>? lines, string? note, bool dryRun, CancellationToken cancellationToken)
+        Guid branchId, IReadOnlyList<string?>? lines, string? note, bool dryRun, CancellationToken cancellationToken,
+        IReadOnlyList<string?>? lineNotes = null)
     {
         if (!await branches.ExistsAsync(branchId, cancellationToken))
         {
@@ -156,6 +157,19 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         if (!BinRules.TryNote(note, out var cleanNote))
         {
             return WriteError.Invalid("note", BinRules.NoteMessage);
+        }
+
+        // Issue 13: the Excel shelf template carries a note per row; a blank one falls back to the shared note.
+        bool NoteOf(int line, out string? clean)
+        {
+            var own = lineNotes is not null && line - 1 < lineNotes.Count ? lineNotes[line - 1] : null;
+            if (string.IsNullOrWhiteSpace(own))
+            {
+                clean = cleanNote;
+                return true;
+            }
+
+            return BinRules.TryNote(own, out clean);
         }
 
         var paste = BinPasteParser.Parse(lines ?? []);
@@ -187,6 +201,11 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
                 return new BinBatchItem(n.Entry.Line, n.Entry.Text, BinBatchOutcome.Invalid, n.Message);
             }
 
+            if (!NoteOf(n.Entry.Line, out _))
+            {
+                return new BinBatchItem(n.Entry.Line, n.Code, BinBatchOutcome.Invalid, BinRules.NoteMessage);
+            }
+
             return existing.Contains(n.Code)
                 ? new BinBatchItem(n.Entry.Line, n.Code, BinBatchOutcome.Exists, repeated ?? "Bu lokasyonda zaten var; atlandı.")
                 : new BinBatchItem(n.Entry.Line, n.Code, BinBatchOutcome.Create, repeated);
@@ -206,7 +225,7 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
             Kind = BinKind.Shelf,
             Code = i.Code,
             SortKey = NaturalCode.SortKey(i.Code),
-            Note = cleanNote,
+            Note = NoteOf(i.Line, out var lineNote) ? lineNote : cleanNote,
             IsActive = true,
         }).ToList();
         db.Bins.AddRange(created);

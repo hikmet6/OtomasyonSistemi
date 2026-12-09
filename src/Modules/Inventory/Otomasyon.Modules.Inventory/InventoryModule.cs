@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
@@ -106,6 +107,11 @@ public static class InventoryModule
         Define(services, InventoryPermissions.CountsApprove, "Raf Sayımı", "Farkı onayla",
             "Sistem miktarını ve farkı görür, farkı düzeltme olarak yazar, yeniden saydırır, sayımı iptal eder", manager);
         Define(services, InventoryPermissions.CountsDifferences, "Raf Sayımı", "Sayım farkları raporu", "Onaylanmış sayımların farklarını görür", manager);
+
+        // Issue 13: Excel. Import only for the administrator (who holds every permission); export for the branch manager.
+        Define(services, InventoryPermissions.BinsImport, "Raflar", "Excel'den içe aktar", "Raflar şablonuyla Excel dosyasından raf açar", []);
+        Define(services, InventoryPermissions.BinsExport, "Raflar", "Excel'e aktar", "Raf listesini Excel dosyası olarak indirir", manager);
+        services.AddScoped<IImportTemplate, BinImportTemplate>();
 
         return services;
     }

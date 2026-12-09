@@ -145,6 +145,12 @@ public static class InventoryPermissions
     public const string BinsManage = "Inventory.Bins.Manage";
     public const string BinsPrintLabels = "Inventory.Bins.PrintLabels";
 
+    /// <summary>Issue 13: the Raflar Excel template (opening shelves from a file); on its own the right to write with it.</summary>
+    public const string BinsImport = "Inventory.Bins.Import";
+
+    /// <summary>Issue 13: the shelf list as Excel; the list's own view permission is needed too.</summary>
+    public const string BinsExport = "Inventory.Bins.Export";
+
     /// <summary>Balances, bin contents, the storage condition list and the stock columns of search.</summary>
     public const string StockView = "Inventory.Stock.View";
 
