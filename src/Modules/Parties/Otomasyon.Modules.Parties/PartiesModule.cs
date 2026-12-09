@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -24,6 +25,8 @@ public static class PartiesModule
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
 
         services.AddScoped<IPartyDirectory, PartyDirectory>();
+        services.AddScoped<PartyWriter>();
+        services.AddScoped<IImportTemplate, PartyImportTemplate>();
 
         services.AddSingleton(new PermissionDefinition(
             PartiesPermissions.PartiesView, "Cari", "Cari Kartlar", "Görüntüle",
@@ -34,6 +37,14 @@ public static class PartiesModule
         services.AddSingleton(new PermissionDefinition(
             PartiesPermissions.PartiesManage, "Cari", "Cari Kartlar", "Yönet",
             "Cari kartı ekler, düzenler ve pasife alır", [StartingRoles.BranchManager, StartingRoles.Sales]));
+
+        // Issue 13: Excel. Import only for the administrator; export for the branch manager.
+        services.AddSingleton(new PermissionDefinition(
+            PartiesPermissions.PartiesImport, "Cari", "Cari Kartlar", "Excel'den içe aktar",
+            "Cariler şablonuyla Excel dosyasından cari açar ve günceller", []));
+        services.AddSingleton(new PermissionDefinition(
+            PartiesPermissions.PartiesExport, "Cari", "Cari Kartlar", "Excel'e aktar",
+            "Cari listesini Excel dosyası olarak indirir (kişisel veriler yalnız detay izniyle)", [StartingRoles.BranchManager]));
 
         return services;
     }

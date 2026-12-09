@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net.Mail;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -122,20 +121,12 @@ internal static class PartyEndpoints
         (await authorization.AuthorizeAsync(user, PermissionPolicy.For(PartiesPermissions.PartiesDetails))).Succeeded
         || (await authorization.AuthorizeAsync(user, PermissionPolicy.For(PartiesPermissions.PartiesManage))).Succeeded;
 
-    private static async Task<IResult> CreateAsync(
-        SavePartyRequest request, PartiesDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
+    private static async Task<IResult> CreateAsync(SavePartyRequest request, PartyWriter writer, CancellationToken cancellationToken)
     {
-        var party = new Party { Id = Guid.CreateVersion7() };
-        if (Apply(request, party) is { } problem)
-        {
-            return problem;
-        }
-
-        party.CompanyId = await company.GetCompanyIdAsync(cancellationToken);
-        party.Code = await db.NextCodeAsync(cancellationToken);
-        db.Parties.Add(party);
-        await db.SaveChangesAsync(cancellationToken);
-        return Results.Created($"/api/parties/{party.Id}", ToSummary(party));
+        var (party, problem) = await writer.CreateAsync(request, save: true, cancellationToken);
+        return problem is not null
+            ? ApiProblems.Validation(problem.Field, problem.Message)
+            : Results.Created($"/api/parties/{party!.Id}", ToSummary(party));
     }
 
     private static async Task<IResult> UpdateAsync(Guid id, SavePartyRequest request, PartiesDbContext db, CancellationToken cancellationToken)
@@ -146,107 +137,14 @@ internal static class PartyEndpoints
             return Results.NotFound();
         }
 
-        if (Apply(request, party) is { } problem)
+        if (PartyWriter.Update(request, party) is { } problem)
         {
-            return problem;
+            return ApiProblems.Validation(problem.Field, problem.Message);
         }
 
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(ToSummary(party));
     }
-
-    /// <summary>Checks the request and, when it is fine, copies it onto the card; otherwise returns the 400.</summary>
-    private static IResult? Apply(SavePartyRequest request, Party party)
-    {
-        var title = request.Title?.Trim() ?? string.Empty;
-        if (title.Length == 0 || title.Length > PartyRules.TitleLength)
-        {
-            return ApiProblems.Validation("title", $"Unvan gerekli ve en fazla {PartyRules.TitleLength} karakter olabilir.");
-        }
-
-        if (SearchText.Fold(title).Length == 0)
-        {
-            return ApiProblems.Validation("title", "Unvan yalnızca işaretlerden oluşamaz.");
-        }
-
-        if (!Enum.IsDefined(request.Kind))
-        {
-            return ApiProblems.Validation("kind", "Tür Firma ya da Şahıs olmalı.");
-        }
-
-        var taxNumber = Clean(request.TaxNumber);
-        if (TaxNumberProblem(request.Kind, taxNumber) is { } taxProblem)
-        {
-            return ApiProblems.Validation("taxNumber", taxProblem);
-        }
-
-        var email = Clean(request.Email);
-        if (email is not null && (email.Length > PartyRules.EmailLength || !IsEmail(email)))
-        {
-            return ApiProblems.Validation("email", "Geçerli bir e-posta adresi girin.");
-        }
-
-        var taxOffice = Clean(request.TaxOffice);
-        if (taxOffice?.Length > PartyRules.TaxOfficeLength)
-        {
-            return ApiProblems.Validation("taxOffice", $"Vergi dairesi en fazla {PartyRules.TaxOfficeLength} karakter olabilir.");
-        }
-
-        var phone = Clean(request.Phone);
-        if (phone?.Length > PartyRules.PhoneLength)
-        {
-            return ApiProblems.Validation("phone", $"Telefon en fazla {PartyRules.PhoneLength} karakter olabilir.");
-        }
-
-        var address = Clean(request.Address);
-        if (address?.Length > PartyRules.AddressLength)
-        {
-            return ApiProblems.Validation("address", $"Adres en fazla {PartyRules.AddressLength} karakter olabilir.");
-        }
-
-        party.Title = title;
-        party.Kind = request.Kind;
-        party.TaxNumber = taxNumber;
-        party.TaxOffice = taxOffice;
-        party.Phone = phone;
-        party.Email = email;
-        party.Address = address;
-        party.IsCustomer = request.IsCustomer;
-        party.IsSupplier = request.IsSupplier;
-        party.IsActive = request.IsActive;
-        return null;
-    }
-
-    /// <summary>
-    /// A company (Firma) has a 10-digit VKN. An individual (Şahıs) has an 11-digit TCKN, or a 10-digit VKN
-    /// when working as a sole proprietor. Both are checked by their official check digits.
-    /// </summary>
-    private static string? TaxNumberProblem(PartyKind kind, string? number)
-    {
-        if (number is null)
-        {
-            return null;
-        }
-
-        var wellShaped = number.All(c => c is >= '0' and <= '9')
-            && (number.Length == TaxNumber.VknLength || (kind == PartyKind.Individual && number.Length == TaxNumber.TcknLength));
-        if (!wellShaped)
-        {
-            return "Vergi numarası yalnızca rakamlardan oluşmalı (VKN 10, TCKN 11 hane)"
-                + (kind == PartyKind.Company ? "; firma için VKN girin." : ".");
-        }
-
-        if (number.Length == TaxNumber.VknLength)
-        {
-            return TaxNumber.IsValidVkn(number) ? null : "VKN geçerli değil: kontrol hanesi tutmuyor.";
-        }
-
-        return TaxNumber.IsValidTckn(number) ? null : "TCKN geçerli değil: kontrol haneleri tutmuyor.";
-    }
-
-    private static bool IsEmail(string text) => MailAddress.TryCreate(text, out var address) && address.Address == text;
-
-    private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     private static Task<List<PartyListItem>> ListItems(IQueryable<Party> query, bool showDetails, CancellationToken cancellationToken) =>
         query.Select(p => new PartyListItem(

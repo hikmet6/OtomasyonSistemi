@@ -67,6 +67,12 @@ public static class PartiesPermissions
     /// <summary>Sees and searches by the tax number, tax office, phone, e-mail and address of a party (personal data under KVKK).</summary>
     public const string PartiesDetails = "Parties.Parties.Details";
     public const string PartiesManage = "Parties.Parties.Manage";
+
+    /// <summary>Issue 13: the Cariler Excel template; on its own the right to write with it.</summary>
+    public const string PartiesImport = "Parties.Parties.Import";
+
+    /// <summary>Issue 13: the party list as Excel; the list's view permission is needed too.</summary>
+    public const string PartiesExport = "Parties.Parties.Export";
 }
 
 public static class PartySearch
