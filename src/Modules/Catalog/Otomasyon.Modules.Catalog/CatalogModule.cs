@@ -94,6 +94,7 @@ public static class CatalogModule
             "Kart istisnalarını ve eşdeğer gruplarını Excel dosyası olarak indirir", manager);
         services.AddScoped<BeltProfileWriter>();
         services.AddScoped<IImportTemplate, BeltProfileImportTemplate>();
+        services.AddScoped<IImportTemplate, Excel.ProductImportTemplate>();
 
         return services;
     }

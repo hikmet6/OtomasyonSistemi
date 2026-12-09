@@ -94,6 +94,9 @@ public interface IPartyDirectory
 
     /// <summary>The parties of the given ids in one query (a list of reservations names its customers); unknown ids are left out.</summary>
     Task<IReadOnlyDictionary<Guid, PartyReference>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
+
+    /// <summary>The parties with these codes (upper-cased with the invariant culture), keyed by code; an unknown code is left out (issue 13: a supplier written by code in Excel).</summary>
+    Task<IReadOnlyDictionary<string, PartyReference>> FindByCodesAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The role filter of the party search (<c>GET /api/parties?role=customer|supplier</c>).</summary>

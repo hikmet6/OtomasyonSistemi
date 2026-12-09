@@ -31,4 +31,22 @@ internal sealed class PartyDirectory(PartiesDbContext db) : IPartyDirectory
 
         return found;
     }
+
+    public async Task<IReadOnlyDictionary<string, PartyReference>> FindByCodesAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken = default)
+    {
+        var found = new Dictionary<string, PartyReference>(StringComparer.Ordinal);
+        foreach (var chunk in codes.Select(c => c.Trim().ToUpperInvariant()).Distinct().Chunk(Chunk))
+        {
+            var rows = await db.Parties.AsNoTracking()
+                .Where(p => chunk.Contains(p.Code))
+                .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive, p.IsCustomer))
+                .ToListAsync(cancellationToken);
+            foreach (var row in rows)
+            {
+                found[row.Code.ToUpperInvariant()] = row;
+            }
+        }
+
+        return found;
+    }
 }
