@@ -54,6 +54,7 @@
         {
             <MudChip T="CountTab" Value="CountTab.Pending" Color="Color.Warning" Class="search-facet">Onay bekleyenler@(summary is { } s2 ? $" ({s2.PendingApproval})" : string.Empty)</MudChip>
         }
+        <MudChip T="CountTab" Value="CountTab.Uncounted" Color="Color.Info" Class="search-facet">Sayılmamış raflar</MudChip>
         <MudChip T="CountTab" Value="CountTab.Done" Class="search-facet">Geçmiş</MudChip>
         <MudChip T="CountTab" Value="CountTab.Cancelled" Class="search-facet">İptal edilenler</MudChip>
     </MudChipSet>
@@ -63,6 +64,13 @@
         <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
     }
 
+    @if (tab == CountTab.Uncounted)
+    {
+        <CountUncountedShelves BranchId="branchId" CanStart="@(auth.User.HasPermission(InventoryPermissions.CountsPerform) && Operable is not null)"
+                               OnStart="StartShelfAsync" />
+    }
+    else
+    {
     <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="CountListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
               OnRowClick="args => Open(args.Item!)" RowClassFunc="@((r, _) => r.IsStale ? "op-expired-row search-stock" : "search-stock")">
         <HeaderContent>
@@ -95,6 +103,7 @@
     {
         <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
     }
+    }
 </AuthorizeView>
 
 @code {
@@ -108,6 +117,7 @@
         Pending,
         Done,
         Cancelled,
+        Uncounted,
     }
 
     private CountStarter starter = null!;
@@ -161,6 +171,14 @@
     private async Task LoadAsync()
     {
         var mine = ++generation;
+        if (tab == CountTab.Uncounted)
+        {
+            var tabSummary = await Counts.GetSummaryAsync(branchId);
+            summary = mine == generation ? tabSummary.Value : summary;
+            loading = false;
+            return;
+        }
+
         loading = true;
         var listCall = Counts.ListAsync(new CountListQuery(State, branchId, null, 0, PageSize));
         var summaryCall = Counts.GetSummaryAsync(branchId);
@@ -210,6 +228,24 @@
 
         busy = true;
         var (started, refused) = await starter.AskAndStartAsync(here.BranchId, bin.Id, bin.Code);
+        busy = false;
+        error = refused;
+        if (started is not null)
+        {
+            Navigation.NavigateTo($"/sayim/{started.Header.Id}");
+        }
+    }
+
+    /// <summary>A shelf tapped in Sayılmamış raflar: the start question, then the counting screen.</summary>
+    private async Task StartShelfAsync(UncountedBin shelf)
+    {
+        if (busy || Operable is not { } here)
+        {
+            return;
+        }
+
+        busy = true;
+        var (started, refused) = await starter.AskAndStartAsync(here.BranchId, shelf.BinId, shelf.Code);
         busy = false;
         error = refused;
         if (started is not null)

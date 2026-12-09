@@ -43,7 +43,11 @@
         </MudStack>
     }
 
-    @if (Counting)
+    @if (Reviewing)
+    {
+        <CountReviewPanel @key="reviewTurn" CountId="Id" OnChanged="ReviewedAsync" />
+    }
+    else if (Counting)
     {
         <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@CountTexts.BlindBand</MudAlert>
         @if (shown.ReturnNote is { Length: > 0 } returned)
@@ -75,52 +79,55 @@
                        Disabled="@(product is null || quantity is not > 0)" OnClick="AddAsync">Ekle</MudButton>
         </MudPaper>
     }
-    else if (finished is null)
+    else if (finished is null && !Reviewing)
     {
         <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@ReadOnlyNote(header.Status)</MudAlert>
     }
 
-    <MudText Typo="Typo.h6" Class="mt-2 mb-1">Sayılanlar (@sheet.Lines.Count)</MudText>
-    @if (sheet.Lines.Count == 0)
+    @if (!Reviewing)
     {
-        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Henüz satır yok.</MudText>
-    }
-    @foreach (var line in sheet.Lines)
-    {
-        <MudPaper Outlined="true" Class="pa-2 mb-1 count-line">
-            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                <div class="op-product-main">
-                    <MudText Typo="Typo.body1"><b>@line.Designation</b></MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@line.InternalCode@(line.ConditionName is { } name ? " · " + name : string.Empty)</MudText>
-                    @if (sheet.TotalOf(line.ProductId, line.ConditionId) is { } sum)
+        <MudText Typo="Typo.h6" Class="mt-2 mb-1">Sayılanlar (@sheet.Lines.Count)</MudText>
+        @if (sheet.Lines.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Henüz satır yok.</MudText>
+        }
+        @foreach (var line in sheet.Lines)
+        {
+            <MudPaper Outlined="true" Class="pa-2 mb-1 count-line">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                    <div class="op-product-main">
+                        <MudText Typo="Typo.body1"><b>@line.Designation</b></MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@line.InternalCode@(line.ConditionName is { } name ? " · " + name : string.Empty)</MudText>
+                        @if (sheet.TotalOf(line.ProductId, line.ConditionId) is { } sum)
+                        {
+                            <MudText Typo="Typo.caption" Class="d-block">Bu üründe toplam @SearchNames.Number(sum) @line.BaseUnitName</MudText>
+                        }
+                        @if (line.Error is { } refused)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@refused</MudText>
+                        }
+                    </div>
+                    <MudText Typo="Typo.h6" Class="count-line-quantity">@SearchNames.Number(line.Quantity) @line.UnitName</MudText>
+                    @if (line.Pending)
                     {
-                        <MudText Typo="Typo.caption" Class="d-block">Bu üründe toplam @SearchNames.Number(sum) @line.BaseUnitName</MudText>
+                        @if (line.Error is null)
+                        {
+                            <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                        }
+                        else
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Yeniden gönder" OnClick="() => SendAsync(line)" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Close" aria-label="Kaldır" OnClick="() => sheet.Drop(line.LineId)" />
+                        }
                     }
-                    @if (line.Error is { } refused)
+                    else if (Counting)
                     {
-                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@refused</MudText>
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" aria-label="Düzenle" Disabled="busy" OnClick="() => EditAsync(line.LineId)" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" aria-label="Sil" Disabled="busy" OnClick="() => DeleteAsync(line)" />
                     }
-                </div>
-                <MudText Typo="Typo.h6" Class="count-line-quantity">@SearchNames.Number(line.Quantity) @line.UnitName</MudText>
-                @if (line.Pending)
-                {
-                    @if (line.Error is null)
-                    {
-                        <MudProgressCircular Size="Size.Small" Indeterminate="true" />
-                    }
-                    else
-                    {
-                        <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Yeniden gönder" OnClick="() => SendAsync(line)" />
-                        <MudIconButton Icon="@Icons.Material.Filled.Close" aria-label="Kaldır" OnClick="() => sheet.Drop(line.LineId)" />
-                    }
-                }
-                else if (Counting)
-                {
-                    <MudIconButton Icon="@Icons.Material.Filled.Edit" aria-label="Düzenle" Disabled="busy" OnClick="() => EditAsync(line.LineId)" />
-                    <MudIconButton Icon="@Icons.Material.Filled.Delete" aria-label="Sil" Disabled="busy" OnClick="() => DeleteAsync(line)" />
-                }
-            </MudStack>
-        </MudPaper>
+                </MudStack>
+            </MudPaper>
+        }
     }
 
     @if (Counting)
@@ -160,6 +167,11 @@
 
     /// <summary>The count is open for counting here: the state, the right to count and the location's operate access.</summary>
     private bool Counting => detail is { Header.Status: CountStatus.Counting } shown && mayPerform && operable.Contains(shown.Header.BranchId);
+
+    /// <summary>The approval view: a waiting count and the right to approve it.</summary>
+    private bool Reviewing => detail is { Header.Status: CountStatus.PendingApproval } && mayApprove;
+
+    private int reviewTurn;
 
     protected override async Task OnInitializedAsync()
     {
@@ -210,6 +222,21 @@
         CountStatus.Cancelled => "Sayım iptal edildi; stok değişmedi, raf kilidi kalktı.",
         _ => "Bu sayımda satır giremezsiniz: sayma yetkiniz ya da bu lokasyonda işlem erişiminiz yok.",
     };
+
+    /// <summary>The approval view closed the count or sent it back: show it as it now stands.</summary>
+    private async Task ReviewedAsync(CountDetail? changed)
+    {
+        finished = null;
+        reviewTurn++;
+        if (changed is null)
+        {
+            await LoadAsync();
+        }
+        else
+        {
+            Show(changed);
+        }
+    }
 
     private void ProductChosen(ProductStockForm? form)
     {

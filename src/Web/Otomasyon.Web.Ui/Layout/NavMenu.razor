@@ -8,7 +8,8 @@
     <MudNavMenu>
         <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Ana Sayfa</MudNavLink>
 
-        @if (context.User.HasPermission(CatalogPermissions.ProductsView) || CanQueryBins(context.User) || CanQuick(context.User))
+        @if (context.User.HasPermission(CatalogPermissions.ProductsView) || CanQueryBins(context.User) || CanQuick(context.User)
+            || CanCount(context.User) || context.User.HasPermission(InventoryPermissions.CountsDifferences))
         {
             <MudNavGroup Title="Stok" Icon="@Icons.Material.Filled.Warehouse" Expanded="true">
                 @if (context.User.HasPermission(CatalogPermissions.ProductsView))
@@ -22,6 +23,14 @@
                 @if (CanQuick(context.User))
                 {
                     <MudNavLink Href="/hizli-islem" Icon="@Icons.Material.Filled.Bolt">Hızlı İşlem</MudNavLink>
+                }
+                @if (CanCount(context.User))
+                {
+                    <MudNavLink Href="/sayim" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Checklist">Raf Sayımı</MudNavLink>
+                }
+                @if (context.User.HasPermission(InventoryPermissions.CountsDifferences))
+                {
+                    <MudNavLink Href="/sayim/farklar" Icon="@Icons.Material.Filled.Difference">Sayım Farkları</MudNavLink>
                 }
             </MudNavGroup>
         }
@@ -142,6 +151,10 @@
     /// </summary>
     private static bool CanOperate(System.Security.Claims.ClaimsPrincipal user, params string[] anyOf) =>
         CanQueryBins(user) && anyOf.Any(user.HasPermission);
+
+    /// <summary>Raf Sayımı: the count list and screens read bins and stock forms, so they need both views too (issue 12).</summary>
+    private static bool CanCount(System.Security.Claims.ClaimsPrincipal user) =>
+        CanOperate(user, InventoryPermissions.CountsView);
 
     /// <summary>Stok Giriş: a purchase or an adjustment entry (issue 11).</summary>
     private static bool CanEnter(System.Security.Claims.ClaimsPrincipal user) =>

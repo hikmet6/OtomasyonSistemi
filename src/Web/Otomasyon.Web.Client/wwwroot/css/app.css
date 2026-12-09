@@ -306,3 +306,7 @@ code {
         width: auto;
     }
 }
+
+.count-filter {
+    min-width: 200px;
+}

@@ -1,0 +1,43 @@
+@inject ICountsClient Counts
+
+@* "Yeniden say" (issue 12): the count goes back to counting with its lines; the shelf stays locked; the note is shown to the counter. *@
+<MudDialog>
+    <DialogContent>
+        <MudTextField T="string" @bind-Value="note" Label="Sayana not (zorunlu)" Lines="3" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Placeholder="Örn. 6204'ü tekrar sayın" Immediate="true"
+                      Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || string.IsNullOrWhiteSpace(note))" OnClick="SendAsync">Geri gönder</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] shownElsewhere = ["note"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public Guid CountId { get; set; }
+
+    private string? note;
+    private bool busy;
+    private ApiResult? failure;
+
+    private async Task SendAsync()
+    {
+        busy = true;
+        var result = await Counts.ReturnAsync(CountId, new ReturnCountRequest(note!.Trim()));
+        busy = false;
+        if (result.Value is { } value)
+        {
+            MudDialog.Close(DialogResult.Ok(value));
+            return;
+        }
+
+        failure = result;
+    }
+}

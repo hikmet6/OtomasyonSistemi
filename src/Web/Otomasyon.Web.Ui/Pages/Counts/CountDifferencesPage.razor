@@ -1,0 +1,186 @@
+@page "/sayim/farklar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.CountsDifferences)]
+@inject ICountsClient Counts
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+
+@* Sayım Farkları (issue 12): what approved counts changed, the latest first; no price or cost. *@
+<PageTitle>Sayım Farkları</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-3">Sayım Farkları</MudText>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" Class="op-location">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+            @foreach (var branch in branches)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="6" sm="4" md="2">
+        <MudDatePicker Date="from" DateChanged="FromChangedAsync" Label="Başlangıç" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    <MudItem xs="6" sm="4" md="2">
+        <MudDatePicker Date="to" DateChanged="ToChangedAsync" Label="Bitiş" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <ProductPicker Value="product" ValueChanged="ProductChangedAsync" Placeholder="Ürün (isteğe bağlı)" />
+    </MudItem>
+    <MudItem xs="12" sm="6" md="2">
+        @if (branches.FirstOrDefault(b => b.BranchId == branchId) is { } here)
+        {
+            <BinPicker Value="bin" ValueChanged="BinChangedAsync" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="shelves" Label="Raf" Placeholder="AA01" />
+        }
+    </MudItem>
+</MudGrid>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (items.Count > 0)
+{
+    <MudText Typo="Typo.body2" Class="mb-1">@total satır · gösterilenler: @CountTexts.Totals(items)</MudText>
+}
+
+<MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="CountDifferenceRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+          OnRowClick="args => Open(args.Item!)" RowClass="search-stock">
+    <HeaderContent>
+        <MudTh>Tarih</MudTh>
+        <MudTh>Sayım</MudTh>
+        <MudTh>Raf</MudTh>
+        <MudTh>Ürün</MudTh>
+        <MudTh>Muhafaza</MudTh>
+        <MudTh>Sistem</MudTh>
+        <MudTh>Sayılan</MudTh>
+        <MudTh>Fark</MudTh>
+        <MudTh>Gerekçe</MudTh>
+        <MudTh>Onaylayan</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Tarih">@CountTexts.Moment(context.ApprovedAt)</MudTd>
+        <MudTd DataLabel="Sayım">@context.SessionCode</MudTd>
+        <MudTd DataLabel="Raf">@context.BinCode <span class="mud-text-secondary">@context.BranchCode</span></MudTd>
+        <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+        <MudTd DataLabel="Muhafaza">@context.ConditionName</MudTd>
+        <MudTd DataLabel="Sistem">@SearchNames.Number(context.System) @context.BaseUnitName</MudTd>
+        <MudTd DataLabel="Sayılan">@SearchNames.Number(context.Counted) @context.BaseUnitName</MudTd>
+        <MudTd DataLabel="Fark"><span class="@(context.Difference < 0 ? "count-short" : "count-over")">@CountTexts.Difference(context.Difference)</span></MudTd>
+        <MudTd DataLabel="Gerekçe">@context.Reason</MudTd>
+        <MudTd DataLabel="Onaylayan">@context.ApprovedByName</MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>Bu süzgece uyan sayım farkı yok.</MudText>
+    </NoRecordsContent>
+</MudTable>
+@if (items.Count < total)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+}
+
+@code {
+    private const int PageSize = 100;
+
+    private static readonly BinKind[] shelves = [BinKind.Shelf];
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private DateTime? from;
+    private DateTime? to;
+    private ProductStockForm? product;
+    private BinInfo? bin;
+    private List<CountDifferenceRow> items = [];
+    private int total;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    private CountDifferenceQuery Query(int skip) => new(
+        branchId, from is { } f ? DateOnly.FromDateTime(f) : null, to is { } t ? DateOnly.FromDateTime(t) : null, product?.ProductId, bin?.Id, skip, PageSize);
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        bin = null;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task FromChangedAsync(DateTime? value)
+    {
+        from = value;
+        await LoadAsync();
+    }
+
+    private async Task ToChangedAsync(DateTime? value)
+    {
+        to = value;
+        await LoadAsync();
+    }
+
+    private async Task ProductChangedAsync(ProductStockForm? value)
+    {
+        product = value;
+        await LoadAsync();
+    }
+
+    private async Task BinChangedAsync(BinInfo? value)
+    {
+        bin = value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        var page = await Counts.GetDifferencesAsync(Query(0));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        error = page.Succeeded ? null : page.ErrorText;
+        items = page.Succeeded ? [.. page.Value!.Items] : [];
+        total = page.Value?.Total ?? 0;
+    }
+
+    private void Open(CountDifferenceRow row) => Navigation.NavigateTo($"/sayim/{row.SessionId}");
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        loading = true;
+        var page = await Counts.GetDifferencesAsync(Query(items.Count));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            items.AddRange(page.Value!.Items);
+            total = page.Value.Total;
+        }
+        else
+        {
+            error = page.ErrorText;
+        }
+    }
+}

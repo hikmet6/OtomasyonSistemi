@@ -1,0 +1,123 @@
+@inject ICountsClient Counts
+
+@* Sayılmamış raflar (issue 12): the shelves of a location in walking order (AA2 before AA10) that were never counted or not
+   for a while, with the progress over the stocked shelves; a tap opens the start question. Quantities are not shown. *@
+@if (BranchId is null)
+{
+    <MudAlert Severity="Severity.Info" Dense="true">Sayılmamış rafları görmek için bir lokasyon seçin.</MudAlert>
+}
+else
+{
+    @if (list is { } shown)
+    {
+        <MudText Typo="Typo.body1" Class="mb-1">@CountTexts.Progress(shown.ShelfTotal, shown.CountedTotal)</MudText>
+        <MudProgressLinear Color="Color.Success" Value="@(shown.ShelfTotal == 0 ? 0 : 100.0 * shown.CountedTotal / shown.ShelfTotal)" Class="mb-2" Rounded="true" Size="Size.Medium" />
+    }
+    <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-2">
+        <MudSelect T="int?" Value="olderThan" ValueChanged="OlderChangedAsync" Label="Son sayım" Variant="Variant.Outlined" Margin="Margin.Dense" Class="count-filter">
+            <MudSelectItem T="int?" Value="@((int?)null)">Hiç sayılmadı</MudSelectItem>
+            <MudSelectItem T="int?" Value="@((int?)30)">30 günden eski</MudSelectItem>
+            <MudSelectItem T="int?" Value="@((int?)90)">90 günden eski</MudSelectItem>
+            <MudSelectItem T="int?" Value="@((int?)180)">180 günden eski</MudSelectItem>
+        </MudSelect>
+        <MudSwitch T="bool" Value="includeEmpty" ValueChanged="EmptyChangedAsync" Color="Color.Primary" Label="Boş rafları da göster" />
+    </MudStack>
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+    <MudTable Items="@(list?.Items ?? [])" Loading="loading" Hover="CanStart" Dense="true" T="UncountedBin" Breakpoint="Breakpoint.Sm"
+              LoadingProgressColor="Color.Primary" OnRowClick="args => StartAsync(args.Item!)" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>Raf</MudTh>
+            <MudTh>Stok</MudTh>
+            <MudTh>Son sayım</MudTh>
+            <MudTh>Durum</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Raf"><b>@context.Code</b></MudTd>
+            <MudTd DataLabel="Stok">@(context.HasStock ? "Stoklu" : "Boş")</MudTd>
+            <MudTd DataLabel="Son sayım">@CountTexts.LastCounted(context.LastCountedAt)@(context.LastCountCode is { } code ? " · " + code : string.Empty)</MudTd>
+            <MudTd DataLabel="Durum">
+                @if (context.OpenCountCode is { } open)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning">@open sayımda</MudChip>
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Bu süzgece uyan raf yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
+
+@code {
+    [Parameter]
+    public Guid? BranchId { get; set; }
+
+    /// <summary>Whether a tapped shelf opens the start question (Say, and operate access at the location).</summary>
+    [Parameter]
+    public bool CanStart { get; set; }
+
+    [Parameter]
+    public EventCallback<UncountedBin> OnStart { get; set; }
+
+    private UncountedBinList? list;
+    private int? olderThan;
+    private bool includeEmpty;
+    private bool loading;
+    private string? error;
+    private Guid? shownFor;
+    private readonly LatestRead read = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (BranchId != shownFor)
+        {
+            shownFor = BranchId;
+            await LoadAsync();
+        }
+    }
+
+    private async Task OlderChangedAsync(int? value)
+    {
+        olderThan = value;
+        await LoadAsync();
+    }
+
+    private async Task EmptyChangedAsync(bool value)
+    {
+        includeEmpty = value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var mine = read.Start();
+        if (BranchId is not { } branch)
+        {
+            list = null;
+            return;
+        }
+
+        loading = true;
+        var result = await Counts.GetUncountedAsync(new UncountedQuery(branch, olderThan, includeEmpty));
+        if (!read.IsLatest(mine))
+        {
+            return;
+        }
+
+        loading = false;
+        list = result.Value;
+        error = result.Succeeded ? null : result.ErrorText;
+    }
+
+    private async Task StartAsync(UncountedBin shelf)
+    {
+        if (CanStart && shelf.OpenCountCode is null)
+        {
+            await OnStart.InvokeAsync(shelf);
+            await LoadAsync();
+        }
+    }
+}

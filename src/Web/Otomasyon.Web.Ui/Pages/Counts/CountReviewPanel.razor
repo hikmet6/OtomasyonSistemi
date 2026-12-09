@@ -1,0 +1,186 @@
+@inject ICountsClient Counts
+@inject IStockOperationsClient Operations
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+@* The approval view of a waiting count (issue 12, Counts.Approve): counted, the system's quantity and the difference per
+   product and condition, the differing ones first; the reason, then "Onayla ve düzelt", "Yeniden say" or "İptal et".
+   A shelf or count that changed under the screen (the stamp) reloads it; an engine refusal leaves the count waiting. *@
+@if (stale)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-2">@CountTexts.StampChanged</MudAlert>
+}
+@if (review is null)
+{
+    @if (failure is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+}
+else
+{
+    <MudText Typo="Typo.h6" Class="mt-2 mb-1">Farklar</MudText>
+    <MudTable Items="review.Rows" Dense="true" Hover="false" T="CountReviewRow" Breakpoint="Breakpoint.Sm" Class="mb-2"
+              RowClassFunc="@((r, _) => r.Difference == 0 ? "count-same" : string.Empty)">
+        <HeaderContent>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Muhafaza</MudTh>
+            <MudTh>Sayılan</MudTh>
+            <MudTh>Sistem</MudTh>
+            <MudTh>Fark</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+            <MudTd DataLabel="Muhafaza">@context.ConditionName</MudTd>
+            <MudTd DataLabel="Sayılan">@SearchNames.Number(context.Counted) @context.BaseUnitName</MudTd>
+            <MudTd DataLabel="Sistem">@SearchNames.Number(context.System) @context.BaseUnitName</MudTd>
+            <MudTd DataLabel="Fark"><span class="@DifferenceClass(context.Difference)">@CountTexts.Difference(context.Difference)</span></MudTd>
+        </RowTemplate>
+    </MudTable>
+
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="6">
+            <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Error="@(OperationTexts.FieldError(failure, "reasonId") is not null)" ErrorText="@OperationTexts.FieldError(failure, "reasonId")">
+                @foreach (var reason in reasons)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <MudTextField T="string" @bind-Value="note" Label="@(Chosen is { RequiresNote: true } ? "Not (zorunlu)" : "Not")" MaxLength="200" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
+        </MudItem>
+    </MudGrid>
+}
+
+<OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+
+@if (review is not null)
+{
+    <div class="count-bar">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.FactCheck" Disabled="@(busy || reasonId is null)"
+                   OnClick="ApproveAsync">Onayla ve düzelt</MudButton>
+        <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Replay" Disabled="busy" OnClick="ReturnAsync">Yeniden say</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" Disabled="busy" OnClick="CancelAsync">İptal et</MudButton>
+    </div>
+}
+
+@code {
+    private static readonly string[] shownElsewhere = ["reasonId", "note"];
+
+    [Parameter, EditorRequired]
+    public Guid CountId { get; set; }
+
+    /// <summary>Raised after the count closed or went back to counting, with the count as it now stands (null: read it again).</summary>
+    [Parameter]
+    public EventCallback<CountDetail?> OnChanged { get; set; }
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private CountReview? review;
+    private IReadOnlyList<StockReasonInfo> reasons = [];
+    private Guid? reasonId;
+    private string? note;
+    private ApiResult? failure;
+    private bool stale;
+    private bool busy;
+
+    private StockReasonInfo? Chosen => reasons.FirstOrDefault(r => r.Id == reasonId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var reasonCall = Operations.GetReasonsAsync(StockReasonScope.CountDifference);
+        await LoadAsync();
+        reasons = (await reasonCall).Value ?? [];
+        reasonId = (reasons.FirstOrDefault(r => r.Name == "Sayım farkı") ?? reasons.FirstOrDefault())?.Id;
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Counts.GetReviewAsync(CountId);
+        review = result.Value;
+        failure = result.Succeeded ? null : result;
+    }
+
+    private static string DifferenceClass(decimal difference) => difference switch
+    {
+        < 0 => "count-short",
+        > 0 => "count-over",
+        _ => string.Empty,
+    };
+
+    private async Task ApproveAsync()
+    {
+        if (review is not { } shown || reasonId is not { } reason)
+        {
+            return;
+        }
+
+        var (shortages, surpluses) = (shown.Rows.Count(r => r.Difference < 0), shown.Rows.Count(r => r.Difference > 0));
+        var answer = await Dialogs.ShowMessageBoxAsync("Onayla ve düzelt", CountTexts.ApproveQuestion(shortages, surpluses), yesText: "Onayla", cancelText: "Vazgeç");
+        if (answer != true)
+        {
+            return;
+        }
+
+        busy = true;
+        stale = false;
+        var request = new ApproveCountRequest(null, shown.Stamp, reason, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        var result = await Counts.ApproveAsync(CountId, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (result.Value is { } approved)
+        {
+            keys.Succeeded();
+            Snackbar.Add(CountTexts.Approved(approved), Severity.Success);
+            await OnChanged.InvokeAsync(null);
+            return;
+        }
+
+        if (CountTexts.IsStale(result))
+        {
+            stale = true;
+            await LoadAsync();
+            return;
+        }
+
+        failure = result;
+        if (result.Fields.ContainsKey("count"))
+        {
+            await OnChanged.InvokeAsync(null);
+        }
+    }
+
+    private async Task ReturnAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<ReturnCountDialog>("Yeniden say", new DialogParameters { ["CountId"] = CountId },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: CountDetail returned })
+        {
+            Snackbar.Add("Sayım yeniden sayılmak üzere geri gönderildi; raf kilitli kalır.", Severity.Success);
+            await OnChanged.InvokeAsync(returned);
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        var answer = await Dialogs.ShowMessageBoxAsync("Sayımı iptal et", "Sayım iptal edilsin mi? Stok değişmez, raf kilidi kalkar; girilen satırlar kayıtta kalır.",
+            yesText: "İptal et", cancelText: "Vazgeç");
+        if (answer != true)
+        {
+            return;
+        }
+
+        busy = true;
+        var result = await Counts.CancelAsync(CountId, new CancelCountRequest(string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
+        busy = false;
+        if (result.Value is { } cancelled)
+        {
+            Snackbar.Add("Sayım iptal edildi; raf kilidi kalktı.", Severity.Success);
+            await OnChanged.InvokeAsync(cancelled);
+            return;
+        }
+
+        failure = result;
+    }
+}
