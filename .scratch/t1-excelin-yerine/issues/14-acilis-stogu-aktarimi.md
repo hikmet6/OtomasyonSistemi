@@ -35,3 +35,11 @@ ADR 0003 · GLOSSARY: Parti, Giriş Tarihi, Muhafaza Durumu
 **2026-12-08 — 11'den.** Açılış stoğu 11'in uçlarından geçmez: `IStockPosting` ile `OpeningBalance` + `DocumentKind.OpeningImport` olarak yazılır. 11'in Düzeltme girişi (`CountAdjustment`) "açılışta eksik kalmış" mal içindir; gerekçe tohumunda "Açılış stoğunda eksik kalmıştı" satırı var.
 
 **2026-12-09 — 12'den.** Açılış stoğu sayıma dokunmaz; `OpeningBalance` yolundan gider. Açılıştan sonraki doğrulama, Raf Sayımı › Sayılmamış raflar listesidir (`GET /api/counts/uncounted?branchId=`, varsayılan "hiç sayılmamış ve stoklu"). İlerleme sayacı "48 stoklu raftan 12'si sayıldı" diye okunur. Açılıştaki bir hatayı sayımla düzeltirken gerekçe olarak "Açılış stoğundaki hata" seçilir (`CountDifference` tohumu). Aktarım, açık sayımı olan (kilitli) rafa yazamaz: motor kilit iletisiyle reddeder.
+
+**2026-12-09 — 13'ten.**
+- **Motor hazır.** Açılış stoğu şablonu, `Otomasyon.Infrastructure/Excel` içinde bir `IImportTemplate` olarak eklenir ve Inventory'de `AddScoped<IImportTemplate, …>` ile kaydedilir. Uçlar, ekran (`/excel`), deneme, hata raporu ve dosya özeti (hash) bağı kendiliğinden gelir.
+- **Kimlik ve parça.** `ImportContext.ImportId` dosya özeti, şablon ve firmadan türetilir; aynı dosya her yüklemede aynı kimliği verir. Parça anahtarı olarak `import-{ImportId}-{parça}` kullanın. `BatchSize` varsayılanı 500; `IStockPosting`'in çağrı başına 2000 satır ve tek lokasyon sınırına göre seçin.
+- **Kalıp.** `ValidateAsync` hiçbir şey yazmaz; `ApplyAsync` parçayı tek transaction'da yazar. Dosya içi tekrar için `KeyOf` ya da `ImportContext.TryClaim`/`SameAs` kullanılır. Kip yok sayılacaksa `SupportsUpdate => false` (raf şablonu gibi). Hücre okuma yardımcıları: `ExcelValue.TryDecimal` (`1,5` ve `1.5`), `TryBoolean`, `Upper`.
+- **Ortak yazıcılar.** Eksik kart 14'te açılmaz; önce Ürün kartları şablonuyla (`ProductWriter.CreateManyAsync`) açılır. Eksik raf için önce Raflar şablonu kullanılır.
+- **Açılışın ikinci kez çalışması.** 13'te karar verilmedi; 14'ün triage'ında karar verilir. Aynı dosyanın ikinci yüklemesi aynı `ImportId`'yi ve dolayısıyla aynı parça anahtarlarını verir.
+- **Ölçüm.** Kart şablonu 50.000 satırı 19,9 s'de yazdı (ADR 0011).

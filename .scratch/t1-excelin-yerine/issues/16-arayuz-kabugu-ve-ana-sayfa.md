@@ -43,3 +43,5 @@ ADR 0004 · GLOSSARY: Kanal
   Onay bekleyen sayım rafı kilitli tutar; bu yüzden kutucuk bunu öne çıkarmalı.
 - **Ana sayfa.** "Raf Sayımı" kutucuğu `/sayim`'a gider; Onay bekleyenler sekmesi yalnız `Counts.Approve` olana görünür. Sayım Farkları `/sayim/farklar`'dadır.
 - **16b (kamera).** Raf kutusu (`BinPicker`) `B:LOKASYON:RAF` metnini zaten çözüyor; kamera düğmesi bu kutunun yanına konur. Raf Sayımı'ndaki "Başla" kutusu ile Sayım Farkları'ndaki raf süzgeci aynı bileşeni kullanır. Sayma ekranında ürün kutusu barkod okuyucunun Enter'ıyla çalışır (`ProductPicker`).
+
+**2026-12-09 — 13'ten.** Menüde "Excel" grubu var, yalnız en az bir `*.Import` izni olana görünür; içinde "Excel İçe Aktar" (`/excel`, `?sablon=` ile şablon önceden seçilir). Ana sayfada Excel kutucuğu yok. Dosya seçimi `InputFile` ile yapılıyor (MudBlazor 9.14'te `MudFileUpload` + `ActivatorContent` derlenmedi). İndirme `IFileDownloader` arayüzünden (Web.Ui) geçer; tarayıcıda `wwwroot/js/download.js`. Masaüstü uygulaması kendi uyarlamasını yazar. Excel sayfası bilgisayar sayfasıdır; telefon önceliği yok.

@@ -212,6 +212,18 @@ Bir **Sayım**da ürün ve muhafaza durumu başına sayılan ile sistem miktarı
 **Sayım Görevi** (Count task):
 Toplamada "bulunamadı" gibi bir durumdan sonra bir **Raf**ın sayılması için açılan iş.
 
+## Veri aktarımı
+
+**İçe Aktarım Şablonu** (Import template):
+Bir listeyi Excel'den yüklemek için indirilen `.xlsx` dosyası: ilk sayfada Türkçe sütun başlıkları, ikinci sayfada açıklama ve örnek. Sütunlar başlık adıyla eşlenir, sıra serbesttir. Şablon kayıt silmez; güncellemede boş hücre eski değere dokunmaz (ADR 0011).
+
+**Deneme Modu** (Dry run):
+İçe aktarımın ilk aşaması: dosya okunur, her satır doğrulanır ve satır bazında Yeni / Güncellenecek / Aynı / Hatalı raporu çıkar; veritabanına hiçbir şey yazılmaz. "Onayla ve yaz" yalnız hatasız bir denemeden sonra ve aynı dosyayla çalışır (ADR 0011).
+_Avoid_: önizleme, simülasyon
+
+**Doğal Anahtar** (Natural key):
+İçe aktarımda bir satırın hangi kayda karşılık geldiğini söyleyen, kullanıcının yazdığı alanlar. **Stok Kartı** için `(Marka, Tam kod)`; **İç Kod** yalnız güncellemede ikinci anahtardır. **Raf** için `(Lokasyon kodu, Raf kodu)`, **Cari** için kod, **Ana Kod** için `(Kategori, ana kod)`. Aynı doğal anahtar dosyada iki kez geçerse ikinci satır hatalıdır.
+
 ## Yetki
 
 **Rol** (Role):

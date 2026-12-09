@@ -351,3 +351,48 @@ Brif: `.superpowers/sdd/execution-plan/task-12-brief.md`, "Denetleyici kararı (
 - **Kilit sırası.** Önce raf (XLOCK), sonra sayım satırı. Onayda motor rafa S kilidi alır; kanca önce sayıma X, sonra rafa X alır. İki onayın çakışmasını motorun deadlock yeniden denemesi çözer; yarışı kaybeden onay sayımın yeni durumundan yanıtlanır.
 - **Test kapsamı.** Ekranların otomatik testi yok (16a kararı). Saf yardımcıların birim testi var (`CountTextsTests`, `CountFlowTests`). Kabul tarayıcıda, rapordaki C-1…C-19 adımlarıyla yapılır.
 - **Devir notları.** Issue 12'nin 2026-12-09 notunda (T2); ayrıca 13, 14, 15, 16 (16b dahil) ve 17'nin notlarında. 08, 09, 10 ve 11'e "12'de kapandı" notu eklendi.
+
+## Task 13: Excel içe ve dışa aktarım
+
+Brif: `.superpowers/sdd/execution-plan/task-13-brief.md`, "Denetleyici kararı (2026-12-09)" dahil. Rapor: `.superpowers/sdd/execution-plan/task-13-report.md`. Commit'ler `c9efe9a..`, "Issue 13 step 0–15" başlıklarıyla. Karar kaydı: ADR 0011.
+
+### Denetleyici notları
+
+- **S1 = b, S2 = b (sahibe sorulmadı).** Kip yükleme başına seçilir; varsayılan "Yalnız yeni kayıt ekle". Güncelleme yalnız dolu hücreleri yazar, hiçbir şeyi silmez; kilitli alan hatalı satırdır. Bilinmeyen marka yalnız "Onayla ve yaz" ile açılır; kategori, birim, lokasyon ve tedarikçi hiç açılmaz.
+- **Motor.** `Otomasyon.Infrastructure/Excel`:
+  - `ExcelSheetReader`: güvenli okuma, kıvrılmış başlık eşleme.
+  - `ExcelBuilder`: şablon, hata raporu ve dışa aktarım dosyası.
+  - `ImportEngine`: deneme, özet bağı, firma başına tek yazma, parça parça yazma.
+  - `ExportEngine` ve `IExportSource`.
+
+  Sözleşmeler `SharedKernel/Excel`'de (`ImportReport`, `ImportTexts`, `ExcelLimits`). ClosedXML 0.105.1; SixLabors.Fonts 1.0.1'e sabitlendi.
+- **Adımlar.**
+  0. ClosedXML ölçümü.
+  1. Okuyucu.
+  2. Dosya yazıcı.
+  3. Motor.
+  4. Uçlar.
+  5. Raflar şablonu.
+  6. Cariler ve kayış profilleri.
+  7. `ProductWriter.CreateManyAsync` ve blok sayaç.
+  8. Ürün kartları (8a), ana kodlar (8b), min/maks (8c).
+  9. Sözlük, sınıf ilişkileri ve ana kod eşleri.
+  10. Kart istisnaları ve eşdeğer grupları.
+  11. Her liste için dışa aktarım.
+  12. Ekranlar ve ölçüm: `/excel` (12a), "Excel'e aktar" düğmeleri (12b), `ExcelImportBenchmark` (12c).
+  13. İzin ve rol testleri.
+  14. Sağlamlık testleri.
+  15. Belgeler.
+- **Kurallar ekranlardan çıkarıldı.** Şablonlar ekranın kurallarını paylaşır:
+  - `AffixWriter`,
+  - `EquivalenceTableRules`,
+  - `EquivalenceExceptionRules`,
+  - dışa aktarım için ekranların `QueryAsync`/`*RowsAsync` sorguları.
+
+  Uçlar bunları kullanacak şekilde değişti; davranış aynı kaldı.
+- **Ölçüm.** Hepsi eşiğin altında:
+  - 50.000 kartlık deneme 2,2 s, yazma 19,9 s, dışa aktarım 10,7 s.
+  - 08 R1: 36 ms. 08 R3: kilit altında 3,2 ms.
+  - 12'nin sınırları: Sayılmamış raflar 4–6 ms, inceleme 22–26 ms, 500 farkın onayı tek hareketle ~490 ms.
+- **Test kapsamı.** Ekranların otomatik testi yok (16a kararı). `ImportTexts`'in birim testi var. Kabul tarayıcıda yapılır: brifteki C-1…C-14 adımları, rapordaki dev veritabanı hazırlığı ve `test-data/task-13/` örnek dosyalarıyla.
+- **Devir notları.** 14, 15, 16 ve 17'nin 2026-12-09 notlarında. 06, 07, 08 ve 09'a "13'te kapandı" notu eklendi.

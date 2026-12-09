@@ -75,3 +75,7 @@ ADR 0002 · GLOSSARY: Eşdeğer, Koşullu Eşdeğer, Satılabilir Stok
 **2026-12-08 — 11'de kapandı.** 11'e devredilen işler bitti. Stok formları ürün seçerken `ProductSearchBox`, `GET /api/search/resolve` ve `LocationPreference`'ı, raf seçerken `GET /api/bins/resolve`'u ve Raf Sorgula'nın iletilerini kullanıyor. Yeni bir arama ya da raf çözümü yazılmadı. 11'in yazdığı stok Ürün Ara ve Raf Sorgula'da hemen görünüyor. Dev tohum ucu bırakıldı (yalnız Development ve Yönetici). Tohumun belgesiz ayırması Ayrılanlar listesinde görünmez (ADR 0009).
 
 **2026-12-09 — 12'den.** Raf Sorgula sayımdaki rafı işaretler: "Sayımda" çipi ve "Bu raf sayımda; mal girişi ve çıkışı kilitli." ipucu (`BinInfo.CountLocked`). Raf Sorgula kör değildir: sayım sürerken de rafın miktarını gösterir. Körlük sayım ekranının kuralıdır (ADR 0010).
+
+**2026-12-09 — 13'te kapandı: R1 ve R3 ölçüldü, ikisi de bugünkü ölçekte sorun değil.** Ölçüm `ExcelImportBenchmark`'ta (Excel'le yazılmış 50.000 kart). Düzeltme kodu yazılmadı.
+- **R1.** 61.000 stok satırında `GetStockedAsync`'in sorgusu medyan 36 ms sürdü (eşik 150 ms). Metin katmanı 50.000 kart tutan "sabit bilyalı" araması HTTP'de medyan 86 ms sürdü. Dar indeks gerekmedi.
+- **R3.** Sürüklenme denetimi 50.000 kart ve 25.397 ana kodla toplam 86 ms sürdü; okuma kilidi altındaki karşılaştırma medyan 3,2 ms, en çok 4,4 ms (eşik 500 ms). Kategori başına karşılaştırma gerekmedi.

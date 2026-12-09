@@ -36,3 +36,35 @@ PDF/Excel kütüphaneleri: ClosedXML (MIT). QuestPDF lisans riski nedeniyle kull
 **2026-12-08 — 11'den.** Alış girişi ve Düzeltme girişi `ProductWriter`'a dokunmaz. Excel içe aktarımı 11'in `OperationRules`/`StockOperations` yolunu kullanmak zorunda değil, kendi akışı olabilir. Kullanacaksa tek lokasyon kuralına ve işlem anahtarına (en çok 64 karakter, aynı gövde = aynı sonuç) uymalıdır.
 
 **2026-12-09 — 12'den.** Sayım Farkları raporunun satır tipi hazır: `CountDifferenceRow`, `GET /api/counts/differences`, izin `Inventory.Counts.Differences`; fiyat ve maliyet taşımaz. Excel'e aktarım bu ucu sayfa sayfa (`take` ≤ 200) okuyabilir. Sayım satırının içe aktarımı (sayım listesini Excel'den yüklemek) kapsamda değil. Gerekirse `POST /api/counts/{id}/lines` kullanılır; satır kimliği istemcinindir ve tekrarı tek satır yapar.
+
+**2026-12-09 — uygulandı (commit `c9efe9a..`, "Issue 13 step 0–15"; karar kaydı ADR 0011).**
+- **S1 = b ve S2 = b (denetleyici kararı, sahibe sorulmadı).** Kip yükleme başına seçilir. Varsayılan "Yalnız yeni kayıt ekle"dir. "Var olanı da güncelle" yalnız dolu hücreleri yazar, hiçbir şeyi silmez; kilitli alanı değiştiren satır hatalıdır. Bilinmeyen marka yalnız "Onayla ve yaz" ile açılır ve deneme "n yeni marka açılacak: …" notunu verir. Kategori, birim, lokasyon ve tedarikçi hiçbir zaman açılmaz.
+- **Akış.** Menüde "Excel" grubu ve `/excel` sayfası (Excel İçe Aktar) var. Kullanıcı şablonu indirir, dosyayı yükler, kipi seçer ve **Dene**'ye basar. Rapor özet çiplerini, uyarıları, notları, ilk 200 hatayı ve "Hata raporunu indir" düğmesini gösterir. **Onayla ve yaz** yalnız hatasız denemeden sonra ve aynı dosya özetiyle çalışır. Uçlar:
+  - `GET /api/excel/templates`, `GET /api/excel/templates/{şablon}/file`,
+  - `POST /api/excel/imports/{şablon}` (`commit`, `expectedHash`, `mode`), `POST /api/excel/imports/{şablon}/error-report`,
+  - `GET /api/excel/exports`, `GET /api/excel/exports/{anahtar}`.
+- **On bir şablon.** `urun-kartlari`, `min-maks`, `ana-kodlar` (`?categoryId=`, sütunlar kategorinin özellikleri), `kayis-profilleri`, `ek-kod-sozlugu`, `sinif-iliskileri`, `ana-kod-esleri`, `kart-istisnalari`, `esdeger-gruplari`, `cariler`, `raflar`. Kartlar `ProductWriter.CreateManyAsync` ile 500'lük parçalarla yazılır; iç kod kategori başına blok olarak ayrılır (50.000 numara 27 ms, satır başına yol 10,3 s).
+- **Dışa aktarım.** 21 liste ve 20 liste sayfasında "Excel'e aktar" düğmesi var. Kaynak ekranın kendi sorgusunu okur. Liste hem `*.Export` hem görüntüleme iznini ister. Fiyat (`Inventory.Price.View`) ve KVKK sütunları (`Parties.Parties.Details`) izni olmayana hiç yazılmaz. 100.000 satırı aşan liste 400 alır.
+- **İzinler.** Altı özellik, her biri `Import` ve `Export`:
+
+  | Özellik | Anahtarlar | Şablonlar |
+  |---|---|---|
+  | Ürün kartları | `Catalog.Products.Import/Export` | ürün kartları, min/maks |
+  | Tanımlar | `Catalog.Definitions.Import/Export` | ana kodlar, kayış profilleri |
+  | Eşdeğerlik | `Catalog.Equivalence.Import/Export` | ek kod sözlüğü, sınıf ilişkileri, ana kod eşleri |
+  | Eşdeğerlik istisnaları | `Catalog.EquivalenceExceptions.Import/Export` | kart istisnaları, eşdeğer grupları |
+  | Cariler | `Parties.Parties.Import/Export` | cariler |
+  | Raflar | `Inventory.Bins.Import/Export` | raflar |
+
+  `Import` yalnız Yönetici'dedir; `Export` Şube Sorumlusu'nda da vardır. Ayarlar Roller'den değişir. Stok tarafındaki diğer listeler (lokasyonlar, ayırmalar, sayımlar, sayım farkları, muhafaza durumları, gerekçeler) da `Inventory.Bins.Export` ile aktarılır.
+- **Ölçüm** (`ExcelImportBenchmark`, LocalDB, 50.000 kart):
+
+  | Ölçüm | Sonuç | Eşik |
+  |---|---|---|
+  | Deneme | 2,2 s (karışık dosyada 4,9 s) | ≤ 60 s |
+  | Yazma | 19,9 s (100 parça × ~200 ms) | ≤ 180 s |
+  | Dışa aktarım | 10,7 s, en çok 109 MB yönetilen bellek artışı | ≤ 30 s, ≤ 500 MB |
+
+  08 R1 ve R3 ile 12'nin üç sınırı da eşiğin altında (aşağıdaki "13'te kapandı" notları).
+- **13 ile 14 arasındaki çizgi.** 13 stok yazmaz. 14 yalnız "Açılış stoğu" şablonunu ve `IStockPosting` yazımını ekler.
+- **Kabul.** Tarayıcı adımları (C-1…C-14) denetleyicide. Örnek dosyalar `.superpowers/sdd/execution-plan/test-data/task-13/`'te. Rapor: `.superpowers/sdd/execution-plan/task-13-report.md`.

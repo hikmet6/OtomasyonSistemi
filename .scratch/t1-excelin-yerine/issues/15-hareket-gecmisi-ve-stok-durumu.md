@@ -42,3 +42,10 @@ GLOSSARY: Hareket, Muhafaza Durumu, Alan
 - **Hareket Geçmişi.** Sayımın hareketi `StockMovements (DocumentKind = CountSession, DocumentId = sayım)` ile bulunur; ayrıntı `/sayim/{id}`'dir.
 - **Ters hareket.** Sayım hareketinin ters çevrilmesi `CountResults`'ı değiştirmez: sonuç, onay anının kaydıdır. Ters çevirme kilitli bir rafa yazamaz.
 - **Stok Durumu kör değildir.** Sayım sürerken `Stock.View` olan kullanıcı rafın miktarını görür (seçilen varsayılan 8). İstenirse kilitli rafın miktarı `Counts.Approve` olmayanlardan gizlenir; tek okuma noktası rafın içeriği ucudur.
+
+**2026-12-09 — 13'ten.**
+- **Dışa aktarım kalıbı.** Bir rapor Excel'e şöyle aktarılır: modülde bir `IExportSource` (ya da `ListExportSource`) yazılır ve `AddSingleton`/`AddScoped<IExportSource, …>` ile kaydedilir. Kaynak; anahtar, başlık, `ExportPermission`, `ViewPermission`, sütunlar (izin isteyen sütun izni olmayana hiç yazılmaz) ve sayfa okumasıyla tanımlanır. Ekran `ExcelExportButton`'u (`Key`, `Permission`, `Query`) ekler.
+- **Aynı sorgu.** Kaynak ekranın kendi sorgusunu okur (çıkarılmış `QueryAsync`/`*RowsAsync` ya da servis sayfalaması). Hareket Geçmişi (`CountSession` bağı dahil) ve Stok Durumu böylece tek tanımla aktarılır.
+- **Sınırlar.** `ExcelBuilder` en çok 100.000 satır yazar; aşan liste 400 ("Çok fazla satır; filtreyi daraltın."). Metin her zaman metin hücresidir (formül enjeksiyonu yok). Dosya adı `<Liste> yyyy-MM-dd.xlsx`.
+- **İzin.** 15'in raporları için yeni `*.Export` anahtarı gerekiyorsa 13'ün kalıbıyla (Şube Sorumlusu başlangıç rolü) eklenir; bugün stok listeleri `Inventory.Bins.Export` kullanıyor.
+- **Açık iş.** Liste sayfalarındaki "Excel'e aktar" düğmesi ekrandaki süzgeçleri henüz göndermiyor (`Query` boş); uç süzgeçleri kabul ediyor.
