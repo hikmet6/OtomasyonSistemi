@@ -24,6 +24,7 @@ internal sealed partial class CountService(
     ICompanyDirectory company,
     IUserDirectory users,
     BinAccess access,
+    ICurrentUser user,
     IOptionsMonitor<CountLockOptions> countLock,
     TimeProvider clock)
 {

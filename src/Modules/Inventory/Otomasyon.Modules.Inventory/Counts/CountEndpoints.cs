@@ -19,6 +19,9 @@ internal static class CountEndpoints
         api.MapGet("/counts/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/counts/uncounted", UncountedAsync).RequireAuthorization(view);
         api.MapGet("/counts/{id:guid}", DetailAsync).RequireAuthorization(view);
+        api.MapPost("/counts/{id:guid}/lines", AddLinesAsync).RequireAuthorization(perform);
+        api.MapPut("/counts/{id:guid}/lines/{lineId:guid}", ChangeLineAsync).RequireAuthorization(perform);
+        api.MapDelete("/counts/{id:guid}/lines/{lineId:guid}", DeleteLineAsync).RequireAuthorization(perform);
     }
 
     private static async Task<IResult> StartAsync(StartCountRequest request, CountService counts, CancellationToken cancellationToken)
@@ -45,6 +48,25 @@ internal static class CountEndpoints
     {
         var (list, problem) = await counts.UncountedAsync(branchId, olderThanDays, includeEmpty, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(list);
+    }
+
+    private static async Task<IResult> AddLinesAsync(Guid id, AddCountLinesRequest request, CountService counts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await counts.AddLinesAsync(id, request, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> ChangeLineAsync(
+        Guid id, Guid lineId, ChangeCountLineRequest request, CountService counts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await counts.ChangeLineAsync(id, lineId, request, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> DeleteLineAsync(Guid id, Guid lineId, CountService counts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await counts.DeleteLineAsync(id, lineId, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
     }
 
     private static async Task<IResult> DetailAsync(Guid id, CountService counts, CancellationToken cancellationToken)
