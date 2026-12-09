@@ -50,6 +50,13 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
         return baseCode;
     }
 
+    /// <summary>Checks a change of a tracked base code (with its values and belt) and applies it without saving (issue 13: an import saves a part at once).</summary>
+    public Task<WriteError?> ChangeAsync(BaseCode tracked, SaveBaseCodeRequest request, CancellationToken cancellationToken) =>
+        ApplyAsync(request, tracked, cancellationToken);
+
+    /// <summary>Saves what <see cref="AddAsync"/> and <see cref="ChangeAsync"/> left in the context; a code taken meanwhile is a field error.</summary>
+    public Task<WriteError?> SaveTrackedAsync(CancellationToken cancellationToken) => WriterSaves.SaveUniqueAsync(db, cancellationToken, DuplicateCode);
+
     public async Task<WriteResult<BaseCode>> UpdateAsync(Guid id, SaveBaseCodeRequest request, CancellationToken cancellationToken)
     {
         var baseCode = await db.BaseCodes.Include(b => b.Values).Include(b => b.Belt).SingleOrDefaultAsync(b => b.Id == id, cancellationToken);

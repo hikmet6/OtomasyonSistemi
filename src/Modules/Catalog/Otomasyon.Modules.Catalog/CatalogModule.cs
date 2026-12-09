@@ -95,6 +95,7 @@ public static class CatalogModule
         services.AddScoped<BeltProfileWriter>();
         services.AddScoped<IImportTemplate, BeltProfileImportTemplate>();
         services.AddScoped<IImportTemplate, Excel.ProductImportTemplate>();
+        services.AddScoped<IImportTemplate, Excel.BaseCodeImportTemplate>();
 
         return services;
     }
