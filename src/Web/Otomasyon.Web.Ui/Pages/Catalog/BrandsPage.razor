@@ -10,6 +10,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
         <MudText Typo="Typo.h4">Markalar</MudText>
         <MudSpacer />
+        <ExcelExportButton Key="markalar" Permission="@CatalogPermissions.DefinitionsExport" />
         @if (canManage(auth.User))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"

@@ -15,6 +15,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Raflar</MudText>
         <MudSpacer />
+        <ExcelExportButton Key="raflar" Permission="@InventoryPermissions.BinsExport" ImportKey="raflar" ImportPermission="@InventoryPermissions.BinsImport" />
         @if (CanChange(auth.User) && !isPhone)
         {
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlaylistAdd"

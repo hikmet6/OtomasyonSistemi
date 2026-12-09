@@ -1,0 +1,78 @@
+@inject IExcelClient Excel
+@inject IFileDownloader Downloader
+@inject ISnackbar Snackbar
+
+@* "Excel'e aktar" (issue 13): hidden without the list's export permission; disabled while the file is made. *@
+<AuthorizeView Context="auth">
+    @if (ImportKey is not null && ImportPermission is not null && auth.User.HasPermission(ImportPermission))
+    {
+        <MudButton Variant="Variant.Text" Href="@($"/excel?sablon={ImportKey}")" StartIcon="@Icons.Material.Filled.UploadFile" Class="ml-2">Excel'den içe aktar</MudButton>
+    }
+    @if (auth.User.HasPermission(Permission))
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.FileDownload"
+                   Disabled="busy" OnClick="ExportAsync" Class="ml-2">
+            @if (busy)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                <span>Hazırlanıyor…</span>
+            }
+            else
+            {
+                <span>@Label</span>
+            }
+        </MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    /// <summary>The export source's key (<c>/api/excel/exports/{Key}</c>).</summary>
+    [Parameter, EditorRequired]
+    public string Key { get; set; } = string.Empty;
+
+    /// <summary>The list's <c>*.Export</c> permission.</summary>
+    [Parameter, EditorRequired]
+    public string Permission { get; set; } = string.Empty;
+
+    /// <summary>The screen's current filters as a query string (without '?'), so the file holds what the list shows.</summary>
+    [Parameter]
+    public Func<string?>? Query { get; set; }
+
+    [Parameter]
+    public string Label { get; set; } = "Excel'e aktar";
+
+    /// <summary>The import template of the same list: a link to the hub with it chosen, for holders of <see cref="ImportPermission"/>.</summary>
+    [Parameter]
+    public string? ImportKey { get; set; }
+
+    [Parameter]
+    public string? ImportPermission { get; set; }
+
+    private bool busy;
+
+    private async Task ExportAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var result = await Excel.ExportAsync(Key, Query?.Invoke());
+            if (result.Succeeded)
+            {
+                await Downloader.DownloadAsync(result.Value!.FileName, result.Value.Content, ExcelFile.ContentType);
+            }
+            else
+            {
+                Snackbar.Add(result.ErrorText, Severity.Error);
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

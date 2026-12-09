@@ -10,6 +10,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
         <MudText Typo="Typo.h4">Ana Kodlar</MudText>
         <MudSpacer />
+        <ExcelExportButton Key="ana-kodlar" Permission="@CatalogPermissions.DefinitionsExport" ImportKey="ana-kodlar" ImportPermission="@CatalogPermissions.DefinitionsImport" />
         @if (canManage(auth.User))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"

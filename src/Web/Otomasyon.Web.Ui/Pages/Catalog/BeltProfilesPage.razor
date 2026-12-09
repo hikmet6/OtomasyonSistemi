@@ -10,6 +10,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Kayış Profilleri</MudText>
         <MudSpacer />
+        <ExcelExportButton Key="kayis-profilleri" Permission="@CatalogPermissions.DefinitionsExport" ImportKey="kayis-profilleri" ImportPermission="@CatalogPermissions.DefinitionsImport" />
         @if (canManage(auth.User))
         {
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlaylistAdd" Disabled="busy"

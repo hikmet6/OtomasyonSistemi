@@ -10,6 +10,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Kart İstisnaları</MudText>
         <MudSpacer />
+        <ExcelExportButton Key="kart-istisnalari" Permission="@CatalogPermissions.EquivalenceExceptionsExport" ImportKey="kart-istisnalari" ImportPermission="@CatalogPermissions.EquivalenceExceptionsImport" />
         @if (canManage(auth.User))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => ShowAsync(null)">Yeni istisna</MudButton>

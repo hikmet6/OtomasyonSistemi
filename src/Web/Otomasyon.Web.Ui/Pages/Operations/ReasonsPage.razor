@@ -10,6 +10,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
         <MudText Typo="Typo.h4">Gerekçeler</MudText>
         <MudSpacer />
+        <ExcelExportButton Key="gerekceler" Permission="@InventoryPermissions.BinsExport" />
         @if (auth.User.HasPermission(InventoryPermissions.ReasonsManage))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="CreateAsync">Yeni gerekçe</MudButton>

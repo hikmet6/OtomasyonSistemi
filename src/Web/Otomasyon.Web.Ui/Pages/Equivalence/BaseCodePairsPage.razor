@@ -12,6 +12,7 @@
         <MudText Typo="Typo.h4">Ana Kod Eşleri</MudText>
         <RecomputeBadge @ref="badge" Finished="LoadAsync" />
         <MudSpacer />
+        <ExcelExportButton Key="ana-kod-esleri" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="ana-kod-esleri" ImportPermission="@CatalogPermissions.EquivalenceImport" />
         <CategorySelect Categories="categories" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Clearable="true" Style="min-width: 220px" />
     </MudStack>
 

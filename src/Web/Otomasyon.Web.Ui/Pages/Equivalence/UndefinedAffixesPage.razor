@@ -12,6 +12,7 @@
         <MudText Typo="Typo.h4">Tanımsız Ekler</MudText>
         <RecomputeBadge @ref="badge" Finished="LoadAsync" />
         <MudSpacer />
+        <ExcelExportButton Key="tanimsiz-ekler" Permission="@CatalogPermissions.EquivalenceExport" />
         <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250" Label="Ara" Clearable="true"
                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 180px" />
         <CategorySelect Categories="roots" Value="rootId" ValueChanged="OnRootChangedAsync" Label="Kök kategori" Clearable="true" Style="min-width: 200px" />

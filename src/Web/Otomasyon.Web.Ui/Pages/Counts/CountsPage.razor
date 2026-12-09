@@ -9,7 +9,11 @@
 <PageTitle>Raf Sayımı</PageTitle>
 
 <AuthorizeView Context="auth">
-    <MudText Typo="Typo.h4" Class="mb-3">Raf Sayımı</MudText>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.h4">Raf Sayımı</MudText>
+        <MudSpacer />
+        <ExcelExportButton Key="sayimlar" Permission="@InventoryPermissions.BinsExport" />
+    </MudStack>
 
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">

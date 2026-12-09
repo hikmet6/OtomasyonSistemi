@@ -8,7 +8,15 @@
 @* Sayım Farkları (issue 12): what approved counts changed, the latest first; no price or cost. *@
 <PageTitle>Sayım Farkları</PageTitle>
 
-<MudText Typo="Typo.h4" Class="mb-3">Sayım Farkları</MudText>
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+
+    <MudText Typo="Typo.h4">Sayım Farkları</MudText>
+
+    <MudSpacer />
+
+    <ExcelExportButton Key="sayim-farklari" Permission="@InventoryPermissions.BinsExport" />
+
+</MudStack>
 
 <MudGrid Spacing="2" Class="mb-1">
     <MudItem xs="12" sm="4" md="3">

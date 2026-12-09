@@ -13,6 +13,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
         <MudText Typo="Typo.h4">Muhafaza Durumları</MudText>
         <MudSpacer />
+        <ExcelExportButton Key="muhafaza-durumlari" Permission="@InventoryPermissions.BinsExport" />
         @if (CanManage(auth.User) && !isPhone)
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"

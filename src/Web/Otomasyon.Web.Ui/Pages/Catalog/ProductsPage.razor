@@ -10,6 +10,8 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
         <MudText Typo="Typo.h4">Ürün Kartları</MudText>
         <MudSpacer />
+        <ExcelExportButton Key="urun-kartlari" Permission="@CatalogPermissions.ProductsExport" ImportKey="urun-kartlari" ImportPermission="@CatalogPermissions.ProductsImport" />
+        <ExcelExportButton Key="min-maks" Permission="@CatalogPermissions.ProductsExport" Label="Min-maks'ı aktar" ImportKey="min-maks" ImportPermission="@CatalogPermissions.ProductsImport" />
         @if (canManage(auth.User))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"

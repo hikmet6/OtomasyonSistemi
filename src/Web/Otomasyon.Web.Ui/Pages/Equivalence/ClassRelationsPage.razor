@@ -10,6 +10,8 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Sınıf İlişkileri</MudText>
         <RecomputeBadge />
+        <MudSpacer />
+        <ExcelExportButton Key="sinif-iliskileri" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="sinif-iliskileri" ImportPermission="@CatalogPermissions.EquivalenceImport" />
     </MudStack>
 
     <MudText Typo="Typo.body2" Class="mb-3">
