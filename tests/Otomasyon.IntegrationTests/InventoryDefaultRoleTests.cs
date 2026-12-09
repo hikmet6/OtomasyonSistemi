@@ -8,7 +8,7 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// The inventory permissions reach the starting roles the owner chose: bins (issue 09, S5: only the branch manager opens
-/// bins), stock (issue 10) and the operation keys of issue 11.
+/// bins), stock (issue 10), the operation keys of issue 11 and the count keys of issue 12.
 /// </summary>
 public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
@@ -79,8 +79,18 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         { InventoryPermissions.ReasonsManage, [StartingRoles.BranchManager] },
     };
 
+    /// <summary>The starting roles of the issue 12 keys: a warehouse worker counts, the branch manager approves and reads the report.</summary>
+    public static TheoryData<string, string[]> CountRoles => new()
+    {
+        { InventoryPermissions.CountsView, [StartingRoles.BranchManager, StartingRoles.Sales, StartingRoles.Warehouse] },
+        { InventoryPermissions.CountsPerform, [StartingRoles.BranchManager, StartingRoles.Warehouse] },
+        { InventoryPermissions.CountsApprove, [StartingRoles.BranchManager] },
+        { InventoryPermissions.CountsDifferences, [StartingRoles.BranchManager] },
+    };
+
     [Theory]
     [MemberData(nameof(OperationRoles))]
+    [MemberData(nameof(CountRoles))]
     public async Task Each_operation_permission_reaches_exactly_its_starting_roles_on_every_channel(string key, string[] roles)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
@@ -104,6 +114,16 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
 
         Assert.Equal(16, keys.Distinct().Count());
         Assert.All(keys, key => Assert.Single(factory.Services.GetServices<PermissionDefinition>(), d => d.Key == key));
+    }
+
+    [Fact]
+    public void The_count_table_names_every_issue_12_key_once()
+    {
+        var keys = CountRoles.Select(row => row.Data.Item1).ToList();
+
+        Assert.Equal(4, keys.Distinct().Count());
+        Assert.All(keys, key => Assert.Single(factory.Services.GetServices<PermissionDefinition>(), d => d.Key == key));
+        Assert.All(keys, key => Assert.StartsWith("Inventory.Counts.", key, StringComparison.Ordinal));
     }
 
     private static async Task<RoleSummary> RoleAsync(HttpClient admin, string name)
