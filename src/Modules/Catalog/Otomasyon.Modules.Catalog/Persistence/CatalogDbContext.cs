@@ -77,10 +77,36 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
         }
     }
 
-    private async Task<int?> TakeNumberAsync(Guid categoryId, CancellationToken cancellationToken)
+    /// <summary>
+    /// <paramref name="count"/> numbers of a category in one statement (issue 13's bulk write): the counter moves by the
+    /// count under its row lock and the block below the new value is the caller's. Outside a transaction the block is
+    /// taken for good: when the cards are not saved, their numbers are skipped (gaps), never given twice.
+    /// </summary>
+    public async Task<IReadOnlyList<int>> NextNumbersAsync(Guid categoryId, int count, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        await Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            if (await TakeNumberAsync(categoryId, cancellationToken, count) is not { } last)
+            {
+                await AddCounterAsync(categoryId, cancellationToken);
+                last = await TakeNumberAsync(categoryId, cancellationToken, count)
+                    ?? throw new InvalidOperationException($"Category {categoryId} has no counter row.");
+            }
+
+            return [.. Enumerable.Range(last - count + 1, count)];
+        }
+        finally
+        {
+            await Database.CloseConnectionAsync();
+        }
+    }
+
+    private async Task<int?> TakeNumberAsync(Guid categoryId, CancellationToken cancellationToken, int count = 1)
     {
         await using var command = CounterCommand(
-            $"UPDATE [{Schema}].[CategoryCounters] SET [LastNumber] = [LastNumber] + 1 OUTPUT inserted.[LastNumber] WHERE [CategoryId] = @id",
+            $"UPDATE [{Schema}].[CategoryCounters] SET [LastNumber] = [LastNumber] + {count.ToString(CultureInfo.InvariantCulture)} OUTPUT inserted.[LastNumber] WHERE [CategoryId] = @id",
             categoryId);
         var number = await command.ExecuteScalarAsync(cancellationToken);
         return number is null ? null : Convert.ToInt32(number, CultureInfo.InvariantCulture);

@@ -20,7 +20,9 @@ internal sealed class ProductWriter(
     BaseCodeWriter baseCodes,
     ProductEquivalence equivalence,
     ICatalogChangeFeed feed,
-    IStockUsage stockUsage)
+    IStockUsage stockUsage,
+    EquivalenceSnapshots snapshots,
+    Search.ICatalogSearchIndex searchIndex)
 {
     /// <summary>Why a card with stock keeps its units and tracking (issue 10, hand-over note 1).</summary>
     public const string StockLockedMessage = "Bu kartın stok hareketi var; birim ve takip tipi değiştirilemez.";
@@ -32,6 +34,9 @@ internal sealed class ProductWriter(
 
     /// <summary>The base code this save opens because the full code points to one the category does not have yet (S3).</summary>
     private BaseCode? opened;
+
+    /// <summary>Set while an import checks or writes cards (<see cref="ValidateManyAsync"/>, <see cref="WriteManyAsync"/>).</summary>
+    private BulkState? bulk;
 
     /// <param name="canSetPrice">Whether the caller may see (and so set) the list price; otherwise the price fields are kept.</param>
     public async Task<WriteResult<Product>> CreateAsync(SaveProductRequest request, bool canSetPrice, CancellationToken cancellationToken)
@@ -91,6 +96,284 @@ internal sealed class ProductWriter(
         }
 
         return await SavedAsync(product);
+    }
+
+    /// <summary>
+    /// Checks cards the way <see cref="WriteManyAsync"/> would write them and writes nothing: no counter number, no base code
+    /// or brand opened, no event (issue 13's dry run). <see cref="OpenedBaseCodes"/> then lists the base codes the write
+    /// would open. <paramref name="pendingBrandIds"/> are brands the caller will open before writing.
+    /// </summary>
+    public async Task<IReadOnlyList<BulkCardResult>> ValidateManyAsync(
+        IReadOnlyList<BulkCard> cards, bool canSetPrice, IReadOnlySet<Guid>? pendingBrandIds, CancellationToken cancellationToken)
+    {
+        await BeginBulkAsync(pendingBrandIds, writing: false, cancellationToken);
+        var results = new List<BulkCardResult>();
+        var existing = await LoadExistingAsync(cards, cancellationToken);
+        foreach (var card in cards)
+        {
+            var product = card.ExistingId is { } id ? existing.GetValueOrDefault(id) : new Product { Id = Guid.CreateVersion7() };
+            results.Add(product is null ? new BulkCardResult(WriteError.NotFound)
+                : new BulkCardResult(await CheckAsync(card, product, canSetPrice, cancellationToken)));
+        }
+
+        db.ChangeTracker.Clear();
+        return results;
+    }
+
+    /// <summary>
+    /// Writes new and changed cards in one save (issue 13): each card goes through the same checks as one from the screen;
+    /// new cards take their internal codes in one block per category (<see cref="CatalogDbContext.NextNumbersAsync"/>).
+    /// A new card whose (brand, full code) another card took since the dry run comes back as existing and is not written.
+    /// Any refused card refuses the whole call (the caller checked them first); the base codes the cards point to are
+    /// opened with them. The caller calls <see cref="BulkFinishedAsync"/> once at the end, not per call.
+    /// </summary>
+    public async Task<IReadOnlyList<BulkCardResult>> WriteManyAsync(IReadOnlyList<BulkCard> cards, bool canSetPrice, CancellationToken cancellationToken)
+    {
+        await BeginBulkAsync(bulk?.PendingBrands, writing: true, cancellationToken);
+        bulk!.Barcodes.Clear();
+        var openedBefore = bulk.Opened.Count;
+        var taken = await FindByKeysAsync(
+            cards.Where(c => c.ExistingId is null).Select(c => (c.Request.BrandId, CodeNormalizer.Normalize(c.Request.Designation))), cancellationToken);
+        var existing = await LoadExistingAsync(cards, cancellationToken);
+        var results = new List<BulkCardResult>();
+        var created = new List<Product>();
+        foreach (var card in cards)
+        {
+            if (card.ExistingId is null && taken.ContainsKey((card.Request.BrandId, CodeNormalizer.Normalize(card.Request.Designation))))
+            {
+                results.Add(new BulkCardResult(null, Exists: true));
+                continue;
+            }
+
+            var product = card.ExistingId is { } id ? existing.GetValueOrDefault(id) : new Product { Id = Guid.CreateVersion7() };
+            if (product is null)
+            {
+                results.Add(new BulkCardResult(WriteError.NotFound));
+                continue;
+            }
+
+            var problem = await CheckAsync(card, product, canSetPrice, cancellationToken);
+            results.Add(new BulkCardResult(problem, Product: product));
+            if (problem is not null)
+            {
+                continue;
+            }
+
+            if (card.ExistingId is null)
+            {
+                created.Add(product);
+            }
+            else
+            {
+                db.Entry(product).State = EntityState.Modified;
+            }
+
+            // An import update is last-writer-wins: no row-version check, but a new version for the screens holding the card.
+            product.RowVersion = ProductRules.NewRowVersion();
+        }
+
+        if (results.Any(r => r.Error is not null))
+        {
+            db.ChangeTracker.Clear();
+            bulk.ForgetOpenedAfter(openedBefore);
+            return results;
+        }
+
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        foreach (var group in created.GroupBy(p => p.CategoryId))
+        {
+            var numbers = await db.NextNumbersAsync(group.Key, group.Count(), cancellationToken);
+            var prefix = bulk.Categories[group.Key];
+            foreach (var (product, number) in group.Zip(numbers))
+            {
+                product.CompanyId = companyId;
+                product.InternalCode = ProductRules.InternalCodeFor(prefix, number);
+                db.Products.Add(product);
+            }
+        }
+
+        WriteError? saveProblem;
+        try
+        {
+            saveProblem = await SaveAsync(cancellationToken);
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+
+        if (saveProblem is not null)
+        {
+            bulk.ForgetOpenedAfter(openedBefore);
+        }
+
+        return saveProblem is null ? results : [.. results.Select(r => r.Exists ? r : new BulkCardResult(saveProblem))];
+    }
+
+    /// <summary>New cards only: <see cref="WriteManyAsync"/> without updates.</summary>
+    public Task<IReadOnlyList<BulkCardResult>> CreateManyAsync(IReadOnlyList<SaveProductRequest> requests, bool canSetPrice, CancellationToken cancellationToken) =>
+        WriteManyAsync([.. requests.Select(r => new BulkCard(r))], canSetPrice, cancellationToken);
+
+    /// <summary>The base codes the checked or written cards opened (or would open), as written, in order.</summary>
+    public IReadOnlyList<OpenedBaseCode> OpenedBaseCodes => bulk?.Opened ?? [];
+
+    /// <summary>
+    /// The cards already there for the (brand, normalized full code) keys: one query per brand and up to 1000 codes, never
+    /// one per row. There is no unique index on the key (issue 13: it would break the existing data and the screen).
+    /// </summary>
+    public async Task<Dictionary<(Guid BrandId, string Normalized), Guid>> FindByKeysAsync(
+        IEnumerable<(Guid BrandId, string Normalized)> keys, CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<(Guid, string), Guid>();
+        foreach (var brand in keys.Distinct().GroupBy(k => k.BrandId))
+        {
+            foreach (var chunk in brand.Select(k => k.Normalized).Chunk(1000))
+            {
+                var rows = await db.Products.AsNoTracking().Where(p => p.BrandId == brand.Key && chunk.Contains(p.NormalizedDesignation))
+                    .Select(p => new { p.NormalizedDesignation, p.Id }).ToListAsync(cancellationToken);
+                foreach (var row in rows)
+                {
+                    found.TryAdd((brand.Key, row.NormalizedDesignation), row.Id);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>After a bulk write: the search index is rebuilt once (ADR 0008), not refreshed per card or per part.</summary>
+    public async Task BulkFinishedAsync(CancellationToken cancellationToken)
+    {
+        await searchIndex.RebuildAsync(cancellationToken);
+        bulk = null;
+    }
+
+    private async Task<WriteError?> CheckAsync(BulkCard card, Product product, bool canSetPrice, CancellationToken cancellationToken)
+    {
+        if (card.ExistingId is not null && await StockLockAsync(product, card.Request, cancellationToken) is { } locked)
+        {
+            return locked;
+        }
+
+        return await ApplyAsync(card.Request, product, canSetPrice, cancellationToken);
+    }
+
+    private async Task<Dictionary<Guid, Product>> LoadExistingAsync(IReadOnlyList<BulkCard> cards, CancellationToken cancellationToken)
+    {
+        var ids = cards.Where(c => c.ExistingId is not null).Select(c => c.ExistingId!.Value).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        return await WithChildren(db.Products).Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
+    }
+
+    /// <summary>Loads the small reference tables once per import, so a card costs no query for its category, brand or unit.</summary>
+    /// A dry run's state (base codes it would open) is dropped before writing: the write reads the tables again.
+    private async Task BeginBulkAsync(IReadOnlySet<Guid>? pendingBrandIds, bool writing, CancellationToken cancellationToken)
+    {
+        if (bulk is not null && bulk.Writing != writing)
+        {
+            bulk = null;
+        }
+
+        if (bulk is not null)
+        {
+            bulk.PendingBrands = pendingBrandIds ?? bulk.PendingBrands;
+            return;
+        }
+
+        var brands = await db.Brands.AsNoTracking().Select(b => new { b.Id, b.IsActive }).ToListAsync(cancellationToken);
+        bulk = new BulkState
+        {
+            Categories = await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.CodePrefix, cancellationToken),
+            AllBrands = [.. brands.Select(b => b.Id)],
+            ActiveBrands = [.. brands.Where(b => b.IsActive).Select(b => b.Id)],
+            Units = [.. await db.Units.AsNoTracking().Select(u => u.Id).ToListAsync(cancellationToken)],
+            PendingBrands = pendingBrandIds ?? new HashSet<Guid>(),
+            Writing = writing,
+        };
+    }
+
+    /// <summary>The parse with one dictionary for the whole import, read again only when a card names a category or brand it lacks.</summary>
+    private async Task<(DesignationParse Parse, long Version)> BulkParseAsync(string designation, Guid categoryId, Guid brandId, CancellationToken cancellationToken)
+    {
+        var batch = bulk!;
+        if (batch.Dictionary is not { } dictionary || dictionary.Category(categoryId) is null
+            || (!dictionary.BrandNames.ContainsKey(brandId) && !batch.PendingBrands.Contains(brandId)))
+        {
+            dictionary = await snapshots.GetAsync(db, categoryId, batch.PendingBrands.Contains(brandId) ? null : brandId, cancellationToken);
+            batch.Dictionary = dictionary;
+        }
+
+        return (DesignationParser.Parse(designation, categoryId, brandId, dictionary), dictionary.Version);
+    }
+
+    /// <summary>The category's base codes, read once per import; those opened by the import are added as they open.</summary>
+    private async Task<Guid?> BulkBaseCodeAsync(Guid categoryId, string canonical, CancellationToken cancellationToken)
+    {
+        var batch = bulk!;
+        if (!batch.BaseCodes.TryGetValue(categoryId, out var codes))
+        {
+            codes = await db.BaseCodes.AsNoTracking().Where(b => b.CategoryId == categoryId).ToDictionaryAsync(b => b.CanonicalCode, b => b.Id, StringComparer.Ordinal, cancellationToken);
+            batch.BaseCodes[categoryId] = codes;
+        }
+
+        return codes.TryGetValue(canonical, out var id) ? id : null;
+    }
+
+    private async Task<bool> BranchExistsAsync(Guid branchId, CancellationToken cancellationToken)
+    {
+        if (bulk is not { } batch)
+        {
+            return await branches.ExistsAsync(branchId, cancellationToken);
+        }
+
+        if (!batch.Branches.TryGetValue(branchId, out var exists))
+        {
+            exists = await branches.ExistsAsync(branchId, cancellationToken);
+            batch.Branches[branchId] = exists;
+        }
+
+        return exists;
+    }
+
+    /// <summary>What an import keeps for the length of the request: the reference tables and what it has seen so far.</summary>
+    private sealed class BulkState
+    {
+        public required Dictionary<Guid, string> Categories { get; init; }
+
+        public required HashSet<Guid> AllBrands { get; init; }
+
+        public required HashSet<Guid> ActiveBrands { get; init; }
+
+        public required HashSet<Guid> Units { get; init; }
+
+        public required IReadOnlySet<Guid> PendingBrands { get; set; }
+
+        public Dictionary<Guid, Dictionary<string, Guid>> BaseCodes { get; } = [];
+
+        public List<OpenedBaseCode> Opened { get; } = [];
+
+        public Dictionary<string, Guid> Barcodes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<Guid, bool> Branches { get; } = [];
+
+        public EquivalenceDictionary? Dictionary { get; set; }
+
+        public bool Writing { get; init; }
+
+        /// <summary>Forgets the base codes opened since <paramref name="count"/>: their save did not happen.</summary>
+        public void ForgetOpenedAfter(int count)
+        {
+            foreach (var lost in Opened.Skip(count))
+            {
+                BaseCodes[lost.CategoryId].Remove(lost.CanonicalCode);
+            }
+
+            Opened.RemoveRange(count, Opened.Count - count);
+        }
     }
 
     /// <summary>
@@ -216,17 +499,22 @@ internal sealed class ProductWriter(
             categoryId = baseCategory;
         }
 
-        if (categoryId is not { } category || !await db.Categories.AnyAsync(c => c.Id == category, cancellationToken))
+        if (categoryId is not { } category
+            || !(bulk is { } known ? known.Categories.ContainsKey(category) : await db.Categories.AnyAsync(c => c.Id == category, cancellationToken)))
         {
             return WriteError.Invalid("categoryId", "Kategori seçin.");
         }
 
-        if (!await db.Brands.AnyAsync(b => b.Id == request.BrandId && (b.IsActive || b.Id == product.BrandId), cancellationToken))
+        var brandAllowed = bulk is { } batchBrands
+            ? batchBrands.ActiveBrands.Contains(request.BrandId) || batchBrands.PendingBrands.Contains(request.BrandId)
+                || (request.BrandId == product.BrandId && batchBrands.AllBrands.Contains(request.BrandId))
+            : await db.Brands.AnyAsync(b => b.Id == request.BrandId && (b.IsActive || b.Id == product.BrandId), cancellationToken);
+        if (!brandAllowed)
         {
             return WriteError.Invalid("brandId", "Marka bulunamadı ya da pasif.");
         }
 
-        if (!await db.Units.AnyAsync(u => u.Id == request.UnitId, cancellationToken))
+        if (!(bulk is { } batchUnits ? batchUnits.Units.Contains(request.UnitId) : await db.Units.AnyAsync(u => u.Id == request.UnitId, cancellationToken)))
         {
             return WriteError.Invalid("unitId", "Birim bulunamadı.");
         }
@@ -320,15 +608,19 @@ internal sealed class ProductWriter(
     private async Task<Derivation> DeriveBaseCodeAsync(
         string designation, Guid categoryId, Guid brandId, Guid? chosenId, CancellationToken cancellationToken)
     {
-        var (parse, version) = await equivalence.ReadAsync(designation, categoryId, brandId, cancellationToken);
+        var (parse, version) = bulk is null
+            ? await equivalence.ReadAsync(designation, categoryId, brandId, cancellationToken)
+            : await BulkParseAsync(designation, categoryId, brandId, cancellationToken);
         if (parse is not { BaseCode: { } canonical, BaseCodeDerivable: true })
         {
             return new(chosenId, parse, version, null);
         }
 
         var written = parse.BeltCode ?? canonical;
-        var existing = await db.BaseCodes.AsNoTracking()
-            .Where(b => b.CategoryId == categoryId && b.CanonicalCode == canonical).Select(b => (Guid?)b.Id).SingleOrDefaultAsync(cancellationToken);
+        var existing = bulk is null
+            ? await db.BaseCodes.AsNoTracking()
+                .Where(b => b.CategoryId == categoryId && b.CanonicalCode == canonical).Select(b => (Guid?)b.Id).SingleOrDefaultAsync(cancellationToken)
+            : await BulkBaseCodeAsync(categoryId, canonical, cancellationToken);
         if (chosenId is { } chosen && chosen != existing)
         {
             var chosenCode = await db.BaseCodes.AsNoTracking().Where(b => b.Id == chosen).Select(b => b.Code).SingleAsync(cancellationToken);
@@ -347,6 +639,12 @@ internal sealed class ProductWriter(
         }
 
         opened = added.Value;
+        if (bulk is { } batch)
+        {
+            batch.BaseCodes[categoryId][canonical] = added.Value!.Id;
+            batch.Opened.Add(new OpenedBaseCode(categoryId, written, canonical));
+        }
+
         return new(added.Value!.Id, parse, version, null);
     }
 
@@ -380,6 +678,24 @@ internal sealed class ProductWriter(
         if (barcodes.Count > ProductRules.MaxBarcodes)
         {
             return ([], $"Bir kartta en çok {ProductRules.MaxBarcodes} barkod olabilir.");
+        }
+
+        if (barcodes.Count == 0)
+        {
+            return (barcodes, null);
+        }
+
+        if (bulk is { } batch)
+        {
+            if (barcodes.FirstOrDefault(b => batch.Barcodes.TryGetValue(b, out var owner) && owner != productId) is { } twice)
+            {
+                return ([], $"\"{twice}\" barkodu dosyada başka bir kartta da yazılı.");
+            }
+
+            foreach (var barcode in barcodes)
+            {
+                batch.Barcodes[barcode] = productId;
+            }
         }
 
         var taken = await db.Set<ProductBarcode>().Where(b => barcodes.Contains(b.Barcode) && b.ProductId != productId)
@@ -450,7 +766,8 @@ internal sealed class ProductWriter(
         }
 
         var ids = units.Select(u => u.UnitId).ToList();
-        if (await db.Units.CountAsync(u => ids.Contains(u.Id), cancellationToken) != ids.Count)
+        if (ids.Count > 0
+            && (bulk is { } batch ? !ids.All(batch.Units.Contains) : await db.Units.CountAsync(u => ids.Contains(u.Id), cancellationToken) != ids.Count))
         {
             return ([], "Ek birimlerden biri bulunamadı.");
         }
@@ -484,7 +801,7 @@ internal sealed class ProductWriter(
                 return ([], "Bir lokasyon için birden çok min/maks yazılmış.");
             }
 
-            if (!await branches.ExistsAsync(level.BranchId, cancellationToken))
+            if (!await BranchExistsAsync(level.BranchId, cancellationToken))
             {
                 return ([], "Lokasyon bulunamadı.");
             }
@@ -578,3 +895,12 @@ internal sealed class ProductWriter(
         }
     }
 }
+
+/// <summary>A card for <see cref="ProductWriter.WriteManyAsync"/>: a new one, or the changes of the card <paramref name="ExistingId"/>.</summary>
+internal sealed record BulkCard(SaveProductRequest Request, Guid? ExistingId = null);
+
+/// <summary>A card's result in a bulk call: refused with the error, already there (a new card another one took first), or fine.</summary>
+internal sealed record BulkCardResult(WriteError? Error, bool Exists = false, Product? Product = null);
+
+/// <summary>A base code an import opens because a card's full code points to it (issue 07, S3).</summary>
+internal sealed record OpenedBaseCode(Guid CategoryId, string Code, string CanonicalCode);
