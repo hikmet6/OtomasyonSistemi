@@ -91,3 +91,10 @@ GLOSSARY: Ayırma, Ayrılanlar, Hasarlı, Muhafaza Durumu, Cari
 - **Tarih seçicileri.** "Bugün" İstanbul'a göre sayılır (sunucu gibi). Süre uzat yalnız gönderilebilecek bir gün önerir; son gün zaten bir yıl ilerideyse düğme görünmez.
 - **Miktar kutuları.** Teslim et ve İptal et pencereleri "3,000" yerine "3" gösterir.
 - **Lokasyon.** Stok formları, aramada "Tüm lokasyonlar" seçilmiş olsa bile hatırlanan ya da cihazın lokasyonuyla açılır. "Lokasyonu seçin." ilk açılışta değil, kutuya dokunulduktan sonra görünür.
+
+**2026-12-09 — 12'de kapandı.** Devredilen işler bitti:
+- `CountDifference` gerekçeleri tohumlandı. `StockReasonSeeder` artık kapsam bazında tohumlar: firmada bir kapsamın gerekçesi yoksa yalnız o kapsamınkiler eklenir.
+- Sayım farkı `CountAdjustment` hareketiyle, `DocumentKind.CountSession` belgesi altında yazılır.
+- 11'in ekranları kilit iletisini olduğu gibi gösterir.
+- Ayırma iptalinde önerilen dönüş rafı kilitli rafı atlar; mal Gelenler'e döner.
+- 11'in belgesiz Düzeltme girişi pasif kartta reddedilmeye devam eder; istisna yalnız sayım belgesine tanınır.

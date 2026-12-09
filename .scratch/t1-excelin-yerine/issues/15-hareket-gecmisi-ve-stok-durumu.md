@@ -36,3 +36,9 @@ GLOSSARY: Hareket, Muhafaza Durumu, Alan
 - **Süresi Dolan Ayırmalar raporu.** `inventory.Reservations.ExpiresAt` üzerinden okunur. `GET /api/reservations?state=expired` hazır.
 - **Gerekçe kapsamı.** `StockReasonScope.Reversal` (5) tanımlı ama tohumu yok.
 - **Rapor denetimi.** 08 tohumunun belgesiz Ayrılanlar bakiyesi hiçbir ayırmada görünmez. İstenirse "belgesiz Ayrılanlar bakiyesi" bir denetim satırı olarak eklenebilir.
+
+**2026-12-09 — 12'den.**
+- **Sayım Farkları raporu** 12'de ucuyla ve ekranıyla var (`/sayim/farklar`, `GET /api/counts/differences`, `Inventory.Counts.Differences`). Raporlar merkezi buna bağlanır; Excel aktarımını 13 ekler.
+- **Hareket Geçmişi.** Sayımın hareketi `StockMovements (DocumentKind = CountSession, DocumentId = sayım)` ile bulunur; ayrıntı `/sayim/{id}`'dir.
+- **Ters hareket.** Sayım hareketinin ters çevrilmesi `CountResults`'ı değiştirmez: sonuç, onay anının kaydıdır. Ters çevirme kilitli bir rafa yazamaz.
+- **Stok Durumu kör değildir.** Sayım sürerken `Stock.View` olan kullanıcı rafın miktarını görür (seçilen varsayılan 8). İstenirse kilitli rafın miktarı `Counts.Approve` olmayanlardan gizlenir; tek okuma noktası rafın içeriği ucudur.

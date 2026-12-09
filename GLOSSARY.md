@@ -155,7 +155,7 @@ Fire, Raf Düzelt, Hasarlıya al ve düzeltme girişi gibi işlemlerde seçilen 
 _Avoid_: sebep, açıklama
 
 **Sayım Kilidi** (Count lock):
-**Sayım** sürerken bir **Raf**ın üzerindeki kilit; kilitli raftan mal çıkamaz.
+**Sayım** başlayınca **Raf**a konan, onay ya da iptale kadar (Onay bekliyorken de) süren kilit: kilitli raftan mal çıkamaz, rafa mal konamaz (ayar: `Inventory:CountLock:BlocksEntry`, varsayılan açık); raf pasife alınamaz ve silinemez. Yalnız sayımın kendi farkı kilitten geçer; onayda fark yazılırken kilit aynı anda kalkar (ADR 0010).
 
 ## Belgeler ve işlemler
 
@@ -203,7 +203,11 @@ Malın bir **Lokasyon**'dan diğerine **Yoldaki** üzerinden taşınması.
 Mağazada azalan ürünlerin depodan **Transfer**le tamamlanması.
 
 **Sayım** (Count):
-Bir **Raf**ın ya da **Lokasyon**'un sistem miktarı gösterilmeden sayılması; fark onaydan sonra **Hareket**e dönüşür.
+Bir **Raf**ın sistem miktarı gösterilmeden sayılması; koduyla (`SAY-000001`) anılır. Sayan rafta bulduğunu girer; listede olmayan ürün 0 sayılır. Fark yoksa sayım bitirilince kapanır. Fark varsa onaya düşer; onaylanınca **Sayım Farkı** sayımın belgesiyle **Hareket**e dönüşür. T1'de yalnız raf sayılır, **Lokasyon**'un dönemsel tam sayımı T2'dedir (ADR 0010).
+_Avoid_: envanter (sayım anlamında)
+
+**Sayım Farkı** (Count difference):
+Bir **Sayım**da ürün ve muhafaza durumu başına sayılan ile sistem miktarı arasındaki fark (sayılan − sistem); "Eksik 2" ya da "Fazla 1" diye yazılır. Onaylanmadıkça stoğu değiştirmez. Eksik, **Parti**lerden akıllı seçim sırasıyla düşer; fazla, tedarikçisiz yeni bir **Parti** açar. Onaylanan farklar Sayım Farkları raporunda görünür.
 
 **Sayım Görevi** (Count task):
 Toplamada "bulunamadı" gibi bir durumdan sonra bir **Raf**ın sayılması için açılan iş.

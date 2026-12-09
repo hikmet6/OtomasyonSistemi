@@ -32,3 +32,14 @@ ADR 0004 · GLOSSARY: Kanal
 - **Ana sayfa.** Kutucuklar için rotalar: Stok Giriş `/stok-giris`, Stok Çıkış `/stok-cikis` (`?sekme=ayir` Müşteri için ayır sekmesini açar), Ayrılanlar `/ayrilanlar`, Hızlı İşlem `/hizli-islem`.
 - **Üst çubuk.** Tara düğmesi Hızlı İşlem'in raf adımına bağlanabilir; raf kutusu `B:` etiketini Raf Sorgula gibi çözer (`BinInput`).
 - **Lokasyon seçimi.** İşlem ekranları da `LocationPreference`'ı kullanıyor (yalnız İşlem erişimli lokasyonlar listelenir).
+
+**2026-12-09 — 12'den.**
+- **Bekleyen İşler.** `GET /api/counts/summary?branchId=` şunları döndürür:
+  - `Open`: Sayılıyor ve Onay bekliyor durumundaki sayımlar.
+  - `PendingApproval`: onay bekleyen sayımlar.
+  - `Stale`: 24 saati geçen açık sayımlar.
+  - `LocksEntry`: sayımın girişi de durdurup durdurmadığı (ayar).
+
+  Onay bekleyen sayım rafı kilitli tutar; bu yüzden kutucuk bunu öne çıkarmalı.
+- **Ana sayfa.** "Raf Sayımı" kutucuğu `/sayim`'a gider; Onay bekleyenler sekmesi yalnız `Counts.Approve` olana görünür. Sayım Farkları `/sayim/farklar`'dadır.
+- **16b (kamera).** Raf kutusu (`BinPicker`) `B:LOKASYON:RAF` metnini zaten çözüyor; kamera düğmesi bu kutunun yanına konur. Raf Sayımı'ndaki "Başla" kutusu ile Sayım Farkları'ndaki raf süzgeci aynı bileşeni kullanır. Sayma ekranında ürün kutusu barkod okuyucunun Enter'ıyla çalışır (`ProductPicker`).

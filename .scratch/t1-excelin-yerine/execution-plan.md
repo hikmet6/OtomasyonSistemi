@@ -318,3 +318,36 @@ Brif: `.superpowers/sdd/execution-plan/task-11-brief.md` (Adım 0 dahil). Rapor:
 - **Lokasyon.** İşlem ekranları `LocationPreference`'ı kullanır; yalnız İşlem erişimli lokasyonlar listelenir.
 - **Test kapsamı.** Ekranların otomatik testi yok (16a kararı). Saf yardımcıların birim testi var (`IdempotencyKeyHolder`, `OperationTexts`, `BinInput`). Kabul tarayıcıda, rapordaki B-1…B-24 adımlarıyla yapılır.
 - **Devir notları.** Issue 11'in 2026-12-08 notunda (T2), ayrıca 12, 13, 14, 15, 16 ve 17'nin notlarında. 08 ve 09 "kapandı".
+
+## Task 12: Raf sayımı
+
+Brif: `.superpowers/sdd/execution-plan/task-12-brief.md`, "Denetleyici kararı (2026-12-09)" dahil. Rapor: `.superpowers/sdd/execution-plan/task-12-report.md`. Commit'ler `a5581c9..`, "Issue 12 step 0–13" başlıklarıyla. Karar kaydı: ADR 0010.
+
+### Denetleyici notları
+
+- **S1 = a, ayar olarak.** Sayım sürerken rafa giriş de kilitlenir. Ayar `Inventory:CountLock:BlocksEntry`, varsayılanı `true`; kapatılırsa yalnız çıkış kilitlenir. Ayar `CountSummary.LocksEntry` ile ekrana gelir; başlatma sorusunun metni buna göre değişir.
+- **Modül.** Inventory (`Counts/`: servis, uçlar, kurallar, fark, damga), sözleşmeler `CountContracts.cs`. Identity'ye `IUserDirectory.FindManyAsync` eklendi; bu yöntem mevcut `UserReference(Id, UserName, FullName)`'i döndürür. Tek migration `AddCounts`: `CountSessions`, `CountLines`, `CountResults` tabloları ve `CountCodes` dizisi.
+- **Motor değişiklikleri.**
+  - `PostingDocumentHeader` artık işlem içi bir adımdır ve reddedebilir (`WriteAsync`).
+  - `CountLockPolicy.Check` giriş ve çıkışı aynı kuralla denetler; hareketin kendi sayım belgesi istisnadır.
+  - `PostingContext.OwnCount` tanımlandı.
+  - Belgeyle gelen sayım fazlası pasif kartta da yazılır.
+  - `IPostingProbe` bir test dikişidir; üretimde boştur.
+- **Adımlar.**
+  0. M-5: seçilen kaynak raf aynı işlemde adla da geçiyorsa yeniden seçilir.
+  1. Sözleşmeler, `CountRules`, fark hesabı, inceleme damgası.
+  2. Kilit girişi de durdurur; kendi farkı kilitten geçer; işlem içi adım; `BinInfo.CountLocked`.
+  3. Tablolar, dizi, gerekçe tohumu (kapsam bazında), `IUserDirectory`.
+  4. Başlat, kör okumalar, sayılmamış raflar, özet.
+  5. Satırlar (istemcinin ürettiği satır kimliği).
+  6. Bitir, incele, onayla (aynı transaction), yeniden say, iptal.
+  7. Sayım Farkları raporu; ayırma iptalinde önerilen dönüş rafı kilitli rafı atlar.
+  8. İzin ve rol testleri.
+  9. Eşzamanlılık turu (a)–(f), her biri 20 tur.
+  10. Ekran istemcisi ve yardımcılar (`CountTexts`, `CountFlow`, `CountSheet`).
+  11. Raf Sayımı ve sayma ekranı.
+  12. Onay görünümü, Sayılmamış raflar, Sayım Farkları, menü.
+  13. Belgeler.
+- **Kilit sırası.** Önce raf (XLOCK), sonra sayım satırı. Onayda motor rafa S kilidi alır; kanca önce sayıma X, sonra rafa X alır. İki onayın çakışmasını motorun deadlock yeniden denemesi çözer; yarışı kaybeden onay sayımın yeni durumundan yanıtlanır.
+- **Test kapsamı.** Ekranların otomatik testi yok (16a kararı). Saf yardımcıların birim testi var (`CountTextsTests`, `CountFlowTests`). Kabul tarayıcıda, rapordaki C-1…C-19 adımlarıyla yapılır.
+- **Devir notları.** Issue 12'nin 2026-12-09 notunda (T2); ayrıca 13, 14, 15, 16 (16b dahil) ve 17'nin notlarında. 08, 09, 10 ve 11'e "12'de kapandı" notu eklendi.

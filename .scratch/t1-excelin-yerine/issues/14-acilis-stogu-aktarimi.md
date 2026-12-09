@@ -33,3 +33,5 @@ ADR 0003 · GLOSSARY: Parti, Giriş Tarihi, Muhafaza Durumu
 - **Maliyet.** Açılışta maliyet yazılacaksa `PostingActor.MayRecordCost` true olmalı; aktarımı yapanın `Inventory.Cost.View` izni yoksa false verin.
 
 **2026-12-08 — 11'den.** Açılış stoğu 11'in uçlarından geçmez: `IStockPosting` ile `OpeningBalance` + `DocumentKind.OpeningImport` olarak yazılır. 11'in Düzeltme girişi (`CountAdjustment`) "açılışta eksik kalmış" mal içindir; gerekçe tohumunda "Açılış stoğunda eksik kalmıştı" satırı var.
+
+**2026-12-09 — 12'den.** Açılış stoğu sayıma dokunmaz; `OpeningBalance` yolundan gider. Açılıştan sonraki doğrulama, Raf Sayımı › Sayılmamış raflar listesidir (`GET /api/counts/uncounted?branchId=`, varsayılan "hiç sayılmamış ve stoklu"). İlerleme sayacı "48 stoklu raftan 12'si sayıldı" diye okunur. Açılıştaki bir hatayı sayımla düzeltirken gerekçe olarak "Açılış stoğundaki hata" seçilir (`CountDifference` tohumu). Aktarım, açık sayımı olan (kilitli) rafa yazamaz: motor kilit iletisiyle reddeder.

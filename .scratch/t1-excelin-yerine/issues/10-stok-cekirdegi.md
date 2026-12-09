@@ -56,3 +56,12 @@ ADR 0003 · GLOSSARY: Muhafaza Durumu, Parti, Giriş Tarihi, Satılabilir Stok, 
 - **Devredilenler.** Adı başka satırda geçen rafın seçimde kilitlenmesi ve sayım sırasında giren mal → 12; bağlam ayrıntısı task-10-report.md "Fix round".
 
 **2026-12-07 — yeniden inceleme düzeltmesi.** "Ondalıklı miktar" kutusu artık yalnız bu temel birimdeki kartların bir bakiyesinde ya da defter satırında kesirli miktar varsa kaldırılamaz (400 `allowsFraction`, "Bu birimdeki kartların stoğunda ya da hareketlerinde kesirli miktar var; ondalık izni kaldırılamaz."). Çift ya da Takım'a yanlışlıkla konan işaret, kartlarında yalnız tam sayılar varken geri alınabilir. Bilinen boşluk: bir kartın ilk kesirli hareketi tam o anda işareti kaldırma isteğiyle yarışırsa kilitlenmez (inceleme N-1).
+
+**2026-12-09 — 12'de kapandı.** 12'ye devredilen işler bitti (ADR 0010):
+- Sayım kilidini sayım koyar ve kaldırır.
+- `CountLockPolicy.BlocksEntry` artık bir ayardır: `Inventory:CountLock:BlocksEntry`, varsayılanı `true` (S1 = a).
+- "Kendi sayımının farkı geçer" istisnası `CountLockPolicy.Check`'tedir.
+- Belgeyle gelen sayım fazlası pasif kartta da yazılır.
+- Fazla, tedarikçisiz yeni bir parti açar (mevcut partiye yazılmaz).
+- M-5 (seçilen kaynak raf aynı işlemde adla geçiyor) Adım 0'da kapandı; dikiş `IPostingProbe` (üretimde boş).
+- Motorun işlem içi başlık adımı genelleşti: `PostingDocumentHeader(WriteAsync, UniqueIndex)` artık reddedebilir.
