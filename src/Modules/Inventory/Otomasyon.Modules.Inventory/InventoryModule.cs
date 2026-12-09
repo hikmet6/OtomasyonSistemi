@@ -36,6 +36,7 @@ public static class InventoryModule
         services.AddScoped<Operations.StockReasonWriter>();
         services.AddScoped<Operations.StockOperations>();
         services.AddScoped<Operations.ReservationService>();
+        services.AddScoped<Counts.CountService>();
         services.AddScoped<StockPicker>();
         services.AddScoped<IStockPosting, StockPosting>();
         services.AddScoped<StockAvailability>();
@@ -97,6 +98,15 @@ public static class InventoryModule
         Define(services, InventoryPermissions.ReservationsExtend, "Ayırma", "Süre uzat", "Ayırmanın son gününü ileri alır", manager);
         Define(services, InventoryPermissions.ReasonsManage, "Gerekçeler", "Yönet", "Stok işlemlerinin gerekçe listelerini düzenler", manager);
 
+        // Issue 12: the counter counts blind; the approver sees the system's quantity and writes the difference.
+        Define(services, InventoryPermissions.CountsView, "Raf Sayımı", "Görüntüle",
+            "Sayım listesini, sayılmamış rafları ve sayımın girilen satırlarını görür (sistem miktarı olmadan)", [.. StartingRoles.NonAdministrators]);
+        Define(services, InventoryPermissions.CountsPerform, "Raf Sayımı", "Say",
+            "Rafı sayıma açar, sayılan malı girer, sayımı bitirir ve sayılan sayımı iptal eder", managerAndWarehouse);
+        Define(services, InventoryPermissions.CountsApprove, "Raf Sayımı", "Farkı onayla",
+            "Sistem miktarını ve farkı görür, farkı düzeltme olarak yazar, yeniden saydırır, sayımı iptal eder", manager);
+        Define(services, InventoryPermissions.CountsDifferences, "Raf Sayımı", "Sayım farkları raporu", "Onaylanmış sayımların farklarını görür", manager);
+
         return services;
     }
 
@@ -114,6 +124,7 @@ public static class InventoryModule
         Operations.StockOperationEndpoints.Map(api);
         Operations.StockOperationReadEndpoints.Map(api);
         Operations.ReservationEndpoints.Map(api);
+        Counts.CountEndpoints.Map(api);
 
         // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).
         if (api.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())
