@@ -74,8 +74,25 @@ GLOSSARY: Sayım, Raf
   - `/sayim/farklar`.
   - Menü: Stok › Raf Sayımı ve Sayım Farkları.
 - **Testler.**
-  - 2094 test (taban 1935; 4 benchmark atlanıyor).
+  - 2094 test (taban 1935; 4 benchmark atlanıyor); inceleme düzeltmelerinden sonra 2114.
   - Eşzamanlılık (`CountConcurrencyTests`), her senaryo 20 tur, her turda defter = bakiye: aynı rafa 16 başlatma; başlatma ile 16 satış; onay ile 16 satış ve 16 giriş; iki onay (aynı ve farklı anahtar); onay ile iptal; bitirme sırasında satır ekleme.
 - **Diğer.** Ayırma iptalinde önerilen dönüş rafı kilitli rafı atlar, mal Gelenler'e döner.
 - **Tarayıcı kabulü** (C-1…C-19) denetleyicide; hazırlık ve adımlar raporda. Ekranların otomatik testi yoktur (16a kararı).
 - **T2'ye devir.** Dönemsel tam sayım (çok raflı ya da lokasyon oturumu), Sayım Görevi (`CountTask`; toplamada "bulunamadı") ile Gelenler ve Hasarlı sayımı `CountSession` başlığını genişletir. `DocumentKind` sayıları saklıdır.
+
+**2026-12-09 — 12 inceleme düzeltmeleri.** Davranış değişiklikleri:
+
+- Muhafaza durumunu takip eden kartın sayım satırı durumsuz gönderilemez ("Muhafaza durumunu seçin."). Satır değiştirilirken durum gönderilmezse kayıtlı durum kalır.
+- Onaylayan anahtar sayımda saklanır (`CountSessions.ApprovalKey`, migration `AddCountApprovalKey`). Hareket yazmayan onay da aynı anahtarla tekrarlanınca ilk yanıtı alır.
+- Onay, sayıldığı muhafaza durumu artık mal almayan bir fazla bulursa 409 ile reddeder ve sayımı "Yeniden say" ile geri göndermeyi söyler.
+- Kaybeden onay ve iptal sayımın yeni durumunu söyler: yeniden saymaya gönderildi, bitirildi, onaylandı ya da iptal edildi.
+- Ters kayıt kilitli rafta beklemeden kilit iletisiyle reddedilir (`SourceNamed`).
+- Ekranlar:
+  - Sayma ekranı satır yanıtlarını sırayla işler: yalnız en yeni yanıt listeyi değiştirir, yazılmış satır kaybolmaz.
+  - İnceleme sayım başladıktan sonra rafa gireni listeler.
+  - Yalnız görüntüleme yetkisi olan lokasyonda inceleme düğmeleri gizlenir.
+  - Raf Sorgula ve raf kutusunun kilit ipucu ayara uyar.
+  - Başlatma sorusu rafın son onaylı sayımını raf kimliğiyle bulur (`GET /api/counts?binId=`, `CountListItem.ReviewedAt`).
+  - Sayım Farkları menüde raf ve stok görüntüleme izni de ister; satırdan sayıma yalnız `Counts.View` ile gidilir.
+- `Inventory:CountLock:BlocksEntry` artık `appsettings.json`'da görünür.
+- Bitir, Yeniden say ve İptal boş gövdeyi varsayılan istek sayar.

@@ -160,7 +160,8 @@ internal sealed partial class CountService
             })
             .ToListAsync(cancellationToken);
 
-        var since = olderThanDays is { } days ? clock.GetUtcNow().AddDays(-days) : (DateTimeOffset?)null;
+        // N Istanbul days back, from the start of that day, as the report counts days (review 12, domain nit).
+        var since = olderThanDays is { } days ? IstanbulDate.StartOf(IstanbulDate.Today(clock).AddDays(-days)) : (DateTimeOffset?)null;
         var items = shelves
             .Where(s => (includeEmpty == true || s.HasStock) && (s.Last is null || (since is { } limit && s.Last.ReviewedAt < limit)))
             .Select(s => new UncountedBin(s.Id, s.Code, s.HasStock, s.Last?.ReviewedAt, s.Last?.Code, s.Open))

@@ -18,7 +18,12 @@ Issue 12 raf bazlı döngüsel sayımı kurar. Bir sayım bir raftır (`inventor
 - **Kilit sırası: önce raf, sonra sayım satırı.** Bitirme ve iptal rafı XLOCK ile, ardından sayımı koşullu UPDATE ile tutar. Satır ekleme yalnız sayımı tutar. Onayda motor rafı S kilidiyle tutar, kanca önce sayımı X ile alır, sonra rafı X'e yükseltir. Aynı rafta iki onayın yarattığı kilitlenmeyi motorun deadlock yeniden denemesi çözer. Yarışı kaybeden onay sayımın yeni durumundan yanıtlanır:
   - aynı anahtarla gönderilmişse ilk onayın yanıtı,
   - başka anahtarla gönderilmişse "başka bir onayla onaylandı",
-  - sayım iptal edilmişse "kapandı".
+  - sayım yeniden saymaya gönderilmişse "Sayım yeniden saymaya gönderildi.",
+  - sayım iptal edilmişse "Sayım iptal edildi.".
+
+  Onaylayan anahtar sayımda saklanır (`CountSessions.ApprovalKey`). Hareket yazmayan onay da (fark onaydan önce kendiliğinden kapanmışsa) aynı anahtarla tekrarlandığında ilk yanıtı alır. Kaybeden iptal de sayımın yeni durumunu söyler.
+- **Takip edilen kartın satırı muhafaza durumu taşır.** Kategorisi muhafaza durumunu takip eden kartın sayım satırı durumsuz kabul edilmez ("Muhafaza durumunu seçin."). Satır değiştirilirken durum gönderilmezse kayıtlı durum korunur. Onayda bir fazlanın sayıldığı durum artık mal almıyorsa (durum pasif ya da kategori takibi kapatılmış) onay 409 ile reddedilir. İleti sayımı "Yeniden say" ile geri göndermeyi söyler; sayan satırın durumunu düzeltir.
+- **Ters kayıt kaynağını adlandırır.** Hareketin tersi kendi raflarını açıkça adlandırır (`SourceNamed`). Kilitli raftan çıkan ya da kilitli rafa giren ters kayıt bu yüzden beklemeden kilit iletisiyle reddedilir.
 - **Yeniden say ve iptal.** Yeniden say yalnız Onay bekliyor'daki sayıma uygulanır; not zorunludur ve sayana gösterilir. Satırlar ve kilit kalır. Sayılıyor'daki sayımı sayan ya da onaylayan iptal eder, Onay bekleyeni yalnız onaylayan. İptalde stok değişmez, kilit kalkar, satırlar kayıtta kalır.
 
 ## Considered Options
@@ -26,7 +31,7 @@ Issue 12 raf bazlı döngüsel sayımı kurar. Bir sayım bir raftır (`inventor
 - **Kilidi bitirmede kaldırıp farkı sonra yazmak.** Reddedildi. Fark yazılana kadar raf hareket eder ve delta yanlış çıkar; bunu önlemek için anlık görüntü tutmak gerekirdi. Kilit, fark yazılırken kalkar.
 - **Önce kilidi kaldır, sonra düzeltmeyi yaz (iki adım).** Reddedildi. Arada stok değişebilir; yarıda kalırsa fark kaybolur. Yerine "kendi sayımının farkı geçer" istisnası ve işlem içi kanca seçildi.
 - **Sayım fazlasını rafın mevcut partisine yazmak.** Reddedildi. Tedarikçi izini tahmine bağlardı (10-S3: sayım fazlasında tedarikçi yoktur).
-- **Sayım sırasında girişi serbest bırakmak (S1 = b).** Varsayılan olarak reddedildi: sayım sırasında rafa giren mal yanlışlıkla fazla görünürdü. Ayar yine de kapatılabilir. Kapalıyken inceleme yanıtı sayım başladıktan sonra rafa gireni gösterir (`EntriesSinceStart`). Damga bugünkü stoğu kapsadığı için giriş onayı 409'a çevirir. Onayın hareket sonrası raf denetimi de yanlış yazmayı ayrıca önler.
+- **Sayım sırasında girişi serbest bırakmak (S1 = b).** Varsayılan olarak reddedildi: sayım sırasında rafa giren mal yanlışlıkla fazla görünürdü. Ayar yine de kapatılabilir (`appsettings.json`, ortamda `Inventory__CountLock__BlocksEntry`). Kapalıyken inceleme ekranı sayım başladıktan sonra rafa gireni listeler (`EntriesSinceStart`); Raf Sorgula ve raf kutusu da yalnız çıkışın kilitli olduğunu söyler. Damga bugünkü stoğu kapsadığı için giriş onayı 409'a çevirir. Onayın hareket sonrası raf denetimi de yanlış yazmayı ayrıca önler.
 - **Sayanın satırı ile sonucu tek tabloda tutmak (plan: `CountSession (+Line)`).** Reddedildi. Sayan ya sistem miktarını okurdu ya da kör olmayan bir tabloyu düzenlerdi.
 - **Onay anahtarını sayımdan türetmek (`"count-approve:" + id`).** Reddedildi. İstemcinin anahtarı kullanılır; onayın tekliğini kancanın koşullu durum değişimi sağlar.
 
@@ -34,6 +39,7 @@ Issue 12 raf bazlı döngüsel sayımı kurar. Bir sayım bir raftır (`inventor
 
 - Onaylanmamış fark stoğu hiçbir zaman değiştirmez. Onay bekleyen sayım rafı kilitli tutar. Bu yüzden özet (`GET /api/counts/summary`: açık, onay bekleyen, 24 saati geçen) 16'nın Bekleyen İşler'ine bağlanır. Kendiliğinden iptal yoktur.
 - Raf Sorgula ve Stok Durumu kör değildir. `Stock.View` izni olan kullanıcı sayım sürerken de rafın miktarını görür; körlük sayım ekranının kuralıdır.
+- Sayanın ürün araması stok göstermez (`ProductPicker` şubesiz). Arama yanıtı yine de şube başına kullanılabilir stoğu taşır; `Stock.View` izni olan sayan bunu tarayıcı araçlarında görebilir. Bu, Raf Sorgula gibi bilinen bir sınırdır.
 - Sayım Farkları raporu (`GET /api/counts/differences`) `CountResults`'tan okunur. Hareketin ters çevrilmesi sonucu değiştirmez: sonuç, onay anının kaydıdır.
 - Rezervasyon iptalinde önerilen dönüş rafı kilitli rafı atlar; mal Gelenler'e döner.
 - **T2:** Dönemsel tam sayım (çok raflı oturum), Sayım Görevi ile Gelenler ve Hasarlı sayımı aynı `CountSession` başlığını genişletir. `DocumentKind` sayıları saklıdır.

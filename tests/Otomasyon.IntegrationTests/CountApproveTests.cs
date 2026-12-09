@@ -254,7 +254,7 @@ public sealed class CountApproveRaceTests(PostingProbeApiFactory factory) : ICla
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task ChangeShelfAsync(Guid productId, decimal quantity, CancellationToken ct)
+    private static async Task ChangeShelfAsync(PostingProbeApiFactory factory, Guid productId, decimal quantity, CancellationToken ct)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().StockQuants
@@ -264,7 +264,11 @@ public sealed class CountApproveRaceTests(PostingProbeApiFactory factory) : ICla
     [Theory]
     [InlineData(1)]
     [InlineData(9)]
-    public async Task A_shelf_that_moves_during_the_approval_leaves_the_count_waiting_and_locked(int meanwhile)
+    public Task A_shelf_that_moves_during_the_approval_leaves_the_count_waiting_and_locked(int meanwhile) =>
+        ShelfMovesDuringTheApprovalAsync(factory, meanwhile);
+
+    /// <summary>The race above, run by this class with entries let in and by <see cref="CountApproveLockedRaceTests"/> as it ships.</summary>
+    internal static async Task ShelfMovesDuringTheApprovalAsync(PostingProbeApiFactory factory, int meanwhile)
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
         var bearing = await world.BearingAsync();
@@ -275,7 +279,7 @@ public sealed class CountApproveRaceTests(PostingProbeApiFactory factory) : ICla
         var review = await world.Admin.ReviewAsync(count.Header.Id);
         var reason = await world.Admin.ReasonAsync(StockReasonScope.CountDifference, "Sayım farkı");
 
-        factory.Probe.Next(ct => ChangeShelfAsync(bearing.Id, meanwhile, ct));
+        factory.Probe.Next(ct => ChangeShelfAsync(factory, bearing.Id, meanwhile, ct));
         using var response = await world.Admin.ApproveCountAsync(count.Header.Id, new ApproveCountRequest(StockOperationTestData.NewKey(), review.Stamp, reason.Id));
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
@@ -341,4 +345,17 @@ public sealed class CountApproveRaceTests(PostingProbeApiFactory factory) : ICla
         Assert.Equal((HttpStatusCode.Conflict, CountRules.ApprovedElsewhereMessage), await CountTestData.RefusedAsync(another));
         Assert.Equal(6m, await world.QuantityAsync(bearing.Id, "AA01"));
     }
+}
+
+/// <summary>
+/// The approval race with the count lock as it ships, entries locked too (review 12, domain nit): the approval's own
+/// movement passes the lock its own count holds, and the shelf moving under it is still caught the same way.
+/// </summary>
+public sealed class CountApproveLockedRaceTests(LockedPostingProbeApiFactory factory) : IClassFixture<LockedPostingProbeApiFactory>
+{
+    [Theory]
+    [InlineData(1)]
+    [InlineData(9)]
+    public Task A_shelf_that_moves_during_the_approval_leaves_the_count_waiting_and_locked(int meanwhile) =>
+        CountApproveRaceTests.ShelfMovesDuringTheApprovalAsync(factory, meanwhile);
 }

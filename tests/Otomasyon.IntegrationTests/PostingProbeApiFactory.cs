@@ -11,16 +11,25 @@ namespace Otomasyon.IntegrationTests;
 /// in (<c>Inventory:CountLock:BlocksEntry = false</c>, the other value of the S1 setting), so a line that only puts goods
 /// into the locked shelf does not hide what the probe is about.
 /// </summary>
-public sealed class PostingProbeApiFactory : OtomasyonApiFactory
+public class PostingProbeApiFactory : OtomasyonApiFactory
 {
     internal OnceProbe Probe { get; } = new();
+
+    /// <summary>The S1 setting this API runs with; false here, the default (true) in <see cref="LockedPostingProbeApiFactory"/>.</summary>
+    protected virtual bool BlocksEntry => false;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
-        builder.UseSetting("Inventory:CountLock:BlocksEntry", "false");
+        builder.UseSetting("Inventory:CountLock:BlocksEntry", BlocksEntry ? "true" : "false");
         builder.ConfigureTestServices(services => services.AddSingleton<IPostingProbe>(Probe));
     }
+}
+
+/// <summary>The probe API with the count lock as it ships: entries locked too (review 12, domain nit: a default-mode race).</summary>
+public sealed class LockedPostingProbeApiFactory : PostingProbeApiFactory
+{
+    protected override bool BlocksEntry => true;
 }
 
 /// <summary>Runs the step it is given at the next posting's probe point, then nothing until given another.</summary>

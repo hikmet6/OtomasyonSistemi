@@ -94,6 +94,7 @@ internal sealed partial class CountService(
                 .ExecuteUpdateAsync(set => set.SetProperty(b => b.CountLockId, id), cancellationToken);
             if (locked == 1)
             {
+                // NO CACHE keeps restarts from skipping codes; a rollback below (same key or a lost race) still burns one.
                 var code = await db.NextCountCodeAsync(cancellationToken);
                 db.CountSessions.Add(new CountSession
                 {
