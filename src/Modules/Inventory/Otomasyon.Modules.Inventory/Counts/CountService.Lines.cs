@@ -213,7 +213,12 @@ internal sealed partial class CountService
     {
         var products = await catalog.FindManyAsync([.. inputs.Select(l => l.ProductId).Distinct()], cancellationToken);
         var conditions = (await db.StorageConditions.AsNoTracking().ToListAsync(cancellationToken)).Select(StorageConditionWriter.ToInfo).ToList();
-        var factors = new Dictionary<(Guid, Guid), decimal?>();
+        // The other units of the batch's cards in one read (review 12, platform M5), not one read per card and unit.
+        var otherUnits = inputs.Where(l => l.UnitId is { } u && products.TryGetValue(l.ProductId, out var p) && u != p.BaseUnitId)
+            .Select(l => l.ProductId).Distinct().ToList();
+        var factors = otherUnits.Count == 0
+            ? new Dictionary<Guid, IReadOnlyDictionary<Guid, decimal>>()
+            : await catalog.GetUnitFactorsAsync(otherUnits, cancellationToken);
         var checkedLines = new List<CheckedLine>(inputs.Count);
         for (var i = 0; i < inputs.Count; i++)
         {
@@ -239,18 +244,12 @@ internal sealed partial class CountService
             var factor = 1m;
             if (unit != product.BaseUnitId)
             {
-                if (!factors.TryGetValue((product.Id, unit), out var found))
-                {
-                    found = await catalog.GetUnitFactorAsync(product.Id, unit, cancellationToken);
-                    factors[(product.Id, unit)] = found;
-                }
-
-                if (found is null)
+                if (!factors.TryGetValue(product.Id, out var units) || !units.TryGetValue(unit, out var found))
                 {
                     return (null, OperationProblem.Invalid(Field("unitId"), "Bu ürün bu birimi kullanmıyor."));
                 }
 
-                factor = found.Value;
+                factor = found;
             }
 
             var (inBase, conversion) = StockQuantityRules.ToBase(quantity, factor, product.BaseUnitAllowsFraction);

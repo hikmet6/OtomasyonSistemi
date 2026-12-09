@@ -173,3 +173,29 @@ public sealed class CountLineTests(OtomasyonApiFactory factory) : IClassFixture<
         Assert.Equal(Enumerable.Range(1, 16).Sum(), detail.Lines.Sum(l => l.Quantity));
     }
 }
+
+public sealed class CountLineQueryTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    [Fact]
+    public async Task A_batch_of_lines_in_other_units_reads_the_cards_units_at_once()
+    {
+        // Review 12, platform M5: the unit factors of a batch come in one catalog read, not one per card and unit.
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var box = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Kutu"));
+        var cards = new List<ProductSummary>();
+        for (var i = 0; i < 12; i++)
+        {
+            cards.Add(await world.BearingAsync(units: [new ProductUnit(box.Id, 10)]));
+        }
+
+        async Task<int> CommandsAsync(string shelf, int lines)
+        {
+            var count = await world.Admin.StartedAsync(world.Bin(shelf).Id);
+            using var counter = new CommandCounter(factory, "CatalogDbContext");
+            await world.Admin.CountedAsync(count.Header.Id, [.. cards.Take(lines).Select(c => CountTestData.Pile(c.Id, 1, world.Boxed, box.Id))]);
+            return counter.Count;
+        }
+
+        Assert.Equal(await CommandsAsync("AA01", 2), await CommandsAsync("AA02", 12));
+    }
+}

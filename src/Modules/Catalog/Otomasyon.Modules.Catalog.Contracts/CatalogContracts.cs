@@ -322,6 +322,13 @@ public interface IProductCatalog
     Task<decimal?> GetUnitFactorAsync(Guid productId, Guid unitId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The additional units of these cards with their factors, in one read (a batch of count lines); the base unit (factor
+    /// 1) is not listed. Unknown cards and cards without additional units are left out.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, decimal>>> GetUnitFactorsAsync(
+        IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The units a card is counted in (issue 11's stock forms): the base unit first (factor 1), then the additional units by
     /// factor; empty when the card does not exist.
     /// </summary>
