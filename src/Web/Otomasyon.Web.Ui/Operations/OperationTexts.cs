@@ -137,6 +137,9 @@ public static partial class OperationTexts
     /// <summary>The name of an area or a shelf bin as the forms write it.</summary>
     public static string BinName(BinInfo bin) => bin.Kind == BinKind.Shelf ? bin.Code : Otomasyon.Web.Ui.Inventory.BinNames.KindOf(bin.Kind);
 
+    /// <summary>What a counted shelf says on Raf Sorgula and under a bin box (issue 12; the engine refuses the operation itself).</summary>
+    public const string CountLockedHint = "Bu raf sayımda; mal girişi ve çıkışı kilitli.";
+
     [GeneratedRegex(@"^lines\[(\d+)\]", RegexOptions.CultureInvariant)]
     private static partial Regex LinePattern();
 }

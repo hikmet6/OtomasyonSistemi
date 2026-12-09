@@ -27,7 +27,7 @@ public enum BinKind
 /// <summary>
 /// A bin or special area as other modules and the screens see it. <see cref="Enabled"/> is false only for the
 /// Ayrılanlar area of a location that keeps no reserved area; stock must not move into a bin that is inactive or
-/// not enabled (issue 10).
+/// not enabled (issue 10). <see cref="CountLocked"/>: a count (issue 12) holds the shelf; no goods go out (nor, by default, in) until it ends.
 /// </summary>
 public sealed record BinInfo(
     Guid Id,
@@ -37,7 +37,8 @@ public sealed record BinInfo(
     string Code,
     string? Note,
     bool IsActive,
-    bool Enabled);
+    bool Enabled,
+    bool CountLocked = false);
 
 public sealed record CreateBinRequest(string Code, string? Note = null);
 

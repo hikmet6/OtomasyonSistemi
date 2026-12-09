@@ -14,8 +14,9 @@ internal sealed record PostingActor(Guid UserId, bool MayRecordPrice = false, bo
 /// One stock operation: a kind and its lines, posted in one transaction (ADR 0003, 0007). <see cref="IdempotencyKey"/>
 /// is the form's one-time key: the same key with the same body returns the first result. <see cref="Fingerprint"/> is
 /// what else the form said that the movement does not keep (a reservation's last day, "all that is left"); it counts
-/// in the body's hash only. <see cref="NewDocument"/> is the header of a document the posting opens, written in the
-/// same transaction.
+/// in the body's hash only. <see cref="NewDocument"/> is the document step written in the same transaction: the header
+/// of a document the posting opens (a reservation), or the closing of the document whose difference it writes (a count).
+/// It is not part of the body's hash.
 /// </summary>
 internal sealed record PostingRequest(
     MovementKind Kind,
@@ -29,12 +30,23 @@ internal sealed record PostingRequest(
     PostingDocumentHeader? NewDocument = null);
 
 /// <summary>
-/// The header of a document a posting opens (a reservation, ADR 0009). It is added in the posting's own transaction just
-/// before the movement, so the two commit or roll back together: an exception, a cancelled request or a refusal leaves
-/// no header behind. <see cref="AddAsync"/> adds the row to the context and runs again on every attempt;
+/// A document step of a posting (ADR 0009, generalized in issue 12 / ADR 0010): it runs in the posting's own transaction
+/// just before the movement, so the two commit or roll back together: an exception, a cancelled request, a refusal of the
+/// engine or of the step itself leaves nothing behind. <see cref="WriteAsync"/> changes the context (its added rows are
+/// saved after it) and runs again on every attempt; a failure it returns ends the posting with that failure.
 /// <see cref="UniqueIndex"/> is the constraint a concurrent send of the same key breaks, answered like a key taken.
+/// A replay of the key answers from the first movement and does not run the step again.
 /// </summary>
-internal sealed record PostingDocumentHeader(Func<InventoryDbContext, CancellationToken, Task> AddAsync, string UniqueIndex);
+internal sealed record PostingDocumentHeader(Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>> WriteAsync, string? UniqueIndex = null)
+{
+    /// <summary>A step that only adds a document's header (a reservation).</summary>
+    public static PostingDocumentHeader Adding(Func<InventoryDbContext, CancellationToken, Task> addAsync, string uniqueIndex) =>
+        new(async (db, cancellationToken) =>
+        {
+            await addAsync(db, cancellationToken);
+            return null;
+        }, uniqueIndex);
+}
 
 /// <summary>
 /// One line: <see cref="Quantity"/> is in <see cref="UnitId"/> (the base unit when null). <see cref="From"/> is the

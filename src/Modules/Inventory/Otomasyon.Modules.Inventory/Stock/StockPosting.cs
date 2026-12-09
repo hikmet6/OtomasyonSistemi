@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -30,6 +31,7 @@ internal sealed partial class StockPosting(
     TimeProvider clock,
     IEnumerable<IStockPostedHandler> handlers,
     IEnumerable<IPostingProbe> probes,
+    IOptionsMonitor<CountLockOptions> countLock,
     ILogger<StockPosting> logger) : IStockPosting
 {
     /// <summary>Attempts in all when the posting keeps losing deadlocks.</summary>

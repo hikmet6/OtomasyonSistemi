@@ -7,7 +7,9 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// The API with a probe inside the posting (issue 12, review 10 M-5): a test runs its step after the plan and before the
-/// bins are locked, once, e.g. to set a count lock in the narrow window a race would hit.
+/// bins are locked, once, e.g. to set a count lock in the narrow window a race would hit. The count lock here lets goods
+/// in (<c>Inventory:CountLock:BlocksEntry = false</c>, the other value of the S1 setting), so a line that only puts goods
+/// into the locked shelf does not hide what the probe is about.
 /// </summary>
 public sealed class PostingProbeApiFactory : OtomasyonApiFactory
 {
@@ -16,6 +18,7 @@ public sealed class PostingProbeApiFactory : OtomasyonApiFactory
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
+        builder.UseSetting("Inventory:CountLock:BlocksEntry", "false");
         builder.ConfigureTestServices(services => services.AddSingleton<IPostingProbe>(Probe));
     }
 }

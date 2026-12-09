@@ -41,7 +41,7 @@ public sealed class StockPostingGuardTests(OtomasyonApiFactory factory) : IClass
     }
 
     [Fact]
-    public async Task A_counted_bin_lets_nothing_out_but_takes_goods_in()
+    public async Task A_counted_bin_lets_nothing_out_and_by_default_nothing_in()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02");
         var product = await world.BearingAsync();
@@ -54,8 +54,8 @@ public sealed class StockPostingGuardTests(OtomasyonApiFactory factory) : IClass
 
         Assert.Equal((PostingFailureCode.Invalid, CountLockPolicy.ExitMessage, "lines[0].from"), (named.Failure!.Code, named.Failure.Message, named.Failure.Field));
         Assert.Equal(PostingFailureCode.InsufficientStock, picked.Failure!.Code);
-        Assert.True(entry.Succeeded, entry.Failure?.Message);
-        Assert.Equal(6m, await world.QuantityAsync(product.Id, "A-01"));
+        Assert.Equal((CountLockPolicy.EntryMessage, "lines[0].to"), (entry.Failure!.Message, entry.Failure.Field));
+        Assert.Equal(5m, await world.QuantityAsync(product.Id, "A-01"));
 
         await world.SetCountLockAsync("A-01", null);
         Assert.True((await world.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 1, world.Bin("A-01").Id)]))).Succeeded);

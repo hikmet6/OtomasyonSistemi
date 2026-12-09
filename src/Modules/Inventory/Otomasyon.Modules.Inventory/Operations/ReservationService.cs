@@ -98,7 +98,7 @@ internal sealed partial class ReservationService(
         // The header goes into the posting's own transaction (ADR 0009): it stands only with its Reserve movement. The
         // code is drawn once, when the posting is about to write; a deadlock retry reuses it.
         string? code = null;
-        var header = new PostingDocumentHeader(
+        var header = PostingDocumentHeader.Adding(
             async (context, ct) =>
             {
                 code ??= await context.NextReservationCodeAsync(ct);

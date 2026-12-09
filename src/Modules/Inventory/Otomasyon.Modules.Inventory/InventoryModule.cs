@@ -23,6 +23,8 @@ public static class InventoryModule
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", InventoryDbContext.Schema))
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
 
+        // Issue 12, S1: whether a count also locks entries into its shelf (default yes; ADR 0010).
+        services.Configure<CountLockOptions>(configuration.GetSection(CountLockOptions.Section));
         services.AddScoped<BinDirectory>();
         services.AddScoped<IBinDirectory>(provider => provider.GetRequiredService<BinDirectory>());
         services.AddScoped<BinWriter>();

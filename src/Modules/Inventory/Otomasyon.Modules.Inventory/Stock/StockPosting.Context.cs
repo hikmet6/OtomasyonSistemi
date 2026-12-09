@@ -45,6 +45,9 @@ internal sealed partial class StockPosting
         public required List<LineContext> Lines { get; init; }
 
         public required MovementKind Kind { get; init; }
+
+        /// <summary>The count whose difference this posting writes (its own lock lets it through); null for anything else.</summary>
+        public Guid? OwnCount { get; init; }
     }
 
     private sealed record ContextResult(PostingContext? Context, PostingFailure? Failure)
@@ -67,6 +70,7 @@ internal sealed partial class StockPosting
         var bins = await db.Bins.AsNoTracking().Where(b => binIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, cancellationToken);
         var conditions = (await db.StorageConditions.AsNoTracking().ToListAsync(cancellationToken)).Select(StorageConditionWriter.ToInfo).ToList();
         var today = Today();
+        var ownCount = CountLockPolicy.OwnCount(kind, request.Document);
 
         Guid? branchId = null;
         var lines = new List<LineContext>(request.Lines.Count);
@@ -87,7 +91,9 @@ internal sealed partial class StockPosting
             }
 
             var createsStock = MovementRules.CreatesStock(kind, line);
-            if (createsStock && !product.IsActive)
+
+            // A count may find goods of a card made passive meanwhile (10-S5); only its own difference may bring them in.
+            if (createsStock && !product.IsActive && ownCount is null)
             {
                 return PostingFailure.Invalid(Field("productId"), PassiveCardMessage, i);
             }
@@ -235,7 +241,7 @@ internal sealed partial class StockPosting
             return PostingFailure.Invalid("partyId", "Cari bulunamadı ya da pasif.");
         }
 
-        return new PostingContext { BranchId = branch, Bins = bins, Conditions = conditions, Lines = lines, Kind = kind };
+        return new PostingContext { BranchId = branch, Bins = bins, Conditions = conditions, Lines = lines, Kind = kind, OwnCount = ownCount };
     }
 
     /// <summary>The line's price when the actor may record it: a purchase cost needs the cost permission, a sale price the price permission.</summary>

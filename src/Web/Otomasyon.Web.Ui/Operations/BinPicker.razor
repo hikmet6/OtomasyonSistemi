@@ -6,7 +6,7 @@
               Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="100" UserAttributes="attributes"
               Adornment="Adornment.End" AdornmentIcon="@(Value is null ? Icons.Material.Filled.Search : Icons.Material.Filled.Check)"
               AdornmentColor="@(Value is null ? Color.Default : Color.Success)" OnAdornmentClick="() => ResolveAsync(text)"
-              Error="@(shown is not null)" ErrorText="@shown" HelperText="@HelperText" Class="op-bin" />
+              Error="@(shown is not null)" ErrorText="@shown" HelperText="@(Value is { CountLocked: true } ? "(sayımda) " + OperationTexts.CountLockedHint : HelperText)" Class="op-bin" />
 
 @code {
     private static readonly Dictionary<string, object?> attributes = new()

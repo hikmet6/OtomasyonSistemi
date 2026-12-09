@@ -70,10 +70,16 @@ internal sealed partial class StockPosting
                     return shortage;
                 }
 
-                // The document the posting opens is written first, in this transaction: it stands only with its movement.
+                // The document step is written first, in this transaction: it stands only with its movement, and a refusal
+                // of its own ends the posting (the transaction is rolled back when it is disposed).
                 if (header.NewDocument is { } document)
                 {
-                    await document.AddAsync(db, cancellationToken);
+                    if (await document.WriteAsync(db, cancellationToken) is { } refused)
+                    {
+                        db.ChangeTracker.Clear();
+                        return refused;
+                    }
+
                     await db.SaveChangesAsync(cancellationToken);
                 }
 
@@ -99,7 +105,7 @@ internal sealed partial class StockPosting
             }
             catch (DbUpdateException exception) when (header.IdempotencyKey is not null
                 && (ApiProblems.IsUniqueViolation(exception, InventoryDbContext.IdempotencyIndex)
-                    || (header.NewDocument is { } opened && ApiProblems.IsUniqueViolation(exception, opened.UniqueIndex))))
+                    || (header.NewDocument is { UniqueIndex: { } opened } && ApiProblems.IsUniqueViolation(exception, opened))))
             {
                 // A concurrent send of the same key won and committed (its movement, or the document it opens); PostAsync
                 // answers with its result.
@@ -126,11 +132,13 @@ internal sealed partial class StockPosting
 
     /// <summary>
     /// Share-locks every bin the plan touches until commit (in id order) and re-reads it: no goods into an inactive bin, no
-    /// goods out of a count-locked one. Deactivating a bin takes an exclusive lock first, so it waits for this posting, or
-    /// this posting waits for it and sees the bin inactive.
+    /// goods out of a count-locked one and, while the setting says so, none into it (<see cref="CountLockPolicy"/>; the
+    /// count's own difference passes its lock). Deactivating a bin, starting or ending a count take an exclusive lock
+    /// first, so they wait for this posting, or this posting waits for them and sees the bin as they left it.
     /// </summary>
     private async Task<PostingFailure?> CheckLockedBinsAsync(PostingContext context, IReadOnlyList<PlannedLine> lines, CancellationToken cancellationToken)
     {
+        var blocksEntry = countLock.CurrentValue.BlocksEntry;
         var ids = lines.SelectMany(l => new[] { l.From?.BinId, l.To?.BinId }).OfType<Guid>().Distinct().Order().ToList();
         var locked = new Dictionary<Guid, BinLockRow>(ids.Count);
         foreach (var chunk in ids.Chunk(1000))
@@ -153,19 +161,20 @@ internal sealed partial class StockPosting
                     return PostingFailure.Invalid(Field("to"), InactiveTargetMessage, line.RequestIndex);
                 }
 
-                if (CountLockPolicy.Check(LockDirection.Entry, target.CountLockId, null, blocksEntry: false) is { } entryLock)
+                if (CountLockPolicy.Check(LockDirection.Entry, target.CountLockId, context.OwnCount, blocksEntry) is { } entryLock)
                 {
                     return PostingFailure.Invalid(Field("to"), entryLock, line.RequestIndex);
                 }
             }
 
-            if (line.From is { } from && locked.TryGetValue(from.BinId, out var source) && CountLockPolicy.BlocksExit && source.CountLockId is not null)
+            if (line.From is { } from && locked.TryGetValue(from.BinId, out var source)
+                && CountLockPolicy.Check(LockDirection.Exit, source.CountLockId, context.OwnCount, blocksEntry) is { } exitLock)
             {
                 // A bin the line named is refused; a bin the pick chose got locked meanwhile, so pick again, even when another
                 // line of the posting names that bin (review 10, M-5).
                 if (line.SourceNamed)
                 {
-                    return PostingFailure.Invalid(Field("from"), CountLockPolicy.ExitMessage, line.RequestIndex);
+                    return PostingFailure.Invalid(Field("from"), exitLock, line.RequestIndex);
                 }
 
                 throw new RetryAttempt();

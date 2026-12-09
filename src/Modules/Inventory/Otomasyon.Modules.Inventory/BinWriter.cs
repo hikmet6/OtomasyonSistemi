@@ -91,6 +91,11 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         }
 
         var deactivating = bin.IsActive && !request.IsActive;
+        if (deactivating && bin.CountLockId is not null)
+        {
+            return WriteError.Invalid("isActive", Stock.CountLockPolicy.DeactivateMessage);
+        }
+
         if (deactivating && await usage.HasStockAsync(bin.Id, cancellationToken))
         {
             return WriteError.Invalid("isActive", StockedMessage);
@@ -119,6 +124,15 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
             await transaction.RollbackAsync(cancellationToken);
             db.Entry(bin).State = EntityState.Detached;
             return WriteError.Invalid("isActive", StockedMessage);
+        }
+
+        // A count may have started meanwhile (issue 12): its lock was set before this update took the row, or it waits
+        // for this commit and then finds the shelf passive.
+        if (await db.Bins.AsNoTracking().AnyAsync(b => b.Id == bin.Id && b.CountLockId != null, cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            db.Entry(bin).State = EntityState.Detached;
+            return WriteError.Invalid("isActive", Stock.CountLockPolicy.DeactivateMessage);
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -226,6 +240,11 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         if (BinAreas.IsArea(bin.Kind))
         {
             return WriteError.Invalid("bin", AreaMessage);
+        }
+
+        if (bin.CountLockId is not null)
+        {
+            return WriteError.Invalid("bin", Stock.CountLockPolicy.DeleteMessage);
         }
 
         if (await usage.HasStockAsync(bin.Id, cancellationToken) || await usage.HasMovementsAsync(bin.Id, cancellationToken))

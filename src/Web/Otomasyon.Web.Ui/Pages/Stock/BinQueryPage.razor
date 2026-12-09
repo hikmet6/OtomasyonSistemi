@@ -59,8 +59,17 @@
                 {
                     <MudChip T="string" Size="Size.Small">Pasif</MudChip>
                 }
+                @if (bin.CountLocked)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning">Sayımda</MudChip>
+                }
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@query.Total kalem</MudChip>
             </MudStack>
+            @if (bin.CountLocked)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@Otomasyon.Web.Ui.Operations.OperationTexts.CountLockedHint</MudAlert>
+            }
+
             @if (bin.Kind == BinKind.Reserved && !bin.Enabled)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">Bu lokasyonda Ayrılanlar alanı kapalı.</MudAlert>

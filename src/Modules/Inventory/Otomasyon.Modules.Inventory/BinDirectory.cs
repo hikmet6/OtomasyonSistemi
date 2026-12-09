@@ -78,5 +78,5 @@ internal sealed class BinDirectory(InventoryDbContext db, IBranchDirectory branc
 
     internal static BinInfo ToInfo(Bin bin, BranchInfo branch) =>
         new(bin.Id, bin.BranchId, branch.Code, bin.Kind, bin.Code, bin.Note, bin.IsActive,
-            Enabled: bin.Kind != BinKind.Reserved || branch.HasReservedArea);
+            Enabled: bin.Kind != BinKind.Reserved || branch.HasReservedArea, CountLocked: bin.CountLockId is not null);
 }
