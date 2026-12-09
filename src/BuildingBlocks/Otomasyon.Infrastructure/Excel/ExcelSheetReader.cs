@@ -1,0 +1,522 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using System.Xml;
+using ClosedXML.Excel;
+using Otomasyon.SharedKernel;
+
+namespace Otomasyon.Infrastructure.Excel;
+
+/// <summary>One data row of a sheet, its cells as trimmed text, addressed by the expected column header.</summary>
+public sealed class ExcelRow
+{
+    private readonly ExcelSheet sheet;
+    private readonly string[] values;
+
+    internal ExcelRow(ExcelSheet sheet, int number, string[] values, IReadOnlyList<string> original, IReadOnlyList<ExcelCellIssue> issues)
+    {
+        this.sheet = sheet;
+        this.values = values;
+        Number = number;
+        Original = original;
+        Issues = issues;
+    }
+
+    /// <summary>The row number Excel shows (the header row counts).</summary>
+    public int Number { get; }
+
+    /// <summary>Every cell of the row under the file's own headers, in file order: the error report repeats them.</summary>
+    public IReadOnlyList<string> Original { get; }
+
+    /// <summary>Problems the reader found in the row's cells (a formula without a value, a cell too long, an error value).</summary>
+    public IReadOnlyList<ExcelCellIssue> Issues { get; }
+
+    /// <summary>The cell under <paramref name="header"/>; an empty text when the column is missing or the cell is blank.</summary>
+    public string this[string header] => sheet.IndexOf(header) is { } index ? values[index] : string.Empty;
+
+    /// <summary>Whether the cell under <paramref name="header"/> holds something.</summary>
+    public bool Has(string header) => this[header].Length > 0;
+
+    /// <summary>A row made in code (tests, a template splitting a cell); <paramref name="cells"/> maps header to value.</summary>
+    public static ExcelRow Create(int number, IReadOnlyDictionary<string, string> cells)
+    {
+        var columns = cells.Keys.Select(header => new ExcelColumn(header)).ToList();
+        var sheet = new ExcelSheet(columns, [.. cells.Keys], [], null) { Present = new HashSet<string>(cells.Keys, StringComparer.Ordinal) };
+        var row = new ExcelRow(sheet, number, [.. cells.Values], [.. cells.Values], []);
+        sheet.Rows = [row];
+        return row;
+    }
+}
+
+/// <summary>A problem the reader found in one cell.</summary>
+public sealed record ExcelCellIssue(string Column, string Message);
+
+/// <summary>What <see cref="ExcelSheetReader"/> read: a file error, or the rows with any warnings.</summary>
+public sealed class ExcelSheet
+{
+    private readonly Dictionary<string, int> indexByFolded;
+
+    internal ExcelSheet(IReadOnlyList<ExcelColumn> columns, IReadOnlyList<string> fileHeaders, IReadOnlyList<string> warnings, string? error)
+    {
+        Columns = columns;
+        FileHeaders = fileHeaders;
+        Warnings = warnings;
+        Error = error;
+        indexByFolded = columns
+            .Select((column, index) => (Key: SearchText.Fold(column.Header), index))
+            .GroupBy(pair => pair.Key, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().index, StringComparer.Ordinal);
+    }
+
+    /// <summary>A Turkish message when the file cannot be used at all; the rows are empty then.</summary>
+    public string? Error { get; }
+
+    /// <summary>Things the user should know that do not stop the import (an unknown column, a second sheet, merged cells).</summary>
+    public IReadOnlyList<string> Warnings { get; }
+
+    /// <summary>The expected columns, in the order they were asked for.</summary>
+    public IReadOnlyList<ExcelColumn> Columns { get; }
+
+    /// <summary>The headers the file itself carries, in file order (the error report repeats them).</summary>
+    public IReadOnlyList<string> FileHeaders { get; }
+
+    /// <summary>Data rows in file order; blank rows are skipped.</summary>
+    public IReadOnlyList<ExcelRow> Rows { get; internal set; } = [];
+
+    /// <summary>Which expected columns the file carries.</summary>
+    public IReadOnlySet<string> Present { get; internal set; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>Whether the file carries the expected column <paramref name="header"/>.</summary>
+    public bool HasColumn(string header) => Present.Contains(header);
+
+    internal int? IndexOf(string header) =>
+        indexByFolded.TryGetValue(SearchText.Fold(header), out var index) ? index : null;
+
+    internal static ExcelSheet Failed(string error) => new([], [], [], error);
+}
+
+/// <summary>
+/// Reads the first sheet of an <c>.xlsx</c> file into text rows (issue 13). The first non-blank row is the header;
+/// columns are matched by folded header, in any order; an unknown column is a warning, a missing required column a file
+/// error. Numbers come back without a trailing <c>.0</c>, dates as <c>yyyy-MM-dd</c>, booleans as <c>Evet</c>/<c>Hayır</c>;
+/// a formula is read from its stored value. Cells are trimmed; line breaks become blanks and control characters go.
+/// Before ClosedXML opens the file, its zip parts are unpacked once with a size cap and the worksheets' rows counted, so a
+/// zip bomb or a huge sheet is refused before it is loaded; macro-enabled files are refused, external links never opened.
+/// </summary>
+public static class ExcelSheetReader
+{
+    public const string NotExcel = "Dosya Excel (.xlsx) biçiminde değil.";
+    public const string TooLarge = "Dosya 40 MB'tan büyük; dosyayı bölün.";
+    public const string TooManyRows = "Dosyada en çok 100.000 veri satırı olabilir; dosyayı bölün.";
+    public const string NoDataRows = "Dosyada veri satırı yok.";
+    public const string Macro = "Makro içeren dosya kabul edilmez; dosyayı Excel Çalışma Kitabı (.xlsx) olarak kaydedin.";
+    public const string TooLargeUnpacked = "Dosyanın açılmış boyutu çok büyük; dosyayı bölün.";
+
+    /// <summary>Reads <paramref name="stream"/> (seekable) against <paramref name="columns"/>.</summary>
+    public static ExcelSheet Read(Stream stream, IReadOnlyList<ExcelColumn> columns)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        if (stream.Length > ExcelLimits.MaxFileBytes)
+        {
+            return ExcelSheet.Failed(TooLarge);
+        }
+
+        var warnings = new List<string>();
+        var inspection = Inspect(stream, warnings);
+        if (inspection is not null)
+        {
+            return ExcelSheet.Failed(inspection);
+        }
+
+        stream.Position = 0;
+        XLWorkbook workbook;
+        try
+        {
+            workbook = new XLWorkbook(stream);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ExcelSheet.Failed(NotExcel);
+        }
+
+        using (workbook)
+        {
+            return Read(workbook, columns, warnings);
+        }
+    }
+
+    private static ExcelSheet Read(XLWorkbook workbook, IReadOnlyList<ExcelColumn> columns, List<string> warnings)
+    {
+        if (workbook.Worksheets.Count == 0)
+        {
+            return ExcelSheet.Failed(NotExcel);
+        }
+
+        var sheet = workbook.Worksheet(1);
+        if (workbook.Worksheets.Skip(1).Any(other => other.Name != ExcelLimits.GuideSheet))
+        {
+            warnings.Add($"Dosyada birden çok sayfa var; yalnız ilk sayfa ({sheet.Name}) okundu.");
+        }
+
+        var headerRow = sheet.FirstRowUsed(XLCellsUsedOptions.Contents);
+        if (headerRow is null)
+        {
+            return ExcelSheet.Failed(NoDataRows);
+        }
+
+        // Header cells: column number → folded header.
+        var headerCells = headerRow.CellsUsed(XLCellsUsedOptions.Contents)
+            .Select(cell => (Column: cell.Address.ColumnNumber, Text: Clean(CellText(cell, out _))))
+            .Where(cell => cell.Text.Length > 0)
+            .ToList();
+
+        var duplicate = headerCells.GroupBy(cell => SearchText.Fold(cell.Text), StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1);
+        if (duplicate is not null)
+        {
+            return ExcelSheet.Failed($"Sütun başlığı iki kez yazılmış: {duplicate.First().Text}. Her sütun bir kez olmalı.");
+        }
+
+        var expected = columns.Select((column, index) => (Key: SearchText.Fold(column.Header), index))
+            .ToDictionary(pair => pair.Key, pair => pair.index, StringComparer.Ordinal);
+        var map = new Dictionary<int, int>();
+        var present = new HashSet<string>(StringComparer.Ordinal);
+        var unknown = new List<string>();
+        foreach (var (column, text) in headerCells)
+        {
+            if (expected.TryGetValue(SearchText.Fold(text), out var index))
+            {
+                map[column] = index;
+                present.Add(columns[index].Header);
+            }
+            else
+            {
+                unknown.Add(text);
+            }
+        }
+
+        var missing = columns.Where(column => column.Required && !present.Contains(column.Header)).Select(column => column.Header).ToList();
+        if (missing.Count > 0)
+        {
+            return ExcelSheet.Failed($"Gerekli sütun yok: {string.Join(", ", missing)}. İlk dolu satır sütun başlıkları olmalı.");
+        }
+
+        if (unknown.Count > 0)
+        {
+            warnings.Add($"Tanınmayan sütun yok sayıldı: {string.Join(", ", unknown)}.");
+        }
+
+        if (sheet.MergedRanges.Any())
+        {
+            warnings.Add("Dosyada birleştirilmiş hücreler var; birleştirilmiş alanın yalnız ilk hücresi okunur.");
+        }
+
+        var fileColumns = headerCells.Select(cell => cell.Column).ToList();
+        var result = new ExcelSheet(columns, [.. headerCells.Select(cell => cell.Text)], warnings, null) { Present = present };
+        var rows = new List<ExcelRow>();
+        var headerNumber = headerRow.RowNumber();
+        foreach (var row in sheet.RowsUsed(XLCellsUsedOptions.Contents))
+        {
+            if (row.RowNumber() <= headerNumber)
+            {
+                continue;
+            }
+
+            var values = new string[columns.Count];
+            Array.Fill(values, string.Empty);
+            var original = new Dictionary<int, string>();
+            var issues = new List<ExcelCellIssue>();
+            foreach (var cell in row.CellsUsed(XLCellsUsedOptions.Contents))
+            {
+                var columnNumber = cell.Address.ColumnNumber;
+                var text = Clean(CellText(cell, out var problem));
+                original[columnNumber] = text;
+                if (!map.TryGetValue(columnNumber, out var index))
+                {
+                    continue;
+                }
+
+                var header = columns[index].Header;
+                if (problem is not null)
+                {
+                    issues.Add(new ExcelCellIssue(header, problem));
+                    continue;
+                }
+
+                if (text.Length > ExcelLimits.MaxCellLength)
+                {
+                    issues.Add(new ExcelCellIssue(header, $"Hücre {ExcelLimits.MaxCellLength} karakterden uzun ({text.Length})."));
+                    continue;
+                }
+
+                values[index] = text;
+            }
+
+            if (issues.Count == 0 && values.All(value => value.Length == 0) && original.Values.All(value => value.Length == 0))
+            {
+                continue;
+            }
+
+            rows.Add(new ExcelRow(result, row.RowNumber(), values,
+                [.. fileColumns.Select(column => original.GetValueOrDefault(column, string.Empty))], issues));
+            if (rows.Count > ExcelLimits.MaxRows)
+            {
+                return ExcelSheet.Failed(TooManyRows);
+            }
+        }
+
+        if (rows.Count == 0)
+        {
+            return ExcelSheet.Failed(NoDataRows);
+        }
+
+        result.Rows = rows;
+        return result;
+    }
+
+    /// <summary>The cell as text, never recalculating a formula: a formula is read from its stored value.</summary>
+    private static string CellText(IXLCell cell, out string? problem)
+    {
+        problem = null;
+        XLCellValue value;
+        if (cell.HasFormula)
+        {
+            value = cell.CachedValue;
+            if (value.IsBlank)
+            {
+                problem = "Formül içeren hücre; değer olarak yapıştırın.";
+                return string.Empty;
+            }
+        }
+        else
+        {
+            value = cell.Value;
+        }
+
+        switch (value.Type)
+        {
+            case XLDataType.Blank:
+                return string.Empty;
+            case XLDataType.Text:
+                return value.GetText();
+            case XLDataType.Number:
+                return FormatNumber(value.GetNumber());
+            case XLDataType.Boolean:
+                return value.GetBoolean() ? "Evet" : "Hayır";
+            case XLDataType.DateTime:
+                var date = value.GetDateTime();
+                return date.TimeOfDay == TimeSpan.Zero
+                    ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                    : date.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            case XLDataType.TimeSpan:
+                return value.GetTimeSpan().ToString("c", CultureInfo.InvariantCulture);
+            case XLDataType.Error:
+                problem = $"Hücrede hata değeri var ({ErrorText(value.GetError())}); düzeltip değer olarak yapıştırın.";
+                return string.Empty;
+            default:
+                return string.Empty;
+        }
+    }
+
+    private static string ErrorText(XLError error) => error switch
+    {
+        XLError.CellReference => "#REF!",
+        XLError.DivisionByZero => "#DIV/0!",
+        XLError.IncompatibleValue => "#VALUE!",
+        XLError.NameNotRecognized => "#NAME?",
+        XLError.NoValueAvailable => "#N/A",
+        XLError.NullValue => "#NULL!",
+        XLError.NumberInvalid => "#NUM!",
+        _ => "#HATA",
+    };
+
+    /// <summary><c>6204</c> not <c>6204.0</c>; <c>1.5</c> with a dot (the value readers accept both separators).</summary>
+    internal static string FormatNumber(double number)
+    {
+        if (Math.Abs(number) < 7.9e27)
+        {
+            return ((decimal)number).ToString(CultureInfo.InvariantCulture);
+        }
+
+        return number.ToString("R", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Trims, turns line breaks and tabs into a blank and drops other control characters (<c>\0</c> included).</summary>
+    internal static string Clean(string text)
+    {
+        if (text.Length == 0)
+        {
+            return text;
+        }
+
+        var needsWork = false;
+        foreach (var c in text)
+        {
+            if (char.IsControl(c))
+            {
+                needsWork = true;
+                break;
+            }
+        }
+
+        if (!needsWork)
+        {
+            return text.Trim();
+        }
+
+        var builder = new StringBuilder(text.Length);
+        foreach (var c in text)
+        {
+            if (c is '\r' or '\n' or '\t')
+            {
+                if (builder.Length > 0 && builder[^1] != ' ')
+                {
+                    builder.Append(' ');
+                }
+            }
+            else if (!char.IsControl(c))
+            {
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString().Trim();
+    }
+
+    /// <summary>
+    /// Looks at the zip parts before ClosedXML loads them: not a zip, or no workbook part → not Excel; a VBA part or a
+    /// macro-enabled content type → refused; every part is unpacked once with a running size cap; each worksheet's rows
+    /// are counted while it streams by. External links are left closed (a warning only).
+    /// </summary>
+    private static string? Inspect(Stream stream, List<string> warnings)
+    {
+        stream.Position = 0;
+        try
+        {
+            using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+            if (zip.GetEntry("[Content_Types].xml") is null || zip.GetEntry("xl/workbook.xml") is null)
+            {
+                return NotExcel;
+            }
+
+            var unpacked = 0L;
+            foreach (var entry in zip.Entries)
+            {
+                var name = entry.FullName;
+                if (name.Contains("vbaProject", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Macro;
+                }
+
+                if (unpacked + entry.Length > ExcelLimits.MaxUnpackedBytes)
+                {
+                    return TooLargeUnpacked;
+                }
+
+                using var part = new CountingStream(entry.Open(), ExcelLimits.MaxUnpackedBytes - unpacked);
+                if (name == "[Content_Types].xml")
+                {
+                    using var reader = new StreamReader(part, leaveOpen: true);
+                    if (reader.ReadToEnd().Contains("macroEnabled", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Macro;
+                    }
+                }
+                else if (name.StartsWith("xl/worksheets/", StringComparison.Ordinal) && name.EndsWith(".xml", StringComparison.Ordinal))
+                {
+                    if (CountRows(part) > ExcelLimits.MaxRows + 1_000)
+                    {
+                        return TooManyRows;
+                    }
+                }
+
+                part.CopyTo(Stream.Null);
+                unpacked += part.BytesRead;
+            }
+
+            if (zip.Entries.Any(entry => entry.FullName.StartsWith("xl/externalLinks/", StringComparison.Ordinal)))
+            {
+                warnings.Add("Dosyada başka dosyalara bağlantı var; bağlantılar açılmaz, hücrelerin kayıtlı değerleri okunur.");
+            }
+
+            return null;
+        }
+        catch (UnpackedTooLargeException)
+        {
+            return TooLargeUnpacked;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or XmlException or IOException or NotSupportedException)
+        {
+            return NotExcel;
+        }
+    }
+
+    private static int CountRows(Stream part)
+    {
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreWhitespace = true, CloseInput = false };
+        using var reader = XmlReader.Create(part, settings);
+        var rows = 0;
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
+            {
+                rows++;
+                if (rows > ExcelLimits.MaxRows + 1_000)
+                {
+                    return rows;
+                }
+            }
+        }
+
+        return rows;
+    }
+
+    private sealed class UnpackedTooLargeException : Exception;
+
+    /// <summary>Counts the bytes read through it and stops at a cap, whatever size the zip entry claims.</summary>
+    private sealed class CountingStream(Stream inner, long cap) : Stream
+    {
+        public long BytesRead { get; private set; }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => BytesRead; set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = inner.Read(buffer, offset, count);
+            BytesRead += read;
+            if (BytesRead > cap)
+            {
+                throw new UnpackedTooLargeException();
+            }
+
+            return read;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+}
