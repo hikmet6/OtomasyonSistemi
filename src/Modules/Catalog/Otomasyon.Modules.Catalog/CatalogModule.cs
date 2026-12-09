@@ -100,6 +100,8 @@ public static class CatalogModule
         services.AddScoped<IImportTemplate, Excel.AffixImportTemplate>();
         services.AddScoped<IImportTemplate, Excel.ClassRelationImportTemplate>();
         services.AddScoped<IImportTemplate, Excel.BaseCodeAliasImportTemplate>();
+        services.AddScoped<IImportTemplate, Excel.EquivalenceOverrideImportTemplate>();
+        services.AddScoped<IImportTemplate, Excel.EquivalenceGroupImportTemplate>();
 
         return services;
     }

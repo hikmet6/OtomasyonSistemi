@@ -1,4 +1,3 @@
-using System.Data.SqlTypes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -113,39 +112,9 @@ internal static class EquivalenceExceptionEndpoints
     private static async Task<IResult?> ApplyOverrideAsync(
         SaveEquivalenceOverrideRequest request, EquivalenceOverride pair, CatalogDbContext db, CancellationToken cancellationToken)
     {
-        if (request.ProductAId == request.ProductBId)
-        {
-            return ApiProblems.Validation("productBId", "Bir kart kendisiyle istisna olamaz.");
-        }
-
         var ids = new[] { request.ProductAId, request.ProductBId };
-        var found = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id)).Select(p => p.Id).ToListAsync(cancellationToken);
-        foreach (var (field, id) in new[] { ("productAId", request.ProductAId), ("productBId", request.ProductBId) })
-        {
-            if (!found.Contains(id))
-            {
-                return ApiProblems.Validation(field, "Stok kartı bulunamadı.");
-            }
-        }
-
-        if (!Enum.IsDefined(request.Kind))
-        {
-            return ApiProblems.Validation("kind", "Tür Eşdeğer, Değil ya da Koşullu olmalı.");
-        }
-
-        var note = EquivalenceTableEndpoints.Note(request.Note, out var noteProblem);
-        if (noteProblem is not null)
-        {
-            return noteProblem;
-        }
-
-        // The pair is stored in the database's order of the two ids (the check constraint compares them as SQL Server does).
-        (pair.ProductAId, pair.ProductBId) = new SqlGuid(request.ProductAId).CompareTo(new SqlGuid(request.ProductBId)) < 0
-            ? (request.ProductAId, request.ProductBId)
-            : (request.ProductBId, request.ProductAId);
-        pair.Kind = request.Kind;
-        pair.Note = note;
-        return null;
+        var found = (await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id)).Select(p => p.Id).ToListAsync(cancellationToken)).ToHashSet();
+        return EquivalenceExceptionRules.ApplyOverride(request, pair, found) is { } problem ? ApiProblems.Validation(problem.Field, problem.Message) : null;
     }
 
     private static async Task<IResult> GroupsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken)
@@ -270,16 +239,15 @@ internal static class EquivalenceExceptionEndpoints
         }
 
         var dictionary = await snapshots.GetAsync(db, null, null, cancellationToken);
-        if (cards.FirstOrDefault(c => dictionary.Category(c.CategoryId) is null || !dictionary.IsManual(c.CategoryId)) is { } automatic)
+        if (cards.FirstOrDefault(c => !EquivalenceExceptionRules.MayJoin(dictionary, c.CategoryId)) is { } automatic)
         {
-            return ApiProblems.Validation(
-                "productIds", $"{automatic.InternalCode} kartının kategorisi eşdeğerliği otomatik buluyor; gruba yalnızca Elle kategorilerin kartları girer.");
+            return ApiProblems.Validation("productIds", EquivalenceExceptionRules.Automatic(automatic.InternalCode));
         }
 
         if (cards.FirstOrDefault(c => c.EquivalenceGroupId is { } other && other != id) is { } elsewhere)
         {
             var other = await db.EquivalenceGroups.AsNoTracking().Where(g => g.Id == elsewhere.EquivalenceGroupId).Select(g => g.Name).SingleAsync(cancellationToken);
-            return ApiProblems.Validation("productIds", $"{elsewhere.InternalCode} kartı \"{other}\" grubunda; önce oradan çıkarın.");
+            return ApiProblems.Validation("productIds", EquivalenceExceptionRules.Elsewhere(elsewhere.InternalCode, other));
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -291,24 +259,8 @@ internal static class EquivalenceExceptionEndpoints
         return Results.Ok(await EquivalentRows.QueryAsync(db.Products.Where(p => p.EquivalenceGroupId == id), null, EquivalenceRules.ListCount, cancellationToken));
     }
 
-    private static IResult? ApplyGroup(SaveEquivalenceGroupRequest request, EquivalenceGroup group)
-    {
-        var name = DefinitionRules.Text(request.Name, EquivalenceRules.GroupNameLength);
-        if (name is null)
-        {
-            return ApiProblems.Validation("name", $"Ad gerekli ve en fazla {EquivalenceRules.GroupNameLength} karakter olabilir.");
-        }
-
-        var note = EquivalenceTableEndpoints.Note(request.Note, out var noteProblem);
-        if (noteProblem is not null)
-        {
-            return noteProblem;
-        }
-
-        group.Name = name;
-        group.Note = note;
-        return null;
-    }
+    private static IResult? ApplyGroup(SaveEquivalenceGroupRequest request, EquivalenceGroup group) =>
+        EquivalenceExceptionRules.ApplyGroup(request, group) is { } problem ? ApiProblems.Validation(problem.Field, problem.Message) : null;
 
     private static async Task<List<EquivalenceOverrideSummary>> OverrideSummariesAsync(
         IReadOnlyList<EquivalenceOverride> pairs, CatalogDbContext db, CancellationToken cancellationToken)
