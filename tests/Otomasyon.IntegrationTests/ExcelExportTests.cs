@@ -43,7 +43,7 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
     public async Task Every_list_exports_with_both_permissions_and_neither_alone_is_enough()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
-        var listed = (await admin.GetFromJsonAsync<List<ExportSourceInfo>>("/api/excel/exports", Ct))!;
+        var listed = (await admin.GetFromJsonAsync<List<ExportInfo>>("/api/excel/exports", Ct))!;
         Assert.Equal(Sources.Select(s => s.Key).Order(StringComparer.Ordinal), listed.Select(s => s.Key).Order(StringComparer.Ordinal));
 
         var (_, nothing) = await factory.SignedInWithAsync(admin, "disa-hicbir");

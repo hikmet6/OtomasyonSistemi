@@ -1,0 +1,365 @@
+@page "/excel"
+@attribute [Authorize]
+@inject IExcelClient Excel
+@inject IFileDownloader Downloader
+@inject ICatalogClient Catalog
+@inject ISnackbar Snackbar
+
+<PageTitle>Excel İçe Aktar</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-3">Excel İçe Aktar</MudText>
+
+@if (loadError is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-3">@loadError</MudAlert>
+}
+else if (templates is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (templates.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">Excel'den içe aktarabileceğiniz bir liste yok.</MudAlert>
+}
+else
+{
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudStack Spacing="3">
+            <MudSelect T="string" Value="selectedKey" ValueChanged="SelectAsync" Label="Şablon" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var template in templates)
+                {
+                    <MudSelectItem Value="@template.Key">@template.Title</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (Selected?.Parameter == "categoryId")
+            {
+                <MudSelect T="Guid?" Value="categoryId" ValueChanged="CategoryChanged" Label="Kategori" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           HelperText="Ana kod şablonu bir kategori içindir; sütunlar kategorinin özelliklerinden gelir.">
+                    @foreach (var category in categories)
+                    {
+                        <MudSelectItem T="Guid?" Value="@category.Id">@category.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+
+            @if (Selected is { } info)
+            {
+                <MudText Typo="Typo.body2">
+                    Sütunlar: @string.Join(", ", info.Columns.Select(c => c.Required ? c.Header + " *" : c.Header))
+                </MudText>
+                <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download" OnClick="DownloadTemplateAsync"
+                               Disabled="busy || !ParameterReady">Şablonu indir</MudButton>
+
+                    <InputFile OnChange="FileChosenAsync" accept=".xlsx" disabled="@busy" aria-label="Excel dosyası seç" />
+                    @if (fileName is not null)
+                    {
+                        <MudChip T="string" Icon="@Icons.Material.Filled.Description">@fileName</MudChip>
+                    }
+                </MudStack>
+
+                <MudRadioGroup T="ImportMode" Value="mode" ValueChanged="ModeChanged">
+                    <MudRadio Value="ImportMode.AddOnly">@ImportTexts.AddOnly</MudRadio>
+                    @if (info.SupportsUpdate)
+                    {
+                        <MudRadio Value="ImportMode.AddAndUpdate">@ImportTexts.AddAndUpdate</MudRadio>
+                    }
+                </MudRadioGroup>
+                @if (mode == ImportMode.AddAndUpdate)
+                {
+                    <MudText Typo="Typo.caption">Yalnız dolu hücreler yazılır; boş hücre mevcut değere dokunmaz, hiçbir kayıt silinmez.</MudText>
+                }
+
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.FactCheck"
+                               Disabled="busy || file is null || !ParameterReady" OnClick="TryAsync">Dene</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Save"
+                               Disabled="busy || !ImportTexts.CanWrite(report, fileHash)" OnClick="WriteAsync">Onayla ve yaz</MudButton>
+                </MudStack>
+                @if (busy)
+                {
+                    <MudProgressLinear Indeterminate="true" />
+                    <MudText Typo="Typo.caption">@busyText</MudText>
+                }
+            }
+        </MudStack>
+    </MudPaper>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
+    }
+
+    @if (result is not null)
+    {
+        <MudAlert Severity="@(result.Committed && result.Stopped is null ? Severity.Success : Severity.Warning)" Class="mb-3">
+            @ImportTexts.Result(result)
+        </MudAlert>
+    }
+
+    @if (report is not null)
+    {
+        <MudPaper Class="pa-4" Elevation="1">
+            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mb-2">
+                @foreach (var (label, count) in ImportTexts.Chips(report))
+                {
+                    <MudChip T="string" Color="@(label == "Hatalı" && count > 0 ? Color.Error : Color.Default)">@label @ImportTexts.Count(count)</MudChip>
+                }
+            </MudStack>
+
+            @foreach (var warning in report.Warnings)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-1">@warning</MudAlert>
+            }
+            @foreach (var note in report.Notes)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-1">@note</MudAlert>
+            }
+
+            @if (report.Issues.Count > 0)
+            {
+                <MudTable Items="report.Issues" Dense="true" Hover="true" Class="mt-2">
+                    <HeaderContent>
+                        <MudTh>Satır</MudTh>
+                        <MudTh>Sütun</MudTh>
+                        <MudTh>Neden</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>@context.Row</MudTd>
+                        <MudTd>@context.Column</MudTd>
+                        <MudTd>@context.Message</MudTd>
+                    </RowTemplate>
+                </MudTable>
+                @if (ImportTexts.MoreIssues(report) is { } more)
+                {
+                    <MudText Typo="Typo.body2" Class="mt-2">@more</MudText>
+                }
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Download" Class="mt-2" Disabled="busy"
+                           OnClick="DownloadErrorReportAsync">Hata raporunu indir</MudButton>
+            }
+        </MudPaper>
+    }
+}
+
+@code {
+    /// <summary>A template chosen in advance ("Excel'den içe aktar" on a list page links here with <c>?sablon=key</c>).</summary>
+    [SupplyParameterFromQuery(Name = "sablon")]
+    public string? Preselected { get; set; }
+
+    private IReadOnlyList<ImportTemplateInfo>? templates;
+    private IReadOnlyList<CategorySummary> categories = [];
+    private string? selectedKey;
+    private Guid? categoryId;
+    private ImportMode mode = ImportMode.AddOnly;
+    private byte[]? file;
+    private string? fileName;
+    private string? fileHash;
+    private ImportReport? report;
+    private ImportReport? result;
+    private string? error;
+    private string? loadError;
+    private bool busy;
+    private string busyText = string.Empty;
+
+    private ImportTemplateInfo? Selected => templates?.FirstOrDefault(t => t.Key == selectedKey);
+
+    private bool ParameterReady => Selected?.Parameter != "categoryId" || categoryId is not null;
+
+    private string? Query => Selected?.Parameter == "categoryId" && categoryId is { } id ? $"categoryId={id}" : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var list = await Excel.TemplatesAsync();
+        if (!list.Succeeded)
+        {
+            loadError = list.ErrorText;
+            return;
+        }
+
+        templates = [.. list.Value!.Where(t => t.CanImport)];
+        selectedKey = templates.FirstOrDefault(t => t.Key == Preselected)?.Key ?? templates.FirstOrDefault()?.Key;
+        if (templates.Any(t => t.Parameter == "categoryId"))
+        {
+            var found = await Catalog.GetCategoriesAsync();
+            categories = found.Succeeded ? found.Value! : [];
+        }
+    }
+
+    private Task SelectAsync(string key)
+    {
+        selectedKey = key;
+        mode = ImportMode.AddOnly;
+        Reset();
+        return Task.CompletedTask;
+    }
+
+    private void CategoryChanged(Guid? id)
+    {
+        categoryId = id;
+        Reset();
+    }
+
+    private void ModeChanged(ImportMode value)
+    {
+        mode = value;
+        report = null;
+        result = null;
+    }
+
+    private void Reset()
+    {
+        report = null;
+        result = null;
+        error = null;
+    }
+
+    private async Task FileChosenAsync(InputFileChangeEventArgs change)
+    {
+        var chosen = change.FileCount == 1 ? change.File : null;
+        Reset();
+        file = null;
+        fileName = null;
+        fileHash = null;
+        if (chosen is null)
+        {
+            return;
+        }
+
+        if (ImportTexts.CheckFile(chosen.Name, chosen.Size) is { } refusal)
+        {
+            error = refusal;
+            return;
+        }
+
+        busy = true;
+        busyText = "Dosya okunuyor…";
+        try
+        {
+            using var memory = new MemoryStream();
+            await using (var stream = chosen.OpenReadStream(ImportTexts.MaxFileBytes))
+            {
+                await stream.CopyToAsync(memory);
+            }
+
+            file = memory.ToArray();
+            fileName = chosen.Name;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DownloadTemplateAsync()
+    {
+        if (Selected is not { } info)
+        {
+            return;
+        }
+
+        await RunAsync("Şablon hazırlanıyor…", async () =>
+        {
+            var answer = await Excel.TemplateFileAsync(info.Key, Query);
+            if (answer.Succeeded)
+            {
+                await Downloader.DownloadAsync(answer.Value!.FileName, answer.Value.Content, ExcelFile.ContentType);
+            }
+            else
+            {
+                error = answer.ErrorText;
+            }
+        });
+    }
+
+    private async Task TryAsync()
+    {
+        if (Selected is not { } info || file is null)
+        {
+            return;
+        }
+
+        await RunAsync("Dosya deneniyor; hiçbir şey yazılmıyor…", async () =>
+        {
+            Reset();
+            var answer = await Excel.ImportAsync(info.Key, file, fileName!, mode, null, Query);
+            if (answer.Succeeded)
+            {
+                report = answer.Value;
+                fileHash = report!.FileHash;
+            }
+            else
+            {
+                error = answer.ErrorText;
+            }
+        });
+    }
+
+    private async Task WriteAsync()
+    {
+        if (Selected is not { } info || file is null || !ImportTexts.CanWrite(report, fileHash))
+        {
+            return;
+        }
+
+        await RunAsync("Yazılıyor; sayfadan ayrılmayın…", async () =>
+        {
+            var answer = await Excel.ImportAsync(info.Key, file, fileName!, mode, report!.FileHash, Query);
+            if (answer.Succeeded)
+            {
+                result = answer.Value;
+                report = answer.Value;
+                fileHash = null;
+            }
+            else
+            {
+                error = answer.ErrorText;
+                if (answer.Errors.Any(e => e.Contains("değişmiş", StringComparison.Ordinal)))
+                {
+                    report = null;
+                    error = ImportTexts.FileChanged;
+                }
+            }
+        });
+    }
+
+    private async Task DownloadErrorReportAsync()
+    {
+        if (Selected is not { } info || file is null)
+        {
+            return;
+        }
+
+        await RunAsync("Hata raporu hazırlanıyor…", async () =>
+        {
+            var answer = await Excel.ErrorReportAsync(info.Key, file, fileName!, mode, Query);
+            if (answer.Succeeded)
+            {
+                await Downloader.DownloadAsync(answer.Value!.FileName, answer.Value.Content, ExcelFile.ContentType);
+            }
+            else
+            {
+                Snackbar.Add(answer.ErrorText, Severity.Error);
+            }
+        });
+    }
+
+    private async Task RunAsync(string text, Func<Task> work)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        busyText = text;
+        try
+        {
+            await work();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

@@ -117,6 +117,13 @@
             </MudNavGroup>
         }
 
+        @if (CanImport(context.User))
+        {
+            <MudNavGroup Title="Excel" Icon="@Icons.Material.Filled.GridOn" Expanded="true">
+                <MudNavLink Href="/excel" Icon="@Icons.Material.Filled.UploadFile">Excel İçe Aktar</MudNavLink>
+            </MudNavGroup>
+        }
+
         @if (context.User.HasPermission(IdentityPermissions.UsersView)
             || context.User.HasPermission(IdentityPermissions.RolesManage)
             || context.User.HasPermission(IdentityPermissions.DevicesView))
@@ -141,6 +148,14 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The "Excel" group (issue 13): for whoever may import at least one list.</summary>
+    private static bool CanImport(System.Security.Claims.ClaimsPrincipal user) =>
+        new[]
+        {
+            CatalogPermissions.ProductsImport, CatalogPermissions.DefinitionsImport, CatalogPermissions.EquivalenceImport,
+            CatalogPermissions.EquivalenceExceptionsImport, PartiesPermissions.PartiesImport, InventoryPermissions.BinsImport,
+        }.Any(user.HasPermission);
+
     /// <summary>Raf Sorgula needs both the bins and the stock view (issue 08).</summary>
     private static bool CanQueryBins(System.Security.Claims.ClaimsPrincipal user) =>
         user.HasPermission(InventoryPermissions.BinsView) && user.HasPermission(InventoryPermissions.StockView);

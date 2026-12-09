@@ -56,12 +56,12 @@ internal static class ExcelEndpoints
 
     private static async Task<IResult> ExportsAsync(IEnumerable<IExportSource> sources, IImportPermissions permissions, CancellationToken cancellationToken)
     {
-        var list = new List<ExportSourceInfo>();
+        var list = new List<ExportInfo>();
         foreach (var source in sources)
         {
             if (await permissions.HasAsync(source.ExportPermission, cancellationToken) && await permissions.HasAsync(source.ViewPermission, cancellationToken))
             {
-                list.Add(new ExportSourceInfo(source.Key, source.Title));
+                list.Add(new ExportInfo(source.Key, source.Title));
             }
         }
 

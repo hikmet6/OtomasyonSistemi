@@ -99,6 +99,47 @@ internal sealed class ApiHttp(HttpClient http)
         }
     }
 
+    /// <summary>A file the API answers with (GET, or POST of <paramref name="content"/>): its name from Content-Disposition and its bytes.</summary>
+    public async Task<ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>> FileAsync(string url, HttpContent? content = null, string fallbackName = "dosya.xlsx")
+    {
+        try
+        {
+            using var response = content is null ? await http.GetAsync(url) : await http.PostAsync(url, content);
+            if (!response.IsSuccessStatusCode)
+            {
+                return ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>.Failed(await FailureAsync(response));
+            }
+
+            var disposition = response.Content.Headers.ContentDisposition;
+            var name = disposition?.FileNameStar ?? disposition?.FileName?.Trim('"') ?? fallbackName;
+            return ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>.Success(new(name, await response.Content.ReadAsByteArrayAsync()));
+        }
+        catch (Exception exception) when (IsConnectionLost(exception))
+        {
+            return ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>.Failed([ConnectionError]);
+        }
+    }
+
+    /// <summary>A POST of <paramref name="content"/> (a file upload) answered with JSON.</summary>
+    public async Task<ApiResult<T>> PostContentAsync<T>(string url, HttpContent content)
+    {
+        try
+        {
+            using var response = await http.PostAsync(url, content);
+            if (!response.IsSuccessStatusCode)
+            {
+                return ApiResult<T>.Failed(await FailureAsync(response));
+            }
+
+            var value = await response.Content.ReadFromJsonAsync<T>();
+            return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
+        }
+        catch (Exception exception) when (IsConnectionLost(exception))
+        {
+            return ApiResult<T>.Failed([ConnectionError]);
+        }
+    }
+
     private Task<HttpResponseMessage> SendRequestAsync(HttpMethod method, string url, object body) =>
         http.SendAsync(new HttpRequestMessage(method, url) { Content = JsonContent.Create(body, body.GetType()) });
 
@@ -137,9 +178,10 @@ internal sealed class ApiHttp(HttpClient http)
         decimal? available = root.TryGetProperty("available", out var count) && count.ValueKind == JsonValueKind.Number ? count.GetDecimal() : null;
 
         // A 409 says why in its detail; a 403 the API explains (e.g. an administrator-only change) in its title.
-        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden)
+        // The Excel endpoints (issue 13) answer a 409 and a 413 with the reason in the title.
+        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden or HttpStatusCode.RequestEntityTooLarge)
         {
-            var member = response.StatusCode == HttpStatusCode.Conflict ? "detail" : "title";
+            var member = response.StatusCode == HttpStatusCode.Conflict && root.TryGetProperty("detail", out _) ? "detail" : "title";
             if (root.TryGetProperty(member, out var detail) && detail.ValueKind == JsonValueKind.String && detail.GetString() is { Length: > 0 } text)
             {
                 var fields = root.TryGetProperty("field", out var field) && field.ValueKind == JsonValueKind.String && field.GetString() is { Length: > 0 } name

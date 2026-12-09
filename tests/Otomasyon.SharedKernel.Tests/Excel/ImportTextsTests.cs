@@ -1,0 +1,56 @@
+using Otomasyon.SharedKernel.Excel;
+
+namespace Otomasyon.SharedKernel.Tests.Excel;
+
+public sealed class ImportTextsTests
+{
+    private static ImportReport Report(
+        int created = 0, int updated = 0, int unchanged = 0, int invalid = 0, int shown = 0, int total = 0, bool committed = false,
+        string hash = "H", string? stopped = null, int written = 0) =>
+        new("deneme", ImportMode.AddOnly, committed, hash, Guid.Empty, created + updated + unchanged + invalid, created, updated, unchanged, invalid,
+            [.. Enumerable.Range(2, shown).Select(row => new ImportIssue(row, "Kod", "Hatalı"))], total, [], [], stopped, written);
+
+    [Fact]
+    public void Chips_name_a_dry_run_and_a_write_differently()
+    {
+        Assert.Equal([("Yeni", 3), ("Güncellenecek", 1), ("Aynı", 5), ("Hatalı", 2)], ImportTexts.Chips(Report(3, 1, 5, 2)));
+        Assert.Equal([("Yazıldı", 3), ("Güncellendi", 1), ("Aynı", 5), ("Hatalı", 0)], ImportTexts.Chips(Report(3, 1, 5, committed: true)));
+    }
+
+    [Fact]
+    public void A_cut_error_table_says_how_many_more_there_are()
+    {
+        Assert.Equal("… ve 1.340 hata daha (hata raporunda hepsi var).", ImportTexts.MoreIssues(Report(invalid: 1540, shown: 200, total: 1540)));
+        Assert.Null(ImportTexts.MoreIssues(Report(invalid: 3, shown: 3, total: 3)));
+    }
+
+    [Fact]
+    public void Writing_needs_a_clean_dry_run_of_the_same_file_with_something_to_write()
+    {
+        Assert.True(ImportTexts.CanWrite(Report(created: 2), "H"));
+        Assert.False(ImportTexts.CanWrite(Report(created: 2), "başka"));
+        Assert.False(ImportTexts.CanWrite(Report(created: 2, invalid: 1), "H"));
+        Assert.False(ImportTexts.CanWrite(Report(unchanged: 4), "H"));
+        Assert.False(ImportTexts.CanWrite(Report(created: 2, committed: true), "H"));
+        Assert.False(ImportTexts.CanWrite(null, "H"));
+    }
+
+    [Fact]
+    public void The_result_line_counts_with_turkish_separators()
+    {
+        Assert.Equal("2.318 kayıt yazıldı (2.000 yeni, 318 güncellendi).", ImportTexts.Result(Report(2000, 318, committed: true)));
+        Assert.Equal("Yazılacak değişiklik yoktu.", ImportTexts.Result(Report(unchanged: 3, committed: true)));
+        Assert.Equal("Yazılmadı: 2 hatalı satır var.", ImportTexts.Result(Report(invalid: 2)));
+        Assert.Equal("500 kayıt yazıldıktan sonra durdu: bağlantı koptu", ImportTexts.Result(Report(stopped: "bağlantı koptu", written: 500)));
+    }
+
+    [Theory]
+    [InlineData("liste.xlsx", 1024, null)]
+    [InlineData("LISTE.XLSX", 1024, null)]
+    [InlineData("liste.xls", 1024, ImportTexts.NotExcel)]
+    [InlineData("liste.csv", 1024, ImportTexts.NotExcel)]
+    [InlineData("liste.xlsx", 0, ImportTexts.NotExcel)]
+    [InlineData("liste.xlsx", 40L * 1024 * 1024 + 1, ImportTexts.FileTooLarge)]
+    public void A_file_is_checked_before_it_is_read(string name, long size, string? refusal) =>
+        Assert.Equal(refusal, ImportTexts.CheckFile(name, size));
+}

@@ -1,0 +1,69 @@
+using System.Globalization;
+
+namespace Otomasyon.SharedKernel.Excel;
+
+/// <summary>The Turkish texts of the "Excel İçe Aktar" screen (issue 13); pure, so they are tested without a browser.</summary>
+public static class ImportTexts
+{
+    public const long MaxFileBytes = 40L * 1024 * 1024;
+
+    public const string AddOnly = "Yalnız yeni kayıt ekle";
+
+    public const string AddAndUpdate = "Var olanı da güncelle";
+
+    public const string FileTooLarge = "Dosya 40 MB'tan büyük; dosyayı bölün.";
+
+    public const string NotExcel = "Bir Excel (.xlsx) dosyası seçin.";
+
+    public const string FileChanged = "Dosya değişti; yeniden deneyin.";
+
+    private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
+
+    /// <summary>A count with Turkish thousands separators: 2318 → "2.318".</summary>
+    public static string Count(int value) => value.ToString("N0", Turkish);
+
+    /// <summary>The summary chips: "Yeni 3", "Güncellenecek 1", "Aynı 5", "Hatalı 2" (after a write "Güncellendi").</summary>
+    public static IReadOnlyList<(string Label, int Count)> Chips(ImportReport report) =>
+    [
+        (report.Committed ? "Yazıldı" : "Yeni", report.Created),
+        (report.Committed ? "Güncellendi" : "Güncellenecek", report.Updated),
+        ("Aynı", report.Unchanged),
+        ("Hatalı", report.Invalid),
+    ];
+
+    /// <summary>The line under a cut error table: "… ve 340 hata daha (hata raporunda hepsi var)."; null when all are shown.</summary>
+    public static string? MoreIssues(ImportReport report) =>
+        report.TotalIssues > report.Issues.Count
+            ? $"… ve {Count(report.TotalIssues - report.Issues.Count)} hata daha (hata raporunda hepsi var)."
+            : null;
+
+    /// <summary>Whether "Onayla ve yaz" may be pressed: a clean dry run of this very file.</summary>
+    public static bool CanWrite(ImportReport? dryRun, string? currentHash) =>
+        dryRun is { Committed: false, Invalid: 0, Stopped: null } && dryRun.Created + dryRun.Updated > 0 && dryRun.FileHash == currentHash;
+
+    /// <summary>The result line of a write: "2.318 kayıt yazıldı (2.000 yeni, 318 güncellendi)." or why it stopped.</summary>
+    public static string Result(ImportReport report)
+    {
+        if (report.Stopped is { } stopped)
+        {
+            return report.Written > 0 ? $"{Count(report.Written)} kayıt yazıldıktan sonra durdu: {stopped}" : $"Yazılmadı: {stopped}";
+        }
+
+        if (!report.Committed)
+        {
+            return report.Invalid > 0 ? $"Yazılmadı: {Count(report.Invalid)} hatalı satır var." : "Yazılmadı.";
+        }
+
+        var written = report.Created + report.Updated;
+        return written == 0
+            ? "Yazılacak değişiklik yoktu."
+            : $"{Count(written)} kayıt yazıldı ({Count(report.Created)} yeni, {Count(report.Updated)} güncellendi).";
+    }
+
+    /// <summary>Checks the chosen file before it is read into the browser's memory: the refusal, or null.</summary>
+    public static string? CheckFile(string name, long size) =>
+        !name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) ? NotExcel
+        : size > MaxFileBytes ? FileTooLarge
+        : size == 0 ? NotExcel
+        : null;
+}

@@ -38,6 +38,8 @@ builder.Services.AddScoped<IStockOperationsClient, HttpStockOperationsClient>();
 builder.Services.AddScoped<IReservationsClient, HttpReservationsClient>();
 builder.Services.AddScoped<ICountsClient, HttpCountsClient>();
 builder.Services.AddScoped<ISearchClient, HttpSearchClient>();
+builder.Services.AddScoped<Otomasyon.Web.Ui.Excel.IExcelClient, HttpExcelClient>();
+builder.Services.AddScoped<Otomasyon.Web.Ui.Excel.IFileDownloader, JsFileDownloader>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<CookieAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<CookieAuthenticationStateProvider>());
