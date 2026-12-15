@@ -241,6 +241,10 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
         Assert.Equal([2m, 16m, 12m, 8m, 3m, 1m], movement.Lines.OrderBy(l => l.LineNo).Select(l => l.Quantity));
         Assert.Equal(4, batches.Count);
         Assert.All(batches, b => Assert.Equal((DocumentKind.OpeningImport, report.ImportId), (b.SourceDocumentKind, b.SourceDocumentId)));
+
+        // Acceptance 2: GG01's two rows (12 + 8) are one batch of one balance, 20.
+        var ggBatch = Assert.Single(batches, b => b.ProductId == gg.ProductId);
+        Assert.Equal((Today, 20m), (ggBatch.ReceiptDate, (await world.QuantsAsync(gg.ProductId)).Where(q => q.BatchId == ggBatch.Id).Sum(q => q.Quantity)));
     }
 
     [Fact]
@@ -399,6 +403,23 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
 
         Assert.True((2, 0) == (report.Created, report.Invalid), report.Describe());
         Assert.Contains(OpeningStockRules.OtherShelfWarning([(2, "6931 ZZ", $"{world.Branch.Code} / AA70")]), report.Warnings);
+    }
+
+    [Fact]
+    public async Task Writing_a_changed_file_that_opens_a_pair_again_is_refused_and_writes_nothing()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        Assert.Equal(2, (await world.Admin.ImportAsync(Key, ExcelTestData.Xlsx(
+            Headers, Row(world, "6921 ZZ", "2", "AA01"), Row(world, "6922", "5", "AA01")))).Written);
+        var before = await DatabaseSnapshot.TakeAsync(factory);
+
+        var report = await world.Admin.ImportAsync(Key, ExcelTestData.Xlsx(
+            Headers, Row(world, "6921 ZZ", "3", "AA01"), Row(world, "6923", "1", "AA01")));
+
+        Assert.True((false, 0, 1) == (report.Committed, report.Written, report.Invalid), report.Describe());
+        Assert.StartsWith("1 satırda hata var; hiçbir satır yazılmadı", report.Stopped, StringComparison.Ordinal);
+        Assert.Equal(OpeningStockRules.AlreadyOpened(world.Branch.Code, "AA01", Today), Assert.Single(report.Issues).Message);
+        Assert.Empty(DatabaseSnapshot.Changed(before, await DatabaseSnapshot.TakeAsync(factory)));
     }
 
     [Fact]

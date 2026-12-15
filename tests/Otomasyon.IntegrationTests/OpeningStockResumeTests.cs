@@ -114,6 +114,20 @@ public sealed class OpeningStockResumeTests(PostingProbeApiFactory factory) : IC
         Assert.Equal(2, await LedgerLinesAsync(finished.ImportId));
     }
 
+    [Fact]
+    public async Task Where_the_count_lock_lets_goods_in_a_row_on_a_counted_shelf_is_written()
+    {
+        // This API runs with Inventory:CountLock:BlocksEntry = false.
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        await world.SetCountLockAsync("AA01", Guid.NewGuid());
+
+        var report = await world.Admin.ImportAsync("acilis-stogu", ExcelTestData.Xlsx(
+            Headers, [world.Brand.Name, world.Bearings.CodePrefix, "8801", "3", world.Piece.Name, "AA01", world.Branch.Code]));
+
+        Assert.True((1, null) == (report.Written, report.Stopped), report.Stopped + report.Describe());
+        Assert.Equal(3m, await QuantityAsync(world.Branch.Id));
+    }
+
     private async Task<List<DateOnly>> ReceiptDatesAsync(Guid importId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
