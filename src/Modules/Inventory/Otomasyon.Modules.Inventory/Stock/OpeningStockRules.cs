@@ -130,6 +130,42 @@ internal static class OpeningStockRules
     }
 
     /// <summary>
+    /// Review F-1: which rows a part holds, as 16 hex characters of SHA-256 over its sorted row numbers. The same file hash
+    /// means the same cells per row number, so the set of row numbers identifies the part: a resume whose parts hold other
+    /// rows than the written ones (a reader or grouping change between the stop and the resume) is refused, even when every
+    /// part keeps its size.
+    /// </summary>
+    public static string PartFingerprint(IEnumerable<int> rowNumbers)
+    {
+        var text = string.Join(",", rowNumbers.Order().Select(n => n.ToString(CultureInfo.InvariantCulture)));
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16];
+    }
+
+    /// <summary>A part's movement note: its opening date (M-5) and its rows' fingerprint (F-1).</summary>
+    public static string PartNote(DateOnly openingDate, string fingerprint) =>
+        string.Create(CultureInfo.InvariantCulture, $"{OpeningDateNotePrefix}{openingDate:dd.MM.yyyy}{FingerprintSeparator}{fingerprint}");
+
+    /// <summary>The opening date and the fingerprint a part's note keeps; null where it has none.</summary>
+    public static (DateOnly? OpeningDate, string? Fingerprint) ReadPartNote(string? note)
+    {
+        if (note is null || !note.StartsWith(OpeningDateNotePrefix, StringComparison.Ordinal))
+        {
+            return (null, null);
+        }
+
+        var rest = note[OpeningDateNotePrefix.Length..];
+        var separator = rest.IndexOf(FingerprintSeparator, StringComparison.Ordinal);
+        var dateText = separator < 0 ? rest : rest[..separator];
+        DateOnly? date = DateOnly.TryParseExact(dateText, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+        return (date, separator < 0 ? null : rest[(separator + FingerprintSeparator.Length)..]);
+    }
+
+    /// <summary>The start of a part's note (<see cref="PartNote"/>).</summary>
+    public const string OpeningDateNotePrefix = "Açılış tarihi: ";
+
+    private const string FingerprintSeparator = "; satırlar: ";
+
+    /// <summary>
     /// Review 14, platform N3: a receipt date before 2000 is legal (old stock) but more likely a typo (a number cell <c>1</c>
     /// reads as 31.12.1899), and FIFO would treat it as the oldest batch: a warning, not an error.
     /// </summary>

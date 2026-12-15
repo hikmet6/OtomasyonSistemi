@@ -608,6 +608,29 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
         Assert.Equal(2m, await world.QuantityAsync(card.Id, "AA01"));
     }
 
+    [Fact]
+    public async Task A_written_part_of_the_right_size_but_other_rows_refuses_the_whole_file()
+    {
+        // Review F-1: a code change that moves rows between full parts keeps every part's size; the rows' fingerprint does not.
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var card = await world.BearingAsync("6980");
+        var file = ExcelTestData.Xlsx(Headers, Row(world, "6981", "1", "AA01"));
+        var importId = (await world.Admin.TryAsync(Key, file)).ImportId;
+        await world.PostedAsync(new PostingRequest(
+            MovementKind.OpeningBalance,
+            [new PostingLine(card.Id, 1, To: new StockTarget(world.Bin("AA01").Id))],
+            OpeningStockRules.PartKey(importId, 0),
+            Document: new DocumentRef(DocumentKind.OpeningImport, importId),
+            Note: OpeningStockRules.PartNote(Today, OpeningStockRules.PartFingerprint([3]))));
+
+        using var dry = await world.Admin.PostAsync($"/api/excel/imports/{Key}?commit=false", ExcelTestData.Upload(file), Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, dry.StatusCode);
+        Assert.Equal(
+            OpeningStockImportTemplate.ResumeMismatchMessage,
+            (await dry.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>(Ct))!.Errors["file"].Single());
+    }
+
     private static string ImportEngineHash(byte[] file)
     {
         using var stream = new MemoryStream(file);

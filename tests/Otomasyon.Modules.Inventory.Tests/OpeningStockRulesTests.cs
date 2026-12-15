@@ -155,6 +155,23 @@ public sealed class OpeningStockRulesTests
         Assert.True(OpeningStockRules.PartKey(importId, 99_999).Length <= MovementRules.KeyLength);
     }
 
+    [Fact]
+    public void A_parts_note_keeps_its_opening_date_and_a_fingerprint_of_its_rows()
+    {
+        var fingerprint = OpeningStockRules.PartFingerprint([2, 3, 7]);
+        var note = OpeningStockRules.PartNote(new DateOnly(2026, 12, 1), fingerprint);
+
+        Assert.Equal(16, fingerprint.Length);
+        Assert.Equal(fingerprint, OpeningStockRules.PartFingerprint([7, 2, 3]));
+        Assert.NotEqual(fingerprint, OpeningStockRules.PartFingerprint([2, 3, 8]));
+        Assert.NotEqual(OpeningStockRules.PartFingerprint([12, 3]), OpeningStockRules.PartFingerprint([1, 23]));
+        Assert.Equal($"Açılış tarihi: 01.12.2026; satırlar: {fingerprint}", note);
+        Assert.Equal((new DateOnly(2026, 12, 1), fingerprint), OpeningStockRules.ReadPartNote(note));
+        Assert.Equal((new DateOnly(2026, 12, 1), (string?)null), OpeningStockRules.ReadPartNote("Açılış tarihi: 01.12.2026"));
+        Assert.Equal(((DateOnly?)null, (string?)null), OpeningStockRules.ReadPartNote(null));
+        Assert.True(note.Length <= MovementRules.NoteLength);
+    }
+
     [Theory]
     [InlineData("16", false, 1, false, 16)]
     [InlineData("1,5", false, 1, true, 1.5)]

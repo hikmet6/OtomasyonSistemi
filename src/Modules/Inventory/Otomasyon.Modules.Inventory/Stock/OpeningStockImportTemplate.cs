@@ -47,12 +47,6 @@ internal sealed class OpeningStockImportTemplate(
         "Bu satır bu dosyayla yazılmış, sonra ters kayıtla geri alınmış; aynı dosya yeniden yazılamaz. Düzeltilmiş dosyayı yükleyin "
         + "(değişen dosya yeni bir aktarımdır ve geri alınan satırları yeniden yazabilir).";
 
-    /// <summary>
-    /// M-5: the note on every part's movement that keeps the opening date it was written with, so a resume writes the
-    /// rest with the same date (read back by <see cref="WrittenPartsAsync"/>).
-    /// </summary>
-    public const string OpeningDateNotePrefix = "Açılış tarihi: ";
-
     /// <summary>M-5: a resume takes the opening date of the parts written, not the one on the screen.</summary>
     public static string ResumedDateNote(DateOnly written, DateOnly asked) =>
         string.Create(CultureInfo.InvariantCulture,
@@ -66,6 +60,7 @@ internal sealed class OpeningStockImportTemplate(
 
     private readonly Dictionary<int, int> partOf = [];
     private readonly List<int> partSizes = [];
+    private readonly List<string> partFingerprints = [];
     private Dictionary<int, WrittenPart>? writtenParts;
     private readonly Dictionary<Guid, bool> operate = [];
     private readonly OpeningTally tally = new();
@@ -139,9 +134,11 @@ internal sealed class OpeningStockImportTemplate(
             .ToList();
         partOf.Clear();
         partSizes.Clear();
+        partFingerprints.Clear();
         for (var i = 0; i < parts.Count; i++)
         {
             partSizes.Add(parts[i].Length);
+            partFingerprints.Add(PartFingerprint(parts[i].Select(row => row.Number)));
             foreach (var row in parts[i])
             {
                 partOf[row.Number] = i;
@@ -473,7 +470,8 @@ internal sealed class OpeningStockImportTemplate(
             To: new StockTarget(binIds[p.ShelfCode], p.ConditionId),
             Batch: new NewBatch(p.ReceiptDate, SourceDocument: source))).ToList();
         var outcome = await posting.PostAsync(
-            new PostingRequest(MovementKind.OpeningBalance, lines, PartKey(context.ImportId, partOf[part[0].Number]), Document: source, Note: OpeningDateNote()),
+            new PostingRequest(MovementKind.OpeningBalance, lines, PartKey(context.ImportId, partOf[part[0].Number]), Document: source,
+                Note: PartNote(openingDate, partFingerprints[partOf[part[0].Number]])),
             new PostingActor(userId),
             cancellationToken);
         if (outcome.Posted is { } posted)
@@ -546,8 +544,10 @@ internal sealed class OpeningStockImportTemplate(
     /// <summary>
     /// The parts this import has posted, by part number, read once per run by the whole identity of the opening (company,
     /// kind, document): a movement of another kind that happens to carry a part's key is not this import's (review M3,
-    /// M-7). Every one must be a part the file makes now, with as many lines as the part has rows; otherwise the file was
-    /// split differently when it was written (I-1) and resuming it would post rows twice, so the whole file is refused.
+    /// M-7). Every one must be a part the file makes now, with as many lines as the part has rows and the fingerprint of
+    /// the same row numbers in its note (<see cref="OpeningStockRules.PartFingerprint"/>, review F-1); otherwise the file
+    /// was split differently when it was written (I-1) and resuming it would post rows twice or skip them, so the whole
+    /// file is refused. A part with no fingerprint (written before F-1) does not match either.
     /// </summary>
     private async Task<Dictionary<int, WrittenPart>> WrittenPartsAsync(ImportContext context, CancellationToken cancellationToken)
     {
@@ -566,12 +566,14 @@ internal sealed class OpeningStockImportTemplate(
         var parts = new Dictionary<int, WrittenPart>();
         foreach (var movement in movements)
         {
-            if (movement.IdempotencyKey is null || !keys.TryGetValue(movement.IdempotencyKey, out var partNo) || partSizes[partNo] != movement.Lines)
+            var written = ReadPartNote(movement.Note);
+            if (movement.IdempotencyKey is null || !keys.TryGetValue(movement.IdempotencyKey, out var partNo) || partSizes[partNo] != movement.Lines
+                || written.Fingerprint != partFingerprints[partNo])
             {
                 throw new ImportFileException(ResumeMismatchMessage);
             }
 
-            parts[partNo] = new WrittenPart(movement.Lines, movement.Reversed, OpeningDateOf(movement.Note));
+            parts[partNo] = new WrittenPart(movement.Lines, movement.Reversed, written.OpeningDate);
         }
 
         // M-5: a resume writes blank dates with the date the written parts got, whatever the screen says now.
@@ -584,16 +586,6 @@ internal sealed class OpeningStockImportTemplate(
         writtenParts = parts;
         return parts;
     }
-
-    /// <summary>The opening date a part's note keeps (<see cref="OpeningDateNotePrefix"/>), if it has one.</summary>
-    private static DateOnly? OpeningDateOf(string? note) =>
-        note is not null && note.StartsWith(OpeningDateNotePrefix, StringComparison.Ordinal)
-        && DateOnly.TryParseExact(note[OpeningDateNotePrefix.Length..], "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-            ? date
-            : null;
-
-    private string OpeningDateNote() =>
-        OpeningDateNotePrefix + openingDate.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
 
     private static List<ImportOutcome> Refuse(IReadOnlyList<ExcelRow> part, string column, string message) =>
         [.. part.Select(_ => ImportOutcome.Invalid(column, message))];
