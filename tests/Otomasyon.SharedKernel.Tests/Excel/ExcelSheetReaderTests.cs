@@ -619,12 +619,30 @@ public sealed class ExcelSheetReaderTests
     }
 
     [Fact]
-    public void A_missing_required_column_with_aliases_is_named_by_its_own_header()
+    public void A_missing_required_column_with_aliases_is_named_by_its_own_header_and_its_aliases()
     {
         using var file = ExcelTestFiles.Text(["Ürün Adı"], ["6306"]);
+        using var none = ExcelTestFiles.Text(["Renk"], ["Mavi"]);
 
         var sheet = ExcelSheetReader.Read(file, Aliased);
 
-        Assert.Equal("Gerekli sütun yok: Miktar. İlk dolu satır sütun başlıkları olmalı.", sheet.Error);
+        Assert.Equal("Gerekli sütun yok: Miktar (ya da Stok). İlk dolu satır sütun başlıkları olmalı.", sheet.Error);
+        Assert.Equal(
+            "Gerekli sütun yok: Tam kod (ya da Ürün Adı), Miktar (ya da Stok). İlk dolu satır sütun başlıkları olmalı.",
+            ExcelSheetReader.Read(none, Aliased).Error);
+    }
+
+    [Fact]
+    public void A_column_is_shown_as_the_file_wrote_it_with_its_own_header_when_they_differ()
+    {
+        using var file = ExcelTestFiles.Text(["ürün adı", "Miktar", "MUHAFAZA DURUMU"], ["6306", "12", "Açık"]);
+
+        var sheet = ExcelSheetReader.Read(file, Aliased);
+
+        Assert.Equal("ürün adı (Tam kod)", sheet.ColumnAsWritten("Tam kod"));
+        Assert.Equal("Miktar", sheet.ColumnAsWritten("Miktar"));
+        Assert.Equal("Muhafaza durumu", sheet.ColumnAsWritten("Muhafaza durumu"));
+        Assert.Equal("Lokasyon kodu", sheet.ColumnAsWritten("Lokasyon kodu"));
+        Assert.Equal(string.Empty, sheet.ColumnAsWritten(string.Empty));
     }
 }

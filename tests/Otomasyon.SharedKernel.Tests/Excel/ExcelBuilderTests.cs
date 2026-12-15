@@ -89,6 +89,26 @@ public sealed class ExcelBuilderTests
     }
 
     [Fact]
+    public void The_guide_sheet_names_the_other_headers_a_column_is_read_under()
+    {
+        ExcelColumn[] aliased =
+        [
+            new("Miktar", ExcelColumnKind.Number, Required: true, Description: "Raftaki miktar.") { Aliases = ["Stok"] },
+            new("Muhafaza durumu", Description: "Boşsa Belirtilmemiş.") { Aliases = ["Muhafaza_Durumu", "Muhafaza Durumu"] },
+            new("Raf kodu", Description: "Raf."),
+        ];
+        using var builder = new ExcelBuilder();
+        builder.AddSheet("Açılış stoğu", aliased);
+        builder.AddGuide(aliased, "Açılış stoğu");
+
+        using var workbook = new XLWorkbook(new MemoryStream(builder.ToArray()));
+        var guide = workbook.Worksheet(ExcelLimits.GuideSheet);
+        Assert.Equal("Raftaki miktar. Dosyada Stok başlığıyla da okunur.", guide.Cell(4, 3).GetText());
+        Assert.Equal("Boşsa Belirtilmemiş. Dosyada Muhafaza_Durumu ya da Muhafaza Durumu başlığıyla da okunur.", guide.Cell(5, 3).GetText());
+        Assert.Equal("Raf.", guide.Cell(6, 3).GetText());
+    }
+
+    [Fact]
     public void What_the_builder_writes_the_reader_reads_back()
     {
         using var builder = new ExcelBuilder();

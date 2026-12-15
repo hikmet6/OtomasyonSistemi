@@ -132,6 +132,23 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task Errors_name_the_owners_own_headers_and_the_template_list_shows_the_other_headers()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var serial = await world.BearingAsync("6312 SERİ", tracking: TrackingType.Serial);
+
+        var report = await world.Admin.TryAsync(Key, ExcelTestData.Xlsx(
+            OwnerHeaders, Row(world, serial.Designation, "1", "AA01"), Row(world, "6313", "0", "AA01")));
+        var templates = (await world.Admin.GetFromJsonAsync<List<Otomasyon.SharedKernel.Excel.ImportTemplateInfo>>("/api/excel/templates", Ct))!;
+
+        Assert.Equal(["Ürün Adı (Tam kod)", "Stok (Miktar)"], report.Issues.OrderBy(i => i.Row).Select(i => i.Column));
+        var columns = templates.Single(t => t.Key == Key).Columns.ToDictionary(c => c.Header);
+        Assert.Equal(["Stok"], columns["Miktar"].Aliases!);
+        Assert.Equal(["Ürün Adı"], columns["Tam kod"].Aliases!);
+        Assert.Empty(columns["Birim"].Aliases!);
+    }
+
+    [Fact]
     public async Task A_condition_where_the_category_does_not_track_it_and_a_disagreeing_base_code_are_warnings_not_errors()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

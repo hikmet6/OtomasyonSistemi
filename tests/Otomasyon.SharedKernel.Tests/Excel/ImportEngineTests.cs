@@ -44,6 +44,21 @@ public sealed class ImportEngineTests
     }
 
     [Fact]
+    public async Task An_issue_names_the_column_as_the_file_wrote_it()
+    {
+        var template = new FakeTemplate { KodAliases = ["Ürün Kodu"], Batch = 1, RaceOn = "C" };
+        using var file = ExcelTestFiles.Text([["Ürün Kodu"], ["A"], ["BAD1"]]);
+        using var racing = ExcelTestFiles.Text([["ürün kodu"], ["A"], ["C"]]);
+
+        var dry = await Engine().RunAsync(template, file, Request(commit: false), Ct);
+        var write = await Engine().RunAsync(template, racing, Request(commit: true, ImportEngine.Hash(racing)), Ct);
+
+        Assert.Equal("Ürün Kodu (Kod)", Assert.Single(dry.Report!.Issues).Column);
+        Assert.Equal("Ürün Kodu (Kod)", Assert.Single(dry.AllIssues).Column);
+        Assert.Equal("ürün kodu (Kod)", Assert.Single(write.Report!.Issues).Column);
+    }
+
+    [Fact]
     public async Task A_key_written_twice_makes_the_later_rows_invalid()
     {
         using var file = Rows("A", "B", "a", "A");
@@ -365,7 +380,9 @@ public sealed class ImportEngineTests
 
         public string Title => "Deneme";
 
-        public IReadOnlyList<ExcelColumn> Columns { get; } = [new("Kod", ExcelColumnKind.Code, Required: true, IsKey: true)];
+        public IReadOnlyList<string> KodAliases { get; init; } = [];
+
+        public IReadOnlyList<ExcelColumn> Columns => [new("Kod", ExcelColumnKind.Code, Required: true, IsKey: true) { Aliases = KodAliases }];
 
         public string ImportPermission => "Test.Things.Import";
 

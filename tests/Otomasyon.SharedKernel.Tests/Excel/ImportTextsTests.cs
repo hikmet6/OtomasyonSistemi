@@ -74,6 +74,17 @@ public sealed class ImportTextsTests
         Assert.Equal("Giriş tarihi boş satırlara yazılır.", ImportTexts.OpeningDateHelp);
     }
 
+    [Fact]
+    public void A_column_is_listed_with_its_mark_and_the_other_headers_it_is_read_under()
+    {
+        Assert.Equal("Miktar * (ya da Stok)", ImportTexts.ColumnLabel(new ImportColumnInfo("Miktar", true, "", "", false, ["Stok"])));
+        Assert.Equal(
+            "Muhafaza durumu (ya da Muhafaza_Durumu, Muhafaza Durumu)",
+            ImportTexts.ColumnLabel(new ImportColumnInfo("Muhafaza durumu", false, "", "", false, ["Muhafaza_Durumu", "Muhafaza Durumu"])));
+        Assert.Equal("Kod *", ImportTexts.ColumnLabel(new ImportColumnInfo("Kod", true, "", "", true)));
+        Assert.Equal("Ad", ImportTexts.ColumnLabel(new ImportColumnInfo("Ad", false, "", "", false)));
+    }
+
     [Theory]
     [InlineData("2026-12-15", "2026-12-15", true)]
     [InlineData("2026-11-01", "2026-12-15", true)]

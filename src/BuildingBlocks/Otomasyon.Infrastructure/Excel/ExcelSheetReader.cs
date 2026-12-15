@@ -92,8 +92,21 @@ public sealed class ExcelSheet
     /// <summary>Which expected columns the file carries.</summary>
     public IReadOnlySet<string> Present { get; internal set; } = new HashSet<string>(StringComparer.Ordinal);
 
+    /// <summary>Expected column → the header the file carries for it (its own header or an alias, as written).</summary>
+    public IReadOnlyDictionary<string, string> WrittenHeaders { get; internal set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
     /// <summary>Whether the file carries the expected column <paramref name="header"/>.</summary>
     public bool HasColumn(string header) => Present.Contains(header);
+
+    /// <summary>
+    /// A column as the user knows it (review 14, platform M2): the file's own header when it is an alias, with the
+    /// template's header after it ("Ürün Adı (Tam kod)"); the template's header when the file wrote that (in any case) or
+    /// has no such column. Error tables and the error report name columns this way.
+    /// </summary>
+    public string ColumnAsWritten(string column) =>
+        column.Length > 0 && WrittenHeaders.TryGetValue(column, out var written) && SearchText.Fold(written) != SearchText.Fold(column)
+            ? $"{written} ({column})"
+            : column;
 
     internal int? IndexOf(string header) =>
         indexByFolded.TryGetValue(SearchText.Fold(header), out var index) ? index : null;
@@ -239,7 +252,10 @@ public static class ExcelSheetReader
             }
         }
 
-        var missing = columns.Where(column => column.Required && !present.Contains(column.Header)).Select(column => column.Header).ToList();
+        // Review 14, platform M2: the headers that would have been read too, so a misspelt "Ürün Adı" is recognisable.
+        var missing = columns.Where(column => column.Required && !present.Contains(column.Header))
+            .Select(column => column.Aliases.Count > 0 ? $"{column.Header} (ya da {string.Join(", ", column.Aliases)})" : column.Header)
+            .ToList();
         if (missing.Count > 0)
         {
             return ExcelSheet.Failed($"Gerekli sütun yok: {string.Join(", ", missing)}. İlk dolu satır sütun başlıkları olmalı.");
@@ -256,7 +272,11 @@ public static class ExcelSheetReader
         }
 
         var fileColumns = headerCells.Select(cell => cell.Column).ToList();
-        var result = new ExcelSheet(columns, [.. headerCells.Select(cell => cell.Text)], warnings, null) { Present = present };
+        var result = new ExcelSheet(columns, [.. headerCells.Select(cell => cell.Text)], warnings, null)
+        {
+            Present = present,
+            WrittenHeaders = named.ToDictionary(pair => columns[pair.Key].Header, pair => pair.Value, StringComparer.Ordinal),
+        };
         var rows = new List<ExcelRow>();
         var headerNumber = headerRow.RowNumber();
         foreach (var row in sheet.RowsUsed(XLCellsUsedOptions.Contents))

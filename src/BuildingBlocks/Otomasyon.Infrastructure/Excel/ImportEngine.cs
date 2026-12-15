@@ -158,7 +158,7 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
     private async Task<ImportRun> DryRunAsync(IImportTemplate template, ExcelSheet sheet, ImportContext context, string hash, CancellationToken cancellationToken)
     {
         var plan = await ValidateAsync(template, sheet, context, cancellationToken);
-        var issues = Issues(plan);
+        var issues = Issues(plan, sheet);
         logger.LogInformation(
             "Excel import dry run {Template} {ImportId} by {UserId}: {Rows} rows, {Invalid} invalid",
             template.Key, context.ImportId, context.UserId, sheet.Rows.Count, plan.Count(p => p.Outcome.IsInvalid));
@@ -170,7 +170,7 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
     {
         // Until the first part is written the request may still be abandoned: nothing is written then.
         var plan = await ValidateAsync(template, sheet, context, cancellationToken);
-        var issues = Issues(plan);
+        var issues = Issues(plan, sheet);
         var invalid = plan.Count(p => p.Outcome.IsInvalid);
         if (invalid > 0)
         {
@@ -228,7 +228,7 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
                 var failed = toWrite.Zip(results).Where(pair => pair.Second.IsInvalid).ToList();
                 if (failed.Count > 0)
                 {
-                    raceIssues.AddRange(failed.SelectMany(pair => pair.Second.Issues.Select(issue => new ImportIssue(pair.First.Number, NullIfEmpty(issue.Column), issue.Message))));
+                    raceIssues.AddRange(failed.SelectMany(pair => pair.Second.Issues.Select(issue => new ImportIssue(pair.First.Number, NullIfEmpty(sheet.ColumnAsWritten(issue.Column)), issue.Message))));
                     stopped = Stop(Count(written), $"{failed.Count} satır denemeden sonra değişen kayıtlar yüzünden yazılamadı");
                     break;
                 }
@@ -334,9 +334,9 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
         return [.. sheet.Rows.Select(row => new PlannedRow(row, decided[row.Number]))];
     }
 
-    private static List<ImportIssue> Issues(IEnumerable<PlannedRow> plan) =>
+    private static List<ImportIssue> Issues(IEnumerable<PlannedRow> plan, ExcelSheet sheet) =>
         [.. plan.Where(p => p.Outcome.IsInvalid)
-            .SelectMany(p => p.Outcome.Issues.Select(issue => new ImportIssue(p.Row.Number, NullIfEmpty(issue.Column), issue.Message)))];
+            .SelectMany(p => p.Outcome.Issues.Select(issue => new ImportIssue(p.Row.Number, NullIfEmpty(sheet.ColumnAsWritten(issue.Column)), issue.Message)))];
 
     private static ImportReport Report(
         IImportTemplate template, ImportContext context, string hash, bool committed, IReadOnlyList<PlannedRow> plan,

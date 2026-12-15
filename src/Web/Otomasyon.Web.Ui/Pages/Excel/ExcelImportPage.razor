@@ -62,7 +62,7 @@ else
             @if (Selected is { } info)
             {
                 <MudText Typo="Typo.body2">
-                    Sütunlar: @string.Join(", ", info.Columns.Select(c => c.Required ? c.Header + " *" : c.Header))
+                    Sütunlar: @string.Join(", ", info.Columns.Select(ImportTexts.ColumnLabel))
                 </MudText>
                 <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download" OnClick="DownloadTemplateAsync"

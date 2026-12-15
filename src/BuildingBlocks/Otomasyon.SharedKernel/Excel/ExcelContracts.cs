@@ -13,8 +13,11 @@ public enum ImportMode
     AddAndUpdate = 2,
 }
 
-/// <summary>One column of an import template as the screen shows it.</summary>
-public sealed record ImportColumnInfo(string Header, bool Required, string Description, string Example, bool IsKey);
+/// <summary>
+/// One column of an import template as the screen shows it; <see cref="Aliases"/> are the other headers a file may use for
+/// it (issue 14: the owner's stock file says <c>Stok</c> for <c>Miktar</c>).
+/// </summary>
+public sealed record ImportColumnInfo(string Header, bool Required, string Description, string Example, bool IsKey, IReadOnlyList<string>? Aliases = null);
 
 /// <summary>
 /// An import template the caller may use (GLOSSARY: İçe Aktarım Şablonu). <see cref="CanImport"/> needs the template's

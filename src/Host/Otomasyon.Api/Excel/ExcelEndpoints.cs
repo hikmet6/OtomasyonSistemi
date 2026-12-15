@@ -131,7 +131,7 @@ internal static class ExcelEndpoints
             list.Add(new ImportTemplateInfo(
                 template.Key,
                 template.Title,
-                [.. template.Columns.Select(column => new ImportColumnInfo(column.Header, column.Required, column.Description, column.Example, column.IsKey))],
+                [.. template.Columns.Select(column => new ImportColumnInfo(column.Header, column.Required, column.Description, column.Example, column.IsKey, column.Aliases))],
                 canImport,
                 canExport,
                 template.SupportsUpdate,

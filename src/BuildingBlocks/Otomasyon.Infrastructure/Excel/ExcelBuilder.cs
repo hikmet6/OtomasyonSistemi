@@ -82,7 +82,7 @@ public sealed class ExcelBuilder : IDisposable
             row++;
             sheet.Cell(row, 1).Value = column.Header;
             sheet.Cell(row, 2).Value = column.Required ? "Evet" : "Hayır";
-            sheet.Cell(row, 3).Value = column.Description;
+            sheet.Cell(row, 3).Value = DescriptionWithAliases(column);
             sheet.Cell(row, 4).Value = column.Example;
             sheet.Cell(row, 5).Value = column.IsKey ? "Evet" : string.Empty;
         }
@@ -114,6 +114,15 @@ public sealed class ExcelBuilder : IDisposable
         sheet.Column(3).Style.Alignment.WrapText = true;
         sheet.Column(4).Width = 22;
         sheet.Column(5).Width = 14;
+    }
+
+    /// <summary>A column's guide text, with the other headers it is read under (review 14, platform M2).</summary>
+    public static string DescriptionWithAliases(ExcelColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return column.Aliases.Count == 0
+            ? column.Description
+            : $"{column.Description} Dosyada {string.Join(" ya da ", column.Aliases)} başlığıyla da okunur.".TrimStart();
     }
 
     /// <summary>The finished file.</summary>

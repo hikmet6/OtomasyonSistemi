@@ -34,6 +34,14 @@ public static class ImportTexts
     /// <summary>Issue 14: an opening date may be today or earlier (the server refuses a later one too).</summary>
     public static bool OpeningDateReady(DateOnly date, DateOnly today) => date <= today;
 
+    /// <summary>A column in the hub's list: "Miktar * (ya da Stok)"; the star marks a required column (review 14, platform M2).</summary>
+    public static string ColumnLabel(ImportColumnInfo column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        var label = column.Required ? column.Header + " *" : column.Header;
+        return column.Aliases is { Count: > 0 } aliases ? $"{label} (ya da {string.Join(", ", aliases)})" : label;
+    }
+
     /// <summary>A count with Turkish thousands separators: 2318 → "2.318".</summary>
     public static string Count(int value) => value.ToString("N0", Turkish);
 
