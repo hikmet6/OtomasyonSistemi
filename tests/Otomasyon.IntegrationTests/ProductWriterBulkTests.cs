@@ -130,6 +130,40 @@ public sealed class ProductWriterBulkTests(OtomasyonApiFactory factory) : IClass
     /// Issue 13's measurement: 50,000 numbers one by one (today's path) against blocks of 500. Explicit
     /// (<c>--filter-class "*ProductWriterBulkTests" --explicit only</c>); writes <c>otomasyon-counter.txt</c> to the temp folder.
     /// </summary>
+    [Fact]
+    public async Task Barcodes_and_suppliers_are_read_once_per_call_not_once_per_card()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        using var created = await admin.PostAsJsonAsync(
+            "/api/parties", new Otomasyon.Modules.Parties.Contracts.SavePartyRequest("Toplu Tedarikçi", Otomasyon.Modules.Parties.Contracts.PartyKind.Company, IsSupplier: true), Ct);
+        var supplier = (await created.Content.ReadFromJsonAsync<Otomasyon.Modules.Parties.Contracts.PartySummary>(Ct))!;
+
+        async Task<(int Catalog, int Parties)> CheckAsync(int count, string prefix)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var writer = scope.ServiceProvider.GetRequiredService<ProductWriter>();
+            List<BulkCard> cards = [.. Enumerable.Range(0, count).Select(i => new BulkCard(setup.ProductRequest($"6204 {prefix}{i}") with
+            {
+                Barcodes = [$"{prefix}-A-{i}", $"{prefix}-B-{i}"],
+                PreferredSupplierId = supplier.Id,
+            }))];
+
+            // The reference tables and the dictionary are read on the first call; count a second call of the same phase.
+            await writer.ValidateManyAsync([new BulkCard(setup.ProductRequest($"6204 W{prefix}") with { PreferredSupplierId = supplier.Id })], canSetPrice: true, null, Ct);
+            using var catalog = new CommandCounter(factory, "CatalogDbContext");
+            using var parties = new CommandCounter(factory, "PartiesDbContext");
+            var results = await writer.ValidateManyAsync(cards, canSetPrice: true, null, Ct);
+            Assert.All(results, r => Assert.Null(r.Error));
+            return (catalog.Count, parties.Count);
+        }
+
+        var few = await CheckAsync(3, "QA");
+        var many = await CheckAsync(60, "QB");
+
+        Assert.Equal(few, many);
+    }
+
     [Fact(Explicit = true)]
     public async Task Measure_one_by_one_numbers_against_blocks()
     {

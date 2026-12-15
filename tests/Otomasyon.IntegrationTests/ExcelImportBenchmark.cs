@@ -16,8 +16,10 @@ using Otomasyon.SharedKernel.Excel;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// Issue 13's measurements (step 12): a 50,000-card file through the HTTP import (a mixed file with 2% invalid rows and
-/// 2% repeated keys, then a clean file: dry run and write), the background recompute after it, the search index drift
+/// Issue 13's measurements (step 12, extended in the fix round): a 50,000-card file with two barcodes and a supplier per
+/// card and one card in ten of a new brand, through the HTTP import (a mixed file with 2% invalid rows and
+/// 2% repeated keys, then a clean file: dry run and write; then an update-mode run changing one card in ten), the
+/// background recompute after the first write, the search index drift
 /// check over those cards (08 R3), and issue 12's three unmeasured limits (uncounted bins at 1000 bins, the review of a
 /// 500-line count, its approval as one movement). Writes the numbers to <c>otomasyon-excel.txt</c> in the temp folder.
 /// Explicit (<c>dotnet test --project tests/Otomasyon.IntegrationTests -- --filter-class "*ExcelImportBenchmark" --explicit only</c>);
@@ -32,7 +34,7 @@ public sealed class ExcelImportBenchmark(OtomasyonApiFactory factory) : IClassFi
     private static readonly string[] Suffixes =
         ["", "2RS", "ZZ", "C3", "2RS C3", "ZZ C3", "2RSH", "2Z", "RS", "Z", "N", "NR", "2RS1", "2RSR", "ZZ C4", "C4", "2RS1 C3", "ZNR"];
 
-    private static readonly string[] Headers = ["Marka", "Kategori", "Tam kod", "Ad", "Birim"];
+    private static readonly string[] Headers = ["Marka", "Kategori", "Tam kod", "Ad", "Birim", "Barkodlar", "Tercih edilen tedarikçi"];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -50,6 +52,16 @@ public sealed class ExcelImportBenchmark(OtomasyonApiFactory factory) : IClassFi
         }
 
         var category = await admin.CreateCategoryAsync();
+        var suppliers = new List<string>();
+        for (var i = 1; i <= 3; i++)
+        {
+            using var created = await admin.PostAsJsonAsync(
+                "/api/parties", new Otomasyon.Modules.Parties.Contracts.SavePartyRequest($"Kıyas Tedarikçi {i}", Otomasyon.Modules.Parties.Contracts.PartyKind.Company, IsSupplier: true), Ct);
+            suppliers.Add((await created.Content.ReadFromJsonAsync<Otomasyon.Modules.Parties.Contracts.PartySummary>(Ct))!.Code);
+        }
+
+        // A realistic file (fix round, engine I-4): two barcodes and a supplier on every card, one card in ten of a brand
+        // that does not exist yet (opened by the write, S2).
         var rows = new List<string[]>(Cards);
         for (var number = 0; rows.Count < Cards; number++)
         {
@@ -57,19 +69,28 @@ public sealed class ExcelImportBenchmark(OtomasyonApiFactory factory) : IClassFi
             {
                 foreach (var brand in Brands)
                 {
+                    var i = rows.Count;
                     var designation = $"6{number:000}" + (suffix.Length > 0 ? " " + suffix : string.Empty);
-                    rows.Add([brand, category.Name, designation, "Sabit bilyalı rulman " + designation, world.Piece.Name]);
+                    rows.Add([i % 10 == 3 ? $"Kıyas Yeni Marka {i % 5}" : brand, category.Name, designation, "Sabit bilyalı rulman " + designation,
+                        world.Piece.Name, $"869{i:0000000000};870{i:0000000000}", suppliers[i % suppliers.Count]]);
                 }
             }
         }
 
         rows.RemoveRange(Cards, rows.Count - Cards);
         var clean = ExcelTestData.Xlsx(Headers, [.. rows]);
-        var mixedRows = rows.Select((row, i) => i % 50 == 7 ? [row[0], row[1], row[2], row[3], "Yok Böyle Birim"] : i % 50 == 31 ? rows[i - 1] : row).ToArray();
+        var mixedRows = rows.Select((row, i) => i % 50 == 7 ? [.. row[..4], "Yok Böyle Birim", .. row[5..]] : i % 50 == 31 ? rows[i - 1] : row).ToArray();
         var mixed = ExcelTestData.Xlsx(Headers, mixedRows);
 
+        // Update mode over the written cards: every tenth card gets a new name and a third barcode, the rest stay the same.
+        var updateRows = rows.Select((row, i) => i % 10 == 0
+            ? [row[0], row[1], row[2], row[3] + " (güncel)", row[4], row[5] + $";871{i:0000000000}", row[6]]
+            : row).ToArray();
+        var update = ExcelTestData.Xlsx(Headers, updateRows);
+
         var report = new StringBuilder();
-        report.AppendLine(CultureInfo.InvariantCulture, $"EXCEL benchmark: {Cards} cards, clean file {clean.Length / 1024} KB, mixed file {mixed.Length / 1024} KB");
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"EXCEL benchmark: {Cards} cards with 2 barcodes and a supplier each, 10% of an unknown brand; clean file {clean.Length / 1024} KB, mixed file {mixed.Length / 1024} KB, update file {update.Length / 1024} KB");
 
         var clock = Stopwatch.StartNew();
         var mixedRun = await admin.TryAsync("urun-kartlari", mixed);
@@ -97,6 +118,19 @@ public sealed class ExcelImportBenchmark(OtomasyonApiFactory factory) : IClassFi
         var status = (await admin.GetFromJsonAsync<EquivalenceStatus>("/api/equivalence/status", Ct))!;
         report.AppendLine(CultureInfo.InvariantCulture,
             $"Background recompute after the write: {clock.Elapsed.TotalSeconds:0.0} s ({recomputed} cards), then pending {status.PendingCards}");
+
+        // "Var olanı da güncelle" over the 50,000 written cards: 5,000 changed, 45,000 the same.
+        clock.Restart();
+        var updateDry = await admin.TryAsync("urun-kartlari", update, "&mode=update");
+        var updateDrySeconds = clock.Elapsed.TotalSeconds;
+        clock.Restart();
+        using var updateUpload = ExcelTestData.Upload(update);
+        using var updateResponse = await admin.PostAsync(
+            $"/api/excel/imports/urun-kartlari?commit=true&mode=update&expectedHash={updateDry.FileHash}", updateUpload, Ct);
+        var updated = (await updateResponse.Content.ReadFromJsonAsync<ImportReport>(Ct))!;
+        var updateWriteSeconds = clock.Elapsed.TotalSeconds;
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"Update mode: dry run {updateDrySeconds:0.0} s (update {updateDry.Updated}, same {updateDry.Unchanged}, invalid {updateDry.Invalid}); write {updateWriteSeconds:0.0} s (updated {updated.Updated}, committed {updated.Committed})");
 
         // The export of the 50,000 cards (target <= 30 s, <= 500 MB).
         GC.Collect();
@@ -212,6 +246,8 @@ public sealed class ExcelImportBenchmark(OtomasyonApiFactory factory) : IClassFi
         Assert.True(written.Committed && written.Created == Cards, report.ToString());
         Assert.True(drySeconds <= 60, report.ToString());
         Assert.True(writeSeconds <= 180, report.ToString());
+        Assert.True(updated.Committed && updated.Updated == Cards / 10, report.ToString());
+        Assert.True(updateDrySeconds <= 60 && updateWriteSeconds <= 180, report.ToString());
     }
 
     private async Task SeedStockAsync(StockWorld world, Guid categoryId)

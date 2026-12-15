@@ -109,6 +109,7 @@ internal sealed class ProductWriter(
         await BeginBulkAsync(pendingBrandIds, writing: false, cancellationToken);
         var results = new List<BulkCardResult>();
         var existing = await LoadExistingAsync(cards, cancellationToken);
+        await LoadLookupsAsync(cards, cancellationToken);
         foreach (var card in cards)
         {
             var product = card.ExistingId is { } id ? existing.GetValueOrDefault(id) : new Product { Id = Guid.CreateVersion7() };
@@ -135,6 +136,7 @@ internal sealed class ProductWriter(
         var taken = await FindByKeysAsync(
             cards.Where(c => c.ExistingId is null).Select(c => (c.Request.BrandId, CodeNormalizer.Normalize(c.Request.Designation))), cancellationToken);
         var existing = await LoadExistingAsync(cards, cancellationToken);
+        await LoadLookupsAsync(cards, cancellationToken);
         var results = new List<BulkCardResult>();
         var created = new List<Product>();
         foreach (var card in cards)
@@ -269,8 +271,42 @@ internal sealed class ProductWriter(
         return await WithChildren(db.Products).Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
     }
 
-    /// <summary>Loads the small reference tables once per import, so a card costs no query for its category, brand or unit.</summary>
-    /// A dry run's state (base codes it would open) is dropped before writing: the write reads the tables again.
+    /// <summary>
+    /// The barcodes and suppliers the cards of one call name, read in a few queries (1000 values each) instead of one per
+    /// card: who holds each barcode now, and each named supplier (issue 13 fix round, engine I-4).
+    /// </summary>
+    private async Task LoadLookupsAsync(IReadOnlyList<BulkCard> cards, CancellationToken cancellationToken)
+    {
+        var batch = bulk!;
+        batch.TakenBarcodes.Clear();
+        var barcodes = cards.SelectMany(c => c.Request.Barcodes ?? []).Select(b => b?.Trim() ?? string.Empty)
+            .Where(b => b.Length is > 0 and <= ProductRules.BarcodeLength).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var chunk in barcodes.Chunk(1000))
+        {
+            var rows = await db.Set<ProductBarcode>().AsNoTracking().Where(b => chunk.Contains(b.Barcode))
+                .Select(b => new { b.Barcode, b.ProductId }).ToListAsync(cancellationToken);
+            foreach (var row in rows)
+            {
+                batch.TakenBarcodes.TryAdd(row.Barcode, row.ProductId);
+            }
+        }
+
+        var suppliers = cards.Select(c => c.Request.PreferredSupplierId).OfType<Guid>().Where(id => !batch.Suppliers.ContainsKey(id)).Distinct().ToList();
+        if (suppliers.Count > 0)
+        {
+            foreach (var (id, supplier) in await parties.FindManyAsync(suppliers, cancellationToken))
+            {
+                batch.Suppliers[id] = supplier;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Loads the small reference tables once per import, so a card costs no query for its category, brand or unit. A dry
+    /// run's state (base codes it would open) is dropped before writing: the write reads the tables again. Within one phase
+    /// the tables are not read again: a brand, unit or supplier deactivated while a long write runs is still accepted for
+    /// its later parts (the same as a screen save that started before the change).
+    /// </summary>
     private async Task BeginBulkAsync(IReadOnlySet<Guid>? pendingBrandIds, bool writing, CancellationToken cancellationToken)
     {
         if (bulk is not null && bulk.Writing != writing)
@@ -357,6 +393,12 @@ internal sealed class ProductWriter(
         public List<OpenedBaseCode> Opened { get; } = [];
 
         public Dictionary<string, Guid> Barcodes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Who holds each barcode of the current call in the database (read per call: another card may take one meanwhile).</summary>
+        public Dictionary<string, Guid> TakenBarcodes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The suppliers named so far, read once per phase of the import.</summary>
+        public Dictionary<Guid, PartyReference> Suppliers { get; } = [];
 
         public Dictionary<Guid, bool> Branches { get; } = [];
 
@@ -548,7 +590,8 @@ internal sealed class ProductWriter(
         }
 
         if (request.PreferredSupplierId is { } supplierId && supplierId != product.PreferredSupplierId
-            && await parties.FindAsync(supplierId, cancellationToken) is not { IsSupplier: true, IsActive: true })
+            && (bulk is { } batchSuppliers ? batchSuppliers.Suppliers.GetValueOrDefault(supplierId) : await parties.FindAsync(supplierId, cancellationToken))
+                is not { IsSupplier: true, IsActive: true })
         {
             return WriteError.Invalid("preferredSupplierId", "Tercih edilen tedarikçi, tedarikçi olarak işaretli, aktif bir cari olmalı.");
         }
@@ -698,8 +741,10 @@ internal sealed class ProductWriter(
             }
         }
 
-        var taken = await db.Set<ProductBarcode>().Where(b => barcodes.Contains(b.Barcode) && b.ProductId != productId)
-            .Select(b => b.Barcode).FirstOrDefaultAsync(cancellationToken);
+        var taken = bulk is { } loaded
+            ? barcodes.FirstOrDefault(b => loaded.TakenBarcodes.TryGetValue(b, out var owner) && owner != productId)
+            : await db.Set<ProductBarcode>().Where(b => barcodes.Contains(b.Barcode) && b.ProductId != productId)
+                .Select(b => b.Barcode).FirstOrDefaultAsync(cancellationToken);
         return taken is null ? (barcodes, null) : ([], $"\"{taken}\" barkodu başka bir kartta kayıtlı.");
     }
 
