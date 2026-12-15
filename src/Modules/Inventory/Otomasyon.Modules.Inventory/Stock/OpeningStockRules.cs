@@ -46,7 +46,7 @@ internal static class OpeningStockRules
             Description: "Birim adı ya da simgesi. Var olan kartta kartın birimi ya da ek birimlerinden biri olmalı.", Example: "Adet"),
         new(ConditionColumn,
             Description: "Muhafaza durumu adı (Stok › Muhafaza Durumları). Boşsa Belirtilmemiş. Kategori muhafaza takip etmiyorsa yazılan yok sayılır.",
-            Example: "Kutulu") { Aliases = ["Muhafaza_Durumu", "Muhafaza Durumu"] },
+            Example: "Kutulu") { Aliases = ["Muhafaza_Durumu"] },
         new(ShelfColumn, ExcelColumnKind.Code, Required: true,
             Description: $"Raf kodu: A-Z harf, rakam, tire ve nokta; en çok {BinCodeRules.MaxLength} karakter. Olmayan raf yazımda açılır.",
             Example: "AA07"),

@@ -29,7 +29,7 @@ public sealed class OpeningStockRulesTests
         Assert.Equal(["Ürün Kodu"], columns["Ana kod"].Aliases);
         Assert.Equal(["Ürün Adı"], columns["Tam kod"].Aliases);
         Assert.Equal(["Stok"], columns["Miktar"].Aliases);
-        Assert.Equal(["Muhafaza_Durumu", "Muhafaza Durumu"], columns["Muhafaza durumu"].Aliases);
+        Assert.Equal(["Muhafaza_Durumu"], columns["Muhafaza durumu"].Aliases);
         Assert.Equal(["Lokasyon"], columns["Lokasyon kodu"].Aliases);
         Assert.Equal(
             ["Marka", "Kategori", "Tam kod", "Miktar", "Birim", "Raf kodu", "Lokasyon kodu"],
