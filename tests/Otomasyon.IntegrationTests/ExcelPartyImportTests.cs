@@ -108,7 +108,7 @@ public sealed class ExcelPartyImportTests(OtomasyonApiFactory factory) : IClassF
     }
 
     [Fact]
-    public async Task Running_the_same_new_card_file_twice_refuses_the_tax_numbers_and_warns_about_the_titles()
+    public async Task Running_the_same_new_card_file_twice_warns_about_the_tax_numbers_and_the_titles()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
         var vkn = Vkn(101_000_004);
@@ -123,27 +123,37 @@ public sealed class ExcelPartyImportTests(OtomasyonApiFactory factory) : IClassF
 
         var again = await admin.TryAsync("cariler", file);
 
-        Assert.Equal((1, 1), (again.Invalid, again.Created));
-        var issue = Assert.Single(again.Issues);
-        Assert.Equal((2, "Vergi no", $"Bu vergi numarası {rulman.Code} carisinde kayıtlı."), (issue.Row, issue.Column, issue.Message));
-        Assert.Contains(again.Warnings, w => w.StartsWith("Unvanı var olan bir cariyle aynı 1 satır yeni cari olarak açılacak: 3. satır (" + kayis.Code + ")", StringComparison.Ordinal));
+        // Issue 04: a second card with one tax number is allowed (a firm's branch cards), so the dry run warns and refuses nothing.
+        Assert.Equal((0, 2), (again.Invalid, again.Created));
+        Assert.Empty(again.Issues);
+        Assert.Contains(again.Warnings, w => w.StartsWith($"Vergi numarası var olan bir caride kayıtlı 1 satır: 2. satır ({rulman.Code}).", StringComparison.Ordinal));
+        Assert.Contains(again.Warnings, w => w.StartsWith("Unvanı var olan bir cariyle aynı 2 satır yeni cari olarak açılacak: 2. satır (" + rulman.Code + "), 3. satır (" + kayis.Code + ")", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task Two_new_rows_with_one_tax_number_are_refused_and_a_card_keeping_its_own_number_is_not()
+    public async Task Two_new_rows_with_one_tax_number_are_written_with_a_warning_and_a_card_keeping_its_own_number_gets_none()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
         var held = Vkn(101_000_005);
         var card = await CreateAsync(admin, new SavePartyRequest("Kendi Numarası", PartyKind.Company, held));
         var twice = Vkn(101_000_006);
 
-        var report = await admin.TryAsync("cariler", ExcelTestData.Xlsx(Headers,
+        var file = ExcelTestData.Xlsx(Headers,
             [card.Code, "Kendi Numarası 2", "", "", "", held, "", "", "", "", ""],
             ["", "Çift Bir", "", "", "", twice, "", "", "", "", ""],
-            ["", "Çift İki", "", "", "", twice, "", "", "", "", ""]), "&mode=update");
+            ["", "Çift İki", "", "", "", twice, "", "", "", "", ""]);
 
-        Assert.Equal((1, 1, 1), (report.Updated, report.Created, report.Invalid));
-        Assert.Equal("Bu vergi numarası 3. satırda da yazılı; her cari bir kez olmalı.", Assert.Single(report.Issues, i => i.Row == 4).Message);
+        var report = await admin.TryAsync("cariler", file, "&mode=update");
+
+        Assert.Equal((1, 2, 0), (report.Updated, report.Created, report.Invalid));
+        var warning = Assert.Single(report.Warnings, w => w.StartsWith("Vergi numarası", StringComparison.Ordinal));
+        Assert.Equal("Vergi numarası dosyada daha önce yazılı 1 satır: 4. satır (3. satırla aynı). Satırlar yazılır; her satır ayrı cari olur.", warning);
+
+        var written = await admin.ImportAsync("cariler", file, "&mode=update");
+
+        Assert.Equal((1, 2), (written.Updated, written.Created));
+        var cards = await CardsAsync(admin, "Çift");
+        Assert.Equal([twice, twice], cards.Select(c => c.TaxNumber));
     }
 
     /// <summary>A valid VKN: the nine digits of <paramref name="seed"/> and their check digit (the official rule).</summary>

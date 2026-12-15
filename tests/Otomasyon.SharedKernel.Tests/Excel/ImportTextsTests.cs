@@ -36,6 +36,19 @@ public sealed class ImportTextsTests
     }
 
     [Fact]
+    public void A_write_without_an_answer_drops_the_dry_run_so_it_cannot_be_written_again()
+    {
+        var unanswered = ImportTexts.FailedWrite("Sunucuya ulaşılamadı.", noAnswer: true, fileChanged: false);
+        Assert.Equal((false, ImportTexts.WriteUnanswered), unanswered);
+        Assert.Contains("\"Dene\"", ImportTexts.WriteUnanswered, StringComparison.Ordinal);
+
+        Assert.Equal((false, ImportTexts.FileChanged), ImportTexts.FailedWrite("Dosya farklı.", noAnswer: false, fileChanged: true));
+
+        // An answered refusal (409 "Başka bir içe aktarım sürüyor") keeps the dry run: nothing was written.
+        Assert.Equal((true, "Başka bir içe aktarım sürüyor."), ImportTexts.FailedWrite("Başka bir içe aktarım sürüyor.", noAnswer: false, fileChanged: false));
+    }
+
+    [Fact]
     public void The_result_line_counts_with_turkish_separators()
     {
         Assert.Equal("2.318 kayıt yazıldı (2.000 yeni, 318 güncellendi).", ImportTexts.Result(Report(2000, 318, committed: true)));

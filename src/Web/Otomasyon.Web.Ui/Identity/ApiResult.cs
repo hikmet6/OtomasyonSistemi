@@ -19,6 +19,12 @@ public class ApiResult
     /// <summary>How much there is, when the API refused for lack of stock (the <c>available</c> of its answer).</summary>
     public decimal? Available { get; init; }
 
+    /// <summary>
+    /// No answer came (the connection failed or the call timed out), so the server may still have done the work, or be
+    /// doing it. A page whose resend could do the work twice reads this.
+    /// </summary>
+    public bool NoAnswer { get; init; }
+
     public string ErrorText => string.Join(" ", Errors);
 
     /// <summary>The messages of one field and of the fields under it (<c>lines[0]</c> takes <c>lines[0].quantity</c>).</summary>
@@ -28,7 +34,7 @@ public class ApiResult
     public static ApiResult Failed(IEnumerable<string> errors) => new() { Errors = [.. errors] };
 
     public static ApiResult Failed(ApiResult failure) =>
-        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available };
+        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, NoAnswer = failure.NoAnswer };
 }
 
 /// <summary>The outcome of a call that returns a value; <see cref="Value"/> is set when it worked.</summary>
@@ -41,5 +47,5 @@ public sealed class ApiResult<T> : ApiResult
     public static new ApiResult<T> Failed(IEnumerable<string> errors) => new() { Errors = [.. errors] };
 
     public static new ApiResult<T> Failed(ApiResult failure) =>
-        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available };
+        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, NoAnswer = failure.NoAnswer };
 }

@@ -388,14 +388,77 @@ public sealed class ExcelSheetReaderTests
         Assert.Equal(ExcelSheetReader.Macro, ExcelSheetReader.Read(file, Columns).Error);
     }
 
+    // NF-3: the caps go by what a part is, not by its name. ClosedXML finds a sheet through the workbook's relationships,
+    // so a sheet stored elsewhere, even without the .xml extension, is still counted.
+    [Theory]
+    [InlineData("xl/data/veri.xml")]
+    [InlineData("xl/data/veri.dat")]
+    public void A_sheet_under_another_name_is_held_to_the_cell_cap(string sheetPath)
+    {
+        using var file = Package(
+            sheet =>
+            {
+                var row = "<row>" + string.Concat(Enumerable.Repeat("<c s=\"1\"/>", 1_001)) + "</row>";
+                for (var r = 0; r < 2_000; r++)
+                {
+                    sheet.Write(row);
+                }
+            },
+            sheetPath: sheetPath);
+
+        Assert.Equal(ExcelSheetReader.TooManyCells, ExcelSheetReader.Read(file, Columns).Error);
+    }
+
+    [Fact]
+    public void A_sheet_under_another_name_is_held_to_the_row_cap()
+    {
+        using var file = Package(
+            sheet =>
+            {
+                for (var r = 0; r <= ExcelLimits.MaxRows + 1_000; r++)
+                {
+                    sheet.Write("<row/>");
+                }
+            },
+            sheetPath: "xl/data/veri.dat");
+
+        Assert.Equal(ExcelSheetReader.TooManyRows, ExcelSheetReader.Read(file, Columns).Error);
+    }
+
+    [Theory]
+    [InlineData("xl/metinler.xml", false)]
+    [InlineData("xl/metinler.dat", true)]
+    public void Shared_strings_under_another_name_are_held_to_their_own_cap(string path, bool typed)
+    {
+        using var file = Package(
+            sheet => sheet.Write("<row><c r=\"A1\" t=\"s\"><v>0</v></c></row>"),
+            (path, writer =>
+            {
+                writer.Write("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>");
+                var block = new string('a', 1024 * 1024);
+                for (var i = 0; i <= ExcelLimits.MaxSharedStringBytes / block.Length; i++)
+                {
+                    writer.Write(block);
+                }
+
+                writer.Write("</t></si></sst>");
+            }),
+            extraType: typed ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml" : null);
+
+        Assert.Equal(ExcelSheetReader.TooLargeUnpacked, ExcelSheetReader.Read(file, Columns).Error);
+    }
+
     /// <summary>
     /// A bare package written part by part (no ClosedXML), for the checks made before ClosedXML loads a file: the content
-    /// types, a workbook, one worksheet whose <c>sheetData</c> <paramref name="rows"/> writes, and any extra parts.
+    /// types, a workbook and its relationships, one worksheet at <paramref name="sheetPath"/> whose <c>sheetData</c>
+    /// <paramref name="rows"/> writes, and an extra part (with <paramref name="extraType"/> as its content type, if given).
     /// </summary>
     private static MemoryStream Package(
         Action<StreamWriter> rows, (string Name, Action<StreamWriter> Write)? extra = null,
-        string contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml")
+        string contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+        string sheetPath = "xl/worksheets/sheet1.xml", string? extraType = null)
     {
+        const string sheetType = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
         var memory = new MemoryStream();
         using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -405,11 +468,20 @@ public sealed class ExcelSheetReaderTests
                 write(writer);
             }
 
+            var extraOverride = extra is { } typedPart && extraType is not null
+                ? $"<Override PartName=\"/{typedPart.Name}\" ContentType=\"{extraType}\"/>"
+                : string.Empty;
             Part("[Content_Types].xml", w => w.Write(
                 "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
-                + $"<Override PartName=\"/xl/workbook.xml\" ContentType=\"{contentType}\"/></Types>"));
+                + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                + $"<Override PartName=\"/xl/workbook.xml\" ContentType=\"{contentType}\"/>"
+                + $"<Override PartName=\"/{sheetPath}\" ContentType=\"{sheetType}\"/>{extraOverride}</Types>"));
             Part("xl/workbook.xml", w => w.Write("<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>"));
-            Part("xl/worksheets/sheet1.xml", w =>
+            Part("xl/_rels/workbook.xml.rels", w => w.Write(
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" "
+                + $"Target=\"/{sheetPath}\"/></Relationships>"));
+            Part(sheetPath, w =>
             {
                 w.Write("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
                 rows(w);

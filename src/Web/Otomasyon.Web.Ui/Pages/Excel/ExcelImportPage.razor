@@ -240,14 +240,13 @@ else
         file = null;
         fileName = null;
         fileHash = null;
-        if (chosen is null)
-        {
-            return;
-        }
-
-        if (ImportTexts.CheckFile(chosen.Name, chosen.Size) is { } refusal)
+        var refusal = chosen is null ? null : ImportTexts.CheckFile(chosen.Name, chosen.Size);
+        if (chosen is null || refusal is not null)
         {
             error = refusal;
+            // A new input after a refused pick too, so the same path picked again (the file made smaller) still fires
+            // (NF-n3). A read pick re-keys it only after the read: the browser file lives on the input element.
+            pickCount++;
             return;
         }
 
@@ -348,11 +347,13 @@ else
             }
             else
             {
-                error = answer.ErrorText;
-                if (answer.ErrorsOf("expectedHash").Count > 0)
+                // No answer: the write may have run, so the old report goes and "Dene" shows what was written (NF-2).
+                var (keep, message) = ImportTexts.FailedWrite(answer.ErrorText, answer.NoAnswer, answer.ErrorsOf("expectedHash").Count > 0);
+                error = message;
+                if (!keep)
                 {
                     report = null;
-                    error = ImportTexts.FileChanged;
+                    fileHash = null;
                 }
             }
         });

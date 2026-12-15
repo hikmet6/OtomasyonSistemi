@@ -49,11 +49,15 @@ public sealed class DryRunWritesNothingTests(OtomasyonApiFactory factory) : ICla
                 var first = await admin.CreateBranchAsync();
                 var second = await admin.CreateBranchAsync();
                 var card = await admin.CreateProductAsync(setup.ProductRequest("6207") with { LocationLevels = [new LocationLevel(first.Id, 2, 10)] });
+                // A second card whose rows are all valid, so the plan sends it to the writer's dry-run path (NF-n4).
+                var clean = await admin.CreateProductAsync(setup.ProductRequest("6307") with { LocationLevels = [new LocationLevel(first.Id, 2, 10)] });
                 string[] headers = ["İç kod", "Marka", "Tam kod", "Lokasyon kodu", "Min", "Maks"];
                 return (ExcelTestData.Xlsx(headers,
                     [card.InternalCode, "", "", first.Code, "3", "12"],
                     [card.InternalCode, "", "", second.Code, "1", "4"],
-                    [card.InternalCode, "", "", "YOKBOYLE", "1", "2"]), string.Empty);
+                    [card.InternalCode, "", "", "YOKBOYLE", "1", "2"],
+                    [clean.InternalCode, "", "", first.Code, "4", "8"],
+                    [clean.InternalCode, "", "", second.Code, "1", "3"]), string.Empty);
             }
 
             case "sinif-iliskileri":

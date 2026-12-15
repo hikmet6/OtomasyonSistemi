@@ -73,7 +73,7 @@ PDF/Excel kütüphaneleri: ClosedXML (MIT). QuestPDF lisans riski nedeniyle kull
 - **Yazma sonuna kadar sürer.** Bütün dosya doğrulandıktan sonra parçalar sunucunun belirteciyle yazılır; tarayıcı kapansa da yazma biter, arama dizini ve eşdeğerlik yenilemesi her durumda çalışır. Ekranın Excel çağrıları 15 dakika bekler.
 - **Sınırlar.** 2.000.000 hücre, 64 MB paylaşılan metin, her XML parçası DTD'siz; süreç başına aynı anda 2 Excel işi, fazlası "Sistem meşgul, biraz sonra tekrar deneyin." (503).
 - **Okuma.** Metin hücresindeki "1.500" belirsiz sayıdır ve reddedilir; tarihe dönmüş kod hücresi satır hatasıdır; gizli ilk sayfa uyarı verir.
-- **Cariler.** Dosya tek transaction'dır. Başka carideki vergi numarası hatalıdır; var olan unvanla yeni cari uyarıdır.
+- **Cariler.** Dosya tek transaction'dır. Var olan unvanla yeni cari, başka carideki vergi numarası ve dosyada iki kez yazılan vergi numarası uyarıdır, hata değildir (cila turunda düzeltildi; issue 04: aynı VKN'yle ikinci kart engellenmez).
 - **Min/maks** yalnız min/maks yazar (kartın başka alanı yeniden denetlenmez, ana kod açılmaz). Bir kart dosyada hem İç kodla hem (Marka, Tam kod) ile yazılamaz.
 - **İzin.** Ana kodlar `Catalog.Products.Import/Export` ile (yukarıdaki tablo düzeltildi). Kullanamadığı şablona bağlantıyla gelen kullanıcı "Bu şablonu kullanma izniniz yok." görür.
 - **Dışa aktarım.** Düğmeler ekranın süzgeçlerini gönderir; denetim günlük satırı; İstanbul saati; iki kategorinin paylaştığı ad yerine kod öneki.
@@ -87,3 +87,9 @@ PDF/Excel kütüphaneleri: ClosedXML (MIT). QuestPDF lisans riski nedeniyle kull
   | Dışa aktarım | 16,1 s, en çok 170 MB yönetilen bellek artışı | ≤ 30 s, ≤ 500 MB |
 
   Güncelleme kipinin denemesi eşiğe yakındır (kart başına ~0,9 ms; yeni kartta ~0,07 ms). Bugünkü veride sorun değil; gerçek 50.000 kartlık güncelleme dosyası gelirse önce bu yol incelenmeli.
+
+**2026-12-15 — cila turu (inceleme `review-13-fixround.md`; rapor `task-13-report.md` "Polish round").**
+- **Cariler.** Aynı vergi numarası (başka bir caride ya da dosyanın iki satırında) artık uyarıdır: deneme raporu satırları ve numarayı taşıyan carinin kodunu listeler, satırlar yazılır. Bu, issue 04'teki kararla ve Cariler ekranıyla aynıdır.
+- **Yanıtsız yazma.** Yazma yanıtı gelmezse (bağlantı koptu ya da süre doldu) ekran deneme raporunu siler, "Onayla ve yaz" kapanır ve "yazma sürüyor ya da tamamlanmış olabilir; yeniden Dene'ye basın" der. Böylece ikinci basış kodsuz yeni carileri iki kez açamaz.
+- **Okuma sınırları** parçanın adına değil türüne bakar: adı ya da uzantısı değiştirilmiş sayfa ve paylaşılan metin parçası da sayılır.
+- **Açık kalan.** Kayış kartı anahtar önbelleğinin artımlı tazelemesinin iki dar boşluğu (ekranda açılıp okumadan sonra kaydedilen, damgası eski kart; kayış kategorisinden çıkan kartın eski anahtarı) ve bu tazelemenin ayrı testi. İkisi de ekranın kendi tekrar yolundan dardır (ADR 0011).

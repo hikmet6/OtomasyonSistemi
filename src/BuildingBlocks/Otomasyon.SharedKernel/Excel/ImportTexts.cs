@@ -18,6 +18,10 @@ public static class ImportTexts
 
     public const string FileChanged = "Dosya değişti; yeniden deneyin.";
 
+    public const string WriteUnanswered =
+        "Sunucudan yanıt alınamadı; yazma sunucuda sürüyor ya da tamamlanmış olabilir. Neyin yazıldığını görmek için "
+        + "biraz sonra \"Dene\" düğmesine yeniden basın.";
+
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
     /// <summary>A count with Turkish thousands separators: 2318 → "2.318".</summary>
@@ -41,6 +45,17 @@ public static class ImportTexts
     /// <summary>Whether "Onayla ve yaz" may be pressed: a clean dry run of this very file.</summary>
     public static bool CanWrite(ImportReport? dryRun, string? currentHash) =>
         dryRun is { Committed: false, Invalid: 0, Stopped: null } && dryRun.Created + dryRun.Updated > 0 && dryRun.FileHash == currentHash;
+
+    /// <summary>
+    /// What the screen does after a write that failed: whether the dry-run report stays (and with it "Onayla ve yaz"), and
+    /// the message. A write that got no answer may have been written, or be still writing; pressing "Onayla ve yaz" on the
+    /// old report could open the new cards of a file without a natural key (Cariler) twice, so the report goes and the user
+    /// runs "Dene" again to see what was written (review 13 fix round, NF-2). A changed file also drops the report.
+    /// </summary>
+    public static (bool KeepDryRun, string Message) FailedWrite(string errorText, bool noAnswer, bool fileChanged) =>
+        fileChanged ? (false, FileChanged)
+        : noAnswer ? (false, WriteUnanswered)
+        : (true, errorText);
 
     /// <summary>The result line of a write: "2.318 kayıt yazıldı (2.000 yeni, 318 güncellendi)." or why it stopped.</summary>
     public static string Result(ImportReport report)

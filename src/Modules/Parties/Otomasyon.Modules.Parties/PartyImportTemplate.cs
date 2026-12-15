@@ -14,8 +14,12 @@ namespace Otomasyon.Modules.Parties;
 /// them, and a card's stored values for them are kept.
 /// <para>
 /// A blank-code row names no card, so re-running a file would open its new cards again. Against that: the whole file is
-/// one transaction (all or nothing, never half written), a tax number another card already holds makes the row invalid
-/// (also two rows of the file with one tax number), and a new card whose title an existing card has is listed in a warning.
+/// one transaction (all or nothing, never half written), and the dry run lists in warnings a new card whose title an
+/// existing card has, a row whose tax number another card holds, and a row whose tax number an earlier row sets.
+/// </para>
+/// <para>
+/// A shared tax number is a warning, not an error: one firm may keep several cards (branch or delivery cards) under one
+/// number, and the Cariler screen allows it too (issue 04, the owner's ruling).
 /// </para>
 /// </summary>
 internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter writer) : IImportTemplate
@@ -44,6 +48,15 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
     /// <summary>New-card rows whose title an existing card has: row number → that card's code (the dry run's warning).</summary>
     private readonly SortedDictionary<int, string> sameTitle = [];
 
+    /// <summary>Rows setting a tax number another card holds: row number → that card's code (a warning).</summary>
+    private readonly SortedDictionary<int, string> heldTaxNumber = [];
+
+    /// <summary>Rows setting a tax number an earlier row of the file sets: row number → that earlier row (a warning).</summary>
+    private readonly SortedDictionary<int, int> repeatedTaxNumber = [];
+
+    /// <summary>The first row of the file that sets each tax number.</summary>
+    private readonly Dictionary<string, int> firstRowOfTaxNumber = new(StringComparer.Ordinal);
+
     public string Key => "cariler";
 
     public string Title => "Cariler";
@@ -57,7 +70,7 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
         new(CustomerColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Evet"),
         new(SupplierColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Hayır"),
         new(TaxNumberColumn, ExcelColumnKind.Code,
-            Description: "VKN (10 hane) ya da şahıs için TCKN (11 hane); kontrol hanesi denetlenir. Başka bir caride kayıtlı numara yazılamaz.",
+            Description: "VKN (10 hane) ya da şahıs için TCKN (11 hane); kontrol hanesi denetlenir. Başka bir caride kayıtlı numara uyarıyla yazılır.",
             Example: "1234567890"),
         new(TaxOfficeColumn, Description: "Vergi dairesi.", Example: "Kadıköy"),
         new(PhoneColumn, ExcelColumnKind.Code, Description: "Telefon.", Example: "0216 555 00 00"),
@@ -78,8 +91,9 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
     public IReadOnlyList<string> GuideNotes { get; } =
     [
         "Boş hücre bir değeri silmez: güncellemede yalnız dolu hücreler yazılır. Bir alanı boşaltmak için Cariler ekranını kullanın.",
-        "Kodu boş satır yeni cari açar. Aynı dosyayı ikinci kez yüklemeyin: vergi numarası kayıtlı satırlar hatalı olur, "
-            + "unvanı var olan satırlar uyarıyla yeniden açılır. Var olan cariyi güncellemek için Kod sütununu doldurun.",
+        "Kodu boş satır yeni cari açar. Aynı dosyayı ikinci kez yüklemeyin: satırlar yeniden açılır. Deneme raporu, vergi "
+            + "numarası ya da unvanı var olan bir caride kayıtlı satırları uyarı olarak listeler. Var olan cariyi güncellemek için Kod sütununu doldurun.",
+        "Aynı vergi numarasıyla birden çok cari açılabilir (örneğin bir firmanın şube kartları); bu hata değil, uyarıdır.",
     ];
 
     public string? KeyOf(ExcelRow row) => row.Has(CodeColumn) ? ExcelValue.Upper(row[CodeColumn]) : null;
@@ -96,13 +110,31 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
     {
         if (sameTitle.Count > 0)
         {
-            var rows = sameTitle.Take(20).Select(pair => $"{pair.Key}. satır ({pair.Value})");
-            var more = sameTitle.Count > 20 ? $" ve {sameTitle.Count - 20} satır daha" : string.Empty;
-            context.AddWarning($"Unvanı var olan bir cariyle aynı {sameTitle.Count} satır yeni cari olarak açılacak: {string.Join(", ", rows)}{more}. "
-                + "Var olan cariyi güncellemek için Kod sütununu doldurun.");
+            context.AddWarning($"Unvanı var olan bir cariyle aynı {sameTitle.Count} satır yeni cari olarak açılacak: "
+                + $"{Listed(sameTitle, code => code)}. Var olan cariyi güncellemek için Kod sütununu doldurun.");
+        }
+
+        if (heldTaxNumber.Count > 0)
+        {
+            context.AddWarning($"Vergi numarası var olan bir caride kayıtlı {heldTaxNumber.Count} satır: "
+                + $"{Listed(heldTaxNumber, code => code)}. Satırlar yazılır ve numara iki caride birden kayıtlı olur; "
+                + "aynı cariyse yeni kart açmak yerine Kod sütununu doldurun.");
+        }
+
+        if (repeatedTaxNumber.Count > 0)
+        {
+            context.AddWarning($"Vergi numarası dosyada daha önce yazılı {repeatedTaxNumber.Count} satır: "
+                + $"{Listed(repeatedTaxNumber, first => $"{first}. satırla aynı")}. Satırlar yazılır; her satır ayrı cari olur.");
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>Up to 20 rows as "4. satır (detail)", then how many more.</summary>
+    private static string Listed<T>(SortedDictionary<int, T> rows, Func<T, string> detail)
+    {
+        var listed = string.Join(", ", rows.Take(20).Select(pair => $"{pair.Key}. satır ({detail(pair.Value)})"));
+        return rows.Count > 20 ? $"{listed} ve {rows.Count - 20} satır daha" : listed;
     }
 
     public async Task<IReadOnlyList<ImportOutcome>> ApplyAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
@@ -208,18 +240,27 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
             return (ImportOutcome.Invalid(ColumnOf(problem.Field), problem.Message), null, party);
         }
 
-        // A tax number the row sets (not one the card already had) must not belong to another card, nor to an earlier row.
+        // A tax number the row sets (not one the card already had) that another card or an earlier row holds is a warning,
+        // never an error (issue 04: one firm may keep several cards under one number). Only a user who sees tax numbers
+        // gets here with one, so the holder's code reaches no one else.
         var taxNumber = request.TaxNumber?.Trim();
         if (!string.IsNullOrEmpty(taxNumber) && taxNumber != start.TaxNumber?.Trim())
         {
-            if (others.TaxNumbers.TryGetValue(taxNumber, out var holder) && holder.Id != party?.Id)
+            var holder = others.TaxNumbers.TryGetValue(taxNumber, out var holders)
+                ? holders.Where(h => h.Id != party?.Id).Select(h => h.Code).FirstOrDefault()
+                : null;
+            if (holder is not null)
             {
-                return (ImportOutcome.Invalid(TaxNumberColumn, $"Bu vergi numarası {holder.Code} carisinde kayıtlı."), null, party);
+                heldTaxNumber[row.Number] = holder;
             }
 
-            if (!context.TryClaim("VKN|" + taxNumber, row.Number, out var firstRow))
+            if (!firstRowOfTaxNumber.TryGetValue(taxNumber, out var firstRow))
             {
-                return (ImportOutcome.Invalid(TaxNumberColumn, $"Bu vergi numarası {firstRow}. satırda da yazılı; her cari bir kez olmalı."), null, party);
+                firstRowOfTaxNumber[taxNumber] = row.Number;
+            }
+            else if (firstRow != row.Number)
+            {
+                repeatedTaxNumber[row.Number] = firstRow;
             }
         }
 
@@ -292,14 +333,23 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
     private async Task<Others> OthersAsync(CancellationToken cancellationToken)
     {
         sameTitle.Clear();
+        heldTaxNumber.Clear();
+        repeatedTaxNumber.Clear();
+        firstRowOfTaxNumber.Clear();
         var all = await db.Parties.AsNoTracking().Select(p => new { p.Id, p.Code, p.Title, p.TaxNumber }).ToListAsync(cancellationToken);
-        var taxNumbers = new Dictionary<string, (Guid, string)>(StringComparer.Ordinal);
+        var taxNumbers = new Dictionary<string, List<(Guid Id, string Code)>>(StringComparer.Ordinal);
         var titles = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var party in all.OrderBy(p => p.Code, StringComparer.Ordinal))
         {
             if (!string.IsNullOrWhiteSpace(party.TaxNumber))
             {
-                taxNumbers.TryAdd(party.TaxNumber.Trim(), (party.Id, party.Code));
+                var key = party.TaxNumber.Trim();
+                if (!taxNumbers.TryGetValue(key, out var holders))
+                {
+                    taxNumbers[key] = holders = [];
+                }
+
+                holders.Add((party.Id, party.Code));
             }
 
             titles.TryAdd(SearchText.Fold(party.Title), party.Code);
@@ -308,7 +358,7 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
         return new Others(taxNumbers, titles);
     }
 
-    private sealed record Others(Dictionary<string, (Guid Id, string Code)> TaxNumbers, Dictionary<string, string> Titles);
+    private sealed record Others(Dictionary<string, List<(Guid Id, string Code)>> TaxNumbers, Dictionary<string, string> Titles);
 
     private static string ColumnOf(string field) => field switch
     {

@@ -22,7 +22,7 @@ internal sealed class ApiHttp(HttpClient http)
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
-            return ApiResult<IReadOnlyList<T>>.Failed([ConnectionError]);
+            return ApiResult<IReadOnlyList<T>>.Failed(NoAnswer);
         }
     }
 
@@ -50,7 +50,7 @@ internal sealed class ApiHttp(HttpClient http)
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
-            return ApiResult<T>.Failed([ConnectionError]);
+            return ApiResult<T>.Failed(NoAnswer);
         }
     }
 
@@ -69,7 +69,7 @@ internal sealed class ApiHttp(HttpClient http)
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
-            return ApiResult<T>.Failed([ConnectionError]);
+            return ApiResult<T>.Failed(NoAnswer);
         }
     }
 
@@ -82,7 +82,7 @@ internal sealed class ApiHttp(HttpClient http)
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
-            return ApiResult.Failed([ConnectionError]);
+            return ApiResult.Failed(NoAnswer);
         }
     }
 
@@ -95,7 +95,7 @@ internal sealed class ApiHttp(HttpClient http)
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
-            return ApiResult.Failed([ConnectionError]);
+            return ApiResult.Failed(NoAnswer);
         }
     }
 
@@ -116,7 +116,7 @@ internal sealed class ApiHttp(HttpClient http)
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
-            return ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>.Failed([ConnectionError]);
+            return ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>.Failed(NoAnswer);
         }
     }
 
@@ -136,7 +136,7 @@ internal sealed class ApiHttp(HttpClient http)
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
-            return ApiResult<T>.Failed([ConnectionError]);
+            return ApiResult<T>.Failed(NoAnswer);
         }
     }
 
@@ -152,6 +152,9 @@ internal sealed class ApiHttp(HttpClient http)
         exception is HttpRequestException or TaskCanceledException { InnerException: TimeoutException };
 
     private const string ConnectionError = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
+
+    /// <summary>The answer to a call that got none (<see cref="ApiResult.NoAnswer"/>): the server may have done the work.</summary>
+    private static readonly ApiResult NoAnswer = new() { Errors = [ConnectionError], NoAnswer = true };
 
     /// <summary>
     /// The API's Turkish messages when it sent them, otherwise a message for the status; with the fields they belong to
