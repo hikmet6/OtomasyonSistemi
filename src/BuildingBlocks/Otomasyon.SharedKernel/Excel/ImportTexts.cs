@@ -5,6 +5,7 @@ namespace Otomasyon.SharedKernel.Excel;
 /// <summary>The Turkish texts of the "Excel İçe Aktar" screen (issue 13); pure, so they are tested without a browser.</summary>
 public static class ImportTexts
 {
+    /// <summary>The one 40 MB upload limit: the screen, the endpoint and the reader all use it (fix round, N1).</summary>
     public const long MaxFileBytes = 40L * 1024 * 1024;
 
     public const string AddOnly = "Yalnız yeni kayıt ekle";

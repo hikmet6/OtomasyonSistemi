@@ -8,5 +8,6 @@ window.otomasyonDownload = async (fileName, contentType, streamReference) => {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    URL.revokeObjectURL(url);
+    // Revoked a moment later: Firefox and older Safari can drop a download whose URL is revoked at once (fix round, N10).
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 };

@@ -9,10 +9,10 @@
 <PageTitle>Raf Sayımı</PageTitle>
 
 <AuthorizeView Context="auth">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Raf Sayımı</MudText>
         <MudSpacer />
-        <ExcelExportButton Key="sayimlar" Permission="@InventoryPermissions.BinsExport" />
+        <ExcelExportButton Key="sayimlar" Permission="@InventoryPermissions.BinsExport" Query="ExportQuery" />
     </MudStack>
 
     <MudGrid Spacing="2" Class="mb-1">
@@ -112,6 +112,9 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("state", State.ToString().ToLowerInvariant()), ("branchId", branchId));
+
     private const int PageSize = 50;
 
     private static readonly BinKind[] shelves = [BinKind.Shelf];

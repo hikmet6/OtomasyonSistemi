@@ -27,6 +27,9 @@ internal static class CatalogExport
 
 internal sealed class ProductExportSource(CatalogDbContext db, BeltSearch beltSearch, IPartyDirectory parties) : IExportSource
 {
+    // Read once per export, not once per page (a source lives for one request; fix round, platform N6).
+    private CatalogNames? loadedNames;
+
     public string Key => "urun-kartlari";
 
     public string Title => "Ürün kartları";
@@ -50,13 +53,13 @@ internal sealed class ProductExportSource(CatalogDbContext db, BeltSearch beltSe
         }
 
         var page = await query.Skip(skip).Take(take).ToListAsync(cancellationToken);
-        var names = await CatalogNames.LoadAsync(db, cancellationToken);
+        var names = loadedNames ??= await CatalogNames.LoadAsync(db, cancellationToken);
         var supplierIds = page.Where(p => p.PreferredSupplierId is not null).Select(p => p.PreferredSupplierId!.Value).Distinct().ToList();
         var suppliers = supplierIds.Count == 0 ? new Dictionary<Guid, PartyReference>() : await parties.FindManyAsync(supplierIds, cancellationToken);
         return [.. page.Select(p => (IReadOnlyList<object?>)
         [
             names.BrandNamesById.GetValueOrDefault(p.BrandId),
-            names.CategoriesById.GetValueOrDefault(p.CategoryId)?.Name,
+            names.CategoryText(p.CategoryId),
             p.Designation,
             p.Name,
             names.UnitNamesById.GetValueOrDefault(p.UnitId),
@@ -76,6 +79,11 @@ internal sealed class ProductExportSource(CatalogDbContext db, BeltSearch beltSe
 /// <summary>Min/maks: one row per card and location level, for the cards the card list's filters find.</summary>
 internal sealed class MinMaxExportSource(CatalogDbContext db, BeltSearch beltSearch, IBranchDirectory branches) : IExportSource
 {
+    // Read once per export, not once per page (a source lives for one request; fix round, platform N6).
+    private CatalogNames? loadedNames;
+
+    private Dictionary<Guid, string>? branchCodes;
+
     public string Key => "min-maks";
 
     public string Title => "Min-maks";
@@ -101,8 +109,8 @@ internal sealed class MinMaxExportSource(CatalogDbContext db, BeltSearch beltSea
             .SelectMany(p => p.LocationLevels.Select(l => new { p.InternalCode, p.BrandId, p.Designation, l.BranchId, l.Min, l.Max }))
             .OrderBy(l => l.InternalCode).ThenBy(l => l.BranchId)
             .Skip(skip).Take(take).ToListAsync(cancellationToken);
-        var names = await CatalogNames.LoadAsync(db, cancellationToken);
-        var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
+        var names = loadedNames ??= await CatalogNames.LoadAsync(db, cancellationToken);
+        var codes = branchCodes ??= (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
         return [.. levels.Select(l => (IReadOnlyList<object?>)
             [l.InternalCode, names.BrandNamesById.GetValueOrDefault(l.BrandId), l.Designation, codes.GetValueOrDefault(l.BranchId), l.Min, l.Max])];
     }
@@ -111,11 +119,14 @@ internal sealed class MinMaxExportSource(CatalogDbContext db, BeltSearch beltSea
 /// <summary>Ana kodlar: with a category (<c>categoryId</c>) the attribute columns of that category's template follow.</summary>
 internal sealed class BaseCodeExportSource(CatalogDbContext db, BeltSearch beltSearch) : IExportSource
 {
+    // Read once per export, not once per page (a source lives for one request; fix round, platform N6).
+    private CatalogNames? loadedNames;
+
     public string Key => "ana-kodlar";
 
     public string Title => "Ana kodlar";
 
-    public string ExportPermission => CatalogPermissions.DefinitionsExport;
+    public string ExportPermission => CatalogPermissions.ProductsExport;
 
     public string ViewPermission => CatalogPermissions.ProductsView;
 
@@ -124,20 +135,20 @@ internal sealed class BaseCodeExportSource(CatalogDbContext db, BeltSearch beltS
 
     public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
-        var (query, _) = await BaseCodeEndpoints.QueryAsync(
+        var (query, problem) = await BaseCodeEndpoints.QueryAsync(
             context.Text("q"), context.Id("categoryId"), context.Id("attributeId"), context.Number("min"), context.Number("max"), db, beltSearch, cancellationToken);
         if (query is null)
         {
-            return [];
+            throw ExportContext.Refused(problem!.Value.Field, problem.Value.Message);
         }
 
         var page = await query.Skip(skip).Take(take).ToListAsync(cancellationToken);
-        var names = await CatalogNames.LoadAsync(db, cancellationToken);
+        var names = loadedNames ??= await CatalogNames.LoadAsync(db, cancellationToken);
         var (_, attributes) = await AttributesAsync(context, cancellationToken);
         return [.. page.Select(b =>
         {
             var values = b.Values.ToDictionary(v => v.AttributeId);
-            var row = new List<object?> { names.CategoriesById.GetValueOrDefault(b.CategoryId)?.Name, b.Code };
+            var row = new List<object?> { names.CategoryText(b.CategoryId), b.Code };
             row.AddRange(attributes.Select(a => values.TryGetValue(a.Id, out var v) ? (object?)v.NumberValue ?? v.TextValue : null));
             return (IReadOnlyList<object?>)row;
         })];
@@ -271,9 +282,10 @@ internal sealed class AffixExportSource(CatalogDbContext db) : ListExportSource
         var list = await AffixEndpoints.ListRowsAsync(
             context.Text("q"), context.Id("categoryId"), context.Enum<AffixPosition>("position"), context.Id("brandId"), context.Flag("isActive"),
             context.Text("classCode"), db, CatalogExport.All, cancellationToken);
+        var names = await CatalogNames.LoadAsync(db, cancellationToken);
         return [.. list.Select(a => (IReadOnlyList<object?>)
         [
-            a.CategoryName, EquivalenceImport.PositionText(a.Position), a.Token, a.BrandName, string.Join(";", a.Classes),
+            names.CategoryText(a.CategoryId) ?? a.CategoryName, EquivalenceImport.PositionText(a.Position), a.Token, a.BrandName, string.Join(";", a.Classes),
             EquivalenceImport.EffectText(a.Effect), a.Description, a.IsActive, a.Source == AffixSource.Excel ? "Excel" : "Elle", null,
         ])];
     }
@@ -310,9 +322,13 @@ internal sealed class BaseCodeAliasExportSource(CatalogDbContext db) : ListExpor
     public override Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ExportColumn>>([.. new BaseCodeAliasImportTemplate(db, null!, null!, null!).Columns.Select(c => new ExportColumn(c))]);
 
-    protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
+    protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken)
+    {
+        var names = await CatalogNames.LoadAsync(db, cancellationToken);
+        return
         [.. (await EquivalenceTableEndpoints.AliasRowsAsync(context.Id("categoryId"), context.Text("q"), context.Enum<BaseCodeAliasKind>("kind"), db, CatalogExport.All, cancellationToken))
-            .Select(a => (IReadOnlyList<object?>)[a.CategoryName, a.FromCode, a.ToCode, EquivalenceImport.AliasKindText(a.Kind), a.Note])];
+            .Select(a => (IReadOnlyList<object?>)[names.CategoryText(a.CategoryId) ?? a.CategoryName, a.FromCode, a.ToCode, EquivalenceImport.AliasKindText(a.Kind), a.Note])];
+    }
 }
 
 internal sealed class EquivalenceOverrideExportSource(CatalogDbContext db) : ListExportSource

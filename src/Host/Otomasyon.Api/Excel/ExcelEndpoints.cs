@@ -24,8 +24,8 @@ internal sealed class HttpImportPermissions(IHttpContextAccessor accessor, IAuth
 internal static class ExcelEndpoints
 {
     public const string ExcelContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    public const string NoFile = "Bir Excel (.xlsx) dosyası seçin.";
-    public const string FileTooLarge = "Dosya 40 MB'tan büyük; dosyayı bölün.";
+    public const string NoFile = ImportTexts.NotExcel;
+    public const string FileTooLarge = ImportTexts.FileTooLarge;
     public const string Forbidden = "Bu şablonu kullanma izniniz yok.";
     public const string ExportForbidden = "Bu listeyi Excel'e aktarma izniniz yok.";
 
@@ -70,7 +70,7 @@ internal static class ExcelEndpoints
 
     private static async Task<IResult> ExportAsync(
         string key, HttpRequest request, IEnumerable<IExportSource> sources, IImportPermissions permissions, ExportEngine engine, TimeProvider clock,
-        ExcelWorkGate gate, CancellationToken cancellationToken)
+        ExcelWorkGate gate, ICurrentUser currentUser, ILogger<ExportEngine> logger, CancellationToken cancellationToken)
     {
         var source = sources.FirstOrDefault(s => string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase));
         if (source is null)
@@ -106,7 +106,13 @@ internal static class ExcelEndpoints
             return Validation("filter", ExportEngine.TooManyRows);
         }
 
-        var day = clock.GetLocalNow().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        // The export's audit line (fix round, platform I5; ADR 0011): who took which list, how many rows, which columns
+        // were left out. No cell content and no filter text (a search may be a name or a tax number).
+        logger.LogInformation(
+            "Excel export {Source} by {UserId}: {Rows} rows, filters {Filters}, hidden columns {Hidden}",
+            source.Key, currentUser.UserId, run.Rows, string.Join(",", Parameters(request).Keys.Order(StringComparer.Ordinal)),
+            string.Join(",", run.Hidden ?? []));
+        var day = IstanbulTime.DayOf(clock.GetUtcNow()).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         return Results.File(run.File!, ExcelContentType, $"{source.Title} {day}.xlsx");
     }
 
@@ -215,7 +221,10 @@ internal static class ExcelEndpoints
             return run.Status switch
             {
                 ImportRunStatus.Done => Results.Ok(run.Report),
-                ImportRunStatus.HashMismatch or ImportRunStatus.Busy =>
+                // The page tells a changed file by the field, not by the text (fix round, platform N3).
+                ImportRunStatus.HashMismatch => Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict, title: run.Error, extensions: new Dictionary<string, object?> { ["field"] = "expectedHash" }),
+                ImportRunStatus.Busy =>
                     Results.Problem(statusCode: StatusCodes.Status409Conflict, title: run.Error),
                 _ => Validation("file", run.Error!),
             };

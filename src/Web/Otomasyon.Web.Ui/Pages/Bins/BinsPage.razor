@@ -15,7 +15,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Raflar</MudText>
         <MudSpacer />
-        <ExcelExportButton Key="raflar" Permission="@InventoryPermissions.BinsExport" ImportKey="raflar" ImportPermission="@InventoryPermissions.BinsImport" />
+        <ExcelExportButton Key="raflar" Permission="@InventoryPermissions.BinsExport" ImportKey="raflar" ImportPermission="@InventoryPermissions.BinsImport" Query="ExportQuery" />
         @if (CanChange(auth.User) && !isPhone)
         {
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlaylistAdd"
@@ -150,6 +150,9 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("branchId", branchId), ("q", query), ("isActive", showInactive ? null : true), ("prefix", prefix));
+
     [SupplyParameterFromQuery(Name = "lokasyon")]
     public Guid? Lokasyon { get; set; }
 

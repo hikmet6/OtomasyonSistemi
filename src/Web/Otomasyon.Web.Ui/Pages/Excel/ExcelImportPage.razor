@@ -12,6 +12,11 @@
 
 <MudText Typo="Typo.h4" Class="mb-3">Excel İçe Aktar</MudText>
 
+@if (refused is not null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-3">@refused</MudAlert>
+}
+
 @if (loadError is not null)
 {
     <MudAlert Severity="Severity.Error" Class="mb-3">@loadError</MudAlert>
@@ -55,7 +60,8 @@ else
                     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download" OnClick="DownloadTemplateAsync"
                                Disabled="busy || !ParameterReady">Şablonu indir</MudButton>
 
-                    <InputFile OnChange="FileChosenAsync" accept=".xlsx" disabled="@busy" aria-label="Excel dosyası seç" />
+                    @* A new input after each pick: a browser does not report the same path picked again (fix round, platform I6). *@
+                    <InputFile @key="pickCount" OnChange="FileChosenAsync" accept=".xlsx" disabled="@busy" aria-label="Excel dosyası seç" />
                     @if (fileName is not null)
                     {
                         <MudChip T="string" Icon="@Icons.Material.Filled.Description">@fileName</MudChip>
@@ -165,6 +171,11 @@ else
     private bool busy;
     private bool writing;
     private string busyText = string.Empty;
+    private string? refused;
+    private int pickCount;
+
+    private const string NotAllowed = "Bu şablonu kullanma izniniz yok.";
+    private const string Unreadable = "Dosya okunamadı; yeniden seçin.";
 
     private ImportTemplateInfo? Selected => templates?.FirstOrDefault(t => t.Key == selectedKey);
 
@@ -182,7 +193,10 @@ else
         }
 
         templates = [.. list.Value!.Where(t => t.CanImport)];
-        selectedKey = templates.FirstOrDefault(t => t.Key == Preselected)?.Key ?? templates.FirstOrDefault()?.Key;
+        // A list page links here with its template; one the user may not use is said so, not swapped for another (fix round, I2).
+        selectedKey = templates.FirstOrDefault(t => t.Key == Preselected)?.Key;
+        refused = Preselected is { Length: > 0 } && selectedKey is null ? NotAllowed : null;
+        selectedKey ??= refused is null ? templates.FirstOrDefault()?.Key : null;
         if (templates.Any(t => t.Parameter == "categoryId"))
         {
             var found = await Catalog.GetCategoriesAsync();
@@ -193,6 +207,7 @@ else
     private Task SelectAsync(string key)
     {
         selectedKey = key;
+        refused = null;
         mode = ImportMode.AddOnly;
         Reset();
         return Task.CompletedTask;
@@ -249,9 +264,15 @@ else
             file = memory.ToArray();
             fileName = chosen.Name;
         }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or Microsoft.JSInterop.JSException)
+        {
+            // Moved or changed between the pick and the read (the browser's NotReadableError); fix round, platform M8.
+            error = Unreadable;
+        }
         finally
         {
             busy = false;
+            pickCount++;
         }
     }
 
@@ -328,7 +349,7 @@ else
             else
             {
                 error = answer.ErrorText;
-                if (answer.Errors.Any(e => e.Contains("değişmiş", StringComparison.Ordinal)))
+                if (answer.ErrorsOf("expectedHash").Count > 0)
                 {
                     report = null;
                     error = ImportTexts.FileChanged;

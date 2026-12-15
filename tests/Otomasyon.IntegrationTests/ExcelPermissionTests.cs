@@ -18,7 +18,7 @@ public sealed class ExcelPermissionTests(OtomasyonApiFactory factory) : IClassFi
     [
         ("urun-kartlari", CatalogPermissions.ProductsImport),
         ("min-maks", CatalogPermissions.ProductsImport),
-        ("ana-kodlar", CatalogPermissions.DefinitionsImport),
+        ("ana-kodlar", CatalogPermissions.ProductsImport),
         ("kayis-profilleri", CatalogPermissions.DefinitionsImport),
         ("ek-kod-sozlugu", CatalogPermissions.EquivalenceImport),
         ("sinif-iliskileri", CatalogPermissions.EquivalenceImport),
@@ -111,6 +111,28 @@ public sealed class ExcelPermissionTests(OtomasyonApiFactory factory) : IClassFi
 
         Assert.Empty((await nobody.GetFromJsonAsync<List<SharedKernel.Excel.ImportTemplateInfo>>("/api/excel/templates", Ct))!);
         Assert.Empty((await phone.GetFromJsonAsync<List<SharedKernel.Excel.ImportTemplateInfo>>("/api/excel/templates", Ct))!);
+    }
+
+    [Fact]
+    public async Task Every_template_opens_with_its_own_import_key_alone()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync();
+        var file = ExcelTestData.Xlsx(["Kod"], ["X"]);
+
+        foreach (var (template, key) in Templates)
+        {
+            var (_, client) = await factory.SignedInWithAsync(admin, $"excel-yalniz-{template}", key);
+            var query = template == "ana-kodlar" ? $"?categoryId={category.Id}" : string.Empty;
+            using var blank = await client.GetAsync($"/api/excel/templates/{template}/file{query}", Ct);
+            using var upload = ExcelTestData.Upload(file);
+            using var import = await client.PostAsync($"/api/excel/imports/{template}{query}", upload, Ct);
+            var listed = (await client.GetFromJsonAsync<List<SharedKernel.Excel.ImportTemplateInfo>>("/api/excel/templates", Ct))!;
+
+            Assert.True(blank.StatusCode == HttpStatusCode.OK, $"{template} file with {key}: {blank.StatusCode}");
+            Assert.True(import.StatusCode != HttpStatusCode.Forbidden, $"{template} import with {key}: {import.StatusCode}");
+            Assert.Contains(listed, t => t.Key == template);
+        }
     }
 
     [Fact]

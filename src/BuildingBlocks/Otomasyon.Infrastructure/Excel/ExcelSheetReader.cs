@@ -115,7 +115,7 @@ public sealed class ExcelSheet
 public static class ExcelSheetReader
 {
     public const string NotExcel = "Dosya Excel (.xlsx) biçiminde değil.";
-    public const string TooLarge = "Dosya 40 MB'tan büyük; dosyayı bölün.";
+    public const string TooLarge = Otomasyon.SharedKernel.Excel.ImportTexts.FileTooLarge;
     public const string TooManyRows = "Dosyada en çok 100.000 veri satırı olabilir; dosyayı bölün.";
     public const string NoDataRows = "Dosyada veri satırı yok.";
     public const string Macro = "Makro içeren dosya kabul edilmez; dosyayı Excel Çalışma Kitabı (.xlsx) olarak kaydedin.";

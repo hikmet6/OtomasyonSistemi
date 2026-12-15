@@ -7,11 +7,11 @@
 <PageTitle>Ürün Kartları</PageTitle>
 
 <AuthorizeView Context="auth">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Ürün Kartları</MudText>
         <MudSpacer />
-        <ExcelExportButton Key="urun-kartlari" Permission="@CatalogPermissions.ProductsExport" ImportKey="urun-kartlari" ImportPermission="@CatalogPermissions.ProductsImport" />
-        <ExcelExportButton Key="min-maks" Permission="@CatalogPermissions.ProductsExport" Label="Min-maks'ı aktar" ImportKey="min-maks" ImportPermission="@CatalogPermissions.ProductsImport" />
+        <ExcelExportButton Key="urun-kartlari" Permission="@CatalogPermissions.ProductsExport" ImportKey="urun-kartlari" ImportPermission="@CatalogPermissions.ProductsImport" Query="ExportQuery" />
+        <ExcelExportButton Key="min-maks" Permission="@CatalogPermissions.ProductsExport" Label="Min/maks'ı Excel'e aktar" ImportKey="min-maks" ImportPermission="@CatalogPermissions.ProductsImport" ImportLabel="Min/maks'ı Excel'den içe aktar" Query="ExportQuery" />
         @if (canManage(auth.User))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
@@ -144,6 +144,8 @@
         units = unitResult.Succeeded ? [.. unitResult.Value!] : [];
         await LoadAsync();
     }
+
+    private string? ExportQuery() => ExcelQuery.Of(("q", query), ("categoryId", categoryId), ("brandId", brandId), ("parseStatus", parseStatus));
 
     private Task OnQueryChangedAsync(string? text)
     {

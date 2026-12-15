@@ -11,7 +11,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
         <MudText Typo="Typo.h4">Ayrılanlar</MudText>
         <MudSpacer />
-        <ExcelExportButton Key="ayirmalar" Permission="@InventoryPermissions.BinsExport" />
+        <ExcelExportButton Key="ayirmalar" Permission="@InventoryPermissions.BinsExport" Query="ExportQuery" />
         @if (auth.User.HasPermission(InventoryPermissions.ReservationsCreate))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Href="/stok-cikis?sekme=ayir">Yeni ayırma</MudButton>
@@ -95,6 +95,9 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("state", state.ToString().ToLowerInvariant()), ("branchId", branchId), ("partyId", customer?.Id), ("q", code));
+
     private const int PageSize = 50;
 
     private List<BinBranchSummary> branches = [];

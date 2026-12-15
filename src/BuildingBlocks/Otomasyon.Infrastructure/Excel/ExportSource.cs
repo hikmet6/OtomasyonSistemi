@@ -11,7 +11,11 @@ public sealed record ExportColumn(ExcelColumn Column, string? Permission = null)
     public static implicit operator ExportColumn(ExcelColumn column) => new(column);
 }
 
-/// <summary>The caller's permissions and the list screen's filters (the query string, as the screen sends it).</summary>
+/// <summary>
+/// The caller's permissions and the list screen's filters (the query string, as the screen sends it). A filter that is
+/// there but cannot be read (a bad id, flag, number or choice) refuses the export with 400, as the screen's list does,
+/// instead of quietly exporting the unfiltered list (issue 13 fix round, platform M3).
+/// </summary>
 public sealed class ExportContext(IImportPermissions permissions, IReadOnlyDictionary<string, string> parameters)
 {
     public IImportPermissions Permissions { get; } = permissions;
@@ -20,18 +24,30 @@ public sealed class ExportContext(IImportPermissions permissions, IReadOnlyDicti
 
     public string? Text(string name) => Parameters.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
 
-    public Guid? Id(string name) => Guid.TryParse(Text(name), out var id) ? id : null;
+    public Guid? Id(string name) => Read(name, text => Guid.TryParse(text, out var id) ? id : (Guid?)null);
 
-    public bool? Flag(string name) => bool.TryParse(Text(name), out var flag) ? flag : null;
+    public bool? Flag(string name) => Read(name, text => bool.TryParse(text, out var flag) ? flag : (bool?)null);
 
     public decimal? Number(string name) =>
-        decimal.TryParse(Text(name), NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number : null;
+        Read(name, text => decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number : (decimal?)null);
 
-    public int? Integer(string name) => int.TryParse(Text(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : null;
+    public int? Integer(string name) =>
+        Read(name, text => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : (int?)null);
 
     public TEnum? Enum<TEnum>(string name)
         where TEnum : struct, Enum =>
-        System.Enum.TryParse<TEnum>(Text(name), ignoreCase: true, out var value) ? value : null;
+        Read(name, text => System.Enum.TryParse<TEnum>(text, ignoreCase: true, out var value) && System.Enum.IsDefined(value) ? value : (TEnum?)null);
+
+    public DateOnly? Date(string name) =>
+        Read(name, text => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : (DateOnly?)null);
+
+    /// <summary>The 400 every export answers to a filter its screen refuses.</summary>
+    public static ExportRefusedException Refused(string field, string? message = null) =>
+        new(400, message ?? "Süzgeç geçersiz; sayfayı yenileyip yeniden deneyin.", field);
+
+    private T? Read<T>(string name, Func<string, T?> parse)
+        where T : struct =>
+        Text(name) is not { } text ? null : parse(text.Trim()) ?? throw Refused(name);
 }
 
 /// <summary>
@@ -86,7 +102,8 @@ public enum ExportRunStatus
     TooManyRows = 1,
 }
 
-public sealed record ExportRun(ExportRunStatus Status, byte[]? File, int Rows);
+/// <summary>An export's outcome: the file, the rows written, and the headers left out for want of a permission (for the audit line).</summary>
+public sealed record ExportRun(ExportRunStatus Status, byte[]? File, int Rows, IReadOnlyList<string>? Hidden = null);
 
 /// <summary>Reads an export source page by page into an <see cref="ExcelBuilder"/>, at most <see cref="ExcelLimits.MaxRows"/> rows.</summary>
 public sealed class ExportEngine
@@ -130,7 +147,7 @@ public sealed class ExportEngine
             }
         }
 
-        return new ExportRun(ExportRunStatus.Done, builder.ToArray(), total);
+        return new ExportRun(ExportRunStatus.Done, builder.ToArray(), total, [.. all.Where((_, i) => !shown.Contains(i)).Select(c => c.Column.Header)]);
     }
 }
 

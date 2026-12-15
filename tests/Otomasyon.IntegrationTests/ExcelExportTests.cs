@@ -16,7 +16,7 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
     [
         ("urun-kartlari", CatalogPermissions.ProductsExport, CatalogPermissions.ProductsView),
         ("min-maks", CatalogPermissions.ProductsExport, CatalogPermissions.ProductsView),
-        ("ana-kodlar", CatalogPermissions.DefinitionsExport, CatalogPermissions.ProductsView),
+        ("ana-kodlar", CatalogPermissions.ProductsExport, CatalogPermissions.ProductsView),
         ("kategoriler", CatalogPermissions.DefinitionsExport, CatalogPermissions.ProductsView),
         ("markalar", CatalogPermissions.DefinitionsExport, CatalogPermissions.ProductsView),
         ("birimler", CatalogPermissions.DefinitionsExport, CatalogPermissions.ProductsView),
@@ -112,6 +112,77 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Contains(rows, r => r[designation] == "0012");
         var fileName = response.Content.Headers.ContentDisposition!.FileNameStar;
         Assert.Matches(@"^Ürün kartları \d{4}-\d{2}-\d{2}\.xlsx$", fileName);
+    }
+
+    [Fact]
+    public async Task A_filter_the_screen_refuses_refuses_the_export_instead_of_an_empty_or_whole_file()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        foreach (var (url, field) in new[]
+        {
+            ("cariler?role=hepsi", "role"), ("cariler?q=a", "q"), ("urun-kartlari?brandId=SKF", "brandId"),
+            ("urun-kartlari?parseStatus=7", "parseStatus"), ("ana-kodlar?min=on", "min"), ("raflar?isActive=evet", "isActive"),
+            ("sayim-farklari?from=09.12.2026", "from"),
+        })
+        {
+            using var response = await admin.GetAsync($"/api/excel/exports/{url}", Ct);
+            Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{url}: {response.StatusCode}");
+            var problem = await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>(Ct);
+            Assert.True(problem!.Errors.ContainsKey(field), $"{url}: {string.Join(",", problem.Errors.Keys)}");
+        }
+    }
+
+    [Fact]
+    public async Task A_party_manager_without_the_details_key_gets_the_kvkk_columns_as_on_the_screen()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (_, manager) = await factory.SignedInWithAsync(
+            admin, "disa-cari-yonetici", PartiesPermissions.PartiesExport, PartiesPermissions.PartiesView, PartiesPermissions.PartiesManage);
+
+        Assert.Contains("Vergi no", await HeadersAsync(manager, "cariler"));
+    }
+
+    [Fact]
+    public async Task The_query_a_page_builds_reaches_its_export_shelves_of_one_location_and_one_letter()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A01", "A-02", "AB01", "B01");
+        await StockWorld.CreateAsync(factory, true, "A03");
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        // The Raflar page's "Excel'e aktar": the chosen location, the search box, "Pasifleri göster" off, the letter A.
+        var query = Otomasyon.Web.Ui.Excel.ExcelQuery.Of(("branchId", world.Branch.Id), ("q", " "), ("isActive", true), ("prefix", "A"));
+        using var response = await admin.GetAsync($"/api/excel/exports/raflar?{query}", Ct);
+        var rows = ExcelTestData.ReadSheet(await response.Content.ReadAsByteArrayAsync(Ct));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["A-02", "A01"], rows.Skip(1).Select(r => r[1]).Order(StringComparer.Ordinal));
+        Assert.All(rows.Skip(1), r => Assert.Equal(world.Branch.Code, r[0]));
+        Assert.Null(Otomasyon.Web.Ui.Excel.ExcelQuery.Of(("q", null), ("brandId", (Guid?)null)));
+        Assert.Equal("q=6204%202RS&parseStatus=Ambiguous&min=1.5",
+            Otomasyon.Web.Ui.Excel.ExcelQuery.Of(("q", " 6204 2RS "), ("parseStatus", ParseStatus.Ambiguous), ("min", 1.5m)));
+    }
+
+    [Fact]
+    public async Task A_category_whose_name_two_categories_share_is_exported_by_its_prefix_and_reads_back()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var shared = CatalogTestData.NewName("Diğer");
+        var first = await admin.PostAsync<CategorySummary>("/api/categories", new SaveCategoryRequest(shared, CatalogTestData.NewPrefix(), setup.Category.Id));
+        await admin.PostAsync<CategorySummary>("/api/categories", new SaveCategoryRequest(shared, CatalogTestData.NewPrefix(), (await admin.CreateCategoryAsync()).Id));
+        await admin.CreateProductAsync(setup.ProductRequest("6301") with { CategoryId = first.Id });
+        await admin.CreateProductAsync(setup.ProductRequest("6302"));
+
+        var rows = ExcelTestData.ReadSheet(await admin.GetByteArrayAsync($"/api/excel/exports/urun-kartlari?brandId={setup.Brand.Id}", Ct));
+        var category = Array.IndexOf(rows[0], "Kategori");
+        var back = await admin.TryAsync("urun-kartlari", ExcelTestData.Xlsx(rows[0], [.. rows.Skip(1)]), "&mode=update");
+
+        var written = rows.Skip(1).Select(r => r[category]).ToList();
+        Assert.Contains(first.CodePrefix, written);
+        Assert.Contains(setup.Category.Name, written);
+        Assert.Equal(0, back.Invalid);
+        Assert.Equal(2, back.Unchanged);
     }
 
     private static async Task<string[]> HeadersAsync(HttpClient client, string key)

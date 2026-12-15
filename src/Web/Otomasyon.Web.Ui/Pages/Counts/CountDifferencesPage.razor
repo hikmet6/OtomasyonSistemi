@@ -8,13 +8,13 @@
 @* Sayım Farkları (issue 12): what approved counts changed, the latest first; no price or cost. *@
 <PageTitle>Sayım Farkları</PageTitle>
 
-<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
 
     <MudText Typo="Typo.h4">Sayım Farkları</MudText>
 
     <MudSpacer />
 
-    <ExcelExportButton Key="sayim-farklari" Permission="@InventoryPermissions.BinsExport" />
+    <ExcelExportButton Key="sayim-farklari" Permission="@InventoryPermissions.BinsExport" Query="ExportQuery" />
 
 </MudStack>
 
@@ -93,6 +93,9 @@
 }
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("branchId", branchId), ("from", from), ("to", to), ("productId", product?.ProductId), ("binId", bin?.Id));
+
     private const int PageSize = 100;
 
     private static readonly BinKind[] shelves = [BinKind.Shelf];

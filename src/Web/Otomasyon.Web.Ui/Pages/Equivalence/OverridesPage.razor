@@ -10,7 +10,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Kart İstisnaları</MudText>
         <MudSpacer />
-        <ExcelExportButton Key="kart-istisnalari" Permission="@CatalogPermissions.EquivalenceExceptionsExport" ImportKey="kart-istisnalari" ImportPermission="@CatalogPermissions.EquivalenceExceptionsImport" />
+        <ExcelExportButton Key="kart-istisnalari" Permission="@CatalogPermissions.EquivalenceExceptionsExport" ImportKey="kart-istisnalari" ImportPermission="@CatalogPermissions.EquivalenceExceptionsImport" Query="ExportQuery" />
         @if (canManage(auth.User))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => ShowAsync(null)">Yeni istisna</MudButton>
@@ -62,6 +62,9 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("productId", filter?.Id));
+
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(CatalogPermissions.EquivalenceExceptionsManage);
 

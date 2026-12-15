@@ -10,7 +10,7 @@
 <MudHidden Breakpoint="Breakpoint.Xs" @bind-Hidden="isPhone" />
 
 <AuthorizeView Context="auth">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Muhafaza Durumları</MudText>
         <MudSpacer />
         <ExcelExportButton Key="muhafaza-durumlari" Permission="@InventoryPermissions.BinsExport" />

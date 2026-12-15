@@ -12,7 +12,7 @@
         <MudText Typo="Typo.h4">Ek Kod Sözlüğü</MudText>
         <RecomputeBadge @ref="badge" Finished="LoadAsync" />
         <MudSpacer />
-        <ExcelExportButton Key="ek-kod-sozlugu" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="ek-kod-sozlugu" ImportPermission="@CatalogPermissions.EquivalenceImport" />
+        <ExcelExportButton Key="ek-kod-sozlugu" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="ek-kod-sozlugu" ImportPermission="@CatalogPermissions.EquivalenceImport" Query="ExportQuery" />
         @if (canManage(auth.User))
         {
             <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Autorenew" Disabled="busy"
@@ -116,6 +116,9 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("q", query), ("categoryId", categoryId), ("position", position), ("brandId", brandId), ("classCode", classCode));
+
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(CatalogPermissions.EquivalenceManage);
 

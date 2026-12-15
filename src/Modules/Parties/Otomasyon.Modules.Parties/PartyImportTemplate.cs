@@ -253,10 +253,17 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
         return request;
     }
 
+    /// <summary>
+    /// The KVKK rule of the party screen, import and export alike: the personal columns are for holders of the details
+    /// permission or the manage permission (a manager edits those fields). The screen checks the same two keys.
+    /// </summary>
+    internal static async Task<bool> SeesPersonalAsync(IImportPermissions permissions, CancellationToken cancellationToken) =>
+        await permissions.HasAsync(PartiesPermissions.PartiesDetails, cancellationToken)
+        || await permissions.HasAsync(PartiesPermissions.PartiesManage, cancellationToken);
+
     private async Task<bool> PersonalAsync(ImportContext context, CancellationToken cancellationToken)
     {
-        personal ??= await context.Permissions.HasAsync(PartiesPermissions.PartiesDetails, cancellationToken)
-            || await context.Permissions.HasAsync(PartiesPermissions.PartiesManage, cancellationToken);
+        personal ??= await SeesPersonalAsync(context.Permissions, cancellationToken);
         if (personal == false && PersonalColumns.Any(context.Sheet.HasColumn))
         {
             context.AddWarning(PersonalIgnored);

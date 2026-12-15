@@ -81,11 +81,23 @@ internal sealed class BinExportSource(InventoryDbContext db, IBranchDirectory br
         }
 
         var kind = context.Enum<BinKind>("kind") ?? BinKind.Shelf;
+        var prefix = context.Text("prefix")?.Trim().ToUpperInvariant();
+        if (prefix is not null && (prefix.Length > 10 || !prefix.All(char.IsAsciiLetter)))
+        {
+            throw ExportContext.Refused("prefix");
+        }
+
         var rows = new List<IReadOnlyList<object?>>();
         var position = 0;
         foreach (var branch in visible)
         {
             var query = BinEndpoints.ListQuery(db, branch.Id, kind, context.Text("q"), context.Flag("isActive"));
+            if (prefix is not null)
+            {
+                // The screen's "Raf harfi": the letters before the first non-letter (A matches A01 and A-01, not AB01).
+                query = query.Where(b => b.Code == prefix || EF.Functions.Like(b.Code, prefix + "[^A-Z]%"));
+            }
+
             var count = await query.CountAsync(cancellationToken);
             if (position + count <= skip)
             {
@@ -183,7 +195,7 @@ internal sealed class CountExportSource(CountService counts) : IExportSource
         [
             new ExcelColumn("Sayım no", ExcelColumnKind.Code), new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code),
             new ExcelColumn("Raf kodu", ExcelColumnKind.Code), new ExcelColumn("Durum"), new ExcelColumn("Başlangıç", ExcelColumnKind.Date),
-            new ExcelColumn("Sayan"), new ExcelColumn("Satır sayısı", ExcelColumnKind.Integer), new ExcelColumn("Bekliyor", ExcelColumnKind.Boolean),
+            new ExcelColumn("Sayan"), new ExcelColumn("Satır sayısı", ExcelColumnKind.Integer), new ExcelColumn("24 saatten uzun açık", ExcelColumnKind.Boolean),
             new ExcelColumn("İnceleme", ExcelColumnKind.Date), new ExcelColumn("Not"),
         ]);
 
@@ -224,8 +236,8 @@ internal sealed class CountDifferenceExportSource(CountService counts) : IExport
 
     public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
-        var from = DateOnly.TryParse(context.Text("from"), System.Globalization.CultureInfo.InvariantCulture, out var start) ? start : (DateOnly?)null;
-        var to = DateOnly.TryParse(context.Text("to"), System.Globalization.CultureInfo.InvariantCulture, out var end) ? end : (DateOnly?)null;
+        var from = context.Date("from");
+        var to = context.Date("to");
         var list = InventoryExport.Checked(await counts.DifferencesAsync(
             context.Id("branchId"), from, to, context.Id("productId"), context.Id("binId"), skip, take, cancellationToken));
         return [.. list.Items.Select(d => (IReadOnlyList<object?>)

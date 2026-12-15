@@ -214,7 +214,9 @@ public sealed class ExcelEndpointTests(FakeTemplateApiFactory factory) : IClassF
             $"/api/excel/imports/deneme?commit=true&expectedHash={dry.FileHash}", ExcelTestData.Upload(ExcelTestData.Xlsx(Headers, ["H2", ""])), Ct);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal(ImportRun.HashMismatchMessage, (await response.Content.ReadFromJsonAsync<ProblemDetails>(Ct))!.Title);
+        var problem = (await response.Content.ReadFromJsonAsync<ProblemDetails>(Ct))!;
+        Assert.Equal(ImportRun.HashMismatchMessage, problem.Title);
+        Assert.Equal("expectedHash", problem.Extensions["field"]?.ToString());
     }
 
     [Fact]
@@ -294,6 +296,22 @@ public sealed class ExcelEndpointTests(FakeTemplateApiFactory factory) : IClassF
         Assert.StartsWith("2. satırla aynı", rows[2][2], StringComparison.Ordinal);
     }
 
+
+    [Fact]
+    public async Task An_export_writes_one_audit_line_with_the_user_list_and_rows_but_no_content()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (user, client) = await factory.SignedInWithAsync(admin, "excel-iz", FakeImportTemplate.Export, FakeExportSource.View);
+        factory.Export.Rows = 3;
+
+        using var response = await client.GetAsync("/api/excel/exports/deneme-liste?q=gizli-arama", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var line = Assert.Single(factory.Logs.Lines, l => l.StartsWith("Excel export deneme-liste", StringComparison.Ordinal) && l.Contains(user.Id.ToString(), StringComparison.Ordinal));
+        Assert.Contains("3 rows", line, StringComparison.Ordinal);
+        Assert.Contains("filters q", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(factory.Logs.Lines, l => l.Contains("gizli-arama", StringComparison.Ordinal) || l.Contains("@SUM", StringComparison.Ordinal));
+    }
     [Fact]
     public async Task An_export_over_100_000_rows_is_400_and_one_at_the_limit_is_written()
     {

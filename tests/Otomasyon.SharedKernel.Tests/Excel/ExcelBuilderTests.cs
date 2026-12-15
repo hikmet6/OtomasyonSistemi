@@ -48,6 +48,15 @@ public sealed class ExcelBuilderTests
     }
 
     [Fact]
+    public void A_moment_is_written_in_istanbul_time_whatever_offset_it_was_stored_with()
+    {
+        // 22:30 UTC on 8 December is 01:30 on 9 December in Istanbul (UTC+3): the screens show the 9th.
+        using var workbook = Build(writer => writer.Add(["A01", "x", null, new DateTimeOffset(2026, 12, 8, 22, 30, 0, TimeSpan.Zero)]));
+
+        Assert.Equal(new DateTime(2026, 12, 9, 1, 30, 0), workbook.Worksheet(1).Cell(2, 4).GetDateTime());
+    }
+
+    [Fact]
     public void A_negative_number_stays_a_number()
     {
         using var workbook = Build(writer => writer.Add(["A01", "x", -3.5m]));

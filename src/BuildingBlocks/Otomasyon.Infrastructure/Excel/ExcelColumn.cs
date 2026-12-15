@@ -28,7 +28,7 @@ public sealed record ExcelColumn(
 public static class ExcelLimits
 {
     /// <summary>Largest upload, in bytes (40 MB).</summary>
-    public const long MaxFileBytes = 40L * 1024 * 1024;
+    public const long MaxFileBytes = Otomasyon.SharedKernel.Excel.ImportTexts.MaxFileBytes;
 
     /// <summary>Most data rows a read or an export takes.</summary>
     public const int MaxRows = 100_000;

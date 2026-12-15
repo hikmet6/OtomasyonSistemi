@@ -7,10 +7,10 @@
 <PageTitle>Cari Kartlar</PageTitle>
 
 <AuthorizeView Context="auth">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Cari Kartlar</MudText>
         <MudSpacer />
-        <ExcelExportButton Key="cariler" Permission="@PartiesPermissions.PartiesExport" ImportKey="cariler" ImportPermission="@PartiesPermissions.PartiesImport" />
+        <ExcelExportButton Key="cariler" Permission="@PartiesPermissions.PartiesExport" ImportKey="cariler" ImportPermission="@PartiesPermissions.PartiesImport" Query="ExportQuery" />
         @if (canManage(auth.User))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
@@ -85,6 +85,9 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("q", query));
+
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(PartiesPermissions.PartiesManage);
 

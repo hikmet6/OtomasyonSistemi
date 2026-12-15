@@ -7,10 +7,10 @@
 <PageTitle>Ana Kodlar</PageTitle>
 
 <AuthorizeView Context="auth">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Ana Kodlar</MudText>
         <MudSpacer />
-        <ExcelExportButton Key="ana-kodlar" Permission="@CatalogPermissions.DefinitionsExport" ImportKey="ana-kodlar" ImportPermission="@CatalogPermissions.DefinitionsImport" />
+        <ExcelExportButton Key="ana-kodlar" Permission="@CatalogPermissions.ProductsExport" ImportKey="ana-kodlar" ImportPermission="@CatalogPermissions.ProductsImport" Query="ExportQuery" />
         @if (canManage(auth.User))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
@@ -100,6 +100,9 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("q", query), ("categoryId", categoryId), ("attributeId", attributeId), ("min", min), ("max", max));
+
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(CatalogPermissions.ProductsManage);
 

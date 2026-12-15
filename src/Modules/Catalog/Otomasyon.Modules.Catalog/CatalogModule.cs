@@ -79,7 +79,7 @@ public static class CatalogModule
         Excel(services, CatalogPermissions.ProductsImport, "Stok Kartları", "Excel'den içe aktar",
             "Ürün kartları, ana kodlar ve ölçüler, min/maks şablonlarıyla Excel dosyasından yazar", []);
         Excel(services, CatalogPermissions.ProductsExport, "Stok Kartları", "Excel'e aktar",
-            "Stok kartı ve ana kod listelerini Excel dosyası olarak indirir (fiyat yalnız fiyat izniyle)", manager);
+            "Stok kartı, min/maks ve ana kod listelerini Excel dosyası olarak indirir (fiyat yalnız fiyat izniyle)", manager);
         Excel(services, CatalogPermissions.DefinitionsImport, "Tanımlar", "Excel'den içe aktar",
             "Kayış profilleri şablonuyla Excel dosyasından yazar", []);
         Excel(services, CatalogPermissions.DefinitionsExport, "Tanımlar", "Excel'e aktar",

@@ -12,7 +12,7 @@
         <MudText Typo="Typo.h4">Tanımsız Ekler</MudText>
         <RecomputeBadge @ref="badge" Finished="LoadAsync" />
         <MudSpacer />
-        <ExcelExportButton Key="tanimsiz-ekler" Permission="@CatalogPermissions.EquivalenceExport" />
+        <ExcelExportButton Key="tanimsiz-ekler" Permission="@CatalogPermissions.EquivalenceExport" Query="ExportQuery" />
         <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250" Label="Ara" Clearable="true"
                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 180px" />
         <CategorySelect Categories="roots" Value="rootId" ValueChanged="OnRootChangedAsync" Label="Kök kategori" Clearable="true" Style="min-width: 200px" />
@@ -69,6 +69,9 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("rootCategoryId", rootId), ("q", query));
+
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(CatalogPermissions.EquivalenceManage);
 

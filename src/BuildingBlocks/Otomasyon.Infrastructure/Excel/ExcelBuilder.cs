@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Infrastructure.Excel;
 
@@ -190,7 +191,8 @@ public sealed class ExcelSheetWriter
                     cell.Value = dateTime;
                     break;
                 case DateTimeOffset moment:
-                    cell.Value = moment.DateTime;
+                    // Istanbul time, as the screens show it (fix round, platform M4): the stored offset is UTC.
+                    cell.Value = IstanbulTime.Of(moment).DateTime;
                     break;
                 case decimal number when !asText:
                     cell.Value = (double)number;

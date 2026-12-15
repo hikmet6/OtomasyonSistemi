@@ -12,7 +12,7 @@
         <MudText Typo="Typo.h4">Ana Kod Eşleri</MudText>
         <RecomputeBadge @ref="badge" Finished="LoadAsync" />
         <MudSpacer />
-        <ExcelExportButton Key="ana-kod-esleri" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="ana-kod-esleri" ImportPermission="@CatalogPermissions.EquivalenceImport" />
+        <ExcelExportButton Key="ana-kod-esleri" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="ana-kod-esleri" ImportPermission="@CatalogPermissions.EquivalenceImport" Query="ExportQuery" />
         <CategorySelect Categories="categories" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Clearable="true" Style="min-width: 220px" />
     </MudStack>
 
@@ -107,6 +107,9 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("categoryId", categoryId));
+
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(CatalogPermissions.EquivalenceManage);
 

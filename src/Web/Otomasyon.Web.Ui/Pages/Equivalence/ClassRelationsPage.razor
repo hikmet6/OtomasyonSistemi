@@ -11,7 +11,7 @@
         <MudText Typo="Typo.h4">Sınıf İlişkileri</MudText>
         <RecomputeBadge />
         <MudSpacer />
-        <ExcelExportButton Key="sinif-iliskileri" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="sinif-iliskileri" ImportPermission="@CatalogPermissions.EquivalenceImport" />
+        <ExcelExportButton Key="sinif-iliskileri" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="sinif-iliskileri" ImportPermission="@CatalogPermissions.EquivalenceImport" Query="ExportQuery" />
     </MudStack>
 
     <MudText Typo="Typo.body2" Class="mb-3">
@@ -84,6 +84,9 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("classCode", filter));
+
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(CatalogPermissions.EquivalenceManage);
 

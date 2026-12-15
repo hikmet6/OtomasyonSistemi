@@ -2,28 +2,31 @@
 @inject IFileDownloader Downloader
 @inject ISnackbar Snackbar
 
-@* "Excel'e aktar" (issue 13): hidden without the list's export permission; disabled while the file is made. *@
-<AuthorizeView Context="auth">
-    @if (ImportKey is not null && ImportPermission is not null && auth.User.HasPermission(ImportPermission))
-    {
-        <MudButton Variant="Variant.Text" Href="@($"/excel?sablon={ImportKey}")" StartIcon="@Icons.Material.Filled.UploadFile" Class="ml-2">Excel'den içe aktar</MudButton>
-    }
-    @if (auth.User.HasPermission(Permission))
-    {
-        <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.FileDownload"
-                   Disabled="busy" OnClick="ExportAsync" Class="ml-2">
-            @if (busy)
-            {
-                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
-                <span>Hazırlanıyor…</span>
-            }
-            else
-            {
-                <span>@Label</span>
-            }
-        </MudButton>
-    }
-</AuthorizeView>
+@* "Excel'e aktar" (issue 13): hidden without the list's export permission and on a phone (the file is a computer's
+   work, fix round M5); disabled while the file is made. The file holds what the screen's filters show (Query). *@
+<MudHidden Breakpoint="Breakpoint.Xs">
+    <AuthorizeView Context="auth">
+        @if (ImportKey is not null && ImportPermission is not null && auth.User.HasPermission(ImportPermission))
+        {
+            <MudButton Variant="Variant.Text" Href="@($"/excel?sablon={ImportKey}")" StartIcon="@Icons.Material.Filled.UploadFile" Class="ml-2">@ImportLabel</MudButton>
+        }
+        @if (auth.User.HasPermission(Permission))
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.FileDownload"
+                       Disabled="busy" OnClick="ExportAsync" Class="ml-2">
+                @if (busy)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                    <span>Hazırlanıyor…</span>
+                }
+                else
+                {
+                    <span>@Label</span>
+                }
+            </MudButton>
+        }
+    </AuthorizeView>
+</MudHidden>
 
 @code {
     /// <summary>The export source's key (<c>/api/excel/exports/{Key}</c>).</summary>
@@ -47,6 +50,9 @@
 
     [Parameter]
     public string? ImportPermission { get; set; }
+
+    [Parameter]
+    public string ImportLabel { get; set; } = "Excel'den içe aktar";
 
     private bool busy;
 

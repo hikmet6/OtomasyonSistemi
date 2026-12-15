@@ -67,6 +67,14 @@ internal sealed class CatalogNames
         return found is null && problem is null ? (null, NotFound("Kategori", text, "Tanımlar › Kategoriler'e")) : (found, problem);
     }
 
+    /// <summary>
+    /// The text an export writes for a category: its name when the name reads back to this category alone, else its code
+    /// prefix (names are unique only under one parent; two "Diğer" subcategories would not import back; fix round, M-9).
+    /// </summary>
+    public string? CategoryText(Guid categoryId) =>
+        CategoriesById.GetValueOrDefault(categoryId) is not { } category ? null
+        : Category(category.Name).Category?.Id == categoryId ? category.Name : category.Prefix;
+
     public (DefinitionName? Unit, string? Problem) Unit(string text)
     {
         var (found, problem) = Find(units, text, "birim", "Tanımlar › Birimler");
