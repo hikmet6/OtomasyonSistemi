@@ -12,11 +12,14 @@ public sealed class ExcelRow
 {
     private readonly ExcelSheet sheet;
     private readonly string[] values;
+    private readonly bool[]? numbers;
 
-    internal ExcelRow(ExcelSheet sheet, int number, string[] values, IReadOnlyList<string> original, IReadOnlyList<ExcelCellIssue> issues)
+    internal ExcelRow(
+        ExcelSheet sheet, int number, string[] values, IReadOnlyList<string> original, IReadOnlyList<ExcelCellIssue> issues, bool[]? numbers = null)
     {
         this.sheet = sheet;
         this.values = values;
+        this.numbers = numbers;
         Number = number;
         Original = original;
         Issues = issues;
@@ -36,6 +39,12 @@ public sealed class ExcelRow
 
     /// <summary>Whether the cell under <paramref name="header"/> holds something.</summary>
     public bool Has(string header) => this[header].Length > 0;
+
+    /// <summary>
+    /// Whether the cell under <paramref name="header"/> was a number cell (its text is then the number written invariantly,
+    /// <c>1.234</c> for 1,234). Text cells, cells of a missing column and rows made in code answer false.
+    /// </summary>
+    public bool IsNumber(string header) => numbers is not null && sheet.IndexOf(header) is { } index && numbers[index];
 
     /// <summary>A row made in code (tests, a template splitting a cell); <paramref name="cells"/> maps header to value.</summary>
     public static ExcelRow Create(int number, IReadOnlyDictionary<string, string> cells)
@@ -111,6 +120,8 @@ public static class ExcelSheetReader
     public const string NoDataRows = "Dosyada veri satırı yok.";
     public const string Macro = "Makro içeren dosya kabul edilmez; dosyayı Excel Çalışma Kitabı (.xlsx) olarak kaydedin.";
     public const string TooLargeUnpacked = "Dosyanın açılmış boyutu çok büyük; dosyayı bölün.";
+    public const string DateInCodeColumn = "Excel bu kodu tarihe çevirmiş ({0}); hücreyi Metin biçimine alıp kodu yeniden yazın.";
+    public const string HiddenSheet = "Okunan ilk sayfa ({0}) gizli; gizli sayfanın satırları okundu.";
     public const string TooManyCells =
         "Dosyada çok fazla hücre var (en çok 2.000.000); boş ama biçimlendirilmiş satır ve sütunları silin ya da dosyayı bölün.";
 
@@ -155,6 +166,11 @@ public static class ExcelSheetReader
         }
 
         var sheet = workbook.Worksheet(1);
+        if (sheet.Visibility != XLWorksheetVisibility.Visible)
+        {
+            warnings.Add(string.Format(CultureInfo.InvariantCulture, HiddenSheet, sheet.Name));
+        }
+
         if (workbook.Worksheets.Skip(1).Any(other => other.Name != ExcelLimits.GuideSheet))
         {
             warnings.Add($"Dosyada birden çok sayfa var; yalnız ilk sayfa ({sheet.Name}) okundu.");
@@ -168,7 +184,7 @@ public static class ExcelSheetReader
 
         // Header cells: column number → folded header.
         var headerCells = headerRow.CellsUsed(XLCellsUsedOptions.Contents)
-            .Select(cell => (Column: cell.Address.ColumnNumber, Text: Clean(CellText(cell, out _))))
+            .Select(cell => (Column: cell.Address.ColumnNumber, Text: Clean(CellText(cell, out _, out _))))
             .Where(cell => cell.Text.Length > 0)
             .ToList();
 
@@ -224,13 +240,14 @@ public static class ExcelSheetReader
             }
 
             var values = new string[columns.Count];
+            var numbers = new bool[columns.Count];
             Array.Fill(values, string.Empty);
             var original = new Dictionary<int, string>();
             var issues = new List<ExcelCellIssue>();
             foreach (var cell in row.CellsUsed(XLCellsUsedOptions.Contents))
             {
                 var columnNumber = cell.Address.ColumnNumber;
-                var text = Clean(CellText(cell, out var problem));
+                var text = Clean(CellText(cell, out var problem, out var type));
                 original[columnNumber] = text;
                 if (!map.TryGetValue(columnNumber, out var index))
                 {
@@ -250,7 +267,14 @@ public static class ExcelSheetReader
                     continue;
                 }
 
+                if (type == XLDataType.DateTime && columns[index].Kind == ExcelColumnKind.Code)
+                {
+                    issues.Add(new ExcelCellIssue(header, string.Format(CultureInfo.InvariantCulture, DateInCodeColumn, text)));
+                    continue;
+                }
+
                 values[index] = text;
+                numbers[index] = type == XLDataType.Number;
             }
 
             if (issues.Count == 0 && values.All(value => value.Length == 0) && original.Values.All(value => value.Length == 0))
@@ -259,7 +283,7 @@ public static class ExcelSheetReader
             }
 
             rows.Add(new ExcelRow(result, row.RowNumber(), values,
-                [.. fileColumns.Select(column => original.GetValueOrDefault(column, string.Empty))], issues));
+                [.. fileColumns.Select(column => original.GetValueOrDefault(column, string.Empty))], issues, numbers));
             if (rows.Count > ExcelLimits.MaxRows)
             {
                 return ExcelSheet.Failed(TooManyRows);
@@ -276,9 +300,10 @@ public static class ExcelSheetReader
     }
 
     /// <summary>The cell as text, never recalculating a formula: a formula is read from its stored value.</summary>
-    private static string CellText(IXLCell cell, out string? problem)
+    private static string CellText(IXLCell cell, out string? problem, out XLDataType type)
     {
         problem = null;
+        type = XLDataType.Blank;
         XLCellValue value;
         if (cell.HasFormula)
         {
@@ -294,6 +319,7 @@ public static class ExcelSheetReader
             value = cell.Value;
         }
 
+        type = value.Type;
         switch (value.Type)
         {
             case XLDataType.Blank:

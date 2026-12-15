@@ -12,7 +12,7 @@ namespace Otomasyon.IntegrationTests;
 /// The import's file handling over HTTP (issue 13, step 14): a zip bomb, a macro file and external links are handled
 /// before anything is read, odd sheets read as documented, and no cell of the file reaches the log. The reader's own unit
 /// tests (<c>ExcelSheetReaderTests</c>) cover the row limit, long cells and control characters cell by cell.
-/// Rules: hidden sheets and columns are read like visible ones, without a warning; a merged area gives its first cell and
+/// Rules: hidden sheets and columns are read like visible ones (a hidden first sheet with a warning); a merged area gives its first cell and
 /// a warning; a line break in a cell (Alt+Enter) becomes a space; external links are never opened (a warning says so).
 /// </summary>
 public sealed class ExcelRobustnessTests(FakeTemplateApiFactory factory) : IClassFixture<FakeTemplateApiFactory>
@@ -92,7 +92,7 @@ public sealed class ExcelRobustnessTests(FakeTemplateApiFactory factory) : IClas
 
         Assert.Equal([("ŞİŞLİ-1", "ılık İçerik"), ("BİRLEŞİK", "ilk"), ("ALT", "")], seen);
         Assert.Contains(report.Warnings, w => w.Contains("birleştirilmiş", StringComparison.Ordinal));
-        Assert.DoesNotContain(report.Warnings, w => w.Contains("gizli", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(report.Warnings, w => w.StartsWith("Okunan ilk sayfa (Veri) gizli", StringComparison.Ordinal));
     }
 
     [Fact]

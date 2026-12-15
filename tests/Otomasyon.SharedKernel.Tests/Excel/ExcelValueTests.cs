@@ -28,6 +28,37 @@ public sealed class ExcelValueTests
         Assert.StartsWith("Sayı değil", error, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("1.500")]
+    [InlineData("12.000")]
+    [InlineData("-2.500")]
+    [InlineData(" 16.300 ")]
+    public void A_text_cell_with_one_dot_and_three_digits_is_refused_as_ambiguous(string text)
+    {
+        Assert.False(ExcelValue.TryDecimal(text, out _, out var error));
+        Assert.Equal($"Belirsiz sayı: '{text.Trim()}'. Bin beş yüz için 1500, bir buçuk için 1,5 yazın.", error);
+    }
+
+    [Theory]
+    [InlineData("1.500", "1.5")]
+    [InlineData("1.234", "1.234")]
+    public void A_number_cell_with_three_decimals_is_taken(string text, string expected)
+    {
+        Assert.True(ExcelValue.TryDecimal(text, out var value, out _, textCell: false));
+        Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), value);
+    }
+
+    [Theory]
+    [InlineData("1.50", "1.5")]
+    [InlineData("1.5000", "1.5")]
+    [InlineData("1,500", "1.5")]
+    [InlineData("1500", "1500")]
+    public void Other_dots_and_a_comma_with_three_digits_stay_decimal_separators(string text, string expected)
+    {
+        Assert.True(ExcelValue.TryDecimal(text, out var value, out _));
+        Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), value);
+    }
+
     [Fact]
     public void Integers_refuse_fractions()
     {

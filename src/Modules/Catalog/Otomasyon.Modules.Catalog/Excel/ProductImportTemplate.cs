@@ -303,7 +303,7 @@ internal sealed class ProductImportTemplate(
         {
             if (row.Has(PriceColumn))
             {
-                if (ExcelValue.TryDecimal(row[PriceColumn], out var value, out var error))
+                if (ExcelValue.TryDecimal(row, PriceColumn, out var value, out var error))
                 {
                     price = value;
                 }

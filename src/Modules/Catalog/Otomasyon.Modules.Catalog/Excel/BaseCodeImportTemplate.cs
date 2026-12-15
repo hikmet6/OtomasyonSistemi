@@ -123,7 +123,7 @@ internal sealed class BaseCodeImportTemplate(CatalogDbContext db, BaseCodeWriter
                 {
                     cells[attribute.Id] = new AttributeValue(attribute.Id, null, text);
                 }
-                else if (ExcelValue.TryDecimal(text, out var number, out var error))
+                else if (ExcelValue.TryDecimal(row, HeaderOf(attribute), out var number, out var error))
                 {
                     cells[attribute.Id] = new AttributeValue(attribute.Id, number, null);
                 }

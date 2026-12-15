@@ -221,7 +221,7 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
             return null;
         }
 
-        if (ExcelValue.TryDecimal(row[column], out var value, out var error))
+        if (ExcelValue.TryDecimal(row, column, out var value, out var error))
         {
             return value;
         }

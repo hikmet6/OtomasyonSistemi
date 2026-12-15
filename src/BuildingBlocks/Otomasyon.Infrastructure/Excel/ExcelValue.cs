@@ -10,16 +10,31 @@ namespace Otomasyon.Infrastructure.Excel;
 public static class ExcelValue
 {
     /// <summary>
+    /// The cell under <paramref name="header"/> as a decimal (<see cref="TryDecimal(string, out decimal, out string, bool)"/>),
+    /// knowing whether it was a number cell: only a text cell can be ambiguous.
+    /// </summary>
+    public static bool TryDecimal(ExcelRow row, string header, out decimal value, out string error) =>
+        TryDecimal(row[header], out value, out error, textCell: !row.IsNumber(header));
+
+    /// <summary>
     /// A decimal written <c>1,5</c> or <c>1.5</c> (or read from a number cell). A single dot or comma is the decimal
     /// separator; thousands separators are not taken (<c>1.234,5</c> or <c>1.234.567</c> is refused, never guessed).
+    /// In a text cell (<paramref name="textCell"/>) one dot followed by exactly three digits (<c>1.500</c>) is refused as
+    /// ambiguous: a Turkish user writes fifteen hundred that way. A number cell's text (<c>1.234</c> for 1,234) is taken.
     /// </summary>
-    public static bool TryDecimal(string text, out decimal value, out string error)
+    public static bool TryDecimal(string text, out decimal value, out string error, bool textCell = true)
     {
         value = 0;
         error = $"Sayı değil: '{text}'. Ondalık için virgül ya da nokta kullanın, binlik ayracı yazmayın (ör. 1234,5).";
         var trimmed = text.Trim();
         if (trimmed.Length == 0)
         {
+            return false;
+        }
+
+        if (textCell && IsAmbiguousThousands(trimmed))
+        {
+            error = $"Belirsiz sayı: '{trimmed}'. Bin beş yüz için 1500, bir buçuk için 1,5 yazın.";
             return false;
         }
 
@@ -43,6 +58,15 @@ public static class ExcelValue
 
         error = string.Empty;
         return true;
+    }
+
+    /// <summary>Digits, one dot, then exactly three digits (<c>1.500</c>, <c>-12.000</c>): a thousands separator or three decimals.</summary>
+    private static bool IsAmbiguousThousands(string text)
+    {
+        var digits = text.AsSpan().TrimStart("+-");
+        var dot = digits.IndexOf('.');
+        return dot > 0 && digits.Length - dot - 1 == 3 && digits.Count('.') == 1 && !digits.Contains(',')
+            && !digits[..dot].ContainsAnyExceptInRange('0', '9') && !digits[(dot + 1)..].ContainsAnyExceptInRange('0', '9');
     }
 
     /// <summary>A whole number (<c>12</c>, or a number cell <c>12</c>); <c>12,5</c> is refused.</summary>

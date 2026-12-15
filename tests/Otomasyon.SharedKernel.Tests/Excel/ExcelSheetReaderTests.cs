@@ -125,15 +125,78 @@ public sealed class ExcelSheetReaderTests
             sheet.Cell(1, 2).Value = "Raf kodu";
             sheet.Cell(1, 3).Value = "Not";
             sheet.Cell(2, 1).Value = true;
-            sheet.Cell(2, 2).Value = new DateTime(2026, 12, 9);
-            sheet.Cell(2, 3).Value = false;
+            sheet.Cell(2, 2).Value = false;
+            sheet.Cell(2, 3).Value = new DateTime(2026, 12, 9);
         });
 
         var row = ExcelSheetReader.Read(file, Columns).Rows[0];
 
         Assert.Equal("Evet", row["Lokasyon kodu"]);
-        Assert.Equal("2026-12-09", row["Raf kodu"]);
-        Assert.Equal("Hayır", row["Not"]);
+        Assert.Equal("Hayır", row["Raf kodu"]);
+        Assert.Equal("2026-12-09", row["Not"]);
+        Assert.Empty(row.Issues);
+    }
+
+    [Fact]
+    public void A_date_in_a_code_column_is_a_row_issue_not_a_code()
+    {
+        // Excel turns "6-04" typed in a General cell into a date; pasted with its format it would become a code "2026-06-04".
+        using var file = ExcelTestFiles.Make(sheet =>
+        {
+            sheet.Cell(1, 1).Value = "Lokasyon kodu";
+            sheet.Cell(1, 2).Value = "Raf kodu";
+            sheet.Cell(2, 1).Value = "DEPO1";
+            sheet.Cell(2, 2).Value = new DateTime(2026, 6, 4);
+        });
+
+        var row = ExcelSheetReader.Read(file, Columns).Rows[0];
+
+        var issue = Assert.Single(row.Issues);
+        Assert.Equal(("Raf kodu", "Excel bu kodu tarihe çevirmiş (2026-06-04); hücreyi Metin biçimine alıp kodu yeniden yazın."), (issue.Column, issue.Message));
+        Assert.Equal(string.Empty, row["Raf kodu"]);
+    }
+
+    [Fact]
+    public void The_row_says_which_cells_were_number_cells()
+    {
+        using var file = ExcelTestFiles.Make(sheet =>
+        {
+            sheet.Cell(1, 1).Value = "Lokasyon kodu";
+            sheet.Cell(1, 2).Value = "Raf kodu";
+            sheet.Cell(1, 3).Value = "Not";
+            sheet.Cell(2, 1).Value = "1.500";
+            sheet.Cell(2, 2).Value = "A01";
+            sheet.Cell(2, 3).Value = 1.5;
+        });
+
+        var row = ExcelSheetReader.Read(file, Columns).Rows[0];
+
+        Assert.False(row.IsNumber("Lokasyon kodu"));
+        Assert.True(row.IsNumber("Not"));
+        Assert.False(ExcelValue.TryDecimal(row, "Lokasyon kodu", out _, out var error));
+        Assert.StartsWith("Belirsiz sayı", error, StringComparison.Ordinal);
+        Assert.True(ExcelValue.TryDecimal(row, "Not", out var number, out _));
+        Assert.Equal(1.5m, number);
+    }
+
+    [Fact]
+    public void A_hidden_first_sheet_is_read_with_a_warning()
+    {
+        using var file = ExcelTestFiles.Make(
+            sheet =>
+            {
+                sheet.Cell(1, 1).Value = "Lokasyon kodu";
+                sheet.Cell(1, 2).Value = "Raf kodu";
+                sheet.Cell(2, 1).Value = "DEPO1";
+                sheet.Cell(2, 2).Value = "A01";
+                sheet.Hide();
+            },
+            workbook => workbook.AddWorksheet(ExcelLimits.GuideSheet).SetTabActive());
+
+        var sheet = ExcelSheetReader.Read(file, Columns);
+
+        Assert.Equal("A01", sheet.Rows[0]["Raf kodu"]);
+        Assert.Contains("Okunan ilk sayfa (Veri) gizli; gizli sayfanın satırları okundu.", sheet.Warnings);
     }
 
     [Fact]

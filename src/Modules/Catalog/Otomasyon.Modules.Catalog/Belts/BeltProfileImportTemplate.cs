@@ -410,7 +410,7 @@ internal sealed class BeltProfileImportTemplate(
             return request;
         }
 
-        if (ExcelValue.TryDecimal(row[column], out var value, out var error))
+        if (ExcelValue.TryDecimal(row, column, out var value, out var error))
         {
             return set(request, value);
         }
