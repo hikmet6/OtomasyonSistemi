@@ -18,7 +18,9 @@ namespace Otomasyon.IntegrationTests;
 /// 2,000 new shelves opened by the file itself, (B) over 50,000 cards written first with the card template. Each: a dry
 /// run of a mixed file (2% invalid rows) and of the clean one, the write (time per 500-row part, peak memory, ledger
 /// lines = file rows), the background equivalence recompute, and the same file uploaded again (all "Aynı"). Writes the
-/// numbers to <c>otomasyon-opening-A.txt</c> / <c>-B.txt</c> in the temp folder. Explicit; run each scenario in its own process (filter by method) so the peak working set is its own
+/// numbers to <c>otomasyon-opening-A.txt</c> / <c>-B.txt</c> / <c>-C.txt</c> in the temp folder and then asserts the targets (review 14, M-9).
+/// (C) runs over existing shelves and a ledger populated by a first opening file and 300,000 receipt lines (review 14,
+/// I-3). Explicit; run each scenario in its own process (filter by method) so the peak working set is its own
 /// (<c>dotnet test --project tests/Otomasyon.IntegrationTests -- --filter-class "*OpeningImportBenchmark" --explicit only</c>);
 /// it runs on the test's own LocalDB database, never the development one. <see cref="WriteBrowserSampleFiles"/> writes
 /// the small files of the browser acceptance (task 14, D-2 to D-8).
@@ -46,24 +48,50 @@ public sealed class OpeningImportBenchmark(OtomasyonApiFactory factory) : IClass
     /// <summary>Scenario A: the file opens its 50,000 cards and 2,000 shelves. Run alone: the peak working set is the process's.</summary>
     [Fact(Explicit = true)]
     public Task Sixty_thousand_opening_rows_with_new_cards_are_imported_within_the_budget() =>
-        RunAsync("A", cardsExist: false, dryTarget: 60, writeTarget: 180);
+        RunAsync(new Scenario("A", CardsExist: false, OpenedFirst: 0, SeededLines: 0, DryTarget: 60, WriteTarget: 180));
 
     /// <summary>Scenario B: 50,000 cards exist (written by the card template first); the file opens only shelves and stock.</summary>
     [Fact(Explicit = true)]
     public Task Sixty_thousand_opening_rows_over_existing_cards_are_imported_within_the_budget() =>
-        RunAsync("B", cardsExist: true, dryTarget: 40, writeTarget: 90);
+        RunAsync(new Scenario("B", CardsExist: true, OpenedFirst: 0, SeededLines: 0, DryTarget: 40, WriteTarget: 90));
 
-    private async Task RunAsync(string name, bool cardsExist, int dryTarget, int writeTarget)
+    /// <summary>
+    /// Scenario C (review 14, I-3): the cards exist, a first opening file wrote the first 10,000 rows (so every shelf exists
+    /// and those cards have openings), and the ledger holds 300,000 more receipt lines of those cards. The measured file is
+    /// the other 50,000 rows: its dry run runs K1 and the other-shelf query over a populated ledger; 1,800 rows repeat a
+    /// card and shelf the first file opened (K1 refuses them), 200 put such a card on another shelf (a warning). The clean
+    /// file leaves the 1,800 out.
+    /// </summary>
+    [Fact(Explicit = true)]
+    public Task Fifty_thousand_opening_rows_over_existing_shelves_and_a_populated_ledger_are_imported_within_the_budget() =>
+        RunAsync(new Scenario("C", CardsExist: true, OpenedFirst: 10_000, SeededLines: 300_000, DryTarget: 40, WriteTarget: 90));
+
+    private sealed record Scenario(string Name, bool CardsExist, int OpenedFirst, int SeededLines, int DryTarget, int WriteTarget);
+
+    private const double PartTarget = 1.5;
+    private const double MemoryTarget = 700;
+    private const double SecondUploadTarget = 30;
+
+    private async Task RunAsync(Scenario scenario)
     {
         var report = new StringBuilder();
-        report.AppendLine(CultureInfo.InvariantCulture, $"OPENING benchmark {name}: {Rows} rows, {Cards} cards, 2 locations, ~2,000 shelves, 3% merged rows");
-        await ScenarioAsync(report, name, cardsExist, dryTarget, writeTarget);
-        TestContext.Current.TestOutputHelper?.WriteLine(report.ToString());
-        await File.WriteAllTextAsync(Path.Combine(Path.GetTempPath(), $"otomasyon-opening-{name}.txt"), report.ToString(), Ct);
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"OPENING benchmark {scenario.Name}: {Rows} rows, {Cards} cards, 2 locations, ~2,000 shelves, 3% merged rows; "
+            + $"opened first {scenario.OpenedFirst} rows, seeded ledger {scenario.SeededLines} lines");
+        try
+        {
+            await ScenarioAsync(report, scenario);
+        }
+        finally
+        {
+            TestContext.Current.TestOutputHelper?.WriteLine(report.ToString());
+            await File.WriteAllTextAsync(Path.Combine(Path.GetTempPath(), $"otomasyon-opening-{scenario.Name}.txt"), report.ToString(), Ct);
+        }
     }
 
-    private async Task ScenarioAsync(StringBuilder report, string name, bool cardsExist, int dryTarget, int writeTarget)
+    private async Task ScenarioAsync(StringBuilder report, Scenario scenario)
     {
+        var name = scenario.Name;
         var world = await StockWorld.CreateAsync(factory, true);
         var second = await InventoryTestData.CreateBranchAsync(world.Admin, "S" + Guid.NewGuid().ToString("N")[..7].ToUpperInvariant());
         using var admin = factory.CreateClient();
@@ -74,53 +102,100 @@ public sealed class OpeningImportBenchmark(OtomasyonApiFactory factory) : IClass
         var rows = OpeningRows(brands, world.Bearings.Name, world.Piece.Name, [world.Branch.Code, second.Code]);
         var clock = Stopwatch.StartNew();
 
-        if (cardsExist)
+        if (scenario.CardsExist)
         {
             var cards = rows.Take(Cards).Select(r => (string[])[r[0], r[1], r[3], r[3], r[5]]).ToArray();
             clock.Restart();
             var written = await admin.ImportAsync("urun-kartlari", ExcelTestData.Xlsx(["Marka", "Kategori", "Tam kod", "Ad", "Birim"], cards));
             report.AppendLine(CultureInfo.InvariantCulture,
                 $"[{name}] {written.Written} cards written first with the card template in {clock.Elapsed.TotalSeconds:0.0} s (not part of the target)");
+            Assert.Equal(Cards, written.Written);
         }
 
-        var clean = ExcelTestData.Xlsx(Headers, rows);
-        var mixed = ExcelTestData.Xlsx(Headers, [.. rows.Select((row, i) => i % 50 == 7 ? [.. row[..5], "Kova", .. row[6..]] : row)]);
-        report.AppendLine(CultureInfo.InvariantCulture,
-            $"[{name}] {(cardsExist ? "existing" : "new")} cards; clean file {clean.Length / 1024} KB, mixed file {mixed.Length / 1024} KB");
+        // The rows of the measured file, and (scenario C) the rows K1 refuses: the repeats of a row the first file wrote.
+        string[][] measured = [.. rows.Skip(scenario.OpenedFirst)];
+        string[][] mixedRows;
+        int expectedInvalid;
+        if (scenario.OpenedFirst > 0)
+        {
+            clock.Restart();
+            var first = await admin.ImportAsync(Key, ExcelTestData.Xlsx(Headers, [.. rows.Take(scenario.OpenedFirst)]));
+            Assert.True(first.Written == scenario.OpenedFirst && first.Stopped is null, first.Describe());
+            report.AppendLine(CultureInfo.InvariantCulture,
+                $"[{name}] First opening file: {first.Written} rows in {clock.Elapsed.TotalSeconds:0.0} s (not part of the target)");
 
+            clock.Restart();
+            var seeded = await SeedLedgerAsync(first.ImportId, scenario.SeededLines);
+            report.AppendLine(CultureInfo.InvariantCulture,
+                $"[{name}] Ledger seeded with {seeded} receipt lines of those cards in {clock.Elapsed.TotalSeconds:0.0} s (SQL, not part of the target)");
+
+            var refused = RepeatsOfOpened(scenario.OpenedFirst);
+            mixedRows = measured;
+            measured = [.. measured.Where((_, i) => !refused.Contains(scenario.OpenedFirst + i))];
+            expectedInvalid = refused.Count;
+        }
+        else
+        {
+            mixedRows = [.. measured.Select((row, i) => i % 50 == 7 ? [.. row[..5], "Kova", .. row[6..]] : row)];
+            expectedInvalid = (measured.Length + 42) / 50;
+        }
+
+        var clean = ExcelTestData.Xlsx(Headers, measured);
+        var mixed = ExcelTestData.Xlsx(Headers, mixedRows);
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"[{name}] {(scenario.CardsExist ? "existing" : "new")} cards; clean file {measured.Length} rows {clean.Length / 1024} KB, "
+            + $"mixed file {mixedRows.Length} rows {mixed.Length / 1024} KB");
+
+        // The memory target is the import's: the setup (card template, first file, xlsx building) is collected first and the
+        // working set is sampled from the first dry run to the end of the write.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        using var sampler = new WorkingSetSampler();
         clock.Restart();
         var mixedRun = await admin.TryAsync(Key, mixed);
+        var mixedSeconds = clock.Elapsed.TotalSeconds;
         report.AppendLine(CultureInfo.InvariantCulture,
-            $"[{name}] Mixed dry run: {clock.Elapsed.TotalSeconds:0.0} s; new {mixedRun.Created}, invalid {mixedRun.Invalid}");
+            $"[{name}] Mixed dry run: {mixedSeconds:0.0} s (target <= {scenario.DryTarget} s); new {mixedRun.Created}, invalid {mixedRun.Invalid}; "
+            + $"first issue: {Short(mixedRun.Issues.FirstOrDefault()?.Message ?? "-")}");
 
         clock.Restart();
         var dry = await admin.TryAsync(Key, clean);
         var drySeconds = clock.Elapsed.TotalSeconds;
         report.AppendLine(CultureInfo.InvariantCulture,
-            $"[{name}] Clean dry run: {drySeconds:0.0} s (target <= {dryTarget} s); new {dry.Created}, invalid {dry.Invalid}; notes: {string.Join(" | ", dry.Notes.Select(Short))}");
+            $"[{name}] Clean dry run: {drySeconds:0.0} s (target <= {scenario.DryTarget} s); new {dry.Created}, invalid {dry.Invalid}; "
+            + $"notes: {string.Join(" | ", dry.Notes.Select(Short))}; warnings: {string.Join(" | ", dry.Warnings.Select(Short))}");
 
         clock.Restart();
         using var upload = ExcelTestData.Upload(clean);
         using var response = await admin.PostAsync($"/api/excel/imports/{Key}?commit=true&expectedHash={dry.FileHash}", upload, Ct);
         var write = (await response.Content.ReadFromJsonAsync<ImportReport>(Ct))!;
         var writeSeconds = clock.Elapsed.TotalSeconds;
-        var parts = (Rows / 2 + 499) / 500 * 2;
-        var peak = Process.GetCurrentProcess().PeakWorkingSet64 / 1024.0 / 1024.0;
-        report.AppendLine(CultureInfo.InvariantCulture,
-            $"[{name}] Write: {writeSeconds:0.0} s (target <= {writeTarget} s); written {write.Written}, stopped {write.Stopped ?? "-"}; {parts} parts, "
-            + $"{writeSeconds / parts:0.00} s per part (target <= 1.5 s); peak working set {peak:0} MB (target <= 700 MB; test process, server in-process)");
-        report.AppendLine(CultureInfo.InvariantCulture, $"[{name}] Write notes: {string.Join(" | ", write.Notes)}");
+        var peak = sampler.Stop();
+        var lifetimePeak = Process.GetCurrentProcess().PeakWorkingSet64 / 1024.0 / 1024.0;
 
+        int movements, lines, balances;
+        double slowestPart;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            var lines = await db.StockMovements.Where(m => m.DocumentKind == DocumentKind.OpeningImport && m.DocumentId == write.ImportId)
-                .SelectMany(m => m.Lines).CountAsync(Ct);
-            var movements = await db.StockMovements.CountAsync(m => m.DocumentKind == DocumentKind.OpeningImport && m.DocumentId == write.ImportId, Ct);
-            var balances = await db.StockQuants.CountAsync(q => q.BranchId == world.Branch.Id || q.BranchId == second.Id, Ct);
-            report.AppendLine(CultureInfo.InvariantCulture,
-                $"[{name}] Ledger: {movements} movements, {lines} lines (= {Rows} rows: {lines == Rows}), {balances} balances");
+            var ofImport = db.StockMovements.Where(m => m.DocumentKind == DocumentKind.OpeningImport && m.DocumentId == write.ImportId);
+            lines = await ofImport.SelectMany(m => m.Lines).CountAsync(Ct);
+            var posted = await ofImport.Select(m => m.CreatedAt).OrderBy(at => at).ToListAsync(Ct);
+            movements = posted.Count;
+
+            // N-1: the slowest part, as the time between two postings (shelves, cards and the posting of one part).
+            slowestPart = posted.Zip(posted.Skip(1), (a, b) => (b - a).TotalSeconds).DefaultIfEmpty(0).Max();
+            balances = await db.StockQuants.CountAsync(q => q.BranchId == world.Branch.Id || q.BranchId == second.Id, Ct);
         }
+
+        var perPart = writeSeconds / Math.Max(1, movements);
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"[{name}] Write: {writeSeconds:0.0} s (target <= {scenario.WriteTarget} s); written {write.Written}, stopped {write.Stopped ?? "-"}; {movements} parts, "
+            + $"{perPart:0.00} s per part (target <= {PartTarget} s), slowest part {slowestPart:0.00} s; peak working set while measured {peak:0} MB, process lifetime {lifetimePeak:0} MB "
+            + $"(target <= {MemoryTarget} MB; test process, server in-process)");
+        report.AppendLine(CultureInfo.InvariantCulture, $"[{name}] Write notes: {string.Join(" | ", write.Notes)}");
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"[{name}] Ledger: {movements} movements, {lines} lines (= {measured.Length} rows: {lines == measured.Length}), {balances} balances");
 
         clock.Restart();
         var recomputed = await factory.RecomputeAsync();
@@ -135,9 +210,106 @@ public sealed class OpeningImportBenchmark(OtomasyonApiFactory factory) : IClass
         using var againUpload = ExcelTestData.Upload(clean);
         using var againResponse = await admin.PostAsync($"/api/excel/imports/{Key}?commit=true&expectedHash={againDry.FileHash}", againUpload, Ct);
         var again = (await againResponse.Content.ReadFromJsonAsync<ImportReport>(Ct))!;
+        var againWriteSeconds = clock.Elapsed.TotalSeconds;
         report.AppendLine(CultureInfo.InvariantCulture,
-            $"[{name}] Second upload: dry run {againDrySeconds:0.0} s (new {againDry.Created}, same {againDry.Unchanged}), write {clock.Elapsed.TotalSeconds:0.0} s "
-            + $"(written {again.Written}); target <= 30 s");
+            $"[{name}] Second upload: dry run {againDrySeconds:0.0} s (new {againDry.Created}, same {againDry.Unchanged}), write {againWriteSeconds:0.0} s "
+            + $"(written {again.Written}); target <= {SecondUploadTarget} s each");
+
+        // M-9: the targets and the outcome are asserted, after the report is complete.
+        Assert.Equal(expectedInvalid, mixedRun.Invalid);
+        Assert.True(dry.Invalid == 0, dry.Describe());
+        Assert.True(write.Stopped is null && write.Invalid == 0 && write.Written == measured.Length, write.Describe());
+        Assert.Equal(measured.Length, lines);
+        Assert.True(againDry.Created == 0 && againDry.Invalid == 0 && againDry.Unchanged == measured.Length, againDry.Describe());
+        Assert.True(again.Written == 0 && again.Stopped is null, again.Describe());
+        Assert.True(mixedSeconds <= scenario.DryTarget, $"Mixed dry run {mixedSeconds:0.0} s > {scenario.DryTarget} s");
+        Assert.True(drySeconds <= scenario.DryTarget, $"Clean dry run {drySeconds:0.0} s > {scenario.DryTarget} s");
+        Assert.True(writeSeconds <= scenario.WriteTarget, $"Write {writeSeconds:0.0} s > {scenario.WriteTarget} s");
+        Assert.True(perPart <= PartTarget, $"{perPart:0.00} s per part > {PartTarget} s");
+        Assert.True(peak <= MemoryTarget, $"Peak working set while measured {peak:0} MB > {MemoryTarget} MB (run the scenario alone)");
+        Assert.True(againDrySeconds <= SecondUploadTarget && againWriteSeconds <= SecondUploadTarget, "The second upload is over its target.");
+        if (scenario.OpenedFirst > 0)
+        {
+            Assert.Contains(mixedRun.Issues, issue => issue.Message.StartsWith("Bu kart bu rafa daha önce", StringComparison.Ordinal));
+            Assert.Contains(dry.Warnings, warning => warning.StartsWith("200 satırın kartı daha önce başka bir rafa", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>
+    /// Scenario C: the row numbers (0-based in <see cref="OpeningRows"/>) that repeat a card and shelf of the first
+    /// <paramref name="openedFirst"/> rows: the first 1,800 extra rows repeat row 5k on its own shelf.
+    /// </summary>
+    private static HashSet<int> RepeatsOfOpened(int openedFirst) =>
+        [.. Enumerable.Range(0, 1_800).Where(k => k * 5 < openedFirst).Select(k => Cards + k)];
+
+    /// <summary>
+    /// Scenario C: copies the lines of the first opening file into receipt movements until the ledger holds
+    /// <paramref name="lines"/> more lines of those cards (on the test's own database; inserts only, the ledger's triggers
+    /// refuse updates and deletes). The balances are not touched: K1 and the other-shelf query read the ledger alone.
+    /// </summary>
+    private async Task<int> SeedLedgerAsync(Guid importId, int lines)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
+        var perCopy = await db.StockMovements.Where(m => m.DocumentKind == DocumentKind.OpeningImport && m.DocumentId == importId)
+            .SelectMany(m => m.Lines).CountAsync(Ct);
+        var copies = (lines + perCopy - 1) / perCopy;
+        var connection = db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync(Ct);
+        static async Task<List<string>> ColumnsAsync(System.Data.Common.DbConnection connection, string table)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'inventory' AND TABLE_NAME = @table ORDER BY ORDINAL_POSITION";
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "@table";
+            parameter.Value = table;
+            command.Parameters.Add(parameter);
+            var names = new List<string>();
+            await using var reader = await command.ExecuteReaderAsync(Ct);
+            while (await reader.ReadAsync(Ct))
+            {
+                names.Add(reader.GetString(0));
+            }
+
+            return names;
+        }
+
+        var movementColumns = await ColumnsAsync(connection, "StockMovements");
+        var lineColumns = await ColumnsAsync(connection, "StockMovementLines");
+        string Source(string column, IReadOnlyDictionary<string, string> replaced) =>
+            replaced.TryGetValue(column, out var value) ? value : $"source.[{column}]";
+        var movementValues = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Id"] = "map.NewId",
+            ["Kind"] = ((byte)MovementKind.Receipt).ToString(CultureInfo.InvariantCulture),
+            ["Note"] = "NULL",
+            ["Reason"] = "NULL",
+            ["DocumentKind"] = "0",
+            ["DocumentId"] = "'00000000-0000-0000-0000-000000000000'",
+            ["IdempotencyKey"] = "NULL",
+            ["RequestHash"] = "NULL",
+            ["ReversesMovementId"] = "NULL",
+        };
+        var lineValues = new Dictionary<string, string>(StringComparer.Ordinal) { ["Id"] = "NEWID()", ["MovementId"] = "map.NewId" };
+        var sql = $"""
+            DECLARE @copy int = 0;
+            WHILE @copy < {copies}
+            BEGIN
+                SELECT Id AS OldId, NEWID() AS NewId INTO #map FROM [inventory].[StockMovements]
+                    WHERE DocumentKind = {(byte)DocumentKind.OpeningImport} AND DocumentId = '{importId}';
+                INSERT INTO [inventory].[StockMovements] ({string.Join(", ", movementColumns.Select(c => $"[{c}]"))})
+                    SELECT {string.Join(", ", movementColumns.Select(c => Source(c, movementValues)))}
+                    FROM [inventory].[StockMovements] source JOIN #map map ON map.OldId = source.Id;
+                INSERT INTO [inventory].[StockMovementLines] ({string.Join(", ", lineColumns.Select(c => $"[{c}]"))})
+                    SELECT {string.Join(", ", lineColumns.Select(c => Source(c, lineValues)))}
+                    FROM [inventory].[StockMovementLines] source JOIN #map map ON map.OldId = source.MovementId;
+                DROP TABLE #map;
+                SET @copy += 1;
+            END
+            """;
+        await db.Database.ExecuteSqlRawAsync(sql, Ct);
+        return copies * perCopy;
     }
 
     /// <summary>
@@ -238,5 +410,49 @@ public sealed class OpeningImportBenchmark(OtomasyonApiFactory factory) : IClass
         }
 
         return directory?.FullName ?? throw new InvalidOperationException("The repository root (global.json) was not found.");
+    }
+}
+
+/// <summary>
+/// The process's highest working set (MB) between its creation and <see cref="Stop"/>, sampled every 50 ms: the
+/// benchmark's memory target is the import's, not the setup's (review 14, M-9).
+/// </summary>
+internal sealed class WorkingSetSampler : IDisposable
+{
+    private readonly CancellationTokenSource stop = new();
+    private readonly Task<long> sampling;
+
+    public WorkingSetSampler() => sampling = Task.Run(SampleAsync);
+
+    public double Stop()
+    {
+        stop.Cancel();
+        return sampling.GetAwaiter().GetResult() / 1024.0 / 1024.0;
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+
+    private async Task<long> SampleAsync()
+    {
+        using var process = Process.GetCurrentProcess();
+        var highest = 0L;
+        while (true)
+        {
+            process.Refresh();
+            highest = Math.Max(highest, process.WorkingSet64);
+            try
+            {
+                await Task.Delay(50, stop.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                process.Refresh();
+                return Math.Max(highest, process.WorkingSet64);
+            }
+        }
     }
 }
