@@ -15,8 +15,8 @@ public sealed record OpeningCardRequest(string Brand, string Category, string De
 /// yet). <see cref="UnitId"/> is the row's unit and <see cref="UnitFactor"/> how many base units one of it is (1 for
 /// the base unit). <see cref="DerivedBaseCode"/> is the base code read from the full code (normalized; null when none
 /// can be read); <see cref="UndefinedAffixes"/> the affixes of the code the dictionary does not know (they will be in
-/// Tanımsız Ekler). <see cref="Problem"/> refuses the row, with the column it is about in <see cref="Field"/>
-/// (<c>Marka</c>, <c>Kategori</c>, <c>Tam kod</c> or <c>Birim</c>). <see cref="BaseCodeDiffers"/>: the request's Ana kod is not the base
+/// Tanımsız Ekler). <see cref="Problem"/> refuses the row, with the request field it is about in <see cref="Field"/>
+/// (the caller names its own column for it). <see cref="BaseCodeDiffers"/>: the request's Ana kod is not the base
 /// code read from the full code (a warning, issue 14 K5; the card takes the one read).
 /// </summary>
 public sealed record OpeningCardPlan(
@@ -29,17 +29,29 @@ public sealed record OpeningCardPlan(
     string? DerivedBaseCode,
     IReadOnlyList<string> UndefinedAffixes,
     string? Problem = null,
-    string? Field = null,
+    OpeningCardField? Field = null,
     bool BaseCodeDiffers = false)
 {
     public bool IsNew => Existing is null && Problem is null;
 
-    public static OpeningCardPlan Refused(string field, string problem) =>
+    public static OpeningCardPlan Refused(OpeningCardField field, string problem) =>
         new(string.Empty, null, null, null, false, false, null, [], problem, field);
 }
 
+/// <summary>
+/// The field of an <see cref="OpeningCardRequest"/> a refusal is about. Language-free, so the catalog does not decide the
+/// caller's column headers (review 14, platform M4): the opening stock template maps each to its own column.
+/// </summary>
+public enum OpeningCardField
+{
+    Brand = 1,
+    Category = 2,
+    Designation = 3,
+    Unit = 4,
+}
+
 /// <summary>The card of an opening row after <see cref="IOpeningCards.OpenAsync"/>: its id, or why it could not be opened.</summary>
-public sealed record OpeningCardResult(Guid? ProductId, string? Problem = null, string? Field = null);
+public sealed record OpeningCardResult(Guid? ProductId, string? Problem = null, OpeningCardField? Field = null);
 
 /// <summary>
 /// The catalog's side of an opening stock import (issue 14, ADR 0012): finding and opening the cards an opening file
@@ -47,6 +59,11 @@ public sealed record OpeningCardResult(Guid? ProductId, string? Problem = null, 
 /// another module. One instance per import (scoped): new brands keep one id for the whole file, and a new card named in
 /// several parts is opened once, with the category and unit of the row that named it first.
 /// </summary>
+/// <remarks>
+/// Checks no permission: <see cref="OpenAsync"/> opens brands and cards without <c>Catalog.Products.*</c>. The caller has
+/// authorized the user for what it does (today only the opening stock import, behind <c>Inventory.OpeningStock.Import</c>);
+/// a new caller must gate it the same way. One instance per import scope.
+/// </remarks>
 public interface IOpeningCards
 {
     /// <summary>

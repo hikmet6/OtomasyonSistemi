@@ -204,7 +204,7 @@ internal sealed class OpeningStockImportTemplate(
 
             if (plan.Problem is not null)
             {
-                Refuse(plan.Field ?? DesignationColumn, plan.Problem);
+                Refuse(ColumnOf(plan.Field), plan.Problem);
             }
             else if (plan.Existing is { } existing)
             {
@@ -447,7 +447,7 @@ internal sealed class OpeningStockImportTemplate(
         if (opened.Any(o => o.ProductId is null))
         {
             return [.. opened.Select(o => o.Problem is not null
-                ? ImportOutcome.Invalid(o.Field ?? DesignationColumn, o.Problem)
+                ? ImportOutcome.Invalid(ColumnOf(o.Field), o.Problem)
                 : ImportOutcome.Invalid(string.Empty, SamePartMessage))];
         }
 
@@ -583,6 +583,15 @@ internal sealed class OpeningStockImportTemplate(
 
     private static List<ImportOutcome> Refuse(IReadOnlyList<ExcelRow> part, string column, string message) =>
         [.. part.Select(_ => ImportOutcome.Invalid(column, message))];
+
+    /// <summary>The file column a catalog refusal is about (review platform M4: the contract's field is language-free).</summary>
+    private static string ColumnOf(OpeningCardField? field) => field switch
+    {
+        OpeningCardField.Brand => BrandColumn,
+        OpeningCardField.Category => CategoryColumn,
+        OpeningCardField.Unit => UnitColumn,
+        _ => DesignationColumn,
+    };
 
     /// <summary>The file column a posting refusal is about (<c>lines[3].quantity</c> is Miktar).</summary>
     private static string ColumnOf(string? field) => field?[(field.LastIndexOf('.') + 1)..] switch

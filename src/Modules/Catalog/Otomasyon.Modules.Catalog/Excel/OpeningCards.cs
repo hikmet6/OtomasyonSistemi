@@ -17,11 +17,6 @@ namespace Otomasyon.Modules.Catalog.Excel;
 internal sealed class OpeningCards(
     CatalogDbContext db, ProductWriter writer, CardLookup lookup, IProductCatalog catalog, EquivalenceSnapshots snapshots) : IOpeningCards
 {
-    public const string BrandColumn = "Marka";
-    public const string CategoryColumn = "Kategori";
-    public const string DesignationColumn = "Tam kod";
-    public const string UnitColumn = "Birim";
-
     /// <summary>The new cards of the import by key: category, unit and the first row's full code, and the writer's verdict.</summary>
     private readonly Dictionary<string, NewCard> planned = new(StringComparer.Ordinal);
 
@@ -52,7 +47,7 @@ internal sealed class OpeningCards(
         {
             if (row.Problem is not null)
             {
-                plans[row.Index] = OpeningCardPlan.Refused(row.Field!, row.Problem);
+                plans[row.Index] = OpeningCardPlan.Refused(row.Field!.Value, row.Problem);
                 continue;
             }
 
@@ -62,8 +57,8 @@ internal sealed class OpeningCards(
                 decimal? factor = unit is null ? null
                     : unit.Id == info.BaseUnitId ? 1m
                     : factors.GetValueOrDefault(id)?.GetValueOrDefault(unit.Id) is { } extra and > 0 ? extra : null;
-                plans[row.Index] = unitProblem is not null ? OpeningCardPlan.Refused(UnitColumn, unitProblem)
-                    : factor is null ? OpeningCardPlan.Refused(UnitColumn, OtherUnit(UnitName(info.BaseUnitId), row.Request.Unit))
+                plans[row.Index] = unitProblem is not null ? OpeningCardPlan.Refused(OpeningCardField.Unit, unitProblem)
+                    : factor is null ? OpeningCardPlan.Refused(OpeningCardField.Unit, OtherUnit(UnitName(info.BaseUnitId), row.Request.Unit))
                     : new OpeningCardPlan(row.CardKey, info, unit!.Id, factor, info.BaseUnitAllowsFraction, info.TracksStorageCondition, null, []);
                 continue;
             }
@@ -73,7 +68,7 @@ internal sealed class OpeningCards(
                 var (unit, unitProblem) = Unit(row.Request.Unit);
                 if (unitProblem is not null || unit!.Id != card.UnitId)
                 {
-                    plans[row.Index] = OpeningCardPlan.Refused(UnitColumn, unitProblem ?? OtherUnit(UnitName(card.UnitId), row.Request.Unit));
+                    plans[row.Index] = OpeningCardPlan.Refused(OpeningCardField.Unit, unitProblem ?? OtherUnit(UnitName(card.UnitId), row.Request.Unit));
                     continue;
                 }
             }
@@ -84,8 +79,8 @@ internal sealed class OpeningCards(
                 if (categoryProblem is not null || unitProblem is not null)
                 {
                     plans[row.Index] = categoryProblem is not null
-                        ? OpeningCardPlan.Refused(CategoryColumn, categoryProblem)
-                        : OpeningCardPlan.Refused(UnitColumn, unitProblem!);
+                        ? OpeningCardPlan.Refused(OpeningCardField.Category, categoryProblem)
+                        : OpeningCardPlan.Refused(OpeningCardField.Unit, unitProblem!);
                     continue;
                 }
 
@@ -105,7 +100,7 @@ internal sealed class OpeningCards(
             {
                 if (check.Error is { } error)
                 {
-                    card.Refusal = (ColumnOf(error.Field), error.Message ?? "Kart açılamaz.");
+                    card.Refusal = (FieldOf(error.Field), error.Message ?? "Kart açılamaz.");
                 }
             }
         }
@@ -185,8 +180,8 @@ internal sealed class OpeningCards(
                 if (categoryProblem is not null || unitProblem is not null)
                 {
                     results[row.Index] = categoryProblem is not null
-                        ? new OpeningCardResult(null, categoryProblem, CategoryColumn)
-                        : new OpeningCardResult(null, unitProblem, UnitColumn);
+                        ? new OpeningCardResult(null, categoryProblem, OpeningCardField.Category)
+                        : new OpeningCardResult(null, unitProblem, OpeningCardField.Unit);
                     continue;
                 }
 
@@ -209,7 +204,7 @@ internal sealed class OpeningCards(
             var written = await writer.CreateManyAsync([.. create.Values], canSetPrice: false, cancellationToken);
             if (written.FirstOrDefault(w => w.Error is not null)?.Error is { } error)
             {
-                return Refuse(results, new OpeningCardResult(null, error.Message ?? "Kart açılamadı.", ColumnOf(error.Field)));
+                return Refuse(results, new OpeningCardResult(null, error.Message ?? "Kart açılamadı.", FieldOf(error.Field)));
             }
 
             var opened = new Dictionary<string, Guid>(StringComparer.Ordinal);
@@ -244,7 +239,7 @@ internal sealed class OpeningCards(
             {
                 results[row.Index] = opened.TryGetValue(row.CardKey, out var id)
                     ? new OpeningCardResult(id)
-                    : new OpeningCardResult(null, "Kart açılamadı; yeniden deneyin.", DesignationColumn);
+                    : new OpeningCardResult(null, "Kart açılamadı; yeniden deneyin.", OpeningCardField.Designation);
             }
         }
 
@@ -256,9 +251,9 @@ internal sealed class OpeningCards(
     /// <summary>A refused call: the rows that have their own problem keep it; every other row gets <paramref name="other"/>.</summary>
     private static List<OpeningCardResult> Refuse(OpeningCardResult?[] results, OpeningCardResult? other) =>
         [.. results.Select(r => r is { Problem: not null } ? r
-            : other ?? new OpeningCardResult(null, "Aynı parçadaki başka bir kart açılamadı; hiçbir kart açılmadı.", DesignationColumn))];
+            : other ?? new OpeningCardResult(null, "Aynı parçadaki başka bir kart açılamadı; hiçbir kart açılmadı.", OpeningCardField.Designation))];
 
-    private sealed record Named(int Index, OpeningCardRequest Request, Guid? BrandId, string CardKey, string Key, string? Belt, string? Problem, string? Field);
+    private sealed record Named(int Index, OpeningCardRequest Request, Guid? BrandId, string CardKey, string Key, string? Belt, string? Problem, OpeningCardField? Field);
 
     /// <summary>A new card of the import: what the row that named it first said, and the writer's refusal if any.</summary>
     private sealed class NewCard(Guid categoryId, Guid unitId, string designation, Guid brandId)
@@ -269,7 +264,7 @@ internal sealed class OpeningCards(
 
         public string Designation { get; } = designation;
 
-        public (string Field, string Message)? Refusal { get; set; }
+        public (OpeningCardField Field, string Message)? Refusal { get; set; }
 
         /// <summary>The card as the screen would save it: tracking Yok, name = full code (left blank), active, nothing else.</summary>
         public SaveProductRequest Request() => new(CategoryId, null, brandId, Designation, null, UnitId);
@@ -291,20 +286,20 @@ internal sealed class OpeningCards(
             var request = requests[i];
             if (string.IsNullOrWhiteSpace(request.Brand))
             {
-                named.Add(new Named(i, request, null, string.Empty, string.Empty, null, "Marka gerekli.", BrandColumn));
+                named.Add(new Named(i, request, null, string.Empty, string.Empty, null, "Marka gerekli.", OpeningCardField.Brand));
                 continue;
             }
 
             if (CodeNormalizer.Normalize(request.Designation).Length == 0)
             {
-                named.Add(new Named(i, request, null, string.Empty, string.Empty, null, "Tam kod gerekli.", DesignationColumn));
+                named.Add(new Named(i, request, null, string.Empty, string.Empty, null, "Tam kod gerekli.", OpeningCardField.Designation));
                 continue;
             }
 
             var (brandId, problem) = lookup.Brand(request.Brand);
             if (problem is not null)
             {
-                named.Add(new Named(i, request, null, string.Empty, string.Empty, null, problem, BrandColumn));
+                named.Add(new Named(i, request, null, string.Empty, string.Empty, null, problem, OpeningCardField.Brand));
                 continue;
             }
 
@@ -380,11 +375,11 @@ internal sealed class OpeningCards(
         return reading;
     }
 
-    private static string ColumnOf(string? field) => field switch
+    private static OpeningCardField FieldOf(string? field) => field switch
     {
-        "brandId" => BrandColumn,
-        "categoryId" => CategoryColumn,
-        "unitId" or "units" => UnitColumn,
-        _ => DesignationColumn,
+        "brandId" => OpeningCardField.Brand,
+        "categoryId" => OpeningCardField.Category,
+        "unitId" or "units" => OpeningCardField.Unit,
+        _ => OpeningCardField.Designation,
     };
 }

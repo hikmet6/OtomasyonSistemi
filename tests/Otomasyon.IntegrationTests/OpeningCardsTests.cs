@@ -104,7 +104,7 @@ public sealed class OpeningCardsTests(OtomasyonApiFactory factory) : IClassFixtu
         var plans = await cards.PlanAsync(requests, Ct);
         var opened = await cards.OpenAsync(requests, Ct);
 
-        Assert.Equal(("Kategori", "Birim", "Birim"), (plans[0].Field, plans[1].Field, plans[2].Field));
+        Assert.Equal((OpeningCardField.Category, OpeningCardField.Unit, OpeningCardField.Unit), (plans[0].Field, plans[1].Field, plans[2].Field));
         Assert.StartsWith("Kategori bulunamadı: 'Yok Böyle Kategori'", plans[0].Problem, StringComparison.Ordinal);
         Assert.StartsWith("Birim bulunamadı: 'Kova'", plans[1].Problem, StringComparison.Ordinal);
         Assert.Equal($"Kartın birimi {setup.Unit.Name}; dosyada {other.Name}.", plans[2].Problem);
