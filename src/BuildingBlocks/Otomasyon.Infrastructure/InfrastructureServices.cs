@@ -16,6 +16,7 @@ public static class InfrastructureServices
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<AuditingInterceptor>();
         services.TryAddSingleton<ImportLocks>();
+        services.TryAddSingleton<ExcelWorkGate>();
         services.TryAddScoped<ImportEngine>();
         services.TryAddSingleton<ExportEngine>();
         return services;

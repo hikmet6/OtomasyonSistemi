@@ -252,6 +252,116 @@ public sealed class ExcelSheetReaderTests
         Assert.Contains(sheet.Warnings, warning => warning.StartsWith("Dosyada birden çok sayfa var", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void A_sheet_with_more_cells_than_the_limit_is_refused_before_it_is_loaded()
+    {
+        // 2,000 rows × 1,001 formatted blank cells: a few MB of XML that packs to little, under every size cap.
+        using var file = Package(sheet =>
+        {
+            var row = "<row>" + string.Concat(Enumerable.Repeat("<c s=\"1\"/>", 1_001)) + "</row>";
+            for (var r = 0; r < 2_000; r++)
+            {
+                sheet.Write(row);
+            }
+        });
+        var before = GC.GetTotalMemory(forceFullCollection: true);
+
+        var error = ExcelSheetReader.Read(file, Columns).Error;
+
+        Assert.Equal(ExcelSheetReader.TooManyCells, error);
+        Assert.True(file.Length < ExcelLimits.MaxFileBytes / 10, $"{file.Length} bytes");
+        Assert.True(GC.GetTotalMemory(forceFullCollection: true) - before < 50L * 1024 * 1024);
+    }
+
+    [Fact]
+    public void A_shared_string_part_above_its_own_cap_is_refused()
+    {
+        using var file = Package(
+            sheet => sheet.Write("<row><c r=\"A1\" t=\"s\"><v>0</v></c></row>"),
+            ("xl/sharedStrings.xml", writer =>
+            {
+                writer.Write("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>");
+                var block = new string('a', 1024 * 1024);
+                for (var i = 0; i <= ExcelLimits.MaxSharedStringBytes / block.Length; i++)
+                {
+                    writer.Write(block);
+                }
+
+                writer.Write("</t></si></sst>");
+            }));
+
+        Assert.Equal(ExcelSheetReader.TooLargeUnpacked, ExcelSheetReader.Read(file, Columns).Error);
+    }
+
+    [Fact]
+    public void An_entity_bomb_in_the_shared_strings_is_refused_without_expanding_it()
+    {
+        const string laughs = "<?xml version=\"1.0\"?><!DOCTYPE lolz [<!ENTITY lol \"lol\">"
+            + "<!ENTITY lol2 \"&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;\">"
+            + "<!ENTITY lol3 \"&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;\">"
+            + "<!ENTITY lol4 \"&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;\">"
+            + "<!ENTITY lol5 \"&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;\">"
+            + "<!ENTITY lol6 \"&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;\">"
+            + "<!ENTITY lol7 \"&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;\">"
+            + "<!ENTITY lol8 \"&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;\">"
+            + "<!ENTITY lol9 \"&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;\">]>"
+            + "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>&lol9;</t></si></sst>";
+        using var file = Package(
+            sheet => sheet.Write("<row><c r=\"A1\" t=\"s\"><v>0</v></c></row>"),
+            ("xl/sharedStrings.xml", writer => writer.Write(laughs)));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.Equal(ExcelSheetReader.NotExcel, ExcelSheetReader.Read(file, Columns).Error);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), watch.Elapsed.ToString());
+    }
+
+    [Fact]
+    public void A_macro_enabled_content_type_is_refused()
+    {
+        using var file = Package(
+            sheet => sheet.Write("<row><c r=\"A1\" t=\"inlineStr\"><is><t>Lokasyon kodu</t></is></c></row>"),
+            contentType: "application/vnd.ms-excel.sheet.macroEnabled.main+xml");
+
+        Assert.Equal(ExcelSheetReader.Macro, ExcelSheetReader.Read(file, Columns).Error);
+    }
+
+    /// <summary>
+    /// A bare package written part by part (no ClosedXML), for the checks made before ClosedXML loads a file: the content
+    /// types, a workbook, one worksheet whose <c>sheetData</c> <paramref name="rows"/> writes, and any extra parts.
+    /// </summary>
+    private static MemoryStream Package(
+        Action<StreamWriter> rows, (string Name, Action<StreamWriter> Write)? extra = null,
+        string contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml")
+    {
+        var memory = new MemoryStream();
+        using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            void Part(string name, Action<StreamWriter> write)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name, CompressionLevel.Fastest).Open(), new UTF8Encoding(false));
+                write(writer);
+            }
+
+            Part("[Content_Types].xml", w => w.Write(
+                "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                + $"<Override PartName=\"/xl/workbook.xml\" ContentType=\"{contentType}\"/></Types>"));
+            Part("xl/workbook.xml", w => w.Write("<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>"));
+            Part("xl/worksheets/sheet1.xml", w =>
+            {
+                w.Write("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
+                rows(w);
+                w.Write("</sheetData></worksheet>");
+            });
+            if (extra is { } part)
+            {
+                Part(part.Name, part.Write);
+            }
+        }
+
+        memory.Position = 0;
+        return memory;
+    }
+
     /// <summary>Copies the workbook with <paramref name="value"/> stored as the text result of its formula cells, as Excel saves them.</summary>
     internal static MemoryStream AddCachedValue(MemoryStream source, string value)
     {

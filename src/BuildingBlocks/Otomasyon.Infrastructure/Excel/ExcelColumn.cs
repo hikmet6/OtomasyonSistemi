@@ -39,6 +39,19 @@ public static class ExcelLimits
     /// <summary>Most bytes the parts of an uploaded file may unpack to (a zip bomb guard).</summary>
     public const long MaxUnpackedBytes = 256L * 1024 * 1024;
 
+    /// <summary>
+    /// Most bytes the shared-string part may unpack to: every text of the file lives there and ClosedXML holds it as .NET
+    /// strings (twice the bytes). A 50,000-card file needs a few MB.
+    /// </summary>
+    public const long MaxSharedStringBytes = 64L * 1024 * 1024;
+
+    /// <summary>
+    /// Most cells (<c>&lt;c&gt;</c> elements, blank formatted ones included) the worksheets may hold together: ClosedXML
+    /// keeps about 220 bytes per cell (Step 0), so this caps a read near 450 MB. 100,000 rows × 20 columns; the 50,000-card
+    /// file has 700,000.
+    /// </summary>
+    public const int MaxCells = 2_000_000;
+
     /// <summary>The name of the column guide sheet every template and export carries second.</summary>
     public const string GuideSheet = "Açıklama";
 }

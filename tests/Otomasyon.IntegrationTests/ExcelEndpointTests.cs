@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
@@ -12,7 +13,7 @@ using Otomasyon.SharedKernel.Excel;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>The API with a fake import template whose writes are only counted (issue 13, step 3).</summary>
-public sealed class FakeTemplateApiFactory : OtomasyonApiFactory
+public class FakeTemplateApiFactory : OtomasyonApiFactory
 {
     internal FakeImportTemplate Template { get; } = new();
 
@@ -376,6 +377,57 @@ internal sealed class CapturingLoggerProvider : ILoggerProvider
             {
                 owner.lines.Add(formatter(state, exception) + (exception is null ? string.Empty : " " + exception));
             }
+        }
+    }
+}
+
+/// <summary>The fake-template API with one Excel slot and a short wait, to see the process-wide gate refuse.</summary>
+public sealed class OneSlotExcelApiFactory : FakeTemplateApiFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(services =>
+            services.Replace(ServiceDescriptor.Singleton(new ExcelWorkGate(1, TimeSpan.FromMilliseconds(200)))));
+    }
+}
+
+/// <summary>Excel reads and exports share a few process-wide slots (issue 13 fix round, platform I3).</summary>
+public sealed class ExcelWorkGateEndpointTests(OneSlotExcelApiFactory factory) : IClassFixture<OneSlotExcelApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Excel_work_beyond_the_slots_is_told_the_system_is_busy()
+    {
+        var admin = await factory.SignedInAsAdministratorAsync();
+        var file = ExcelTestData.Xlsx(["Kod", "Not"], ["G1", ""]);
+        var dry = await admin.TryAsync("deneme", file);
+        factory.Template.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.Template.Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var write = admin.PostAsync($"/api/excel/imports/deneme?commit=true&expectedHash={dry.FileHash}", ExcelTestData.Upload(file), Ct);
+            await factory.Template.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+            using var tried = await admin.PostAsync("/api/excel/imports/deneme?commit=false", ExcelTestData.Upload(file), Ct);
+            using var exported = await admin.GetAsync("/api/excel/exports/deneme-liste", Ct);
+
+            foreach (var refused in new[] { tried, exported })
+            {
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
+                Assert.Equal("Sistem meşgul, biraz sonra tekrar deneyin.", (await refused.Content.ReadFromJsonAsync<ProblemDetails>(Ct))!.Title);
+            }
+
+            factory.Template.Hold.SetResult();
+            using var done = await write;
+            Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+            Assert.Equal(1, (await admin.TryAsync("deneme", file)).Created);
+        }
+        finally
+        {
+            factory.Template.Hold?.TrySetResult();
+            factory.Template.Hold = null;
         }
     }
 }

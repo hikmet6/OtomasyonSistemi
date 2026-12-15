@@ -111,6 +111,8 @@ public static class ExcelSheetReader
     public const string NoDataRows = "Dosyada veri satırı yok.";
     public const string Macro = "Makro içeren dosya kabul edilmez; dosyayı Excel Çalışma Kitabı (.xlsx) olarak kaydedin.";
     public const string TooLargeUnpacked = "Dosyanın açılmış boyutu çok büyük; dosyayı bölün.";
+    public const string TooManyCells =
+        "Dosyada çok fazla hücre var (en çok 2.000.000); boş ama biçimlendirilmiş satır ve sütunları silin ya da dosyayı bölün.";
 
     /// <summary>Reads <paramref name="stream"/> (seekable) against <paramref name="columns"/>.</summary>
     public static ExcelSheet Read(Stream stream, IReadOnlyList<ExcelColumn> columns)
@@ -384,8 +386,9 @@ public static class ExcelSheetReader
 
     /// <summary>
     /// Looks at the zip parts before ClosedXML loads them: not a zip, or no workbook part → not Excel; a VBA part or a
-    /// macro-enabled content type → refused; every part is unpacked once with a running size cap; each worksheet's rows
-    /// are counted while it streams by. External links are left closed (a warning only).
+    /// macro-enabled content type → refused; every part is unpacked once with a running size cap (the shared strings with
+    /// their own, lower one); every XML part is read with DTDs prohibited; the worksheets' rows and cells are counted
+    /// while they stream by. External links are left closed (a warning only).
     /// </summary>
     private static string? Inspect(Stream stream, List<string> warnings)
     {
@@ -399,6 +402,7 @@ public static class ExcelSheetReader
             }
 
             var unpacked = 0L;
+            var cells = 0L;
             foreach (var entry in zip.Entries)
             {
                 var name = entry.FullName;
@@ -412,21 +416,39 @@ public static class ExcelSheetReader
                     return TooLargeUnpacked;
                 }
 
-                using var part = new CountingStream(entry.Open(), ExcelLimits.MaxUnpackedBytes - unpacked);
+                var cap = ExcelLimits.MaxUnpackedBytes - unpacked;
+                if (name.Equals("xl/sharedStrings.xml", StringComparison.OrdinalIgnoreCase))
+                {
+                    cap = Math.Min(cap, ExcelLimits.MaxSharedStringBytes);
+                }
+
+                using var part = new CountingStream(entry.Open(), cap);
                 if (name == "[Content_Types].xml")
                 {
-                    using var reader = new StreamReader(part, leaveOpen: true);
-                    if (reader.ReadToEnd().Contains("macroEnabled", StringComparison.OrdinalIgnoreCase))
+                    if (IsMacroEnabled(part))
                     {
                         return Macro;
                     }
                 }
                 else if (name.StartsWith("xl/worksheets/", StringComparison.Ordinal) && name.EndsWith(".xml", StringComparison.Ordinal))
                 {
-                    if (CountRows(part) > ExcelLimits.MaxRows + 1_000)
+                    var (rows, sheetCells) = CountRowsAndCells(part, ExcelLimits.MaxCells - cells);
+                    if (rows > ExcelLimits.MaxRows + 1_000)
                     {
                         return TooManyRows;
                     }
+
+                    cells += sheetCells;
+                    if (cells > ExcelLimits.MaxCells)
+                    {
+                        return TooManyCells;
+                    }
+                }
+                else if (name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".rels", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Every XML part is read once with DTDs prohibited, so an entity bomb anywhere is refused here,
+                    // whatever ClosedXML or the OpenXml SDK would do with it.
+                    ReadThrough(part);
                 }
 
                 part.CopyTo(Stream.Null);
@@ -450,24 +472,68 @@ public static class ExcelSheetReader
         }
     }
 
-    private static int CountRows(Stream part)
+    private static readonly XmlReaderSettings SafeXml = new()
     {
-        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreWhitespace = true, CloseInput = false };
-        using var reader = XmlReader.Create(part, settings);
+        DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreWhitespace = true, CloseInput = false,
+    };
+
+    /// <summary>The worksheet's rows and cells, counted while it streams by; stops early once either is over its cap.</summary>
+    private static (int Rows, long Cells) CountRowsAndCells(Stream part, long cellsLeft)
+    {
+        using var reader = XmlReader.Create(part, SafeXml);
         var rows = 0;
+        var cells = 0L;
         while (reader.Read())
         {
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
+            if (reader.NodeType != XmlNodeType.Element)
+            {
+                continue;
+            }
+
+            if (reader.LocalName == "row")
             {
                 rows++;
                 if (rows > ExcelLimits.MaxRows + 1_000)
                 {
-                    return rows;
+                    break;
+                }
+            }
+            else if (reader.LocalName == "c")
+            {
+                cells++;
+                if (cells > cellsLeft)
+                {
+                    break;
                 }
             }
         }
 
-        return rows;
+        return (rows, cells);
+    }
+
+    /// <summary>Whether a content type of the package is macro-enabled; the part is streamed, never held as one string.</summary>
+    private static bool IsMacroEnabled(Stream part)
+    {
+        using var reader = XmlReader.Create(part, SafeXml);
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.Element
+                && reader.GetAttribute("ContentType") is { } type
+                && type.Contains("macroEnabled", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void ReadThrough(Stream part)
+    {
+        using var reader = XmlReader.Create(part, SafeXml);
+        while (reader.Read())
+        {
+        }
     }
 
     private sealed class UnpackedTooLargeException : Exception;

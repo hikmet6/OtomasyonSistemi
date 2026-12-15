@@ -178,8 +178,9 @@ internal sealed class ApiHttp(HttpClient http)
         decimal? available = root.TryGetProperty("available", out var count) && count.ValueKind == JsonValueKind.Number ? count.GetDecimal() : null;
 
         // A 409 says why in its detail; a 403 the API explains (e.g. an administrator-only change) in its title.
-        // The Excel endpoints (issue 13) answer a 409 and a 413 with the reason in the title.
-        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden or HttpStatusCode.RequestEntityTooLarge)
+        // The Excel endpoints (issue 13) answer a 409, a 413 and a 503 ("Sistem meşgul") with the reason in the title.
+        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden or HttpStatusCode.RequestEntityTooLarge
+            or HttpStatusCode.ServiceUnavailable)
         {
             var member = response.StatusCode == HttpStatusCode.Conflict && root.TryGetProperty("detail", out _) ? "detail" : "title";
             if (root.TryGetProperty(member, out var detail) && detail.ValueKind == JsonValueKind.String && detail.GetString() is { Length: > 0 } text)

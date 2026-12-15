@@ -70,7 +70,7 @@ internal static class ExcelEndpoints
 
     private static async Task<IResult> ExportAsync(
         string key, HttpRequest request, IEnumerable<IExportSource> sources, IImportPermissions permissions, ExportEngine engine, TimeProvider clock,
-        CancellationToken cancellationToken)
+        ExcelWorkGate gate, CancellationToken cancellationToken)
     {
         var source = sources.FirstOrDefault(s => string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase));
         if (source is null)
@@ -81,6 +81,12 @@ internal static class ExcelEndpoints
         if (!await permissions.HasAsync(source.ExportPermission, cancellationToken) || !await permissions.HasAsync(source.ViewPermission, cancellationToken))
         {
             return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: ExportForbidden);
+        }
+
+        using var slot = await gate.EnterAsync(cancellationToken);
+        if (slot is null)
+        {
+            return SystemBusy();
         }
 
         ExportRun run;
@@ -167,6 +173,7 @@ internal static class ExcelEndpoints
         ICompanyDirectory companies,
         ICurrentUser currentUser,
         IHostApplicationLifetime lifetime,
+        ExcelWorkGate gate,
         CancellationToken cancellationToken)
     {
         var (template, refusal) = await FindAsync(key, templates, permissions, cancellationToken);
@@ -189,6 +196,12 @@ internal static class ExcelEndpoints
             var importRequest = new ImportRequest(
                 importMode, commit == true, expectedHash, await companies.GetCompanyIdAsync(cancellationToken), currentUser.UserId,
                 permissions, Parameters(request), lifetime.ApplicationStopping);
+            using var slot = await gate.EnterAsync(cancellationToken);
+            if (slot is null)
+            {
+                return SystemBusy();
+            }
+
             ImportRun run;
             try
             {
@@ -218,6 +231,7 @@ internal static class ExcelEndpoints
         ImportEngine engine,
         ICompanyDirectory companies,
         ICurrentUser currentUser,
+        ExcelWorkGate gate,
         CancellationToken cancellationToken)
     {
         var (template, refusal) = await FindAsync(key, templates, permissions, cancellationToken);
@@ -237,6 +251,12 @@ internal static class ExcelEndpoints
             var importMode = string.Equals(mode, "update", StringComparison.OrdinalIgnoreCase) ? ImportMode.AddAndUpdate : ImportMode.AddOnly;
             var importRequest = new ImportRequest(
                 importMode, false, null, await companies.GetCompanyIdAsync(cancellationToken), currentUser.UserId, permissions, Parameters(request));
+            using var slot = await gate.EnterAsync(cancellationToken);
+            if (slot is null)
+            {
+                return SystemBusy();
+            }
+
             ImportRun run;
             try
             {
@@ -316,6 +336,8 @@ internal static class ExcelEndpoints
         memory.Position = 0;
         return (memory, null);
     }
+
+    private static IResult SystemBusy() => Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: ExcelWorkGate.BusyMessage);
 
     private static IResult TooLarge() => Results.Problem(statusCode: StatusCodes.Status413PayloadTooLarge, title: FileTooLarge);
 
