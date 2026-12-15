@@ -22,7 +22,15 @@ public sealed record ExcelColumn(
     string Description = "",
     string Example = "",
     bool IsKey = false,
-    double Width = 0);
+    double Width = 0)
+{
+    /// <summary>
+    /// Other headers a read also takes for this column, matched folded like <see cref="Header"/> (issue 14: the owner's
+    /// stock file says <c>Stok</c> for <c>Miktar</c>). A row still answers to <see cref="Header"/>; templates and exports
+    /// write only <see cref="Header"/>. A file carrying two headers of one column is refused.
+    /// </summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+}
 
 /// <summary>The fixed limits of Excel files (issue 13 defaults; code constants).</summary>
 public static class ExcelLimits

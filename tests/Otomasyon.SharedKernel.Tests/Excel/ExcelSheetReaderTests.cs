@@ -553,4 +553,78 @@ public sealed class ExcelSheetReaderTests
         var issue = Assert.Single(ExcelSheetReader.Read(file, Columns).Rows[0].Issues);
         Assert.Contains("#N/A", issue.Message, StringComparison.Ordinal);
     }
+
+    // Issue 14: the owner's own stock file names its columns its own way; a column may be read under other headers too.
+    private static readonly ExcelColumn[] Aliased =
+    [
+        new("Tam kod", ExcelColumnKind.Code, Required: true) { Aliases = ["Ürün Adı"] },
+        new("Miktar", ExcelColumnKind.Number, Required: true) { Aliases = ["Stok"] },
+        new("Muhafaza durumu") { Aliases = ["Muhafaza_Durumu", "Muhafaza Durumu"] },
+        new("Lokasyon kodu") { Aliases = ["Lokasyon"] },
+    ];
+
+    [Fact]
+    public void A_column_is_read_under_its_alias_and_answers_to_its_own_header()
+    {
+        using var file = ExcelTestFiles.Text(["ÜRÜN ADI", "stok", "Muhafaza_Durumu"], ["6004 ZZ C3", "16", "Kutulu"]);
+
+        var sheet = ExcelSheetReader.Read(file, Aliased);
+
+        Assert.Null(sheet.Error);
+        Assert.Empty(sheet.Warnings);
+        var row = Assert.Single(sheet.Rows);
+        Assert.Equal(("6004 ZZ C3", "16", "Kutulu"), (row["Tam kod"], row["Miktar"], row["Muhafaza durumu"]));
+        Assert.True(sheet.HasColumn("Tam kod"));
+        Assert.True(sheet.HasColumn("Muhafaza durumu"));
+        Assert.False(sheet.HasColumn("Stok"));
+        Assert.Equal(["ÜRÜN ADI", "stok", "Muhafaza_Durumu"], sheet.FileHeaders);
+    }
+
+    [Fact]
+    public void Own_headers_and_aliases_mix_in_one_file()
+    {
+        using var file = ExcelTestFiles.Text(["Tam kod", "Stok", "Muhafaza Durumu", "Lokasyon", "Üretim Tarihi"], ["6306", "12", "Açık", "DEPO1", "01.01.2026"]);
+
+        var sheet = ExcelSheetReader.Read(file, Aliased);
+
+        Assert.Null(sheet.Error);
+        var row = Assert.Single(sheet.Rows);
+        Assert.Equal(("6306", "12", "Açık", "DEPO1"), (row["Tam kod"], row["Miktar"], row["Muhafaza durumu"], row["Lokasyon kodu"]));
+        Assert.Equal(["Tanınmayan sütun yok sayıldı: Üretim Tarihi."], sheet.Warnings);
+    }
+
+    [Fact]
+    public void Two_headers_naming_one_column_are_a_file_error()
+    {
+        using var file = ExcelTestFiles.Text(["Tam kod", "Stok", "Miktar"], ["6306", "12", "12"]);
+
+        var sheet = ExcelSheetReader.Read(file, Aliased);
+
+        Assert.Equal("İki sütun aynı alanı gösteriyor: Stok, Miktar. Birini silin.", sheet.Error);
+    }
+
+    [Fact]
+    public void An_alias_is_folded_but_an_underscore_is_not_a_blank()
+    {
+        ExcelColumn[] onlyUnderscore = [new("Tam kod", Required: true), new("Muhafaza durumu") { Aliases = ["Muhafaza_Durumu"] }];
+        using var spaced = ExcelTestFiles.Text(["Tam kod", "muhafaza  durumu"], ["6306", "Açık"]);
+        using var underscored = ExcelTestFiles.Text(["Tam kod", "MUHAFAZA_DURUMU"], ["6306", "Açık"]);
+        using var other = ExcelTestFiles.Text(["Tam kod", "Muhafaza-Durumu"], ["6306", "Açık"]);
+
+        Assert.Equal("Açık", ExcelSheetReader.Read(spaced, onlyUnderscore).Rows[0]["Muhafaza durumu"]);
+        Assert.Equal("Açık", ExcelSheetReader.Read(underscored, onlyUnderscore).Rows[0]["Muhafaza durumu"]);
+        var unknown = ExcelSheetReader.Read(other, onlyUnderscore);
+        Assert.Equal(string.Empty, unknown.Rows[0]["Muhafaza durumu"]);
+        Assert.Contains("Tanınmayan sütun yok sayıldı: Muhafaza-Durumu.", unknown.Warnings);
+    }
+
+    [Fact]
+    public void A_missing_required_column_with_aliases_is_named_by_its_own_header()
+    {
+        using var file = ExcelTestFiles.Text(["Ürün Adı"], ["6306"]);
+
+        var sheet = ExcelSheetReader.Read(file, Aliased);
+
+        Assert.Equal("Gerekli sütun yok: Miktar. İlk dolu satır sütun başlıkları olmalı.", sheet.Error);
+    }
 }

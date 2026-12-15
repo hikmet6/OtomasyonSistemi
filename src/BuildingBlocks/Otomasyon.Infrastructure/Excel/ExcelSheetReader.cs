@@ -71,10 +71,7 @@ public sealed class ExcelSheet
         FileHeaders = fileHeaders;
         Warnings = warnings;
         Error = error;
-        indexByFolded = columns
-            .Select((column, index) => (Key: SearchText.Fold(column.Header), index))
-            .GroupBy(pair => pair.Key, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().index, StringComparer.Ordinal);
+        indexByFolded = ExcelSheetReader.HeaderIndex(columns);
     }
 
     /// <summary>A Turkish message when the file cannot be used at all; the rows are empty then.</summary>
@@ -106,8 +103,8 @@ public sealed class ExcelSheet
 
 /// <summary>
 /// Reads the first sheet of an <c>.xlsx</c> file into text rows (issue 13). The first non-blank row is the header;
-/// columns are matched by folded header, in any order; an unknown column is a warning, a missing required column a file
-/// error. Numbers come back without a trailing <c>.0</c>, dates as <c>yyyy-MM-dd</c>, booleans as <c>Evet</c>/<c>Hayır</c>;
+/// columns are matched by folded header or alias (<see cref="ExcelColumn.Aliases"/>), in any order; an unknown column is a
+/// warning, a missing required column or two headers of one column a file error. Numbers come back without a trailing <c>.0</c>, dates as <c>yyyy-MM-dd</c>, booleans as <c>Evet</c>/<c>Hayır</c>;
 /// a formula is read from its stored value. Cells are trimmed; line breaks become blanks and control characters go.
 /// Before ClosedXML opens the file, its zip parts are unpacked once with a size cap and the worksheets' rows counted, so a
 /// zip bomb or a huge sheet is refused before it is loaded; macro-enabled files are refused, external links never opened.
@@ -124,6 +121,29 @@ public static class ExcelSheetReader
     public const string HiddenSheet = "Okunan ilk sayfa ({0}) gizli; gizli sayfanın satırları okundu.";
     public const string TooManyCells =
         "Dosyada çok fazla hücre var (en çok 2.000.000); boş ama biçimlendirilmiş satır ve sütunları silin ya da dosyayı bölün.";
+
+    /// <summary>
+    /// Folded header → column index: every column's own header, then its aliases (issue 14). The first column to claim a
+    /// folded text keeps it.
+    /// </summary>
+    internal static Dictionary<string, int> HeaderIndex(IReadOnlyList<ExcelColumn> columns)
+    {
+        var index = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < columns.Count; i++)
+        {
+            index.TryAdd(SearchText.Fold(columns[i].Header), i);
+        }
+
+        for (var i = 0; i < columns.Count; i++)
+        {
+            foreach (var alias in columns[i].Aliases)
+            {
+                index.TryAdd(SearchText.Fold(alias), i);
+            }
+        }
+
+        return index;
+    }
 
     /// <summary>Reads <paramref name="stream"/> (seekable) against <paramref name="columns"/>.</summary>
     public static ExcelSheet Read(Stream stream, IReadOnlyList<ExcelColumn> columns)
@@ -194,15 +214,22 @@ public static class ExcelSheetReader
             return ExcelSheet.Failed($"Sütun başlığı iki kez yazılmış: {duplicate.First().Text}. Her sütun bir kez olmalı.");
         }
 
-        var expected = columns.Select((column, index) => (Key: SearchText.Fold(column.Header), index))
-            .ToDictionary(pair => pair.Key, pair => pair.index, StringComparer.Ordinal);
+        var expected = HeaderIndex(columns);
         var map = new Dictionary<int, int>();
         var present = new HashSet<string>(StringComparer.Ordinal);
         var unknown = new List<string>();
+        var named = new Dictionary<int, string>();
         foreach (var (column, text) in headerCells)
         {
             if (expected.TryGetValue(SearchText.Fold(text), out var index))
             {
+                // Issue 14: a header and an alias of one column (Stok and Miktar) are never both read; neither is guessed.
+                if (named.TryGetValue(index, out var first))
+                {
+                    return ExcelSheet.Failed($"İki sütun aynı alanı gösteriyor: {first}, {text}. Birini silin.");
+                }
+
+                named[index] = text;
                 map[column] = index;
                 present.Add(columns[index].Header);
             }
