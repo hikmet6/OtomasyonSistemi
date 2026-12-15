@@ -65,3 +65,5 @@ ADR 0003 · GLOSSARY: Muhafaza Durumu, Parti, Giriş Tarihi, Satılabilir Stok, 
 - Fazla, tedarikçisiz yeni bir parti açar (mevcut partiye yazılmaz).
 - M-5 (seçilen kaynak raf aynı işlemde adla geçiyor) Adım 0'da kapandı; dikiş `IPostingProbe` (üretimde boş).
 - Motorun işlem içi başlık adımı genelleşti: `PostingDocumentHeader(WriteAsync, UniqueIndex)` artık reddedebilir.
+
+**2026-12-15 — 14'te kapandı.** Açılış aktarımı motorun `OpeningBalance` yolunu kullandı (ADR 0012): her parça (bir lokasyonun en çok 500 satırı) tek hareket olarak, `DocumentRef(DocumentKind.OpeningImport, ImportId)` altında ve `import-{ImportId:N}-{n}` işlem anahtarıyla yazılır; partilerin kaynak belgesi aynı belgedir. Açılış tedarikçisiz, maliyetsiz ve lotsuzdur; her dosya satırı kendi defter satırını bırakır. 60.000 satır 120 parçada 48,2 s'de yazıldı (parça başına 0,40 s).

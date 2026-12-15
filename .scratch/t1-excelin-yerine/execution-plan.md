@@ -396,3 +396,28 @@ Brif: `.superpowers/sdd/execution-plan/task-13-brief.md`, "Denetleyici kararı (
   - 12'nin sınırları: Sayılmamış raflar 4–6 ms, inceleme 22–26 ms, 500 farkın onayı tek hareketle ~490 ms.
 - **Test kapsamı.** Ekranların otomatik testi yok (16a kararı). `ImportTexts`'in birim testi var. Kabul tarayıcıda yapılır: brifteki C-1…C-14 adımları, rapordaki dev veritabanı hazırlığı ve `test-data/task-13/` örnek dosyalarıyla.
 - **Devir notları.** 14, 15, 16 ve 17'nin 2026-12-09 notlarında. 06, 07, 08 ve 09'a "13'te kapandı" notu eklendi.
+
+## Task 14: Açılış stoğu aktarımı
+
+Brif: `.superpowers/sdd/execution-plan/task-14-brief.md`, "Denetleyici kararı (2026-12-15)" dahil. Rapor: `.superpowers/sdd/execution-plan/task-14-report.md`. Commit'ler `9336a3e..`, "Issue 14" başlıklarıyla. Karar kaydı: ADR 0012.
+
+### Denetleyici notları
+
+- **K1 = ret, düzeltme sayımla.** İkinci açılış reddedilir: aynı dosya "Aynı" olur, başka aktarımın açılışı olan kart ve raf çifti satır hatasıdır. Düzeltme Raf Sayımı ve Düzeltme girişi iledir; geri alma ekranı sonra, eklemeli. Eksik kart ve raf 14'te açılır (plan §8, issue 14, 13 brifi).
+- **Adımlar.**
+  1. `ExcelColumn.Aliases`: sahibin başlıkları için takma adlar; aynı alanı gösteren iki başlık reddedilir.
+  2. `CardLookup` ürün şablonuyla ortak kullanılır.
+  3. `IOpeningCards` (`Catalog.Contracts`): plan, aç, bitir.
+  4. `OpeningStockRules`.
+  5. Şablon ve deneme.
+  6. Yazma: parça başına raflar, kartlar, tek hareket.
+  7. İkinci yükleme koruması ve kaldığı yerden devam.
+  8. İzin, deneme ve rol testleri.
+  9. Excel ekranında "Açılış tarihi" alanı.
+  10. `OpeningImportBenchmark` ve tarayıcı örnek dosyaları.
+  11. Belgeler (ADR 0012, sözlük, issue notları).
+- **Ölçüm.** 60.000 satır, 2 lokasyon, ~2.000 yeni raf, 120 parça; hepsi eşiğin altında:
+  - A (50.000 yeni kart): temiz deneme 3,2 s, yazma 48,2 s, parça başına 0,40 s, tepe 536 MB, ikinci yükleme 1,1 s + 1,1 s.
+  - B (50.000 var olan kart): temiz deneme 3,9 s, yazma 29,5 s, parça başına 0,25 s, tepe 667 MB, ikinci yükleme 1,0 s + 1,1 s.
+- **Test kapsamı.** Ekranın otomatik testi yok (16a kararı). Kabul tarayıcıda yapılır: brifteki D-1…D-11 adımları, rapordaki dev veritabanı hazırlığı ve `test-data/task-14/` örnek dosyalarıyla.
+- **Devir notları.** 15, 16, 17 ve 18'in 2026-12-15 notlarında. 10 ve 13'e "14'te kapandı" notu eklendi.

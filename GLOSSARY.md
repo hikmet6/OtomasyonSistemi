@@ -129,7 +129,7 @@ Aynı girişle gelen ve aynı **Giriş Tarihi**'ni, tedarikçiyi, kaynak belgeyi
 _Avoid_: lot
 
 **Giriş Tarihi** (Receipt date):
-Malın işletmeye kabul edildiği tarih; ilk giren ilk çıkar (FIFO) bu tarihe göre uygulanır.
+Malın işletmeye kabul edildiği tarih; ilk giren ilk çıkar (FIFO) bu tarihe göre uygulanır. Açılış stoğu dosyasında hücresi boş satırlara **Açılış Tarihi** yazılır.
 _Avoid_: üretim tarihi
 
 **Satılabilir Stok** (Available stock):
@@ -223,6 +223,12 @@ _Avoid_: önizleme, simülasyon
 
 **Doğal Anahtar** (Natural key):
 İçe aktarımda bir satırın hangi kayda karşılık geldiğini söyleyen, kullanıcının yazdığı alanlar. **Stok Kartı** için `(Marka, Tam kod)`; **İç Kod** yalnız güncellemede ikinci anahtardır. **Raf** için `(Lokasyon kodu, Raf kodu)`, **Cari** için kod, **Ana Kod** için `(Kategori, ana kod)`. Aynı doğal anahtar dosyada iki kez geçerse ikinci satır hatalıdır.
+
+**Açılış Aktarımı** (Opening import):
+`acilis-stogu` şablonunun bir çalıştırması: mevcut stok Excel'inden kart, raf ve stoğu açar. Belge türü `OpeningImport`, belge kimliği aktarımın `ImportId`'sidir. Dosya bir lokasyonun en çok 500 satırlık parçalarıyla yazılır; açılış bir kart ve raf için bir kez yazılır, yanlışı sayım ya da Düzeltme girişi düzeltir (ADR 0012).
+
+**Açılış Tarihi** (Opening date):
+Açılış stoğu dosyasında **Giriş Tarihi** hücresi boş satırlara yazılan giriş tarihi. Excel ekranında seçilir, varsayılanı bugündür (İstanbul), gelecekte olamaz.
 
 ## Yetki
 
