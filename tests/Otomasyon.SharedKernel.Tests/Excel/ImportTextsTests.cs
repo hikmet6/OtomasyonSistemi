@@ -66,4 +66,18 @@ public sealed class ImportTextsTests
     [InlineData("liste.xlsx", 40L * 1024 * 1024 + 1, ImportTexts.FileTooLarge)]
     public void A_file_is_checked_before_it_is_read(string name, long size, string? refusal) =>
         Assert.Equal(refusal, ImportTexts.CheckFile(name, size));
+
+    [Fact]
+    public void The_opening_date_goes_to_the_query_as_an_iso_date()
+    {
+        Assert.Equal("openingDate=2026-12-01", ImportTexts.OpeningDateQuery(new DateOnly(2026, 12, 1)));
+        Assert.Equal("Giriş tarihi boş satırlara yazılır.", ImportTexts.OpeningDateHelp);
+    }
+
+    [Theory]
+    [InlineData("2026-12-15", "2026-12-15", true)]
+    [InlineData("2026-11-01", "2026-12-15", true)]
+    [InlineData("2026-12-16", "2026-12-15", false)]
+    public void An_opening_date_is_ready_unless_it_is_in_the_future(string date, string today, bool ready) =>
+        Assert.Equal(ready, ImportTexts.OpeningDateReady(DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture), DateOnly.Parse(today, System.Globalization.CultureInfo.InvariantCulture)));
 }

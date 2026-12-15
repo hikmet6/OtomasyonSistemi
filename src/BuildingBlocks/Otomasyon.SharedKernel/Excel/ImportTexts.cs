@@ -22,7 +22,17 @@ public static class ImportTexts
         "Sunucudan yanıt alınamadı; yazma sunucuda sürüyor ya da tamamlanmış olabilir. Neyin yazıldığını görmek için "
         + "biraz sonra \"Dene\" düğmesine yeniden basın.";
 
+    /// <summary>Issue 14: the help under the Açılış tarihi field of the opening stock template.</summary>
+    public const string OpeningDateHelp = "Giriş tarihi boş satırlara yazılır.";
+
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
+
+    /// <summary>Issue 14: the opening date as the opening stock template reads it (<c>openingDate=yyyy-MM-dd</c>).</summary>
+    public static string OpeningDateQuery(DateOnly date) =>
+        "openingDate=" + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>Issue 14: an opening date may be today or earlier (the server refuses a later one too).</summary>
+    public static bool OpeningDateReady(DateOnly date, DateOnly today) => date <= today;
 
     /// <summary>A count with Turkish thousands separators: 2318 → "2.318".</summary>
     public static string Count(int value) => value.ToString("N0", Turkish);

@@ -1,5 +1,6 @@
 @page "/excel"
 @attribute [Authorize]
+@using Otomasyon.Web.Ui.Operations
 @inject IExcelClient Excel
 @inject IFileDownloader Downloader
 @inject ICatalogClient Catalog
@@ -49,6 +50,13 @@ else
                         <MudSelectItem T="Guid?" Value="@category.Id">@category.Name</MudSelectItem>
                     }
                 </MudSelect>
+            }
+
+            @if (Selected?.Parameter == "openingDate")
+            {
+                <MudDatePicker Date="openingDate" DateChanged="OpeningDateChanged" Label="Açılış tarihi" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
+                               Editable="true" MaxDate="TodayAsDateTime" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               HelperText="@ImportTexts.OpeningDateHelp" />
             }
 
             @if (Selected is { } info)
@@ -179,9 +187,26 @@ else
 
     private ImportTemplateInfo? Selected => templates?.FirstOrDefault(t => t.Key == selectedKey);
 
-    private bool ParameterReady => Selected?.Parameter != "categoryId" || categoryId is not null;
+    /// <summary>Issue 14: the opening stock template's Açılış tarihi; today in Istanbul until the user picks another day.</summary>
+    private DateTime? openingDate = Today.ToDateTime(TimeOnly.MinValue);
 
-    private string? Query => Selected?.Parameter == "categoryId" && categoryId is { } id ? $"categoryId={id}" : null;
+    private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
+
+    private static DateTime TodayAsDateTime => Today.ToDateTime(TimeOnly.MinValue);
+
+    private bool ParameterReady => Selected?.Parameter switch
+    {
+        "categoryId" => categoryId is not null,
+        "openingDate" => openingDate is { } day && ImportTexts.OpeningDateReady(DateOnly.FromDateTime(day), Today),
+        _ => true,
+    };
+
+    private string? Query => Selected?.Parameter switch
+    {
+        "categoryId" when categoryId is { } id => $"categoryId={id}",
+        "openingDate" when openingDate is { } day => ImportTexts.OpeningDateQuery(DateOnly.FromDateTime(day)),
+        _ => null,
+    };
 
     protected override async Task OnInitializedAsync()
     {
@@ -216,6 +241,13 @@ else
     private void CategoryChanged(Guid? id)
     {
         categoryId = id;
+        Reset();
+    }
+
+    /// <summary>Another opening date gives other receipt dates: the dry run is redone (as for another category).</summary>
+    private void OpeningDateChanged(DateTime? day)
+    {
+        openingDate = day;
         Reset();
     }
 
