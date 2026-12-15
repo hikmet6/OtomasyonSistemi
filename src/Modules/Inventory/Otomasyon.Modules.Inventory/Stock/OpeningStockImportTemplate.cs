@@ -585,9 +585,14 @@ internal sealed class OpeningStockImportTemplate(
         }
 
         // M-5: a resume writes blank dates with the date the written parts got, whatever the screen says now.
+        // The note only while a part is left to write (review N-b): a file written to the end has no blank date to fill.
         if (parts.Values.Select(p => p.OpeningDate).FirstOrDefault(d => d is not null) is { } first && first != openingDate)
         {
-            resumedDateNote = ResumedDateNote(first, openingDate);
+            if (parts.Count < partSizes.Count)
+            {
+                resumedDateNote = ResumedDateNote(first, openingDate);
+            }
+
             openingDate = first;
         }
 

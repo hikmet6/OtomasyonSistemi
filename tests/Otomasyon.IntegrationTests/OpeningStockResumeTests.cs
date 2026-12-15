@@ -85,6 +85,11 @@ public sealed class OpeningStockResumeTests(PostingProbeApiFactory factory) : IC
         Assert.True((500, null) == (finished.Written, finished.Stopped), finished.Stopped + finished.Describe());
         Assert.Contains(carried, finished.Notes);
         Assert.Equal([started], await ReceiptDatesAsync(finished.ImportId));
+
+        // N-b: once every part is written nothing remains to date, so a later upload says nothing about it.
+        var again = await world.Admin.TryAsync("acilis-stogu", file, "&" + ImportTexts.OpeningDateQuery(today));
+        Assert.Equal(1000, again.Unchanged);
+        Assert.DoesNotContain(again.Notes, note => note.StartsWith("Bu aktarımın yazılmış satırları", StringComparison.Ordinal));
     }
 
     [Fact]
