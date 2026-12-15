@@ -304,10 +304,11 @@ internal sealed class OpeningStockImportTemplate(
             }
 
             ExcelValue.TryDecimal(row, QuantityColumn, out var entered, out _);
-            var unitId = plan.Existing is { } card && plan.UnitId != card.BaseUnitId ? plan.UnitId : null;
+            // M-1: the row's own unit always goes with the line, so a card opened meanwhile by someone else in another base
+            // unit (or a base unit changed since) is converted or refused by the posting, never read in the wrong unit.
             rowPlans[row.Number] = new RowPlan(
                 branch.Id, shelfCodes[i]!, new OpeningCardRequest(row[BrandColumn], row[CategoryColumn], row[DesignationColumn], row[UnitColumn], row[BaseCodeColumn]),
-                unitId, entered, condition.Id, receiptDate);
+                plan.UnitId, entered, condition.Id, receiptDate);
             tally.Row(plan.CardKey, plan.IsNew, branch.Code, shelfCodes[i]!, bin is null, condition.Id, receiptDate);
             outcomes[i] = ImportOutcome.Create;
         }

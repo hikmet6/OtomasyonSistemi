@@ -395,6 +395,46 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task Quantities_are_written_in_the_rows_unit_an_extra_unit_converted_and_a_fractional_unit_kept()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var box = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Kutu"));
+        var card = await world.BearingAsync("6995", units: [new ProductUnit(box.Id, 10)]);
+        var file = ExcelTestData.Xlsx(
+            Headers,
+            Row(world, card.Designation, "2", "AA01", unit: box.Name),
+            Row(world, "6997", "3", "AA01"),
+            Row(world, "GRES-K1", "1,5", "AA01", category: world.Grease.CodePrefix, unit: world.Metre.Name));
+
+        var report = await world.Admin.ImportAsync(Key, file);
+
+        Assert.True(report.Written == 3, report.Stopped + report.Describe());
+        var (movements, _) = await LedgerAsync(report.ImportId);
+        var lines = Assert.Single(movements).Lines.OrderBy(l => l.LineNo).ToList();
+        Assert.Equal((card.Id, 20m, box.Id, 2m), (lines[0].ProductId, lines[0].Quantity, lines[0].EnteredUnitId, lines[0].EnteredQuantity));
+        Assert.Equal((3m, world.Piece.Id, 3m), (lines[1].Quantity, lines[1].EnteredUnitId, lines[1].EnteredQuantity));
+        Assert.Equal((1.5m, world.Metre.Id, 1.5m), (lines[2].Quantity, lines[2].EnteredUnitId, lines[2].EnteredQuantity));
+        var shelf = await ContentsAsync(world, "AA01");
+        Assert.Equal(20m, shelf.Single(r => r.ProductId == card.Id).Quantity);
+        Assert.Equal(1.5m, shelf.Single(r => r.Designation == "GRES-K1").Quantity);
+    }
+
+    [Fact]
+    public async Task A_new_card_named_in_two_units_is_refused_on_the_later_row()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+
+        var report = await world.Admin.TryAsync(Key, ExcelTestData.Xlsx(
+            Headers,
+            Row(world, "6998", "2", "AA01"),
+            Row(world, "6998", "1", "AA01", unit: world.Metre.Name)));
+
+        Assert.True((1, 1) == (report.Created, report.Invalid), report.Describe());
+        var issue = Assert.Single(report.Issues);
+        Assert.Equal((3, "Birim", $"Kartın birimi {world.Piece.Name}; dosyada {world.Metre.Name}."), (issue.Row, issue.Column, issue.Message));
+    }
+
+    [Fact]
     public async Task Rows_naming_two_locations_whose_texts_fold_alike_are_posted_each_to_its_own_location()
     {
         var world = await StockWorld.CreateAsync(factory, true);
