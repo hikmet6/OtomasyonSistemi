@@ -6,9 +6,12 @@ using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Client;
 
-/// <summary>The Excel API (issue 13) over the browser's HTTP stack.</summary>
+/// <summary>The Excel API (issue 13) over the browser's HTTP stack, on its own <see cref="HttpClient"/> with a long timeout.</summary>
 internal sealed class HttpExcelClient(HttpClient http) : IExcelClient
 {
+    /// <summary>How long an Excel call may take (a write of 50,000 cards on a slow server, a large export): 15 minutes.</summary>
+    public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(15);
+
     private readonly ApiHttp api = new(http);
 
     public Task<ApiResult<IReadOnlyList<ImportTemplateInfo>>> TemplatesAsync() => api.GetListAsync<ImportTemplateInfo>("api/excel/templates");

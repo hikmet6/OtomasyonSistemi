@@ -38,7 +38,13 @@ builder.Services.AddScoped<IStockOperationsClient, HttpStockOperationsClient>();
 builder.Services.AddScoped<IReservationsClient, HttpReservationsClient>();
 builder.Services.AddScoped<ICountsClient, HttpCountsClient>();
 builder.Services.AddScoped<ISearchClient, HttpSearchClient>();
-builder.Services.AddScoped<Otomasyon.Web.Ui.Excel.IExcelClient, HttpExcelClient>();
+// Excel uploads and exports get their own client: a 50,000-card write can outlast the default 100 s timeout.
+builder.Services.AddScoped<Otomasyon.Web.Ui.Excel.IExcelClient>(sp => new HttpExcelClient(
+    new HttpClient(new SessionExpiryHandler(sp) { InnerHandler = new HttpClientHandler() })
+    {
+        BaseAddress = new Uri(builder.HostEnvironment.BaseAddress),
+        Timeout = HttpExcelClient.Timeout,
+    }));
 builder.Services.AddScoped<Otomasyon.Web.Ui.Excel.IFileDownloader, JsFileDownloader>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<CookieAuthenticationStateProvider>();

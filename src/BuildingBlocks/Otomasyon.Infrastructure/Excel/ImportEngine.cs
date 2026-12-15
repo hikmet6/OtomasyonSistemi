@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Otomasyon.SharedKernel.Excel;
 
@@ -32,7 +34,11 @@ public sealed record ImportRun(ImportRunStatus Status, string? Error, ImportRepo
     public const string HashMissingMessage = "Yazmadan önce dosyayı deneyin.";
 }
 
-/// <summary>What a run is asked to do.</summary>
+/// <summary>
+/// What a run is asked to do. <paramref name="WriteCancellation"/> is the only token the write phase listens to once the
+/// first part is written (the host passes its shutdown token): a closed tab or a client timeout must not stop a write
+/// half-way and skip its follow-up (index rebuild, version raise).
+/// </summary>
 public sealed record ImportRequest(
     ImportMode Mode,
     bool Commit,
@@ -40,7 +46,8 @@ public sealed record ImportRequest(
     Guid CompanyId,
     Guid? UserId,
     IImportPermissions Permissions,
-    IReadOnlyDictionary<string, string>? Parameters = null);
+    IReadOnlyDictionary<string, string>? Parameters = null,
+    CancellationToken WriteCancellation = default);
 
 /// <summary>One write import per company at a time (a dry run takes no lock). A singleton.</summary>
 public sealed class ImportLocks
@@ -56,10 +63,15 @@ public sealed class ImportLocks
 /// dry run's hash, takes the company's import lock, validates again, writes nothing if any row is invalid, and then
 /// writes part by part. Parts are separate transactions: when a part turns out invalid while writing (a race), the
 /// parts before it stay written, the run stops and the report says how to finish (upload the same file again).
+/// Once writing starts it runs to the end on <see cref="ImportRequest.WriteCancellation"/>, not on the request's token,
+/// and the template's follow-up (<see cref="IImportTemplate.WrittenAsync"/>) always runs for what was written.
 /// </summary>
 public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger)
 {
     public const string HasErrorsMessage = "{0} satırda hata var; hiçbir satır yazılmadı. Dosyayı düzeltip yeniden deneyin.";
+
+    public const string WrittenFailedNote =
+        "Satırlar yazıldı, ancak arama dizini ve eşdeğerlik yenilemesi tamamlanamadı; birkaç dakika içinde kendiliğinden yenilenir.";
 
     public async Task<ImportRun> RunAsync(IImportTemplate template, Stream file, ImportRequest request, CancellationToken cancellationToken)
     {
@@ -104,7 +116,7 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
 
         try
         {
-            return await WriteAsync(template, sheet, context, hash, cancellationToken);
+            return await WriteAsync(template, sheet, context, hash, cancellationToken, request.WriteCancellation);
         }
         finally
         {
@@ -141,8 +153,10 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
         return new ImportRun(ImportRunStatus.Done, null, Report(template, context, hash, committed: false, plan, issues, null, 0), issues, sheet);
     }
 
-    private async Task<ImportRun> WriteAsync(IImportTemplate template, ExcelSheet sheet, ImportContext context, string hash, CancellationToken cancellationToken)
+    private async Task<ImportRun> WriteAsync(
+        IImportTemplate template, ExcelSheet sheet, ImportContext context, string hash, CancellationToken cancellationToken, CancellationToken writeCancellation)
     {
+        // Until the first part is written the request may still be abandoned: nothing is written then.
         var plan = await ValidateAsync(template, sheet, context, cancellationToken);
         var issues = Issues(plan);
         var invalid = plan.Count(p => p.Outcome.IsInvalid);
@@ -156,50 +170,83 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
         var written = new Dictionary<int, ImportOutcome>();
         string? stopped = null;
         var raceIssues = new List<ImportIssue>();
-        foreach (var part in template.Partition(sheet.Rows))
+
+        // A part answered with the wrong number of outcomes may have been written: the follow-up runs for it too.
+        var unaccounted = false;
+        try
         {
-            var toWrite = part.Where(row => outcomeByRow[row.Number].Writes).ToList();
-            if (toWrite.Count == 0)
+            foreach (var part in template.Partition(sheet.Rows))
             {
-                continue;
-            }
+                var toWrite = part.Where(row => outcomeByRow[row.Number].Writes).ToList();
+                if (toWrite.Count == 0)
+                {
+                    continue;
+                }
 
-            IReadOnlyList<ImportOutcome> results;
-            try
-            {
-                results = await template.ApplyAsync(toWrite, context, cancellationToken);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                logger.LogError(exception, "Excel import {Template} {ImportId} failed while writing a part", template.Key, context.ImportId);
-                stopped = Stop(written.Count, "yazma sırasında beklenmeyen bir hata oldu");
-                break;
-            }
+                IReadOnlyList<ImportOutcome> results;
+                try
+                {
+                    results = await template.ApplyAsync(toWrite, context, writeCancellation);
+                }
+                catch (OperationCanceledException) when (writeCancellation.IsCancellationRequested)
+                {
+                    logger.LogWarning("Excel import {Template} {ImportId} stopped by the host while writing", template.Key, context.ImportId);
+                    stopped = Stop(Count(written), "sunucu kapanırken yazma kesildi");
+                    break;
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError(
+                        "Excel import {Template} {ImportId} failed while writing a part: {Error}",
+                        template.Key, context.ImportId, ErrorKind(exception));
+                    stopped = Stop(Count(written), "yazma sırasında beklenmeyen bir hata oldu");
+                    break;
+                }
 
-            if (results.Count != toWrite.Count)
-            {
-                throw new InvalidOperationException($"Template {template.Key} answered {results.Count} outcomes for {toWrite.Count} rows.");
-            }
+                if (results.Count != toWrite.Count)
+                {
+                    logger.LogError(
+                        "Excel import {Template} {ImportId}: the template answered {Outcomes} outcomes for {Rows} rows",
+                        template.Key, context.ImportId, results.Count, toWrite.Count);
+                    unaccounted = true;
+                    stopped = Stop(Count(written), "yazma sırasında beklenmeyen bir hata oldu");
+                    break;
+                }
 
-            var failed = toWrite.Zip(results).Where(pair => pair.Second.IsInvalid).ToList();
-            if (failed.Count > 0)
-            {
-                raceIssues.AddRange(failed.SelectMany(pair => pair.Second.Issues.Select(issue => new ImportIssue(pair.First.Number, NullIfEmpty(issue.Column), issue.Message))));
-                stopped = Stop(written.Count, $"{failed.Count} satır denemeden sonra değişen kayıtlar yüzünden yazılamadı");
-                break;
-            }
+                var failed = toWrite.Zip(results).Where(pair => pair.Second.IsInvalid).ToList();
+                if (failed.Count > 0)
+                {
+                    raceIssues.AddRange(failed.SelectMany(pair => pair.Second.Issues.Select(issue => new ImportIssue(pair.First.Number, NullIfEmpty(issue.Column), issue.Message))));
+                    stopped = Stop(Count(written), $"{failed.Count} satır denemeden sonra değişen kayıtlar yüzünden yazılamadı");
+                    break;
+                }
 
-            foreach (var (row, outcome) in toWrite.Zip(results))
+                foreach (var (row, outcome) in toWrite.Zip(results))
+                {
+                    written[row.Number] = outcome;
+                }
+            }
+        }
+        finally
+        {
+            // Always, for what was written: the index rebuild, the version raise, the notes.
+            if (Count(written) > 0 || unaccounted)
             {
-                written[row.Number] = outcome;
+                try
+                {
+                    await template.WrittenAsync(context, Count(written), CancellationToken.None);
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError(
+                        "Excel import {Template} {ImportId}: the follow-up after writing failed: {Error}",
+                        template.Key, context.ImportId, ErrorKind(exception));
+                    context.AddNote(WrittenFailedNote);
+                }
             }
         }
 
-        var writtenCount = written.Values.Count(o => o.Writes);
-        if (writtenCount > 0)
-        {
-            await template.WrittenAsync(context, writtenCount, cancellationToken);
-        }
+        var writtenCount = Count(written);
 
         // The report counts what was written; a row planned for writing but not reached after a stop is in no count.
         var final = plan
@@ -212,9 +259,22 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
         return new ImportRun(ImportRunStatus.Done, null, Report(template, context, hash, committed: true, final, raceIssues, stopped, writtenCount), raceIssues, sheet);
     }
 
-    private static string Stop(int written, string why) =>
-        $"{written} satır yazıldı, sonra {why}; işlem durdu. Kalanı aynı dosyayı yeniden deneyip yazarak tamamlayın "
-        + "(\"Yalnız yeni kayıt ekle\" kipinde yazılmış satırlar \"Zaten var\" sayılır).";
+    private static int Count(Dictionary<int, ImportOutcome> written) => written.Values.Count(o => o.Writes);
+
+    private static string Stop(int written, string why) => written == 0
+        ? $"Hiçbir satır yazılmadı: {why}. Dosyayı yeniden deneyip yazın."
+        : $"{written} satır yazıldı, sonra {why}; işlem durdu. Kalanı aynı dosyayı yeniden deneyip yazarak tamamlayın "
+          + "(\"Yalnız yeni kayıt ekle\" kipinde yazılmış satırlar \"Zaten var\" sayılır).";
+
+    /// <summary>
+    /// What went wrong, for the log, without cell data (ADR 0011): the exception type and, for a database error, the SQL
+    /// error number. The message is left out: a unique-index error carries the duplicate key's value, which is a cell.
+    /// </summary>
+    internal static string ErrorKind(Exception exception)
+    {
+        var sql = exception as SqlException ?? (exception as DbUpdateException)?.InnerException as SqlException;
+        return sql is null ? exception.GetType().Name : $"{exception.GetType().Name} (SQL {sql.Number})";
+    }
 
     private static string? NullIfEmpty(string text) => text.Length == 0 ? null : text;
 

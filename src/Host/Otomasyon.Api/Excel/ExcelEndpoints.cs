@@ -166,6 +166,7 @@ internal static class ExcelEndpoints
         ImportEngine engine,
         ICompanyDirectory companies,
         ICurrentUser currentUser,
+        IHostApplicationLifetime lifetime,
         CancellationToken cancellationToken)
     {
         var (template, refusal) = await FindAsync(key, templates, permissions, cancellationToken);
@@ -183,9 +184,11 @@ internal static class ExcelEndpoints
         await using (file)
         {
             var importMode = string.Equals(mode, "update", StringComparison.OrdinalIgnoreCase) ? ImportMode.AddAndUpdate : ImportMode.AddOnly;
+
+            // Once writing starts only the host's shutdown stops it, not the browser going away (issue 13 fix round).
             var importRequest = new ImportRequest(
                 importMode, commit == true, expectedHash, await companies.GetCompanyIdAsync(cancellationToken), currentUser.UserId,
-                permissions, Parameters(request));
+                permissions, Parameters(request), lifetime.ApplicationStopping);
             ImportRun run;
             try
             {

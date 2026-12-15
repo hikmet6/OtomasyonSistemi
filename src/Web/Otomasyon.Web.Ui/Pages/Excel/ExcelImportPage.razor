@@ -7,6 +7,9 @@
 
 <PageTitle>Excel İçe Aktar</PageTitle>
 
+@* While a write runs the browser asks before the tab closes; the write itself goes on on the server either way. *@
+<NavigationLock ConfirmExternalNavigation="writing" OnBeforeInternalNavigation="BeforeNavigation" />
+
 <MudText Typo="Typo.h4" Class="mb-3">Excel İçe Aktar</MudText>
 
 @if (loadError is not null)
@@ -160,6 +163,7 @@ else
     private string? error;
     private string? loadError;
     private bool busy;
+    private bool writing;
     private string busyText = string.Empty;
 
     private ImportTemplateInfo? Selected => templates?.FirstOrDefault(t => t.Key == selectedKey);
@@ -304,7 +308,17 @@ else
 
         await RunAsync("Yazılıyor; sayfadan ayrılmayın…", async () =>
         {
-            var answer = await Excel.ImportAsync(info.Key, file, fileName!, mode, report!.FileHash, Query);
+            writing = true;
+            ApiResult<ImportReport> answer;
+            try
+            {
+                answer = await Excel.ImportAsync(info.Key, file, fileName!, mode, report!.FileHash, Query);
+            }
+            finally
+            {
+                writing = false;
+            }
+
             if (answer.Succeeded)
             {
                 result = answer.Value;
@@ -342,6 +356,15 @@ else
                 Snackbar.Add(answer.ErrorText, Severity.Error);
             }
         });
+    }
+
+    private void BeforeNavigation(LocationChangingContext context)
+    {
+        if (writing)
+        {
+            context.PreventNavigation();
+            Snackbar.Add("Yazma sürüyor; bitince sayfadan ayrılabilirsiniz.", Severity.Warning);
+        }
     }
 
     private async Task RunAsync(string text, Func<Task> work)
