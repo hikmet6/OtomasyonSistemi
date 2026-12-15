@@ -222,10 +222,10 @@ Bir listeyi Excel'den yüklemek için indirilen `.xlsx` dosyası: ilk sayfada T�
 _Avoid_: önizleme, simülasyon
 
 **Doğal Anahtar** (Natural key):
-İçe aktarımda bir satırın hangi kayda karşılık geldiğini söyleyen, kullanıcının yazdığı alanlar. **Stok Kartı** için `(Marka, Tam kod)`; **İç Kod** yalnız güncellemede ikinci anahtardır. **Raf** için `(Lokasyon kodu, Raf kodu)`, **Cari** için kod, **Ana Kod** için `(Kategori, ana kod)`. Aynı doğal anahtar dosyada iki kez geçerse ikinci satır hatalıdır.
+İçe aktarımda bir satırın hangi kayda karşılık geldiğini söyleyen, kullanıcının yazdığı alanlar. **Stok Kartı** için `(Marka, Tam kod)`; **İç Kod** yalnız güncellemede ikinci anahtardır. **Raf** için `(Lokasyon kodu, Raf kodu)`, **Cari** için kod, **Ana Kod** için `(Kategori, ana kod)`. Aynı doğal anahtar dosyada iki kez geçerse ikinci satır hatalıdır. **Açılış stoğu** şablonunda doğal anahtar yoktur: aynı kart, raf, muhafaza ve giriş tarihi satırları tek bakiyede birleşir (ADR 0012).
 
 **Açılış Aktarımı** (Opening import):
-`acilis-stogu` şablonunun bir çalıştırması: mevcut stok Excel'inden kart, raf ve stoğu açar. Belge türü `OpeningImport`, belge kimliği aktarımın `ImportId`'sidir. Dosya bir lokasyonun en çok 500 satırlık parçalarıyla yazılır; açılış bir kart ve raf için bir kez yazılır, yanlışı sayım ya da Düzeltme girişi düzeltir (ADR 0012).
+`acilis-stogu` şablonunun bir çalıştırması: mevcut stok Excel'inden kart, eksik marka, raf ve stoğu açar. Belge türü `OpeningImport`, belge kimliği aktarımın `ImportId`'sidir. Dosya bir lokasyonun en çok 500 satırlık parçalarıyla yazılır; açılış bir kart ve raf için bir kez yazılır, yanlışı sayım ya da Düzeltme girişi düzeltir (ADR 0012).
 
 **Açılış Tarihi** (Opening date):
 Açılış stoğu dosyasında **Giriş Tarihi** hücresi boş satırlara yazılan giriş tarihi. Excel ekranında seçilir, varsayılanı bugündür (İstanbul), gelecekte olamaz.
