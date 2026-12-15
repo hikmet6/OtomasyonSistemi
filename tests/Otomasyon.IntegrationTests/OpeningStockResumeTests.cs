@@ -1,0 +1,70 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The opening stock import stopped half-way (issue 14, K1 and K9): the parts written stay, the report says how to
+/// finish, and the same file uploaded again writes only the parts that were not written.
+/// </summary>
+public sealed class OpeningStockResumeTests(PostingProbeApiFactory factory) : IClassFixture<PostingProbeApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static readonly string[] Headers = ["Marka", "Kategori", "Tam kod", "Miktar", "Birim", "Raf kodu", "Lokasyon kodu"];
+
+    [Fact]
+    public async Task A_write_stopped_in_the_third_part_is_finished_by_the_same_file_without_counting_twice()
+    {
+        var world = await StockWorld.CreateAsync(factory, true);
+        var rows = Enumerable.Range(0, 1500).Select(i => new[]
+        {
+            world.Brand.Name, world.Bearings.CodePrefix, $"8{i % 60:D3}", (1 + (i % 5)).ToString(CultureInfo.InvariantCulture), world.Piece.Name,
+            $"R{i % 30:D2}", world.Branch.Code,
+        }).ToArray();
+        var file = ExcelTestData.Xlsx(Headers, rows);
+        var total = rows.Sum(r => decimal.Parse(r[3], CultureInfo.InvariantCulture));
+
+        // The first two postings pass; the third throws inside its transaction.
+        factory.Probe.Next(_ =>
+        {
+            factory.Probe.Next(_ =>
+            {
+                factory.Probe.Next(_ => throw new InvalidOperationException("Parça 3 yazılırken düştü."));
+                return Task.CompletedTask;
+            });
+            return Task.CompletedTask;
+        });
+        var stopped = await world.Admin.ImportAsync("acilis-stogu", file);
+        var afterStop = await QuantityAsync(world.Branch.Id);
+
+        var finished = await world.Admin.ImportAsync("acilis-stogu", file);
+        var again = await world.Admin.ImportAsync("acilis-stogu", file);
+
+        Assert.Equal(1000, stopped.Written);
+        Assert.StartsWith("1000 satır yazıldı, sonra yazma sırasında beklenmeyen bir hata oldu", stopped.Stopped, StringComparison.Ordinal);
+        Assert.Contains("aynı dosyayı yeniden deneyip yazarak tamamlayın", stopped.Stopped, StringComparison.Ordinal);
+        Assert.Equal(rows.Take(1000).Sum(r => decimal.Parse(r[3], CultureInfo.InvariantCulture)), afterStop);
+        Assert.True((500, 1000, null) == (finished.Written, finished.Unchanged, finished.Stopped), finished.Stopped + finished.Describe());
+        Assert.Equal((0, 1500), (again.Written, again.Unchanged));
+        Assert.Equal(total, await QuantityAsync(world.Branch.Id));
+        Assert.Equal(1500, await LedgerLinesAsync(finished.ImportId));
+    }
+
+    private async Task<decimal> QuantityAsync(Guid branchId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        return await db.StockQuants.Where(q => q.BranchId == branchId).SumAsync(q => q.Quantity, Ct);
+    }
+
+    private async Task<int> LedgerLinesAsync(Guid importId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        return await db.StockMovements.Where(m => m.DocumentKind == DocumentKind.OpeningImport && m.DocumentId == importId).SelectMany(m => m.Lines).CountAsync(Ct);
+    }
+}

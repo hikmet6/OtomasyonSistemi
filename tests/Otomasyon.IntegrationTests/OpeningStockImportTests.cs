@@ -323,6 +323,77 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
         Assert.DoesNotContain(undefined, a => a.Token.Contains("G100", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task The_same_file_again_is_all_unchanged_and_writes_nothing()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var file = ExcelTestData.Xlsx(
+            Headers,
+            Row(world, "6801 ZZ", "2", "ZZ07", "Kutulu"),
+            Row(world, "6801 ZZ", "16", "ZZ07", "Kutulu"),
+            Row(world, "6802", "5", "AA01"));
+        var first = await world.Admin.ImportAsync(Key, file);
+        var before = await DatabaseSnapshot.TakeAsync(factory);
+
+        var dry = await world.Admin.TryAsync(Key, file);
+        var again = await world.Admin.ImportAsync(Key, file);
+
+        Assert.True(first.Written == 3, first.Stopped + first.Describe());
+        Assert.Equal((0, 3, 0), (dry.Created, dry.Unchanged, dry.Invalid));
+        Assert.Equal((0, 3, 0, 0), (again.Created, again.Unchanged, again.Invalid, again.Written));
+        Assert.Empty(DatabaseSnapshot.Changed(before, await DatabaseSnapshot.TakeAsync(factory)));
+    }
+
+    [Fact]
+    public async Task A_changed_file_cannot_open_a_card_on_a_shelf_again_but_a_new_pair_passes()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var original = ExcelTestData.Xlsx(
+            Headers,
+            Row(world, "6901 ZZ", "2", "ZZ07", "Kutulu"),
+            Row(world, "6901 ZZ", "16", "ZZ07", "Kutulu"),
+            Row(world, "6902", "5", "AA01"));
+        Assert.Equal(3, (await world.Admin.ImportAsync(Key, original)).Written);
+        var changed = ExcelTestData.Xlsx(
+            Headers,
+            Row(world, "6901 ZZ", "2", "ZZ07", "Kutulu"),
+            Row(world, "6901 ZZ", "17", "ZZ07", "Kutulu"),
+            Row(world, "6902", "5", "AA01"),
+            Row(world, "6902", "1", "ZZ07"),
+            Row(world, "6903", "1", "ZZ07"));
+
+        var report = await world.Admin.TryAsync(Key, changed);
+
+        Assert.True((2, 3) == (report.Created, report.Invalid), report.Describe());
+        Assert.Equal([2, 3, 4], report.Issues.Select(i => i.Row));
+        Assert.Equal(
+            OpeningStockRules.AlreadyOpened(world.Branch.Code, "ZZ07", Today),
+            report.Issues.Single(i => i.Row == 2).Message);
+        Assert.Equal(OpeningStockRules.AlreadyOpened(world.Branch.Code, "AA01", Today), report.Issues.Single(i => i.Row == 4).Message);
+    }
+
+    [Fact]
+    public async Task A_reversed_opening_does_not_hold_the_pair_and_the_seeds_opening_does()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var card = await world.BearingAsync("6905");
+        var first = await world.Admin.ImportAsync(Key, ExcelTestData.Xlsx(Headers, Row(world, card.Designation, "4", "AA01")));
+        var (movements, _) = await LedgerAsync(first.ImportId);
+        var reversed = await world.ReverseAsync(Assert.Single(movements).Id, "Açılış yanlış dosyayla yazıldı");
+        Assert.True(reversed.Succeeded, reversed.Failure?.ToString());
+        await world.PostedAsync(new PostingRequest(
+            MovementKind.OpeningBalance,
+            [new PostingLine(card.Id, 3, To: new StockTarget(world.Bin("AA02").Id))],
+            Document: new DocumentRef(DocumentKind.OpeningImport, DevStockSeedEndpoints.SeedDocument)));
+
+        var report = await world.Admin.TryAsync(
+            Key, ExcelTestData.Xlsx(Headers, Row(world, card.Designation, "5", "AA01"), Row(world, card.Designation, "5", "AA02")));
+
+        Assert.True((1, 1) == (report.Created, report.Invalid), report.Describe());
+        Assert.Equal(OpeningStockRules.AlreadyOpened(world.Branch.Code, "AA02", Today), Assert.Single(report.Issues).Message);
+        Assert.Equal(3, Assert.Single(report.Issues).Row);
+    }
+
     private async Task<List<BinContentRow>> ContentsAsync(StockWorld world, string shelf)
     {
         var bin = (await ListAsync(world.Admin, world.Branch.Id)).Single(b => b.Code == shelf);

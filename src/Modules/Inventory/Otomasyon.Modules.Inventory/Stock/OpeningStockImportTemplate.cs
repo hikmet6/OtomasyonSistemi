@@ -120,6 +120,13 @@ internal sealed class OpeningStockImportTemplate(
             return [.. part.Select(_ => ImportOutcome.Invalid(LocationColumn, branchProblem!))];
         }
 
+        // K1: a part this import already posted (the same file uploaded again, or a write that stopped half-way) is "Aynı".
+        var partKey = PartKey(context.ImportId, partOf[part[0].Number]);
+        if (await db.StockMovements.AsNoTracking().AnyAsync(m => m.IdempotencyKey == partKey, cancellationToken))
+        {
+            return [.. part.Select(_ => ImportOutcome.Unchanged)];
+        }
+
         conditions ??= (await db.StorageConditions.AsNoTracking().ToListAsync(cancellationToken)).Select(StorageConditionWriter.ToInfo).ToList();
         var today = Today();
 
@@ -141,6 +148,12 @@ internal sealed class OpeningStockImportTemplate(
         // The part's cards in one call (K5, K7, K8).
         var plans = await cards.PlanAsync(
             [.. part.Select(row => new OpeningCardRequest(row[BrandColumn], row[CategoryColumn], row[DesignationColumn], row[UnitColumn], row[BaseCodeColumn]))],
+            cancellationToken);
+
+        var openedPairs = await OpenedPairsAsync(
+            context.ImportId,
+            [.. plans.Select(p => p.Existing?.Id).OfType<Guid>().Distinct()],
+            [.. bins.Values.Select(b => b.Id)],
             cancellationToken);
 
         var outcomes = new ImportOutcome[part.Count];
@@ -202,6 +215,11 @@ internal sealed class OpeningStockImportTemplate(
                 else if (CountLockPolicy.Check(LockDirection.Entry, bin.CountLockId, null, countLock.CurrentValue.BlocksEntry) is { } locked)
                 {
                     Refuse(ShelfColumn, locked);
+                }
+                else if (plan.Existing is { } known && openedPairs.TryGetValue((known.Id, bin.Id), out var openedOn))
+                {
+                    // K1: another opening (another file, or the seed) already put this card on this shelf.
+                    Refuse(DesignationColumn, AlreadyOpened(branch.Code, bin.Code, openedOn));
                 }
             }
 
@@ -393,6 +411,38 @@ internal sealed class OpeningStockImportTemplate(
         }
 
         context.AddNote(EquivalenceNote);
+    }
+
+    /// <summary>
+    /// K1: the (card, shelf) pairs among these that an opening balance of another import (or the seed) put stock on, with
+    /// the day it was written. An opening that was reversed does not count; this import's own earlier parts do not either.
+    /// </summary>
+    private async Task<Dictionary<(Guid ProductId, Guid BinId), DateOnly>> OpenedPairsAsync(
+        Guid importId, List<Guid> productIds, List<Guid> binIds, CancellationToken cancellationToken)
+    {
+        var pairs = new Dictionary<(Guid, Guid), DateOnly>();
+        if (productIds.Count == 0 || binIds.Count == 0)
+        {
+            return pairs;
+        }
+
+        var rows = await (
+                from line in db.StockMovementLines
+                join movement in db.StockMovements on line.MovementId equals movement.Id
+                where movement.Kind == MovementKind.OpeningBalance
+                      && !(movement.DocumentKind == DocumentKind.OpeningImport && movement.DocumentId == importId)
+                      && productIds.Contains(line.ProductId)
+                      && line.ToBinId != null && binIds.Contains(line.ToBinId.Value)
+                      && !db.StockMovements.Any(reversal => reversal.ReversesMovementId == movement.Id)
+                select new { line.ProductId, BinId = line.ToBinId!.Value, movement.CreatedAt })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        foreach (var row in rows.OrderBy(r => r.CreatedAt))
+        {
+            pairs.TryAdd((row.ProductId, row.BinId), IstanbulTime.DayOf(row.CreatedAt));
+        }
+
+        return pairs;
     }
 
     private static List<ImportOutcome> Refuse(IReadOnlyList<ExcelRow> part, string column, string message) =>
