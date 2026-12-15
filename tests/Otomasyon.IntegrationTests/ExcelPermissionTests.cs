@@ -30,12 +30,8 @@ public sealed class ExcelPermissionTests(OtomasyonApiFactory factory) : IClassFi
         ("acilis-stogu", InventoryPermissions.OpeningStockImport),
     ];
 
-    private static readonly string[] ImportKeys =
-    [
-        CatalogPermissions.ProductsImport, CatalogPermissions.DefinitionsImport, CatalogPermissions.EquivalenceImport,
-        CatalogPermissions.EquivalenceExceptionsImport, PartiesPermissions.PartiesImport, InventoryPermissions.BinsImport,
-        InventoryPermissions.OpeningStockImport,
-    ];
+    /// <summary>The menu's list (review 14, I1): the keys this class checks are the keys that open the "Excel" group.</summary>
+    private static readonly IReadOnlyList<string> ImportKeys = Otomasyon.Web.Ui.Layout.ExcelMenu.ImportKeys;
 
     private static readonly string[] ExportKeys =
     [
@@ -56,6 +52,16 @@ public sealed class ExcelPermissionTests(OtomasyonApiFactory factory) : IClassFi
             Assert.Equal(3, key.Split('.').Length);
             Assert.Equal(ImportKeys.Contains(key) ? [] : [StartingRoles.BranchManager], definition.DefaultRoles ?? []);
         }
+    }
+
+    [Fact]
+    public async Task Every_templates_import_key_opens_the_excel_menu_and_the_menu_names_no_other()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var templateKeys = scope.ServiceProvider.GetServices<Otomasyon.Infrastructure.Excel.IImportTemplate>().Select(t => t.ImportPermission).ToHashSet(StringComparer.Ordinal);
+
+        Assert.Equal(templateKeys.Order(StringComparer.Ordinal), ImportKeys.Order(StringComparer.Ordinal));
+        Assert.Equal(Templates.Select(t => t.Import).ToHashSet(StringComparer.Ordinal).Order(StringComparer.Ordinal), ImportKeys.Order(StringComparer.Ordinal));
     }
 
     [Theory]

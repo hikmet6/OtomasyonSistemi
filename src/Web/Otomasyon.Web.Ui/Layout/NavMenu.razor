@@ -148,13 +148,8 @@
 </AuthorizeView>
 
 @code {
-    /// <summary>The "Excel" group (issue 13): for whoever may import at least one list.</summary>
-    private static bool CanImport(System.Security.Claims.ClaimsPrincipal user) =>
-        new[]
-        {
-            CatalogPermissions.ProductsImport, CatalogPermissions.DefinitionsImport, CatalogPermissions.EquivalenceImport,
-            CatalogPermissions.EquivalenceExceptionsImport, PartiesPermissions.PartiesImport, InventoryPermissions.BinsImport,
-        }.Any(user.HasPermission);
+    /// <summary>The "Excel" group (issue 13): for whoever may import at least one list (<see cref="ExcelMenu.ImportKeys"/>).</summary>
+    private static bool CanImport(System.Security.Claims.ClaimsPrincipal user) => ExcelMenu.CanImport(user);
 
     /// <summary>Raf Sorgula needs both the bins and the stock view (issue 08).</summary>
     private static bool CanQueryBins(System.Security.Claims.ClaimsPrincipal user) =>
