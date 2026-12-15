@@ -217,11 +217,11 @@ public sealed class OpeningStockRulesTests
     }
 
     [Fact]
-    public void A_card_opened_earlier_on_another_shelf_is_a_warning_naming_the_first_five()
+    public void A_card_opened_earlier_on_another_shelf_of_the_location_is_a_warning_naming_the_first_five()
     {
         Assert.Equal(
-            "2 satırın kartı daha önce başka bir rafa açılışla yazılmış: 3. satır: 6204 2RS daha önce DEPO1 / AA70 rafına açılışla yazıldı; "
-            + "8. satır: 6305 daha önce DEPO1 / AB01 rafına açılışla yazıldı. Raf düzeltmesiyse eski raftaki miktarı Raf Sayımı ile sıfırlayın.",
+            "2 satırın kartı bu lokasyonda daha önce başka bir rafa açılışla yazılmış: 3. satır: 6204 2RS daha önce DEPO1 / AA70 rafına açılışla yazıldı; "
+            + "8. satır: 6305 daha önce DEPO1 / AB01 rafına açılışla yazıldı. İkisi de doğru olabilir; raf kodunu düzelttiyseniz önce eski rafı kontrol edin, yanlışsa Raf Sayımı ile düzeltin.",
             OpeningStockRules.OtherShelfWarning([(3, "6204 2RS", "DEPO1 / AA70"), (8, "6305", "DEPO1 / AB01")]));
         var many = Enumerable.Range(1, 7).Select(i => (i, "6004", "DEPO1 / AA01")).ToList();
         Assert.Contains("5. satır: 6004 daha önce DEPO1 / AA01 rafına açılışla yazıldı ve 2 satır daha.", OpeningStockRules.OtherShelfWarning(many), StringComparison.Ordinal);

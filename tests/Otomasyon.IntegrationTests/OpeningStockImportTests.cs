@@ -439,6 +439,20 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task A_card_opened_earlier_in_another_location_is_no_warning()
+    {
+        // Review F-2: a store and a depot are opened with separate files; the same card in both is the normal case.
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var store = await InventoryTestData.CreateBranchAsync(world.Admin, "M" + Guid.NewGuid().ToString("N")[..7].ToUpperInvariant());
+        Assert.Equal(1, (await world.Admin.ImportAsync(Key, ExcelTestData.Xlsx(Headers, Row(world, "6934 ZZ", "4", "AA01")))).Written);
+
+        var report = await world.Admin.TryAsync(Key, ExcelTestData.Xlsx(Headers, Row(world, "6934 ZZ", "2", "MA01", location: store.Code)));
+
+        Assert.True((1, 0) == (report.Created, report.Invalid), report.Describe());
+        Assert.DoesNotContain(report.Warnings, w => w.Contains("başka bir rafa", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Writing_a_changed_file_that_opens_a_pair_again_is_refused_and_writes_nothing()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

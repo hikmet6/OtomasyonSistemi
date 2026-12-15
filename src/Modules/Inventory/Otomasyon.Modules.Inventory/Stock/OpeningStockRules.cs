@@ -183,15 +183,16 @@ internal static class OpeningStockRules
     public const int ListedExamples = 5;
 
     /// <summary>
-    /// I-2: the rows whose card another import (or the seed) already opened on another shelf (row, full code, location /
-    /// shelf). Not an error (K1 is per card and shelf), but the likeliest correction of an opening is a mistyped shelf.
+    /// I-2, F-2: the rows whose card another import (or the seed) already opened on another shelf of the same location (row,
+    /// full code, location / shelf). Not an error (K1 is per card and shelf), but the likeliest correction of an opening is a
+    /// mistyped shelf; the advice says to check the old shelf first, never to zero it blindly.
     /// </summary>
     public static string OtherShelfWarning(IReadOnlyList<(int Row, string Designation, string Shelf)> rows)
     {
         var listed = string.Join("; ", rows.Take(ListedExamples).Select(r => $"{r.Row}. satır: {r.Designation.Trim()} daha önce {r.Shelf} rafına açılışla yazıldı"));
         var more = rows.Count > ListedExamples ? $" ve {rows.Count - ListedExamples} satır daha" : string.Empty;
-        return $"{rows.Count} satırın kartı daha önce başka bir rafa açılışla yazılmış: {listed}{more}. "
-            + "Raf düzeltmesiyse eski raftaki miktarı Raf Sayımı ile sıfırlayın.";
+        return $"{rows.Count} satırın kartı bu lokasyonda daha önce başka bir rafa açılışla yazılmış: {listed}{more}. "
+            + "İkisi de doğru olabilir; raf kodunu düzelttiyseniz önce eski rafı kontrol edin, yanlışsa Raf Sayımı ile düzeltin.";
     }
 
     /// <summary>The dry run's note on the affixes the dictionary lacks: token (cards), most cards first.</summary>

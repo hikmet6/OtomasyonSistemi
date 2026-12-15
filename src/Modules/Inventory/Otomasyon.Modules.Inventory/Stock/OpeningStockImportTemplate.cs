@@ -262,9 +262,10 @@ internal sealed class OpeningStockImportTemplate(
                 }
             }
 
-            // I-2: the card was opened on another shelf before; not an error, but a mistyped shelf corrected looks like this.
+            // I-2, F-2: the card was opened on another shelf of this location before; not an error, but a mistyped shelf
+            // corrected looks like this. Another location is the normal case (a store and a depot are opened separately).
             var elsewhere = plan.Existing is { } other && openings.TryGetValue(other.Id, out var earlier)
-                ? earlier.FirstOrDefault(o => o.BinId != bin?.Id)
+                ? earlier.FirstOrDefault(o => o.BranchId == branch?.Id && o.BinId != bin?.Id)
                 : null;
 
             // K2: the condition; where the card's tracking is unknown (the card is refused) only the name is checked.

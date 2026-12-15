@@ -231,7 +231,7 @@ public sealed class OpeningImportBenchmark(OtomasyonApiFactory factory) : IClass
         if (scenario.OpenedFirst > 0)
         {
             Assert.Contains(mixedRun.Issues, issue => issue.Message.StartsWith("Bu kart bu rafa daha önce", StringComparison.Ordinal));
-            Assert.Contains(dry.Warnings, warning => warning.StartsWith("200 satırın kartı daha önce başka bir rafa", StringComparison.Ordinal));
+            Assert.Contains(dry.Warnings, warning => warning.StartsWith("200 satırın kartı bu lokasyonda daha önce başka bir rafa", StringComparison.Ordinal));
         }
     }
 
