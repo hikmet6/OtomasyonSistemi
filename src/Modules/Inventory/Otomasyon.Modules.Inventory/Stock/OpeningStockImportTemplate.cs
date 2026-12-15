@@ -101,7 +101,7 @@ internal sealed class OpeningStockImportTemplate(
         "Kod sütunlarını (Tam kod, Ana kod, Raf kodu) Metin biçiminde tutun: Excel 6004-1 gibi kodları tarihe çevirebilir.",
     ];
 
-    public Task<IReadOnlyList<ExcelColumn>> ColumnsAsync(IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ExcelColumn>> ColumnsAsync(IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
     {
         // K3: a wrong opening date stops the run before the file is read (400), as a wrong category does for base codes.
         var (date, problem) = OpeningDate(parameters.GetValueOrDefault(OpeningDateParameter), Today());
@@ -111,16 +111,23 @@ internal sealed class OpeningStockImportTemplate(
         }
 
         openingDate = date;
-        return Task.FromResult(Columns);
+
+        // The locations, for Partition (it groups rows by the location they name, M-2).
+        branchList ??= await branches.ListAsync(cancellationToken);
+        return Columns;
     }
 
     /// <summary>
-    /// One location per part (its text as written, folded), in the order locations first appear, at most 500 rows each;
-    /// every row number is mapped to its part's number, the second half of the part's idempotency key (K9).
+    /// One location per part, in the order locations first appear, at most 500 rows each; every row number is mapped to
+    /// its part's number, the second half of the part's idempotency key (K9). Rows are grouped by the location their text
+    /// names (code first, then name), so "SUBE" (a code) and "Şube" (another location's name) are two parts (M-2); a text
+    /// naming no location, or a name two locations share, is a group of its own (folded) whose rows are refused.
     /// </summary>
     public IEnumerable<IReadOnlyList<ExcelRow>> Partition(IReadOnlyList<ExcelRow> rows)
     {
-        var parts = rows.GroupBy(row => SearchText.Fold(row[LocationColumn]), StringComparer.Ordinal)
+        var parts = rows.GroupBy(row => ResolveLocation(row[LocationColumn]).Branch is { } branch
+                ? "L:" + branch.Id.ToString("N")
+                : "T:" + SearchText.Fold(row[LocationColumn]), StringComparer.Ordinal)
             .SelectMany(group => group.Chunk(BatchSize))
             .ToList();
         partOf.Clear();
@@ -565,17 +572,40 @@ internal sealed class OpeningStockImportTemplate(
     private DateOnly Today() => IstanbulTime.DayOf(clock.GetUtcNow());
 
     /// <summary>
-    /// The location a part names (K6): by code, else by name (folded); a name two locations share is refused. The user
+    /// The location a part names (<see cref="ResolveLocation"/>; every row of a part names the same one, M-2). The user
     /// needs İşlem access there, as the posting does.
     /// </summary>
     private async Task<(BranchInfo? Branch, string? Problem)> LocationAsync(string text, CancellationToken cancellationToken)
+    {
+        branchList ??= await branches.ListAsync(cancellationToken);
+        var (branch, problem) = ResolveLocation(text);
+        if (branch is null)
+        {
+            return (null, problem);
+        }
+
+        if (!operate.TryGetValue(branch.Id, out var can))
+        {
+            can = await access.CanOperateAsync(branch.Id, cancellationToken);
+            operate[branch.Id] = can;
+        }
+
+        return can ? (branch, null) : (null, StockPosting.NoAccessMessage);
+    }
+
+    /// <summary>The location a text names (K6): by code, else by name (folded); a name two locations share is refused.</summary>
+    private (BranchInfo? Branch, string? Problem) ResolveLocation(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
             return (null, "Lokasyon gerekli.");
         }
 
-        branchList ??= await branches.ListAsync(cancellationToken);
+        if (branchList is null)
+        {
+            return (null, $"Lokasyon bulunamadı: '{text.Trim()}' (Lokasyonlar ekranındaki kodu ya da adı yazın).");
+        }
+
         var code = ExcelValue.Upper(text);
         var branch = branchList.FirstOrDefault(b => string.Equals(b.Code.ToUpperInvariant(), code, StringComparison.Ordinal));
         if (branch is null)
@@ -589,17 +619,8 @@ internal sealed class OpeningStockImportTemplate(
             branch = named.FirstOrDefault();
         }
 
-        if (branch is null)
-        {
-            return (null, $"Lokasyon bulunamadı: '{text.Trim()}' (Lokasyonlar ekranındaki kodu ya da adı yazın).");
-        }
-
-        if (!operate.TryGetValue(branch.Id, out var can))
-        {
-            can = await access.CanOperateAsync(branch.Id, cancellationToken);
-            operate[branch.Id] = can;
-        }
-
-        return can ? (branch, null) : (null, StockPosting.NoAccessMessage);
+        return branch is null
+            ? (null, $"Lokasyon bulunamadı: '{text.Trim()}' (Lokasyonlar ekranındaki kodu ya da adı yazın).")
+            : (branch, null);
     }
 }

@@ -395,6 +395,31 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task Rows_naming_two_locations_whose_texts_fold_alike_are_posted_each_to_its_own_location()
+    {
+        var world = await StockWorld.CreateAsync(factory, true);
+        var tail = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var byCode = await CreateBranchAsync(world.Admin, "SB" + tail, name: CatalogTestData.NewName("Depo"));
+        var byName = await CreateBranchAsync(world.Admin, "N" + Guid.NewGuid().ToString("N")[..7].ToUpperInvariant(), name: "Şb" + tail.ToLowerInvariant());
+
+        // "Şb…" is the second location's name and "SB…" the first one's code: one folded text, two locations.
+        var report = await world.Admin.ImportAsync(Key, ExcelTestData.Xlsx(
+            Headers,
+            Row(world, "6990", "2", "AA01", location: byName.Name),
+            Row(world, "6991", "3", "AA01", location: byCode.Code)));
+
+        Assert.True(report.Written == 2, report.Stopped + report.Describe());
+        Assert.Equal((2m, 3m), (await BranchQuantityAsync(byName.Id), await BranchQuantityAsync(byCode.Id)));
+    }
+
+    private async Task<decimal> BranchQuantityAsync(Guid branchId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().StockQuants
+            .Where(q => q.BranchId == branchId).SumAsync(q => q.Quantity, Ct);
+    }
+
+    [Fact]
     public async Task The_same_file_after_its_opening_was_reversed_is_refused_with_the_way_to_write_it_again()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
