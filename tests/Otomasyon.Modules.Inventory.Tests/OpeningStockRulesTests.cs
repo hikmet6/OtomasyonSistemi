@@ -211,6 +211,16 @@ public sealed class OpeningStockRulesTests
     }
 
     [Fact]
+    public void A_receipt_date_before_2000_is_a_warning_not_an_error()
+    {
+        Assert.True(OpeningStockRules.IsVeryOld(new DateOnly(1999, 12, 31)));
+        Assert.False(OpeningStockRules.IsVeryOld(new DateOnly(2000, 1, 1)));
+        Assert.Equal(
+            "2 satırda giriş tarihi 01.01.2000'den önce: 4, 6. satır. Yazım hatası olabilir; tarih doğruysa böyle yazılır.",
+            OpeningStockRules.VeryOldDateWarning([4, 6]));
+    }
+
+    [Fact]
     public void Rows_of_lot_tracked_cards_are_a_warning_that_the_opening_has_no_lot() =>
         Assert.Equal("2 satırın kartı lot takipli; açılış lotsuz yazılır: 3, 9. satır.", OpeningStockRules.LotWarning([3, 9]));
 

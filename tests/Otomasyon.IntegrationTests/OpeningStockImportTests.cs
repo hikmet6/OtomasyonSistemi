@@ -395,6 +395,21 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task A_very_old_receipt_date_is_a_warning_and_a_shelf_the_import_opens_says_so_in_its_note()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+
+        var report = await world.Admin.ImportAsync(Key, ExcelTestData.Xlsx(
+            Headers, Row(world, "6945", "1", "AA01", date: "01.09.1999"), Row(world, "6946", "1", "ZN01", date: "01.09.2006")));
+
+        Assert.True(report.Written == 2, report.Stopped + report.Describe());
+        Assert.Contains(OpeningStockRules.VeryOldDateWarning([2]), report.Warnings);
+        var bins = await ListAsync(world.Admin, world.Branch.Id);
+        Assert.Equal(OpeningStockImportTemplate.ShelfNote, bins.Single(b => b.Code == "ZN01").Note);
+        Assert.Null(bins.Single(b => b.Code == "AA01").Note);
+    }
+
+    [Fact]
     public async Task A_lot_tracked_card_is_written_without_a_lot_and_said_so()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

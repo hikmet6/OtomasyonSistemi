@@ -36,6 +36,9 @@ internal sealed class OpeningStockImportTemplate(
     public const string SamePartMessage = "Aynı parçadaki başka bir satır yazılamadı; parça yazılmadı.";
     public const string EquivalenceNote = "Eşdeğerlik anahtarları arka planda hesaplanıyor.";
 
+    /// <summary>Review 14, platform N5: the note on a shelf the import opened, so the Raflar screen tells it from one made by hand.</summary>
+    public const string ShelfNote = "Açılış aktarımı";
+
     /// <summary>
     /// M-3: the part was written and then reversed. Its idempotency key stays taken, so the same file cannot write it
     /// again; a corrected file is another import and may (K1 does not count a reversed opening).
@@ -70,6 +73,7 @@ internal sealed class OpeningStockImportTemplate(
     private readonly List<(int Row, string Written, string Read)> baseCodes = [];
     private readonly List<(int Row, string Designation, string Shelf)> otherShelves = [];
     private readonly List<int> lotRows = [];
+    private readonly List<int> veryOldRows = [];
     private readonly Dictionary<string, HashSet<string>> undefinedAffixes = new(StringComparer.Ordinal);
     private IReadOnlyList<BranchInfo>? branchList;
     private IReadOnlyList<StorageConditionInfo>? conditions;
@@ -301,6 +305,11 @@ internal sealed class OpeningStockImportTemplate(
                 lotRows.Add(row.Number);
             }
 
+            if (IsVeryOld(receiptDate))
+            {
+                veryOldRows.Add(row.Number);
+            }
+
             if (elsewhere is not null)
             {
                 otherShelves.Add((row.Number, row[DesignationColumn], $"{BranchCodeOf(elsewhere.BranchId)} / {elsewhere.BinCode}"));
@@ -390,6 +399,11 @@ internal sealed class OpeningStockImportTemplate(
         {
             context.AddWarning(LotWarning(lotRows));
         }
+
+        if (veryOldRows.Count > 0)
+        {
+            context.AddWarning(VeryOldDateWarning(veryOldRows));
+        }
     }
 
     /// <summary>
@@ -414,7 +428,7 @@ internal sealed class OpeningStockImportTemplate(
 
         var branchId = plans[0]!.BranchId;
         var codes = plans.Select(p => p!.ShelfCode).Distinct(StringComparer.Ordinal).ToList();
-        var shelves = await binWriter.CreateManyAsync(branchId, [.. codes], null, dryRun: false, cancellationToken);
+        var shelves = await binWriter.CreateManyAsync(branchId, [.. codes], ShelfNote, dryRun: false, cancellationToken);
         if (shelves.Error is { } shelfError)
         {
             return Refuse(part, ShelfColumn, shelfError.Message ?? "Raflar açılamadı; yeniden deneyin.");

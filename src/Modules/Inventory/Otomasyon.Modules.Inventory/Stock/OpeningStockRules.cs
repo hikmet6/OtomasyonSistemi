@@ -129,6 +129,16 @@ internal static class OpeningStockRules
         return $"{rows.Count} satırda Ana kod, Tam koddan okunanla uyuşmuyor: {listed}{more}; kart tam koddan okunan ana kodla açılır.";
     }
 
+    /// <summary>
+    /// Review 14, platform N3: a receipt date before 2000 is legal (old stock) but more likely a typo (a number cell <c>1</c>
+    /// reads as 31.12.1899), and FIFO would treat it as the oldest batch: a warning, not an error.
+    /// </summary>
+    public static bool IsVeryOld(DateOnly date) => date < new DateOnly(2000, 1, 1);
+
+    /// <summary>The bulk warning for the rows whose receipt date <see cref="IsVeryOld"/>.</summary>
+    public static string VeryOldDateWarning(IReadOnlyList<int> rows) =>
+        $"{rows.Count} satırda giriş tarihi 01.01.2000'den önce: {RowList(rows)}. Yazım hatası olabilir; tarih doğruysa böyle yazılır.";
+
     /// <summary>M-4: the rows of lot-tracked cards; the opening has no lot column, so their batches have no lot.</summary>
     public static string LotWarning(IReadOnlyList<int> rows) =>
         $"{rows.Count} satırın kartı lot takipli; açılış lotsuz yazılır: {RowList(rows)}.";
