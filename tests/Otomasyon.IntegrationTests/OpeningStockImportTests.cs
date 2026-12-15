@@ -373,6 +373,20 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task A_lot_tracked_card_is_written_without_a_lot_and_said_so()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var lot = await world.BearingAsync("6940 LOT", tracking: TrackingType.Lot);
+
+        var report = await world.Admin.ImportAsync(Key, ExcelTestData.Xlsx(Headers, Row(world, "6941", "1", "AA01"), Row(world, lot.Designation, "2", "AA01")));
+
+        Assert.True(report.Written == 2, report.Stopped + report.Describe());
+        Assert.Contains(OpeningStockRules.LotWarning([3]), report.Warnings);
+        var quant = Assert.Single(await world.QuantsAsync(lot.Id));
+        Assert.Null((await world.BatchAsync(quant.BatchId)).LotNo);
+    }
+
+    [Fact]
     public async Task A_card_opened_earlier_on_another_shelf_passes_with_a_warning_naming_that_shelf()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

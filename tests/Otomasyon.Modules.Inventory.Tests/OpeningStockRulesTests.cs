@@ -210,6 +210,10 @@ public sealed class OpeningStockRulesTests
     }
 
     [Fact]
+    public void Rows_of_lot_tracked_cards_are_a_warning_that_the_opening_has_no_lot() =>
+        Assert.Equal("2 satırın kartı lot takipli; açılış lotsuz yazılır: 3, 9. satır.", OpeningStockRules.LotWarning([3, 9]));
+
+    [Fact]
     public void Undefined_affixes_are_listed_with_their_card_counts()
     {
         Assert.Equal(

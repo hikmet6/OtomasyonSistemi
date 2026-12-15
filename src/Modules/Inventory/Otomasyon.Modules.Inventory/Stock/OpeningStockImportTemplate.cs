@@ -69,6 +69,7 @@ internal sealed class OpeningStockImportTemplate(
     private readonly List<int> ignoredConditions = [];
     private readonly List<(int Row, string Written, string Read)> baseCodes = [];
     private readonly List<(int Row, string Designation, string Shelf)> otherShelves = [];
+    private readonly List<int> lotRows = [];
     private readonly Dictionary<string, HashSet<string>> undefinedAffixes = new(StringComparer.Ordinal);
     private IReadOnlyList<BranchInfo>? branchList;
     private IReadOnlyList<StorageConditionInfo>? conditions;
@@ -294,6 +295,11 @@ internal sealed class OpeningStockImportTemplate(
                 baseCodes.Add((row.Number, row[BaseCodeColumn].Trim(), plan.DerivedBaseCode!));
             }
 
+            if (plan.Existing is { TrackingType: TrackingType.Lot })
+            {
+                lotRows.Add(row.Number);
+            }
+
             if (elsewhere is not null)
             {
                 otherShelves.Add((row.Number, row[DesignationColumn], $"{BranchCodeOf(elsewhere.BranchId)} / {elsewhere.BinCode}"));
@@ -377,6 +383,11 @@ internal sealed class OpeningStockImportTemplate(
         if (otherShelves.Count > 0)
         {
             context.AddWarning(OtherShelfWarning(otherShelves));
+        }
+
+        if (lotRows.Count > 0)
+        {
+            context.AddWarning(LotWarning(lotRows));
         }
     }
 

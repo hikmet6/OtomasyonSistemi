@@ -129,6 +129,10 @@ internal static class OpeningStockRules
         return $"{rows.Count} satırda Ana kod, Tam koddan okunanla uyuşmuyor: {listed}{more}; kart tam koddan okunan ana kodla açılır.";
     }
 
+    /// <summary>M-4: the rows of lot-tracked cards; the opening has no lot column, so their batches have no lot.</summary>
+    public static string LotWarning(IReadOnlyList<int> rows) =>
+        $"{rows.Count} satırın kartı lot takipli; açılış lotsuz yazılır: {RowList(rows)}.";
+
     /// <summary>How many examples a warning that names cards and shelves lists.</summary>
     public const int ListedExamples = 5;
 
