@@ -373,6 +373,21 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task A_card_opened_earlier_on_another_shelf_passes_with_a_warning_naming_that_shelf()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        Assert.Equal(2, (await world.Admin.ImportAsync(Key, ExcelTestData.Xlsx(
+            Headers, Row(world, "6931 ZZ", "18", "AA70"), Row(world, "6932", "1", "AA01")))).Written);
+
+        // The shelf was mistyped: the corrected file names AA07 for the first card; 6933 is new.
+        var report = await world.Admin.TryAsync(Key, ExcelTestData.Xlsx(
+            Headers, Row(world, "6931 ZZ", "18", "AA07"), Row(world, "6933", "1", "AA01")));
+
+        Assert.True((2, 0) == (report.Created, report.Invalid), report.Describe());
+        Assert.Contains(OpeningStockRules.OtherShelfWarning([(2, "6931 ZZ", $"{world.Branch.Code} / AA70")]), report.Warnings);
+    }
+
+    [Fact]
     public async Task A_reversed_opening_does_not_hold_the_pair_and_the_seeds_opening_does()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");

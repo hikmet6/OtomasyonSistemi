@@ -68,6 +68,7 @@ internal sealed class OpeningStockImportTemplate(
     private readonly OpeningTally tally = new();
     private readonly List<int> ignoredConditions = [];
     private readonly List<(int Row, string Written, string Read)> baseCodes = [];
+    private readonly List<(int Row, string Designation, string Shelf)> otherShelves = [];
     private readonly Dictionary<string, HashSet<string>> undefinedAffixes = new(StringComparer.Ordinal);
     private IReadOnlyList<BranchInfo>? branchList;
     private IReadOnlyList<StorageConditionInfo>? conditions;
@@ -189,11 +190,7 @@ internal sealed class OpeningStockImportTemplate(
             [.. part.Select(row => new OpeningCardRequest(row[BrandColumn], row[CategoryColumn], row[DesignationColumn], row[UnitColumn], row[BaseCodeColumn]))],
             cancellationToken);
 
-        var openedPairs = await OpenedPairsAsync(
-            context.ImportId,
-            [.. plans.Select(p => p.Existing?.Id).OfType<Guid>().Distinct()],
-            [.. bins.Values.Select(b => b.Id)],
-            cancellationToken);
+        var openings = await OpeningsAsync(context.ImportId, [.. plans.Select(p => p.Existing?.Id).OfType<Guid>().Distinct()], cancellationToken);
 
         var outcomes = new ImportOutcome[part.Count];
         for (var i = 0; i < part.Count; i++)
@@ -255,12 +252,17 @@ internal sealed class OpeningStockImportTemplate(
                 {
                     Refuse(ShelfColumn, locked);
                 }
-                else if (plan.Existing is { } known && openedPairs.TryGetValue((known.Id, bin.Id), out var openedOn))
+                else if (plan.Existing is { } known && openings.GetValueOrDefault(known.Id)?.FirstOrDefault(o => o.BinId == bin.Id) is { } opened)
                 {
                     // K1: another opening (another file, or the seed) already put this card on this shelf.
-                    Refuse(DesignationColumn, AlreadyOpened(branch.Code, bin.Code, openedOn));
+                    Refuse(DesignationColumn, AlreadyOpened(branch.Code, bin.Code, opened.Day));
                 }
             }
+
+            // I-2: the card was opened on another shelf before; not an error, but a mistyped shelf corrected looks like this.
+            var elsewhere = plan.Existing is { } other && openings.TryGetValue(other.Id, out var earlier)
+                ? earlier.FirstOrDefault(o => o.BinId != bin?.Id)
+                : null;
 
             // K2: the condition; where the card's tracking is unknown (the card is refused) only the name is checked.
             var condition = Condition(row[ConditionColumn], plan.Problem is not null || plan.TracksStorageCondition, conditions);
@@ -290,6 +292,11 @@ internal sealed class OpeningStockImportTemplate(
             if (plan.BaseCodeDiffers)
             {
                 baseCodes.Add((row.Number, row[BaseCodeColumn].Trim(), plan.DerivedBaseCode!));
+            }
+
+            if (elsewhere is not null)
+            {
+                otherShelves.Add((row.Number, row[DesignationColumn], $"{BranchCodeOf(elsewhere.BranchId)} / {elsewhere.BinCode}"));
             }
 
             foreach (var affix in plan.UndefinedAffixes)
@@ -365,6 +372,11 @@ internal sealed class OpeningStockImportTemplate(
         if (baseCodes.Count > 0)
         {
             context.AddWarning(BaseCodeWarning(baseCodes));
+        }
+
+        if (otherShelves.Count > 0)
+        {
+            context.AddWarning(OtherShelfWarning(otherShelves));
         }
     }
 
@@ -459,36 +471,38 @@ internal sealed class OpeningStockImportTemplate(
     }
 
     /// <summary>
-    /// K1: the (card, shelf) pairs among these that an opening balance of another import (or the seed) put stock on, with
-    /// the day it was written. An opening that was reversed does not count; this import's own earlier parts do not either.
+    /// The shelves an opening balance of another import (or the seed) put these cards on, earliest first, with the day it
+    /// was written: K1 refuses a row on one of them, I-2 warns about a row on another. An opening that was reversed does not
+    /// count; this import's own earlier parts do not either.
     /// </summary>
-    private async Task<Dictionary<(Guid ProductId, Guid BinId), DateOnly>> OpenedPairsAsync(
-        Guid importId, List<Guid> productIds, List<Guid> binIds, CancellationToken cancellationToken)
+    private async Task<Dictionary<Guid, List<Opening>>> OpeningsAsync(Guid importId, List<Guid> productIds, CancellationToken cancellationToken)
     {
-        var pairs = new Dictionary<(Guid, Guid), DateOnly>();
-        if (productIds.Count == 0 || binIds.Count == 0)
+        if (productIds.Count == 0)
         {
-            return pairs;
+            return [];
         }
 
         var rows = await (
                 from line in db.StockMovementLines
                 join movement in db.StockMovements on line.MovementId equals movement.Id
+                join bin in db.Bins on line.ToBinId equals bin.Id
                 where movement.Kind == MovementKind.OpeningBalance
                       && !(movement.DocumentKind == DocumentKind.OpeningImport && movement.DocumentId == importId)
                       && productIds.Contains(line.ProductId)
-                      && line.ToBinId != null && binIds.Contains(line.ToBinId.Value)
                       && !db.StockMovements.Any(reversal => reversal.ReversesMovementId == movement.Id)
-                select new { line.ProductId, BinId = line.ToBinId!.Value, movement.CreatedAt })
+                select new { line.ProductId, BinId = bin.Id, bin.Code, bin.BranchId, movement.CreatedAt })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
-        foreach (var row in rows.OrderBy(r => r.CreatedAt))
-        {
-            pairs.TryAdd((row.ProductId, row.BinId), IstanbulTime.DayOf(row.CreatedAt));
-        }
-
-        return pairs;
+        return rows.OrderBy(r => r.CreatedAt)
+            .GroupBy(r => r.ProductId)
+            .ToDictionary(
+                card => card.Key,
+                card => card.DistinctBy(r => r.BinId).Select(r => new Opening(r.BinId, r.Code, r.BranchId, IstanbulTime.DayOf(r.CreatedAt))).ToList());
     }
+
+    /// <summary>The code of a location the list knows (for a warning); the id when it does not.</summary>
+    private string BranchCodeOf(Guid branchId) =>
+        branchList?.FirstOrDefault(b => b.Id == branchId)?.Code ?? branchId.ToString();
 
     /// <summary>
     /// The parts this import has posted, by part number, read once per run by the whole identity of the opening (company,
@@ -566,6 +580,9 @@ internal sealed class OpeningStockImportTemplate(
     /// it was written with (M-5).
     /// </summary>
     private sealed record WrittenPart(int Lines, bool Reversed, DateOnly? OpeningDate);
+
+    /// <summary>A shelf another opening put a card on (K1, I-2): the bin, its code and location, the day it was written.</summary>
+    private sealed record Opening(Guid BinId, string BinCode, Guid BranchId, DateOnly Day);
 
     private sealed record ShelfRow(Guid Id, string Code, BinKind Kind, bool IsActive, Guid? CountLockId);
 

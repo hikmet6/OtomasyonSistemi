@@ -129,6 +129,21 @@ internal static class OpeningStockRules
         return $"{rows.Count} satırda Ana kod, Tam koddan okunanla uyuşmuyor: {listed}{more}; kart tam koddan okunan ana kodla açılır.";
     }
 
+    /// <summary>How many examples a warning that names cards and shelves lists.</summary>
+    public const int ListedExamples = 5;
+
+    /// <summary>
+    /// I-2: the rows whose card another import (or the seed) already opened on another shelf (row, full code, location /
+    /// shelf). Not an error (K1 is per card and shelf), but the likeliest correction of an opening is a mistyped shelf.
+    /// </summary>
+    public static string OtherShelfWarning(IReadOnlyList<(int Row, string Designation, string Shelf)> rows)
+    {
+        var listed = string.Join("; ", rows.Take(ListedExamples).Select(r => $"{r.Row}. satır: {r.Designation.Trim()} daha önce {r.Shelf} rafına açılışla yazıldı"));
+        var more = rows.Count > ListedExamples ? $" ve {rows.Count - ListedExamples} satır daha" : string.Empty;
+        return $"{rows.Count} satırın kartı daha önce başka bir rafa açılışla yazılmış: {listed}{more}. "
+            + "Raf düzeltmesiyse eski raftaki miktarı Raf Sayımı ile sıfırlayın.";
+    }
+
     /// <summary>The dry run's note on the affixes the dictionary lacks: token (cards), most cards first.</summary>
     public static string UndefinedAffixesNote(IReadOnlyDictionary<string, int> cardsByToken)
     {
