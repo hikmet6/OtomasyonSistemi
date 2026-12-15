@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -52,6 +53,45 @@ public sealed class OpeningStockResumeTests(PostingProbeApiFactory factory) : IC
         Assert.Equal((0, 1500), (again.Written, again.Unchanged));
         Assert.Equal(total, await QuantityAsync(world.Branch.Id));
         Assert.Equal(1500, await LedgerLinesAsync(finished.ImportId));
+    }
+
+    [Fact]
+    public async Task A_resume_on_another_day_writes_blank_dates_with_the_opening_date_of_the_parts_written()
+    {
+        var world = await StockWorld.CreateAsync(factory, true);
+        var rows = Enumerable.Range(0, 1000).Select(i => new[]
+        {
+            world.Brand.Name, world.Bearings.CodePrefix, $"9{i % 40:D3}", "1", world.Piece.Name, $"R{i % 10:D2}", world.Branch.Code,
+        }).ToArray();
+        var file = ExcelTestData.Xlsx(Headers, rows);
+        var today = Otomasyon.SharedKernel.IstanbulTime.DayOf(DateTimeOffset.UtcNow);
+        var started = today.AddDays(-10);
+
+        factory.Probe.Next(_ =>
+        {
+            factory.Probe.Next(_ => throw new InvalidOperationException("Parça 2 yazılırken düştü."));
+            return Task.CompletedTask;
+        });
+        var stopped = await world.Admin.ImportAsync("acilis-stogu", file, $"&openingDate={started:yyyy-MM-dd}");
+        var dry = await world.Admin.TryAsync("acilis-stogu", file, $"&openingDate={today:yyyy-MM-dd}");
+        var finished = await world.Admin.ImportAsync("acilis-stogu", file, $"&openingDate={today:yyyy-MM-dd}");
+
+        Assert.Equal(500, stopped.Written);
+        var day = started.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+        var carried = OpeningStockImportTemplate.ResumedDateNote(started, today);
+        Assert.Contains(carried, dry.Notes);
+        Assert.Contains($"Açılış tarihi {day}: Giriş tarihi boş satırlara yazılır.", dry.Notes);
+        Assert.True((500, null) == (finished.Written, finished.Stopped), finished.Stopped + finished.Describe());
+        Assert.Contains(carried, finished.Notes);
+        Assert.Equal([started], await ReceiptDatesAsync(finished.ImportId));
+    }
+
+    private async Task<List<DateOnly>> ReceiptDatesAsync(Guid importId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        return await db.Batches.Where(b => b.SourceDocumentKind == DocumentKind.OpeningImport && b.SourceDocumentId == importId)
+            .Select(b => b.ReceiptDate).Distinct().ToListAsync(Ct);
     }
 
     private async Task<decimal> QuantityAsync(Guid branchId)

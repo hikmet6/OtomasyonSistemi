@@ -44,6 +44,18 @@ internal sealed class OpeningStockImportTemplate(
         "Bu satır bu dosyayla yazılmış, sonra ters kayıtla geri alınmış; aynı dosya yeniden yazılamaz. Düzeltilmiş dosyayı yükleyin "
         + "(değişen dosya yeni bir aktarımdır ve geri alınan satırları yeniden yazabilir).";
 
+    /// <summary>
+    /// M-5: the note on every part's movement that keeps the opening date it was written with, so a resume writes the
+    /// rest with the same date (read back by <see cref="WrittenPartsAsync"/>).
+    /// </summary>
+    public const string OpeningDateNotePrefix = "Açılış tarihi: ";
+
+    /// <summary>M-5: a resume takes the opening date of the parts written, not the one on the screen.</summary>
+    public static string ResumedDateNote(DateOnly written, DateOnly asked) =>
+        string.Create(CultureInfo.InvariantCulture,
+            $"Bu aktarımın yazılmış satırları {written:dd.MM.yyyy} açılış tarihiyle yazıldı; kalan satırlardan Giriş tarihi boş olanlara da "
+            + $"{written:dd.MM.yyyy} yazılır (ekranda seçilen {asked:dd.MM.yyyy} kullanılmaz).");
+
     /// <summary>I-1: this import's written parts are not the parts the file makes now (the server was updated meanwhile).</summary>
     public const string ResumeMismatchMessage =
         "Bu dosyanın bir kısmı daha önce başka bir parça düzeniyle yazılmış (sunucu bu arada güncellenmiş olabilir); aynı dosya kaldığı yerden "
@@ -60,6 +72,7 @@ internal sealed class OpeningStockImportTemplate(
     private IReadOnlyList<BranchInfo>? branchList;
     private IReadOnlyList<StorageConditionInfo>? conditions;
     private DateOnly openingDate;
+    private string? resumedDateNote;
     private readonly Dictionary<int, RowPlan> rowPlans = [];
     private int openedShelves;
 
@@ -298,6 +311,11 @@ internal sealed class OpeningStockImportTemplate(
     public Task ValidatedAsync(ImportContext context, CancellationToken cancellationToken)
     {
         context.AddNote(string.Create(CultureInfo.InvariantCulture, $"Açılış tarihi {openingDate:dd.MM.yyyy}: Giriş tarihi boş satırlara yazılır."));
+        if (resumedDateNote is not null)
+        {
+            context.AddNote(resumedDateNote);
+        }
+
         AddWarnings(context);
 
         // What would be opened is the dry run's news; the write reports what it opened (WrittenAsync).
@@ -396,7 +414,7 @@ internal sealed class OpeningStockImportTemplate(
             To: new StockTarget(binIds[p.ShelfCode], p.ConditionId),
             Batch: new NewBatch(p.ReceiptDate, SourceDocument: source))).ToList();
         var outcome = await posting.PostAsync(
-            new PostingRequest(MovementKind.OpeningBalance, lines, PartKey(context.ImportId, partOf[part[0].Number]), Document: source),
+            new PostingRequest(MovementKind.OpeningBalance, lines, PartKey(context.ImportId, partOf[part[0].Number]), Document: source, Note: OpeningDateNote()),
             new PostingActor(userId),
             cancellationToken);
         if (outcome.Posted is { } posted)
@@ -481,7 +499,7 @@ internal sealed class OpeningStockImportTemplate(
         var movements = await db.StockMovements.AsNoTracking()
             .Where(m => m.CompanyId == context.CompanyId && m.DocumentKind == DocumentKind.OpeningImport && m.DocumentId == importId
                         && m.Kind == MovementKind.OpeningBalance)
-            .Select(m => new { m.IdempotencyKey, Lines = m.Lines.Count, Reversed = db.StockMovements.Any(r => r.ReversesMovementId == m.Id) })
+            .Select(m => new { m.IdempotencyKey, m.Note, Lines = m.Lines.Count, Reversed = db.StockMovements.Any(r => r.ReversesMovementId == m.Id) })
             .ToListAsync(cancellationToken);
         var keys = Enumerable.Range(0, partSizes.Count).ToDictionary(n => PartKey(importId, n), StringComparer.Ordinal);
         var parts = new Dictionary<int, WrittenPart>();
@@ -492,12 +510,29 @@ internal sealed class OpeningStockImportTemplate(
                 throw new ImportFileException(ResumeMismatchMessage);
             }
 
-            parts[partNo] = new WrittenPart(movement.Lines, movement.Reversed);
+            parts[partNo] = new WrittenPart(movement.Lines, movement.Reversed, OpeningDateOf(movement.Note));
+        }
+
+        // M-5: a resume writes blank dates with the date the written parts got, whatever the screen says now.
+        if (parts.Values.Select(p => p.OpeningDate).FirstOrDefault(d => d is not null) is { } first && first != openingDate)
+        {
+            resumedDateNote = ResumedDateNote(first, openingDate);
+            openingDate = first;
         }
 
         writtenParts = parts;
         return parts;
     }
+
+    /// <summary>The opening date a part's note keeps (<see cref="OpeningDateNotePrefix"/>), if it has one.</summary>
+    private static DateOnly? OpeningDateOf(string? note) =>
+        note is not null && note.StartsWith(OpeningDateNotePrefix, StringComparison.Ordinal)
+        && DateOnly.TryParseExact(note[OpeningDateNotePrefix.Length..], "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
+
+    private string OpeningDateNote() =>
+        OpeningDateNotePrefix + openingDate.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
 
     private static List<ImportOutcome> Refuse(IReadOnlyList<ExcelRow> part, string column, string message) =>
         [.. part.Select(_ => ImportOutcome.Invalid(column, message))];
@@ -518,8 +553,11 @@ internal sealed class OpeningStockImportTemplate(
     private sealed record RowPlan(
         Guid BranchId, string ShelfCode, OpeningCardRequest Card, Guid? UnitId, decimal Quantity, Guid? ConditionId, DateOnly ReceiptDate);
 
-    /// <summary>A part this import posted: its ledger lines (one per row), and whether it was reversed since (M-3).</summary>
-    private sealed record WrittenPart(int Lines, bool Reversed);
+    /// <summary>
+    /// A part this import posted: its ledger lines (one per row), whether it was reversed since (M-3) and the opening date
+    /// it was written with (M-5).
+    /// </summary>
+    private sealed record WrittenPart(int Lines, bool Reversed, DateOnly? OpeningDate);
 
     private sealed record ShelfRow(Guid Id, string Code, BinKind Kind, bool IsActive, Guid? CountLockId);
 
