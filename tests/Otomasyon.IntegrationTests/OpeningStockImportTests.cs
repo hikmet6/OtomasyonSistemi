@@ -395,6 +395,21 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task The_same_file_after_its_opening_was_reversed_is_refused_with_the_way_to_write_it_again()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var file = ExcelTestData.Xlsx(Headers, Row(world, "6980", "4", "AA01"), Row(world, "6981", "2", "AA01"));
+        var first = await world.Admin.ImportAsync(Key, file);
+        var (movements, _) = await LedgerAsync(first.ImportId);
+        Assert.True((await world.ReverseAsync(Assert.Single(movements).Id, "Açılış yanlış dosyayla yazıldı")).Succeeded);
+
+        var again = await world.Admin.TryAsync(Key, file);
+
+        Assert.True((0, 0, 2) == (again.Created, again.Unchanged, again.Invalid), again.Describe());
+        Assert.All(again.Issues, i => Assert.Equal(OpeningStockImportTemplate.ReversedPartMessage, i.Message));
+    }
+
+    [Fact]
     public async Task Another_movement_carrying_a_parts_key_does_not_make_the_part_written()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

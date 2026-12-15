@@ -36,6 +36,14 @@ internal sealed class OpeningStockImportTemplate(
     public const string SamePartMessage = "Aynı parçadaki başka bir satır yazılamadı; parça yazılmadı.";
     public const string EquivalenceNote = "Eşdeğerlik anahtarları arka planda hesaplanıyor.";
 
+    /// <summary>
+    /// M-3: the part was written and then reversed. Its idempotency key stays taken, so the same file cannot write it
+    /// again; a corrected file is another import and may (K1 does not count a reversed opening).
+    /// </summary>
+    public const string ReversedPartMessage =
+        "Bu satır bu dosyayla yazılmış, sonra ters kayıtla geri alınmış; aynı dosya yeniden yazılamaz. Düzeltilmiş dosyayı yükleyin "
+        + "(değişen dosya yeni bir aktarımdır ve geri alınan satırları yeniden yazabilir).";
+
     /// <summary>I-1: this import's written parts are not the parts the file makes now (the server was updated meanwhile).</summary>
     public const string ResumeMismatchMessage =
         "Bu dosyanın bir kısmı daha önce başka bir parça düzeniyle yazılmış (sunucu bu arada güncellenmiş olabilir); aynı dosya kaldığı yerden "
@@ -131,9 +139,11 @@ internal sealed class OpeningStockImportTemplate(
 
         // K1: a part this import already posted (the same file uploaded again, or a write that stopped half-way) is "Aynı".
         var written = await WrittenPartsAsync(context, cancellationToken);
-        if (written.ContainsKey(partOf[part[0].Number]))
+        if (written.TryGetValue(partOf[part[0].Number], out var writtenPart))
         {
-            return [.. part.Select(_ => ImportOutcome.Unchanged)];
+            return writtenPart.Reversed
+                ? Refuse(part, string.Empty, ReversedPartMessage)
+                : [.. part.Select(_ => ImportOutcome.Unchanged)];
         }
 
         conditions ??= (await db.StorageConditions.AsNoTracking().ToListAsync(cancellationToken)).Select(StorageConditionWriter.ToInfo).ToList();
@@ -471,7 +481,7 @@ internal sealed class OpeningStockImportTemplate(
         var movements = await db.StockMovements.AsNoTracking()
             .Where(m => m.CompanyId == context.CompanyId && m.DocumentKind == DocumentKind.OpeningImport && m.DocumentId == importId
                         && m.Kind == MovementKind.OpeningBalance)
-            .Select(m => new { m.IdempotencyKey, Lines = m.Lines.Count })
+            .Select(m => new { m.IdempotencyKey, Lines = m.Lines.Count, Reversed = db.StockMovements.Any(r => r.ReversesMovementId == m.Id) })
             .ToListAsync(cancellationToken);
         var keys = Enumerable.Range(0, partSizes.Count).ToDictionary(n => PartKey(importId, n), StringComparer.Ordinal);
         var parts = new Dictionary<int, WrittenPart>();
@@ -482,7 +492,7 @@ internal sealed class OpeningStockImportTemplate(
                 throw new ImportFileException(ResumeMismatchMessage);
             }
 
-            parts[partNo] = new WrittenPart(movement.Lines);
+            parts[partNo] = new WrittenPart(movement.Lines, movement.Reversed);
         }
 
         writtenParts = parts;
@@ -508,8 +518,8 @@ internal sealed class OpeningStockImportTemplate(
     private sealed record RowPlan(
         Guid BranchId, string ShelfCode, OpeningCardRequest Card, Guid? UnitId, decimal Quantity, Guid? ConditionId, DateOnly ReceiptDate);
 
-    /// <summary>A part this import posted: its ledger lines (one per row).</summary>
-    private sealed record WrittenPart(int Lines);
+    /// <summary>A part this import posted: its ledger lines (one per row), and whether it was reversed since (M-3).</summary>
+    private sealed record WrittenPart(int Lines, bool Reversed);
 
     private sealed record ShelfRow(Guid Id, string Code, BinKind Kind, bool IsActive, Guid? CountLockId);
 
