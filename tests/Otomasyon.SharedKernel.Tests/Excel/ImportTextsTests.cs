@@ -36,6 +36,27 @@ public sealed class ImportTextsTests
     }
 
     [Fact]
+    public void Writing_also_needs_the_dry_run_to_be_of_the_template_and_parameter_on_the_screen_now()
+    {
+        var tried = ImportTexts.RequestKey("acilis-stogu", ImportTexts.OpeningDateQuery(new DateOnly(2026, 12, 15)));
+
+        Assert.True(ImportTexts.CanWrite(Report(created: 2), "H", tried, ImportTexts.RequestKey("acilis-stogu", "openingDate=2026-12-15")));
+        Assert.False(ImportTexts.CanWrite(Report(created: 2), "H", tried, ImportTexts.RequestKey("acilis-stogu", "openingDate=2026-12-01")));
+        Assert.False(ImportTexts.CanWrite(Report(created: 2), "H", tried, ImportTexts.RequestKey("raflar", null)));
+        Assert.False(ImportTexts.CanWrite(Report(created: 2), "H", null, tried));
+        Assert.False(ImportTexts.CanWrite(Report(created: 2), "başka", tried, tried));
+    }
+
+    [Theory]
+    [InlineData("2026-12-15", null)]
+    [InlineData("2026-11-01", null)]
+    [InlineData("2026-12-16", "Açılış tarihi bugünden sonra olamaz.")]
+    [InlineData(null, "Açılış tarihi seçin.")]
+    public void A_future_or_missing_opening_date_says_why_the_buttons_wait(string? date, string? error) =>
+        Assert.Equal(error, ImportTexts.OpeningDateError(
+            date is null ? null : DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture), new DateOnly(2026, 12, 15)));
+
+    [Fact]
     public void A_write_without_an_answer_drops_the_dry_run_so_it_cannot_be_written_again()
     {
         var unanswered = ImportTexts.FailedWrite("Sunucuya ulaşılamadı.", noAnswer: true, fileChanged: false);

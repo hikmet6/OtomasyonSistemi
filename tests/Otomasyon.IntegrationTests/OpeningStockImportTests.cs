@@ -8,6 +8,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.SharedKernel;
+using Otomasyon.SharedKernel.Excel;
 using static Otomasyon.IntegrationTests.InventoryTestData;
 
 namespace Otomasyon.IntegrationTests;
@@ -139,7 +140,7 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
 
         var report = await world.Admin.TryAsync(Key, ExcelTestData.Xlsx(
             OwnerHeaders, Row(world, serial.Designation, "1", "AA01"), Row(world, "6313", "0", "AA01")));
-        var templates = (await world.Admin.GetFromJsonAsync<List<Otomasyon.SharedKernel.Excel.ImportTemplateInfo>>("/api/excel/templates", Ct))!;
+        var templates = (await world.Admin.GetFromJsonAsync<List<ImportTemplateInfo>>("/api/excel/templates", Ct))!;
 
         Assert.Equal(["Ürün Adı (Tam kod)", "Stok (Miktar)"], report.Issues.OrderBy(i => i.Row).Select(i => i.Column));
         var columns = templates.Single(t => t.Key == Key).Columns.ToDictionary(c => c.Header);
@@ -174,10 +175,10 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
         var file = ExcelTestData.Xlsx(Headers, Row(world, "6501", "1", "AA01"), Row(world, "6502", "1", "AA01", date: "01.09.2026"));
         var opening = Today.AddDays(-14);
 
-        var report = await world.Admin.TryAsync(Key, file, $"&openingDate={opening:yyyy-MM-dd}");
+        var report = await world.Admin.TryAsync(Key, file, "&" + ImportTexts.OpeningDateQuery(opening));
         using var future = await world.Admin.PostAsync(
-            $"/api/excel/imports/{Key}?commit=false&openingDate={Today.AddDays(1):yyyy-MM-dd}", ExcelTestData.Upload(file), Ct);
-        using var unreadable = await world.Admin.PostAsync($"/api/excel/imports/{Key}?commit=false&openingDate=dun", ExcelTestData.Upload(file), Ct);
+            $"/api/excel/imports/{Key}?commit=false&{ImportTexts.OpeningDateQuery(Today.AddDays(1))}", ExcelTestData.Upload(file), Ct);
+        using var unreadable = await world.Admin.PostAsync($"/api/excel/imports/{Key}?commit=false&{ImportTexts.OpeningDateParameter}=dun", ExcelTestData.Upload(file), Ct);
 
         Assert.Contains($"Açılış tarihi {Day(opening)}: Giriş tarihi boş satırlara yazılır.", report.Notes);
         Assert.Contains("2 parti yazılacak.", report.Notes);
@@ -275,7 +276,7 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
             Row(world, "6601", "1", "AA01", "Açık", date: Day(received)),
             Row(world, "6602", "2", "AA01", "Kutulu"));
 
-        var report = await world.Admin.ImportAsync(Key, file, $"&openingDate={opening:yyyy-MM-dd}");
+        var report = await world.Admin.ImportAsync(Key, file, "&" + ImportTexts.OpeningDateQuery(opening));
 
         Assert.True(report.Written == 2, report.Stopped + report.Describe());
         var rows = await ContentsAsync(world, "AA01");

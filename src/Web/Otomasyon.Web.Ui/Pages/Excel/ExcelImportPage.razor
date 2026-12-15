@@ -34,7 +34,7 @@ else
 {
     <MudPaper Class="pa-4 mb-4" Elevation="1">
         <MudStack Spacing="3">
-            <MudSelect T="string" Value="selectedKey" ValueChanged="SelectAsync" Label="Şablon" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" Value="selectedKey" ValueChanged="SelectAsync" Label="Şablon" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy">
                 @foreach (var template in templates)
                 {
                     <MudSelectItem Value="@template.Key">@template.Title</MudSelectItem>
@@ -43,7 +43,7 @@ else
 
             @if (Selected?.Parameter == "categoryId")
             {
-                <MudSelect T="Guid?" Value="categoryId" ValueChanged="CategoryChanged" Label="Kategori" Variant="Variant.Outlined" Margin="Margin.Dense"
+                <MudSelect T="Guid?" Value="categoryId" ValueChanged="CategoryChanged" Label="Kategori" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy"
                            HelperText="Ana kod şablonu bir kategori içindir; sütunlar kategorinin özelliklerinden gelir.">
                     @foreach (var category in categories)
                     {
@@ -52,11 +52,12 @@ else
                 </MudSelect>
             }
 
-            @if (Selected?.Parameter == "openingDate")
+            @if (Selected?.Parameter == ImportTexts.OpeningDateParameter)
             {
+                @* A typed day after today or a cleared field says why "Dene" waits (review 14, platform M6). *@
                 <MudDatePicker Date="openingDate" DateChanged="OpeningDateChanged" Label="Açılış tarihi" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
-                               Editable="true" MaxDate="TodayAsDateTime" Variant="Variant.Outlined" Margin="Margin.Dense"
-                               HelperText="@ImportTexts.OpeningDateHelp" />
+                               Editable="true" MaxDate="TodayAsDateTime" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy"
+                               HelperText="@ImportTexts.OpeningDateHelp" Error="OpeningDateError is not null" ErrorText="@OpeningDateError" />
             }
 
             @if (Selected is { } info)
@@ -66,7 +67,7 @@ else
                 </MudText>
                 <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download" OnClick="DownloadTemplateAsync"
-                               Disabled="busy || !ParameterReady">Şablonu indir</MudButton>
+                               Disabled="busy || !TemplateReady">Şablonu indir</MudButton>
 
                     @* A new input after each pick: a browser does not report the same path picked again (fix round, platform I6). *@
                     <InputFile @key="pickCount" OnChange="FileChosenAsync" accept=".xlsx" disabled="@busy" aria-label="Excel dosyası seç" />
@@ -92,7 +93,7 @@ else
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.FactCheck"
                                Disabled="busy || file is null || !ParameterReady" OnClick="TryAsync">Dene</MudButton>
                     <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Save"
-                               Disabled="busy || !ImportTexts.CanWrite(report, fileHash)" OnClick="WriteAsync">Onayla ve yaz</MudButton>
+                               Disabled="busy || !ImportTexts.CanWrite(report, fileHash, triedRequest, CurrentRequest)" OnClick="WriteAsync">Onayla ve yaz</MudButton>
                 </MudStack>
                 @if (busy)
                 {
@@ -197,16 +198,28 @@ else
     private bool ParameterReady => Selected?.Parameter switch
     {
         "categoryId" => categoryId is not null,
-        "openingDate" => openingDate is { } day && ImportTexts.OpeningDateReady(DateOnly.FromDateTime(day), Today),
+        ImportTexts.OpeningDateParameter => OpeningDateError is null,
         _ => true,
     };
+
+    /// <summary>The blank template needs the category (its columns come from it), not the opening date (review 14, M6).</summary>
+    private bool TemplateReady => Selected?.Parameter != "categoryId" || categoryId is not null;
+
+    private string? OpeningDateError =>
+        ImportTexts.OpeningDateError(openingDate is { } day ? DateOnly.FromDateTime(day) : null, Today);
 
     private string? Query => Selected?.Parameter switch
     {
         "categoryId" when categoryId is { } id => $"categoryId={id}",
-        "openingDate" when openingDate is { } day => ImportTexts.OpeningDateQuery(DateOnly.FromDateTime(day)),
+        ImportTexts.OpeningDateParameter when openingDate is { } day => ImportTexts.OpeningDateQuery(DateOnly.FromDateTime(day)),
         _ => null,
     };
+
+    /// <summary>The template and parameter the screen asks for now; a dry run is written only for the request it was (M1).</summary>
+    private string CurrentRequest => ImportTexts.RequestKey(selectedKey ?? string.Empty, Query);
+
+    /// <summary>The request the report on screen is the dry run of.</summary>
+    private string? triedRequest;
 
     protected override async Task OnInitializedAsync()
     {
@@ -263,6 +276,7 @@ else
         report = null;
         result = null;
         error = null;
+        triedRequest = null;
     }
 
     private async Task FileChosenAsync(InputFileChangeEventArgs change)
@@ -316,7 +330,8 @@ else
 
         await RunAsync("Şablon hazırlanıyor…", async () =>
         {
-            var answer = await Excel.TemplateFileAsync(info.Key, Query);
+            // The opening date does not change the blank template; a future one would only be refused.
+            var answer = await Excel.TemplateFileAsync(info.Key, info.Parameter == ImportTexts.OpeningDateParameter ? null : Query);
             if (answer.Succeeded)
             {
                 await Downloader.DownloadAsync(answer.Value!.FileName, answer.Value.Content, ExcelFile.ContentType);
@@ -338,11 +353,19 @@ else
         await RunAsync("Dosya deneniyor; hiçbir şey yazılmıyor…", async () =>
         {
             Reset();
+            var request = CurrentRequest;
             var answer = await Excel.ImportAsync(info.Key, file, fileName!, mode, null, Query);
+            if (request != CurrentRequest)
+            {
+                // The template or its parameter changed while the file was tried: this answer is not for the screen now.
+                return;
+            }
+
             if (answer.Succeeded)
             {
                 report = answer.Value;
                 fileHash = report!.FileHash;
+                triedRequest = request;
             }
             else
             {
@@ -353,7 +376,7 @@ else
 
     private async Task WriteAsync()
     {
-        if (Selected is not { } info || file is null || !ImportTexts.CanWrite(report, fileHash))
+        if (Selected is not { } info || file is null || !ImportTexts.CanWrite(report, fileHash, triedRequest, CurrentRequest))
         {
             return;
         }

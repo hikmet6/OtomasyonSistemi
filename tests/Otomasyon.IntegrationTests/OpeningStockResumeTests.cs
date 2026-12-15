@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.SharedKernel.Excel;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -72,9 +73,9 @@ public sealed class OpeningStockResumeTests(PostingProbeApiFactory factory) : IC
             factory.Probe.Next(_ => throw new InvalidOperationException("Parça 2 yazılırken düştü."));
             return Task.CompletedTask;
         });
-        var stopped = await world.Admin.ImportAsync("acilis-stogu", file, $"&openingDate={started:yyyy-MM-dd}");
-        var dry = await world.Admin.TryAsync("acilis-stogu", file, $"&openingDate={today:yyyy-MM-dd}");
-        var finished = await world.Admin.ImportAsync("acilis-stogu", file, $"&openingDate={today:yyyy-MM-dd}");
+        var stopped = await world.Admin.ImportAsync("acilis-stogu", file, "&" + ImportTexts.OpeningDateQuery(started));
+        var dry = await world.Admin.TryAsync("acilis-stogu", file, "&" + ImportTexts.OpeningDateQuery(today));
+        var finished = await world.Admin.ImportAsync("acilis-stogu", file, "&" + ImportTexts.OpeningDateQuery(today));
 
         Assert.Equal(500, stopped.Written);
         var day = started.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);

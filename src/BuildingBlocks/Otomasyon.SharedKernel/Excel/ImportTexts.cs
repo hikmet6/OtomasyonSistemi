@@ -27,12 +27,40 @@ public static class ImportTexts
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
+    /// <summary>
+    /// Issue 14: the query parameter of the opening stock template, one constant for the template, the screen and the
+    /// tests (review 14, platform N2).
+    /// </summary>
+    public const string OpeningDateParameter = "openingDate";
+
     /// <summary>Issue 14: the opening date as the opening stock template reads it (<c>openingDate=yyyy-MM-dd</c>).</summary>
     public static string OpeningDateQuery(DateOnly date) =>
-        "openingDate=" + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        OpeningDateParameter + "=" + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>Issue 14: an opening date may be today or earlier (the server refuses a later one too).</summary>
     public static bool OpeningDateReady(DateOnly date, DateOnly today) => date <= today;
+
+    /// <summary>
+    /// Why "Dene" waits for the Açılış tarihi field (review 14, platform M6): none picked, or a day after today (the field
+    /// takes a typed date too); null when the date is fine.
+    /// </summary>
+    public static string? OpeningDateError(DateOnly? date, DateOnly today) => date switch
+    {
+        null => "Açılış tarihi seçin.",
+        { } day when !OpeningDateReady(day, today) => "Açılış tarihi bugünden sonra olamaz.",
+        _ => null,
+    };
+
+    /// <summary>What a dry run was asked for: the template and its parameter (review 14, platform M1).</summary>
+    public static string RequestKey(string templateKey, string? query) => $"{templateKey}?{query}";
+
+    /// <summary>
+    /// Whether "Onayla ve yaz" may be pressed: a clean dry run of this very file, asked for the template and parameter on
+    /// the screen now (<see cref="RequestKey"/>): a date or template changed while "Dene" ran must not write a dry run
+    /// the user did not see (review 14, platform M1).
+    /// </summary>
+    public static bool CanWrite(ImportReport? dryRun, string? currentHash, string? triedRequest, string currentRequest) =>
+        CanWrite(dryRun, currentHash) && triedRequest is not null && string.Equals(triedRequest, currentRequest, StringComparison.Ordinal);
 
     /// <summary>A column in the hub's list: "Miktar * (ya da Stok)"; the star marks a required column (review 14, platform M2).</summary>
     public static string ColumnLabel(ImportColumnInfo column)

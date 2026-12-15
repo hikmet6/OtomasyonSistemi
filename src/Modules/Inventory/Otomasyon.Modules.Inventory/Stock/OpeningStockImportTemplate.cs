@@ -29,7 +29,7 @@ internal sealed class OpeningStockImportTemplate(
     TimeProvider clock,
     IOptionsMonitor<CountLockOptions> countLock) : IImportTemplate
 {
-    public const string OpeningDateParameter = "openingDate";
+    public const string OpeningDateParameter = Otomasyon.SharedKernel.Excel.ImportTexts.OpeningDateParameter;
     public const string PassiveShelfMessage = "Raf pasif; önce Raflar ekranından aktifleştirin.";
     public const string PassiveCardMessage = "Kart pasif; önce aktifleştirin.";
     public const string NoUserMessage = "Kullanıcı bilinmiyor; açılış yazılamaz.";
