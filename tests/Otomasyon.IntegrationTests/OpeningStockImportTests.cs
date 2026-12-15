@@ -394,6 +394,28 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
         Assert.Equal(3, Assert.Single(report.Issues).Row);
     }
 
+    [Fact]
+    public async Task A_user_without_operate_access_at_the_location_gets_its_rows_refused_and_one_without_the_key_a_403()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var (_, viewer) = await UserAsync(
+            factory, world.Admin, "acilis-goren", [InventoryPermissions.OpeningStockImport],
+            new Otomasyon.Modules.Identity.Contracts.UserBranchAccessEntry(world.Branch.Id, Otomasyon.Modules.Identity.Contracts.BranchAccessLevel.View));
+        var (_, keyless) = await UserAsync(
+            factory, world.Admin, "acilis-izinsiz", [InventoryPermissions.BinsImport],
+            new Otomasyon.Modules.Identity.Contracts.UserBranchAccessEntry(world.Branch.Id, Otomasyon.Modules.Identity.Contracts.BranchAccessLevel.Operate));
+        var file = ExcelTestData.Xlsx(Headers, Row(world, "6950", "1", "AA01"));
+
+        var report = await viewer.TryAsync(Key, file);
+        using var refused = await keyless.PostAsync($"/api/excel/imports/{Key}?commit=false", ExcelTestData.Upload(file), Ct);
+        using var blank = await keyless.GetAsync($"/api/excel/templates/{Key}/file", Ct);
+
+        var issue = Assert.Single(report.Issues);
+        Assert.Equal(("Lokasyon kodu", StockPosting.NoAccessMessage), (issue.Column, issue.Message));
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, blank.StatusCode);
+    }
+
     private async Task<List<BinContentRow>> ContentsAsync(StockWorld world, string shelf)
     {
         var bin = (await ListAsync(world.Admin, world.Branch.Id)).Single(b => b.Code == shelf);

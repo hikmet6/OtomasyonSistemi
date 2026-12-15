@@ -9,7 +9,7 @@ using Otomasyon.Modules.Parties.Contracts;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// The Excel permissions (issue 13, step 13): twelve keys, Import only for the administrator, Export for the branch manager
+/// The Excel permissions (issue 13, step 13; issue 14 adds the opening stock key): thirteen keys, Import only for the administrator, Export for the branch manager
 /// too; every template and every export refuses a user without its key and a key granted only on the phone.
 /// </summary>
 public sealed class ExcelPermissionTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
@@ -27,12 +27,14 @@ public sealed class ExcelPermissionTests(OtomasyonApiFactory factory) : IClassFi
         ("esdeger-gruplari", CatalogPermissions.EquivalenceExceptionsImport),
         ("cariler", PartiesPermissions.PartiesImport),
         ("raflar", InventoryPermissions.BinsImport),
+        ("acilis-stogu", InventoryPermissions.OpeningStockImport),
     ];
 
     private static readonly string[] ImportKeys =
     [
         CatalogPermissions.ProductsImport, CatalogPermissions.DefinitionsImport, CatalogPermissions.EquivalenceImport,
         CatalogPermissions.EquivalenceExceptionsImport, PartiesPermissions.PartiesImport, InventoryPermissions.BinsImport,
+        InventoryPermissions.OpeningStockImport,
     ];
 
     private static readonly string[] ExportKeys =
@@ -44,7 +46,7 @@ public sealed class ExcelPermissionTests(OtomasyonApiFactory factory) : IClassFi
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void The_twelve_keys_are_defined_once_import_for_nobody_and_export_for_the_branch_manager()
+    public void The_thirteen_keys_are_defined_once_import_for_nobody_and_export_for_the_branch_manager()
     {
         var definitions = factory.Services.GetServices<PermissionDefinition>().ToList();
 

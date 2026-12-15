@@ -29,6 +29,35 @@ public sealed class DryRunWritesNothingTests(OtomasyonApiFactory factory) : ICla
         Assert.True(report.Updated >= 1 || key == "esdeger-gruplari", report.Describe());
     }
 
+    /// <summary>
+    /// Issue 14: the opening stock template has no update mode, so it has its own mixed file: a new brand, a new card, a
+    /// new shelf, a row K1 refuses (the card was opened on the shelf before) and a bad quantity.
+    /// </summary>
+    [Fact]
+    public async Task A_mixed_opening_stock_file_tried_writes_nothing()
+    {
+        string[] headers = ["Marka", "Kategori", "Tam kod", "Miktar", "Birim", "Muhafaza durumu", "Raf kodu", "Lokasyon kodu"];
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var card = await world.BearingAsync("6960");
+        string[] Row(string brand, string designation, string quantity, string shelf, string condition = "") =>
+            [brand, world.Bearings.CodePrefix, designation, quantity, world.Piece.Name, condition, shelf, world.Branch.Code];
+        var written = await world.Admin.ImportAsync("acilis-stogu", ExcelTestData.Xlsx(headers, Row(world.Brand.Name, card.Designation, "1", "AA01")));
+        Assert.Equal(1, written.Written);
+        var file = ExcelTestData.Xlsx(
+            headers,
+            Row(CatalogTestData.NewName("Açılış Marka"), "6961 HV9", "1", "ZZ09"),
+            Row(world.Brand.Name, "6962", "2", "ZZ09", "Kutulu"),
+            Row(world.Brand.Name, card.Designation, "3", "AA01"),
+            Row(world.Brand.Name, "6963", "0", "AA01"));
+        var before = await DatabaseSnapshot.TakeAsync(factory);
+
+        var report = await world.Admin.TryAsync("acilis-stogu", file);
+
+        Assert.Empty(DatabaseSnapshot.Changed(before, await DatabaseSnapshot.TakeAsync(factory)));
+        Assert.False(report.Committed);
+        Assert.True((2, 2) == (report.Created, report.Invalid), report.Describe());
+    }
+
     /// <summary>Seeds one existing record through the import itself, then gives a file that changes it, adds one and has a bad row.</summary>
     private static async Task<(byte[] File, string Query)> MixedFileAsync(HttpClient admin, string key)
     {
