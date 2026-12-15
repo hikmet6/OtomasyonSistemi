@@ -44,20 +44,20 @@ PDF/Excel kütüphaneleri: ClosedXML (MIT). QuestPDF lisans riski nedeniyle kull
   - `POST /api/excel/imports/{şablon}` (`commit`, `expectedHash`, `mode`), `POST /api/excel/imports/{şablon}/error-report`,
   - `GET /api/excel/exports`, `GET /api/excel/exports/{anahtar}`.
 - **On bir şablon.** `urun-kartlari`, `min-maks`, `ana-kodlar` (`?categoryId=`, sütunlar kategorinin özellikleri), `kayis-profilleri`, `ek-kod-sozlugu`, `sinif-iliskileri`, `ana-kod-esleri`, `kart-istisnalari`, `esdeger-gruplari`, `cariler`, `raflar`. Kartlar `ProductWriter.CreateManyAsync` ile 500'lük parçalarla yazılır; iç kod kategori başına blok olarak ayrılır (50.000 numara 27 ms, satır başına yol 10,3 s).
-- **Dışa aktarım.** 21 liste ve 20 liste sayfasında "Excel'e aktar" düğmesi var. Kaynak ekranın kendi sorgusunu okur. Liste hem `*.Export` hem görüntüleme iznini ister. Fiyat (`Inventory.Price.View`) ve KVKK sütunları (`Parties.Parties.Details`) izni olmayana hiç yazılmaz. 100.000 satırı aşan liste 400 alır.
+- **Dışa aktarım.** 21 liste ve 20 liste sayfasında "Excel'e aktar" düğmesi var. Kaynak ekranın kendi sorgusunu okur; düğme ekranın o anki süzgeçlerini gönderir, dosyada ekranda görünenler olur (düzeltme turu). Ekranın reddettiği süzgeç 400 alır. Liste hem `*.Export` hem görüntüleme iznini ister. Fiyat (`Inventory.Price.View`) ve KVKK sütunları (`Parties.Parties.Details` ya da `Parties.Parties.Manage`, ekrandaki kural) izni olmayana hiç yazılmaz. 100.000 satırı aşan liste 400 alır. Her dışa aktarım bir denetim günlük satırı bırakır (kullanıcı, liste, satır sayısı, süzgeç adları, gizlenen sütunlar; içerik yok). Tarihler İstanbul saatiyledir.
 - **İzinler.** Altı özellik, her biri `Import` ve `Export`:
 
   | Özellik | Anahtarlar | Şablonlar |
   |---|---|---|
-  | Ürün kartları | `Catalog.Products.Import/Export` | ürün kartları, min/maks |
-  | Tanımlar | `Catalog.Definitions.Import/Export` | ana kodlar, kayış profilleri |
+  | Ürün kartları | `Catalog.Products.Import/Export` | ürün kartları, min/maks, ana kodlar |
+  | Tanımlar | `Catalog.Definitions.Import/Export` | kayış profilleri (dışa aktarımda kategori, marka, birim de) |
   | Eşdeğerlik | `Catalog.Equivalence.Import/Export` | ek kod sözlüğü, sınıf ilişkileri, ana kod eşleri |
   | Eşdeğerlik istisnaları | `Catalog.EquivalenceExceptions.Import/Export` | kart istisnaları, eşdeğer grupları |
   | Cariler | `Parties.Parties.Import/Export` | cariler |
   | Raflar | `Inventory.Bins.Import/Export` | raflar |
 
   `Import` yalnız Yönetici'dedir; `Export` Şube Sorumlusu'nda da vardır. Ayarlar Roller'den değişir. Stok tarafındaki diğer listeler (lokasyonlar, ayırmalar, sayımlar, sayım farkları, muhafaza durumları, gerekçeler) da `Inventory.Bins.Export` ile aktarılır.
-- **Ölçüm** (`ExcelImportBenchmark`, LocalDB, 50.000 kart):
+- **Ölçüm** (`ExcelImportBenchmark`, LocalDB, 50.000 kart; beş sütunlu yalnız yeni kart dosyası, düzeltme turundaki gerçekçi dosya aşağıda):
 
   | Ölçüm | Sonuç | Eşik |
   |---|---|---|
@@ -68,3 +68,22 @@ PDF/Excel kütüphaneleri: ClosedXML (MIT). QuestPDF lisans riski nedeniyle kull
   08 R1 ve R3 ile 12'nin üç sınırı da eşiğin altında (aşağıdaki "13'te kapandı" notları).
 - **13 ile 14 arasındaki çizgi.** 13 stok yazmaz. 14 yalnız "Açılış stoğu" şablonunu ve `IStockPosting` yazımını ekler.
 - **Kabul.** Tarayıcı adımları (C-1…C-14) denetleyicide. Örnek dosyalar `.superpowers/sdd/execution-plan/test-data/task-13/`'te. Rapor: `.superpowers/sdd/execution-plan/task-13-report.md`.
+
+**2026-12-15 — düzeltme turu (commit `75c0df8..`; incelemeler `review-13-engine.md`, `review-13-platform.md`; rapor `task-13-report.md` "Fix round").**
+- **Yazma sonuna kadar sürer.** Bütün dosya doğrulandıktan sonra parçalar sunucunun belirteciyle yazılır; tarayıcı kapansa da yazma biter, arama dizini ve eşdeğerlik yenilemesi her durumda çalışır. Ekranın Excel çağrıları 15 dakika bekler.
+- **Sınırlar.** 2.000.000 hücre, 64 MB paylaşılan metin, her XML parçası DTD'siz; süreç başına aynı anda 2 Excel işi, fazlası "Sistem meşgul, biraz sonra tekrar deneyin." (503).
+- **Okuma.** Metin hücresindeki "1.500" belirsiz sayıdır ve reddedilir; tarihe dönmüş kod hücresi satır hatasıdır; gizli ilk sayfa uyarı verir.
+- **Cariler.** Dosya tek transaction'dır. Başka carideki vergi numarası hatalıdır; var olan unvanla yeni cari uyarıdır.
+- **Min/maks** yalnız min/maks yazar (kartın başka alanı yeniden denetlenmez, ana kod açılmaz). Bir kart dosyada hem İç kodla hem (Marka, Tam kod) ile yazılamaz.
+- **İzin.** Ana kodlar `Catalog.Products.Import/Export` ile (yukarıdaki tablo düzeltildi). Kullanamadığı şablona bağlantıyla gelen kullanıcı "Bu şablonu kullanma izniniz yok." görür.
+- **Dışa aktarım.** Düğmeler ekranın süzgeçlerini gönderir; denetim günlük satırı; İstanbul saati; iki kategorinin paylaştığı ad yerine kod öneki.
+- **Ölçüm** (gerçekçi dosya: her kartta iki barkod ve tedarikçi, on kartta biri yeni markadan):
+
+  | Ölçüm | Sonuç | Eşik |
+  |---|---|---|
+  | Deneme | 3,3 s (karışık dosyada 5,6 s) | ≤ 60 s |
+  | Yazma | 29,1 s (100 parça × ~290 ms) | ≤ 180 s |
+  | Güncelleme kipi, 50.000 var olan kart (5.000 değişik) | deneme 46,9 s, yazma 48,5 s | ≤ 60 s, ≤ 180 s |
+  | Dışa aktarım | 16,1 s, en çok 170 MB yönetilen bellek artışı | ≤ 30 s, ≤ 500 MB |
+
+  Güncelleme kipinin denemesi eşiğe yakındır (kart başına ~0,9 ms; yeni kartta ~0,07 ms). Bugünkü veride sorun değil; gerçek 50.000 kartlık güncelleme dosyası gelirse önce bu yol incelenmeli.
