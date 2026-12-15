@@ -133,7 +133,8 @@ public sealed class OpeningCardsTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Empty(DatabaseSnapshot.Changed(before, await DatabaseSnapshot.TakeAsync(factory)));
         Assert.All(plans, p => Assert.True(p.IsNew, p.Problem));
         Assert.Equal([brand], cards.NewBrands);
-        Assert.Contains("6601", cards.NewBaseCodes);
+        Assert.Equal(["6601", "6602"], plans.Select(p => p.NewBaseCode?.Code));
+        Assert.All(plans, p => Assert.Equal(setup.Category.Id, p.NewBaseCode!.CategoryId));
 
         var opened = await cards.OpenAsync(requests, Ct);
 

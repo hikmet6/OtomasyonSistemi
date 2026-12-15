@@ -17,7 +17,8 @@ public sealed record OpeningCardRequest(string Brand, string Category, string De
 /// can be read); <see cref="UndefinedAffixes"/> the affixes of the code the dictionary does not know (they will be in
 /// Tanımsız Ekler). <see cref="Problem"/> refuses the row, with the request field it is about in <see cref="Field"/>
 /// (the caller names its own column for it). <see cref="BaseCodeDiffers"/>: the request's Ana kod is not the base
-/// code read from the full code (a warning, issue 14 K5; the card takes the one read).
+/// code read from the full code (a warning, issue 14 K5; the card takes the one read). <see cref="NewBaseCode"/>: the base
+/// code a new card would open (its category has no such base code yet); the caller counts it only for rows it will write.
 /// </summary>
 public sealed record OpeningCardPlan(
     string CardKey,
@@ -30,7 +31,8 @@ public sealed record OpeningCardPlan(
     IReadOnlyList<string> UndefinedAffixes,
     string? Problem = null,
     OpeningCardField? Field = null,
-    bool BaseCodeDiffers = false)
+    bool BaseCodeDiffers = false,
+    OpeningBaseCode? NewBaseCode = null)
 {
     public bool IsNew => Existing is null && Problem is null;
 
@@ -86,9 +88,9 @@ public interface IOpeningCards
     /// <summary>The brands the planned requests name that do not exist yet, as first written.</summary>
     IReadOnlyList<string> NewBrands { get; }
 
-    /// <summary>The base codes the planned new cards would open (or the opened ones opened), as written.</summary>
-    IReadOnlyList<string> NewBaseCodes { get; }
-
     /// <summary>How many cards <see cref="OpenAsync"/> opened (a card another user opened meanwhile is not counted).</summary>
     int OpenedCards { get; }
 }
+
+/// <summary>A base code a new card of an opening would open: its category and the code as written (browser check B1).</summary>
+public sealed record OpeningBaseCode(Guid CategoryId, string Code);

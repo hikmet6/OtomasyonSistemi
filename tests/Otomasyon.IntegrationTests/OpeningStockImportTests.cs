@@ -439,6 +439,19 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task The_dry_run_counts_the_base_codes_only_of_rows_that_will_be_written()
+    {
+        // Browser check B1: a refused row's new card opens nothing, so its base code is not news either.
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+
+        var report = await world.Admin.TryAsync(Key, ExcelTestData.Xlsx(
+            Headers, Row(world, "7712 ZZ", "1", "AA01"), Row(world, "7713 ZZ", "0", "AA01"), Row(world, "7714 ZZ", "1", "AA01", unit: "Kova")));
+
+        Assert.Equal(2, report.Invalid);
+        Assert.Contains("1 yeni ana kod açılacak.", report.Notes);
+    }
+
+    [Fact]
     public async Task A_card_opened_earlier_in_another_location_is_no_warning()
     {
         // Review F-2: a store and a depot are opened with separate files; the same card in both is the normal case.

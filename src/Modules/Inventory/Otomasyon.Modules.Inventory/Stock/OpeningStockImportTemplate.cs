@@ -69,6 +69,7 @@ internal sealed class OpeningStockImportTemplate(
     private readonly List<(int Row, string Designation, string Shelf)> otherShelves = [];
     private readonly List<int> lotRows = [];
     private readonly List<int> veryOldRows = [];
+    private readonly HashSet<OpeningBaseCode> newBaseCodes = [];
     private readonly Dictionary<string, HashSet<string>> undefinedAffixes = new(StringComparer.Ordinal);
     private IReadOnlyList<BranchInfo>? branchList;
     private IReadOnlyList<StorageConditionInfo>? conditions;
@@ -308,6 +309,12 @@ internal sealed class OpeningStockImportTemplate(
                 veryOldRows.Add(row.Number);
             }
 
+            // B1: only a row that will be written opens its card's base code.
+            if (plan.NewBaseCode is { } newBaseCode)
+            {
+                newBaseCodes.Add(newBaseCode);
+            }
+
             if (elsewhere is not null)
             {
                 otherShelves.Add((row.Number, row[DesignationColumn], $"{BranchCodeOf(elsewhere.BranchId)} / {elsewhere.BinCode}"));
@@ -363,9 +370,9 @@ internal sealed class OpeningStockImportTemplate(
             context.AddNote(note);
         }
 
-        if (cards.NewBaseCodes.Count > 0)
+        if (newBaseCodes.Count > 0)
         {
-            context.AddNote($"{cards.NewBaseCodes.Count} yeni ana kod açılacak.");
+            context.AddNote($"{newBaseCodes.Count} yeni ana kod açılacak.");
         }
 
         if (undefinedAffixes.Count > 0)

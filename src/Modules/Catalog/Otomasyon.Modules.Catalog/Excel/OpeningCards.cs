@@ -28,8 +28,6 @@ internal sealed class OpeningCards(
 
     public IReadOnlyList<string> NewBrands => [.. lookup.NewBrands.Select(b => b.Name)];
 
-    public IReadOnlyList<string> NewBaseCodes => [.. writer.OpenedBaseCodes.Select(o => o.Code)];
-
     public int OpenedCards { get; private set; }
 
     public async Task<IReadOnlyList<OpeningCardPlan>> PlanAsync(IReadOnlyList<OpeningCardRequest> requests, CancellationToken cancellationToken = default)
@@ -122,9 +120,13 @@ internal sealed class OpeningCards(
             }
 
             var (baseCode, undefined) = Read(dictionary, row.CardKey, card.Designation, card.CategoryId, row.BrandId);
+
+            // B1: the base code this card would open, so the caller counts it only for the rows it will write.
+            var opens = baseCode is null ? null
+                : writer.OpenedBaseCodes.FirstOrDefault(o => o.CategoryId == card.CategoryId && CodeNormalizer.Normalize(o.Code) == baseCode);
             plans[row.Index] = new OpeningCardPlan(
                 row.CardKey, null, card.UnitId, 1m, unitFractions!.GetValueOrDefault(card.UnitId), categoryTracks!.GetValueOrDefault(card.CategoryId),
-                baseCode, undefined);
+                baseCode, undefined, NewBaseCode: opens is null ? null : new OpeningBaseCode(opens.CategoryId, opens.Code));
         }
 
         // K5: the file's Ana kod is only a check against the base code read from the full code.
