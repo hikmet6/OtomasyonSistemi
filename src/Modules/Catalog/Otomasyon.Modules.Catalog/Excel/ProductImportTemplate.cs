@@ -124,6 +124,13 @@ internal sealed class ProductImportTemplate(
         }
 
         var plans = await PlanAsync(part, context, writing: true, cancellationToken);
+        if (plans.Any(p => p.Outcome is { IsInvalid: true }))
+        {
+            // Something changed since the check (a supplier renamed, a card taken): the part writes nothing, as the
+            // contract says, and the engine stops with these rows (fix round, engine M-1).
+            return [.. plans.Select(p => p.Outcome ?? ImportOutcome.Unchanged)];
+        }
+
         var cards = plans.Where(p => p.Card is not null).ToList();
         var results = await writer.WriteManyAsync([.. cards.Select(p => p.Card!)], canSetPrice!.Value, cancellationToken);
         var byPlan = cards.Zip(results).ToDictionary(x => x.First, x => x.Second);
@@ -202,7 +209,9 @@ internal sealed class ProductImportTemplate(
                 }
             }
 
-            if (claim is not null && !context.TryClaim(claim, row.Number, out var firstRow))
+            // One card is one row, whether a row names it by İç kod or by (Marka, Tam kod) (fix round, engine M-2).
+            if ((claim is not null && !context.TryClaim(claim, row.Number, out var firstRow))
+                || (existing is not null && !context.TryClaim($"ID|{existing.Id}", row.Number, out firstRow)))
             {
                 issues.Add(new(row.Has(InternalCodeColumn) ? InternalCodeColumn : DesignationColumn, ImportContext.SameAs(firstRow)));
             }

@@ -212,6 +212,59 @@ internal sealed class ProductWriter(
         return saveProblem is null ? results : [.. results.Select(r => r.Exists ? r : new BulkCardResult(saveProblem))];
     }
 
+    /// <summary>
+    /// Min/maks only (the min/maks template; issue 13 fix round, engine M-3): each card's location levels become the given
+    /// ones and nothing else of the card is read again or changed: no base code derivation, no barcode, brand or key
+    /// check. Checks and writes nothing when <paramref name="write"/> is false; any refused card refuses the call. The
+    /// write is last-writer-wins with a new row version, as an import update.
+    /// </summary>
+    public async Task<IReadOnlyList<WriteError?>> LevelsManyAsync(
+        IReadOnlyList<(Guid ProductId, IReadOnlyList<LocationLevel> Levels)> cards, bool write, CancellationToken cancellationToken)
+    {
+        await BeginBulkAsync(null, writing: write, cancellationToken);
+        var ids = cards.Select(c => c.ProductId).Distinct().ToList();
+        var query = db.Products.Include(p => p.LocationLevels).Where(p => ids.Contains(p.Id));
+        var products = await (write ? query : query.AsNoTracking()).ToDictionaryAsync(p => p.Id, cancellationToken);
+        var results = new List<WriteError?>();
+        foreach (var (productId, requested) in cards)
+        {
+            if (!products.TryGetValue(productId, out var product))
+            {
+                results.Add(WriteError.NotFound);
+                continue;
+            }
+
+            var (levels, problem) = await LevelsAsync(requested, cancellationToken);
+            if (problem is not null)
+            {
+                results.Add(WriteError.Invalid("locationLevels", problem));
+                continue;
+            }
+
+            results.Add(null);
+            if (write)
+            {
+                ReplaceLevels(product, levels);
+                product.RowVersion = ProductRules.NewRowVersion();
+            }
+        }
+
+        try
+        {
+            if (!write || results.Any(r => r is not null))
+            {
+                return results;
+            }
+
+            var saveProblem = await SaveAsync(cancellationToken);
+            return saveProblem is null ? results : [.. results.Select(_ => saveProblem)];
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
+
     /// <summary>New cards only: <see cref="WriteManyAsync"/> without updates.</summary>
     public Task<IReadOnlyList<BulkCardResult>> CreateManyAsync(IReadOnlyList<SaveProductRequest> requests, bool canSetPrice, CancellationToken cancellationToken) =>
         WriteManyAsync([.. requests.Select(r => new BulkCard(r))], canSetPrice, cancellationToken);

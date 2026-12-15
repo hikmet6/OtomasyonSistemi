@@ -235,6 +235,8 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
     public const string MemberColumn = "Üye (İç kod)";
     public const string NoteColumn = "Not";
 
+    private const string MovedMeanwhile = "Kartlardan biri denemeden sonra başka bir gruba alındı; yeniden deneyin.";
+
     public string Key => "esdeger-gruplari";
 
     public string Title => "Eşdeğer grupları";
@@ -408,10 +410,18 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
             foreach (var plan in plans.Values.Where(p => p.Joining.Count > 0))
             {
                 var id = plan.Group.Id;
+                var affected = 0;
                 foreach (var chunk in plan.Joining.Chunk(1000))
                 {
-                    await db.Products.Where(p => chunk.Contains(p.Id) && (p.EquivalenceGroupId == null || p.EquivalenceGroupId == id))
+                    affected += await db.Products.Where(p => chunk.Contains(p.Id) && (p.EquivalenceGroupId == null || p.EquivalenceGroupId == id))
                         .ExecuteUpdateAsync(s => s.SetProperty(p => p.EquivalenceGroupId, id), cancellationToken);
+                }
+
+                if (affected != plan.Joining.Count)
+                {
+                    // A card joined another group since the check: nothing is written, the transaction is not committed
+                    // (fix round, engine M-5).
+                    return [.. outcomes.Select(_ => ImportOutcome.Invalid(GroupColumn, MovedMeanwhile))];
                 }
             }
 

@@ -10,8 +10,9 @@ namespace Otomasyon.Modules.Catalog.Excel;
 
 /// <summary>
 /// The "Min/maks" Excel template (issue 13): a card's minimum and maximum at a location. Always a card update, whatever
-/// the mode: the card's location levels get the row's location added or changed and the card is written through
-/// <see cref="ProductWriter"/> with nothing else changed. A card's rows are grouped into one update (one part never
+/// the mode: the card's location levels get the row's location added or changed, through the writer's levels-only path
+/// (<see cref="ProductWriter.LevelsManyAsync"/>): nothing else of the card is read again or changed, no base code is opened
+/// (fix round, engine M-3). A card's rows are grouped into one update (one part never
 /// splits a card). A blank Min or Maks keeps the current value; removing a level is done on the screen.
 /// </summary>
 internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter writer, IBranchDirectory branches) : IImportTemplate
@@ -79,29 +80,35 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
     public async Task<IReadOnlyList<ImportOutcome>> ValidateAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
     {
         var (outcomes, cards) = await PlanAsync(part, context, cancellationToken);
-        var results = await writer.ValidateManyAsync([.. cards.Select(c => c.Card)], canSetPrice: false, null, cancellationToken);
+        var results = await writer.LevelsManyAsync([.. cards.Select(c => (c.ProductId, c.Levels))], write: false, cancellationToken);
         return Merge(part, outcomes, cards, results);
     }
 
     public async Task<IReadOnlyList<ImportOutcome>> ApplyAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
     {
         var (outcomes, cards) = await PlanAsync(part, context, cancellationToken);
-        var results = await writer.WriteManyAsync([.. cards.Select(c => c.Card)], canSetPrice: false, cancellationToken);
+        if (outcomes.Values.Any(o => o.IsInvalid))
+        {
+            // Changed since the check: the part writes nothing and the engine stops (fix round, engine M-1).
+            return [.. part.Select(row => outcomes[row.Number])];
+        }
+
+        var results = await writer.LevelsManyAsync([.. cards.Select(c => (c.ProductId, c.Levels))], write: true, cancellationToken);
         return Merge(part, outcomes, cards, results);
     }
 
     public Task WrittenAsync(ImportContext context, int written, CancellationToken cancellationToken) => writer.BulkFinishedAsync(cancellationToken);
 
-    private sealed record CardPlan(BulkCard Card, IReadOnlyList<ExcelRow> Rows);
+    private sealed record CardPlan(Guid ProductId, IReadOnlyList<LocationLevel> Levels, IReadOnlyList<ExcelRow> Rows);
 
     private static List<ImportOutcome> Merge(
-        IReadOnlyList<ExcelRow> part, Dictionary<int, ImportOutcome> outcomes, List<CardPlan> cards, IReadOnlyList<BulkCardResult> results)
+        IReadOnlyList<ExcelRow> part, Dictionary<int, ImportOutcome> outcomes, List<CardPlan> cards, IReadOnlyList<WriteError?> results)
     {
         foreach (var (plan, result) in cards.Zip(results))
         {
             foreach (var row in plan.Rows)
             {
-                outcomes[row.Number] = result.Error is { } error
+                outcomes[row.Number] = result is { } error
                     ? ImportOutcome.Invalid(error.Field == "locationLevels" ? MinColumn : InternalCodeColumn, error.Message ?? "Kart bulunamadı.")
                     : outcomes[row.Number];
             }
@@ -182,12 +189,12 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
         }
 
         var ids = wanted.Keys.ToList();
-        var products = await ProductWriter.WithChildren(db.Products.AsNoTracking()).Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
+        var current = (await db.Set<ProductLocationLevel>().AsNoTracking().Where(l => ids.Contains(l.ProductId)).ToListAsync(cancellationToken))
+            .ToLookup(l => l.ProductId, l => new LocationLevel(l.BranchId, l.Min, l.Max));
         var cards = new List<CardPlan>();
         foreach (var (id, rows) in wanted)
         {
-            var request = ProductImportTemplate.RequestOf(products[id]);
-            var levels = request.LocationLevels!.ToDictionary(l => l.BranchId);
+            var levels = current[id].ToDictionary(l => l.BranchId);
             var changed = false;
             foreach (var (row, branchId, min, max) in rows)
             {
@@ -207,7 +214,7 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
 
             if (changed && rows.All(r => !outcomes[r.Row.Number].IsInvalid))
             {
-                cards.Add(new CardPlan(new BulkCard(request with { LocationLevels = [.. levels.Values] }, id), [.. rows.Select(r => r.Row)]));
+                cards.Add(new CardPlan(id, [.. levels.Values], [.. rows.Select(r => r.Row)]));
             }
         }
 

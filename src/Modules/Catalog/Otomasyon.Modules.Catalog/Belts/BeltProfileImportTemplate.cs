@@ -40,7 +40,7 @@ internal sealed class BeltProfileImportTemplate(
         new(LengthTypeColumn, Description: "V kayışta Li, Lw ya da La; triger ve poly-V\x27de boş.", Example: "Lw"),
         new(EffectiveColumn, ExcelColumnKind.Number, Description: "Lw − Li farkı, mm. Bilinmiyorsa boş bırakın.", Example: "40"),
         new(OuterColumn, ExcelColumnKind.Number, Description: "La − Li farkı, mm. Bilinmiyorsa boş bırakın.", Example: "60"),
-        new(EquivalentsColumn, Description: "Eş profil kodları, ; ile (ör. XPB). Aynı dosyadaki yeni profiller de yazılabilir.", Example: "XPB"),
+        new(EquivalentsColumn, Description: "Eş profil kodları, ; ile (ör. XPB). Dolu hücre eş listesinin tamamıdır; yazılmayan eşlik kaldırılır. Aynı dosyadaki yeni profiller de yazılabilir.", Example: "XPB"),
         new(NoteColumn, Description: "Açıklama.", Example: ""),
         new(ActiveColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır (boşsa yeni profilde Evet).", Example: "Evet"),
     ];
@@ -65,6 +65,7 @@ internal sealed class BeltProfileImportTemplate(
     [
         "Ana kodda kullanılan profilin kodu, türü, varsayılan uzunluk tipi ve girilmiş Li/Lw/La farkları değiştirilemez; boş bir fark doldurulabilir.",
         "Boş hücre bir değeri silmez: güncellemede yalnız dolu hücreler yazılır.",
+        "Eş profiller hücresi doluysa eş listesinin tamamıdır: yazılmayan eşlik kaldırılır (iki profilin satırında da). Boş hücre eşliklere dokunmaz; başka bir satır bu profili eş olarak yazar ya da çıkarırsa o satıra uyulur.",
     ];
 
     public string? KeyOf(ExcelRow row) => CodeNormalizer.Normalize(row[CodeColumn]);

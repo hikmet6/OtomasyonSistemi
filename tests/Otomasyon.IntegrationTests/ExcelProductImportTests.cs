@@ -44,6 +44,22 @@ public sealed class ExcelProductImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task One_card_named_by_its_internal_code_and_by_its_brand_and_full_code_is_one_row_too_many()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("6308", "Eski ad"));
+        var file = ExcelTestData.Xlsx(Headers,
+            ["", "", "", "Birinci ad", "", "", "", "", "", "", "", "", "", card.InternalCode],
+            [setup.Brand.Name, setup.Category.Name, "6308", "İkinci ad", setup.Unit.Name, "", "", "", "", "", "", "", "", ""]);
+
+        var report = await admin.TryAsync(Key, file, "&mode=update");
+
+        Assert.Equal(1, report.Invalid);
+        Assert.Contains(report.Issues, i => i.Row == 3 && i.Message.StartsWith("2. satırla aynı", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_new_brand_is_listed_by_the_dry_run_and_opened_by_the_write_and_the_search_finds_the_cards()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

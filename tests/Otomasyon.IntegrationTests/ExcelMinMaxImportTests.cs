@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
 
 namespace Otomasyon.IntegrationTests;
@@ -38,6 +40,31 @@ public sealed class ExcelMinMaxImportTests(OtomasyonApiFactory factory) : IClass
 
         var again = await admin.ImportAsync(Key, file);
         Assert.Equal(2, again.Unchanged);
+    }
+
+    [Fact]
+    public async Task A_min_maks_row_writes_the_levels_only_and_does_not_check_the_rest_of_the_card_again()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var branch = await admin.CreateBranchAsync();
+        var card = await admin.CreateProductAsync(setup.ProductRequest("6306"));
+        var other = await admin.CreateProductAsync(setup.ProductRequest("6307"));
+
+        // The card's stored base code no longer matches its full code (as after a dictionary change): a full card save
+        // would refuse it ("Tam kod ... ana kodunu gösteriyor"), a min/maks row must not care.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Otomasyon.Modules.Catalog.Persistence.CatalogDbContext>();
+            await db.Products.Where(p => p.Id == card.Id).ExecuteUpdateAsync(s => s.SetProperty(p => p.BaseCodeId, other.BaseCodeId), Ct);
+        }
+
+        var report = await admin.ImportAsync(Key, ExcelTestData.Xlsx(Headers, [card.InternalCode, "", "", branch.Code, "3", "9"]));
+
+        Assert.True(report.Committed, report.Describe());
+        var after = (await admin.GetFromJsonAsync<ProductSummary>($"/api/products/{card.Id}", Ct))!;
+        Assert.Equal(new LocationLevel(branch.Id, 3, 9), Assert.Single(after.LocationLevels));
+        Assert.Equal(other.BaseCodeId, after.BaseCodeId);
     }
 
     [Fact]
