@@ -285,6 +285,19 @@ public sealed class ImportEngineTests
     }
 
     [Fact]
+    public async Task A_part_that_touched_the_database_before_it_failed_still_runs_the_post_write_work()
+    {
+        var template = new FakeTemplate { Batch = 2, RaceOn = "A", TouchFirst = true };
+        using var file = Rows("A", "B", "C");
+
+        var run = await Engine().RunAsync(template, file, Request(commit: true, ImportEngine.Hash(file)), Ct);
+
+        Assert.Equal(0, run.Report!.Written);
+        Assert.StartsWith("Hiçbir satır yazılmadı", run.Report.Stopped, StringComparison.Ordinal);
+        Assert.Equal([0], template.WrittenCounts);
+    }
+
+    [Fact]
     public async Task A_template_refusing_the_whole_file_while_validating_is_a_file_error_and_frees_the_lock()
     {
         var engine = Engine();
@@ -341,6 +354,9 @@ public sealed class ImportEngineTests
         /// <summary>The write call (1-based) that writes its part but answers one outcome too few.</summary>
         public int? ShortAnswerOn { get; init; }
 
+        /// <summary>Every write call marks the run touched before it answers (issue 14 fix round, M-6).</summary>
+        public bool TouchFirst { get; init; }
+
         /// <summary>The whole file is refused with this message while validating (issue 14 fix round, I-1).</summary>
         public string? RefuseFile { get; init; }
 
@@ -367,6 +383,11 @@ public sealed class ImportEngineTests
         {
             ApplyCalls++;
             OnApply?.Invoke(ApplyCalls, cancellationToken);
+            if (TouchFirst)
+            {
+                context.MarkTouched();
+            }
+
             if (part.Any(row => row["Kod"] == RaceOn))
             {
                 return Task.FromResult<IReadOnlyList<ImportOutcome>>([.. part.Select(row =>

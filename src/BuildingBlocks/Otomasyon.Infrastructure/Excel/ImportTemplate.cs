@@ -90,6 +90,16 @@ public sealed class ImportContext
 
     public bool Updates => Mode == ImportMode.AddAndUpdate;
 
+    /// <summary>
+    /// Whether a write call changed something outside its part's own transaction before it answered, so the follow-up
+    /// (<see cref="IImportTemplate.WrittenAsync"/>) must run even if no row was written (issue 14 fix round, M-6: an
+    /// opening part opens its cards before its posting, and the cards stay when the posting is refused).
+    /// </summary>
+    public bool Touched { get; private set; }
+
+    /// <summary>Says the follow-up must run even if no row ends up written (<see cref="Touched"/>).</summary>
+    public void MarkTouched() => Touched = true;
+
     public void AddNote(string note)
     {
         if (!notes.Contains(note, StringComparer.Ordinal))
@@ -190,7 +200,10 @@ public interface IImportTemplate
     /// </summary>
     Task<IReadOnlyList<ImportOutcome>> ApplyAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken);
 
-    /// <summary>Called once after writing when at least one row was written: bump versions, refresh indexes, add notes.</summary>
+    /// <summary>
+    /// Called once after writing when at least one row was written, or a write call marked the run
+    /// <see cref="ImportContext.Touched"/>: bump versions, refresh indexes, add notes.
+    /// </summary>
     Task WrittenAsync(ImportContext context, int written, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 

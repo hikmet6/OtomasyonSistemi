@@ -425,11 +425,24 @@ internal sealed class OpeningStockImportTemplate(
         }
 
         openedShelves += shelves.Value.CreatedCount;
+        if (shelves.Value.CreatedCount > 0)
+        {
+            // M-6: what the part opened stays if its posting is refused; the follow-up must run for it.
+            context.MarkTouched();
+        }
+
         var binIds = await db.Bins.AsNoTracking()
             .Where(b => b.BranchId == branchId && codes.Contains(b.Code))
             .ToDictionaryAsync(b => b.Code, b => b.Id, StringComparer.Ordinal, cancellationToken);
 
+        var cardsBefore = cards.OpenedCards;
         var opened = await cards.OpenAsync([.. plans.Select(p => p!.Card)], cancellationToken);
+        if (cards.OpenedCards > cardsBefore || cards.NewBrands.Count > 0)
+        {
+            // M-6: new cards (and the file's brands) reach search and equivalence even if this part's posting fails.
+            context.MarkTouched();
+        }
+
         if (opened.Any(o => o.ProductId is null))
         {
             return [.. opened.Select(o => o.Problem is not null

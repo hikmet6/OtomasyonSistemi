@@ -241,8 +241,8 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
         }
         finally
         {
-            // Always, for what was written: the index rebuild, the version raise, the notes.
-            if (Count(written) > 0 || unaccounted)
+            // Always, for what was written (or touched before a part failed): the index rebuild, the version raise, the notes.
+            if (Count(written) > 0 || unaccounted || context.Touched)
             {
                 try
                 {

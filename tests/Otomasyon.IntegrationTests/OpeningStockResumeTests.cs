@@ -86,6 +86,34 @@ public sealed class OpeningStockResumeTests(PostingProbeApiFactory factory) : IC
         Assert.Equal([started], await ReceiptDatesAsync(finished.ImportId));
     }
 
+    [Fact]
+    public async Task A_first_part_refused_after_opening_its_cards_leaves_them_findable_and_the_same_file_writes_once()
+    {
+        var world = await StockWorld.CreateAsync(factory, true);
+        var code = $"8{Random.Shared.Next(1000, 9999)} YENİ";
+        var file = ExcelTestData.Xlsx(
+            Headers,
+            [world.Brand.Name, world.Bearings.CodePrefix, code, "4", world.Piece.Name, "ZQ01", world.Branch.Code],
+            [world.Brand.Name, world.Bearings.CodePrefix, code + " C3", "2", world.Piece.Name, "ZQ01", world.Branch.Code]);
+
+        factory.Probe.Next(_ => throw new InvalidOperationException("Parça 1 yazılırken düştü."));
+        var stopped = await world.Admin.ImportAsync("acilis-stogu", file);
+        var search = await world.Admin.GetStringAsync($"/api/search?q={Uri.EscapeDataString(code)}", Ct);
+        var finished = await world.Admin.ImportAsync("acilis-stogu", file);
+
+        Assert.Equal(0, stopped.Written);
+        Assert.StartsWith("Hiçbir satır yazılmadı", stopped.Stopped, StringComparison.Ordinal);
+        Assert.Contains("2 yeni kart açıldı.", stopped.Notes);
+        Assert.Contains("1 yeni raf açıldı.", stopped.Notes);
+        Assert.Contains(code, search, StringComparison.Ordinal);
+
+        // K10: the cards and the shelf the refused part opened are found again; the stock is written once.
+        Assert.True((2, null) == (finished.Written, finished.Stopped), finished.Stopped + finished.Describe());
+        Assert.DoesNotContain(finished.Notes, n => n.Contains("yeni kart", StringComparison.Ordinal) || n.Contains("yeni raf", StringComparison.Ordinal));
+        Assert.Equal(6m, await QuantityAsync(world.Branch.Id));
+        Assert.Equal(2, await LedgerLinesAsync(finished.ImportId));
+    }
+
     private async Task<List<DateOnly>> ReceiptDatesAsync(Guid importId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
