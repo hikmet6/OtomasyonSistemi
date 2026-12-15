@@ -203,3 +203,9 @@ public static class ImportRows
 
 /// <summary>A template's query parameter is missing or wrong; the host answers 400 with <see cref="Exception.Message"/>.</summary>
 public sealed class ImportParameterException(string message) : Exception(message);
+
+/// <summary>
+/// The template refuses the whole file while validating it (issue 14 fix round, I-1: written parts that do not match the
+/// file's parts). The engine answers a file error with <see cref="Exception.Message"/>; nothing is written.
+/// </summary>
+public sealed class ImportFileException(string message) : Exception(message);

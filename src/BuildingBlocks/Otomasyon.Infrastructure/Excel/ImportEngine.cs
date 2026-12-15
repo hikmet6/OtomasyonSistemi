@@ -105,7 +105,14 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
 
         if (!request.Commit)
         {
-            return await DryRunAsync(template, sheet, context, hash, cancellationToken);
+            try
+            {
+                return await DryRunAsync(template, sheet, context, hash, cancellationToken);
+            }
+            catch (ImportFileException refusal)
+            {
+                return new ImportRun(ImportRunStatus.FileError, refusal.Message, null, [], sheet);
+            }
         }
 
         var gate = locks.For(request.CompanyId);
@@ -117,6 +124,11 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
         try
         {
             return await WriteAsync(template, sheet, context, hash, cancellationToken, request.WriteCancellation);
+        }
+        catch (ImportFileException refusal)
+        {
+            // Raised while validating, before any part is written (ApplyAsync's exceptions stop the write instead).
+            return new ImportRun(ImportRunStatus.FileError, refusal.Message, null, [], sheet);
         }
         finally
         {

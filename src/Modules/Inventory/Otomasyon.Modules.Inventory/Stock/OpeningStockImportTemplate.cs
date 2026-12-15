@@ -36,7 +36,14 @@ internal sealed class OpeningStockImportTemplate(
     public const string SamePartMessage = "Aynı parçadaki başka bir satır yazılamadı; parça yazılmadı.";
     public const string EquivalenceNote = "Eşdeğerlik anahtarları arka planda hesaplanıyor.";
 
+    /// <summary>I-1: this import's written parts are not the parts the file makes now (the server was updated meanwhile).</summary>
+    public const string ResumeMismatchMessage =
+        "Bu dosyanın bir kısmı daha önce başka bir parça düzeniyle yazılmış (sunucu bu arada güncellenmiş olabilir); aynı dosya kaldığı yerden "
+        + "tamamlanamaz. Yazılmamış satırları yeni bir dosyaya alıp yükleyin: yazılmış satırlar yeni dosyada \"daha önce açılış\" hatası verir.";
+
     private readonly Dictionary<int, int> partOf = [];
+    private readonly List<int> partSizes = [];
+    private Dictionary<int, WrittenPart>? writtenParts;
     private readonly Dictionary<Guid, bool> operate = [];
     private readonly OpeningTally tally = new();
     private readonly List<int> ignoredConditions = [];
@@ -96,8 +103,10 @@ internal sealed class OpeningStockImportTemplate(
             .SelectMany(group => group.Chunk(BatchSize))
             .ToList();
         partOf.Clear();
+        partSizes.Clear();
         for (var i = 0; i < parts.Count; i++)
         {
+            partSizes.Add(parts[i].Length);
             foreach (var row in parts[i])
             {
                 partOf[row.Number] = i;
@@ -121,8 +130,8 @@ internal sealed class OpeningStockImportTemplate(
         }
 
         // K1: a part this import already posted (the same file uploaded again, or a write that stopped half-way) is "Aynı".
-        var partKey = PartKey(context.ImportId, partOf[part[0].Number]);
-        if (await db.StockMovements.AsNoTracking().AnyAsync(m => m.IdempotencyKey == partKey, cancellationToken))
+        var written = await WrittenPartsAsync(context, cancellationToken);
+        if (written.ContainsKey(partOf[part[0].Number]))
         {
             return [.. part.Select(_ => ImportOutcome.Unchanged)];
         }
@@ -445,6 +454,41 @@ internal sealed class OpeningStockImportTemplate(
         return pairs;
     }
 
+    /// <summary>
+    /// The parts this import has posted, by part number, read once per run by the whole identity of the opening (company,
+    /// kind, document): a movement of another kind that happens to carry a part's key is not this import's (review M3,
+    /// M-7). Every one must be a part the file makes now, with as many lines as the part has rows; otherwise the file was
+    /// split differently when it was written (I-1) and resuming it would post rows twice, so the whole file is refused.
+    /// </summary>
+    private async Task<Dictionary<int, WrittenPart>> WrittenPartsAsync(ImportContext context, CancellationToken cancellationToken)
+    {
+        if (writtenParts is not null)
+        {
+            return writtenParts;
+        }
+
+        var importId = context.ImportId;
+        var movements = await db.StockMovements.AsNoTracking()
+            .Where(m => m.CompanyId == context.CompanyId && m.DocumentKind == DocumentKind.OpeningImport && m.DocumentId == importId
+                        && m.Kind == MovementKind.OpeningBalance)
+            .Select(m => new { m.IdempotencyKey, Lines = m.Lines.Count })
+            .ToListAsync(cancellationToken);
+        var keys = Enumerable.Range(0, partSizes.Count).ToDictionary(n => PartKey(importId, n), StringComparer.Ordinal);
+        var parts = new Dictionary<int, WrittenPart>();
+        foreach (var movement in movements)
+        {
+            if (movement.IdempotencyKey is null || !keys.TryGetValue(movement.IdempotencyKey, out var partNo) || partSizes[partNo] != movement.Lines)
+            {
+                throw new ImportFileException(ResumeMismatchMessage);
+            }
+
+            parts[partNo] = new WrittenPart(movement.Lines);
+        }
+
+        writtenParts = parts;
+        return parts;
+    }
+
     private static List<ImportOutcome> Refuse(IReadOnlyList<ExcelRow> part, string column, string message) =>
         [.. part.Select(_ => ImportOutcome.Invalid(column, message))];
 
@@ -463,6 +507,9 @@ internal sealed class OpeningStockImportTemplate(
     /// <summary>What the validation decided for a valid row, for the write of the same request.</summary>
     private sealed record RowPlan(
         Guid BranchId, string ShelfCode, OpeningCardRequest Card, Guid? UnitId, decimal Quantity, Guid? ConditionId, DateOnly ReceiptDate);
+
+    /// <summary>A part this import posted: its ledger lines (one per row).</summary>
+    private sealed record WrittenPart(int Lines);
 
     private sealed record ShelfRow(Guid Id, string Code, BinKind Kind, bool IsActive, Guid? CountLockId);
 

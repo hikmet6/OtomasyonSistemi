@@ -284,6 +284,25 @@ public sealed class ImportEngineTests
         Assert.Empty(template.WrittenCounts);
     }
 
+    [Fact]
+    public async Task A_template_refusing_the_whole_file_while_validating_is_a_file_error_and_frees_the_lock()
+    {
+        var engine = Engine();
+        var refusing = new FakeTemplate { RefuseFile = "Bu dosya kaldığı yerden tamamlanamaz." };
+        using var file = Rows("A", "B");
+        var hash = ImportEngine.Hash(file);
+
+        var dry = await engine.RunAsync(refusing, file, Request(commit: false), Ct);
+        var write = await engine.RunAsync(refusing, file, Request(commit: true, hash), Ct);
+        var next = await engine.RunAsync(new FakeTemplate(), file, Request(commit: true, hash), Ct);
+
+        Assert.Equal((ImportRunStatus.FileError, "Bu dosya kaldığı yerden tamamlanamaz."), (dry.Status, dry.Error));
+        Assert.Equal((ImportRunStatus.FileError, "Bu dosya kaldığı yerden tamamlanamaz."), (write.Status, write.Error));
+        Assert.Equal(0, refusing.ApplyCalls);
+        Assert.Equal(0, refusing.WrittenCalls);
+        Assert.Equal(2, next.Report!.Written);
+    }
+
     private static ImportEngine Engine() => new(new ImportLocks(), NullLogger<ImportEngine>.Instance);
 
     private static ImportRequest Request(bool commit, string? hash = null) =>
@@ -322,6 +341,9 @@ public sealed class ImportEngineTests
         /// <summary>The write call (1-based) that writes its part but answers one outcome too few.</summary>
         public int? ShortAnswerOn { get; init; }
 
+        /// <summary>The whole file is refused with this message while validating (issue 14 fix round, I-1).</summary>
+        public string? RefuseFile { get; init; }
+
         public string Key => "deneme";
 
         public string Title => "Deneme";
@@ -335,6 +357,7 @@ public sealed class ImportEngineTests
         public string? KeyOf(ExcelRow row) => ExcelValue.Upper(row["Kod"]);
 
         public Task<IReadOnlyList<ImportOutcome>> ValidateAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken) =>
+            RefuseFile is { } refusal ? throw new ImportFileException(refusal) :
             Task.FromResult<IReadOnlyList<ImportOutcome>>([.. part.Select(row =>
                 row["Kod"].StartsWith("BAD", StringComparison.Ordinal) ? ImportOutcome.Invalid("Kod", "Kötü kod.")
                 : Known.Contains(row["Kod"]) ? ImportOutcome.Unchanged

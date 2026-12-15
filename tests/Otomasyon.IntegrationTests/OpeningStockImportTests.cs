@@ -395,6 +395,63 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
+    public async Task Another_movement_carrying_a_parts_key_does_not_make_the_part_written()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var card = await world.BearingAsync("6960");
+        var file = ExcelTestData.Xlsx(Headers, Row(world, "6961", "1", "AA01"));
+        var first = await world.Admin.TryAsync(Key, file);
+        await world.PostedAsync(new PostingRequest(
+            MovementKind.Receipt,
+            [new PostingLine(card.Id, 1, To: new StockTarget(world.Bin("AA01").Id), Batch: world.Bought())],
+            IdempotencyKey: OpeningStockRules.PartKey(first.ImportId, 0)));
+
+        var again = await world.Admin.TryAsync(Key, file);
+
+        Assert.True((1, 0) == (again.Created, again.Unchanged), again.Describe());
+    }
+
+    [Fact]
+    public async Task Written_parts_that_do_not_match_the_files_parts_refuse_the_whole_file()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var card = await world.BearingAsync("6970");
+        var fewer = ExcelTestData.Xlsx(Headers, Row(world, "6971", "1", "AA01"), Row(world, "6972", "1", "AA01"));
+        var unknown = ExcelTestData.Xlsx(Headers, Row(world, "6973", "1", "AA01"));
+        foreach (var (file, part) in new[] { (fewer, 0), (unknown, 3) })
+        {
+            // A part posted under this import's key by an earlier version of the partition: one line, or a part the file has not.
+            var importId = (await world.Admin.TryAsync(Key, file)).ImportId;
+            await world.PostedAsync(new PostingRequest(
+                MovementKind.OpeningBalance,
+                [new PostingLine(card.Id, 1, To: new StockTarget(world.Bin("AA01").Id))],
+                OpeningStockRules.PartKey(importId, part),
+                Document: new DocumentRef(DocumentKind.OpeningImport, importId)));
+        }
+
+        foreach (var file in new[] { fewer, unknown })
+        {
+            using var dry = await world.Admin.PostAsync($"/api/excel/imports/{Key}?commit=false", ExcelTestData.Upload(file), Ct);
+            using var write = await world.Admin.PostAsync(
+                $"/api/excel/imports/{Key}?commit=true&expectedHash={ImportEngineHash(file)}", ExcelTestData.Upload(file), Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, dry.StatusCode);
+            Assert.Equal(
+                OpeningStockImportTemplate.ResumeMismatchMessage,
+                (await dry.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>(Ct))!.Errors["file"].Single());
+            Assert.Equal(HttpStatusCode.BadRequest, write.StatusCode);
+        }
+
+        Assert.Equal(2m, await world.QuantityAsync(card.Id, "AA01"));
+    }
+
+    private static string ImportEngineHash(byte[] file)
+    {
+        using var stream = new MemoryStream(file);
+        return Otomasyon.Infrastructure.Excel.ImportEngine.Hash(stream);
+    }
+
+    [Fact]
     public async Task A_user_without_operate_access_at_the_location_gets_its_rows_refused_and_one_without_the_key_a_403()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
