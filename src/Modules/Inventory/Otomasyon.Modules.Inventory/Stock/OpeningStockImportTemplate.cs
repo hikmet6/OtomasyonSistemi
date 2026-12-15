@@ -1,0 +1,332 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.SharedKernel;
+using static Otomasyon.Modules.Inventory.Stock.OpeningStockRules;
+
+namespace Otomasyon.Modules.Inventory.Stock;
+
+/// <summary>
+/// The "Açılış stoğu" Excel template (issue 14, ADR 0012): the business's stock on the day it starts using the system,
+/// read from the owner's stock file (its headers are aliases of the columns). Each (Marka, Tam kod) is a card, found or
+/// opened through <see cref="IOpeningCards"/>; missing shelves are opened; every file row is one ledger line of an
+/// <see cref="MovementKind.OpeningBalance"/> posting, and rows of one card, shelf, condition and receipt date add up to
+/// one balance (K4). A part is at most 500 rows of one location and is posted as one movement whose idempotency key
+/// is the import's id and the part's number (K9).
+/// </summary>
+internal sealed class OpeningStockImportTemplate(
+    InventoryDbContext db,
+    IOpeningCards cards,
+    IBranchDirectory branches,
+    BinAccess access,
+    TimeProvider clock,
+    IOptionsMonitor<CountLockOptions> countLock) : IImportTemplate
+{
+    public const string OpeningDateParameter = "openingDate";
+    public const string PassiveShelfMessage = "Raf pasif; önce Raflar ekranından aktifleştirin.";
+    public const string PassiveCardMessage = "Kart pasif; önce aktifleştirin.";
+    public const string NoUserMessage = "Kullanıcı bilinmiyor; açılış yazılamaz.";
+
+    private readonly Dictionary<int, int> partOf = [];
+    private readonly Dictionary<Guid, bool> operate = [];
+    private readonly OpeningTally tally = new();
+    private readonly List<int> ignoredConditions = [];
+    private readonly List<(int Row, string Written, string Read)> baseCodes = [];
+    private readonly Dictionary<string, HashSet<string>> undefinedAffixes = new(StringComparer.Ordinal);
+    private IReadOnlyList<BranchInfo>? branchList;
+    private IReadOnlyList<StorageConditionInfo>? conditions;
+    private DateOnly openingDate;
+
+    public string Key => "acilis-stogu";
+
+    public string Title => "Açılış stoğu";
+
+    public IReadOnlyList<ExcelColumn> Columns => OpeningStockRules.Columns;
+
+    public string ImportPermission => InventoryPermissions.OpeningStockImport;
+
+    public bool SupportsUpdate => false;
+
+    public int BatchSize => 500;
+
+    public string? Parameter => OpeningDateParameter;
+
+    public IReadOnlyList<string> GuideNotes { get; } =
+    [
+        "Her satır bir rafta bir kartın miktarıdır. Marka + Tam kod bir karttır: kart yoksa açılır (takip Yok, ad = tam kod), varsa değiştirilmez.",
+        "Aynı kart + raf + muhafaza + giriş tarihi satırları tek bakiyede birleşir (2 + 16 = 18); her satır hareket geçmişinde ayrı görünür.",
+        "Açılış bir kart ve raf için bir kez yazılır: aynı dosya yeniden yüklenince yazılmış satırlar \"Zaten var\" sayılır; başka bir dosyayla aynı karta aynı rafta yeniden açılış yapılamaz (yanlış miktar Raf Sayımı, eksik Stok Giriş › Düzeltme girişi ile düzeltilir).",
+        "Eksik raf ve kart açılır; kategori, birim, lokasyon ve muhafaza durumu açılmaz (önce ilgili ekranda tanımlayın).",
+        "Muhafaza durumu boşsa Belirtilmemiş yazılır. Kategori muhafaza takip etmiyorsa yazılan durum yok sayılır.",
+        "Giriş tarihi boşsa ekrandaki Açılış tarihi yazılır. Üretim Tarihi sütunu kullanılmaz.",
+        "Kod sütunlarını (Tam kod, Ana kod, Raf kodu) Metin biçiminde tutun: Excel 6004-1 gibi kodları tarihe çevirebilir.",
+    ];
+
+    public Task<IReadOnlyList<ExcelColumn>> ColumnsAsync(IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
+    {
+        // K3: a wrong opening date stops the run before the file is read (400), as a wrong category does for base codes.
+        var (date, problem) = OpeningDate(parameters.GetValueOrDefault(OpeningDateParameter), Today());
+        if (problem is not null)
+        {
+            throw new ImportParameterException(problem);
+        }
+
+        openingDate = date;
+        return Task.FromResult(Columns);
+    }
+
+    /// <summary>
+    /// One location per part (its text as written, folded), in the order locations first appear, at most 500 rows each;
+    /// every row number is mapped to its part's number, the second half of the part's idempotency key (K9).
+    /// </summary>
+    public IEnumerable<IReadOnlyList<ExcelRow>> Partition(IReadOnlyList<ExcelRow> rows)
+    {
+        var parts = rows.GroupBy(row => SearchText.Fold(row[LocationColumn]), StringComparer.Ordinal)
+            .SelectMany(group => group.Chunk(BatchSize))
+            .ToList();
+        partOf.Clear();
+        for (var i = 0; i < parts.Count; i++)
+        {
+            foreach (var row in parts[i])
+            {
+                partOf[row.Number] = i;
+            }
+        }
+
+        return parts;
+    }
+
+    public async Task<IReadOnlyList<ImportOutcome>> ValidateAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
+    {
+        if (context.Commit && context.UserId is null)
+        {
+            return [.. part.Select(_ => ImportOutcome.Invalid(string.Empty, NoUserMessage))];
+        }
+
+        var (branch, branchProblem) = await LocationAsync(part[0][LocationColumn], cancellationToken);
+        if (branch is null)
+        {
+            return [.. part.Select(_ => ImportOutcome.Invalid(LocationColumn, branchProblem!))];
+        }
+
+        conditions ??= (await db.StorageConditions.AsNoTracking().ToListAsync(cancellationToken)).Select(StorageConditionWriter.ToInfo).ToList();
+        var today = Today();
+
+        // The part's shelves in one query (K6).
+        var shelfCodes = new string?[part.Count];
+        var shelfProblems = new string?[part.Count];
+        for (var i = 0; i < part.Count; i++)
+        {
+            shelfCodes[i] = BinCodeRules.TryNormalize(part[i][ShelfColumn], out var code, out var message) ? code : null;
+            shelfProblems[i] = shelfCodes[i] is null ? message ?? BinCodeRules.FormatMessage : null;
+        }
+
+        var codes = shelfCodes.OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        var bins = await db.Bins.AsNoTracking()
+            .Where(b => b.BranchId == branch.Id && codes.Contains(b.Code))
+            .Select(b => new ShelfRow(b.Id, b.Code, b.Kind, b.IsActive, b.CountLockId))
+            .ToDictionaryAsync(b => b.Code, StringComparer.Ordinal, cancellationToken);
+
+        // The part's cards in one call (K5, K7, K8).
+        var plans = await cards.PlanAsync(
+            [.. part.Select(row => new OpeningCardRequest(row[BrandColumn], row[CategoryColumn], row[DesignationColumn], row[UnitColumn], row[BaseCodeColumn]))],
+            cancellationToken);
+
+        var outcomes = new ImportOutcome[part.Count];
+        for (var i = 0; i < part.Count; i++)
+        {
+            var row = part[i];
+            var plan = plans[i];
+            var issues = new List<ExcelCellIssue>();
+            void Refuse(string column, string message) => issues.Add(new ExcelCellIssue(column, message));
+
+            if (plan.Problem is not null)
+            {
+                Refuse(plan.Field ?? DesignationColumn, plan.Problem);
+            }
+            else if (plan.Existing is { } existing)
+            {
+                if (existing.TrackingType == TrackingType.Serial)
+                {
+                    Refuse(DesignationColumn, StockPosting.SerialMessage);
+                }
+                else if (!existing.IsActive)
+                {
+                    Refuse(DesignationColumn, PassiveCardMessage);
+                }
+            }
+
+            // K7: the quantity as the posting will check it (in base units, with the card's factor).
+            if (!row.Has(QuantityColumn))
+            {
+                Refuse(QuantityColumn, "Miktar gerekli.");
+            }
+            else
+            {
+                var known = plan.Problem is null;
+                var (_, quantityProblem) = Quantity(
+                    row[QuantityColumn], row.IsNumber(QuantityColumn), known ? plan.UnitFactor ?? 1m : 1m, !known || plan.BaseUnitAllowsFraction);
+                if (quantityProblem is not null)
+                {
+                    Refuse(QuantityColumn, quantityProblem);
+                }
+            }
+
+            // K6: the shelf; a missing one is opened by the write.
+            ShelfRow? bin = null;
+            if (shelfProblems[i] is { } shelfProblem)
+            {
+                Refuse(ShelfColumn, shelfProblem);
+            }
+            else if (bins.TryGetValue(shelfCodes[i]!, out bin))
+            {
+                if (bin.Kind != BinKind.Shelf)
+                {
+                    Refuse(ShelfColumn, BinCodeRules.FormatMessage);
+                }
+                else if (!bin.IsActive)
+                {
+                    Refuse(ShelfColumn, PassiveShelfMessage);
+                }
+                else if (CountLockPolicy.Check(LockDirection.Entry, bin.CountLockId, null, countLock.CurrentValue.BlocksEntry) is { } locked)
+                {
+                    Refuse(ShelfColumn, locked);
+                }
+            }
+
+            // K2: the condition; where the card's tracking is unknown (the card is refused) only the name is checked.
+            var condition = Condition(row[ConditionColumn], plan.Problem is not null || plan.TracksStorageCondition, conditions);
+            if (condition.Problem is not null)
+            {
+                Refuse(ConditionColumn, condition.Problem);
+            }
+
+            // K3: the receipt date, explicit on every row.
+            var (receiptDate, dateProblem) = ReceiptDate(row[ReceiptDateColumn], openingDate, today);
+            if (dateProblem is not null)
+            {
+                Refuse(ReceiptDateColumn, dateProblem);
+            }
+
+            if (issues.Count > 0)
+            {
+                outcomes[i] = ImportOutcome.Invalid(issues);
+                continue;
+            }
+
+            if (condition.Ignored)
+            {
+                ignoredConditions.Add(row.Number);
+            }
+
+            if (plan.BaseCodeDiffers)
+            {
+                baseCodes.Add((row.Number, row[BaseCodeColumn].Trim(), plan.DerivedBaseCode!));
+            }
+
+            foreach (var affix in plan.UndefinedAffixes)
+            {
+                if (!undefinedAffixes.TryGetValue(affix, out var keys))
+                {
+                    keys = new HashSet<string>(StringComparer.Ordinal);
+                    undefinedAffixes[affix] = keys;
+                }
+
+                keys.Add(plan.CardKey);
+            }
+
+            tally.Row(plan.CardKey, plan.IsNew, branch.Code, shelfCodes[i]!, bin is null, condition.Id, receiptDate);
+            outcomes[i] = ImportOutcome.Create;
+        }
+
+        return outcomes;
+    }
+
+    public Task ValidatedAsync(ImportContext context, CancellationToken cancellationToken)
+    {
+        context.AddNote(string.Create(CultureInfo.InvariantCulture, $"Açılış tarihi {openingDate:dd.MM.yyyy}: Giriş tarihi boş satırlara yazılır."));
+        if (cards.NewBrands.Count > 0)
+        {
+            context.AddNote($"{cards.NewBrands.Count} yeni marka açılacak: {string.Join(", ", cards.NewBrands.Take(ListedRows))}.");
+        }
+
+        foreach (var note in tally.Notes())
+        {
+            context.AddNote(note);
+        }
+
+        if (cards.NewBaseCodes.Count > 0)
+        {
+            context.AddNote($"{cards.NewBaseCodes.Count} yeni ana kod açılacak.");
+        }
+
+        if (undefinedAffixes.Count > 0)
+        {
+            context.AddNote(UndefinedAffixesNote(undefinedAffixes.ToDictionary(a => a.Key, a => a.Value.Count, StringComparer.Ordinal)));
+        }
+
+        if (ignoredConditions.Count > 0)
+        {
+            context.AddWarning(IgnoredConditionsWarning(ignoredConditions));
+        }
+
+        if (baseCodes.Count > 0)
+        {
+            context.AddWarning(BaseCodeWarning(baseCodes));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<ImportOutcome>> ApplyAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ImportOutcome>>([.. part.Select(_ => ImportOutcome.Invalid(string.Empty, "Açılış stoğu yazımı bu adımda yok."))]);
+
+    private sealed record ShelfRow(Guid Id, string Code, BinKind Kind, bool IsActive, Guid? CountLockId);
+
+    /// <summary>Today in Istanbul (the posting's own clock, K3).</summary>
+    private DateOnly Today() => IstanbulTime.DayOf(clock.GetUtcNow());
+
+    /// <summary>
+    /// The location a part names (K6): by code, else by name (folded); a name two locations share is refused. The user
+    /// needs İşlem access there, as the posting does.
+    /// </summary>
+    private async Task<(BranchInfo? Branch, string? Problem)> LocationAsync(string text, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return (null, "Lokasyon gerekli.");
+        }
+
+        branchList ??= await branches.ListAsync(cancellationToken);
+        var code = ExcelValue.Upper(text);
+        var branch = branchList.FirstOrDefault(b => string.Equals(b.Code.ToUpperInvariant(), code, StringComparison.Ordinal));
+        if (branch is null)
+        {
+            var named = branchList.Where(b => SearchText.Fold(b.Name) == SearchText.Fold(text)).ToList();
+            if (named.Count > 1)
+            {
+                return (null, $"Bu adda birden çok lokasyon var: '{text.Trim()}'; lokasyon kodunu yazın.");
+            }
+
+            branch = named.FirstOrDefault();
+        }
+
+        if (branch is null)
+        {
+            return (null, $"Lokasyon bulunamadı: '{text.Trim()}' (Lokasyonlar ekranındaki kodu ya da adı yazın).");
+        }
+
+        if (!operate.TryGetValue(branch.Id, out var can))
+        {
+            can = await access.CanOperateAsync(branch.Id, cancellationToken);
+            operate[branch.Id] = can;
+        }
+
+        return can ? (branch, null) : (null, StockPosting.NoAccessMessage);
+    }
+}

@@ -157,7 +157,7 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
              InventoryPermissions.ReservationsDeliver, InventoryPermissions.ReservationsCancel, InventoryPermissions.ReservationsExtend,
              InventoryPermissions.ReasonsManage, InventoryPermissions.CountsView, InventoryPermissions.CountsPerform,
              InventoryPermissions.CountsApprove, InventoryPermissions.CountsDifferences,
-             InventoryPermissions.BinsImport, InventoryPermissions.BinsExport,
+             InventoryPermissions.BinsImport, InventoryPermissions.BinsExport, InventoryPermissions.OpeningStockImport,
              PartiesPermissions.PartiesImport, PartiesPermissions.PartiesExport,
              CatalogPermissions.ProductsImport, CatalogPermissions.ProductsExport, CatalogPermissions.DefinitionsImport, CatalogPermissions.DefinitionsExport,
              CatalogPermissions.EquivalenceImport, CatalogPermissions.EquivalenceExport,

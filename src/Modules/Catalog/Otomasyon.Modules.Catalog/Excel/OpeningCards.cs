@@ -130,6 +130,17 @@ internal sealed class OpeningCards(
                 baseCode, undefined);
         }
 
+        // K5: the file's Ana kod is only a check against the base code read from the full code.
+        foreach (var row in named)
+        {
+            if (plans[row.Index] is { Problem: null, DerivedBaseCode: { } derived } plan
+                && !string.IsNullOrWhiteSpace(row.Request.BaseCode)
+                && CodeNormalizer.Normalize(row.Request.BaseCode) != derived)
+            {
+                plans[row.Index] = plan with { BaseCodeDiffers = true };
+            }
+        }
+
         return [.. plans.Select(p => p!)];
     }
 

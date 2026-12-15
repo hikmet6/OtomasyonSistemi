@@ -151,6 +151,9 @@ public static class InventoryPermissions
     /// <summary>Issue 13: the shelf list as Excel; the list's own view permission is needed too.</summary>
     public const string BinsExport = "Inventory.Bins.Export";
 
+    /// <summary>Issue 14: the Açılış stoğu Excel template (opening stock, with the cards and shelves it lacks); on its own the right to write with it.</summary>
+    public const string OpeningStockImport = "Inventory.OpeningStock.Import";
+
     /// <summary>Balances, bin contents, the storage condition list and the stock columns of search.</summary>
     public const string StockView = "Inventory.Stock.View";
 

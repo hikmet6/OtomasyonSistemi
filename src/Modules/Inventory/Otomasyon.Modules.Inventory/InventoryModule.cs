@@ -111,7 +111,11 @@ public static class InventoryModule
         // Issue 13: Excel. Import only for the administrator (who holds every permission); export for the branch manager.
         Define(services, InventoryPermissions.BinsImport, "Raflar", "Excel'den içe aktar", "Raflar şablonuyla Excel dosyasından raf açar", []);
         Define(services, InventoryPermissions.BinsExport, "Raflar", "Excel'e aktar", "Raf, lokasyon, ayırma, sayım, sayım farkı, muhafaza durumu ve gerekçe listelerini Excel dosyası olarak indirir (her listenin görme izniyle)", manager);
+        // Issue 14: the opening stock import; administrator only (no starting role).
+        Define(services, InventoryPermissions.OpeningStockImport, "Açılış Stoğu", "Excel'den içe aktar",
+            "Açılış stoğu şablonuyla stok yazar; dosyadaki eksik marka, kart ve rafları açar", []);
         services.AddScoped<IImportTemplate, BinImportTemplate>();
+        services.AddScoped<IImportTemplate, OpeningStockImportTemplate>();
         services.AddScoped<IExportSource, BinExportSource>();
         services.AddScoped<IExportSource, BranchExportSource>();
         services.AddScoped<IExportSource, ReservationExportSource>();

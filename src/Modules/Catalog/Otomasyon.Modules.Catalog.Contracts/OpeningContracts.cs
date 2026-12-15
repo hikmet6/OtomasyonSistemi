@@ -4,9 +4,9 @@ namespace Otomasyon.Modules.Catalog.Contracts;
 /// A card an opening stock row names (issue 14): every (Marka, Tam kod) is one Stok Kartı. <paramref name="Category"/> and
 /// <paramref name="Unit"/> open a new card; for a card that exists the unit must be one the card uses and the category is
 /// only information. Texts are as written in the file (names are matched folded, a category also by its code prefix and
-/// a unit by its symbol).
+/// a unit by its symbol). <paramref name="BaseCode"/> is the file's Ana kod, only checked against the full code.
 /// </summary>
-public sealed record OpeningCardRequest(string Brand, string Category, string Designation, string Unit);
+public sealed record OpeningCardRequest(string Brand, string Category, string Designation, string Unit, string? BaseCode = null);
 
 /// <summary>
 /// What an opening row's card is, without writing anything. A card that exists comes back as <see cref="Existing"/>
@@ -16,7 +16,8 @@ public sealed record OpeningCardRequest(string Brand, string Category, string De
 /// the base unit). <see cref="DerivedBaseCode"/> is the base code read from the full code (normalized; null when none
 /// can be read); <see cref="UndefinedAffixes"/> the affixes of the code the dictionary does not know (they will be in
 /// Tanımsız Ekler). <see cref="Problem"/> refuses the row, with the column it is about in <see cref="Field"/>
-/// (<c>Marka</c>, <c>Kategori</c>, <c>Tam kod</c> or <c>Birim</c>).
+/// (<c>Marka</c>, <c>Kategori</c>, <c>Tam kod</c> or <c>Birim</c>). <see cref="BaseCodeDiffers"/>: the request's Ana kod is not the base
+/// code read from the full code (a warning, issue 14 K5; the card takes the one read).
 /// </summary>
 public sealed record OpeningCardPlan(
     string CardKey,
@@ -28,7 +29,8 @@ public sealed record OpeningCardPlan(
     string? DerivedBaseCode,
     IReadOnlyList<string> UndefinedAffixes,
     string? Problem = null,
-    string? Field = null)
+    string? Field = null,
+    bool BaseCodeDiffers = false)
 {
     public bool IsNew => Existing is null && Problem is null;
 
