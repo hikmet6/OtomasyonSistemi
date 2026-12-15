@@ -7,7 +7,9 @@ namespace Otomasyon.IntegrationTests;
 /// <summary>The "Cariler" Excel template (issue 13, step 5): new cards, updates of filled cells, KVKK columns.</summary>
 public sealed class ExcelPartyImportTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
-    private const string ValidVkn = "1111111114";
+    private static readonly string NewCardVkn = Vkn(101_000_001);
+    private static readonly string UpdateVkn = Vkn(101_000_002);
+    private static readonly string HiddenVkn = Vkn(101_000_003);
 
     private static readonly string[] Headers =
         ["Kod", "Unvan", "Tür", "Müşteri mi", "Tedarikçi mi", "Vergi no", "Vergi dairesi", "Telefon", "E-posta", "Adres", "Aktif"];
@@ -19,7 +21,7 @@ public sealed class ExcelPartyImportTests(OtomasyonApiFactory factory) : IClassF
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
         var file = ExcelTestData.Xlsx(Headers,
-            ["", "Excel Rulman A.Ş.", "Firma", "Evet", "", ValidVkn, "Kadıköy", "0216 555 00 00", "a@ornek.com", "İstanbul", ""],
+            ["", "Excel Rulman A.Ş.", "Firma", "Evet", "", NewCardVkn, "Kadıköy", "0216 555 00 00", "a@ornek.com", "İstanbul", ""],
             ["", "Excel Kayış Ltd.", "", "", "Evet", "", "", "", "", "", "Hayır"],
             ["", "Ne müşteri ne tedarikçi", "", "Hayır", "Hayır", "", "", "", "", "", ""]);
         var before = await DatabaseSnapshot.TakeAsync(factory);
@@ -35,7 +37,7 @@ public sealed class ExcelPartyImportTests(OtomasyonApiFactory factory) : IClassF
         var rulman = cards.Single(c => c.Title == "Excel Rulman A.Ş.");
         Assert.Matches("^C-\\d{6}$", rulman.Code);
         Assert.True(rulman.IsCustomer);
-        Assert.Equal(ValidVkn, rulman.TaxNumber);
+        Assert.Equal(NewCardVkn, rulman.TaxNumber);
         var kayis = cards.Single(c => c.Title == "Excel Kayış Ltd.");
         Assert.True(kayis.IsSupplier);
         Assert.False(kayis.IsActive);
@@ -45,7 +47,7 @@ public sealed class ExcelPartyImportTests(OtomasyonApiFactory factory) : IClassF
     public async Task An_update_writes_filled_cells_only_and_add_only_mode_leaves_known_cards_alone()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
-        var card = await CreateAsync(admin, new SavePartyRequest("Eski Unvan", PartyKind.Company, ValidVkn, "Kadıköy", "0216", IsCustomer: true));
+        var card = await CreateAsync(admin, new SavePartyRequest("Eski Unvan", PartyKind.Company, UpdateVkn, "Kadıköy", "0216", IsCustomer: true));
         var file = ExcelTestData.Xlsx(Headers, [card.Code, "Yeni Unvan", "", "", "", "", "", "", "", "", ""]);
 
         var addOnly = await admin.ImportAsync("cariler", file);
@@ -56,7 +58,7 @@ public sealed class ExcelPartyImportTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(1, update.Updated);
         var after = await GetAsync(admin, card.Id);
         Assert.Equal("Yeni Unvan", after.Title);
-        Assert.Equal(ValidVkn, after.TaxNumber);
+        Assert.Equal(UpdateVkn, after.TaxNumber);
         Assert.Equal("Kadıköy", after.TaxOffice);
         Assert.True(after.IsCustomer);
 
@@ -88,11 +90,11 @@ public sealed class ExcelPartyImportTests(OtomasyonApiFactory factory) : IClassF
     public async Task Without_the_details_permission_the_personal_columns_are_ignored_with_a_warning()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
-        var card = await CreateAsync(admin, new SavePartyRequest("Gizli Veri", PartyKind.Company, ValidVkn, Phone: "0216 111"));
+        var card = await CreateAsync(admin, new SavePartyRequest("Gizli Veri", PartyKind.Company, HiddenVkn, Phone: "0216 111"));
         var (_, user) = await factory.SignedInWithAsync(admin, "cari-ice", PartiesPermissions.PartiesImport);
         var file = ExcelTestData.Xlsx(Headers,
             [card.Code, "Gizli Veri 2", "", "", "", "", "", "0216 999", "", "", ""],
-            ["", "Yeni Gizli", "", "", "", ValidVkn, "", "0532", "", "", ""]);
+            ["", "Yeni Gizli", "", "", "", HiddenVkn, "", "0532", "", "", ""]);
 
         var report = await user.ImportAsync("cariler", file, "&mode=update");
 
@@ -103,6 +105,60 @@ public sealed class ExcelPartyImportTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal("0216 111", updated.Phone);
         var created = (await CardsAsync(admin, "Yeni Gizli")).Single();
         Assert.Null(created.TaxNumber);
+    }
+
+    [Fact]
+    public async Task Running_the_same_new_card_file_twice_refuses_the_tax_numbers_and_warns_about_the_titles()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var vkn = Vkn(101_000_004);
+        var file = ExcelTestData.Xlsx(Headers,
+            ["", "İkinci Kez Rulman", "Firma", "Evet", "", vkn, "", "", "", "", ""],
+            ["", "İkinci Kez Kayış", "", "", "Evet", "", "", "", "", "", ""]);
+
+        var first = await admin.ImportAsync("cariler", file);
+        Assert.Equal(2, first.Created);
+        var rulman = (await CardsAsync(admin, "İkinci Kez Rulman")).Single();
+        var kayis = (await CardsAsync(admin, "İkinci Kez Kayış")).Single();
+
+        var again = await admin.TryAsync("cariler", file);
+
+        Assert.Equal((1, 1), (again.Invalid, again.Created));
+        var issue = Assert.Single(again.Issues);
+        Assert.Equal((2, "Vergi no", $"Bu vergi numarası {rulman.Code} carisinde kayıtlı."), (issue.Row, issue.Column, issue.Message));
+        Assert.Contains(again.Warnings, w => w.StartsWith("Unvanı var olan bir cariyle aynı 1 satır yeni cari olarak açılacak: 3. satır (" + kayis.Code + ")", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Two_new_rows_with_one_tax_number_are_refused_and_a_card_keeping_its_own_number_is_not()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var held = Vkn(101_000_005);
+        var card = await CreateAsync(admin, new SavePartyRequest("Kendi Numarası", PartyKind.Company, held));
+        var twice = Vkn(101_000_006);
+
+        var report = await admin.TryAsync("cariler", ExcelTestData.Xlsx(Headers,
+            [card.Code, "Kendi Numarası 2", "", "", "", held, "", "", "", "", ""],
+            ["", "Çift Bir", "", "", "", twice, "", "", "", "", ""],
+            ["", "Çift İki", "", "", "", twice, "", "", "", "", ""]), "&mode=update");
+
+        Assert.Equal((1, 1, 1), (report.Updated, report.Created, report.Invalid));
+        Assert.Equal("Bu vergi numarası 3. satırda da yazılı; her cari bir kez olmalı.", Assert.Single(report.Issues, i => i.Row == 4).Message);
+    }
+
+    /// <summary>A valid VKN: the nine digits of <paramref name="seed"/> and their check digit (the official rule).</summary>
+    private static string Vkn(int seed)
+    {
+        var digits = seed.ToString("D9", System.Globalization.CultureInfo.InvariantCulture);
+        var sum = 0;
+        for (var i = 0; i < 9; i++)
+        {
+            var term = (digits[i] - '0' + (9 - i)) % 10;
+            var weighted = term * (1 << (9 - i)) % 9;
+            sum += term != 0 && weighted == 0 ? 9 : weighted;
+        }
+
+        return digits + ((10 - (sum % 10)) % 10).ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static async Task<PartySummary> CreateAsync(HttpClient admin, SavePartyRequest request)

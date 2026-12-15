@@ -12,6 +12,11 @@ namespace Otomasyon.Modules.Parties;
 /// system, never by a file). In "Var olanı da güncelle" mode a known card takes the row's filled cells only. The personal
 /// columns (tax number, tax office, phone, e-mail, address; KVKK) are ignored with a warning for a user who may not see
 /// them, and a card's stored values for them are kept.
+/// <para>
+/// A blank-code row names no card, so re-running a file would open its new cards again. Against that: the whole file is
+/// one transaction (all or nothing, never half written), a tax number another card already holds makes the row invalid
+/// (also two rows of the file with one tax number), and a new card whose title an existing card has is listed in a warning.
+/// </para>
 /// </summary>
 internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter writer) : IImportTemplate
 {
@@ -30,9 +35,14 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
     public const string PersonalIgnored =
         "Vergi no, vergi dairesi, telefon, e-posta ve adres sütunları yok sayıldı: cari detaylarını görme izniniz yok (KVKK). Kayıtlı değerler korunur.";
 
+    private const int Chunk = 1000;
+
     private static readonly string[] PersonalColumns = [TaxNumberColumn, TaxOfficeColumn, PhoneColumn, EmailColumn, AddressColumn];
 
     private bool? personal;
+
+    /// <summary>New-card rows whose title an existing card has: row number → that card's code (the dry run's warning).</summary>
+    private readonly SortedDictionary<int, string> sameTitle = [];
 
     public string Key => "cariler";
 
@@ -46,7 +56,9 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
         new(KindColumn, Description: "Firma ya da Şahıs (boşsa yeni caride Firma).", Example: "Firma"),
         new(CustomerColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Evet"),
         new(SupplierColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Hayır"),
-        new(TaxNumberColumn, ExcelColumnKind.Code, Description: "VKN (10 hane) ya da şahıs için TCKN (11 hane); kontrol hanesi denetlenir.", Example: "1234567890"),
+        new(TaxNumberColumn, ExcelColumnKind.Code,
+            Description: "VKN (10 hane) ya da şahıs için TCKN (11 hane); kontrol hanesi denetlenir. Başka bir caride kayıtlı numara yazılamaz.",
+            Example: "1234567890"),
         new(TaxOfficeColumn, Description: "Vergi dairesi.", Example: "Kadıköy"),
         new(PhoneColumn, ExcelColumnKind.Code, Description: "Telefon.", Example: "0216 555 00 00"),
         new(EmailColumn, Description: "E-posta adresi.", Example: "satis@ornek.com"),
@@ -60,9 +72,14 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
 
     public string? ExportKey => "cariler";
 
+    /// <summary>One part: a party file is written all or nothing (a re-run cannot tell which new cards a half write opened).</summary>
+    public int BatchSize => ExcelLimits.MaxRows;
+
     public IReadOnlyList<string> GuideNotes { get; } =
     [
         "Boş hücre bir değeri silmez: güncellemede yalnız dolu hücreler yazılır. Bir alanı boşaltmak için Cariler ekranını kullanın.",
+        "Kodu boş satır yeni cari açar. Aynı dosyayı ikinci kez yüklemeyin: vergi numarası kayıtlı satırlar hatalı olur, "
+            + "unvanı var olan satırlar uyarıyla yeniden açılır. Var olan cariyi güncellemek için Kod sütununu doldurun.",
     ];
 
     public string? KeyOf(ExcelRow row) => row.Has(CodeColumn) ? ExcelValue.Upper(row[CodeColumn]) : null;
@@ -70,18 +87,33 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
     public async Task<IReadOnlyList<ImportOutcome>> ValidateAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
     {
         var known = await KnownAsync(part, tracked: false, cancellationToken);
+        var others = await OthersAsync(cancellationToken);
         var personalAllowed = await PersonalAsync(context, cancellationToken);
-        return [.. part.Select(row => Decide(row, known, personalAllowed, context).Outcome)];
+        return [.. part.Select(row => Decide(row, known, others, personalAllowed, context).Outcome)];
+    }
+
+    public Task ValidatedAsync(ImportContext context, CancellationToken cancellationToken)
+    {
+        if (sameTitle.Count > 0)
+        {
+            var rows = sameTitle.Take(20).Select(pair => $"{pair.Key}. satır ({pair.Value})");
+            var more = sameTitle.Count > 20 ? $" ve {sameTitle.Count - 20} satır daha" : string.Empty;
+            context.AddWarning($"Unvanı var olan bir cariyle aynı {sameTitle.Count} satır yeni cari olarak açılacak: {string.Join(", ", rows)}{more}. "
+                + "Var olan cariyi güncellemek için Kod sütununu doldurun.");
+        }
+
+        return Task.CompletedTask;
     }
 
     public async Task<IReadOnlyList<ImportOutcome>> ApplyAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
     {
         var known = await KnownAsync(part, tracked: true, cancellationToken);
+        var others = await OthersAsync(cancellationToken);
         var personalAllowed = await PersonalAsync(context, cancellationToken);
         var outcomes = new List<ImportOutcome>();
         foreach (var row in part)
         {
-            var (outcome, request, party) = Decide(row, known, personalAllowed, context);
+            var (outcome, request, party) = Decide(row, known, others, personalAllowed, context);
             if (outcome.Kind == ImportOutcomeKind.Create)
             {
                 var (_, problem) = await writer.CreateAsync(request!, save: false, cancellationToken);
@@ -107,7 +139,7 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
     }
 
     private (ImportOutcome Outcome, SavePartyRequest? Request, Party? Party) Decide(
-        ExcelRow row, Dictionary<string, Party> known, bool personalAllowed, ImportContext context)
+        ExcelRow row, Dictionary<string, Party> known, Others others, bool personalAllowed, ImportContext context)
     {
         Party? party = null;
         if (row.Has(CodeColumn))
@@ -176,8 +208,28 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
             return (ImportOutcome.Invalid(ColumnOf(problem.Field), problem.Message), null, party);
         }
 
+        // A tax number the row sets (not one the card already had) must not belong to another card, nor to an earlier row.
+        var taxNumber = request.TaxNumber?.Trim();
+        if (!string.IsNullOrEmpty(taxNumber) && taxNumber != start.TaxNumber?.Trim())
+        {
+            if (others.TaxNumbers.TryGetValue(taxNumber, out var holder) && holder.Id != party?.Id)
+            {
+                return (ImportOutcome.Invalid(TaxNumberColumn, $"Bu vergi numarası {holder.Code} carisinde kayıtlı."), null, party);
+            }
+
+            if (!context.TryClaim("VKN|" + taxNumber, row.Number, out var firstRow))
+            {
+                return (ImportOutcome.Invalid(TaxNumberColumn, $"Bu vergi numarası {firstRow}. satırda da yazılı; her cari bir kez olmalı."), null, party);
+            }
+        }
+
         if (party is null)
         {
+            if (others.Titles.TryGetValue(SearchText.Fold(request.Title), out var sameTitleCode))
+            {
+                sameTitle[row.Number] = sameTitleCode;
+            }
+
             return (ImportOutcome.Create, request, null);
         }
 
@@ -215,16 +267,41 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
 
     private async Task<Dictionary<string, Party>> KnownAsync(IReadOnlyList<ExcelRow> part, bool tracked, CancellationToken cancellationToken)
     {
+        var known = new Dictionary<string, Party>(StringComparer.Ordinal);
         var codes = part.Where(row => row.Has(CodeColumn)).Select(row => ExcelValue.Upper(row[CodeColumn])).Distinct().ToList();
-        if (codes.Count == 0)
+        var query = tracked ? db.Parties : db.Parties.AsNoTracking();
+        foreach (var chunk in codes.Chunk(Chunk))
         {
-            return new Dictionary<string, Party>(StringComparer.Ordinal);
+            foreach (var party in await query.Where(p => chunk.Contains(p.Code)).ToListAsync(cancellationToken))
+            {
+                known[party.Code.ToUpperInvariant()] = party;
+            }
         }
 
-        var query = tracked ? db.Parties : db.Parties.AsNoTracking();
-        return (await query.Where(p => codes.Contains(p.Code)).ToListAsync(cancellationToken))
-            .ToDictionary(p => p.Code.ToUpperInvariant(), StringComparer.Ordinal);
+        return known;
     }
+
+    /// <summary>Every card's tax number and folded title, read again for each check and write (the cards are thousands, not millions).</summary>
+    private async Task<Others> OthersAsync(CancellationToken cancellationToken)
+    {
+        sameTitle.Clear();
+        var all = await db.Parties.AsNoTracking().Select(p => new { p.Id, p.Code, p.Title, p.TaxNumber }).ToListAsync(cancellationToken);
+        var taxNumbers = new Dictionary<string, (Guid, string)>(StringComparer.Ordinal);
+        var titles = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var party in all.OrderBy(p => p.Code, StringComparer.Ordinal))
+        {
+            if (!string.IsNullOrWhiteSpace(party.TaxNumber))
+            {
+                taxNumbers.TryAdd(party.TaxNumber.Trim(), (party.Id, party.Code));
+            }
+
+            titles.TryAdd(SearchText.Fold(party.Title), party.Code);
+        }
+
+        return new Others(taxNumbers, titles);
+    }
+
+    private sealed record Others(Dictionary<string, (Guid Id, string Code)> TaxNumbers, Dictionary<string, string> Titles);
 
     private static string ColumnOf(string field) => field switch
     {
