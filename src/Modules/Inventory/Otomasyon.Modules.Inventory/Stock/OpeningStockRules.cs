@@ -190,10 +190,14 @@ internal static class OpeningStockRules
         return StockQuantityRules.ToBase(entered, factor, baseAllowsFraction);
     }
 
-    /// <summary>K1: the card was opened on the shelf by another import (or the seed) that has not been reversed.</summary>
+    /// <summary>
+    /// K1: the card was opened on the shelf by another import (or the seed) that has not been reversed. The likeliest
+    /// cause is a corrected file meeting the rows a stopped write already wrote (review platform M5): it says that first.
+    /// </summary>
     public static string AlreadyOpened(string location, string shelf, DateOnly date) =>
         $"Bu kart bu rafa daha önce açılış olarak yazılmış ({location} / {shelf}, {date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}). "
-        + "Açılış bir kart ve raf için bir kez yazılır; yanlışı Raf Sayımı (gerekçe 'Açılış stoğundaki hata'), eksiği Stok Giriş › Düzeltme girişi ile düzeltin.";
+        + "Yarıda kalmış bir yazmayı tamamlıyorsanız aynı dosyayı düzeltmeden yeniden yükleyin ya da bu satırı dosyadan silin. "
+        + "Açılış bir kart ve raf için bir kez yazılır: yanlış miktarı Raf Sayımı (gerekçe 'Açılış stoğundaki hata'), eksiği Stok Giriş › Düzeltme girişi ile düzeltin.";
 
     private static string RowList(IReadOnlyList<int> rows) =>
         string.Join(", ", rows.Take(ListedRows)) + ". satır" + (rows.Count > ListedRows ? $" ve {rows.Count - ListedRows} satır daha" : string.Empty);

@@ -183,8 +183,9 @@ public sealed class OpeningStockRulesTests
     public void A_card_and_shelf_opened_by_another_import_are_refused_with_the_ways_to_correct()
     {
         Assert.Equal(
-            "Bu kart bu rafa daha önce açılış olarak yazılmış (DEPO1 / AA07, 09.12.2026). Açılış bir kart ve raf için bir kez yazılır; "
-            + "yanlışı Raf Sayımı (gerekçe 'Açılış stoğundaki hata'), eksiği Stok Giriş › Düzeltme girişi ile düzeltin.",
+            "Bu kart bu rafa daha önce açılış olarak yazılmış (DEPO1 / AA07, 09.12.2026). Yarıda kalmış bir yazmayı tamamlıyorsanız aynı "
+            + "dosyayı düzeltmeden yeniden yükleyin ya da bu satırı dosyadan silin. Açılış bir kart ve raf için bir kez yazılır: yanlış "
+            + "miktarı Raf Sayımı (gerekçe 'Açılış stoğundaki hata'), eksiği Stok Giriş › Düzeltme girişi ile düzeltin.",
             OpeningStockRules.AlreadyOpened("DEPO1", "AA07", new DateOnly(2026, 12, 9)));
     }
 

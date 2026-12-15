@@ -2,11 +2,11 @@ namespace Otomasyon.SharedKernel.Excel;
 
 /// <summary>
 /// What an import does with a row whose natural key already exists (issue 13, S1 = b). The upload screen offers both;
-/// <see cref="AddOnly"/> is the default. Shelves have no update: a known shelf is "Zaten var" in either mode.
+/// <see cref="AddOnly"/> is the default. Shelves have no update: a known shelf is "Aynı" in either mode.
 /// </summary>
 public enum ImportMode
 {
-    /// <summary>Known rows are reported as "Zaten var" and left alone; new rows are added.</summary>
+    /// <summary>Known rows are reported as "Aynı" and left alone; new rows are added.</summary>
     AddOnly = 1,
 
     /// <summary>Known rows are updated with their filled cells only; a blank cell never clears a value.</summary>

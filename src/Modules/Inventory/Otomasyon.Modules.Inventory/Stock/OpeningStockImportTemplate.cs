@@ -96,7 +96,8 @@ internal sealed class OpeningStockImportTemplate(
     [
         "Her satır bir rafta bir kartın miktarıdır. Marka + Tam kod bir karttır: kart yoksa açılır (takip Yok, ad = tam kod), varsa değiştirilmez.",
         "Aynı kart + raf + muhafaza + giriş tarihi satırları tek bakiyede birleşir (2 + 16 = 18); her satır hareket geçmişinde ayrı görünür.",
-        "Açılış bir kart ve raf için bir kez yazılır: aynı dosya yeniden yüklenince yazılmış satırlar \"Zaten var\" sayılır; başka bir dosyayla aynı karta aynı rafta yeniden açılış yapılamaz (yanlış miktar Raf Sayımı, eksik Stok Giriş › Düzeltme girişi ile düzeltilir).",
+        "Açılış bir kart ve raf için bir kez yazılır: aynı dosya yeniden yüklenince yazılmış satırlar \"Aynı\" sayılır; başka bir dosyayla aynı karta aynı rafta yeniden açılış yapılamaz (yanlış miktar Raf Sayımı, eksik Stok Giriş › Düzeltme girişi ile düzeltilir).",
+        "Yazma yarıda kalırsa aynı dosyayı düzeltmeden yeniden yükleyin: yazılmış satırlar \"Aynı\" sayılır, kalanı yazılır. Dosyayı değiştirirseniz yazılmış satırlar \"daha önce açılış\" hatası verir; o satırları dosyadan silip kalanını yükleyin.",
         "Eksik raf ve kart açılır; kategori, birim, lokasyon ve muhafaza durumu açılmaz (önce ilgili ekranda tanımlayın).",
         "Muhafaza durumu boşsa Belirtilmemiş yazılır. Kategori muhafaza takip etmiyorsa yazılan durum yok sayılır.",
         "Giriş tarihi boşsa ekrandaki Açılış tarihi yazılır. Üretim Tarihi sütunu kullanılmaz.",

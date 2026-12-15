@@ -12,7 +12,7 @@ public enum ImportOutcomeKind
     Invalid = 4,
 }
 
-/// <summary>A template's answer for one row: create, update, leave alone ("Zaten var"), or refuse with reasons.</summary>
+/// <summary>A template's answer for one row: create, update, leave alone ("Aynı"), or refuse with reasons.</summary>
 public sealed record ImportOutcome(ImportOutcomeKind Kind, IReadOnlyList<ExcelCellIssue> Issues)
 {
     public static readonly ImportOutcome Create = new(ImportOutcomeKind.Create, []);

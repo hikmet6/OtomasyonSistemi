@@ -130,6 +130,7 @@ public sealed class ImportEngineTests
         Assert.Equal(2, run.Report.Created);
         Assert.Equal(2, template.ApplyCalls);
         Assert.StartsWith("2 satır yazıldı", run.Report.Stopped, StringComparison.Ordinal);
+        Assert.EndsWith("(\"Yalnız yeni kayıt ekle\" kipinde yazılmış satırlar \"Aynı\" sayılır).", run.Report.Stopped, StringComparison.Ordinal);
         Assert.Equal(4, Assert.Single(run.Report.Issues).Row);
     }
 

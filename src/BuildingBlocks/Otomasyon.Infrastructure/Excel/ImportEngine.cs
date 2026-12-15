@@ -276,7 +276,7 @@ public sealed class ImportEngine(ImportLocks locks, ILogger<ImportEngine> logger
     private static string Stop(int written, string why) => written == 0
         ? $"Hiçbir satır yazılmadı: {why}. Dosyayı yeniden deneyip yazın."
         : $"{written} satır yazıldı, sonra {why}; işlem durdu. Kalanı aynı dosyayı yeniden deneyip yazarak tamamlayın "
-          + "(\"Yalnız yeni kayıt ekle\" kipinde yazılmış satırlar \"Zaten var\" sayılır).";
+          + "(\"Yalnız yeni kayıt ekle\" kipinde yazılmış satırlar \"Aynı\" sayılır).";
 
     /// <summary>
     /// What went wrong, for the log, without cell data (ADR 0011): the exception type and, for a database error, the SQL
