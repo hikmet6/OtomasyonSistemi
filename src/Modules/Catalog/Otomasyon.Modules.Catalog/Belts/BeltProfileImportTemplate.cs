@@ -34,10 +34,10 @@ internal sealed class BeltProfileImportTemplate(
     [
         new(CodeColumn, ExcelColumnKind.Code, Required: true, IsKey: true, Description: "Profil kodu (ör. SPB, XPB, 8M).", Example: "SPB"),
         new(KindColumn, Description: "Klasik, Dar, Triger ya da Poly-V; yeni profilde zorunlu.", Example: "Dar"),
-        new(StructureColumn, Description: "V kayışta Düz ya da Dişli; triger ve poly-V\x27de boş.", Example: "Düz"),
+        new(StructureColumn, Description: "V kayışta Düz ya da Dişli; triger ve poly-V'de boş.", Example: "Düz"),
         new(WidthColumn, ExcelColumnKind.Number, Description: "Üst genişlik, mm.", Example: "16,3"),
         new(HeightColumn, ExcelColumnKind.Number, Description: "Yükseklik, mm.", Example: "13"),
-        new(LengthTypeColumn, Description: "V kayışta Li, Lw ya da La; triger ve poly-V\x27de boş.", Example: "Lw"),
+        new(LengthTypeColumn, Description: "V kayışta Li, Lw ya da La; triger ve poly-V'de boş.", Example: "Lw"),
         new(EffectiveColumn, ExcelColumnKind.Number, Description: "Lw − Li farkı, mm. Bilinmiyorsa boş bırakın.", Example: "40"),
         new(OuterColumn, ExcelColumnKind.Number, Description: "La − Li farkı, mm. Bilinmiyorsa boş bırakın.", Example: "60"),
         new(EquivalentsColumn, Description: "Eş profil kodları, ; ile (ör. XPB). Dolu hücre eş listesinin tamamıdır; yazılmayan eşlik kaldırılır. Aynı dosyadaki yeni profiller de yazılabilir.", Example: "XPB"),
@@ -393,7 +393,7 @@ internal sealed class BeltProfileImportTemplate(
                 }
                 else
                 {
-                    issues.Add(new(EquivalentsColumn, $"Eş profil bulunamadı: '{code}' (Kayış Profilleri\x27nde ya da bu dosyada yok)."));
+                    issues.Add(new(EquivalentsColumn, $"Eş profil bulunamadı: '{code}' (Kayış Profilleri'nde ya da bu dosyada yok)."));
                 }
             }
 
