@@ -164,6 +164,32 @@ public sealed class ProductWriterBulkTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(few, many);
     }
 
+    [Fact]
+    public async Task Updates_carrying_their_base_code_are_checked_without_a_query_per_card()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var saved = new List<ProductSummary>();
+        for (var i = 0; i < 40; i++)
+        {
+            saved.Add(await admin.CreateProductAsync(setup.ProductRequest($"62{i:00}")));
+        }
+
+        async Task<int> CheckAsync(IEnumerable<ProductSummary> cards)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var writer = scope.ServiceProvider.GetRequiredService<ProductWriter>();
+            List<BulkCard> updates = [.. cards.Select(p => new BulkCard(setup.ProductRequest(p.Designation, p.Name + " (güncel)") with { BaseCodeId = p.BaseCodeId }, p.Id))];
+            await writer.ValidateManyAsync([updates[0]], canSetPrice: true, null, Ct);
+            using var catalog = new CommandCounter(factory, "CatalogDbContext");
+            var results = await writer.ValidateManyAsync(updates, canSetPrice: true, null, Ct);
+            Assert.All(results, r => Assert.Null(r.Error));
+            return catalog.Count;
+        }
+
+        Assert.Equal(await CheckAsync(saved.Take(3)), await CheckAsync(saved));
+    }
+
     [Fact(Explicit = true)]
     public async Task Measure_one_by_one_numbers_against_blocks()
     {

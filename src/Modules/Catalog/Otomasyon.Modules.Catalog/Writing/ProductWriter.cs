@@ -291,6 +291,16 @@ internal sealed class ProductWriter(
             }
         }
 
+        batch.ChosenBaseCodes.Clear();
+        var chosen = cards.Select(c => c.Request.BaseCodeId).OfType<Guid>().Distinct().ToList();
+        foreach (var chunk in chosen.Chunk(1000))
+        {
+            foreach (var row in await db.BaseCodes.AsNoTracking().Where(b => chunk.Contains(b.Id)).Select(b => new { b.Id, b.CategoryId }).ToListAsync(cancellationToken))
+            {
+                batch.ChosenBaseCodes[row.Id] = row.CategoryId;
+            }
+        }
+
         var suppliers = cards.Select(c => c.Request.PreferredSupplierId).OfType<Guid>().Where(id => !batch.Suppliers.ContainsKey(id)).Distinct().ToList();
         if (suppliers.Count > 0)
         {
@@ -399,6 +409,9 @@ internal sealed class ProductWriter(
 
         /// <summary>The suppliers named so far, read once per phase of the import.</summary>
         public Dictionary<Guid, PartyReference> Suppliers { get; } = [];
+
+        /// <summary>The category of each base code the cards of the current call name (an update carries its card's base code).</summary>
+        public Dictionary<Guid, Guid> ChosenBaseCodes { get; } = [];
 
         public Dictionary<Guid, bool> Branches { get; } = [];
 
@@ -527,7 +540,9 @@ internal sealed class ProductWriter(
         var categoryId = request.CategoryId;
         if (request.BaseCodeId is { } baseCodeId)
         {
-            var baseCategory = await db.BaseCodes.AsNoTracking().Where(b => b.Id == baseCodeId).Select(b => (Guid?)b.CategoryId).SingleOrDefaultAsync(cancellationToken);
+            var baseCategory = bulk is { } chosenBases && chosenBases.ChosenBaseCodes.TryGetValue(baseCodeId, out var chosenBase)
+                ? chosenBase
+                : await db.BaseCodes.AsNoTracking().Where(b => b.Id == baseCodeId).Select(b => (Guid?)b.CategoryId).SingleOrDefaultAsync(cancellationToken);
             if (baseCategory is null)
             {
                 return WriteError.Invalid("baseCodeId", "Ana kod bulunamadı.");

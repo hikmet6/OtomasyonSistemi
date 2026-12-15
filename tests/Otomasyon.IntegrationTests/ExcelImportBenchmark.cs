@@ -71,7 +71,7 @@ public sealed class ExcelImportBenchmark(OtomasyonApiFactory factory) : IClassFi
                 {
                     var i = rows.Count;
                     var designation = $"6{number:000}" + (suffix.Length > 0 ? " " + suffix : string.Empty);
-                    rows.Add([i % 10 == 3 ? $"Kıyas Yeni Marka {i % 5}" : brand, category.Name, designation, "Sabit bilyalı rulman " + designation,
+                    rows.Add([i % 10 == 3 ? $"Kıyas Yeni Marka {i / 10 % 5}" : brand, category.Name, designation, "Sabit bilyalı rulman " + designation,
                         world.Piece.Name, $"869{i:0000000000};870{i:0000000000}", suppliers[i % suppliers.Count]]);
                 }
             }
