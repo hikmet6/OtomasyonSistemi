@@ -24,6 +24,8 @@ internal sealed class OpeningStockImportTemplate(
     IOpeningCards cards,
     IBranchDirectory branches,
     BinAccess access,
+    BinWriter binWriter,
+    IStockPosting posting,
     TimeProvider clock,
     IOptionsMonitor<CountLockOptions> countLock) : IImportTemplate
 {
@@ -31,6 +33,8 @@ internal sealed class OpeningStockImportTemplate(
     public const string PassiveShelfMessage = "Raf pasif; önce Raflar ekranından aktifleştirin.";
     public const string PassiveCardMessage = "Kart pasif; önce aktifleştirin.";
     public const string NoUserMessage = "Kullanıcı bilinmiyor; açılış yazılamaz.";
+    public const string SamePartMessage = "Aynı parçadaki başka bir satır yazılamadı; parça yazılmadı.";
+    public const string EquivalenceNote = "Eşdeğerlik anahtarları arka planda hesaplanıyor.";
 
     private readonly Dictionary<int, int> partOf = [];
     private readonly Dictionary<Guid, bool> operate = [];
@@ -41,6 +45,8 @@ internal sealed class OpeningStockImportTemplate(
     private IReadOnlyList<BranchInfo>? branchList;
     private IReadOnlyList<StorageConditionInfo>? conditions;
     private DateOnly openingDate;
+    private readonly Dictionary<int, RowPlan> rowPlans = [];
+    private int openedShelves;
 
     public string Key => "acilis-stogu";
 
@@ -240,6 +246,11 @@ internal sealed class OpeningStockImportTemplate(
                 keys.Add(plan.CardKey);
             }
 
+            ExcelValue.TryDecimal(row, QuantityColumn, out var entered, out _);
+            var unitId = plan.Existing is { } card && plan.UnitId != card.BaseUnitId ? plan.UnitId : null;
+            rowPlans[row.Number] = new RowPlan(
+                branch.Id, shelfCodes[i]!, new OpeningCardRequest(row[BrandColumn], row[CategoryColumn], row[DesignationColumn], row[UnitColumn], row[BaseCodeColumn]),
+                unitId, entered, condition.Id, receiptDate);
             tally.Row(plan.CardKey, plan.IsNew, branch.Code, shelfCodes[i]!, bin is null, condition.Id, receiptDate);
             outcomes[i] = ImportOutcome.Create;
         }
@@ -250,6 +261,14 @@ internal sealed class OpeningStockImportTemplate(
     public Task ValidatedAsync(ImportContext context, CancellationToken cancellationToken)
     {
         context.AddNote(string.Create(CultureInfo.InvariantCulture, $"Açılış tarihi {openingDate:dd.MM.yyyy}: Giriş tarihi boş satırlara yazılır."));
+        AddWarnings(context);
+
+        // What would be opened is the dry run's news; the write reports what it opened (WrittenAsync).
+        if (context.Commit)
+        {
+            return Task.CompletedTask;
+        }
+
         if (cards.NewBrands.Count > 0)
         {
             context.AddNote($"{cards.NewBrands.Count} yeni marka açılacak: {string.Join(", ", cards.NewBrands.Take(ListedRows))}.");
@@ -270,6 +289,11 @@ internal sealed class OpeningStockImportTemplate(
             context.AddNote(UndefinedAffixesNote(undefinedAffixes.ToDictionary(a => a.Key, a => a.Value.Count, StringComparer.Ordinal)));
         }
 
+        return Task.CompletedTask;
+    }
+
+    private void AddWarnings(ImportContext context)
+    {
         if (ignoredConditions.Count > 0)
         {
             context.AddWarning(IgnoredConditionsWarning(ignoredConditions));
@@ -279,12 +303,116 @@ internal sealed class OpeningStockImportTemplate(
         {
             context.AddWarning(BaseCodeWarning(baseCodes));
         }
-
-        return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<ImportOutcome>> ApplyAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ImportOutcome>>([.. part.Select(_ => ImportOutcome.Invalid(string.Empty, "Açılış stoğu yazımı bu adımda yok."))]);
+    /// <summary>
+    /// Writes one part (K10), each step its own transaction: (1) the shelves it lacks through <see cref="BinWriter"/>,
+    /// (2) the cards it lacks through <see cref="IOpeningCards.OpenAsync"/> (the file's new brands before the first card),
+    /// (3) one <see cref="MovementKind.OpeningBalance"/> posting, one line per row, keyed by the import and the part (K9).
+    /// A replay of the key (the part was posted) answers "Aynı". A refusal names its row; the other rows of the part say
+    /// the part was not written. Shelves and cards opened before a refused posting stay (ADR 0012).
+    /// </summary>
+    public async Task<IReadOnlyList<ImportOutcome>> ApplyAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
+    {
+        if (context.UserId is not { } userId)
+        {
+            return Refuse(part, string.Empty, NoUserMessage);
+        }
+
+        var plans = part.Select(row => rowPlans.GetValueOrDefault(row.Number)).ToList();
+        if (plans.Any(p => p is null))
+        {
+            return Refuse(part, string.Empty, "Satır denenmeden yazılamaz; dosyayı yeniden deneyin.");
+        }
+
+        var branchId = plans[0]!.BranchId;
+        var codes = plans.Select(p => p!.ShelfCode).Distinct(StringComparer.Ordinal).ToList();
+        var shelves = await binWriter.CreateManyAsync(branchId, [.. codes], null, dryRun: false, cancellationToken);
+        if (shelves.Error is { } shelfError)
+        {
+            return Refuse(part, ShelfColumn, shelfError.Message ?? "Raflar açılamadı; yeniden deneyin.");
+        }
+
+        if (shelves.Value!.Items.FirstOrDefault(i => i.Outcome == BinBatchOutcome.Invalid) is { } badShelf)
+        {
+            return Refuse(part, ShelfColumn, badShelf.Message ?? BinCodeRules.FormatMessage);
+        }
+
+        openedShelves += shelves.Value.CreatedCount;
+        var binIds = await db.Bins.AsNoTracking()
+            .Where(b => b.BranchId == branchId && codes.Contains(b.Code))
+            .ToDictionaryAsync(b => b.Code, b => b.Id, StringComparer.Ordinal, cancellationToken);
+
+        var opened = await cards.OpenAsync([.. plans.Select(p => p!.Card)], cancellationToken);
+        if (opened.Any(o => o.ProductId is null))
+        {
+            return [.. opened.Select(o => o.Problem is not null
+                ? ImportOutcome.Invalid(o.Field ?? DesignationColumn, o.Problem)
+                : ImportOutcome.Invalid(string.Empty, SamePartMessage))];
+        }
+
+        var source = new DocumentRef(DocumentKind.OpeningImport, context.ImportId);
+        var lines = plans.Select((p, i) => new PostingLine(
+            opened[i].ProductId!.Value,
+            p!.Quantity,
+            p.UnitId,
+            To: new StockTarget(binIds[p.ShelfCode], p.ConditionId),
+            Batch: new NewBatch(p.ReceiptDate, SourceDocument: source))).ToList();
+        var outcome = await posting.PostAsync(
+            new PostingRequest(MovementKind.OpeningBalance, lines, PartKey(context.ImportId, partOf[part[0].Number]), Document: source),
+            new PostingActor(userId),
+            cancellationToken);
+        if (outcome.Posted is { } posted)
+        {
+            return [.. part.Select(_ => posted.AlreadyPosted ? ImportOutcome.Unchanged : ImportOutcome.Create)];
+        }
+
+        var failure = outcome.Failure!;
+        var column = ColumnOf(failure.Field);
+        return [.. part.Select((_, i) => failure.LineIndex is null || failure.LineIndex == i
+            ? ImportOutcome.Invalid(column, failure.Message)
+            : ImportOutcome.Invalid(string.Empty, SamePartMessage))];
+    }
+
+    public async Task WrittenAsync(ImportContext context, int written, CancellationToken cancellationToken)
+    {
+        await cards.FinishedAsync(cancellationToken);
+        if (cards.NewBrands.Count > 0)
+        {
+            context.AddNote($"{cards.NewBrands.Count} yeni marka açıldı.");
+        }
+
+        if (cards.OpenedCards > 0)
+        {
+            context.AddNote($"{cards.OpenedCards} yeni kart açıldı.");
+        }
+
+        if (openedShelves > 0)
+        {
+            context.AddNote($"{openedShelves} yeni raf açıldı.");
+        }
+
+        context.AddNote(EquivalenceNote);
+    }
+
+    private static List<ImportOutcome> Refuse(IReadOnlyList<ExcelRow> part, string column, string message) =>
+        [.. part.Select(_ => ImportOutcome.Invalid(column, message))];
+
+    /// <summary>The file column a posting refusal is about (<c>lines[3].quantity</c> is Miktar).</summary>
+    private static string ColumnOf(string? field) => field?[(field.LastIndexOf('.') + 1)..] switch
+    {
+        "productId" => DesignationColumn,
+        "quantity" => QuantityColumn,
+        "unitId" => UnitColumn,
+        "conditionId" => ConditionColumn,
+        "receiptDate" => ReceiptDateColumn,
+        "to" => ShelfColumn,
+        _ => string.Empty,
+    };
+
+    /// <summary>What the validation decided for a valid row, for the write of the same request.</summary>
+    private sealed record RowPlan(
+        Guid BranchId, string ShelfCode, OpeningCardRequest Card, Guid? UnitId, decimal Quantity, Guid? ConditionId, DateOnly ReceiptDate);
 
     private sealed record ShelfRow(Guid Id, string Code, BinKind Kind, bool IsActive, Guid? CountLockId);
 

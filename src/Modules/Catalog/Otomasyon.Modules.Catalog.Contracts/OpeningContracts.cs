@@ -71,4 +71,7 @@ public interface IOpeningCards
 
     /// <summary>The base codes the planned new cards would open (or the opened ones opened), as written.</summary>
     IReadOnlyList<string> NewBaseCodes { get; }
+
+    /// <summary>How many cards <see cref="OpenAsync"/> opened (a card another user opened meanwhile is not counted).</summary>
+    int OpenedCards { get; }
 }

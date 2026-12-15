@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
@@ -175,11 +176,12 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
         var bearings = await world.Admin.BearingsAsync();
         var category = bearings.Setup.Category.CodePrefix;
         var brand = CatalogTestData.NewName("Açılış Marka");
+        // Brands are shared by every root of the class: these codes are this test's own (another test writes 6004 and 6205).
         var file = ExcelTestData.Xlsx(
             Headers,
-            Row(world, "6004 ZZ G100 C3", "5", "AA01", brand: "ORS", category: category),
-            Row(world, "6205 2RS HV7", "4", "AA01", brand: "SKF", category: category),
-            Row(world, "6206 2RS HV7", "4", "AA01", brand: "SKF", category: category),
+            Row(world, "6005 ZZ G100 C3", "5", "AA01", brand: "ORS", category: category),
+            Row(world, "6215 2RS HV7", "4", "AA01", brand: "SKF", category: category),
+            Row(world, "6216 2RS HV7", "4", "AA01", brand: "SKF", category: category),
             Row(world, "6207", "1", "AA01", brand: brand, category: category));
 
         var report = await world.Admin.TryAsync(Key, file);
@@ -198,5 +200,144 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
         var bin = await db.Bins.SingleAsync(b => b.Id == binId, Ct);
         bin.CountLockId = Guid.NewGuid();
         await db.SaveChangesAsync(Ct);
+    }
+
+    [Fact]
+    public async Task The_owners_file_is_written_rows_of_one_balance_add_up_and_every_row_is_a_ledger_line()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var card = await world.BearingAsync("6305 ZZ");
+        var brand = CatalogTestData.NewName("Açılış Marka");
+        var file = ExcelTestData.Xlsx(
+            OwnerHeaders,
+            Row(world, "6004 ZZ C3", "2", "ZZ07", "Kutulu", date: "01.01.2024"),
+            Row(world, "6004 ZZ C3", "16", "ZZ07", "Kutulu", date: "01.01.2025"),
+            Row(world, "6306", "12", "ZZ08", date: "01.03.2024"),
+            Row(world, "6306", "8", "ZZ08", date: "01.06.2025"),
+            Row(world, card.Designation, "3", "AA01", "Kutulu"),
+            Row(world, "6207", "1", "AA01", brand: brand));
+
+        var report = await world.Admin.ImportAsync(Key, file);
+
+        Assert.True((true, 6, (string?)null) == (report.Committed, report.Written, report.Stopped), report.Stopped + report.Describe());
+        Assert.Equal(["AA01", "ZZ07", "ZZ08"], await ShelfCodesAsync(world.Admin, world.Branch.Id));
+        var zz07 = await ContentsAsync(world, "ZZ07");
+        var zz08 = await ContentsAsync(world, "ZZ08");
+        var aa01 = await ContentsAsync(world, "AA01");
+        var c3 = Assert.Single(zz07);
+        Assert.Equal(("6004 ZZ C3", 18m, world.Boxed, Today), (c3.Designation, c3.Quantity, c3.ConditionId, c3.ReceiptDate));
+        var gg = Assert.Single(zz08);
+        Assert.Equal(("6306", 20m, world.Unspecified, Today), (gg.Designation, gg.Quantity, gg.ConditionId, gg.ReceiptDate));
+        Assert.Equal(3m, aa01.Single(r => r.ProductId == card.Id).Quantity);
+        Assert.Equal(card.RowVersion, (await world.Admin.CardAsync(card.Id)).RowVersion);
+        var opened = await world.Admin.CardAsync(c3.ProductId);
+        Assert.Matches($"^{world.Bearings.CodePrefix}-\\d{{6}}$", opened.InternalCode);
+        Assert.Equal((TrackingType.None, "6004 ZZ C3", true), (opened.TrackingType, opened.Name, opened.IsActive));
+        Assert.Contains((await world.Admin.GetFromJsonAsync<List<BrandSummary>>("/api/brands", Ct))!, b => b.Name == brand);
+
+        var (movements, batches) = await LedgerAsync(report.ImportId);
+        var movement = Assert.Single(movements);
+        Assert.Equal((MovementKind.OpeningBalance, $"import-{report.ImportId:N}-0", 6), (movement.Kind, movement.IdempotencyKey, movement.Lines.Count));
+        Assert.Equal([2m, 16m, 12m, 8m, 3m, 1m], movement.Lines.OrderBy(l => l.LineNo).Select(l => l.Quantity));
+        Assert.Equal(4, batches.Count);
+        Assert.All(batches, b => Assert.Equal((DocumentKind.OpeningImport, report.ImportId), (b.SourceDocumentKind, b.SourceDocumentId)));
+    }
+
+    [Fact]
+    public async Task The_receipt_date_is_the_cell_else_the_screens_opening_date_and_a_named_condition_is_kept()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var opening = Today.AddDays(-14);
+        var received = Today.AddDays(-100);
+        var file = ExcelTestData.Xlsx(
+            Headers,
+            Row(world, "6601", "1", "AA01", "Açık", date: Day(received)),
+            Row(world, "6602", "2", "AA01", "Kutulu"));
+
+        var report = await world.Admin.ImportAsync(Key, file, $"&openingDate={opening:yyyy-MM-dd}");
+
+        Assert.True(report.Written == 2, report.Stopped + report.Describe());
+        var rows = await ContentsAsync(world, "AA01");
+        Assert.Equal((received, world.Open), rows.Where(r => r.Designation == "6601").Select(r => (r.ReceiptDate, r.ConditionId)).Single());
+        Assert.Equal((opening, world.Boxed), rows.Where(r => r.Designation == "6602").Select(r => (r.ReceiptDate, r.ConditionId)).Single());
+    }
+
+    [Fact]
+    public async Task A_file_with_one_invalid_row_writes_no_brand_card_shelf_or_stock()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var file = ExcelTestData.Xlsx(
+            Headers,
+            Row(world, "6701", "1", "ZZ01", brand: CatalogTestData.NewName("Açılış Marka")),
+            Row(world, "6702", "0", "AA01"));
+        var dry = await world.Admin.TryAsync(Key, file);
+        var before = await DatabaseSnapshot.TakeAsync(factory);
+
+        using var response = await world.Admin.PostAsync(
+            $"/api/excel/imports/{Key}?commit=true&expectedHash={dry.FileHash}", ExcelTestData.Upload(file), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty(DatabaseSnapshot.Changed(before, await DatabaseSnapshot.TakeAsync(factory)));
+    }
+
+    [Fact]
+    public async Task Fifteen_hundred_rows_at_two_locations_are_posted_in_parts_of_one_location_with_their_keys()
+    {
+        var world = await StockWorld.CreateAsync(factory, true);
+        var second = await CreateBranchAsync(world.Admin, "S" + Guid.NewGuid().ToString("N")[..7].ToUpperInvariant());
+        var rows = Enumerable.Range(0, 1500).Select(i => Row(
+            world, $"7{i % 50:D3}", (1 + (i % 7)).ToString(CultureInfo.InvariantCulture), $"R{i % 40:D2}",
+            location: i < 1000 ? world.Branch.Code : second.Code)).ToArray();
+
+        var report = await world.Admin.ImportAsync(Key, ExcelTestData.Xlsx(Headers, rows));
+
+        Assert.True(report.Written == 1500, report.Stopped + report.Describe());
+        var (movements, _) = await LedgerAsync(report.ImportId);
+        Assert.Equal(
+            [$"import-{report.ImportId:N}-0", $"import-{report.ImportId:N}-1", $"import-{report.ImportId:N}-2"],
+            movements.Select(m => m.IdempotencyKey).Order(StringComparer.Ordinal));
+        Assert.All(movements, m => Assert.Equal(500, m.Lines.Count));
+        Assert.Equal(rows.Sum(r => decimal.Parse(r[4], CultureInfo.InvariantCulture)), movements.Sum(m => m.Lines.Sum(l => l.Quantity)));
+        Assert.Equal(40, (await ShelfCodesAsync(world.Admin, second.Id)).Count);
+    }
+
+    [Fact]
+    public async Task A_neutral_affix_is_not_left_undefined_after_the_write_and_an_unknown_one_is()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearings = await world.Admin.BearingsAsync();
+        var category = bearings.Setup.Category.CodePrefix;
+        var file = ExcelTestData.Xlsx(
+            Headers,
+            Row(world, "6004 ZZ G100 C3", "5", "AA01", brand: "ORS", category: category, unit: bearings.Setup.Unit.Name),
+            Row(world, "6205 2RS HV7", "4", "AA01", "Poşetli", brand: "SKF", category: category, unit: bearings.Setup.Unit.Name));
+
+        var report = await world.Admin.ImportAsync(Key, file);
+        await factory.RecomputeAsync();
+
+        Assert.True(report.Written == 2, report.Stopped + report.Describe());
+        Assert.Contains("Eşdeğerlik anahtarları arka planda hesaplanıyor.", report.Notes);
+        var undefined = (await world.Admin.GetFromJsonAsync<List<Otomasyon.Modules.Catalog.Contracts.UndefinedAffix>>(
+            $"/api/affixes/undefined?rootCategoryId={bearings.Setup.Category.ParentId}", Ct))!;
+        Assert.Contains(undefined, a => a.Token == "HV7");
+        Assert.DoesNotContain(undefined, a => a.Token.Contains("G100", StringComparison.Ordinal));
+    }
+
+    private async Task<List<BinContentRow>> ContentsAsync(StockWorld world, string shelf)
+    {
+        var bin = (await ListAsync(world.Admin, world.Branch.Id)).Single(b => b.Code == shelf);
+        return [.. (await world.Admin.GetFromJsonAsync<BinContents>($"/api/stock/bins/{bin.Id}/contents", Ct))!.Rows];
+    }
+
+    /// <summary>The movements an import wrote (with their lines) and the batches it opened.</summary>
+    private async Task<(List<StockMovement> Movements, List<Batch> Batches)> LedgerAsync(Guid importId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        var movements = await db.StockMovements.AsNoTracking().Include(m => m.Lines)
+            .Where(m => m.DocumentKind == DocumentKind.OpeningImport && m.DocumentId == importId).ToListAsync(Ct);
+        var batches = await db.Batches.AsNoTracking()
+            .Where(b => b.SourceDocumentKind == DocumentKind.OpeningImport && b.SourceDocumentId == importId).ToListAsync(Ct);
+        return (movements, batches);
     }
 }

@@ -35,6 +35,8 @@ internal sealed class OpeningCards(
 
     public IReadOnlyList<string> NewBaseCodes => [.. writer.OpenedBaseCodes.Select(o => o.Code)];
 
+    public int OpenedCards { get; private set; }
+
     public async Task<IReadOnlyList<OpeningCardPlan>> PlanAsync(IReadOnlyList<OpeningCardRequest> requests, CancellationToken cancellationToken = default)
     {
         await LoadAsync(cancellationToken);
@@ -217,6 +219,7 @@ internal sealed class OpeningCards(
                 if (result.Product is { } product && !result.Exists)
                 {
                     opened[key] = product.Id;
+                    OpenedCards++;
                 }
                 else
                 {
