@@ -1,0 +1,72 @@
+namespace Otomasyon.Modules.Catalog.Contracts;
+
+/// <summary>
+/// A card an opening stock row names (issue 14): every (Marka, Tam kod) is one Stok Kartı. <paramref name="Category"/> and
+/// <paramref name="Unit"/> open a new card; for a card that exists the unit must be one the card uses and the category is
+/// only information. Texts are as written in the file (names are matched folded, a category also by its code prefix and
+/// a unit by its symbol).
+/// </summary>
+public sealed record OpeningCardRequest(string Brand, string Category, string Designation, string Unit);
+
+/// <summary>
+/// What an opening row's card is, without writing anything. A card that exists comes back as <see cref="Existing"/>
+/// (never changed by the opening); a new one is opened at the write with the row's category and unit, tracking Yok,
+/// name = full code, active. <see cref="CardKey"/> is the same for every request naming one card (a new card has no id
+/// yet). <see cref="UnitId"/> is the row's unit and <see cref="UnitFactor"/> how many base units one of it is (1 for
+/// the base unit). <see cref="DerivedBaseCode"/> is the base code read from the full code (normalized; null when none
+/// can be read); <see cref="UndefinedAffixes"/> the affixes of the code the dictionary does not know (they will be in
+/// Tanımsız Ekler). <see cref="Problem"/> refuses the row, with the column it is about in <see cref="Field"/>
+/// (<c>Marka</c>, <c>Kategori</c>, <c>Tam kod</c> or <c>Birim</c>).
+/// </summary>
+public sealed record OpeningCardPlan(
+    string CardKey,
+    ProductInfo? Existing,
+    Guid? UnitId,
+    decimal? UnitFactor,
+    bool BaseUnitAllowsFraction,
+    bool TracksStorageCondition,
+    string? DerivedBaseCode,
+    IReadOnlyList<string> UndefinedAffixes,
+    string? Problem = null,
+    string? Field = null)
+{
+    public bool IsNew => Existing is null && Problem is null;
+
+    public static OpeningCardPlan Refused(string field, string problem) =>
+        new(string.Empty, null, null, null, false, false, null, [], problem, field);
+}
+
+/// <summary>The card of an opening row after <see cref="IOpeningCards.OpenAsync"/>: its id, or why it could not be opened.</summary>
+public sealed record OpeningCardResult(Guid? ProductId, string? Problem = null, string? Field = null);
+
+/// <summary>
+/// The catalog's side of an opening stock import (issue 14, ADR 0012): finding and opening the cards an opening file
+/// names, so Inventory never reaches into the catalog's tables (ADR 0001). The only way the catalog opens cards for
+/// another module. One instance per import (scoped): new brands keep one id for the whole file, and a new card named in
+/// several parts is opened once, with the category and unit of the row that named it first.
+/// </summary>
+public interface IOpeningCards
+{
+    /// <summary>
+    /// One plan per request, in order; writes nothing (no card, counter number, brand, base code, event or index). An
+    /// unknown brand is a new brand (S2, listed in <see cref="NewBrands"/>); an unknown category or unit is a problem,
+    /// never opened.
+    /// </summary>
+    Task<IReadOnlyList<OpeningCardPlan>> PlanAsync(IReadOnlyList<OpeningCardRequest> requests, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Opens the brands of the file (on the first call) and the cards of these requests that do not exist yet, in one save,
+    /// and gives each request its card. A card that exists is never touched; one another user opened meanwhile is found.
+    /// When any card is refused, no card of the call is written and every request answers a problem.
+    /// </summary>
+    Task<IReadOnlyList<OpeningCardResult>> OpenAsync(IReadOnlyList<OpeningCardRequest> requests, CancellationToken cancellationToken = default);
+
+    /// <summary>After the last <see cref="OpenAsync"/>: the search index is rebuilt once (ADR 0008).</summary>
+    Task FinishedAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>The brands the planned requests name that do not exist yet, as first written.</summary>
+    IReadOnlyList<string> NewBrands { get; }
+
+    /// <summary>The base codes the planned new cards would open (or the opened ones opened), as written.</summary>
+    IReadOnlyList<string> NewBaseCodes { get; }
+}
