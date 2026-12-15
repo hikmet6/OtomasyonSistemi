@@ -1,10 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Excel;
-using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Catalog.Writing;
-using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.SharedKernel;
 
@@ -18,7 +16,7 @@ namespace Otomasyon.Modules.Catalog.Excel;
 /// cells only (list cells add, never remove) and is last-writer-wins.
 /// </summary>
 internal sealed class ProductImportTemplate(
-    CatalogDbContext db, ProductWriter writer, BeltProfileSource profiles, IPartyDirectory parties, ICompanyDirectory company) : IImportTemplate
+    CatalogDbContext db, ProductWriter writer, CardLookup lookup, IPartyDirectory parties) : IImportTemplate
 {
     public const string BrandColumn = "Marka";
     public const string CategoryColumn = "Kategori";
@@ -56,14 +54,7 @@ internal sealed class ProductImportTemplate(
         new(InternalCodeColumn, ExcelColumnKind.Code, Description: "Yalnız güncellemede: doluysa kart iç koduyla bulunur. Yeni kartta boş bırakın; iç kodu sistem verir.", Example: ""),
     ];
 
-    private CatalogNames? names;
-    private IReadOnlyList<BeltProfileInfo>? beltProfiles;
     private bool? canSetPrice;
-    private bool brandsOpened;
-    private BeltCache? belts;
-
-    /// <summary>Brands the file names that do not exist: folded name → (name as first written, the id the cards use).</summary>
-    private readonly Dictionary<string, (string Name, Guid Id)> newBrands = new(StringComparer.Ordinal);
 
     public string Key => "urun-kartlari";
 
@@ -90,16 +81,16 @@ internal sealed class ProductImportTemplate(
         var plans = await PlanAsync(part, context, writing: false, cancellationToken);
         var cards = plans.Where(p => p.Card is not null).ToList();
         var results = await writer.ValidateManyAsync(
-            [.. cards.Select(p => p.Card!)], canSetPrice!.Value, newBrands.Values.Select(b => b.Id).ToHashSet(), cancellationToken);
+            [.. cards.Select(p => p.Card!)], canSetPrice!.Value, lookup.NewBrandIds, cancellationToken);
         var byPlan = cards.Zip(results).ToDictionary(x => x.First, x => x.Second);
         return [.. plans.Select(plan => plan.Outcome ?? Outcome(plan, byPlan[plan]))];
     }
 
     public Task ValidatedAsync(ImportContext context, CancellationToken cancellationToken)
     {
-        if (newBrands.Count > 0)
+        if (lookup.NewBrands.Count > 0)
         {
-            context.AddNote($"{newBrands.Count} yeni marka açılacak: {List(newBrands.Values.Select(b => b.Name))}.");
+            context.AddNote($"{lookup.NewBrands.Count} yeni marka açılacak: {List(lookup.NewBrands.Select(b => b.Name))}.");
         }
 
         var opened = writer.OpenedBaseCodes;
@@ -118,9 +109,9 @@ internal sealed class ProductImportTemplate(
 
     public async Task<IReadOnlyList<ImportOutcome>> ApplyAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
     {
-        if (!brandsOpened)
+        if (!lookup.BrandsOpened)
         {
-            await OpenBrandsAsync(cancellationToken);
+            await lookup.OpenBrandsAsync(cancellationToken);
         }
 
         var plans = await PlanAsync(part, context, writing: true, cancellationToken);
@@ -150,8 +141,7 @@ internal sealed class ProductImportTemplate(
 
     private async Task<List<RowPlan>> PlanAsync(IReadOnlyList<ExcelRow> part, ImportContext context, bool writing, CancellationToken cancellationToken)
     {
-        names ??= await CatalogNames.LoadAsync(db, cancellationToken);
-        beltProfiles ??= await profiles.GetAsync(cancellationToken);
+        await lookup.LoadAsync(cancellationToken);
         canSetPrice ??= await context.Permissions.HasAsync(CatalogPermissions.PriceView, cancellationToken);
         if (!canSetPrice.Value && part.Any(r => r.Has(PriceColumn) || r.Has(CurrencyColumn)))
         {
@@ -162,9 +152,9 @@ internal sealed class ProductImportTemplate(
         var rows = part.Select(row => (Row: row, Brand: BrandOf(row))).ToList();
         var byInternalCode = await CardsByInternalCodeAsync(rows.Where(r => r.Row.Has(InternalCodeColumn)).Select(r => ExcelValue.Upper(r.Row[InternalCodeColumn])), cancellationToken);
         var keys = rows.Where(r => !r.Row.Has(InternalCodeColumn) && r.Brand.Id is not null)
-            .Select(r => (r.Brand.Id!.Value, KeyDesignation(r.Row))).ToList();
+            .Select(r => (r.Brand.Id!.Value, lookup.KeyDesignation(r.Row[DesignationColumn], r.Row[CategoryColumn]))).ToList();
         var byKey = await writer.FindByKeysAsync(keys.Where(k => k.Item2.Belt is null).Select(k => (k.Value, k.Item2.Key)), cancellationToken);
-        var beltKeys = await BeltCardsAsync(keys.Where(k => k.Item2.Belt is not null).Select(k => k.Value).Distinct().ToList(), writing, cancellationToken);
+        var beltKeys = await lookup.BeltCardsAsync(keys.Where(k => k.Item2.Belt is not null).Select(k => k.Value).Distinct().ToList(), writing, cancellationToken);
         var foundIds = byInternalCode.Values.Concat(byKey.Values).Concat(beltKeys.Values).Distinct().ToList();
         var cards = await ProductWriter.WithChildren(db.Products.AsNoTracking()).Where(p => foundIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
         var suppliers = await parties.FindByCodesAsync(
@@ -200,7 +190,7 @@ internal sealed class ProductImportTemplate(
             }
             else if (brand.Id is { } brandId)
             {
-                var key = KeyDesignation(row);
+                var key = lookup.KeyDesignation(row[DesignationColumn], row[CategoryColumn]);
                 claim = $"BK|{brandId}|{key.Belt ?? key.Key}";
                 if ((key.Belt is { } belt ? beltKeys.TryGetValue((brandId, belt), out var found) : byKey.TryGetValue((brandId, key.Key), out found))
                     && cards.TryGetValue(found, out var card))
@@ -245,7 +235,7 @@ internal sealed class ProductImportTemplate(
         Guid? categoryId = start?.CategoryId;
         if (row.Has(CategoryColumn))
         {
-            var (category, problem) = names!.Category(row[CategoryColumn]);
+            var (category, problem) = lookup.Names.Category(row[CategoryColumn]);
             if (problem is not null)
             {
                 issues.Add(new(CategoryColumn, problem));
@@ -261,7 +251,7 @@ internal sealed class ProductImportTemplate(
         Guid? unitId = start?.UnitId;
         if (row.Has(UnitColumn))
         {
-            var (unit, problem) = names!.Unit(row[UnitColumn]);
+            var (unit, problem) = lookup.Names.Unit(row[UnitColumn]);
             if (problem is not null)
             {
                 issues.Add(new(UnitColumn, problem));
@@ -379,125 +369,7 @@ internal sealed class ProductImportTemplate(
             return row.Has(InternalCodeColumn) ? (null, null) : (null, "Marka gerekli.");
         }
 
-        var (brand, problem) = names!.Brand(row[BrandColumn]);
-        if (problem is not null)
-        {
-            return (null, problem);
-        }
-
-        if (brand is not null)
-        {
-            return (brand.Id, null);
-        }
-
-        var name = DefinitionRules.Text(row[BrandColumn], DefinitionRules.NameLength);
-        if (name is null || DefinitionRules.IsOnlyMarks(name))
-        {
-            return (null, $"Marka adı en fazla {DefinitionRules.NameLength} karakter olabilir ve harf ya da rakam içermeli.");
-        }
-
-        var key = SearchText.Fold(name);
-        if (!newBrands.TryGetValue(key, out var pending))
-        {
-            newBrands[key] = pending = (name, Guid.CreateVersion7());
-        }
-
-        return (pending.Id, null);
-    }
-
-    /// <summary>The key's full code: the belt code in a belt category (SPC 5300 Lw = SPC5300), otherwise the normalized code.</summary>
-    private (string Key, string? Belt) KeyDesignation(ExcelRow row)
-    {
-        var normalized = CodeNormalizer.Normalize(row[DesignationColumn]);
-        if (row.Has(CategoryColumn) && names!.Category(row[CategoryColumn]).Category is { Scheme: CodeScheme.Belt }
-            && BeltCodeParser.Parse(row[DesignationColumn], beltProfiles!) is ParsedBeltCode belt)
-        {
-            return (normalized, belt.CanonicalCode);
-        }
-
-        return (normalized, null);
-    }
-
-    /// <summary>
-    /// The belt-category cards of these brands by (brand, belt canonical code). Each brand's cards are read and parsed once
-    /// per phase, not once per part (issue 13 fix round, engine M-6). While writing, each part first reads again only the
-    /// belt cards created or changed since the newest one seen, so a card opened on the screen meanwhile, and the cards
-    /// the earlier parts wrote, are found just before the part is written.
-    /// </summary>
-    private async Task<Dictionary<(Guid, string), Guid>> BeltCardsAsync(IReadOnlyList<Guid> brandIds, bool writing, CancellationToken cancellationToken)
-    {
-        if (belts?.Writing != writing)
-        {
-            belts = new BeltCache(writing);
-        }
-
-        if (brandIds.Count == 0)
-        {
-            return belts.Keys;
-        }
-
-        var beltCategories = names!.CategoriesById.Values.Where(c => c.Scheme == CodeScheme.Belt).Select(c => c.Id).ToList();
-        var newBrands = brandIds.Where(b => !belts.Brands.Contains(b)).ToList();
-        if (newBrands.Count > 0)
-        {
-            belts.Add(await BeltRowsAsync(db.Products.Where(p => newBrands.Contains(p.BrandId) && beltCategories.Contains(p.CategoryId)), cancellationToken));
-            belts.Brands.UnionWith(newBrands);
-        }
-
-        if (writing && belts.Brands.Count > newBrands.Count)
-        {
-            var since = belts.Newest;
-            var known = belts.Brands.Except(newBrands).ToList();
-            belts.Add(await BeltRowsAsync(
-                db.Products.Where(p => known.Contains(p.BrandId) && beltCategories.Contains(p.CategoryId)
-                    && (p.CreatedAt >= since || p.UpdatedAt >= since)), cancellationToken));
-        }
-
-        return belts.Keys;
-    }
-
-    private async Task<List<BeltRow>> BeltRowsAsync(IQueryable<Product> query, CancellationToken cancellationToken)
-    {
-        var rows = await query.AsNoTracking()
-            .Select(p => new { p.Id, p.BrandId, p.Designation, p.CreatedAt, p.UpdatedAt }).ToListAsync(cancellationToken);
-        return [.. rows.Select(r => new BeltRow(
-            r.Id, r.BrandId, (BeltCodeParser.Parse(r.Designation, beltProfiles!) as ParsedBeltCode)?.CanonicalCode,
-            r.UpdatedAt is { } updated && updated > r.CreatedAt ? updated : r.CreatedAt))];
-    }
-
-    private sealed record BeltRow(Guid Id, Guid BrandId, string? Key, DateTimeOffset Changed);
-
-    /// <summary>The belt keys of one phase: (brand, canonical code) → card, the brands read, and the newest change seen.</summary>
-    private sealed class BeltCache(bool writing)
-    {
-        private readonly Dictionary<Guid, (Guid, string)> keyById = [];
-
-        public bool Writing { get; } = writing;
-
-        public Dictionary<(Guid, string), Guid> Keys { get; } = [];
-
-        public HashSet<Guid> Brands { get; } = [];
-
-        public DateTimeOffset Newest { get; private set; } = DateTimeOffset.MinValue;
-
-        public void Add(IEnumerable<BeltRow> rows)
-        {
-            foreach (var row in rows)
-            {
-                // A card renamed since it was read leaves its old key.
-                if (keyById.Remove(row.Id, out var old) && Keys.TryGetValue(old, out var holder) && holder == row.Id)
-                {
-                    Keys.Remove(old);
-                }
-
-                if (row.Key is { } key && Keys.TryAdd((row.BrandId, key), row.Id))
-                {
-                    keyById[row.Id] = (row.BrandId, key);
-                }
-
-                Newest = row.Changed > Newest ? row.Changed : Newest;
-            }
-        }
+        return lookup.Brand(row[BrandColumn]);
     }
 
     private async Task<Dictionary<string, Guid>> CardsByInternalCodeAsync(IEnumerable<string> codes, CancellationToken cancellationToken)
@@ -510,34 +382,6 @@ internal sealed class ProductImportTemplate(
 
         return await db.Products.AsNoTracking().Where(p => list.Contains(p.InternalCode))
             .ToDictionaryAsync(p => p.InternalCode, p => p.Id, StringComparer.Ordinal, cancellationToken);
-    }
-
-    /// <summary>S2: the brands the file names that do not exist are opened once, before the first card is written.</summary>
-    private async Task OpenBrandsAsync(CancellationToken cancellationToken)
-    {
-        brandsOpened = true;
-        if (newBrands.Count == 0)
-        {
-            return;
-        }
-
-        var keys = newBrands.Keys.ToList();
-        var there = await db.Brands.AsNoTracking().Where(b => keys.Contains(b.NameSearchKey)).ToDictionaryAsync(b => b.NameSearchKey, b => b.Id, cancellationToken);
-        var companyId = await company.GetCompanyIdAsync(cancellationToken);
-        foreach (var (key, (name, id)) in newBrands.ToList())
-        {
-            if (there.TryGetValue(key, out var existing))
-            {
-                newBrands[key] = (name, existing);
-                continue;
-            }
-
-            db.Brands.Add(new Brand { Id = id, CompanyId = companyId, Name = name, IsActive = true });
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-        db.ChangeTracker.Clear();
-        names = await CatalogNames.LoadAsync(db, cancellationToken);
     }
 
     public static SaveProductRequest RequestOf(Product p) => new(
