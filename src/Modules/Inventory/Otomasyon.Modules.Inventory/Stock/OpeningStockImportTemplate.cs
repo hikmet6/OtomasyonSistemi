@@ -387,7 +387,7 @@ internal sealed class OpeningStockImportTemplate(
     {
         if (ignoredConditions.Count > 0)
         {
-            context.AddWarning(IgnoredConditionsWarning(ignoredConditions));
+            context.AddWarning(IgnoredConditionsWarning(ignoredConditions, context.Commit));
         }
 
         if (baseCodes.Count > 0)

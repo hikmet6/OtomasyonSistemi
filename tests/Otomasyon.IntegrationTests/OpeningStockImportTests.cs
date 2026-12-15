@@ -164,7 +164,9 @@ public sealed class OpeningStockImportTests(OtomasyonApiFactory factory) : IClas
         var report = await world.Admin.TryAsync(Key, file);
 
         Assert.True((5, 0) == (report.Created, report.Invalid), report.Describe());
-        Assert.Contains("1 satırda muhafaza yazılı ama kategori takip etmiyor; Belirtilmemiş yazıldı: 2. satır.", report.Warnings);
+        Assert.Contains("1 satırda muhafaza yazılı ama kategori takip etmiyor; Belirtilmemiş yazılacak: 2. satır.", report.Warnings);
+        var written = await world.Admin.ImportAsync(Key, file);
+        Assert.Contains("1 satırda muhafaza yazılı ama kategori takip etmiyor; Belirtilmemiş yazıldı: 2. satır.", written.Warnings);
         Assert.Contains("1 satırda Ana kod, Tam koddan okunanla uyuşmuyor: 4. satır (6204 ↔ 6004); kart tam koddan okunan ana kodla açılır.", report.Warnings);
     }
 

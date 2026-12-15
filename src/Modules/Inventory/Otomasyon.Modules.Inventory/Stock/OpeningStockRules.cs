@@ -114,9 +114,9 @@ internal static class OpeningStockRules
             : (match.Id, false, null);
     }
 
-    /// <summary>The bulk warning for the rows whose condition was ignored (K2).</summary>
-    public static string IgnoredConditionsWarning(IReadOnlyList<int> rows) =>
-        $"{rows.Count} satırda muhafaza yazılı ama kategori takip etmiyor; Belirtilmemiş yazıldı: {RowList(rows)}.";
+    /// <summary>The bulk warning for the rows whose condition was ignored (K2): "yazılacak" in a dry run, "yazıldı" after the write (B2).</summary>
+    public static string IgnoredConditionsWarning(IReadOnlyList<int> rows, bool written) =>
+        $"{rows.Count} satırda muhafaza yazılı ama kategori takip etmiyor; Belirtilmemiş {(written ? "yazıldı" : "yazılacak")}: {RowList(rows)}.";
 
     /// <summary>
     /// The bulk warning for the rows whose Ana kod differs from the base code read from the full code (K5):

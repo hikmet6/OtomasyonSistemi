@@ -99,8 +99,11 @@ public sealed class OpeningStockRulesTests
         Assert.Equal((Unspecified.Id, true, (string?)null), (unknown.Id, unknown.Ignored, unknown.Problem));
         Assert.False(unspecified.Ignored);
         Assert.Equal(
-            "3 satırda muhafaza yazılı ama kategori takip etmiyor; Belirtilmemiş yazıldı: 2, 5, 9. satır.",
-            OpeningStockRules.IgnoredConditionsWarning([2, 5, 9]));
+            "3 satırda muhafaza yazılı ama kategori takip etmiyor; Belirtilmemiş yazılacak: 2, 5, 9. satır.",
+            OpeningStockRules.IgnoredConditionsWarning([2, 5, 9], written: false));
+        Assert.Equal(
+            "1 satırda muhafaza yazılı ama kategori takip etmiyor; Belirtilmemiş yazıldı: 4. satır.",
+            OpeningStockRules.IgnoredConditionsWarning([4], written: true));
     }
 
     [Fact]
