@@ -60,7 +60,7 @@ public sealed class BinContentsReportTests(OtomasyonApiFactory factory) : IClass
     }
 
     [Fact]
-    public async Task A_bin_under_count_still_shows_its_quantity()
+    public async Task A_bin_under_count_still_shows_its_quantity_and_an_untracked_card_its_condition_name()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
         var grease = await world.GreaseAsync();
@@ -70,7 +70,8 @@ public sealed class BinContentsReportTests(OtomasyonApiFactory factory) : IClass
         var contents = await world.Admin.BinContentsReportAsync($"?branchId={world.Branch.Id}&binId={world.Bin("AA01").Id}");
         var status = await world.Admin.StockStatusAsync($"?productId={grease.Id}");
 
-        Assert.Equal(5m, Assert.Single(contents.Items).Quantity);
+        Assert.Equal((5m, "Belirtilmemiş"), (Assert.Single(contents.Items).Quantity, contents.Items[0].Condition));
+        Assert.Equal("Belirtilmemiş", Assert.Single((await world.Admin.StockBalancesAsync($"?productId={grease.Id}")).Items).Condition);
         Assert.Equal(5m, Assert.Single(status.Items).Shelf);
     }
 }

@@ -62,7 +62,7 @@ public sealed class MovementLineTests(OtomasyonApiFactory factory) : IClassFixtu
     }
 
     [Fact]
-    public async Task A_card_that_does_not_track_conditions_shows_none_and_the_unit_as_entered()
+    public async Task A_card_that_does_not_track_conditions_names_it_in_its_column_only_and_shows_the_unit_as_entered()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
         var box = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Koli"));
@@ -79,7 +79,7 @@ public sealed class MovementLineTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal((24m, 2m, box.Name, world.Piece.Name), (inBoxes.Quantity, inBoxes.EnteredQuantity!.Value, inBoxes.EnteredUnit, inBoxes.BaseUnit));
         Assert.Equal($"24 {world.Piece.Name}", inPieces.QuantityText);
         Assert.Equal(("—", $"AA01 · {world.Branch.Code}"), Places(inPieces));
-        Assert.Null(inPieces.Condition);
+        Assert.Equal("Belirtilmemiş", inPieces.Condition);
     }
 
     [Fact]

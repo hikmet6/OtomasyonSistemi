@@ -33,8 +33,8 @@ public sealed record StockStatusList(IReadOnlyList<StockStatusRow> Items, int To
 
 /// <summary>
 /// Stok Durumu, Ayrıntılı Liste (issue 15): one balance (card, bin, condition, batch, document). <see cref="Place"/> is
-/// the shelf's code, or the area's name with its document ("Ayrılanlar AYR-000001"). <see cref="Condition"/> is null for
-/// a card that does not track it. <see cref="UnitCost"/> is the batch's purchase cost ("Alış maliyeti"), written only
+/// the shelf's code, or the area's name with its document ("Ayrılanlar AYR-000001"). <see cref="Condition"/> names the condition,
+/// "Belirtilmemiş" for a card that does not track it. <see cref="UnitCost"/> is the batch's purchase cost ("Alış maliyeti"), written only
 /// for <c>Inventory.Cost.View</c> (K2).
 /// </summary>
 public sealed record StockBalanceRow(

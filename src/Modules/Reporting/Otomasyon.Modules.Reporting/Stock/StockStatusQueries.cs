@@ -368,7 +368,11 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         return Expression.Lambda<Func<T, int>>(body, branch.Parameters);
     }
 
-    private static string? Condition(StockBalanceRecord balance) => balance.ConditionUnspecified == true ? null : balance.ConditionName;
+    /// <summary>
+    /// The Muhafaza column names the condition, "Belirtilmemiş" for an untracked card too, as the Liste chips and Raf Sorgula
+    /// do; only the "nereden nereye" text leaves it out (K3, <see cref="MovementTexts.Place"/>).
+    /// </summary>
+    private static string? Condition(StockBalanceRecord balance) => balance.ConditionName;
 
     private sealed record Card(Guid ProductId, string? Designation, string? BrandName, string? CategoryName, string? BaseUnitName);
 

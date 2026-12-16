@@ -434,8 +434,8 @@ internal sealed class MovementQueries(
             var party = names.Party(l.PartyId);
             var priced = l.Kind != MovementKind.Reversal;
             var condition = l.ToBinId is not null
-                ? (l.ToConditionUnspecified == true ? null : l.ToConditionName)
-                : (l.FromConditionUnspecified == true ? null : l.FromConditionName);
+                ? l.ToConditionName
+                : l.FromConditionName; // the Muhafaza column names "Belirtilmemiş" too; only Kaynak/Hedef leave it out (K3)
             return new MovementLineRow(
                 l.MovementId,
                 l.LineNo,
