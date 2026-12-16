@@ -1,8 +1,13 @@
 using System.Globalization;
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Reporting;
+using Otomasyon.Modules.Reporting.Excel;
+using Otomasyon.Modules.Reporting.Movements;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -119,6 +124,31 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
 
         using var backwards = await reader.GetAsync("/api/excel/exports/hareketler?from=2026-06-02&to=2026-06-01", Ct);
         Assert.Equal(HttpStatusCode.BadRequest, backwards.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_list_over_the_cap_is_refused_before_its_rows_are_read()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var grease = await world.GreaseAsync();
+        await world.ReceiveAsync(grease.Id, "AA01", 5);
+        await world.MoveAsync(grease.Id, "AA01", "AA02", 2);
+        await world.MoveAsync(grease.Id, "AA02", "AA01", 1);
+        var filter = MovementFilter.Read(new ReportQuery(new Dictionary<string, string> { ["productId"] = grease.Id.ToString() }));
+
+        var (overTwo, overThree, linesOverTwo) = await AsUser.RunAsync(factory, world.AdminId, async s =>
+        {
+            var queries = s.GetRequiredService<MovementQueries>();
+            return (await queries.ExceedsAsync(filter, lines: false, 2, Ct), await queries.ExceedsAsync(filter, lines: false, 3, Ct),
+                await queries.ExceedsAsync(filter, lines: true, 2, Ct));
+        });
+        var refused = await Assert.ThrowsAsync<ExportRefusedException>(() => ReportExport.RefuseWhenTooManyAsync(0, () => Task.FromResult(true)));
+        await ReportExport.RefuseWhenTooManyAsync(500, () => throw new InvalidOperationException("not asked after the first page"));
+
+        Assert.True(overTwo);
+        Assert.False(overThree);
+        Assert.True(linesOverTwo);
+        Assert.Equal((400, ExportEngine.TooManyRows), (refused.Status, refused.Message));
     }
 
     private static async Task<(List<string[]> Rows, string? Name)> FileAsync(HttpClient client, string key, string query)

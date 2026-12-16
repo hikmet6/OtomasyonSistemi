@@ -65,6 +65,23 @@ internal sealed class MovementQueries(
         return new MovementList(await RowsAsync(ids, cancellationToken), Math.Min(total, ReportLimits.MovementTotalCap), total > ReportLimits.MovementTotalCap);
     }
 
+    /// <summary>
+    /// Whether the Liste (or, with <paramref name="lines"/>, the Ayrıntılı Liste) has more than <paramref name="limit"/>
+    /// rows: the Excel file refuses such a list before reading it.
+    /// </summary>
+    public async Task<bool> ExceedsAsync(MovementFilter filter, bool lines, int limit, CancellationToken cancellationToken)
+    {
+        var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
+        if (lines)
+        {
+            var rows = await LinesAsync(filter, scope, cancellationToken);
+            return rows is not null && await rows.Take(limit + 1).CountAsync(cancellationToken) > limit;
+        }
+
+        var headers = await HeadersAsync(filter, scope, cancellationToken);
+        return headers is not null && await headers.Take(limit + 1).CountAsync(cancellationToken) > limit;
+    }
+
     /// <summary>Ayrıntılı Liste: one row per ledger line; the card and bin filters keep lines, not whole movements.</summary>
     public Task<MovementLineList> LinesAsync(ReportQuery query, CancellationToken cancellationToken)
     {

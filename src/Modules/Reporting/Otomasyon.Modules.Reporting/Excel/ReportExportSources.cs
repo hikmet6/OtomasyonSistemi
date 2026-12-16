@@ -32,6 +32,18 @@ internal static class ReportExport
 
     public static ReportQuery Query(ExportContext context) => new(context.Parameters);
 
+    /// <summary>
+    /// Before the first page: a list over the export cap is refused at once ("Çok fazla satır"), with the engine's message,
+    /// instead of after reading 100,000 rows page by page (step 10 measured 47 s for that).
+    /// </summary>
+    public static async Task RefuseWhenTooManyAsync(int skip, Func<Task<bool>> exceeds)
+    {
+        if (skip == 0 && await exceeds())
+        {
+            throw new ExportRefusedException(400, ExportEngine.TooManyRows);
+        }
+    }
+
     /// <summary>The time of day of a movement, in Istanbul (the date column carries the day).</summary>
     public static string Time(DateTimeOffset moment) => IstanbulTime.Of(moment).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -63,7 +75,9 @@ internal sealed class MovementExportSource(MovementQueries queries) : IExportSou
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
         ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
         {
-            var page = await queries.ListAsync(MovementFilter.Read(ReportExport.Query(context)), skip, take, counted: false, cancellationToken);
+            var filter = MovementFilter.Read(ReportExport.Query(context));
+            await ReportExport.RefuseWhenTooManyAsync(skip, () => queries.ExceedsAsync(filter, lines: false, ExcelLimits.MaxRows, cancellationToken));
+            var page = await queries.ListAsync(filter, skip, take, counted: false, cancellationToken);
             return [.. page.Items.Select(m => (IReadOnlyList<object?>)
             [
                 m.CreatedAt, ReportExport.Time(m.CreatedAt), m.KindName, m.Document, m.UserName, m.PartyCode, m.PartyName, m.BranchCode,
@@ -106,7 +120,9 @@ internal sealed class MovementLineExportSource(MovementQueries queries) : IExpor
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
         ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
         {
-            var page = await queries.LinesAsync(MovementFilter.Read(ReportExport.Query(context)), skip, take, counted: false, cancellationToken);
+            var filter = MovementFilter.Read(ReportExport.Query(context));
+            await ReportExport.RefuseWhenTooManyAsync(skip, () => queries.ExceedsAsync(filter, lines: true, ExcelLimits.MaxRows, cancellationToken));
+            var page = await queries.LinesAsync(filter, skip, take, counted: false, cancellationToken);
             return [.. page.Items.Select(l => (IReadOnlyList<object?>)
             [
                 l.CreatedAt, ReportExport.Time(l.CreatedAt), l.KindName, l.Document, l.UserName, l.PartyCode, l.PartyName, l.BranchCode, l.LineNo,
@@ -144,7 +160,9 @@ internal sealed class StockStatusExportSource(StockStatusQueries queries) : IExp
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
         ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
         {
-            var page = await queries.StatusAsync(StockFilter.Read(ReportExport.Query(context)), skip, take, counted: false, cancellationToken);
+            var filter = StockFilter.Read(ReportExport.Query(context));
+            await ReportExport.RefuseWhenTooManyAsync(skip, async () => (await queries.StatusAsync(filter, 0, 1, counted: true, cancellationToken)).Total > ExcelLimits.MaxRows);
+            var page = await queries.StatusAsync(filter, skip, take, counted: false, cancellationToken);
             return [.. page.Items.Select(s => (IReadOnlyList<object?>)
             [
                 s.InternalCode, s.Designation, s.BrandName, s.CategoryName, s.BaseUnit, s.BranchCode,
@@ -180,7 +198,9 @@ internal sealed class StockBalanceExportSource(StockStatusQueries queries) : IEx
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
         ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
         {
-            var page = await queries.BalancesAsync(StockFilter.Read(ReportExport.Query(context)), skip, take, counted: false, cancellationToken);
+            var filter = StockFilter.Read(ReportExport.Query(context));
+            await ReportExport.RefuseWhenTooManyAsync(skip, async () => (await queries.BalancesAsync(filter, 0, 1, counted: true, cancellationToken)).Total > ExcelLimits.MaxRows);
+            var page = await queries.BalancesAsync(filter, skip, take, counted: false, cancellationToken);
             return [.. page.Items.Select(b => (IReadOnlyList<object?>)
             [
                 b.InternalCode, b.Designation, b.BaseUnit, b.BranchCode, b.Place, b.Condition, b.ReceiptDate, b.LotNo, b.Document, b.Quantity,
@@ -212,7 +232,9 @@ internal sealed class BinContentsExportSource(StockStatusQueries queries) : IExp
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
         ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
         {
-            var page = await queries.BinContentsAsync(StockFilter.Read(ReportExport.Query(context)), skip, take, counted: false, cancellationToken);
+            var filter = StockFilter.Read(ReportExport.Query(context));
+            await ReportExport.RefuseWhenTooManyAsync(skip, async () => (await queries.BinContentsAsync(filter, 0, 1, counted: true, cancellationToken)).Total > ExcelLimits.MaxRows);
+            var page = await queries.BinContentsAsync(filter, skip, take, counted: false, cancellationToken);
             return [.. page.Items.Select(b => (IReadOnlyList<object?>)
             [
                 b.BranchCode, b.Place, b.InternalCode, b.Designation, b.BaseUnit, b.Condition, b.ReceiptDate, b.LotNo, b.Document, b.Quantity,
