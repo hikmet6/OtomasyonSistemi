@@ -447,6 +447,10 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasDatabaseName("IX_StockMovements_CompanyId_IdempotencyKey")
                         .HasFilter("[IdempotencyKey] IS NOT NULL");
 
+                    b.HasIndex("CreatedBy", "CreatedAt")
+                        .HasDatabaseName("IX_StockMovements_CreatedBy_CreatedAt")
+                        .HasFilter("[CreatedBy] IS NOT NULL");
+
                     b.HasIndex("DocumentKind", "DocumentId");
 
                     b.HasIndex("PartyId", "CreatedAt")

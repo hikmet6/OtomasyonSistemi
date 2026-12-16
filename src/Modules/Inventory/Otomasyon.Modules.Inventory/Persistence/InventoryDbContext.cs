@@ -27,7 +27,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     /// <summary>A movement is reversed at most once.</summary>
     public const string ReversalIndex = "IX_StockMovements_ReversesMovementId";
 
-    public const string ConditionNameIndex = "IX_StorageConditions_CompanyId_SearchKey";
+    /// <summary>The movements a user wrote, the latest first (Hareket Geçmişi's user filter, issue 15).</summary>
+    public const string MovementUserIndex = "IX_StockMovements_CreatedBy_CreatedAt";
+
+    public const string ConditionNameIndex ="IX_StorageConditions_CompanyId_SearchKey";
 
     public const string MovementsTrigger = "TR_StockMovements_Immutable";
 
@@ -269,6 +272,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             movement.HasIndex(m => new { m.DocumentKind, m.DocumentId });
             // A customer's last sale price (issue 11) and the customer reports of issue 15.
             movement.HasIndex(m => new { m.PartyId, m.CreatedAt }).HasFilter("[PartyId] IS NOT NULL");
+            // Hareket Geçmişi's user filter (issue 15): who wrote what, the latest first.
+            movement.HasIndex(m => new { m.CreatedBy, m.CreatedAt }).HasFilter("[CreatedBy] IS NOT NULL").HasDatabaseName(MovementUserIndex);
             movement.ToTable(t => t.HasTrigger(MovementsTrigger));
         });
 

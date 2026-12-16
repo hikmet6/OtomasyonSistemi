@@ -1,0 +1,169 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Reporting.Persistence;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The <c>reporting</c> views (issue 15, step 2) over real postings: an entry, a sale, a move, a reservation, a count
+/// difference, an opening and a reversal. Every view compiles against the tables as every module's migrations leave them
+/// (the drift guard), and the views come and go with their migration.
+/// </summary>
+public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task The_views_show_every_posting_with_its_place_document_and_reversal()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var bearing = await world.BearingAsync();
+        var grease = await world.GreaseAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        var receipt = await world.PostedAsync(new PostingRequest(
+            MovementKind.Receipt,
+            [new PostingLine(bearing.Id, 10, To: new StockTarget(world.Bin("AA01").Id, world.Boxed), Batch: world.Bought(new DateOnly(2026, 3, 4), "L-7"),
+                Price: new LinePrice(12.5m))]));
+        var sale = await world.PostedAsync(new PostingRequest(
+            MovementKind.Sale, [new PostingLine(bearing.Id, 2, From: new StockSource(null, world.Bin("AA01").Id), Price: new LinePrice(20m))],
+            PartyId: customer.Id));
+        var move = await world.PostedAsync(new PostingRequest(
+            MovementKind.Move, [new PostingLine(bearing.Id, 3, From: new StockSource(null, world.Bin("AA01").Id), To: new StockTarget(world.Bin("AA02").Id))]));
+        var reservation = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(
+            world, customer.Id, new OperationLine(bearing.Id, 1, FromBinId: world.Bin("AA02").Id)));
+        var (count, approval) = await world.CountedAndApprovedAsync("AA02", CountTestData.Pile(bearing.Id, 1, world.Boxed));
+        var importId = Guid.NewGuid();
+        var opening = await world.PostedAsync(new PostingRequest(
+            MovementKind.OpeningBalance,
+            [new PostingLine(grease.Id, 4, To: new StockTarget(world.Bin("AA01").Id), Batch: new NewBatch(new DateOnly(2026, 1, 1)))],
+            Document: new DocumentRef(DocumentKind.OpeningImport, importId)));
+        var reversal = await world.ReverseAsync(opening.MovementId, "Yanlış girildi");
+        Assert.True(reversal.Succeeded, reversal.Failure?.ToString());
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        var ids = new[] { receipt.MovementId, sale.MovementId, move.MovementId, reservation.Operation.MovementId, approval!.MovementId!.Value, opening.MovementId,
+            reversal.Posted!.MovementId };
+        var movements = await db.Movements.Where(m => ids.Contains(m.MovementId)).ToDictionaryAsync(m => m.MovementId, Ct);
+        var lines = await db.MovementLines.Where(l => ids.Contains(l.MovementId)).ToListAsync(Ct);
+
+        Assert.Equal(7, movements.Count);
+        Assert.All(movements.Values, m => Assert.Equal(world.Branch.Id, m.BranchId));
+        Assert.Equal((MovementKind.Sale, customer.Id, 1), (movements[sale.MovementId].Kind, movements[sale.MovementId].PartyId, movements[sale.MovementId].LineCount));
+        var reserved = movements[reservation.Operation.MovementId];
+        Assert.Equal((DocumentKind.Reservation, reservation.Reservation.Header.Code), (reserved.DocumentKind, reserved.DocumentCode));
+        var counted = movements[approval.MovementId.Value];
+        Assert.Equal((MovementKind.CountAdjustment, DocumentKind.CountSession, count.Header.Code), (counted.Kind, counted.DocumentKind, counted.DocumentCode));
+        Assert.Equal((DocumentKind.OpeningImport, importId, (string?)null), (movements[opening.MovementId].DocumentKind, movements[opening.MovementId].DocumentId,
+            movements[opening.MovementId].DocumentCode));
+        Assert.Equal(reversal.Posted.MovementId, movements[opening.MovementId].ReversedByMovementId);
+        Assert.Equal(opening.MovementId, movements[reversal.Posted.MovementId].ReversesMovementId);
+        Assert.Null(movements[receipt.MovementId].ReversedByMovementId);
+
+        var entry = lines.Single(l => l.MovementId == receipt.MovementId);
+        Assert.Equal(((string?)null, "AA01", BinKind.Shelf, "Kutulu", new DateOnly(2026, 3, 4), "L-7", 12.5m, 12.5m, world.Supplier.Id),
+            (entry.FromBinCode, entry.ToBinCode, entry.ToBinKind, entry.ToConditionName, entry.ReceiptDate, entry.LotNo, entry.UnitPrice, entry.BatchUnitCost,
+                entry.SupplierId));
+        var sold = lines.Single(l => l.MovementId == sale.MovementId);
+        Assert.Equal(("AA01", (string?)null, 20m, world.Branch.Id), (sold.FromBinCode, sold.ToBinCode, sold.UnitPrice, sold.BranchId));
+        var moved = lines.Single(l => l.MovementId == move.MovementId);
+        Assert.Equal(("AA01", "AA02", 3m), (moved.FromBinCode, moved.ToBinCode, moved.Quantity));
+        var put = lines.Single(l => l.MovementId == reservation.Operation.MovementId);
+        Assert.Equal((BinKind.Reserved, DocumentKind.Reservation, reservation.Reservation.Header.Code), (put.ToBinKind, put.ToDocumentKind, put.ToDocumentCode));
+        var back = lines.Single(l => l.MovementId == reversal.Posted.MovementId);
+        Assert.Equal(("AA01", (string?)null, MovementKind.Reversal, "Yanlış girildi", (decimal?)null),
+            (back.FromBinCode, back.ToBinCode, back.Kind, back.Reason, back.UnitPrice));
+
+        var balances = await db.StockBalances.Where(b => b.ProductId == bearing.Id || b.ProductId == grease.Id).ToListAsync(Ct);
+        Assert.All(balances, b => Assert.True(b.Quantity > 0));
+        Assert.DoesNotContain(balances, b => b.ProductId == grease.Id);
+        var onShelf = balances.Single(b => b.BinCode == "AA01");
+        Assert.Equal((bearing.InternalCode, world.Brand.Name, world.Bearings.Name, world.Piece.Name, 5m, "Kutulu", 12.5m, new DateOnly(2026, 3, 4)),
+            (onShelf.InternalCode, onShelf.BrandName, onShelf.CategoryName, onShelf.BaseUnitName, onShelf.Quantity, onShelf.ConditionName, onShelf.UnitCost,
+                onShelf.ReceiptDate));
+        var inReserved = balances.Single(b => b.BinKind == BinKind.Reserved);
+        Assert.Equal((DocumentKind.Reservation, reservation.Reservation.Header.Code, 1m), (inReserved.DocumentKind, inReserved.DocumentCode, inReserved.Quantity));
+
+        await using var inventory = factory.Services.CreateAsyncScope();
+        var quants = inventory.ServiceProvider.GetRequiredService<InventoryDbContext>().StockQuants;
+        Assert.True(await quants.AnyAsync(q => q.ProductId == grease.Id && q.Quantity == 0, Ct), "The reversed opening leaves a zero balance row.");
+    }
+
+    [Fact]
+    public async Task The_category_tree_lists_each_category_under_every_ancestor_and_itself()
+    {
+        var admin = await factory.SignedInAsAdministratorAsync();
+        var root = await admin.PostAsync<CategorySummary>("/api/categories", new SaveCategoryRequest(CatalogTestData.NewName("Kök"), CatalogTestData.NewPrefix()));
+        var child = await admin.PostAsync<CategorySummary>(
+            "/api/categories", new SaveCategoryRequest(CatalogTestData.NewName("Alt"), CatalogTestData.NewPrefix(), root.Id));
+        var grandchild = await admin.PostAsync<CategorySummary>(
+            "/api/categories", new SaveCategoryRequest(CatalogTestData.NewName("Alt alt"), CatalogTestData.NewPrefix(), child.Id));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tree = scope.ServiceProvider.GetRequiredService<ReportingDbContext>().CategoryTree;
+
+        Assert.Equal(
+            new[] { root.Id, child.Id, grandchild.Id }.Order(),
+            (await tree.Where(t => t.RootId == root.Id).Select(t => t.DescendantId).ToListAsync(Ct)).Order());
+        Assert.Equal(
+            new[] { child.Id, grandchild.Id }.Order(),
+            (await tree.Where(t => t.RootId == child.Id).Select(t => t.DescendantId).ToListAsync(Ct)).Order());
+    }
+
+    /// <summary>
+    /// The drift guard: every view of the schema compiles against the tables as all migrations leave them. A module that
+    /// renames or drops a column a view reads breaks this test, not a report at run time.
+    /// </summary>
+    [Fact]
+    public async Task Every_reporting_view_compiles_after_all_migrations()
+    {
+        using var client = factory.CreateClient();
+        Assert.Equal(ReportingDbContext.Views.Count, await ReportingModuleTests.ScalarAsync(factory,
+            "SELECT COUNT(*) FROM sys.views WHERE SCHEMA_NAME(schema_id) = 'reporting'"));
+
+        foreach (var view in ReportingDbContext.Views)
+        {
+            Assert.Equal(0, await ReportingModuleTests.ScalarAsync(factory, $"SELECT COUNT(*) FROM (SELECT TOP 0 * FROM [reporting].[{view}]) AS v"));
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        await db.Movements.Take(1).ToListAsync(Ct);
+        await db.MovementLines.Take(1).ToListAsync(Ct);
+        await db.Documents.Take(1).ToListAsync(Ct);
+        await db.StockBalances.Take(1).ToListAsync(Ct);
+        await db.CategoryTree.Take(1).ToListAsync(Ct);
+    }
+
+    [Fact]
+    public async Task The_views_migration_goes_down_and_up_again()
+    {
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        var all = db.Database.GetMigrations().ToList();
+
+        await migrator.MigrateAsync(all.Single(m => m.EndsWith("_InitialReporting", StringComparison.Ordinal)), Ct);
+        var afterDown = await ReportingModuleTests.ScalarAsync(factory, "SELECT COUNT(*) FROM sys.views WHERE SCHEMA_NAME(schema_id) = 'reporting'");
+        await migrator.MigrateAsync(cancellationToken: Ct);
+        var afterUp = await ReportingModuleTests.ScalarAsync(factory, "SELECT COUNT(*) FROM sys.views WHERE SCHEMA_NAME(schema_id) = 'reporting'");
+
+        Assert.Equal(0, afterDown);
+        Assert.Equal(ReportingDbContext.Views.Count, afterUp);
+    }
+
+    [Fact]
+    public async Task The_user_filter_of_the_movements_has_its_index()
+    {
+        using var client = factory.CreateClient();
+        Assert.Equal(1, await ReportingModuleTests.ScalarAsync(factory,
+            $"SELECT COUNT(*) FROM sys.indexes WHERE name = '{InventoryDbContext.MovementUserIndex}' AND has_filter = 1"));
+    }
+}
