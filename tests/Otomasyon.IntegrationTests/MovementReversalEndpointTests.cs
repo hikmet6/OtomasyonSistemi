@@ -150,6 +150,129 @@ public sealed class MovementReversalEndpointTests(OtomasyonApiFactory factory) :
         Assert.Equal(0m, await world.QuantityAsync(grease.Id, "AA01"));
     }
 
+    [Fact]
+    public async Task Reversing_a_count_difference_leaves_the_count_results()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        await world.ReceiveAsync(grease.Id, "AA01", 5);
+        var (count, approval) = await world.CountedAndApprovedAsync("AA01", CountTestData.Pile(grease.Id, 3));
+        Assert.Equal(3m, await world.QuantityAsync(grease.Id, "AA01"));
+        var results = await CountResultsAsync(count.Header.Id);
+        var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+
+        await ReversedAsync(world.Admin, approval!.MovementId!.Value, new(wrong.Id, null));
+
+        Assert.Equal(5m, await world.QuantityAsync(grease.Id, "AA01"));
+        Assert.Equal([(grease.Id, 5m, 3m)], results);
+        Assert.Equal(results, await CountResultsAsync(count.Header.Id));
+        Assert.Equal(CountStatus.Approved, (await world.Admin.CountAsync(count.Header.Id)).Header.Status);
+    }
+
+    [Fact]
+    public async Task Reversing_onto_a_counted_shelf_gets_the_lock_message()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        await world.ReceiveAsync(grease.Id, "AA01", 5);
+        var receipt = await world.ReceiveAsync(grease.Id, "AA01", 1);
+        var sale = await world.SellAsync(grease.Id, "AA01", 2);
+        var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        await world.Admin.StartedAsync(world.Bin("AA01").Id);
+        var movements = await world.MovementCountAsync();
+
+        var goodsIn = await ReverseAsync(world.Admin, sale.MovementId, new(wrong.Id, null));
+        var goodsOut = await ReverseAsync(world.Admin, receipt.MovementId, new(wrong.Id, null));
+
+        Assert.Equal((HttpStatusCode.Conflict, "Raf sayımda; sayım bitene kadar bu rafa mal konamaz."), (goodsIn.Status, goodsIn.Message));
+        Assert.Equal((HttpStatusCode.Conflict, "Raf sayımda; sayım bitene kadar bu raftan mal çıkamaz."), (goodsOut.Status, goodsOut.Message));
+        Assert.Equal(movements, await world.MovementCountAsync());
+        Assert.Equal(4m, await world.QuantityAsync(grease.Id, "AA01"));
+    }
+
+    [Fact]
+    public async Task An_inactive_reason_is_refused()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        var receipt = await world.ReceiveAsync(grease.Id, "AA01", 5);
+        var name = "Eski gerekçe " + Guid.NewGuid().ToString("N")[..6];
+        using var created = await world.Admin.PostAsJsonAsync("/api/stock/reasons", new SaveStockReasonRequest(name, StockReasonScope.Reversal), Ct);
+        var reason = (await created.Content.ReadFromJsonAsync<StockReasonInfo>(Ct))!;
+        using var retired = await world.Admin.PutAsJsonAsync(
+            $"/api/stock/reasons/{reason.Id}", new SaveStockReasonRequest(name, StockReasonScope.Reversal, IsActive: false), Ct);
+        Assert.Equal(HttpStatusCode.OK, retired.StatusCode);
+
+        var refused = await ReverseAsync(world.Admin, receipt.MovementId, new(reason.Id, null));
+
+        Assert.Equal((HttpStatusCode.BadRequest, "reasonId"), (refused.Status, refused.Field));
+        Assert.Equal(5m, await world.QuantityAsync(grease.Id, "AA01"));
+    }
+
+    [Fact]
+    public async Task Reversing_from_a_phone_only_grant_is_refused()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        var receipt = await world.ReceiveAsync(grease.Id, "AA01", 5);
+        var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        var phone = await world.PhoneOnlyAsync(InventoryPermissions.MovementsView, InventoryPermissions.MovementsReverse);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await ReverseAsync(phone, receipt.MovementId, new(wrong.Id, null))).Status);
+        Assert.Equal(5m, await world.QuantityAsync(grease.Id, "AA01"));
+    }
+
+    [Fact]
+    public async Task Reversing_the_reservation_closes_it()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(grease.Id, "AA01", 5);
+        var reservation = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(
+            world, customer.Id, new OperationLine(grease.Id, 2, FromBinId: world.Bin("AA01").Id)));
+        var id = reservation.Reservation.Header.Id;
+        var reserved = (await world.Admin.MovementsAsync($"?documentKind=Reservation&documentId={id}&kind=Reserve")).Items.Single();
+        Assert.Null(await ClosedAtAsync(id));
+        var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+
+        await ReversedAsync(world.Admin, reserved.Id, new(wrong.Id, null));
+
+        Assert.NotNull(await ClosedAtAsync(id));
+        Assert.Equal(5m, await world.QuantityAsync(grease.Id, "AA01"));
+    }
+
+    [Fact]
+    public async Task A_full_opening_part_of_five_hundred_lines_is_reversed_through_the_endpoint()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        var opening = await world.OpeningAsync(grease.Id, "AA01", 500);
+        var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+
+        var reversalId = await ReversedAsync(world.Admin, opening.MovementId, new(wrong.Id, null));
+
+        Assert.Equal(0m, await world.QuantityAsync(grease.Id, "AA01"));
+        Assert.Equal(500, (await world.MovementAsync(reversalId)).Lines.Count);
+    }
+
+    [Fact]
+    public async Task The_dialogs_note_room_is_what_the_server_takes()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        var first = await world.ReceiveAsync(grease.Id, "AA01", 5);
+        var second = await world.ReceiveAsync(grease.Id, "AA01", 3);
+        var other = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Diğer");
+        var room = MovementLimits.NoteRoom(other.Name);
+
+        var tooLong = await ReverseAsync(world.Admin, first.MovementId, new(other.Id, new string('x', room + 1)));
+        await ReversedAsync(world.Admin, second.MovementId, new(other.Id, new string('x', room)));
+
+        Assert.Equal((193, HttpStatusCode.BadRequest, "note"), (room, tooLong.Status, tooLong.Field));
+        Assert.Equal(5m, await world.QuantityAsync(grease.Id, "AA01"));
+    }
+
     private static async Task<Guid> ReversedAsync(HttpClient client, Guid movementId, ReverseMovementRequest request)
     {
         using var response = await client.PostAsJsonAsync($"/api/stock/movements/{movementId}/reverse", request, Ct);
@@ -180,6 +303,14 @@ public sealed class MovementReversalEndpointTests(OtomasyonApiFactory factory) :
         }
 
         return (response.StatusCode, null, document.RootElement.TryGetProperty("title", out var title) ? title.GetString() : null);
+    }
+
+    private async Task<List<(Guid ProductId, decimal System, decimal Counted)>> CountResultsAsync(Guid sessionId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return [.. (await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().CountResults.AsNoTracking()
+            .Where(r => r.SessionId == sessionId).OrderBy(r => r.ProductId).ToListAsync(Ct))
+            .Select(r => (r.ProductId, r.SystemQuantity, r.CountedQuantity))];
     }
 
     private async Task<DateTimeOffset?> ClosedAtAsync(Guid reservationId)

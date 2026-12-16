@@ -27,7 +27,9 @@
                 <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
             }
         </MudSelect>
-        <MudTextField T="string" @bind-Value="note" Label="@(Chosen?.RequiresNote == true ? "Açıklama (zorunlu)" : "Açıklama")" MaxLength="500"
+        @* The note is recorded after the reason's name ("Diğer: …"), and the two together fit the ledger's 200 (M1). *@
+        <MudTextField T="string" @bind-Value="note" Label="@(Chosen?.RequiresNote == true ? "Açıklama (bu gerekçede zorunlu)" : "Açıklama")"
+                      MaxLength="@NoteRoom" Counter="@NoteRoom" Immediate="true"
                       Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
         @if (loadError is not null)
         {
@@ -39,8 +41,8 @@
         }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Geri al</MudButton>
+        <MudButton Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="@(busy || !Ready)" OnClick="SendAsync">Geri al</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -59,6 +61,11 @@
     private bool busy;
 
     private StockReasonInfo? Chosen => reasons.FirstOrDefault(r => r.Id == reasonId);
+
+    private int NoteRoom => MovementLimits.NoteRoom(Chosen?.Name);
+
+    /// <summary>A reason is chosen and, when it asks for one, a note written: "Geri al" is enabled only then.</summary>
+    private bool Ready => Chosen is { } chosen && (!chosen.RequiresNote || !string.IsNullOrWhiteSpace(note));
 
     protected override async Task OnInitializedAsync()
     {

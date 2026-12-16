@@ -14,8 +14,9 @@ namespace Otomasyon.Modules.Inventory.Operations;
 /// Geri al (issue 15, K10): the engine's reversal behind <see cref="InventoryPermissions.MovementsReverse"/>, with a
 /// reason of the <see cref="StockReasonScope.Reversal"/> list. The engine checks the rest and answers in its words: the
 /// movement is there (404), not a reversal and not reversed yet (400), the user has İşlem access at its location (403),
-/// the goods are still where the movement left them (409). No key: the reversal's unique index makes a second send
-/// "already reversed". A reversal under a reservation repairs the reservation's open or closed state.
+/// the goods are still where the movement left them and no shelf of it is being counted (409). No key: the reversal's
+/// unique index makes a second send "already reversed". A reversal under a reservation repairs the
+/// reservation's open or closed state.
 /// </summary>
 internal static class MovementReversalEndpoints
 {
@@ -51,15 +52,25 @@ internal static class MovementReversalEndpoints
             return OperationProblem.Invalid(note).ToHttp();
         }
 
-        var outcome = await posting.ReverseAsync(id, StockReasonRules.Text(reason.Name, request.Note), new PostingActor(user.UserId ?? Guid.Empty), cancellationToken);
+        // Never stamp an empty author on the ledger (as issue 14 refuses a null user before it writes).
+        if (user.UserId is not { } userId)
+        {
+            return Results.Unauthorized();
+        }
+
+        var outcome = await posting.ReverseAsync(id, StockReasonRules.Text(reason.Name, request.Note), new PostingActor(userId), cancellationToken);
         if (outcome.Posted is not { } posted)
         {
             var failure = outcome.Failure!;
 
-            // The engine names the movement's field on "not found"; here the movement is the route, so it is a 404.
+            // The engine names the movement's field on "not found"; here the movement is the route, so it is a 404. A
+            // refusal on a line is the state of a shelf now (counted, inactive), not a field the user sent: 409 with the
+            // engine's words (K10, review 15 M-3).
             return (failure.Code == PostingFailureCode.NotFound && failure.Field == "movementId"
                 ? new OperationProblem(StatusCodes.Status404NotFound, failure.Message)
-                : StockOperations.FromFailure(failure)).ToHttp();
+                : failure.Code == PostingFailureCode.Invalid && failure.Field?.StartsWith("lines[", StringComparison.Ordinal) == true
+                    ? new OperationProblem(StatusCodes.Status409Conflict, failure.Message)
+                    : StockOperations.FromFailure(failure)).ToHttp();
         }
 
         var document = await db.StockMovements.AsNoTracking()

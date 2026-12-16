@@ -11,7 +11,7 @@ internal static class MovementRules
 {
     public const int MaxLines = 2000;
     public const int KeyLength = 64;
-    public const int ReasonLength = 200;
+    public const int ReasonLength = MovementLimits.ReasonLength;
     public const int NoteLength = 500;
     public const int LotLength = 40;
     public const decimal MaxPrice = 999_999_999.9999m;

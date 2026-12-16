@@ -191,6 +191,18 @@ public static class ReservationLimits
 }
 
 /// <summary>
+/// How long the reason a movement records may be: the reason's name and, after ": ", the note written with it (Geri al
+/// records its note there, issue 15). A screen bounds its note box with <see cref="NoteRoom"/>; the API enforces it.
+/// </summary>
+public static class MovementLimits
+{
+    public const int ReasonLength = 200;
+
+    /// <summary>The characters left for the note after the reason's name and the ": " between them.</summary>
+    public static int NoteRoom(string? reasonName) => reasonName is null ? ReasonLength : Math.Max(0, ReasonLength - reasonName.Trim().Length - 2);
+}
+
+/// <summary>
 /// Geri al (issue 15): reverses a movement with a reason of the <see cref="StockReasonScope.Reversal"/> list (a note when
 /// the reason asks for one). No key: a movement is reversed once at most, so a second send is refused as already done.
 /// </summary>
