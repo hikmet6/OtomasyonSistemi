@@ -39,25 +39,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
             return new StockStatusList([], 0);
         }
 
-        var groups = Balances(filter, scope)
-            .GroupBy(b => new { b.ProductId, b.BranchId, b.InternalCode })
-            .Select(g => new StatusGroup
-            {
-                ProductId = g.Key.ProductId,
-                BranchId = g.Key.BranchId,
-                InternalCode = g.Key.InternalCode,
-                Shelf = g.Sum(b => b.BinKind == BinKind.Shelf ? b.Quantity : 0m),
-                Incoming = g.Sum(b => b.BinKind == BinKind.Incoming ? b.Quantity : 0m),
-                Outgoing = g.Sum(b => b.BinKind == BinKind.Outgoing ? b.Quantity : 0m),
-                Reserved = g.Sum(b => b.BinKind == BinKind.Reserved ? b.Quantity : 0m),
-                Damaged = g.Sum(b => b.BinKind == BinKind.Damaged ? b.Quantity : 0m),
-                InTransit = g.Sum(b => b.BinKind == BinKind.InTransit ? b.Quantity : 0m),
-            });
-        if (filter.OnlyAvailable)
-        {
-            groups = groups.Where(g => g.Shelf + g.Incoming > 0);
-        }
-
+        var groups = Groups(filter, scope);
         var total = counted ? await groups.CountAsync(cancellationToken) : 0;
         var page = await groups
             .OrderBy(g => g.InternalCode)
@@ -225,6 +207,43 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
             MovementTexts.DocumentLabel(b.DocumentKind, b.DocumentId, b.DocumentCode),
             MovementTexts.DocumentLink(b.DocumentKind, b.DocumentId),
             b.Quantity))], total);
+    }
+
+    /// <summary>
+    /// Whether the list has more than <paramref name="limit"/> rows: the Liste (<paramref name="grouped"/>) counts its card
+    /// and location groups, the others their balances. Only a count, for the export's cap check (review 15, N-3).
+    /// </summary>
+    public async Task<bool> ExceedsAsync(StockFilter filter, bool grouped, int limit, CancellationToken cancellationToken)
+    {
+        var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
+        if (scope.None)
+        {
+            return false;
+        }
+
+        return grouped
+            ? await Groups(filter, scope).Take(limit + 1).CountAsync(cancellationToken) > limit
+            : await Balances(filter, scope).Take(limit + 1).CountAsync(cancellationToken) > limit;
+    }
+
+    /// <summary>The Liste's groups: one per card and location, with the area totals; only those with stock to sell when asked.</summary>
+    private IQueryable<StatusGroup> Groups(StockFilter filter, ReportScope scope)
+    {
+        var groups = Balances(filter, scope)
+            .GroupBy(b => new { b.ProductId, b.BranchId, b.InternalCode })
+            .Select(g => new StatusGroup
+            {
+                ProductId = g.Key.ProductId,
+                BranchId = g.Key.BranchId,
+                InternalCode = g.Key.InternalCode,
+                Shelf = g.Sum(b => b.BinKind == BinKind.Shelf ? b.Quantity : 0m),
+                Incoming = g.Sum(b => b.BinKind == BinKind.Incoming ? b.Quantity : 0m),
+                Outgoing = g.Sum(b => b.BinKind == BinKind.Outgoing ? b.Quantity : 0m),
+                Reserved = g.Sum(b => b.BinKind == BinKind.Reserved ? b.Quantity : 0m),
+                Damaged = g.Sum(b => b.BinKind == BinKind.Damaged ? b.Quantity : 0m),
+                InTransit = g.Sum(b => b.BinKind == BinKind.InTransit ? b.Quantity : 0m),
+            });
+        return filter.OnlyAvailable ? groups.Where(g => g.Shelf + g.Incoming > 0) : groups;
     }
 
     /// <summary>The balances the filters keep at the visible locations.</summary>

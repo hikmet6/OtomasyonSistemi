@@ -162,7 +162,7 @@ internal sealed class StockStatusExportSource(StockStatusQueries queries, Export
         snapshot.ReadAsync(take, async () =>
         {
             var filter = StockFilter.Read(ReportExport.Query(context));
-            await ReportExport.RefuseWhenTooManyAsync(skip, async () => (await queries.StatusAsync(filter, 0, 1, counted: true, cancellationToken)).Total > ExcelLimits.MaxRows);
+            await ReportExport.RefuseWhenTooManyAsync(skip, () => queries.ExceedsAsync(filter, grouped: true, ExcelLimits.MaxRows, cancellationToken));
             var page = await queries.StatusAsync(filter, skip, take, counted: false, cancellationToken);
             return [.. page.Items.Select(s => (IReadOnlyList<object?>)
             [
@@ -200,7 +200,7 @@ internal sealed class StockBalanceExportSource(StockStatusQueries queries, Expor
         snapshot.ReadAsync(take, async () =>
         {
             var filter = StockFilter.Read(ReportExport.Query(context));
-            await ReportExport.RefuseWhenTooManyAsync(skip, async () => (await queries.BalancesAsync(filter, 0, 1, counted: true, cancellationToken)).Total > ExcelLimits.MaxRows);
+            await ReportExport.RefuseWhenTooManyAsync(skip, () => queries.ExceedsAsync(filter, grouped: false, ExcelLimits.MaxRows, cancellationToken));
             var page = await queries.BalancesAsync(filter, skip, take, counted: false, cancellationToken);
             return [.. page.Items.Select(b => (IReadOnlyList<object?>)
             [
@@ -234,7 +234,7 @@ internal sealed class BinContentsExportSource(StockStatusQueries queries, Export
         snapshot.ReadAsync(take, async () =>
         {
             var filter = StockFilter.Read(ReportExport.Query(context));
-            await ReportExport.RefuseWhenTooManyAsync(skip, async () => (await queries.BinContentsAsync(filter, 0, 1, counted: true, cancellationToken)).Total > ExcelLimits.MaxRows);
+            await ReportExport.RefuseWhenTooManyAsync(skip, () => queries.ExceedsAsync(filter, grouped: false, ExcelLimits.MaxRows, cancellationToken));
             var page = await queries.BinContentsAsync(filter, skip, take, counted: false, cancellationToken);
             return [.. page.Items.Select(b => (IReadOnlyList<object?>)
             [

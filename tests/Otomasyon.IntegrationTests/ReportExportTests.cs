@@ -8,6 +8,7 @@ using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Reporting;
 using Otomasyon.Modules.Reporting.Excel;
 using Otomasyon.Modules.Reporting.Movements;
+using Otomasyon.Modules.Reporting.Stock;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -149,6 +150,25 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.False(overThree);
         Assert.True(linesOverTwo);
         Assert.Equal((400, ExportEngine.TooManyRows), (refused.Status, refused.Message));
+    }
+
+    [Fact]
+    public async Task The_stock_cap_check_counts_card_groups_for_the_Liste_and_balances_for_the_others()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var grease = await world.GreaseAsync();
+        await world.ReceiveAsync(grease.Id, "AA01", 5);
+        await world.ReceiveAsync(grease.Id, "AA02", 2);
+        var filter = StockFilter.Read(new ReportQuery(new Dictionary<string, string> { ["productId"] = grease.Id.ToString() }));
+
+        var answers = await AsUser.RunAsync(factory, world.AdminId, async s =>
+        {
+            var queries = s.GetRequiredService<StockStatusQueries>();
+            return (await queries.ExceedsAsync(filter, grouped: true, 0, Ct), await queries.ExceedsAsync(filter, grouped: true, 1, Ct),
+                await queries.ExceedsAsync(filter, grouped: false, 1, Ct), await queries.ExceedsAsync(filter, grouped: false, 2, Ct));
+        });
+
+        Assert.Equal((true, false, true, false), answers);
     }
 
     [Fact]
