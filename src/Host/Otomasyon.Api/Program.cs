@@ -7,6 +7,7 @@ using Otomasyon.Modules.Identity;
 using Otomasyon.Modules.Inventory;
 using Otomasyon.Modules.Organization;
 using Otomasyon.Modules.Parties;
+using Otomasyon.Modules.Reporting;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.SharedKernel;
 
@@ -22,6 +23,7 @@ builder.Services.AddPartiesModule(builder.Configuration);
 builder.Services.AddCatalogModule(builder.Configuration);
 builder.Services.AddInventoryModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
+builder.Services.AddReportingModule(builder.Configuration);
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
@@ -50,6 +52,7 @@ api.MapOrganizationEndpoints();
 api.MapPartiesEndpoints();
 api.MapCatalogEndpoints();
 api.MapInventoryEndpoints();
+api.MapReportingEndpoints();
 ExcelEndpoints.Map(api);
 ExcelEndpoints.MapExports(api);
 
@@ -64,5 +67,8 @@ await app.Services.InitializePartiesModuleAsync();
 await app.Services.InitializeCatalogModuleAsync();
 await app.Services.InitializeInventoryModuleAsync();
 await app.Services.InitializeIdentityModuleAsync();
+
+// The reporting views read the Catalog and Inventory tables: they are created after those modules' migrations.
+await app.Services.InitializeReportingModuleAsync();
 
 app.Run();

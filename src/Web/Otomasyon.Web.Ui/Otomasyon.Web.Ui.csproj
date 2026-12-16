@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\Modules\Inventory\Otomasyon.Modules.Inventory.Contracts\Otomasyon.Modules.Inventory.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Organization\Otomasyon.Modules.Organization.Contracts\Otomasyon.Modules.Organization.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Parties\Otomasyon.Modules.Parties.Contracts\Otomasyon.Modules.Parties.Contracts.csproj" />
+    <ProjectReference Include="..\..\Modules\Reporting\Otomasyon.Modules.Reporting.Contracts\Otomasyon.Modules.Reporting.Contracts.csproj" />
   </ItemGroup>
 
 </Project>
