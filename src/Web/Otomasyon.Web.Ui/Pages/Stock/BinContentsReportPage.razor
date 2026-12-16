@@ -1,0 +1,266 @@
+@page "/raf-icerigi"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.StockView)]
+@using Otomasyon.Web.Ui.Operations
+@implements IDisposable
+@inject IReportsClient Reports
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+
+@* Raf İçeriği (issue 15): one location's shelves and areas in shelf order, each with what is on it. A shelf, a shelf
+   letter (A: A01, A-01, not AB01) or an area narrows it. A shelf in a count still shows its goods (issue 12's rule). *@
+<PageTitle>Raf İçeriği</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">Raf İçeriği</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="raf-icerigi" Permission="@InventoryPermissions.StockExport" Query="ExportQuery" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" Class="op-location" Required="true">
+            @foreach (var branch in branches)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    @if (mayPickBin && branches.FirstOrDefault(b => b.Id == branchId) is { } here)
+    {
+        <MudItem xs="6" sm="4" md="2">
+            <BinPicker Value="bin" ValueChanged="BinChangedAsync" BranchId="here.Id" BranchCode="@here.Code" Kinds="allKinds" AllowInactive="true"
+                       Label="Raf" Placeholder="AA01 ya da alan" />
+        </MudItem>
+    }
+    <MudItem xs="6" sm="4" md="2">
+        <MudTextField T="string" Value="prefix" ValueChanged="PrefixChangedAsync" Label="Raf harfi" Placeholder="A" Clearable="true" MaxLength="10"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    <MudItem xs="6" sm="4" md="2">
+        <MudSelect T="BinKind?" Value="binKind" ValueChanged="BinKindChangedAsync" Label="Alan" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter">
+            @foreach (var area in allKinds)
+            {
+                <MudSelectItem T="BinKind?" Value="@((BinKind?)area)">@(area == BinKind.Shelf ? "Raflar" : MovementTexts.AreaName(area))</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+</MudGrid>
+
+@if (binId is not null && bin is null)
+{
+    <MudChip T="string" Size="Size.Small" Class="mb-2" OnClose="_ => BinChangedAsync(null)">Raf süzgeci</MudChip>
+}
+@if (branchId is null)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-2">Bir lokasyon seçin.</MudAlert>
+}
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+}
+@if (!loading && error is null && branchId is not null)
+{
+    <MudText Typo="Typo.body2" Class="mb-1">@ReportTexts.Total(total, false) bakiye</MudText>
+    @if (items.Count == 0)
+    {
+        <MudText>Bu süzgece uyan bakiye yok.</MudText>
+    }
+}
+
+@foreach (var group in ReportTexts.Groups(items))
+{
+    <MudPaper Outlined="true" Class="pa-2 mb-2">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+            <MudText Typo="Typo.h6">@MovementTexts.Bin(group.First.BinCode, (BinKind)group.First.BinKind)</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">@group.First.BranchCode · @ReportTexts.GroupSummary(group.Rows)</MudText>
+        </MudStack>
+        <MudTable Items="group.Rows" Dense="true" Hover="true" T="BinContentsReportRow" Breakpoint="Breakpoint.Sm" Elevation="0"
+                  OnRowClick="args => OpenMovements(args.Item!)" RowClass="search-stock">
+            <HeaderContent>
+                <MudTh>Ürün</MudTh>
+                <MudTh>Muhafaza</MudTh>
+                <MudTh>Giriş tarihi</MudTh>
+                <MudTh>Lot</MudTh>
+                <MudTh>Belge</MudTh>
+                <MudTh>Miktar</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+                <MudTd DataLabel="Muhafaza">@(context.Condition ?? MovementTexts.None)</MudTd>
+                <MudTd DataLabel="Giriş tarihi">@(context.ReceiptDate is { } day ? OperationTexts.Date(day) : MovementTexts.None)</MudTd>
+                <MudTd DataLabel="Lot">@(context.LotNo ?? MovementTexts.None)</MudTd>
+                <MudTd DataLabel="Belge">
+                    @if (context.DocumentLink is { } link)
+                    {
+                        <a href="@link" @onclick:stopPropagation="true">@context.Document</a>
+                    }
+                    else
+                    {
+                        @context.Document
+                    }
+                </MudTd>
+                <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+}
+@if (items.Count < total)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+}
+
+@code {
+    private const int PageSize = ReportLimits.MaxTake;
+
+    private static readonly BinKind[] allKinds = Enum.GetValues<BinKind>();
+
+    private List<ReportBranchInfo> branches = [];
+    private Guid? branchId;
+    private Guid? binId;
+    private BinInfo? bin;
+    private string? prefix;
+    private BinKind? binKind;
+
+    private List<BinContentsReportRow> items = [];
+    private int total;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private string? written;
+    private bool mayPickBin;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private StockReportQuery Query => new(
+        BranchId: branchId, BinId: binId, BinKind: binKind, Prefix: string.IsNullOrWhiteSpace(prefix) ? null : prefix.Trim().ToUpperInvariant());
+
+    private string? ExportQuery() => Query.Filters();
+
+    protected override async Task OnInitializedAsync()
+    {
+        mayPickBin = (await AuthState).User.HasPermission(InventoryPermissions.BinsView);
+        var visible = await Reports.GetBranchesAsync();
+        branches = visible.Succeeded ? [.. visible.Value!] : [];
+        error = visible.Succeeded ? null : visible.ErrorText;
+
+        Navigation.LocationChanged += AddressChanged;
+        await ReadAddressAsync(Navigation.Uri);
+        await LoadAsync();
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= AddressChanged;
+
+    private void AddressChanged(object? sender, LocationChangedEventArgs args)
+    {
+        if (args.Location == written || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.BinContentsPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            await ReadAddressAsync(args.Location);
+            await LoadAsync();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>The location is required here: the address's, else the remembered one, else the first the user may see.</summary>
+    private async Task ReadAddressAsync(string uri)
+    {
+        var (query, _) = ReportTexts.ReadStockAddress(ReportTexts.ParseQuery(uri));
+        branchId = query.BranchId is { } wanted && branches.Any(b => b.Id == wanted)
+            ? wanted
+            : await Location.InitialAsync([.. branches.Select(b => b.Id)], allowAll: false) ?? branches.FirstOrDefault()?.Id;
+        prefix = query.Prefix;
+        binKind = query.BinKind;
+        binId = branchId is null ? null : query.BinId;
+        bin = null;
+        if (binId is { } shelf && mayPickBin && await Inventory.GetBinsAsync(branchId!.Value) is { Succeeded: true } bins)
+        {
+            bin = bins.Value!.FirstOrDefault(b => b.Id == shelf);
+            binId = bin?.Id;
+        }
+    }
+
+    /// <summary>A line opens its card's movements at this location.</summary>
+    private void OpenMovements(BinContentsReportRow row) =>
+        Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: row.BranchId, ProductId: row.ProductId), detailed: false));
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        bin = null;
+        binId = null;
+        await Location.RememberAsync(value);
+        await ApplyAsync();
+    }
+
+    private async Task BinChangedAsync(BinInfo? value)
+    {
+        bin = value;
+        binId = value?.Id;
+        await ApplyAsync();
+    }
+
+    private async Task PrefixChangedAsync(string? value)
+    {
+        prefix = value;
+        await ApplyAsync();
+    }
+
+    private async Task BinKindChangedAsync(BinKind? value)
+    {
+        binKind = value;
+        await ApplyAsync();
+    }
+
+    private async Task ApplyAsync()
+    {
+        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.BinContentsPath, Query, detailed: false)).ToString();
+        Navigation.NavigateTo(written, replace: true);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        items = [];
+        total = 0;
+        if (branchId is null)
+        {
+            loading = false;
+            return;
+        }
+
+        await FetchAsync(mine, 0);
+    }
+
+    private Task MoreAsync() => FetchAsync(generation, items.Count);
+
+    private async Task FetchAsync(int mine, int skip)
+    {
+        loading = true;
+        var page = await Reports.GetBinContentsAsync(Query, skip, PageSize);
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        error = page.Succeeded ? null : page.ErrorText;
+        if (page.Succeeded)
+        {
+            items.AddRange(page.Value!.Items);
+            total = page.Value.Total;
+        }
+    }
+}

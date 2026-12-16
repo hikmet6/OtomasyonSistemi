@@ -1,0 +1,489 @@
+@page "/stok-durumu"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.StockView)]
+@using Otomasyon.Web.Ui.Operations
+@implements IDisposable
+@inject IReportsClient Reports
+@inject ICatalogClient Catalog
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+
+@* Stok Durumu (issue 15): Liste is a card at a location with the special areas as columns (the same numbers as Ürün
+   Ara, K6); Ayrıntılı Liste is every balance: shelf, receipt date, lot, condition, document. A row opens the card's
+   Hareket Geçmişi. Only the locations the user may see (K1); the purchase cost only with Cost.View (K2). *@
+<PageTitle>Stok Durumu</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">Stok Durumu</MudText>
+    <MudSpacer />
+    <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary">
+        <MudButton Variant="@(detailed ? Variant.Outlined : Variant.Filled)" OnClick="() => ViewChangedAsync(false)">Liste</MudButton>
+        <MudButton Variant="@(detailed ? Variant.Filled : Variant.Outlined)" OnClick="() => ViewChangedAsync(true)">Ayrıntılı Liste</MudButton>
+    </MudButtonGroup>
+    <ExcelExportButton Key="@(detailed ? "stok-bakiyeleri" : "stok-durumu")" Permission="@InventoryPermissions.StockExport" Query="ExportQuery" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" Class="op-location">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+            @foreach (var branch in branches)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    @if (mayPickProduct)
+    {
+        <MudItem xs="12" sm="8" md="3">
+            <ProductPicker Value="product" ValueChanged="ProductChangedAsync" BranchId="branchId" Placeholder="Ürün (isteğe bağlı)" />
+        </MudItem>
+    }
+    <MudItem xs="12" sm="4" md="2">
+        <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="Kod ya da ad içinde" Clearable="true" MaxLength="100"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    @if (mayPickProduct)
+    {
+        <MudItem xs="6" sm="4" md="2">
+            <MudSelect T="Guid?" Value="brandId" ValueChanged="BrandChangedAsync" Label="Marka" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       AnchorOrigin="Origin.BottomCenter">
+                @foreach (var brand in brands)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)brand.Id)">@brand.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" sm="4" md="2">
+            <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+        </MudItem>
+    }
+    <MudItem xs="12" sm="4" md="2" Class="d-flex align-center">
+        <MudSwitch T="bool" Value="onlyAvailable" ValueChanged="OnlyAvailableChangedAsync" Color="Color.Primary" Label="Yalnız satılabilir" />
+    </MudItem>
+    @if (detailed)
+    {
+        @if (mayPickBin && branches.FirstOrDefault(b => b.Id == branchId) is { } here)
+        {
+            <MudItem xs="6" sm="4" md="2">
+                <BinPicker Value="bin" ValueChanged="BinChangedAsync" BranchId="here.Id" BranchCode="@here.Code" Kinds="allKinds" AllowInactive="true"
+                           Label="Raf" Placeholder="AA01 ya da alan" />
+            </MudItem>
+        }
+        <MudItem xs="6" sm="4" md="2">
+            <MudSelect T="BinKind?" Value="binKind" ValueChanged="BinKindChangedAsync" Label="Alan" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       AnchorOrigin="Origin.BottomCenter">
+                @foreach (var area in allKinds)
+                {
+                    <MudSelectItem T="BinKind?" Value="@((BinKind?)area)">@(area == BinKind.Shelf ? "Raflar" : MovementTexts.AreaName(area))</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" sm="4" md="2">
+            <MudSelect T="Guid?" Value="conditionId" ValueChanged="ConditionChangedAsync" Label="Muhafaza" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       AnchorOrigin="Origin.BottomCenter">
+                @foreach (var condition in conditions.Values.OrderBy(c => c.Priority))
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" sm="4" md="2">
+            <MudDatePicker Date="receiptFrom" DateChanged="ReceiptFromChangedAsync" Label="Giriş başlangıç" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
+                           Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="6" sm="4" md="2">
+            <MudDatePicker Date="receiptTo" DateChanged="ReceiptToChangedAsync" Label="Giriş bitiş" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
+                           Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="12" sm="4" md="2" Class="d-flex align-center">
+            <MudSwitch T="bool" Value="documentless" ValueChanged="DocumentlessChangedAsync" Color="Color.Primary" Label="Belgesiz ayrılan/giden" />
+        </MudItem>
+    }
+</MudGrid>
+
+@if (productId is not null && product is null)
+{
+    <MudChip T="string" Size="Size.Small" Class="mb-2" OnClose="_ => ProductChangedAsync(null)">Ürün süzgeci</MudChip>
+}
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (!loading && error is null)
+{
+    <MudText Typo="Typo.body2" Class="mb-1">@ReportTexts.Total(total, false) @(detailed ? "bakiye" : "satır")</MudText>
+}
+
+@if (!detailed)
+{
+    <MudTable Items="rows" Loading="loading" Hover="true" Dense="true" T="StockStatusRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+              OnRowClick="args => OpenMovements(args.Item!.ProductId, args.Item.BranchId)" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Lokasyon</MudTh>
+            <MudTh>Raflar</MudTh>
+            <MudTh>Gelenler</MudTh>
+            <MudTh>Satılabilir</MudTh>
+            <MudTh>Gidecekler</MudTh>
+            <MudTh>Ayrılanlar</MudTh>
+            <MudTh>Hasarlı</MudTh>
+            <MudTh>Yoldaki</MudTh>
+            <MudTh>Muhafaza</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+            <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+            <MudTd DataLabel="Raflar">@SearchNames.Number(context.Shelf)</MudTd>
+            <MudTd DataLabel="Gelenler">@SearchNames.Number(context.Incoming)</MudTd>
+            <MudTd DataLabel="Satılabilir"><b>@SearchNames.Number(context.Available)</b> @context.BaseUnit</MudTd>
+            <MudTd DataLabel="Gidecekler">@SearchNames.Number(context.Outgoing)</MudTd>
+            <MudTd DataLabel="Ayrılanlar">@SearchNames.Number(context.Reserved)</MudTd>
+            <MudTd DataLabel="Hasarlı">@SearchNames.Number(context.Damaged)</MudTd>
+            <MudTd DataLabel="Yoldaki">@SearchNames.Number(context.InTransit)</MudTd>
+            <MudTd DataLabel="Muhafaza">
+                @foreach (var share in context.AvailableByCondition)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@ConditionColor(share.ConditionId)">@share.Name @SearchNames.Number(share.Quantity)</MudChip>
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Bu süzgece uyan stok yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
+else
+{
+    <MudTable Items="balances" Loading="loading" Hover="true" Dense="true" T="StockBalanceRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+              OnRowClick="args => OpenMovements(args.Item!.ProductId, args.Item.BranchId)" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Yer</MudTh>
+            <MudTh>Muhafaza</MudTh>
+            <MudTh>Giriş tarihi</MudTh>
+            <MudTh>Lot</MudTh>
+            <MudTh>Belge</MudTh>
+            <MudTh>Miktar</MudTh>
+            @if (costs)
+            {
+                <MudTh>Alış maliyeti</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+            <MudTd DataLabel="Yer">@context.Place</MudTd>
+            <MudTd DataLabel="Muhafaza">@(context.Condition ?? MovementTexts.None)</MudTd>
+            <MudTd DataLabel="Giriş tarihi">@(context.ReceiptDate is { } day ? OperationTexts.Date(day) : MovementTexts.None)</MudTd>
+            <MudTd DataLabel="Lot">@(context.LotNo ?? MovementTexts.None)</MudTd>
+            <MudTd DataLabel="Belge">
+                @if (context.DocumentLink is { } link)
+                {
+                    <a href="@link" @onclick:stopPropagation="true">@context.Document</a>
+                }
+                else
+                {
+                    @context.Document
+                }
+            </MudTd>
+            <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>
+            @if (costs)
+            {
+                <MudTd DataLabel="Alış maliyeti">@ReportTexts.Price(context.UnitCost)</MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Bu süzgece uyan bakiye yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
+@if (Shown < total)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@Shown / @total)</MudButton>
+}
+
+@code {
+    private const int PageSize = ReportLimits.DefaultTake;
+
+    private static readonly BinKind[] allKinds = Enum.GetValues<BinKind>();
+
+    private List<ReportBranchInfo> branches = [];
+    private List<BrandSummary> brands = [];
+    private List<CategorySummary> categories = [];
+    private Dictionary<Guid, StorageConditionInfo> conditions = [];
+
+    private Guid? branchId;
+    private Guid? productId;
+    private ProductStockForm? product;
+    private string? text;
+    private Guid? brandId;
+    private Guid? categoryId;
+    private bool onlyAvailable;
+    private Guid? binId;
+    private BinInfo? bin;
+    private BinKind? binKind;
+    private Guid? conditionId;
+    private DateTime? receiptFrom;
+    private DateTime? receiptTo;
+    private bool documentless;
+    private bool detailed;
+
+    private List<StockStatusRow> rows = [];
+    private List<StockBalanceRow> balances = [];
+    private int total;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private string? written;
+
+    private bool mayPickProduct;
+    private bool mayPickBin;
+    private bool costs;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private int Shown => detailed ? balances.Count : rows.Count;
+
+    /// <summary>The filters; Liste reads the card filters only, Ayrıntılı the balance filters too.</summary>
+    private StockReportQuery Query => detailed
+        ? new(branchId, productId, Text, brandId, categoryId, onlyAvailable, binId, binKind, conditionId,
+            receiptFrom is { } f ? DateOnly.FromDateTime(f) : null, receiptTo is { } t ? DateOnly.FromDateTime(t) : null, documentless)
+        : new(branchId, productId, Text, brandId, categoryId, onlyAvailable);
+
+    private string? Text => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    private string? ExportQuery() => Query.Filters();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        mayPickProduct = user.HasPermission(CatalogPermissions.ProductsView);
+        mayPickBin = user.HasPermission(InventoryPermissions.BinsView);
+        costs = user.HasPermission(InventoryPermissions.CostView);
+
+        var visible = await Reports.GetBranchesAsync();
+        branches = visible.Succeeded ? [.. visible.Value!] : [];
+        if (mayPickProduct)
+        {
+            var brandList = await Catalog.GetBrandsAsync();
+            brands = brandList.Succeeded ? [.. brandList.Value!.OrderBy(b => b.Name, StringComparer.Create(OperationTexts.Turkish, true))] : [];
+            var categoryList = await Catalog.GetCategoriesAsync();
+            categories = categoryList.Succeeded ? [.. categoryList.Value!] : [];
+        }
+
+        var conditionList = await Inventory.GetStorageConditionsAsync();
+        conditions = conditionList.Succeeded ? conditionList.Value!.ToDictionary(c => c.Id) : [];
+
+        Navigation.LocationChanged += AddressChanged;
+        await ReadAddressAsync(Navigation.Uri);
+        await LoadAsync();
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= AddressChanged;
+
+    private void AddressChanged(object? sender, LocationChangedEventArgs args)
+    {
+        if (args.Location == written || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.StockStatusPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            await ReadAddressAsync(args.Location);
+            await LoadAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task ReadAddressAsync(string uri)
+    {
+        var address = ReportTexts.ParseQuery(uri);
+        var (query, view) = ReportTexts.ReadStockAddress(address);
+        detailed = view;
+        branchId = query.BranchId is { } wanted && branches.Any(b => b.Id == wanted) ? wanted : null;
+        if (address.Count == 0)
+        {
+            branchId = await Location.InitialAsync([.. branches.Select(b => b.Id)]);
+        }
+
+        text = query.Text;
+        brandId = query.BrandId;
+        categoryId = query.CategoryId;
+        onlyAvailable = query.OnlyAvailable;
+        binKind = query.BinKind;
+        conditionId = query.ConditionId;
+        receiptFrom = query.ReceiptFrom?.ToDateTime(TimeOnly.MinValue);
+        receiptTo = query.ReceiptTo?.ToDateTime(TimeOnly.MinValue);
+        documentless = query.Documentless;
+
+        productId = query.ProductId;
+        product = null;
+        if (productId is { } card && mayPickProduct && await Operations.GetFormAsync(card) is { Succeeded: true } form)
+        {
+            product = form.Value;
+        }
+
+        binId = branchId is null ? null : query.BinId;
+        bin = null;
+        if (binId is { } shelf && mayPickBin && await Inventory.GetBinsAsync(branchId!.Value) is { Succeeded: true } bins)
+        {
+            bin = bins.Value!.FirstOrDefault(b => b.Id == shelf);
+            binId = bin?.Id;
+        }
+    }
+
+    private Color ConditionColor(Guid id) => conditions.TryGetValue(id, out var condition)
+        ? SearchNames.ConditionColor(condition.Priority, condition.IsUnspecified)
+        : SearchNames.ConditionColor(int.MaxValue, unspecified: true);
+
+    /// <summary>A row opens the card's movements at its location.</summary>
+    private void OpenMovements(Guid card, Guid branch) =>
+        Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: branch, ProductId: card), detailed: false));
+
+    private async Task ViewChangedAsync(bool value)
+    {
+        if (detailed != value)
+        {
+            detailed = value;
+            await ApplyAsync();
+        }
+    }
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        bin = null;
+        binId = null;
+        await Location.RememberAsync(value);
+        await ApplyAsync();
+    }
+
+    private async Task ProductChangedAsync(ProductStockForm? value)
+    {
+        product = value;
+        productId = value?.ProductId;
+        await ApplyAsync();
+    }
+
+    private async Task TextChangedAsync(string? value)
+    {
+        text = value;
+        await ApplyAsync();
+    }
+
+    private async Task BrandChangedAsync(Guid? value)
+    {
+        brandId = value;
+        await ApplyAsync();
+    }
+
+    private async Task CategoryChangedAsync(Guid? value)
+    {
+        categoryId = value;
+        await ApplyAsync();
+    }
+
+    private async Task OnlyAvailableChangedAsync(bool value)
+    {
+        onlyAvailable = value;
+        await ApplyAsync();
+    }
+
+    private async Task BinChangedAsync(BinInfo? value)
+    {
+        bin = value;
+        binId = value?.Id;
+        await ApplyAsync();
+    }
+
+    private async Task BinKindChangedAsync(BinKind? value)
+    {
+        binKind = value;
+        await ApplyAsync();
+    }
+
+    private async Task ConditionChangedAsync(Guid? value)
+    {
+        conditionId = value;
+        await ApplyAsync();
+    }
+
+    private async Task ReceiptFromChangedAsync(DateTime? value)
+    {
+        receiptFrom = value;
+        await ApplyAsync();
+    }
+
+    private async Task ReceiptToChangedAsync(DateTime? value)
+    {
+        receiptTo = value;
+        await ApplyAsync();
+    }
+
+    private async Task DocumentlessChangedAsync(bool value)
+    {
+        documentless = value;
+        await ApplyAsync();
+    }
+
+    private async Task ApplyAsync()
+    {
+        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.StockStatusPath, Query, detailed)).ToString();
+        Navigation.NavigateTo(written, replace: true);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        rows = [];
+        balances = [];
+        total = 0;
+        await FetchAsync(mine, 0);
+    }
+
+    private Task MoreAsync() => FetchAsync(generation, Shown);
+
+    private async Task FetchAsync(int mine, int skip)
+    {
+        loading = true;
+        ApiResult failure;
+        if (detailed)
+        {
+            var page = await Reports.GetStockBalancesAsync(Query, skip, PageSize);
+            if (mine != generation)
+            {
+                return;
+            }
+
+            failure = page;
+            if (page.Succeeded)
+            {
+                balances.AddRange(page.Value!.Items);
+                total = page.Value.Total;
+            }
+        }
+        else
+        {
+            var page = await Reports.GetStockStatusAsync(Query, skip, PageSize);
+            if (mine != generation)
+            {
+                return;
+            }
+
+            failure = page;
+            if (page.Succeeded)
+            {
+                rows.AddRange(page.Value!.Items);
+                total = page.Value.Total;
+            }
+        }
+
+        loading = false;
+        error = failure.Succeeded ? null : failure.ErrorText;
+    }
+}

@@ -44,6 +44,21 @@ public static class ReportTexts
     /// <summary>A quantity with its unit: "12 Adet".</summary>
     public static string Amount(decimal quantity, string? unit) => MovementTexts.Quantity(quantity, unit);
 
+    /// <summary>
+    /// Raf İçeriği's rows by bin, in the order they came (the API sorts by location and shelf order); a page cut inside a
+    /// bin joins the next page's rows when they are appended.
+    /// </summary>
+    public static IReadOnlyList<BinContentsGroup> Groups(IEnumerable<BinContentsReportRow> rows) =>
+        [.. rows.GroupBy(r => r.BinId).Select(g => new BinContentsGroup(g.First(), [.. g]))];
+
+    /// <summary>A bin's heading: "3 kalem · toplam 12 Adet"; the total only when every line counts in the same unit.</summary>
+    public static string GroupSummary(IReadOnlyCollection<BinContentsReportRow> rows)
+    {
+        var units = rows.Select(r => r.BaseUnit).Distinct(StringComparer.Ordinal).ToList();
+        var count = $"{rows.Count} kalem";
+        return units.Count == 1 ? $"{count} · toplam {Amount(rows.Sum(r => r.Quantity), units[0])}" : count;
+    }
+
     /// <summary>The Hareket Geçmişi address of a document's movements ("Hareketleri gör" on a reservation or a count).</summary>
     public static string DocumentMovements(DocumentKind kind, string code) =>
         $"{MovementsPath}?belgeTuru={kind}&belge={Uri.EscapeDataString(code)}";
@@ -122,3 +137,6 @@ public static class ReportTexts
             ? value
             : null;
 }
+
+/// <summary>One bin of Raf İçeriği with its lines.</summary>
+public sealed record BinContentsGroup(BinContentsReportRow First, IReadOnlyList<BinContentsReportRow> Rows);

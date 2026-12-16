@@ -146,4 +146,20 @@ public sealed class MovementTextsTests
         Assert.True(detailed);
         Assert.Equal("/raf-icerigi", ReportTexts.StockAddress(ReportTexts.BinContentsPath, new StockReportQuery(), detailed: false));
     }
+
+    [Fact]
+    public void Raf_icerigi_groups_by_bin_in_the_order_given_and_totals_one_unit_only()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        BinContentsReportRow Row(Guid bin, string code, decimal quantity, string unit) => new(
+            Guid.Empty, "DEPO1", bin, code, (int)BinKind.Shelf, code, Guid.NewGuid(), "R-1", "6204", unit, null, null, null,
+            (int)DocumentKind.None, Guid.Empty, string.Empty, null, quantity);
+
+        var groups = ReportTexts.Groups([Row(a, "AA01", 5, "Adet"), Row(a, "AA01", 7, "Adet"), Row(b, "AA02", 2, "Adet"), Row(b, "AA02", 1.5m, "Metre")]);
+
+        Assert.Equal(["AA01", "AA02"], groups.Select(g => g.First.BinCode));
+        Assert.Equal("2 kalem · toplam 12 Adet", ReportTexts.GroupSummary(groups[0].Rows));
+        Assert.Equal("2 kalem", ReportTexts.GroupSummary(groups[1].Rows));
+    }
 }
