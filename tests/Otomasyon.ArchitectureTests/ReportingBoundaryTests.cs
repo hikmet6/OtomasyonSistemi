@@ -55,6 +55,62 @@ public sealed partial class ReportingBoundaryTests
         Assert.Contains("Otomasyon.Modules.Inventory.Contracts", reporting.ProjectReferences);
     }
 
+    /// <summary>
+    /// ADR 0013's allow-list: the views read the Inventory tables, four catalog tables and each other, nothing else (no
+    /// users, parties or locations; those names come through the contracts). Review 15, M-4.
+    /// </summary>
+    [Fact]
+    public void The_reporting_views_read_only_the_tables_ADR_0013_allows()
+    {
+        string[] catalog = ["Products", "Brands", "Categories", "Units"];
+        var references = ReportingFiles(Path.Combine("Persistence", "Migrations"))
+            .Where(path => !path.EndsWith(".Designer.cs", StringComparison.Ordinal) && !path.EndsWith("ModelSnapshot.cs", StringComparison.Ordinal))
+            .SelectMany(path => TableReference().Matches(File.ReadAllText(path)).Select(match => (Schema: match.Groups["schema"].Value, Table: match.Groups["table"].Value)))
+            .Distinct()
+            .ToList();
+
+        Assert.Contains(references, reference => reference.Schema == "inventory");
+        var forbidden = references.Where(reference => reference.Schema switch
+        {
+            "inventory" or "reporting" => false,
+            "catalog" => !catalog.Contains(reference.Table),
+            _ => true,
+        }).ToList();
+
+        Assert.Empty(forbidden);
+    }
+
+    /// <summary>Outside its migrations the module reads only its views: no raw SQL on another module's schema.</summary>
+    [Fact]
+    public void The_reporting_code_names_no_other_schema_outside_its_migrations()
+    {
+        var migrations = Path.Combine("Persistence", "Migrations") + Path.DirectorySeparatorChar;
+        var violations = ReportingFiles(string.Empty)
+            .Where(path => !Path.GetRelativePath(ReportingFolder, path).StartsWith(migrations, StringComparison.Ordinal))
+            .Where(path => OtherSchemaInCode().IsMatch(File.ReadAllText(path)))
+            .Select(path => Path.GetRelativePath(SolutionLayout.RepoRoot, path))
+            .ToList();
+
+        Assert.Empty(violations);
+    }
+
+    private static string ReportingFolder => Path.Combine(SolutionLayout.RepoRoot, "src", "Modules", "Reporting", Reporting);
+
+    private static IEnumerable<string> ReportingFiles(string folder) =>
+        Directory.EnumerateFiles(Path.Combine(ReportingFolder, folder), "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(segment => segment is "bin" or "obj"));
+
+    /// <summary>A table as the views' SQL names it, <c>[schema].[Table]</c> or <c>schema.Table</c>, for every module schema.</summary>
+    [GeneratedRegex(@"\[?\b(?<schema>inventory|catalog|identity|org|parties|reporting|dbo)\]?\.\[?(?<table>[A-Za-z_]+)\]?")]
+    private static partial Regex TableReference();
+
+    /// <summary>
+    /// Another module's schema in code: bracketed as SQL writes it, or as a C# literal (a <c>FromSqlRaw</c> or <c>ToTable</c>
+    /// pointing past the views). A bare <c>catalog.</c> is a C# variable, so code is held to these two shapes.
+    /// </summary>
+    [GeneratedRegex(@"""(inventory|catalog|identity|org|parties|dbo)""|\[(inventory|catalog|identity|org|parties|dbo)\]")]
+    private static partial Regex OtherSchemaInCode();
+
     /// <summary>The schema as SQL names it: <c>[reporting]</c>, <c>reporting.X</c> or the C# literal <c>"reporting"</c>.</summary>
     [GeneratedRegex(@"\[reporting\]|\breporting\.\[?[A-Za-z]|""reporting""")]
     private static partial Regex SchemaReference();
