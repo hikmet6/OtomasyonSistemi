@@ -58,7 +58,7 @@
                    AnchorOrigin="Origin.BottomCenter" Clearable="true">
             @foreach (var user in users)
             {
-                <MudSelectItem T="Guid?" Value="@((Guid?)user.Id)">@user.FullName (@user.UserName)</MudSelectItem>
+                <MudSelectItem T="Guid?" Value="@((Guid?)user.Id)">@user.FullName@(user.UserName is null ? string.Empty : $" ({user.UserName})")</MudSelectItem>
             }
         </MudSelect>
     </MudItem>

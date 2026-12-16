@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Reporting.Contracts;
 
 namespace Otomasyon.IntegrationTests;
@@ -184,6 +185,12 @@ public sealed class MovementHistoryTests(OtomasyonApiFactory factory) : IClassFi
         Assert.Equal(HttpStatusCode.Forbidden, (await nobody.RefusedAsync("/reports/movements")).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await phone.RefusedAsync("/reports/movements")).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await phone.RefusedAsync("/reports/movements/users")).Status);
+        foreach (var url in new[] { "/reports/movement-lines", $"/reports/movements/{Guid.NewGuid()}" })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await nobody.RefusedAsync(url)).Status);
+            Assert.Equal(HttpStatusCode.Forbidden, (await phone.RefusedAsync(url)).Status);
+        }
+
         using var fromPhone = new HttpRequestMessage(HttpMethod.Get, "/api/reports/movements");
         fromPhone.Headers.Add(HeaderRequestChannel.Header, nameof(Channels.Phone));
         using var answer = await phone.SendAsync(fromPhone, Ct);
@@ -234,6 +241,28 @@ public sealed class MovementHistoryTests(OtomasyonApiFactory factory) : IClassFi
         var users = await world.Admin.ReportAsync<List<MovementUserInfo>>("/reports/movements/users");
 
         Assert.Contains(users, u => u.Id == world.AdminId && u.UserName == OtomasyonApiFactory.AdminUserName && u.FullName == "Test Yönetici");
+    }
+
+    [Fact]
+    public async Task The_user_filter_offers_only_writers_at_the_readers_locations_and_their_sign_in_names_only_to_user_viewers()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var other = await StockWorld.CreateAsync(factory, true, "BB01");
+        var grease = await world.GreaseAsync();
+        var (writer, _) = await InventoryTestData.UserAsync(
+            factory, world.Admin, "yazan." + Guid.NewGuid().ToString("N")[..8], [], new UserBranchAccessEntry(other.Branch.Id, BranchAccessLevel.Operate));
+        await other.PostedAsync(
+            new PostingRequest(MovementKind.Receipt, [new PostingLine(grease.Id, 1, To: new StockTarget(other.Bin("BB01").Id), Batch: other.Bought())]),
+            new PostingActor(writer.Id));
+        await world.ReceiveAsync(grease.Id, "AA01", 2);
+        var reader = await world.OperatorAsync([InventoryPermissions.MovementsView], BranchAccessLevel.View);
+
+        var seen = await reader.ReportAsync<List<MovementUserInfo>>("/reports/movements/users");
+        var all = await world.Admin.ReportAsync<List<MovementUserInfo>>("/reports/movements/users");
+
+        Assert.DoesNotContain(seen, u => u.Id == writer.Id);
+        Assert.Contains(seen, u => u.Id == world.AdminId && u.UserName == null && u.FullName == "Test Yönetici");
+        Assert.Contains(all, u => u.Id == writer.Id && u.UserName == writer.UserName);
     }
 
     [Fact]

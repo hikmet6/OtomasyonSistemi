@@ -149,7 +149,10 @@ internal sealed class MovementQueries(
             canReverse);
     }
 
-    /// <summary>The users who wrote a movement at a location the caller may see, by name: the user filter's choices.</summary>
+    /// <summary>
+    /// The users who wrote a movement at a location the caller may see, by name: the user filter's choices. The sign-in
+    /// name only with <c>Identity.Users.View</c>.
+    /// </summary>
     public async Task<IReadOnlyList<MovementUserInfo>> UsersAsync(CancellationToken cancellationToken)
     {
         var scope = await access.ScopeAsync(null, cancellationToken);
@@ -167,8 +170,9 @@ internal sealed class MovementQueries(
 
         var ids = await movements.Select(m => m.CreatedBy!.Value).Distinct().ToListAsync(cancellationToken);
         var names = await users.FindManyAsync(ids, cancellationToken);
+        var showUserName = await permissions.HasAsync(IdentityPermissions.UsersView, cancellationToken);
         return [.. names.Values
-            .Select(u => new MovementUserInfo(u.Id, u.UserName, u.FullName))
+            .Select(u => new MovementUserInfo(u.Id, showUserName ? u.UserName : null, u.FullName))
             .OrderBy(u => u.FullName, StringComparer.Create(Turkish, ignoreCase: true))
             .ThenBy(u => u.UserName, StringComparer.Ordinal)];
     }

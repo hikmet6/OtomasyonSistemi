@@ -35,8 +35,11 @@ public sealed record MovementRow(
 /// </summary>
 public sealed record MovementList(IReadOnlyList<MovementRow> Items, int Total, bool TotalIsCapped);
 
-/// <summary>A user who wrote movements: the choices of the user filter.</summary>
-public sealed record MovementUserInfo(Guid Id, string UserName, string FullName);
+/// <summary>
+/// A user who wrote movements: the choices of the user filter. The sign-in name is half of a credential pair, so it comes
+/// only to a caller who may see the users (<c>Identity.Users.View</c>); otherwise it is null (review 15, platform M2).
+/// </summary>
+public sealed record MovementUserInfo(Guid Id, string? UserName, string FullName);
 
 /// <summary>The fixed limits of the reports (issue 15; code constants).</summary>
 public static class ReportLimits
