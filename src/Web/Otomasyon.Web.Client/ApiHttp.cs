@@ -86,6 +86,20 @@ internal sealed class ApiHttp(HttpClient http)
         }
     }
 
+    /// <summary>A call without a body (a PUT that names everything in its address) answered with nothing to read.</summary>
+    public async Task<ApiResult> SendAsync(HttpMethod method, string url)
+    {
+        try
+        {
+            using var response = await http.SendAsync(new HttpRequestMessage(method, url));
+            return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await FailureAsync(response));
+        }
+        catch (Exception exception) when (IsConnectionLost(exception))
+        {
+            return ApiResult.Failed(NoAnswer);
+        }
+    }
+
     public async Task<ApiResult> DeleteAsync(string url)
     {
         try
