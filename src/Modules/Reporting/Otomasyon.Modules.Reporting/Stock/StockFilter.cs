@@ -29,6 +29,8 @@ internal sealed record StockFilter(
     /// <summary>Longest shelf letter prefix (the bins export's rule).</summary>
     public const int MaxPrefixLength = 10;
 
+    public const string PrefixMessage = "Raf harfi yalnız A-Z harflerinden oluşur (ör. A).";
+
     public static StockFilter Read(ReportQuery query)
     {
         var text = query.Text("q");
@@ -47,7 +49,7 @@ internal sealed record StockFilter(
         var prefix = query.Text("prefix")?.ToUpperInvariant();
         if (prefix is not null && (prefix.Length > MaxPrefixLength || !prefix.All(char.IsAsciiLetter)))
         {
-            throw ReportRefusedException.Invalid("prefix");
+            throw ReportRefusedException.Invalid("prefix", PrefixMessage);
         }
 
         return new StockFilter(

@@ -55,7 +55,8 @@ public sealed class BinContentsReportTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal((HttpStatusCode.BadRequest, "branchId"), (missing.Status, missing.Field));
         Assert.Equal((HttpStatusCode.Forbidden, "Bu lokasyonun stoğuna erişiminiz yok."), (refused.Status, refused.Message));
         Assert.Empty((await reader.BinContentsReportAsync($"?branchId={world.Branch.Id}&binId={other.Bin("BB01").Id}")).Items);
-        Assert.Equal("prefix", (await reader.RefusedAsync($"/reports/bin-contents?branchId={world.Branch.Id}&prefix=A1")).Field);
+        Assert.Equal((HttpStatusCode.BadRequest, "prefix", "Raf harfi yalnız A-Z harflerinden oluşur (ör. A)."),
+            await reader.RefusedAsync($"/reports/bin-contents?branchId={world.Branch.Id}&prefix=A1"));
     }
 
     [Fact]

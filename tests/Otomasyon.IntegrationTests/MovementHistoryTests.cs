@@ -93,6 +93,11 @@ public sealed class MovementHistoryTests(OtomasyonApiFactory factory) : IClassFi
         Assert.Equal(HttpStatusCode.BadRequest, (await world.Admin.RefusedAsync("/reports/movements?from=31.12.2026")).Status);
         Assert.Equal((HttpStatusCode.BadRequest, "to", "Bitiş tarihi başlangıçtan önce olamaz."),
             await world.Admin.RefusedAsync($"/reports/movements?from={today}&to={yesterday}"));
+        Assert.Equal((HttpStatusCode.BadRequest, "to", "Tarih 01.01.2000 ile 31.12.2100 arasında olmalı."),
+            await world.Admin.RefusedAsync("/reports/movements?to=9999-12-31"));
+        Assert.Equal((HttpStatusCode.BadRequest, "from", "Tarih 01.01.2000 ile 31.12.2100 arasında olmalı."),
+            await world.Admin.RefusedAsync("/reports/movements?from=0001-01-01"));
+        Assert.Equal("receiptFrom", (await world.Admin.RefusedAsync("/reports/stock-balances?receiptFrom=0001-01-01")).Field);
         Assert.Equal("take", (await world.Admin.RefusedAsync("/reports/movements?take=201")).Field);
         Assert.Equal("skip", (await world.Admin.RefusedAsync("/reports/movements?skip=-1")).Field);
         Assert.Equal("document", (await world.Admin.RefusedAsync("/reports/movements?document=" + new string('A', 21))).Field);

@@ -209,8 +209,17 @@ internal sealed class MovementQueries(
 
         if (documents is not null)
         {
-            var documentIds = documents.Select(d => d.Id).ToList();
-            query = query.Where(m => documentIds.Contains(m.DocumentId));
+            // A code names one document: its kind and id together seek the (DocumentKind, DocumentId) index (review 15, M-1).
+            if (documents is [var document])
+            {
+                var (codeKind, codeId) = (document.Kind, document.Id);
+                query = query.Where(m => m.DocumentKind == codeKind && m.DocumentId == codeId);
+            }
+            else
+            {
+                var documentIds = documents.Select(d => d.Id).ToList();
+                query = query.Where(m => documentIds.Contains(m.DocumentId));
+            }
         }
 
         if (filter.DocumentKind is { } documentKind)
@@ -284,8 +293,17 @@ internal sealed class MovementQueries(
 
         if (documents is not null)
         {
-            var documentIds = documents.Select(d => d.Id).ToList();
-            query = query.Where(l => documentIds.Contains(l.DocumentId));
+            // A code names one document: its kind and id together seek the (DocumentKind, DocumentId) index (review 15, M-1).
+            if (documents is [var document])
+            {
+                var (codeKind, codeId) = (document.Kind, document.Id);
+                query = query.Where(l => l.DocumentKind == codeKind && l.DocumentId == codeId);
+            }
+            else
+            {
+                var documentIds = documents.Select(d => d.Id).ToList();
+                query = query.Where(l => documentIds.Contains(l.DocumentId));
+            }
         }
 
         if (filter.DocumentKind is { } documentKind)

@@ -23,7 +23,7 @@ public sealed class MovementHistoryDayTests(ClockApiFactory factory) : IClassFix
         var firstOfSecond = await AtAsync("2026-06-01T21:00:00Z", grease.Id);
         var lastOfSecond = await AtAsync("2026-06-02T20:59:59Z", grease.Id);
         var otherOnSecond = await AtAsync("2026-06-02T12:00:00Z", other.Id);
-        var firstOfThird = await AtAsync("2026-06-02T21:00:01Z", grease.Id);
+        var firstOfThird = await AtAsync("2026-06-02T21:00:00Z", grease.Id);
         factory.Clock.Offset = TimeSpan.Zero;
         var at = $"?branchId={world.Branch.Id}";
 
@@ -34,6 +34,7 @@ public sealed class MovementHistoryDayTests(ClockApiFactory factory) : IClassFix
         Assert.Equal([lastOfFirst], await IdsAsync("&to=2026-06-01"));
         Assert.Equal([firstOfThird, lastOfSecond, otherOnSecond, firstOfSecond], await IdsAsync("&from=2026-06-02"));
         Assert.Equal([lastOfSecond, firstOfSecond], await IdsAsync($"&from=2026-06-02&to=2026-06-02&productId={grease.Id}"));
+        Assert.Equal([firstOfThird], await IdsAsync("&from=2026-06-03&to=2026-06-03"));
         Assert.Empty(await IdsAsync("&from=2026-06-04"));
     }
 }

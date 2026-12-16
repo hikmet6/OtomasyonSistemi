@@ -49,8 +49,17 @@ internal sealed class ReportQuery(IReadOnlyDictionary<string, string> parameters
         where TEnum : struct, Enum =>
         Read(name, text => System.Enum.TryParse<TEnum>(text, ignoreCase: true, out var value) && System.Enum.IsDefined(value) ? value : (TEnum?)null);
 
-    public DateOnly? Date(string name) =>
-        Read(name, text => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : (DateOnly?)null);
+    /// <summary>
+    /// A day, <c>yyyy-MM-dd</c>, between <see cref="ReportRules.FirstDay"/> and <see cref="ReportRules.LastDay"/>: a day
+    /// outside them is refused (400) rather than left to overflow when it becomes an instant (review 15, M-2).
+    /// </summary>
+    public DateOnly? Date(string name)
+    {
+        var date = Read(name, text => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : (DateOnly?)null);
+        return date is { } day && (day < ReportRules.FirstDay || day > ReportRules.LastDay)
+            ? throw ReportRefusedException.Invalid(name, ReportRules.DateRangeMessage)
+            : date;
+    }
 
     /// <summary>The page: <c>skip</c> from 0, <c>take</c> from 1 to <paramref name="maxTake"/> (the screen 200, the export more).</summary>
     public (int Skip, int Take) Page(int maxTake = ReportLimits.MaxTake)
@@ -97,6 +106,12 @@ internal static class ReportRules
     public const string BadFilterMessage = "Süzgeç geçersiz; sayfayı yenileyip yeniden deneyin.";
 
     public const string BackwardsMessage = "Bitiş tarihi başlangıçtan önce olamaz.";
+
+    public const string DateRangeMessage = "Tarih 01.01.2000 ile 31.12.2100 arasında olmalı.";
+
+    public static readonly DateOnly FirstDay = new(2000, 1, 1);
+
+    public static readonly DateOnly LastDay = new(2100, 12, 31);
 
     /// <summary>The same words as the stock reads of Inventory (Raf Sorgula, Ürün Ara).</summary>
     public const string NoStockAccessMessage = "Bu lokasyonun stoğuna erişiminiz yok.";
