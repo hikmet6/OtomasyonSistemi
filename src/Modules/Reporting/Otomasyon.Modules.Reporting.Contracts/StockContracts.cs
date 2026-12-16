@@ -1,0 +1,90 @@
+using System.Text.Json.Serialization;
+
+namespace Otomasyon.Modules.Reporting.Contracts;
+
+/// <summary>One storage condition's share of the stock for sale (Satılabilir), in priority order.</summary>
+public sealed record ReportConditionQuantity(Guid ConditionId, string Name, decimal Quantity);
+
+/// <summary>
+/// Stok Durumu, Liste (issue 15, K6): one card at one location, in its base unit. <see cref="Available"/> (Satılabilir)
+/// is <see cref="Shelf"/> (Raflar) plus <see cref="Incoming"/> (Gelenler); the areas stand apart.
+/// <see cref="AvailableByCondition"/> splits only the stock for sale, in priority order.
+/// </summary>
+public sealed record StockStatusRow(
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    string? BrandName,
+    string? CategoryName,
+    string BaseUnit,
+    Guid BranchId,
+    string BranchCode,
+    decimal Shelf,
+    decimal Incoming,
+    decimal Available,
+    decimal Outgoing,
+    decimal Reserved,
+    decimal Damaged,
+    decimal InTransit,
+    IReadOnlyList<ReportConditionQuantity> AvailableByCondition);
+
+/// <summary>A page of Stok Durumu; the total is exact.</summary>
+public sealed record StockStatusList(IReadOnlyList<StockStatusRow> Items, int Total);
+
+/// <summary>
+/// Stok Durumu, Ayrıntılı Liste (issue 15): one balance (card, bin, condition, batch, document). <see cref="Place"/> is
+/// the shelf's code, or the area's name with its document ("Ayrılanlar AYR-000001"). <see cref="Condition"/> is null for
+/// a card that does not track it. <see cref="UnitCost"/> is the batch's purchase cost ("Alış maliyeti"), written only
+/// for <c>Inventory.Cost.View</c> (K2).
+/// </summary>
+public sealed record StockBalanceRow(
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    string BaseUnit,
+    Guid BranchId,
+    string BranchCode,
+    Guid BinId,
+    string BinCode,
+    int BinKind,
+    string Place,
+    string? Condition,
+    DateOnly? ReceiptDate,
+    string? LotNo,
+    int DocumentKind,
+    Guid DocumentId,
+    string Document,
+    string? DocumentLink,
+    decimal Quantity)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReportPrice? UnitCost { get; init; }
+}
+
+/// <summary>A page of balances; the total is exact.</summary>
+public sealed record StockBalanceList(IReadOnlyList<StockBalanceRow> Items, int Total);
+
+/// <summary>
+/// Raf İçeriği (issue 15): what stands in a bin, the bins in their shelf order (<c>SortKey</c>). No price: the purchase
+/// cost is Stok Durumu's alone.
+/// </summary>
+public sealed record BinContentsReportRow(
+    Guid BinId,
+    string BinCode,
+    int BinKind,
+    string Place,
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    string BaseUnit,
+    string? Condition,
+    DateOnly? ReceiptDate,
+    string? LotNo,
+    int DocumentKind,
+    Guid DocumentId,
+    string Document,
+    string? DocumentLink,
+    decimal Quantity);
+
+/// <summary>A page of Raf İçeriği; the total is exact.</summary>
+public sealed record BinContentsReportList(IReadOnlyList<BinContentsReportRow> Items, int Total);

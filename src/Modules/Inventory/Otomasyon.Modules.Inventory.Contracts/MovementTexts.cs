@@ -95,11 +95,7 @@ public static class MovementTexts
             return None;
         }
 
-        var bin = binKind == BinKind.Shelf ? binCode : AreaName(binKind.Value);
-        if (documentKind != DocumentKind.None)
-        {
-            bin = $"{bin} {DocumentCode(documentKind, documentId, documentCode)}";
-        }
+        var bin = Bin(binCode, binKind.Value, documentKind, documentId, documentCode);
 
         var parts = new List<string>(3) { bin };
         if (!string.IsNullOrEmpty(branchCode))
@@ -113,6 +109,13 @@ public static class MovementTexts
         }
 
         return string.Join(" · ", parts);
+    }
+
+    /// <summary>A bin as a row names it: the shelf's code, or the area's name with its document ("Ayrılanlar AYR-000001").</summary>
+    public static string Bin(string binCode, BinKind binKind, DocumentKind documentKind = DocumentKind.None, Guid documentId = default, string? documentCode = null)
+    {
+        var bin = binKind == BinKind.Shelf ? binCode : AreaName(binKind);
+        return documentKind == DocumentKind.None ? bin : $"{bin} {DocumentCode(documentKind, documentId, documentCode)}";
     }
 
     /// <summary>"24 Adet", or "2 Koli (= 24 Adet)" when the line was entered in another unit.</summary>

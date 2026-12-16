@@ -4,11 +4,13 @@ using Microsoft.AspNetCore.Routing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Reporting.Movements;
+using Otomasyon.Modules.Reporting.Stock;
 
 namespace Otomasyon.Modules.Reporting;
 
 /// <summary>
-/// The report endpoints (issue 15). Hareket Geçmişi needs <see cref="InventoryPermissions.MovementsView"/>; every answer
+/// The report endpoints (issue 15). Hareket Geçmişi needs <see cref="InventoryPermissions.MovementsView"/>, Stok Durumu
+/// and Raf İçeriği <see cref="InventoryPermissions.StockView"/>; every answer
 /// keeps to the user's locations (K1). Read only: nothing here writes.
 /// </summary>
 internal static class ReportEndpoints
@@ -25,6 +27,14 @@ internal static class ReportEndpoints
             AnswerAsync(() => queries.DetailAsync(id, ReportQuery.From(request), cancellationToken))).RequireAuthorization(movements);
         api.MapGet("/reports/movement-lines", (HttpRequest request, MovementQueries queries, CancellationToken cancellationToken) =>
             AnswerAsync(() => queries.LinesAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(movements);
+
+        var stock = PermissionPolicy.For(InventoryPermissions.StockView);
+        api.MapGet("/reports/stock-status", (HttpRequest request, StockStatusQueries queries, CancellationToken cancellationToken) =>
+            AnswerAsync(() => queries.StatusAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(stock);
+        api.MapGet("/reports/stock-balances", (HttpRequest request, StockStatusQueries queries, CancellationToken cancellationToken) =>
+            AnswerAsync(() => queries.BalancesAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(stock);
+        api.MapGet("/reports/bin-contents", (HttpRequest request, StockStatusQueries queries, CancellationToken cancellationToken) =>
+            AnswerAsync(() => queries.BinContentsAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(stock);
     }
 
     private static async Task<IResult> AnswerAsync<T>(Func<Task<T>> read)

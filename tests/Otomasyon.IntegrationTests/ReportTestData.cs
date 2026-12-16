@@ -30,6 +30,15 @@ internal static class ReportTestData
     public static Task<MovementDetail> MovementAsync(this HttpClient client, Guid id, string query = "") =>
         client.ReportAsync<MovementDetail>($"/reports/movements/{id}" + query);
 
+    public static Task<StockStatusList> StockStatusAsync(this HttpClient client, string query = "") =>
+        client.ReportAsync<StockStatusList>("/reports/stock-status" + query);
+
+    public static Task<StockBalanceList> StockBalancesAsync(this HttpClient client, string query = "") =>
+        client.ReportAsync<StockBalanceList>("/reports/stock-balances" + query);
+
+    public static Task<BinContentsReportList> BinContentsReportAsync(this HttpClient client, string query = "") =>
+        client.ReportAsync<BinContentsReportList>("/reports/bin-contents" + query);
+
     /// <summary>The answer's text as it went over the wire, for the leak checks (K2).</summary>
     public static async Task<string> TextAsync(this HttpClient client, string url)
     {
@@ -91,4 +100,23 @@ internal static class ReportTestData
         world.PostedAsync(new PostingRequest(
             MovementKind.Move,
             [new PostingLine(productId, quantity, From: new StockSource(null, world.Bin(from).Id), To: new StockTarget(world.Bin(to).Id))]));
+
+    /// <summary>Goods into the location's Ayrılanlar under a reservation document (the engine only; no reservation row).</summary>
+    public static Task<PostedMovement> ReserveAsync(this StockWorld world, Guid productId, string from, decimal quantity, Guid? documentId = null) =>
+        world.PostedAsync(new PostingRequest(
+            MovementKind.Reserve,
+            [new PostingLine(productId, quantity, From: new StockSource(null, world.Bin(from).Id),
+                To: new StockTarget(world.Area(BinKind.Reserved).Id, Document: new DocumentRef(DocumentKind.Reservation, documentId ?? Guid.NewGuid())))]));
+
+    /// <summary>Goods from a shelf into the location's Hasarlı area.</summary>
+    public static Task<PostedMovement> DamageAsync(this StockWorld world, Guid productId, string from, decimal quantity) =>
+        world.PostedAsync(new PostingRequest(
+            MovementKind.MarkDamaged,
+            [new PostingLine(productId, quantity, From: new StockSource(null, world.Bin(from).Id), To: new StockTarget(world.Area(BinKind.Damaged).Id))]));
+
+    /// <summary>Goods received into the location's Gelenler area.</summary>
+    public static Task<PostedMovement> ReceiveIncomingAsync(this StockWorld world, Guid productId, decimal quantity, Guid? condition = null) =>
+        world.PostedAsync(new PostingRequest(
+            MovementKind.Receipt,
+            [new PostingLine(productId, quantity, To: new StockTarget(world.Area(BinKind.Incoming).Id, condition), Batch: world.Bought())]));
 }

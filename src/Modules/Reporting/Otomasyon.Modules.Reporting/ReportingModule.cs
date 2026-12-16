@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Reporting.Movements;
 using Otomasyon.Modules.Reporting.Persistence;
+using Otomasyon.Modules.Reporting.Stock;
 
 namespace Otomasyon.Modules.Reporting;
 
@@ -27,6 +28,7 @@ public static class ReportingModule
 
         services.AddScoped<ReportAccess>();
         services.AddScoped<MovementQueries>();
+        services.AddScoped<StockStatusQueries>();
 
         return services;
     }

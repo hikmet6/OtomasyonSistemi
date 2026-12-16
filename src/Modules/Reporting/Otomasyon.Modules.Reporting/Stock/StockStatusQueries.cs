@@ -1,0 +1,342 @@
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Reporting.Contracts;
+using Otomasyon.Modules.Reporting.Persistence;
+
+namespace Otomasyon.Modules.Reporting.Stock;
+
+/// <summary>
+/// Stok Durumu and Raf İçeriği (issue 15), read from <c>reporting.StockBalances</c> (the balances above zero) at the
+/// locations the user may see (K1). The Liste sums a card's balances at a location into the stock screens' columns
+/// (K6); the Ayrıntılı Liste and Raf İçeriği show the balances themselves. Each read pages the keys first and reads the
+/// page's details after (K8). Totals are exact. The purchase cost is the Ayrıntılı Liste's only, for
+/// <c>Inventory.Cost.View</c> (K2).
+/// </summary>
+internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess access, IImportPermissions permissions)
+{
+    public const string BranchRequiredMessage = "Raf İçeriği için bir lokasyon seçin.";
+
+    private const string DefaultCurrency = "TRY";
+
+    private static readonly BinKind[] DocumentAreas = [BinKind.Reserved, BinKind.Outgoing, BinKind.InTransit];
+
+    /// <summary>Liste: one row per card and location, by internal code and then location code.</summary>
+    public async Task<StockStatusList> StatusAsync(ReportQuery query, CancellationToken cancellationToken, int maxTake = ReportLimits.MaxTake)
+    {
+        var filter = StockFilter.Read(query);
+        var (skip, take) = query.Page(maxTake);
+        var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
+        if (scope.None)
+        {
+            return new StockStatusList([], 0);
+        }
+
+        var groups = Balances(filter, scope)
+            .GroupBy(b => new { b.ProductId, b.BranchId, b.InternalCode })
+            .Select(g => new StatusGroup
+            {
+                ProductId = g.Key.ProductId,
+                BranchId = g.Key.BranchId,
+                InternalCode = g.Key.InternalCode,
+                Shelf = g.Sum(b => b.BinKind == BinKind.Shelf ? b.Quantity : 0m),
+                Incoming = g.Sum(b => b.BinKind == BinKind.Incoming ? b.Quantity : 0m),
+                Outgoing = g.Sum(b => b.BinKind == BinKind.Outgoing ? b.Quantity : 0m),
+                Reserved = g.Sum(b => b.BinKind == BinKind.Reserved ? b.Quantity : 0m),
+                Damaged = g.Sum(b => b.BinKind == BinKind.Damaged ? b.Quantity : 0m),
+                InTransit = g.Sum(b => b.BinKind == BinKind.InTransit ? b.Quantity : 0m),
+            });
+        if (filter.OnlyAvailable)
+        {
+            groups = groups.Where(g => g.Shelf + g.Incoming > 0);
+        }
+
+        var total = await groups.CountAsync(cancellationToken);
+        var page = await groups
+            .OrderBy(g => g.InternalCode)
+            .ThenBy(g => g.ProductId)
+            .ThenBy(await BranchRankAsync<StatusGroup>(g => g.BranchId, cancellationToken))
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+        if (page.Count == 0)
+        {
+            return new StockStatusList([], total);
+        }
+
+        var productIds = page.Select(p => p.ProductId).Distinct().ToList();
+        var branchIds = page.Select(p => p.BranchId).Distinct().ToList();
+        var cards = await CardsAsync(productIds, cancellationToken);
+        var shares = (await db.StockBalances
+            .Where(b => productIds.Contains(b.ProductId) && branchIds.Contains(b.BranchId) && (b.BinKind == BinKind.Shelf || b.BinKind == BinKind.Incoming))
+            .GroupBy(b => new { b.ProductId, b.BranchId, b.ConditionId, b.ConditionName, b.ConditionPriority, b.ConditionUnspecified })
+            .Select(g => new { g.Key.ProductId, g.Key.BranchId, g.Key.ConditionId, g.Key.ConditionName, g.Key.ConditionPriority, g.Key.ConditionUnspecified, Quantity = g.Sum(b => b.Quantity) })
+            .ToListAsync(cancellationToken))
+            .ToLookup(s => (s.ProductId, s.BranchId));
+        var codes = await access.CodesAsync(cancellationToken);
+
+        return new StockStatusList([.. page.Select(g =>
+        {
+            var card = cards.GetValueOrDefault(g.ProductId);
+            return new StockStatusRow(
+                g.ProductId,
+                g.InternalCode ?? string.Empty,
+                card?.Designation ?? string.Empty,
+                card?.BrandName,
+                card?.CategoryName,
+                card?.BaseUnitName ?? string.Empty,
+                g.BranchId,
+                codes.GetValueOrDefault(g.BranchId) ?? string.Empty,
+                g.Shelf,
+                g.Incoming,
+                g.Shelf + g.Incoming,
+                g.Outgoing,
+                g.Reserved,
+                g.Damaged,
+                g.InTransit,
+                [.. shares[(g.ProductId, g.BranchId)]
+                    .OrderBy(s => s.ConditionPriority).ThenBy(s => s.ConditionUnspecified == true).ThenBy(s => s.ConditionName, StringComparer.Ordinal)
+                    .Select(s => new ReportConditionQuantity(s.ConditionId, s.ConditionName ?? string.Empty, s.Quantity))]);
+        })], total);
+    }
+
+    /// <summary>Ayrıntılı Liste: one row per balance, by internal code, location, shelf order and receipt date.</summary>
+    public async Task<StockBalanceList> BalancesAsync(ReportQuery query, CancellationToken cancellationToken, int maxTake = ReportLimits.MaxTake)
+    {
+        var filter = StockFilter.Read(query);
+        var (skip, take) = query.Page(maxTake);
+        var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
+        if (scope.None)
+        {
+            return new StockBalanceList([], 0);
+        }
+
+        var balances = Balances(filter, scope);
+        var total = await balances.CountAsync(cancellationToken);
+        var ids = await balances
+            .OrderBy(b => b.InternalCode)
+            .ThenBy(b => b.ProductId)
+            .ThenBy(await BranchRankAsync<StockBalanceRecord>(b => b.BranchId, cancellationToken))
+            .ThenBy(b => b.SortKey)
+            .ThenBy(b => b.ReceiptDate)
+            .ThenBy(b => b.QuantId)
+            .Skip(skip)
+            .Take(take)
+            .Select(b => b.QuantId)
+            .ToListAsync(cancellationToken);
+        var records = await RecordsAsync(ids, cancellationToken);
+        var codes = await access.CodesAsync(cancellationToken);
+        var seesCost = await permissions.HasAsync(InventoryPermissions.CostView, cancellationToken);
+        return new StockBalanceList([.. records.Select(b => new StockBalanceRow(
+            b.ProductId,
+            b.InternalCode ?? string.Empty,
+            b.Designation ?? string.Empty,
+            b.BaseUnitName ?? string.Empty,
+            b.BranchId,
+            codes.GetValueOrDefault(b.BranchId) ?? string.Empty,
+            b.BinId,
+            b.BinCode ?? string.Empty,
+            (int)b.BinKind,
+            MovementTexts.Bin(b.BinCode ?? string.Empty, b.BinKind, b.DocumentKind, b.DocumentId, b.DocumentCode),
+            Condition(b),
+            b.ReceiptDate,
+            b.LotNo,
+            (int)b.DocumentKind,
+            b.DocumentId,
+            MovementTexts.DocumentLabel(b.DocumentKind, b.DocumentId, b.DocumentCode),
+            MovementTexts.DocumentLink(b.DocumentKind, b.DocumentId),
+            b.Quantity)
+        {
+            UnitCost = seesCost && b.UnitCost is { } cost
+                ? new ReportPrice(cost, string.IsNullOrEmpty(b.CostCurrency) ? DefaultCurrency : b.CostCurrency, b.CostRate)
+                : null,
+        })], total);
+    }
+
+    /// <summary>Raf İçeriği: the balances of one location's bins, the bins in shelf order; the location is required.</summary>
+    public async Task<BinContentsReportList> BinContentsAsync(ReportQuery query, CancellationToken cancellationToken, int maxTake = ReportLimits.MaxTake)
+    {
+        var filter = StockFilter.Read(query);
+        var (skip, take) = query.Page(maxTake);
+        if (filter.BranchId is null)
+        {
+            throw ReportRefusedException.Invalid("branchId", BranchRequiredMessage);
+        }
+
+        var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
+        var balances = Balances(filter, scope);
+        var total = await balances.CountAsync(cancellationToken);
+        var ids = await balances
+            .OrderBy(b => b.SortKey)
+            .ThenBy(b => b.BinId)
+            .ThenBy(b => b.InternalCode)
+            .ThenBy(b => b.ReceiptDate)
+            .ThenBy(b => b.QuantId)
+            .Skip(skip)
+            .Take(take)
+            .Select(b => b.QuantId)
+            .ToListAsync(cancellationToken);
+        var records = await RecordsAsync(ids, cancellationToken);
+        return new BinContentsReportList([.. records.Select(b => new BinContentsReportRow(
+            b.BinId,
+            b.BinCode ?? string.Empty,
+            (int)b.BinKind,
+            MovementTexts.Bin(b.BinCode ?? string.Empty, b.BinKind, b.DocumentKind, b.DocumentId, b.DocumentCode),
+            b.ProductId,
+            b.InternalCode ?? string.Empty,
+            b.Designation ?? string.Empty,
+            b.BaseUnitName ?? string.Empty,
+            Condition(b),
+            b.ReceiptDate,
+            b.LotNo,
+            (int)b.DocumentKind,
+            b.DocumentId,
+            MovementTexts.DocumentLabel(b.DocumentKind, b.DocumentId, b.DocumentCode),
+            MovementTexts.DocumentLink(b.DocumentKind, b.DocumentId),
+            b.Quantity))], total);
+    }
+
+    /// <summary>The balances the filters keep at the visible locations.</summary>
+    private IQueryable<StockBalanceRecord> Balances(StockFilter filter, ReportScope scope)
+    {
+        IQueryable<StockBalanceRecord> query = db.StockBalances;
+        if (!scope.All)
+        {
+            var visible = scope.Branches.ToList();
+            query = query.Where(b => visible.Contains(b.BranchId));
+        }
+
+        if (filter.BranchId is { } branchId)
+        {
+            query = query.Where(b => b.BranchId == branchId);
+        }
+
+        if (filter.ProductId is { } productId)
+        {
+            query = query.Where(b => b.ProductId == productId);
+        }
+
+        if (filter.Text is { } text)
+        {
+            var code = text.ToUpperInvariant();
+            var normalized = ReportRules.NormalizeCode(text);
+            query = normalized.Length == 0
+                ? query.Where(b => b.InternalCode!.Contains(code))
+                : query.Where(b => b.InternalCode!.Contains(code) || b.NormalizedDesignation!.Contains(normalized));
+        }
+
+        if (filter.BrandId is { } brandId)
+        {
+            query = query.Where(b => b.BrandId == brandId);
+        }
+
+        if (filter.CategoryId is { } categoryId)
+        {
+            query = query.Where(b => db.CategoryTree.Any(t => t.RootId == categoryId && t.DescendantId == b.CategoryId));
+        }
+
+        if (filter.BinId is { } binId)
+        {
+            query = query.Where(b => b.BinId == binId);
+        }
+
+        if (filter.BinKind is { } binKind)
+        {
+            query = query.Where(b => b.BinKind == binKind);
+        }
+
+        if (filter.Prefix is { } prefix)
+        {
+            // Raf İçeriği's shelf letter, the Bins screen's rule: A matches A01 and A-01, not AB01.
+            query = query.Where(b => b.BinKind == BinKind.Shelf && (b.BinCode == prefix || EF.Functions.Like(b.BinCode!, prefix + "[^A-Z]%")));
+        }
+
+        if (filter.ConditionId is { } conditionId)
+        {
+            query = query.Where(b => b.ConditionId == conditionId);
+        }
+
+        if (filter.ReceiptFrom is { } receiptFrom)
+        {
+            query = query.Where(b => b.ReceiptDate >= receiptFrom);
+        }
+
+        if (filter.ReceiptTo is { } receiptTo)
+        {
+            query = query.Where(b => b.ReceiptDate <= receiptTo);
+        }
+
+        if (filter.Documentless)
+        {
+            var areas = DocumentAreas;
+            query = query.Where(b => b.DocumentKind == DocumentKind.None && areas.Contains(b.BinKind));
+        }
+
+        return query;
+    }
+
+    /// <summary>The page's balances, in the order of <paramref name="ids"/>.</summary>
+    private async Task<List<StockBalanceRecord>> RecordsAsync(List<Guid> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var records = await db.StockBalances.Where(b => ids.Contains(b.QuantId)).ToDictionaryAsync(b => b.QuantId, cancellationToken);
+        return [.. ids.Where(records.ContainsKey).Select(id => records[id])];
+    }
+
+    /// <summary>The page's cards as the view names them (code, designation, brand, category, unit).</summary>
+    private async Task<Dictionary<Guid, Card>> CardsAsync(List<Guid> productIds, CancellationToken cancellationToken) =>
+        (await db.StockBalances
+            .Where(b => productIds.Contains(b.ProductId))
+            .Select(b => new { b.ProductId, b.Designation, b.BrandName, b.CategoryName, b.BaseUnitName })
+            .Distinct()
+            .ToListAsync(cancellationToken))
+        .Select(c => new Card(c.ProductId, c.Designation, c.BrandName, c.CategoryName, c.BaseUnitName))
+        .DistinctBy(c => c.ProductId)
+        .ToDictionary(c => c.ProductId);
+
+    /// <summary>
+    /// A location's place in location-code order, as an expression the database evaluates (the codes live in another
+    /// module, so the order is handed over as a CASE over the few location ids).
+    /// </summary>
+    private async Task<Expression<Func<T, int>>> BranchRankAsync<T>(Expression<Func<T, Guid>> branch, CancellationToken cancellationToken)
+    {
+        var ordered = (await access.BranchesAsync(cancellationToken)).Select(b => b.Id).ToList();
+        Expression body = Expression.Constant(ordered.Count);
+        for (var i = ordered.Count - 1; i >= 0; i--)
+        {
+            body = Expression.Condition(Expression.Equal(branch.Body, Expression.Constant(ordered[i])), Expression.Constant(i), body);
+        }
+
+        return Expression.Lambda<Func<T, int>>(body, branch.Parameters);
+    }
+
+    private static string? Condition(StockBalanceRecord balance) => balance.ConditionUnspecified == true ? null : balance.ConditionName;
+
+    private sealed record Card(Guid ProductId, string? Designation, string? BrandName, string? CategoryName, string? BaseUnitName);
+
+    private sealed class StatusGroup
+    {
+        public Guid ProductId { get; init; }
+
+        public Guid BranchId { get; init; }
+
+        public string? InternalCode { get; init; }
+
+        public decimal Shelf { get; init; }
+
+        public decimal Incoming { get; init; }
+
+        public decimal Outgoing { get; init; }
+
+        public decimal Reserved { get; init; }
+
+        public decimal Damaged { get; init; }
+
+        public decimal InTransit { get; init; }
+    }
+}
