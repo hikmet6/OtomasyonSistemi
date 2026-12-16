@@ -273,6 +273,25 @@ public sealed class MovementReversalEndpointTests(OtomasyonApiFactory factory) :
         Assert.Equal(5m, await world.QuantityAsync(grease.Id, "AA01"));
     }
 
+    [Fact]
+    public async Task A_note_that_fits_one_reason_does_not_fit_a_longer_one_for_the_dialog_or_the_server()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        var first = await world.ReceiveAsync(grease.Id, "AA01", 5);
+        var other = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Diğer");
+        var duplicate = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Mükerrer kayıt");
+        var note = new string('x', MovementLimits.NoteRoom(other.Name));
+
+        var refused = await ReverseAsync(world.Admin, first.MovementId, new(duplicate.Id, note));
+
+        Assert.True(MovementLimits.NoteFits(other.Name, note));
+        Assert.True(MovementLimits.NoteFits(other.Name, $"  {note}  "));
+        Assert.False(MovementLimits.NoteFits(duplicate.Name, note));
+        Assert.True(MovementLimits.NoteFits(duplicate.Name, null));
+        Assert.Equal((HttpStatusCode.BadRequest, "note"), (refused.Status, refused.Field));
+    }
+
     private static async Task<Guid> ReversedAsync(HttpClient client, Guid movementId, ReverseMovementRequest request)
     {
         using var response = await client.PostAsJsonAsync($"/api/stock/movements/{movementId}/reverse", request, Ct);

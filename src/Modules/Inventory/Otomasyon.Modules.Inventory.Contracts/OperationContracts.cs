@@ -200,6 +200,12 @@ public static class MovementLimits
 
     /// <summary>The characters left for the note after the reason's name and the ": " between them.</summary>
     public static int NoteRoom(string? reasonName) => reasonName is null ? ReasonLength : Math.Max(0, ReasonLength - reasonName.Trim().Length - 2);
+
+    /// <summary>
+    /// Whether the note, trimmed as the server stores it, fits after this reason's name. A note written under a short reason
+    /// may not fit a longer one chosen afterwards; the reversal dialog keeps "Geri al" off until it does.
+    /// </summary>
+    public static bool NoteFits(string? reasonName, string? note) => (note?.Trim().Length ?? 0) <= NoteRoom(reasonName);
 }
 
 /// <summary>

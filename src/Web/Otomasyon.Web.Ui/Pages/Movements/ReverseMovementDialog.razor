@@ -64,8 +64,11 @@
 
     private int NoteRoom => MovementLimits.NoteRoom(Chosen?.Name);
 
-    /// <summary>A reason is chosen and, when it asks for one, a note written: "Geri al" is enabled only then.</summary>
-    private bool Ready => Chosen is { } chosen && (!chosen.RequiresNote || !string.IsNullOrWhiteSpace(note));
+    /// <summary>
+    /// A reason is chosen, a note written when it asks for one, and the note fits after the reason's name (a note written
+    /// under a shorter reason may not): "Geri al" is enabled only then.
+    /// </summary>
+    private bool Ready => Chosen is { } chosen && (!chosen.RequiresNote || !string.IsNullOrWhiteSpace(note)) && MovementLimits.NoteFits(chosen.Name, note);
 
     protected override async Task OnInitializedAsync()
     {

@@ -11,11 +11,19 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
     /// from the first line's bins. The column is filled for the movements already written, from that same first line, with
     /// the ledger's immutability trigger off for the one UPDATE and on again in the same transaction; the engine writes it
     /// from now on. The index keeps a location's movements newest first, with their writers for the user filter.
+    /// Rolling back: the Reporting migration <c>ReadMovementBranch</c> reads this column in views that are not schema-bound,
+    /// so undo Reporting below it first; dropping the column under it would succeed and break every report at query time.
     /// </summary>
     public partial class AddMovementBranch : Migration
     {
-        /// <summary>Fills the location of the movements written before the column, from their first line (to-bin, else from-bin).</summary>
+        /// <summary>
+        /// Fills the location of the movements written before the column, from their first line (to-bin, else from-bin).
+        /// <c>XACT_ABORT</c> and its own transaction (nested in the migration's) make any error undo the trigger's disable too,
+        /// also when the batch is run by hand outside a migration.
+        /// </summary>
         internal const string BackfillSql = """
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
             DISABLE TRIGGER [inventory].[TR_StockMovements_Immutable] ON [inventory].[StockMovements];
             UPDATE m SET m.[BranchId] = (
                 SELECT COALESCE(tb.[BranchId], fb.[BranchId])
@@ -26,6 +34,7 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
             FROM [inventory].[StockMovements] AS m
             WHERE m.[BranchId] IS NULL;
             ENABLE TRIGGER [inventory].[TR_StockMovements_Immutable] ON [inventory].[StockMovements];
+            COMMIT TRANSACTION;
             """;
 
         /// <inheritdoc />

@@ -94,6 +94,26 @@ public sealed partial class ReportingBoundaryTests
         Assert.Empty(violations);
     }
 
+    /// <summary>
+    /// The schema list the two scans above match is written by hand. A new module's schema (T2's sales, for one) would slip
+    /// past both, so every <c>Schema</c> constant a module's DbContext declares must be on the list. Review 15 fix round, N-c.
+    /// </summary>
+    [Fact]
+    public void Every_module_schema_is_on_the_scans_list()
+    {
+        var listed = ModuleSchemas.Split('|').Append("reporting").ToHashSet(StringComparer.Ordinal);
+        var declared = Directory.EnumerateFiles(Path.Combine(SolutionLayout.RepoRoot, "src", "Modules"), "*DbContext.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(segment => segment is "bin" or "obj"))
+            .SelectMany(path => SchemaConstant().Matches(File.ReadAllText(path)).Select(match => match.Groups["schema"].Value))
+            .ToList();
+
+        Assert.Contains("inventory", declared);
+        Assert.DoesNotContain(declared, schema => !listed.Contains(schema));
+    }
+
+    /// <summary>Every module schema other than Reporting's own, for the scans below; <see cref="Every_module_schema_is_on_the_scans_list"/> keeps it whole.</summary>
+    private const string ModuleSchemas = "inventory|catalog|identity|org|parties";
+
     private static string ReportingFolder => Path.Combine(SolutionLayout.RepoRoot, "src", "Modules", "Reporting", Reporting);
 
     private static IEnumerable<string> ReportingFiles(string folder) =>
@@ -101,17 +121,21 @@ public sealed partial class ReportingBoundaryTests
             .Where(path => !path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(segment => segment is "bin" or "obj"));
 
     /// <summary>A table as the views' SQL names it, <c>[schema].[Table]</c> or <c>schema.Table</c>, for every module schema.</summary>
-    [GeneratedRegex(@"\[?\b(?<schema>inventory|catalog|identity|org|parties|reporting|dbo)\]?\.\[?(?<table>[A-Za-z_]+)\]?")]
+    [GeneratedRegex(@"\[?\b(?<schema>" + ModuleSchemas + @"|reporting|dbo)\]?\.\[?(?<table>[A-Za-z_]+)\]?")]
     private static partial Regex TableReference();
 
     /// <summary>
     /// Another module's schema in code: bracketed as SQL writes it, or as a C# literal (a <c>FromSqlRaw</c> or <c>ToTable</c>
     /// pointing past the views). A bare <c>catalog.</c> is a C# variable, so code is held to these two shapes.
     /// </summary>
-    [GeneratedRegex(@"""(inventory|catalog|identity|org|parties|dbo)""|\[(inventory|catalog|identity|org|parties|dbo)\]")]
+    [GeneratedRegex(@"""(" + ModuleSchemas + @"|dbo)""|\[(" + ModuleSchemas + @"|dbo)\]")]
     private static partial Regex OtherSchemaInCode();
 
     /// <summary>The schema as SQL names it: <c>[reporting]</c>, <c>reporting.X</c> or the C# literal <c>"reporting"</c>.</summary>
     [GeneratedRegex(@"\[reporting\]|\breporting\.\[?[A-Za-z]|""reporting""")]
     private static partial Regex SchemaReference();
+
+    /// <summary>A DbContext's schema constant: <c>public const string Schema = "x";</c>.</summary>
+    [GeneratedRegex(@"const\s+string\s+Schema\s*=\s*""(?<schema>[a-z_]+)""")]
+    private static partial Regex SchemaConstant();
 }
