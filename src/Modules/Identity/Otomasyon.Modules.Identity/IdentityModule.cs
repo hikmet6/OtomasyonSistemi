@@ -120,6 +120,7 @@ public static class IdentityModule
         PermissionEndpoints.Map(api);
         DeviceEndpoints.Map(api);
         BranchAccessEndpoints.Map(api);
+        FavoriteEndpoints.Map(api);
         return api;
     }
 

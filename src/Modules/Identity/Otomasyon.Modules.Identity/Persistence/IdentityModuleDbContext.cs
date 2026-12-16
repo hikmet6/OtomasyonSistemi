@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.Modules.Identity.Persistence;
 
@@ -21,6 +22,8 @@ internal sealed class IdentityModuleDbContext(DbContextOptions<IdentityModuleDbC
     public DbSet<RegisteredDevice> RegisteredDevices => Set<RegisteredDevice>();
 
     public DbSet<UserBranchAccess> BranchAccess => Set<UserBranchAccess>();
+
+    public DbSet<UserFavorite> UserFavorites => Set<UserFavorite>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -76,6 +79,13 @@ internal sealed class IdentityModuleDbContext(DbContextOptions<IdentityModuleDbC
         {
             access.HasKey(a => new { a.UserId, a.BranchId });
             access.HasOne<AppUser>().WithMany().HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<UserFavorite>(favorite =>
+        {
+            favorite.HasKey(f => new { f.UserId, f.Kind, f.Key });
+            favorite.Property(f => f.Key).HasMaxLength(FavoriteRules.KeyMaxLength);
+            favorite.HasOne<AppUser>().WithMany().HasForeignKey(f => f.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<RegisteredDeviceUser>(allowed =>

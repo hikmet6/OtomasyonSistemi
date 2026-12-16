@@ -438,6 +438,35 @@ namespace Otomasyon.Modules.Identity.Persistence.Migrations
                     b.ToTable("BranchAccess", "identity");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.UserFavorite", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId", "Kind", "Key");
+
+                    b.ToTable("UserFavorites", "identity");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.UserPermission", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -562,6 +591,15 @@ namespace Otomasyon.Modules.Identity.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.UserBranchAccess", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Identity.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.UserFavorite", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Identity.Persistence.AppUser", null)
                         .WithMany()
