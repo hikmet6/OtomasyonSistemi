@@ -59,6 +59,9 @@ public sealed record StockBalanceRow(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReportPrice? UnitCost { get; init; }
+
+    /// <summary>The card's brand: with the full code it names the card (Marka + Tam kod), review 15 M5.</summary>
+    public string? BrandName { get; init; }
 }
 
 /// <summary>A page of balances; the total is exact.</summary>
@@ -86,7 +89,11 @@ public sealed record BinContentsReportRow(
     Guid DocumentId,
     string Document,
     string? DocumentLink,
-    decimal Quantity);
+    decimal Quantity)
+{
+    /// <summary>The card's brand: with the full code it names the card (Marka + Tam kod), review 15 M5.</summary>
+    public string? BrandName { get; init; }
+}
 
 /// <summary>A page of Raf İçeriği; the total is exact.</summary>
 public sealed record BinContentsReportList(IReadOnlyList<BinContentsReportRow> Items, int Total);

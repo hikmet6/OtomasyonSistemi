@@ -99,6 +99,27 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task The_detailed_files_and_screens_name_the_card_by_brand_and_full_code()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        await world.ReceiveAsync(grease.Id, "AA01", 3);
+        var query = $"productId={grease.Id}&branchId={world.Branch.Id}";
+
+        foreach (var key in new[] { "hareket-satirlari", "stok-durumu", "stok-bakiyeleri", "raf-icerigi" })
+        {
+            var (rows, _) = await FileAsync(world.Admin, key, query);
+            Assert.DoesNotContain("Tanım", rows[0]);
+            Assert.Equal([grease.Designation], Column(rows, "Tam kod"));
+            Assert.Equal([world.Brand.Name], Column(rows, "Marka"));
+        }
+
+        Assert.Equal(world.Brand.Name, (await world.Admin.MovementLinesAsync("?" + query)).Items.Single().BrandName);
+        Assert.Equal(world.Brand.Name, (await world.Admin.StockBalancesAsync("?" + query)).Items.Single().BrandName);
+        Assert.Equal(world.Brand.Name, (await world.Admin.BinContentsReportAsync("?" + query)).Items.Single().BrandName);
+    }
+
+    [Fact]
     public async Task The_files_keep_to_the_users_locations_and_refuse_a_bad_filter()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

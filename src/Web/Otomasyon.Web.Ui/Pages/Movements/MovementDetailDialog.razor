@@ -71,7 +71,7 @@
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="#">@context.LineNo</MudTd>
-                    <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+                    <MudTd DataLabel="Ürün"><b>@context.Designation</b>@(context.BrandName is { } brand ? " · " + brand : string.Empty) <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
                     <MudTd DataLabel="Miktar">@context.QuantityText</MudTd>
                     <MudTd DataLabel="Kaynak">@context.Source</MudTd>
                     <MudTd DataLabel="Hedef">@context.Target</MudTd>

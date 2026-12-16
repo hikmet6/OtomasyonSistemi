@@ -85,5 +85,10 @@ public sealed class CountingCatalogApiFactory : OtomasyonApiFactory
         {
             return inner.GetUnitNamesAsync(unitIds, cancellationToken);
         }
+
+        public Task<IReadOnlyDictionary<Guid, string>> GetBrandNamesAsync(IReadOnlyCollection<Guid> brandIds, CancellationToken cancellationToken = default)
+        {
+            return inner.GetBrandNamesAsync(brandIds, cancellationToken);
+        }
     }
 }

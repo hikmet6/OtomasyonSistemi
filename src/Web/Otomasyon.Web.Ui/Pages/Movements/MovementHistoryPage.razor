@@ -118,7 +118,7 @@
             <MudTh>Kullanıcı</MudTh>
             <MudTh>Cari</MudTh>
             <MudTh>Gerekçe</MudTh>
-            <MudTh>Satır</MudTh>
+            <MudTh>Kalem</MudTh>
             <MudTh>Ürünler</MudTh>
         </HeaderContent>
         <RowTemplate>
@@ -148,7 +148,7 @@
             <MudTd DataLabel="Kullanıcı">@context.UserName</MudTd>
             <MudTd DataLabel="Cari">@context.PartyName</MudTd>
             <MudTd DataLabel="Gerekçe">@context.Reason</MudTd>
-            <MudTd DataLabel="Satır">@context.LineCount</MudTd>
+            <MudTd DataLabel="Kalem">@context.LineCount</MudTd>
             <MudTd DataLabel="Ürünler">@context.Products</MudTd>
         </RowTemplate>
         <NoRecordsContent>
@@ -199,7 +199,7 @@ else
                     @context.Document
                 }
             </MudTd>
-            <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+            <MudTd DataLabel="Ürün"><b>@context.Designation</b>@(context.BrandName is { } brand ? " · " + brand : string.Empty) <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
             <MudTd DataLabel="Miktar">@context.QuantityText</MudTd>
             <MudTd DataLabel="Kaynak">@context.Source</MudTd>
             <MudTd DataLabel="Hedef">@context.Target</MudTd>

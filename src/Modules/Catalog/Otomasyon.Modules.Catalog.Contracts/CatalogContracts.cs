@@ -346,6 +346,9 @@ public interface IProductCatalog
 
     /// <summary>The names of these units in one read (a reservation names the base unit of each of its products); unknown ids are left out.</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetUnitNamesAsync(IReadOnlyCollection<Guid> unitIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The names of these brands in one read (a report names the brand of each line, issue 15); unknown ids are left out.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetBrandNamesAsync(IReadOnlyCollection<Guid> brandIds, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

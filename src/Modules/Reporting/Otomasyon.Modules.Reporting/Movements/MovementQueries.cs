@@ -420,6 +420,7 @@ internal sealed class MovementQueries(
         var products = await catalog.FindManyAsync([.. records.Select(l => l.ProductId).Distinct()], cancellationToken);
         var units = await catalog.GetUnitNamesAsync(
             [.. products.Values.Select(p => p.BaseUnitId).Concat(records.Select(l => l.EnteredUnitId).OfType<Guid>()).Distinct()], cancellationToken);
+        var brands = await catalog.GetBrandNamesAsync([.. products.Values.Select(p => p.BrandId).Distinct()], cancellationToken);
         var names = await NamesAsync(records.Select(l => l.CreatedBy), records.Select(l => l.PartyId), cancellationToken);
         var seesCost = await permissions.HasAsync(InventoryPermissions.CostView, cancellationToken);
         var seesPrice = await permissions.HasAsync(InventoryPermissions.PriceView, cancellationToken);
@@ -471,6 +472,7 @@ internal sealed class MovementQueries(
                 l.ReversesMovementId,
                 l.ReversedByMovementId)
             {
+                BrandName = card is null ? null : brands.GetValueOrDefault(card.BrandId),
                 PurchasePrice = priced && seesCost && MovementTexts.PriceIsPurchase(l.Kind) ? Price(l.UnitPrice, l.PriceCurrency, l.PriceRate) : null,
                 SalePrice = priced && seesPrice && MovementTexts.PriceIsSale(l.Kind) ? Price(l.UnitPrice, l.PriceCurrency, l.PriceRate) : null,
                 UnitCost = priced && seesCost ? Price(l.BatchUnitCost, l.BatchCostCurrency, l.BatchCostRate) : null,

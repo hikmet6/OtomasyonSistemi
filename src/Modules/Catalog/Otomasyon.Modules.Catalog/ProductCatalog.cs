@@ -118,4 +118,9 @@ internal sealed class ProductCatalog(CatalogDbContext db) : IProductCatalog
         unitIds.Count == 0
             ? new Dictionary<Guid, string>()
             : await db.Units.AsNoTracking().Where(u => unitIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name, cancellationToken);
+
+    public async Task<IReadOnlyDictionary<Guid, string>> GetBrandNamesAsync(IReadOnlyCollection<Guid> brandIds, CancellationToken cancellationToken = default) =>
+        brandIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Brands.AsNoTracking().Where(b => brandIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken);
 }

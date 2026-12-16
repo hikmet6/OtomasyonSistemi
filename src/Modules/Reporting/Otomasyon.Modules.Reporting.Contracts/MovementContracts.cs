@@ -109,6 +109,9 @@ public sealed record MovementLineRow(
     Guid? ReversesMovementId,
     Guid? ReversedByMovementId)
 {
+    /// <summary>The card's brand: with the full code it names the card (Marka + Tam kod), review 15 M5.</summary>
+    public string? BrandName { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReportPrice? PurchasePrice { get; init; }
 

@@ -142,6 +142,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
             MovementTexts.DocumentLink(b.DocumentKind, b.DocumentId),
             b.Quantity)
         {
+            BrandName = b.BrandName,
             UnitCost = seesCost && b.UnitCost is { } cost
                 ? new ReportPrice(cost, string.IsNullOrEmpty(b.CostCurrency) ? DefaultCurrency : b.CostCurrency, b.CostRate)
                 : null,
@@ -206,7 +207,10 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
             b.DocumentId,
             MovementTexts.DocumentLabel(b.DocumentKind, b.DocumentId, b.DocumentCode),
             MovementTexts.DocumentLink(b.DocumentKind, b.DocumentId),
-            b.Quantity))], total);
+            b.Quantity)
+        {
+            BrandName = b.BrandName,
+        })], total);
     }
 
     /// <summary>
