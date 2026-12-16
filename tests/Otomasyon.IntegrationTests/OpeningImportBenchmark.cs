@@ -19,8 +19,8 @@ namespace Otomasyon.IntegrationTests;
 /// run of a mixed file (2% invalid rows) and of the clean one, the write (time per 500-row part, peak memory, ledger
 /// lines = file rows), the background equivalence recompute, and the same file uploaded again (all "Aynı"). Writes the
 /// numbers to <c>otomasyon-opening-A.txt</c> / <c>-B.txt</c> / <c>-C.txt</c> in the temp folder and then asserts the targets (review 14, M-9).
-/// (C) runs over existing shelves and a ledger populated by a first opening file and 300,000 receipt lines (review 14,
-/// I-3). Explicit; run each scenario in its own process (filter by method) so the peak working set is its own
+/// (C) runs over existing shelves and a ledger populated by a first opening file and about 550,000 receipt lines over every
+/// card (review 14, I-3, F-3). Explicit; run each scenario in its own process (filter by method) so the peak working set is its own
 /// (<c>dotnet test --project tests/Otomasyon.IntegrationTests -- --filter-class "*OpeningImportBenchmark" --explicit only</c>);
 /// it runs on the test's own LocalDB database, never the development one. <see cref="WriteBrowserSampleFiles"/> writes
 /// the small files of the browser acceptance (task 14, D-2 to D-8).
@@ -57,14 +57,14 @@ public sealed class OpeningImportBenchmark(OtomasyonApiFactory factory) : IClass
 
     /// <summary>
     /// Scenario C (review 14, I-3): the cards exist, a first opening file wrote the first 10,000 rows (so every shelf exists
-    /// and those cards have openings), and the ledger holds 300,000 more receipt lines of those cards. The measured file is
+    /// and those cards have openings), and the ledger holds about 550,000 receipt lines over every card (F-3). The measured file is
     /// the other 50,000 rows: its dry run runs K1 and the other-shelf query over a populated ledger; 1,800 rows repeat a
     /// card and shelf the first file opened (K1 refuses them), 200 put such a card on another shelf (a warning). The clean
     /// file leaves the 1,800 out.
     /// </summary>
     [Fact(Explicit = true)]
     public Task Fifty_thousand_opening_rows_over_existing_shelves_and_a_populated_ledger_are_imported_within_the_budget() =>
-        RunAsync(new Scenario("C", CardsExist: true, OpenedFirst: 10_000, SeededLines: 300_000, DryTarget: 40, WriteTarget: 90));
+        RunAsync(new Scenario("C", CardsExist: true, OpenedFirst: 10_000, SeededLines: 550_000, DryTarget: 40, WriteTarget: 90));
 
     private sealed record Scenario(string Name, bool CardsExist, int OpenedFirst, int SeededLines, int DryTarget, int WriteTarget);
 
@@ -125,9 +125,19 @@ public sealed class OpeningImportBenchmark(OtomasyonApiFactory factory) : IClass
                 $"[{name}] First opening file: {first.Written} rows in {clock.Elapsed.TotalSeconds:0.0} s (not part of the target)");
 
             clock.Restart();
-            var seeded = await SeedLedgerAsync(first.ImportId, scenario.SeededLines);
+            var seeded = await SeedLedgerAsync(first.ImportId);
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+                var perCard = await db.StockMovements.Where(m => m.Kind == MovementKind.Receipt).SelectMany(m => m.Lines)
+                    .GroupBy(l => l.ProductId).Select(g => g.Count()).ToListAsync(Ct);
+                report.AppendLine(CultureInfo.InvariantCulture,
+                    $"[{name}] Receipt lines on {perCard.Count} cards, {perCard.Min()}–{perCard.Max()} per card");
+                Assert.True(perCard.Count >= Cards, $"Only {perCard.Count} cards got receipt lines.");
+            }
+
             report.AppendLine(CultureInfo.InvariantCulture,
-                $"[{name}] Ledger seeded with {seeded} receipt lines of those cards in {clock.Elapsed.TotalSeconds:0.0} s (SQL, not part of the target)");
+                $"[{name}] Ledger seeded with {seeded} receipt lines over every card ({SpreadLinesPerCard} each, {HeavyLinesPerCard} more on every tenth) in {clock.Elapsed.TotalSeconds:0.0} s (SQL, not part of the target)");
 
             var refused = RepeatsOfOpened(scenario.OpenedFirst);
             mixedRows = measured;
@@ -243,18 +253,18 @@ public sealed class OpeningImportBenchmark(OtomasyonApiFactory factory) : IClass
         [.. Enumerable.Range(0, 1_800).Where(k => k * 5 < openedFirst).Select(k => Cards + k)];
 
     /// <summary>
-    /// Scenario C: copies the lines of the first opening file into receipt movements until the ledger holds
-    /// <paramref name="lines"/> more lines of those cards (on the test's own database; inserts only, the ledger's triggers
-    /// refuse updates and deletes). The balances are not touched: K1 and the other-shelf query read the ledger alone.
+    /// Scenario C (review F-3): receipt lines over every card the file names, so K1 and the other-shelf query read a
+    /// populated ledger in every part: <see cref="SpreadLinesPerCard"/> lines on each card, and
+    /// <see cref="HeavyLinesPerCard"/> more on every tenth card (about 5,000 cards spread over all parts). The lines copy
+    /// the first opening file's lines (valid shelves, batches and conditions) under 1,000-line receipt movements, on the
+    /// test's own database; inserts only, the ledger's triggers refuse updates and deletes. The balances are not touched:
+    /// K1 and the other-shelf query read the ledger alone. Returns the lines added.
     /// </summary>
-    private async Task<int> SeedLedgerAsync(Guid importId, int lines)
+    private async Task<int> SeedLedgerAsync(Guid importId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
-        var perCopy = await db.StockMovements.Where(m => m.DocumentKind == DocumentKind.OpeningImport && m.DocumentId == importId)
-            .SelectMany(m => m.Lines).CountAsync(Ct);
-        var copies = (lines + perCopy - 1) / perCopy;
         var connection = db.Database.GetDbConnection();
         await db.Database.OpenConnectionAsync(Ct);
         static async Task<List<string>> ColumnsAsync(System.Data.Common.DbConnection connection, string table)
@@ -281,7 +291,7 @@ public sealed class OpeningImportBenchmark(OtomasyonApiFactory factory) : IClass
             replaced.TryGetValue(column, out var value) ? value : $"source.[{column}]";
         var movementValues = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["Id"] = "map.NewId",
+            ["Id"] = "mov.NewId",
             ["Kind"] = ((byte)MovementKind.Receipt).ToString(CultureInfo.InvariantCulture),
             ["Note"] = "NULL",
             ["Reason"] = "NULL",
@@ -291,26 +301,47 @@ public sealed class OpeningImportBenchmark(OtomasyonApiFactory factory) : IClass
             ["RequestHash"] = "NULL",
             ["ReversesMovementId"] = "NULL",
         };
-        var lineValues = new Dictionary<string, string>(StringComparer.Ordinal) { ["Id"] = "NEWID()", ["MovementId"] = "map.NewId" };
+        var lineValues = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Id"] = "NEWID()",
+            ["MovementId"] = "mov.NewId",
+            ["LineNo"] = "t.i % 1000 + 1",
+            ["ProductId"] = "COALESCE(c.Id, h.Id)",
+        };
         var sql = $"""
-            DECLARE @copy int = 0;
-            WHILE @copy < {copies}
-            BEGIN
-                SELECT Id AS OldId, NEWID() AS NewId INTO #map FROM [inventory].[StockMovements]
-                    WHERE DocumentKind = {(byte)DocumentKind.OpeningImport} AND DocumentId = '{importId}';
-                INSERT INTO [inventory].[StockMovements] ({string.Join(", ", movementColumns.Select(c => $"[{c}]"))})
-                    SELECT {string.Join(", ", movementColumns.Select(c => Source(c, movementValues)))}
-                    FROM [inventory].[StockMovements] source JOIN #map map ON map.OldId = source.Id;
-                INSERT INTO [inventory].[StockMovementLines] ({string.Join(", ", lineColumns.Select(c => $"[{c}]"))})
-                    SELECT {string.Join(", ", lineColumns.Select(c => Source(c, lineValues)))}
-                    FROM [inventory].[StockMovementLines] source JOIN #map map ON map.OldId = source.MovementId;
-                DROP TABLE #map;
-                SET @copy += 1;
-            END
+            SELECT ROW_NUMBER() OVER (ORDER BY Id) - 1 AS n, Id INTO #cards FROM [catalog].[Products];
+            DECLARE @cards int = (SELECT COUNT(*) FROM #cards);
+            SELECT ROW_NUMBER() OVER (ORDER BY n) - 1 AS n, Id INTO #heavy FROM #cards WHERE n % 10 = 0;
+            DECLARE @heavy int = (SELECT COUNT(*) FROM #heavy);
+            DECLARE @spread int = @cards * {SpreadLinesPerCard};
+            DECLARE @total int = @spread + @heavy * {HeavyLinesPerCard};
+            SELECT ROW_NUMBER() OVER (ORDER BY l.Id) - 1 AS n, l.* INTO #template
+                FROM [inventory].[StockMovementLines] l JOIN [inventory].[StockMovements] m ON m.Id = l.MovementId
+                WHERE m.DocumentKind = {(byte)DocumentKind.OpeningImport} AND m.DocumentId = '{importId}';
+            DECLARE @templates int = (SELECT COUNT(*) FROM #template);
+            SELECT TOP (@total) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS i INTO #tally FROM sys.all_columns a CROSS JOIN sys.all_columns b;
+            SELECT n AS mn, NEWID() AS NewId INTO #mov FROM (SELECT DISTINCT i / 1000 AS n FROM #tally) x;
+            INSERT INTO [inventory].[StockMovements] ({string.Join(", ", movementColumns.Select(c => $"[{c}]"))})
+                SELECT {string.Join(", ", movementColumns.Select(c => Source(c, movementValues)))}
+                FROM [inventory].[StockMovements] source CROSS JOIN #mov mov
+                WHERE source.Id = (SELECT TOP 1 MovementId FROM #template);
+            INSERT INTO [inventory].[StockMovementLines] ({string.Join(", ", lineColumns.Select(c => $"[{c}]"))})
+                SELECT {string.Join(", ", lineColumns.Select(c => Source(c, lineValues)))}
+                FROM #tally t
+                JOIN #mov mov ON mov.mn = t.i / 1000
+                JOIN #template source ON source.n = t.i % @templates
+                LEFT JOIN #cards c ON t.i < @spread AND c.n = t.i % @cards
+                LEFT JOIN #heavy h ON t.i >= @spread AND h.n = (t.i - @spread) % @heavy;
+            SELECT @total;
             """;
-        await db.Database.ExecuteSqlRawAsync(sql, Ct);
-        return copies * perCopy;
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.CommandTimeout = 600;
+        return Convert.ToInt32(await command.ExecuteScalarAsync(Ct), CultureInfo.InvariantCulture);
     }
+
+    private const int SpreadLinesPerCard = 6;
+    private const int HeavyLinesPerCard = 50;
 
     /// <summary>
     /// The 60,000 rows: 50,000 cards (seven brands × 7,143 codes) once each over two locations and 1,000 shelves at each,
