@@ -211,4 +211,16 @@ public static class InventoryPermissions
 
     /// <summary>Raf Sayımı › Sayım farkları raporu.</summary>
     public const string CountsDifferences = "Inventory.Counts.Differences";
+
+    /// <summary>Hareket Geçmişi › Görüntüle (issue 15): the movement history, at the locations the user may see.</summary>
+    public const string MovementsView = "Inventory.Movements.View";
+
+    /// <summary>Hareket Geçmişi › Excel'e aktar (issue 15); with <see cref="MovementsView"/>.</summary>
+    public const string MovementsExport = "Inventory.Movements.Export";
+
+    /// <summary>Hareket Geçmişi › Hareketi geri al (issue 15): posts a movement's reversal where the user may operate.</summary>
+    public const string MovementsReverse = "Inventory.Movements.Reverse";
+
+    /// <summary>Stok Durumu and Raf İçeriği › Excel'e aktar (issue 15); with <see cref="StockView"/>.</summary>
+    public const string StockExport = "Inventory.Stock.Export";
 }

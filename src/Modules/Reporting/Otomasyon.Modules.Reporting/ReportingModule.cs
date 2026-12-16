@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Reporting.Movements;
 using Otomasyon.Modules.Reporting.Persistence;
 
 namespace Otomasyon.Modules.Reporting;
@@ -9,7 +10,8 @@ namespace Otomasyon.Modules.Reporting;
 /// <summary>
 /// The reports of issue 15 (Hareket Geçmişi, Stok Durumu, Raf İçeriği) and their exports. The module reads the views of
 /// the <c>reporting</c> schema, which read the Inventory and Catalog tables (the one exception to ADR 0001, ADR 0013);
-/// names of users, parties and locations come through the other modules' contracts. It writes nothing.
+/// names of users, parties and locations come through the other modules' contracts. It writes nothing. Its permissions
+/// are Inventory's (<c>InventoryPermissions</c>), defined there with the rest of the stock keys.
 /// </summary>
 public static class ReportingModule
 {
@@ -23,11 +25,18 @@ public static class ReportingModule
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", ReportingDbContext.Schema))
             .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking));
 
+        services.AddScoped<ReportAccess>();
+        services.AddScoped<MovementQueries>();
+
         return services;
     }
 
     /// <summary>Maps the module's endpoints under the host's <c>/api</c> group.</summary>
-    public static IEndpointRouteBuilder MapReportingEndpoints(this IEndpointRouteBuilder api) => api;
+    public static IEndpointRouteBuilder MapReportingEndpoints(this IEndpointRouteBuilder api)
+    {
+        ReportEndpoints.Map(api);
+        return api;
+    }
 
     /// <summary>
     /// Applies the module's migrations. Runs after the Catalog and Inventory modules: the views read their tables, and a

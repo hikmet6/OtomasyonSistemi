@@ -114,6 +114,15 @@ public static class InventoryModule
         // Issue 14: the opening stock import; administrator only (no starting role).
         Define(services, InventoryPermissions.OpeningStockImport, "Açılış Stoğu", "Excel'den içe aktar",
             "Açılış stoğu şablonuyla stok yazar; dosyadaki eksik marka, kart ve rafları açar", []);
+        // Issue 15: the reports (read by the Reporting module) and the reversal; every channel at first, Roller narrows them.
+        Define(services, InventoryPermissions.MovementsView, "Hareket Geçmişi", "Görüntüle",
+            "Stok hareketlerini (kim, ne zaman, hangi belgeyle, nereden nereye) erişebildiği lokasyonlarda görür", [.. StartingRoles.NonAdministrators]);
+        Define(services, InventoryPermissions.MovementsExport, "Hareket Geçmişi", "Excel'e aktar",
+            "Hareket Geçmişi'ni (liste ve ayrıntılı liste) Excel dosyası olarak indirir", manager);
+        Define(services, InventoryPermissions.MovementsReverse, "Hareket Geçmişi", "Hareketi geri al",
+            "Bir hareketi gerekçeyle ters hareketle geri alır (İşlem erişimi olan lokasyonda)", manager);
+        Define(services, InventoryPermissions.StockExport, "Stok Durumu", "Excel'e aktar",
+            "Stok Durumu ve Raf İçeriği'ni Excel dosyası olarak indirir", manager);
         services.AddScoped<IImportTemplate, BinImportTemplate>();
         services.AddScoped<IImportTemplate, OpeningStockImportTemplate>();
         services.AddScoped<IExportSource, BinExportSource>();

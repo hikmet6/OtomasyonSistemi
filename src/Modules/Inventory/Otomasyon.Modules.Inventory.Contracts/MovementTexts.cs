@@ -1,0 +1,131 @@
+using System.Globalization;
+
+namespace Otomasyon.Modules.Inventory.Contracts;
+
+/// <summary>
+/// How a movement reads in the reports (issue 15): kind names, the document column ("hangi belgeyle", K4), the place of
+/// a line ("nereden nereye", K3) and the quantity as entered. Pure; the server writes the screens' and the Excel files'
+/// texts with it, and the screens use the same names for their filters, so both say the same thing.
+/// </summary>
+public static class MovementTexts
+{
+    /// <summary>What an empty side of a line shows: the source of an entry, the target of a sale.</summary>
+    public const string None = "—";
+
+    private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
+
+    /// <summary>Every kind a movement may have, in the order the filter lists them.</summary>
+    public static IReadOnlyList<MovementKind> Kinds { get; } = Enum.GetValues<MovementKind>();
+
+    public static string KindName(MovementKind kind) => kind switch
+    {
+        MovementKind.Receipt => "Stok Giriş",
+        MovementKind.OpeningBalance => "Açılış stoğu",
+        MovementKind.Sale => "Satış",
+        MovementKind.Waste => "Fire",
+        MovementKind.InternalUse => "İç kullanım",
+        MovementKind.Move => "Raf Taşı",
+        MovementKind.Correction => "Raf Düzelt",
+        MovementKind.ConditionChange => "Muhafaza Değiştir",
+        MovementKind.MarkDamaged => "Hasarlıya al",
+        MovementKind.RestoreFromDamaged => "Hasarlıdan rafa geri al",
+        MovementKind.Reserve => "Ayır",
+        MovementKind.Unreserve => "Rafa geri al",
+        MovementKind.Deliver => "Teslim",
+        MovementKind.CountAdjustment => "Sayım farkı",
+        MovementKind.Reversal => "Ters hareket",
+        _ => kind.ToString(),
+    };
+
+    public static string DocumentKindName(DocumentKind kind) => kind switch
+    {
+        DocumentKind.Reservation => "Ayırma",
+        DocumentKind.CustomerOrder => "Müşteri siparişi",
+        DocumentKind.Transfer => "Transfer",
+        DocumentKind.GoodsReceipt => "Mal kabul",
+        DocumentKind.CountSession => "Sayım",
+        DocumentKind.OpeningImport => "Açılış aktarımı",
+        _ => string.Empty,
+    };
+
+    /// <summary>The name of a special area; a shelf has none (its code is its name).</summary>
+    public static string AreaName(BinKind kind) => kind switch
+    {
+        BinKind.Incoming => "Gelenler",
+        BinKind.Outgoing => "Gidecekler",
+        BinKind.Reserved => "Ayrılanlar",
+        BinKind.Damaged => "Hasarlı",
+        BinKind.InTransit => "Yoldaki",
+        _ => string.Empty,
+    };
+
+    /// <summary>
+    /// The display code of a document without a code of its own (an opening import, a T2 document, a reservation whose
+    /// row is gone): the first eight hex digits of its id, upper case. Shown only, never stored (issue 14's hand-over).
+    /// </summary>
+    public static string ShortCode(Guid id) => id.ToString("N")[..8].ToUpperInvariant();
+
+    /// <summary>The document's code: its own (<c>AYR-000001</c>, <c>SAY-000012</c>), else <see cref="ShortCode"/>; empty without a document.</summary>
+    public static string DocumentCode(DocumentKind kind, Guid id, string? code) =>
+        kind == DocumentKind.None ? string.Empty : string.IsNullOrEmpty(code) ? ShortCode(id) : code;
+
+    /// <summary>"Ayırma · AYR-000001", "Açılış aktarımı · 3F9A2C10"; empty for a movement without a document (its kind says enough).</summary>
+    public static string DocumentLabel(DocumentKind kind, Guid id, string? code) =>
+        kind == DocumentKind.None ? string.Empty : $"{DocumentKindName(kind)} · {DocumentCode(kind, id, code)}";
+
+    /// <summary>The screen of the document, for the documents that have one (a reservation, a count).</summary>
+    public static string? DocumentLink(DocumentKind kind, Guid id) => kind switch
+    {
+        DocumentKind.Reservation => $"/ayrilanlar/{id}",
+        DocumentKind.CountSession => $"/sayim/{id}",
+        _ => null,
+    };
+
+    /// <summary>
+    /// One side of a line (K3): "AA01 · DEPO1 · Kutulu" for a shelf, "Gelenler · DEPO1" for an area, "Ayrılanlar AYR-000001 ·
+    /// DEPO1" for a document area, <see cref="None"/> when the line has no such side. The condition is left out where the
+    /// card does not track it (Belirtilmemiş).
+    /// </summary>
+    public static string Place(
+        string? binCode, BinKind? binKind, string? branchCode, string? conditionName, bool conditionUnspecified,
+        DocumentKind documentKind = DocumentKind.None, Guid documentId = default, string? documentCode = null)
+    {
+        if (binCode is null || binKind is null)
+        {
+            return None;
+        }
+
+        var bin = binKind == BinKind.Shelf ? binCode : AreaName(binKind.Value);
+        if (documentKind != DocumentKind.None)
+        {
+            bin = $"{bin} {DocumentCode(documentKind, documentId, documentCode)}";
+        }
+
+        var parts = new List<string>(3) { bin };
+        if (!string.IsNullOrEmpty(branchCode))
+        {
+            parts.Add(branchCode);
+        }
+
+        if (!conditionUnspecified && !string.IsNullOrEmpty(conditionName))
+        {
+            parts.Add(conditionName);
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>"24 Adet", or "2 Koli (= 24 Adet)" when the line was entered in another unit.</summary>
+    public static string Quantity(decimal quantity, string? baseUnit, decimal? enteredQuantity = null, string? enteredUnit = null)
+    {
+        var inBase = Join(Number(quantity), baseUnit);
+        return enteredQuantity is { } entered && !string.IsNullOrEmpty(enteredUnit) && !string.Equals(enteredUnit, baseUnit, StringComparison.Ordinal)
+            ? $"{Join(Number(entered), enteredUnit)} (= {inBase})"
+            : inBase;
+    }
+
+    /// <summary>A quantity the Turkish way, with at most three decimals: 1,5.</summary>
+    public static string Number(decimal value) => value.ToString("0.###", Turkish);
+
+    private static string Join(string number, string? unit) => string.IsNullOrEmpty(unit) ? number : $"{number} {unit}";
+}
