@@ -449,12 +449,12 @@ Brif: `.superpowers/sdd/execution-plan/task-15-brief.md`, "Denetleyici kararı (
   - Stok Durumu Liste ilk sayfa 224,6 ms (≤ 500), Ayrıntılı 228,4 ms (≤ 300); Raf İçeriği tek raf 9,3 ms.
   - 16 eşzamanlı yazma sürerken Liste 15,2 ms; Geri al tek hareket 38,5 ms, 500 satırlık açılış parçası 182,9 ms.
   - Excel: Hareket Ayrıntılı 96.341 satır 14,4 s (+248 MB); Stok Durumu Liste 50.002 satır 10,7 s; Stok Ayrıntılı bir lokasyon 76.321 satır 22,3 s; iki lokasyon 400 ile 0,2 s (983d40e'den önce 46,6 s).
-  - `StockBalances` toplamı = `StockQuants` pozitif toplamı (754.455). Koşullu indeks gerekmedi; sıfır satır temizliği yapılmadı. Ayrıntılı tablo ADR 0013'te.
+  - `StockBalances` toplamı = `StockQuants` pozitif toplamı (754.455). İlk ölçümde koşullu indeks gerekmedi sanıldı; düzeltme turunda kısıtlı kullanıcı ölçülünce gerekti (`StockMovements.BranchId` + `IX_StockMovements_BranchId_CreatedAt`); sıfır satır temizliği yapılmadı. Güncel tablo ADR 0013'te.
 - **Sapmalar.**
   - `MovementTexts` `Inventory.Contracts`'ta (sunucu metni yazar); Web.Ui'de ekrana özel `ReportTexts`. Tür adları motorun var olan adlarıdır; `MovementRules.KindName` `MovementTexts`'e yönlenir.
   - K3: satır iki yanda tek lokasyon kodu gösterir (T2 transferi taraf başına lokasyon ister).
   - `raf-icerigi` dışa aktarımı `branchId` olmadan görünen bütün lokasyonları Lokasyon sütunuyla yazar; ekran ucu lokasyonu zorunlu kılar.
-  - Dışa aktarım OFFSET ile okur; ilk sayfadan önce sayım yapıp sınırı aşanı hemen reddeder.
+  - Dışa aktarım bütün sayfaları tek SNAPSHOT işleminde okur (düzeltme turu; ilk sürüm OFFSET ile canlı veriyi okuyordu); ilk sayfadan önce sayım yapıp sınırı aşanı hemen reddeder.
   - Eklenenler: `GET /api/reports/branches`, `MovementDetail.CanReverse`, `MovementLineRow.UnitCost` ve `Condition`, `BinContentsReportRow.BranchId/BranchCode`.
   - Hareket ayrıntısı iletişim kutusudur (çekmece değil); Cari süzgeci pasif cariler dahil hepsini kabul eder; `Reversal` gerekçeleri tohumun son kapsamıdır; Liste/Ayrıntılı seçimi adreste değildir.
 - **Test kapsamı.** Ekranların otomatik testi yok (16a kararı); kabul tarayıcıda: brifteki E-1…E-13 adımları. E-10'dan sonrası dev veritabanına yazar; iş sonunda yedek geri yüklenir.
@@ -465,3 +465,8 @@ Brif: `.superpowers/sdd/execution-plan/task-15-brief.md`, "Denetleyici kararı (
     - Satış raporları (Müşteri × Ürün, Ürün × Müşteri, Eşdeğer Grup Satışı) `reporting.MovementLines` üzerine, `Sale` + `Deliver` ve ters hareket işaretli karşıt olarak, `PartyId` ile kurulur.
     - Stok Durumu'na Kontrolde ve Tedarikte kolonları eklenir (Gidecekler ve Yoldaki kolonları var, T1'de boş).
 - **Sahibe düşen.** Yok; önerilir: Roller'de yeni dört izni gözden geçirmek, canlıda `Cost.View` verilecek kişiyi belirlemek.
+- **İnceleme ve kabul (2026-12-16).**
+  - İki inceleme (motor, platform): 0 Critical, toplam 4 Important; düzeltme turu `702946a..e90b100` (11 commit): SNAPSHOT dışa aktarım, `StockMovements.BranchId` ve indeksi, sayılan rafta 409, sayım farkının geri alınması testi, izinli bağlantılar, "Tam kod" + Marka.
+  - Yeniden inceleme: READY. Son düzeltmeler `b2223fe..25792e6` (4 commit): Muhafaza sütununda "Belirtilmemiş", geri alma kutusunda not sınırı, canlıya geçiş notları (issue 18).
+  - Tarayıcı kabulü E-1…E-13 geçti (yönetici ve deneme Satış Personeli, masaüstü ve 375 px); sayılan rafa geri alma yalnız uç testinde. Dev veritabanı yedekten geri yüklendi.
+  - Denetleyici tam koşusu: 2506 toplam / 2494 geçer / 12 skipped / 0 başarısız.
