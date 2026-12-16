@@ -1,0 +1,201 @@
+using MudBlazor;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.Web.Ui.Layout;
+
+namespace Otomasyon.Web.Ui.Navigation;
+
+/// <summary>The groups of the menu and the home tiles, in the plan's order (issue 16b, Çelişki 3).</summary>
+public enum ScreenGroup
+{
+    Stok,
+    DepoIslemleri,
+    Musteri,
+    Esdegerlik,
+    Tanimlar,
+    Sistem,
+}
+
+/// <summary>A screen, or a report: a report's star adds it to Favori Raporlar, a screen's to Favori Ekranlar.</summary>
+public enum ScreenKind
+{
+    Screen,
+    Report,
+}
+
+/// <summary>
+/// One screen of the menu and of the home tiles. <see cref="Key"/> is its stable name: favorites are stored by it, so a
+/// route may change without orphaning one. <see cref="Visible"/> is asked with the user's permission check
+/// (<c>user.HasPermission</c>); it only hides, the API checks every request.
+/// </summary>
+public sealed record ScreenEntry(
+    string Key, string Title, string Route, string Icon, ScreenGroup Group, ScreenKind Kind, Func<Func<string, bool>, bool> Visible);
+
+/// <summary>
+/// The one list of screens (issue 16b, K1): the menu, the home tiles, the top-bar screen search and the favorites read it,
+/// so a new screen is added in one place. The visibility rules are 16a's menu rules moved here unchanged;
+/// <c>ScreenCatalogTests</c> keeps the routes and the pages' permissions in step.
+/// </summary>
+public static class ScreenCatalog
+{
+    public static IReadOnlyList<ScreenEntry> All { get; } =
+    [
+        // Stok
+        new("urun-ara", "Ürün Ara", "/urun-ara", Icons.Material.Filled.Search, ScreenGroup.Stok, ScreenKind.Screen,
+            has => has(CatalogPermissions.ProductsView)),
+        new("raf-sorgula", "Raf Sorgula", "/raf-sorgula", Icons.Material.Filled.QrCodeScanner, ScreenGroup.Stok, ScreenKind.Screen, CanQueryBins),
+        new("hizli-islem", "Hızlı İşlem", "/hizli-islem", Icons.Material.Filled.Bolt, ScreenGroup.Stok, ScreenKind.Screen, CanQuick),
+        new("sayim", "Raf Sayımı", "/sayim", Icons.Material.Filled.Checklist, ScreenGroup.Stok, ScreenKind.Screen, CanCount),
+        new("sayim-farklar", "Sayım Farkları", "/sayim/farklar", Icons.Material.Filled.Difference, ScreenGroup.Stok, ScreenKind.Report,
+            has => CanOperate(has, InventoryPermissions.CountsDifferences)),
+        new("hareketler", "Hareket Geçmişi", "/hareketler", Icons.Material.Filled.History, ScreenGroup.Stok, ScreenKind.Report,
+            has => has(InventoryPermissions.MovementsView)),
+        new("stok-durumu", "Stok Durumu", "/stok-durumu", Icons.Material.Filled.Assessment, ScreenGroup.Stok, ScreenKind.Report,
+            has => has(InventoryPermissions.StockView)),
+        new("raf-icerigi", "Raf İçeriği", "/raf-icerigi", Icons.Material.Filled.ViewList, ScreenGroup.Stok, ScreenKind.Report,
+            has => has(InventoryPermissions.StockView)),
+        new("urun-kartlari", "Ürün Kartları", "/urun-kartlari", Icons.Material.Filled.QrCode2, ScreenGroup.Stok, ScreenKind.Screen,
+            has => has(CatalogPermissions.ProductsView)),
+        new("ana-kodlar", "Ana Kodlar", "/ana-kodlar", Icons.Material.Filled.Tag, ScreenGroup.Stok, ScreenKind.Screen,
+            has => has(CatalogPermissions.ProductsView)),
+
+        // Depo işlemleri
+        new("stok-giris", "Stok Giriş", "/stok-giris", Icons.Material.Filled.Input, ScreenGroup.DepoIslemleri, ScreenKind.Screen, CanEnter),
+        new("stok-cikis", "Stok Çıkış", "/stok-cikis", Icons.Material.Filled.Output, ScreenGroup.DepoIslemleri, ScreenKind.Screen, CanExit),
+        new("raf-tasi", "Raf Taşı / Düzelt", "/raf-tasi", Icons.Material.Filled.MoveDown, ScreenGroup.DepoIslemleri, ScreenKind.Screen, CanMove),
+        new("muhafaza-degistir", "Muhafaza Değiştir", "/muhafaza-degistir", Icons.Material.Filled.Inventory, ScreenGroup.DepoIslemleri,
+            ScreenKind.Screen, CanChangeCondition),
+        new("hasarli", "Hasarlı / Bozuk", "/hasarli", Icons.Material.Filled.BrokenImage, ScreenGroup.DepoIslemleri, ScreenKind.Screen, CanDamaged),
+
+        // Müşteri
+        new("ayrilanlar", "Ayrılanlar", "/ayrilanlar", Icons.Material.Filled.BookmarkAdded, ScreenGroup.Musteri, ScreenKind.Screen,
+            has => has(InventoryPermissions.ReservationsView)),
+        new("cari-kartlar", "Cari Kartlar", "/cari-kartlar", Icons.Material.Filled.Business, ScreenGroup.Musteri, ScreenKind.Screen,
+            has => has(PartiesPermissions.PartiesView)),
+
+        // Eşdeğerlik
+        new("ek-kod-sozlugu", "Ek Kod Sözlüğü", "/ek-kod-sozlugu", Icons.Material.Filled.MenuBook, ScreenGroup.Esdegerlik, ScreenKind.Screen,
+            has => has(CatalogPermissions.EquivalenceView)),
+        new("sinif-iliskileri", "Sınıf İlişkileri", "/sinif-iliskileri", Icons.Material.Filled.Link, ScreenGroup.Esdegerlik, ScreenKind.Screen,
+            has => has(CatalogPermissions.EquivalenceView)),
+        new("ana-kod-esleri", "Ana Kod Eşleri", "/ana-kod-esleri", Icons.Material.Filled.SyncAlt, ScreenGroup.Esdegerlik, ScreenKind.Screen,
+            has => has(CatalogPermissions.EquivalenceView)),
+        new("kart-istisnalari", "Kart İstisnaları", "/kart-istisnalari", Icons.Material.Filled.RuleFolder, ScreenGroup.Esdegerlik, ScreenKind.Screen,
+            has => has(CatalogPermissions.EquivalenceView)),
+        new("esdeger-gruplari", "Eşdeğer Grupları", "/esdeger-gruplari", Icons.Material.Filled.Workspaces, ScreenGroup.Esdegerlik, ScreenKind.Screen,
+            has => has(CatalogPermissions.EquivalenceView)),
+        new("tanimsiz-ekler", "Tanımsız Ekler", "/tanimsiz-ekler", Icons.Material.Filled.HelpOutline, ScreenGroup.Esdegerlik, ScreenKind.Screen,
+            has => has(CatalogPermissions.EquivalenceView)),
+
+        // Tanımlar
+        new("lokasyonlar", "Lokasyonlar", "/lokasyonlar", Icons.Material.Filled.Store, ScreenGroup.Tanimlar, ScreenKind.Screen,
+            has => has(OrganizationPermissions.BranchesView)),
+        new("raflar", "Raflar", "/raflar", Icons.Material.Filled.ViewModule, ScreenGroup.Tanimlar, ScreenKind.Screen,
+            has => has(InventoryPermissions.BinsView)),
+        new("muhafaza-durumlari", "Muhafaza Durumları", "/muhafaza-durumlari", Icons.Material.Filled.Inventory, ScreenGroup.Tanimlar, ScreenKind.Screen,
+            has => has(InventoryPermissions.StockView)),
+        new("gerekceler", "Gerekçeler", "/gerekceler", Icons.Material.Filled.Notes, ScreenGroup.Tanimlar, ScreenKind.Screen,
+            has => has(InventoryPermissions.StockView)),
+        new("kategoriler", "Kategoriler & Özellik Şablonları", "/kategoriler", Icons.Material.Filled.AccountTree, ScreenGroup.Tanimlar, ScreenKind.Screen,
+            has => has(CatalogPermissions.ProductsView)),
+        new("kayis-profilleri", "Kayış Profilleri", "/kayis-profilleri", Icons.Material.Filled.LinearScale, ScreenGroup.Tanimlar, ScreenKind.Screen,
+            has => has(CatalogPermissions.ProductsView)),
+        new("markalar", "Markalar", "/markalar", Icons.Material.Filled.Label, ScreenGroup.Tanimlar, ScreenKind.Screen,
+            has => has(CatalogPermissions.ProductsView)),
+        new("birimler", "Birimler", "/birimler", Icons.Material.Filled.Straighten, ScreenGroup.Tanimlar, ScreenKind.Screen,
+            has => has(CatalogPermissions.ProductsView)),
+
+        // Sistem
+        new("excel", "Excel İçe Aktar", "/excel", Icons.Material.Filled.UploadFile, ScreenGroup.Sistem, ScreenKind.Screen,
+            has => ExcelMenu.ImportKeys.Any(has)),
+        new("kullanicilar", "Kullanıcılar", "/kullanicilar", Icons.Material.Filled.People, ScreenGroup.Sistem, ScreenKind.Screen,
+            has => has(IdentityPermissions.UsersView)),
+        new("kisisel-izinler", "Kişisel İzinler", "/kisisel-izinler", Icons.Material.Filled.PersonPin, ScreenGroup.Sistem, ScreenKind.Screen,
+            has => has(IdentityPermissions.UsersView)),
+        new("roller", "Roller & İzinler", "/roller", Icons.Material.Filled.Security, ScreenGroup.Sistem, ScreenKind.Screen,
+            has => has(IdentityPermissions.RolesManage)),
+        new("cihazlar", "Cihazlar", "/cihazlar", Icons.Material.Filled.Devices, ScreenGroup.Sistem, ScreenKind.Screen,
+            has => has(IdentityPermissions.DevicesView)),
+    ];
+
+    /// <summary>The entries the user may see, in catalog order.</summary>
+    public static IEnumerable<ScreenEntry> VisibleTo(Func<string, bool> has) => All.Where(entry => entry.Visible(has));
+
+    /// <summary>The groups with at least one visible entry, in the plan's order, each with its visible entries.</summary>
+    public static IReadOnlyList<(ScreenGroup Group, IReadOnlyList<ScreenEntry> Entries)> Groups(Func<string, bool> has) =>
+        [.. VisibleTo(has)
+            .GroupBy(entry => entry.Group)
+            .OrderBy(group => group.Key)
+            .Select(group => (group.Key, (IReadOnlyList<ScreenEntry>)[.. group]))];
+
+    /// <summary>The entry stored under a favorite key; null when the catalog has none (a screen removed since).</summary>
+    public static ScreenEntry? Find(string key) => All.FirstOrDefault(entry => entry.Key == key);
+
+    /// <summary>
+    /// Whether the menu link marks itself only on its own address: Raf Sayımı (<c>/sayim</c>) must not light up on Sayım
+    /// Farkları (<c>/sayim/farklar</c>), while Ayrılanlar stays lit on a reservation's page.
+    /// </summary>
+    public static bool MatchesExactly(ScreenEntry entry) =>
+        All.Any(other => other.Route.StartsWith(entry.Route + "/", StringComparison.Ordinal));
+
+    public static string GroupTitle(ScreenGroup group) => group switch
+    {
+        ScreenGroup.Stok => "Stok",
+        ScreenGroup.DepoIslemleri => "Depo işlemleri",
+        ScreenGroup.Musteri => "Müşteri",
+        ScreenGroup.Esdegerlik => "Eşdeğerlik",
+        ScreenGroup.Tanimlar => "Tanımlar",
+        _ => "Sistem",
+    };
+
+    public static string GroupIcon(ScreenGroup group) => group switch
+    {
+        ScreenGroup.Stok => Icons.Material.Filled.Warehouse,
+        ScreenGroup.DepoIslemleri => Icons.Material.Filled.SwapHoriz,
+        ScreenGroup.Musteri => Icons.Material.Filled.People,
+        ScreenGroup.Esdegerlik => Icons.Material.Filled.CompareArrows,
+        ScreenGroup.Tanimlar => Icons.Material.Filled.Category,
+        _ => Icons.Material.Filled.AdminPanelSettings,
+    };
+
+    /// <summary>Raf Sorgula needs both the bins and the stock view (issue 08).</summary>
+    public static bool CanQueryBins(Func<string, bool> has) =>
+        has(InventoryPermissions.BinsView) && has(InventoryPermissions.StockView);
+
+    /// <summary>
+    /// The stock operation pages read bins and stock (form, suggestion, shelf contents), so each also needs the bins and
+    /// the stock view; without them a custom role would open a page whose every read is refused (review 11, N2).
+    /// </summary>
+    public static bool CanOperate(Func<string, bool> has, params string[] anyOf) => CanQueryBins(has) && anyOf.Any(has);
+
+    /// <summary>Raf Sayımı: the count list and screens read bins and stock forms, so they need both views too (issue 12).</summary>
+    public static bool CanCount(Func<string, bool> has) => CanOperate(has, InventoryPermissions.CountsView);
+
+    /// <summary>Stok Giriş: a purchase or an adjustment entry (issue 11).</summary>
+    public static bool CanEnter(Func<string, bool> has) =>
+        CanOperate(has, InventoryPermissions.StockEntryCreate, InventoryPermissions.StockEntryAdjust);
+
+    /// <summary>Hızlı İşlem: any operation it offers (issue 11).</summary>
+    public static bool CanQuick(Func<string, bool> has) =>
+        CanOperate(has, InventoryPermissions.StockExitSell, InventoryPermissions.StockExitWaste, InventoryPermissions.StockExitInternalUse,
+            InventoryPermissions.DamagedMark, InventoryPermissions.StockMoveMove, InventoryPermissions.ReservationsCreate);
+
+    /// <summary>Raf Taşı / Düzelt (issue 11).</summary>
+    public static bool CanMove(Func<string, bool> has) =>
+        CanOperate(has, InventoryPermissions.StockMoveMove, InventoryPermissions.StockMoveCorrect);
+
+    /// <summary>Muhafaza Değiştir (issue 11).</summary>
+    public static bool CanChangeCondition(Func<string, bool> has) => CanOperate(has, InventoryPermissions.StockConditionChange);
+
+    /// <summary>Hasarlı / Bozuk: marking, writing off or restoring (issue 11).</summary>
+    public static bool CanDamaged(Func<string, bool> has) =>
+        CanOperate(has, InventoryPermissions.DamagedMark, InventoryPermissions.DamagedRestore, InventoryPermissions.StockExitWaste);
+
+    /// <summary>Stok Çıkış: any of its four tabs (issue 11).</summary>
+    public static bool CanExit(Func<string, bool> has) =>
+        CanOperate(has, InventoryPermissions.StockExitSell, InventoryPermissions.ReservationsCreate, InventoryPermissions.StockExitWaste,
+            InventoryPermissions.StockExitInternalUse);
+}
