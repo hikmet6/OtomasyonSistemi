@@ -107,3 +107,21 @@ GLOSSARY: Hareket, Muhafaza Durumu, Alan
   - Liste/Ayrıntılı seçimi adrese yazılmaz (ed83ef1); süzgeçler adrestedir.
 - **Devirler.** 16, 17, 18 ve T2'nin 2026-12-16 notlarında (T2 için ayrı issue dosyası yok, burada ve `execution-plan.md` Task 15 bölümünde):
   - **T2.** Transfer iki lokasyona dokunduğunda K1 ve K3 genişler (bugün bir satır iki yanda aynı lokasyon kodunu gösterir; hareketin lokasyonu iki taraflı görünürlük olmalı). Satış raporları `reporting.MovementLines` üzerine kurulur (`Sale` + `Deliver`, ters hareket işaretli karşıt, `PartyId` ile). Stok Durumu'na Kontrolde ve Tedarikte kolonları eklenir.
+
+**2026-12-16 — düzeltme turu (iki inceleme, "READY AFTER FIXES"; commit'ler `702946a..` belge commit'ine kadar; rapor `task-15-report.md` "Düzeltme turu").** Yukarıdaki notun şu maddeleri değişti:
+- **Dışa aktarım** OFFSET sayfalarını artık tek bir `SNAPSHOT` işleminde okur (`ExportSnapshot`; Reporting göçü `AllowSnapshotExports` `ALLOW_SNAPSHOT_ISOLATION ON` yapar). Dışa aktarım sürerken yazılan hareket ya da sıfırlanan bakiye satır tekrarlatmaz, satır düşürmez. Bunu sayfalar arasında satış ve giriş yapan bir test gösterir. Sınır denetimi yalnız sayar (`StockStatusQueries.ExceedsAsync`).
+- **Koşullu düzeltme 2 uygulandı.** Tek lokasyonlu okuyucuyla yapılan yeni ölçümde küçük lokasyonun ilk sayfası 300,4 ms, hareketsiz lokasyon 525,5 ms, kullanıcı listeleri 272–284 ms çıktı. Bu yüzden:
+  - `StockMovements.BranchId` eklendi; motor her harekete yazar. Inventory göçü `AddMovementBranch` var olanları ilk kalemden doldurur; tetikleyici yalnız o `UPDATE` için, aynı işlemde kapanır.
+  - İndeks: `IX_StockMovements_BranchId_CreatedAt (BranchId, CreatedAt DESC) INCLUDE (CreatedBy)`.
+  - Reporting göçü `ReadMovementBranch` view'leri bu sütuna bağlar.
+  - Yeniden ölçüm: 12,4 / 2,8 / 4,0–23,1 ms. Tablo ADR 0013'te; "lokasyon + bir ay" artık gerçekten `branchId` taşır, 10,8 ms.
+- **Geri al:** sayımdaki ya da pasif rafa takılan geri alma 409 (motorun metni). İletişim kutusu açıklamayı gerekçe adından kalan yere sınırlar (`MovementLimits.NoteRoom`, sunucuyla aynı 200). Uç testleri eklendi: sayım farkı geri alınır ve `CountResults` aynı kalır; kilit; pasif gerekçe; yalnız telefon; ayırmanın geri alınması ayırmayı kapatır; 500 kalemlik parça.
+- **Kullanıcı süzgeci** `Movements.View` ile kalır, görülen lokasyonlarla sınırlıdır; oturum adı yalnız `Identity.Users.View` ile gelir.
+- **Ekran ve dosya:**
+  - Dosyalarda "Tanım" yerine "Tam kod" yazar; üç ayrıntılı dosyaya ve ekranlara Marka eklendi.
+  - Stok Durumu/Raf İçeriği satırı Hareket Geçmişi'ni ve belge bağlantıları ayırma/sayım ekranını yalnız o izin varsa açar.
+  - Boşluklu süzgeç sayfayı bir kez yükler.
+  - Tarih 2000–2100 dışındaysa 400 döner.
+  - Raf harfi A-Z değilse kendi iletisi çıkar.
+  - Belge kodu süzgeci türü de kullanır (6,2 ms).
+- **Test:** 2504 toplam / 2492 geçer / 12 skipped / 0 başarısız.
