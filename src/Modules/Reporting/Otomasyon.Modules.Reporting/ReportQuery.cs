@@ -126,6 +126,7 @@ internal static class ReportRules
     /// <summary>
     /// A code as the catalog stores its normalized designation, for a "contains" filter: upper case without the culture
     /// (a Turkish <c>i</c> stays <c>I</c>), blanks, hyphens and dots removed, a slash kept only between two digits.
+    /// A copy of Catalog's internal <c>CodeNormalizer</c>: if that normalization changes, change this with it (review 15, N-4).
     /// </summary>
     public static string NormalizeCode(string text)
     {

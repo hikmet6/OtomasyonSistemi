@@ -107,6 +107,7 @@ GLOSSARY: Hareket, Muhafaza Durumu, Alan
   - Liste/Ayrıntılı seçimi adrese yazılmaz (ed83ef1); süzgeçler adrestedir.
 - **Devirler.** 16, 17, 18 ve T2'nin 2026-12-16 notlarında (T2 için ayrı issue dosyası yok, burada ve `execution-plan.md` Task 15 bölümünde):
   - **T2.** Transfer iki lokasyona dokunduğunda K1 ve K3 genişler (bugün bir satır iki yanda aynı lokasyon kodunu gösterir; hareketin lokasyonu iki taraflı görünürlük olmalı). Satış raporları `reporting.MovementLines` üzerine kurulur (`Sale` + `Deliver`, ters hareket işaretli karşıt, `PartyId` ile). Stok Durumu'na Kontrolde ve Tedarikte kolonları eklenir.
+  - **T2, kopya kurallar (inceleme 15 N-4 ve F-3).** Fiyatın alış maliyeti mi satış fiyatı mı olduğu iki yerde yazılıdır: `MovementRules.PriceIsCost` (motor) ve `MovementTexts.PriceIsPurchase` (rapor, K2). Fiyatı maliyet olan yeni bir tür (ör. mal kabulü) eklenirse ikisi birlikte güncellenir; yoksa rapor o türün fiyat sütununu gizler (güvenli yöne kayar, maliyet sızmaz). Aynı şekilde `ReportRules.NormalizeCode` Catalog'un iç `CodeNormalizer`'ının kopyasıdır; normalleştirme değişirse ikisi birlikte değişir. Kalıcı çözüm: tek kural Contracts'ta (`Inventory.Contracts` tür için, `Catalog.Contracts` kod için), motor ona devreder.
 
 **2026-12-16 — düzeltme turu (iki inceleme, "READY AFTER FIXES"; commit'ler `702946a..` belge commit'ine kadar; rapor `task-15-report.md` "Düzeltme turu").** Yukarıdaki notun şu maddeleri değişti:
 - **Dışa aktarım** OFFSET sayfalarını artık tek bir `SNAPSHOT` işleminde okur (`ExportSnapshot`; Reporting göçü `AllowSnapshotExports` `ALLOW_SNAPSHOT_ISOLATION ON` yapar). Dışa aktarım sürerken yazılan hareket ya da sıfırlanan bakiye satır tekrarlatmaz, satır düşürmez. Bunu sayfalar arasında satış ve giriş yapan bir test gösterir. Sınır denetimi yalnız sayar (`StockStatusQueries.ExceedsAsync`).
@@ -125,3 +126,12 @@ GLOSSARY: Hareket, Muhafaza Durumu, Alan
   - Raf harfi A-Z değilse kendi iletisi çıkar.
   - Belge kodu süzgeci türü de kullanır (6,2 ms).
 - **Test:** 2504 toplam / 2492 geçer / 12 skipped / 0 başarısız.
+
+**2026-12-16 — son düzeltmeler (yeniden inceleme "READY", tarayıcı kabulü geçti; commit'ler `b2223fe..` belge commit'ine kadar).**
+- **Muhafaza sütunu (F-1).** Stok Durumu Ayrıntılı, Raf İçeriği ve üç dosyanın (`hareket-satirlari`, `stok-bakiyeleri`, `raf-icerigi`) Muhafaza sütunu, muhafaza takipsiz kartta "—" yerine "Belirtilmemiş" yazar. Liste çipleri, Raf Sorgula ve süzgeç kutusu da böyle yazar. K3'ün kuralı yalnız Kaynak/Hedef metni içindir: orada "Belirtilmemiş" yazılmaz.
+- **Geri al iletişim kutusu.** Kısa bir gerekçede yazılan açıklama, adı daha uzun bir gerekçeye geçince sığmıyorsa "Geri al" kapalı kalır (`MovementLimits.NoteFits`, sunucunun kuralı).
+- **`AddMovementBranch`.** Doldurma betiği `SET XACT_ABORT ON` ile kendi işleminde çalışır; bir hata tetikleyicinin kapatılmasını da geri alır.
+- **Sınır testi.** Bir modülün DbContext'i listede olmayan bir şema bildirirse kırılır.
+- **Devirler.**
+  - 18'e veritabanı ayarları eklendi: `db_owner`, açık işlemler, `READ_COMMITTED_SNAPSHOT`, geri dönüş sırası.
+  - T2'ye kopya kurallar eklendi (yukarıda).
