@@ -63,41 +63,42 @@ public static class ReportTexts
     public static string DocumentMovements(DocumentKind kind, string code) =>
         $"{MovementsPath}?belgeTuru={kind}&belge={Uri.EscapeDataString(code)}";
 
-    /// <summary>Hareket Geçmişi's address for these filters and view.</summary>
-    public static string MovementAddress(MovementQuery query, bool detailed)
+    /// <summary>
+    /// Hareket Geçmişi's address for these filters. The Liste/Ayrıntılı choice is the page's own and stays out of the
+    /// address (brief default 12; 16b decides in the shared component).
+    /// </summary>
+    public static string MovementAddress(MovementQuery query)
     {
         var filters = ExcelQuery.Of(
             ("lokasyon", query.BranchId), ("baslangic", query.From), ("bitis", query.To), ("urun", query.ProductId), ("raf", query.BinId),
             ("belgeTuru", query.DocumentKind), ("belgeNo", query.DocumentId), ("belge", query.Document), ("kullanici", query.UserId),
-            ("cari", query.PartyId), ("tur", query.Kind), ("gorunum", detailed ? "ayrintili" : null));
+            ("cari", query.PartyId), ("tur", query.Kind));
         return filters is null ? MovementsPath : $"{MovementsPath}?{filters}";
     }
 
-    /// <summary>The filters and view an address names; a value it cannot read is left out.</summary>
-    public static (MovementQuery Query, bool Detailed) ReadMovementAddress(IReadOnlyDictionary<string, string> address) =>
-        (new MovementQuery(
+    /// <summary>The filters an address names; a value it cannot read is left out.</summary>
+    public static MovementQuery ReadMovementAddress(IReadOnlyDictionary<string, string> address) =>
+        new(
             Id(address, "lokasyon"), Day(address, "baslangic"), Day(address, "bitis"), Id(address, "urun"), Id(address, "raf"),
             Choice<DocumentKind>(address, "belgeTuru"), Id(address, "belgeNo"), Text(address, "belge"), Id(address, "kullanici"),
-            Id(address, "cari"), Choice<MovementKind>(address, "tur")),
-         Text(address, "gorunum") == "ayrintili");
+            Id(address, "cari"), Choice<MovementKind>(address, "tur"));
 
-    /// <summary>Stok Durumu's (or Raf İçeriği's) address for these filters and view.</summary>
-    public static string StockAddress(string path, StockReportQuery query, bool detailed)
+    /// <summary>Stok Durumu's (or Raf İçeriği's) address for these filters.</summary>
+    public static string StockAddress(string path, StockReportQuery query)
     {
         var filters = ExcelQuery.Of(
             ("lokasyon", query.BranchId), ("urun", query.ProductId), ("ara", query.Text), ("marka", query.BrandId), ("kategori", query.CategoryId),
             ("satilabilir", query.OnlyAvailable ? true : null), ("raf", query.BinId), ("alan", query.BinKind), ("muhafaza", query.ConditionId),
             ("girisBaslangic", query.ReceiptFrom), ("girisBitis", query.ReceiptTo), ("belgesiz", query.Documentless ? true : null),
-            ("harf", query.Prefix), ("gorunum", detailed ? "ayrintili" : null));
+            ("harf", query.Prefix));
         return filters is null ? path : $"{path}?{filters}";
     }
 
-    public static (StockReportQuery Query, bool Detailed) ReadStockAddress(IReadOnlyDictionary<string, string> address) =>
-        (new StockReportQuery(
+    public static StockReportQuery ReadStockAddress(IReadOnlyDictionary<string, string> address) =>
+        new(
             Id(address, "lokasyon"), Id(address, "urun"), Text(address, "ara"), Id(address, "marka"), Id(address, "kategori"),
             Text(address, "satilabilir") == "true", Id(address, "raf"), Choice<BinKind>(address, "alan"), Id(address, "muhafaza"),
-            Day(address, "girisBaslangic"), Day(address, "girisBitis"), Text(address, "belgesiz") == "true", Text(address, "harf")),
-         Text(address, "gorunum") == "ayrintili");
+            Day(address, "girisBaslangic"), Day(address, "girisBitis"), Text(address, "belgesiz") == "true", Text(address, "harf"));
 
     /// <summary>The query part of an address as name-value pairs (the last one wins), names as written.</summary>
     public static IReadOnlyDictionary<string, string> ParseQuery(string uri)

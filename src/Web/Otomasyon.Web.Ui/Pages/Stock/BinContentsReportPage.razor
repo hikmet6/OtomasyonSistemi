@@ -176,7 +176,7 @@
     /// <summary>The location is required here: the address's, else the remembered one, else the first the user may see.</summary>
     private async Task ReadAddressAsync(string uri)
     {
-        var (query, _) = ReportTexts.ReadStockAddress(ReportTexts.ParseQuery(uri));
+        var query = ReportTexts.ReadStockAddress(ReportTexts.ParseQuery(uri));
         branchId = query.BranchId is { } wanted && branches.Any(b => b.Id == wanted)
             ? wanted
             : await Location.InitialAsync([.. branches.Select(b => b.Id)], allowAll: false) ?? branches.FirstOrDefault()?.Id;
@@ -193,7 +193,7 @@
 
     /// <summary>A line opens its card's movements at this location.</summary>
     private void OpenMovements(BinContentsReportRow row) =>
-        Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: row.BranchId, ProductId: row.ProductId), detailed: false));
+        Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: row.BranchId, ProductId: row.ProductId)));
 
     private async Task BranchChangedAsync(Guid? value)
     {
@@ -225,7 +225,7 @@
 
     private async Task ApplyAsync()
     {
-        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.BinContentsPath, Query, detailed: false)).ToString();
+        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.BinContentsPath, Query)).ToString();
         Navigation.NavigateTo(written, replace: true);
         await LoadAsync();
     }

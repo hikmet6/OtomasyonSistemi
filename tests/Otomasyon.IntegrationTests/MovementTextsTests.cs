@@ -89,31 +89,30 @@ public sealed class MovementTextsTests
     {
         Assert.Equal("/hareketler?belgeTuru=Reservation&belge=AYR-000001", ReportTexts.DocumentMovements(DocumentKind.Reservation, "AYR-000001"));
 
-        var (query, detailed) = ReportTexts.ReadMovementAddress(ReportTexts.ParseQuery("/hareketler?belgeTuru=CountSession&belge=SAY-000012"));
+        var query = ReportTexts.ReadMovementAddress(ReportTexts.ParseQuery("/hareketler?belgeTuru=CountSession&belge=SAY-000012"));
 
         Assert.Equal(new MovementQuery(DocumentKind: DocumentKind.CountSession, Document: "SAY-000012"), query);
-        Assert.False(detailed);
     }
 
     [Fact]
-    public void The_movement_address_holds_every_filter_and_the_view()
+    public void The_movement_address_holds_every_filter_but_not_the_view()
     {
         var query = new MovementQuery(
             Guid.NewGuid(), new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 16), Guid.NewGuid(), Guid.NewGuid(), DocumentKind.Reservation,
             Guid.NewGuid(), "AYR-000001", Guid.NewGuid(), Guid.NewGuid(), MovementKind.Deliver);
 
-        var address = ReportTexts.MovementAddress(query, detailed: true);
-        var (read, detailed) = ReportTexts.ReadMovementAddress(ReportTexts.ParseQuery(address));
+        var address = ReportTexts.MovementAddress(query);
+        var read = ReportTexts.ReadMovementAddress(ReportTexts.ParseQuery(address));
 
         Assert.Equal(query, read);
-        Assert.True(detailed);
-        Assert.Equal("/hareketler", ReportTexts.MovementAddress(new MovementQuery(), detailed: false));
+        Assert.DoesNotContain("gorunum", address, StringComparison.Ordinal);
+        Assert.Equal("/hareketler", ReportTexts.MovementAddress(new MovementQuery()));
     }
 
     [Fact]
     public void A_value_the_address_cannot_read_is_left_out()
     {
-        var (query, _) = ReportTexts.ReadMovementAddress(
+        var query = ReportTexts.ReadMovementAddress(
             ReportTexts.ParseQuery("/hareketler?lokasyon=xyz&baslangic=16.12.2026&tur=99&belgeTuru=1&urun=&belge=%20"));
 
         Assert.Equal(new MovementQuery(), query);
@@ -132,19 +131,18 @@ public sealed class MovementTextsTests
     }
 
     [Fact]
-    public void The_stock_address_holds_every_filter_and_the_view()
+    public void The_stock_address_holds_every_filter_but_not_the_view()
     {
         var query = new StockReportQuery(
             Guid.NewGuid(), Guid.NewGuid(), "6204 2RS", Guid.NewGuid(), Guid.NewGuid(), true, Guid.NewGuid(), BinKind.Reserved, Guid.NewGuid(),
             new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30), true, "AB");
 
-        var address = ReportTexts.StockAddress(ReportTexts.StockStatusPath, query, detailed: true);
-        var (read, detailed) = ReportTexts.ReadStockAddress(ReportTexts.ParseQuery(address));
+        var address = ReportTexts.StockAddress(ReportTexts.StockStatusPath, query);
+        var read = ReportTexts.ReadStockAddress(ReportTexts.ParseQuery(address));
 
         Assert.StartsWith("/stok-durumu?", address, StringComparison.Ordinal);
         Assert.Equal(query, read);
-        Assert.True(detailed);
-        Assert.Equal("/raf-icerigi", ReportTexts.StockAddress(ReportTexts.BinContentsPath, new StockReportQuery(), detailed: false));
+        Assert.Equal("/raf-icerigi", ReportTexts.StockAddress(ReportTexts.BinContentsPath, new StockReportQuery()));
     }
 
     [Fact]

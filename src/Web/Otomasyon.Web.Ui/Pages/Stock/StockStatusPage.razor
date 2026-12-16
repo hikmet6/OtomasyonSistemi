@@ -302,8 +302,7 @@ else
     private async Task ReadAddressAsync(string uri)
     {
         var address = ReportTexts.ParseQuery(uri);
-        var (query, view) = ReportTexts.ReadStockAddress(address);
-        detailed = view;
+        var query = ReportTexts.ReadStockAddress(address);
         branchId = query.BranchId is { } wanted && branches.Any(b => b.Id == wanted) ? wanted : null;
         if (address.Count == 0)
         {
@@ -342,7 +341,7 @@ else
 
     /// <summary>A row opens the card's movements at its location.</summary>
     private void OpenMovements(Guid card, Guid branch) =>
-        Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: branch, ProductId: card), detailed: false));
+        Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: branch, ProductId: card)));
 
     private async Task ViewChangedAsync(bool value)
     {
@@ -432,7 +431,7 @@ else
 
     private async Task ApplyAsync()
     {
-        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.StockStatusPath, Query, detailed)).ToString();
+        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.StockStatusPath, Query)).ToString();
         Navigation.NavigateTo(written, replace: true);
         await LoadAsync();
     }
