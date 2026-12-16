@@ -39,7 +39,7 @@ public sealed class MovementHistoryTests(OtomasyonApiFactory factory) : IClassFi
         var reserved = list.Items[0];
         Assert.Equal(($"Ayırma · {reservation.Reservation.Header.Code}", $"/ayrilanlar/{reservation.Reservation.Header.Id}", (int)DocumentKind.Reservation),
             (reserved.Document, reserved.DocumentLink, reserved.DocumentKind));
-        Assert.Equal("Stok Giriş", list.Items[2].KindName);
+        Assert.Equal("Stok girişi", list.Items[2].KindName);
         Assert.InRange(list.Items[2].CreatedAt, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(1));
     }
 

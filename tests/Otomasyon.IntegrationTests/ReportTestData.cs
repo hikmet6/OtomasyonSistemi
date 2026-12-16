@@ -24,6 +24,21 @@ internal static class ReportTestData
     public static Task<MovementList> MovementsAsync(this HttpClient client, string query = "") =>
         client.ReportAsync<MovementList>("/reports/movements" + query);
 
+    public static Task<MovementLineList> MovementLinesAsync(this HttpClient client, string query = "") =>
+        client.ReportAsync<MovementLineList>("/reports/movement-lines" + query);
+
+    public static Task<MovementDetail> MovementAsync(this HttpClient client, Guid id, string query = "") =>
+        client.ReportAsync<MovementDetail>($"/reports/movements/{id}" + query);
+
+    /// <summary>The answer's text as it went over the wire, for the leak checks (K2).</summary>
+    public static async Task<string> TextAsync(this HttpClient client, string url)
+    {
+        using var response = await client.GetAsync("/api" + url, Ct);
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{url}: {(int)response.StatusCode} {text}");
+        return text;
+    }
+
     /// <summary>The status and the one field (400) or title (403, 404) of a refused report.</summary>
     public static async Task<(HttpStatusCode Status, string? Field, string? Message)> RefusedAsync(this HttpClient client, string url)
     {

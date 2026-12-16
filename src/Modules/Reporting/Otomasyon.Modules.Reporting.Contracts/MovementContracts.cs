@@ -54,3 +54,75 @@ public static class ReportLimits
     /// <summary>Longest document code the document filter takes.</summary>
     public const int MaxDocumentLength = 20;
 }
+
+/// <summary>
+/// A price as a report shows it: the amount, its currency (TRY unless said) and the rate of a foreign currency. Only the
+/// holder of the right permission ever receives one (K2); for anybody else the field is not in the answer at all.
+/// </summary>
+public sealed record ReportPrice(decimal Amount, string Currency, decimal? Rate);
+
+/// <summary>
+/// One ledger line of Hareket Geçmişi's Ayrıntılı Liste and of a movement's detail (issue 15): the movement's who, when
+/// and document, the card, the quantity in base units and as entered (<see cref="QuantityText"/>: "2 Koli (= 24 Adet)"),
+/// and where from and where to (<see cref="Source"/> → <see cref="Target"/>: "AA01 · DEPO1 · Kutulu", "—" for none).
+/// <see cref="PurchasePrice"/> is an entry's or opening's line price, for <c>Inventory.Cost.View</c> only;
+/// <see cref="SalePrice"/> a sale's, for <c>Inventory.Price.View</c> only; <see cref="UnitCost"/> the batch's cost, for
+/// <c>Inventory.Cost.View</c> only. None of them is ever written for anybody else,
+/// nor on a reversal's line.
+/// </summary>
+public sealed record MovementLineRow(
+    Guid MovementId,
+    int LineNo,
+    DateTimeOffset CreatedAt,
+    int Kind,
+    string KindName,
+    string? Reason,
+    Guid? UserId,
+    string? UserName,
+    Guid? PartyId,
+    string? PartyCode,
+    string? PartyName,
+    int DocumentKind,
+    Guid DocumentId,
+    string Document,
+    string? DocumentLink,
+    Guid? BranchId,
+    string? BranchCode,
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    decimal Quantity,
+    string BaseUnit,
+    decimal? EnteredQuantity,
+    string? EnteredUnit,
+    string QuantityText,
+    Guid? FromBinId,
+    string Source,
+    Guid? ToBinId,
+    string Target,
+    string? Condition,
+    DateOnly? ReceiptDate,
+    string? LotNo,
+    Guid? ReversesMovementId,
+    Guid? ReversedByMovementId)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReportPrice? PurchasePrice { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReportPrice? SalePrice { get; init; }
+
+    /// <summary>The cost of the line's batch (<c>Batch.UnitCost</c>), for <c>Inventory.Cost.View</c> only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReportPrice? UnitCost { get; init; }
+}
+
+/// <summary>A page of ledger lines, the latest movement first and its lines in order; the total is capped like <see cref="MovementList"/>'s.</summary>
+public sealed record MovementLineList(IReadOnlyList<MovementLineRow> Items, int Total, bool TotalIsCapped);
+
+/// <summary>
+/// One movement with a page of its lines (an opening part has 500): <see cref="LineTotal"/> is how many it has.
+/// <see cref="CanReverse"/>: the caller may reverse it here and now (the permission, İşlem access at its location, not a
+/// reversal, not reversed yet).
+/// </summary>
+public sealed record MovementDetail(MovementRow Header, IReadOnlyList<MovementLineRow> Lines, int LineTotal, bool CanReverse);

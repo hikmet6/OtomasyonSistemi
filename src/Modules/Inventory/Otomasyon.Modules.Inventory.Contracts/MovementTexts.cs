@@ -19,18 +19,18 @@ public static class MovementTexts
 
     public static string KindName(MovementKind kind) => kind switch
     {
-        MovementKind.Receipt => "Stok Giriş",
+        MovementKind.Receipt => "Stok girişi",
         MovementKind.OpeningBalance => "Açılış stoğu",
         MovementKind.Sale => "Satış",
         MovementKind.Waste => "Fire",
         MovementKind.InternalUse => "İç kullanım",
-        MovementKind.Move => "Raf Taşı",
-        MovementKind.Correction => "Raf Düzelt",
-        MovementKind.ConditionChange => "Muhafaza Değiştir",
-        MovementKind.MarkDamaged => "Hasarlıya al",
-        MovementKind.RestoreFromDamaged => "Hasarlıdan rafa geri al",
-        MovementKind.Reserve => "Ayır",
-        MovementKind.Unreserve => "Rafa geri al",
+        MovementKind.Move => "Raf taşıma",
+        MovementKind.Correction => "Raf düzeltme",
+        MovementKind.ConditionChange => "Muhafaza değişikliği",
+        MovementKind.MarkDamaged => "Hasarlıya alma",
+        MovementKind.RestoreFromDamaged => "Hasarlıdan dönüş",
+        MovementKind.Reserve => "Ayırma",
+        MovementKind.Unreserve => "Rafa geri alma",
         MovementKind.Deliver => "Teslim",
         MovementKind.CountAdjustment => "Sayım farkı",
         MovementKind.Reversal => "Ters hareket",
@@ -123,6 +123,12 @@ public static class MovementTexts
             ? $"{Join(Number(entered), enteredUnit)} (= {inBase})"
             : inBase;
     }
+
+    /// <summary>Whether a line's price is what was paid for the goods (an entry, an opening): the purchase price (K2).</summary>
+    public static bool PriceIsPurchase(MovementKind kind) => kind is MovementKind.Receipt or MovementKind.OpeningBalance;
+
+    /// <summary>Whether a line's price is what the goods were sold for (a sale, an internal use, a delivery): the sale price (K2).</summary>
+    public static bool PriceIsSale(MovementKind kind) => kind is MovementKind.Sale or MovementKind.InternalUse or MovementKind.Deliver;
 
     /// <summary>A quantity the Turkish way, with at most three decimals: 1,5.</summary>
     public static string Number(decimal value) => value.ToString("0.###", Turkish);

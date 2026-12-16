@@ -160,25 +160,8 @@ internal static class MovementRules
             _ => null,
         };
 
-    public static string KindName(MovementKind kind) => kind switch
-    {
-        MovementKind.Receipt => "Stok girişi",
-        MovementKind.OpeningBalance => "Açılış stoğu",
-        MovementKind.Sale => "Satış",
-        MovementKind.Waste => "Fire",
-        MovementKind.InternalUse => "İç kullanım",
-        MovementKind.Move => "Raf taşıma",
-        MovementKind.Correction => "Raf düzeltme",
-        MovementKind.ConditionChange => "Muhafaza değişikliği",
-        MovementKind.MarkDamaged => "Hasarlıya alma",
-        MovementKind.RestoreFromDamaged => "Hasarlıdan dönüş",
-        MovementKind.Reserve => "Ayırma",
-        MovementKind.Unreserve => "Rafa geri alma",
-        MovementKind.Deliver => "Teslim",
-        MovementKind.CountAdjustment => "Sayım farkı",
-        MovementKind.Reversal => "Ters hareket",
-        _ => "Hareket",
-    };
+    /// <summary>The kind's name as the screens and reports say it (one list, <see cref="MovementTexts"/>).</summary>
+    public static string KindName(MovementKind kind) => System.Enum.IsDefined(kind) ? MovementTexts.KindName(kind) : "Hareket";
 
     private static string PlaceName(BinKind kind) => kind == BinKind.Shelf ? "raftan" : $"{AreaName(kind)} alanından";
 

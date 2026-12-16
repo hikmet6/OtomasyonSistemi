@@ -1,5 +1,7 @@
 using System.Globalization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -10,16 +12,27 @@ using Otomasyon.Modules.Reporting.Persistence;
 namespace Otomasyon.Modules.Reporting.Movements;
 
 /// <summary>
-/// Hareket Geçmişi (issue 15): the movements at the locations the user may see, the latest first. Each read has two
-/// steps (K8): a thin page of keys over the filters, then the details of that page alone (names of users, parties and
-/// locations from the modules' contracts, cards from the catalog), so a deep page or the Excel file's long run costs
-/// the keys only. A constant number of queries per page.
+/// Hareket Geçmişi (issue 15): the movements at the locations the user may see, the latest first, as a list of
+/// movements (Liste), of ledger lines (Ayrıntılı Liste) or one movement with its lines. Each read has two steps (K8): a
+/// thin page of keys over the filters, then the details of that page alone (names of users, parties and locations from
+/// the modules' contracts, cards from the catalog), so a deep page or the Excel file's long run costs the keys only. A
+/// constant number of queries per page. Prices follow K2: filled only for the holder of the permission, never on a
+/// reversal's line, never in the Liste.
 /// </summary>
-internal sealed partial class MovementQueries(
-    ReportingDbContext db, ReportAccess access, IUserDirectory users, IPartyDirectory parties, IProductCatalog catalog)
+internal sealed class MovementQueries(
+    ReportingDbContext db,
+    ReportAccess access,
+    IUserDirectory users,
+    IPartyDirectory parties,
+    IProductCatalog catalog,
+    IImportPermissions permissions)
 {
     /// <summary>How many lines of a movement the list names; the rest is "+n kalem".</summary>
     public const int SummaryLines = 3;
+
+    public const string NotFoundMessage = "Hareket bulunamadı.";
+
+    private const string DefaultCurrency = "TRY";
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
@@ -44,6 +57,67 @@ internal sealed partial class MovementQueries(
             .Select(m => m.MovementId)
             .ToListAsync(cancellationToken);
         return new MovementList(await RowsAsync(ids, cancellationToken), Math.Min(counted, ReportLimits.MovementTotalCap), counted > ReportLimits.MovementTotalCap);
+    }
+
+    /// <summary>Ayrıntılı Liste: one row per ledger line; the card and bin filters keep lines, not whole movements.</summary>
+    public async Task<MovementLineList> LinesAsync(ReportQuery query, CancellationToken cancellationToken, int maxTake = ReportLimits.MaxTake)
+    {
+        var filter = MovementFilter.Read(query);
+        var (skip, take) = query.Page(maxTake);
+        var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
+        var lines = await LinesAsync(filter, scope, cancellationToken);
+        if (lines is null)
+        {
+            return new MovementLineList([], 0, false);
+        }
+
+        var counted = await lines.Take(ReportLimits.MovementTotalCap + 1).CountAsync(cancellationToken);
+        var ids = await lines
+            .OrderByDescending(l => l.CreatedAt)
+            .ThenByDescending(l => l.MovementId)
+            .ThenBy(l => l.LineNo)
+            .Skip(skip)
+            .Take(take)
+            .Select(l => l.LineId)
+            .ToListAsync(cancellationToken);
+        var records = await db.MovementLines.Where(l => ids.Contains(l.LineId)).ToDictionaryAsync(l => l.LineId, cancellationToken);
+        return new MovementLineList(
+            await LineRowsAsync([.. ids.Where(records.ContainsKey).Select(id => records[id])], cancellationToken),
+            Math.Min(counted, ReportLimits.MovementTotalCap),
+            counted > ReportLimits.MovementTotalCap);
+    }
+
+    /// <summary>One movement and a page of its lines, if it is at a location the user may see (else 403; 404 when it is not there).</summary>
+    public async Task<MovementDetail> DetailAsync(Guid id, ReportQuery query, CancellationToken cancellationToken)
+    {
+        var (skip, take) = query.Page();
+        var found = await db.Movements
+            .Where(m => m.MovementId == id)
+            .Select(m => new { m.BranchId, m.Kind, m.ReversedByMovementId, m.LineCount })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new ReportRefusedException(StatusCodes.Status404NotFound, NotFoundMessage, "id");
+        var scope = await access.ScopeAsync(null, cancellationToken);
+        if (!scope.All && (found.BranchId is not { } at || !scope.Branches.Contains(at)))
+        {
+            throw new ReportRefusedException(StatusCodes.Status403Forbidden, ReportRules.NoStockAccessMessage, "id");
+        }
+
+        var records = await db.MovementLines
+            .Where(l => l.MovementId == id)
+            .OrderBy(l => l.LineNo)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+        var canReverse = found.Kind != MovementKind.Reversal
+            && found.ReversedByMovementId is null
+            && found.BranchId is { } branch
+            && await permissions.HasAsync(InventoryPermissions.MovementsReverse, cancellationToken)
+            && await access.CanOperateAsync(branch, cancellationToken);
+        return new MovementDetail(
+            (await RowsAsync([id], cancellationToken)).Single(),
+            await LineRowsAsync(records, cancellationToken),
+            found.LineCount,
+            canReverse);
     }
 
     /// <summary>The users who wrote a movement at a location the caller may see, by name: the user filter's choices.</summary>
@@ -76,7 +150,8 @@ internal sealed partial class MovementQueries(
     /// </summary>
     private async Task<IQueryable<MovementRecord>?> HeadersAsync(MovementFilter filter, ReportScope scope, CancellationToken cancellationToken)
     {
-        if (scope.None)
+        var documents = await DocumentsAsync(filter, cancellationToken);
+        if (scope.None || documents is { Count: 0 })
         {
             return null;
         }
@@ -103,13 +178,8 @@ internal sealed partial class MovementQueries(
             query = query.Where(m => db.MovementLines.Any(l => l.MovementId == m.MovementId && (l.FromBinId == binId || l.ToBinId == binId)));
         }
 
-        if (await DocumentsAsync(filter, cancellationToken) is { } documents)
+        if (documents is not null)
         {
-            if (documents.Count == 0)
-            {
-                return null;
-            }
-
             var documentIds = documents.Select(d => d.Id).ToList();
             query = query.Where(m => documentIds.Contains(m.DocumentId));
         }
@@ -152,11 +222,86 @@ internal sealed partial class MovementQueries(
         return query;
     }
 
+    /// <summary>The ledger lines the filters keep, at the visible locations; the same filters as <see cref="HeadersAsync"/>, card and bin on the line itself.</summary>
+    private async Task<IQueryable<MovementLineRecord>?> LinesAsync(MovementFilter filter, ReportScope scope, CancellationToken cancellationToken)
+    {
+        var documents = await DocumentsAsync(filter, cancellationToken);
+        if (scope.None || documents is { Count: 0 })
+        {
+            return null;
+        }
+
+        IQueryable<MovementLineRecord> query = db.MovementLines;
+        if (!scope.All)
+        {
+            var visible = scope.Nullable;
+            query = query.Where(l => visible.Contains(l.BranchId));
+        }
+
+        if (filter.BranchId is { } branchId)
+        {
+            query = query.Where(l => l.BranchId == branchId);
+        }
+
+        if (filter.ProductId is { } productId)
+        {
+            query = query.Where(l => l.ProductId == productId);
+        }
+
+        if (filter.BinId is { } binId)
+        {
+            query = query.Where(l => l.FromBinId == binId || l.ToBinId == binId);
+        }
+
+        if (documents is not null)
+        {
+            var documentIds = documents.Select(d => d.Id).ToList();
+            query = query.Where(l => documentIds.Contains(l.DocumentId));
+        }
+
+        if (filter.DocumentKind is { } documentKind)
+        {
+            query = query.Where(l => l.DocumentKind == documentKind);
+        }
+
+        if (filter.DocumentId is { } documentId)
+        {
+            query = query.Where(l => l.DocumentId == documentId);
+        }
+
+        if (filter.UserId is { } userId)
+        {
+            query = query.Where(l => l.CreatedBy == userId);
+        }
+
+        if (filter.PartyId is { } partyId)
+        {
+            query = query.Where(l => l.PartyId == partyId);
+        }
+
+        if (filter.Kind is { } kind)
+        {
+            query = query.Where(l => l.Kind == kind);
+        }
+
+        if (filter.Start is { } start)
+        {
+            query = query.Where(l => l.CreatedAt >= start);
+        }
+
+        if (filter.End is { } end)
+        {
+            query = query.Where(l => l.CreatedAt < end);
+        }
+
+        return query;
+    }
+
     /// <summary>The documents a typed code names (K4), looked up in <c>reporting.Documents</c>; null when no code was typed.</summary>
     private async Task<List<DocumentRecord>?> DocumentsAsync(MovementFilter filter, CancellationToken cancellationToken) =>
         filter.DocumentCode is not { } code ? null : await db.Documents.Where(d => d.Code == code).ToListAsync(cancellationToken);
 
-    /// <summary>The page's rows, in the order of <paramref name="ids"/>.</summary>
+    /// <summary>The page's movements, in the order of <paramref name="ids"/>.</summary>
     private async Task<List<MovementRow>> RowsAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
     {
         if (ids.Count == 0)
@@ -171,9 +316,7 @@ internal sealed partial class MovementQueries(
             .ToListAsync(cancellationToken);
         var products = await catalog.FindManyAsync([.. firstLines.Select(l => l.ProductId).Distinct()], cancellationToken);
         var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
-        var names = await users.FindManyAsync([.. headers.Values.Select(m => m.CreatedBy).OfType<Guid>().Distinct()], cancellationToken);
-        var partyNames = await parties.FindManyAsync([.. headers.Values.Select(m => m.PartyId).OfType<Guid>().Distinct()], cancellationToken);
-        var codes = await access.CodesAsync(cancellationToken);
+        var names = await NamesAsync(headers.Values.Select(m => m.CreatedBy), headers.Values.Select(m => m.PartyId), cancellationToken);
         var linesOf = firstLines.ToLookup(l => l.MovementId);
 
         return [.. ids.Where(headers.ContainsKey).Select(id =>
@@ -189,8 +332,7 @@ internal sealed partial class MovementQueries(
                 summary += $" +{m.LineCount - SummaryLines} kalem";
             }
 
-            var user = m.CreatedBy is { } by ? names.GetValueOrDefault(by) : null;
-            var party = m.PartyId is { } partyId ? partyNames.GetValueOrDefault(partyId) : null;
+            var party = names.Party(m.PartyId);
             return new MovementRow(
                 m.MovementId,
                 m.CreatedAt,
@@ -199,7 +341,7 @@ internal sealed partial class MovementQueries(
                 m.Reason,
                 m.Note,
                 m.CreatedBy,
-                user?.FullName,
+                names.User(m.CreatedBy),
                 m.PartyId,
                 party?.Code,
                 party?.Name,
@@ -208,11 +350,102 @@ internal sealed partial class MovementQueries(
                 MovementTexts.DocumentLabel(m.DocumentKind, m.DocumentId, m.DocumentCode),
                 MovementTexts.DocumentLink(m.DocumentKind, m.DocumentId),
                 m.BranchId,
-                m.BranchId is { } branch ? codes.GetValueOrDefault(branch) : null,
+                names.Branch(m.BranchId),
                 m.LineCount,
                 summary,
                 m.ReversesMovementId,
                 m.ReversedByMovementId);
         })];
+    }
+
+    /// <summary>The page's ledger lines, in the given order, with the prices the caller may see (K2).</summary>
+    private async Task<List<MovementLineRow>> LineRowsAsync(IReadOnlyList<MovementLineRecord> records, CancellationToken cancellationToken)
+    {
+        if (records.Count == 0)
+        {
+            return [];
+        }
+
+        var products = await catalog.FindManyAsync([.. records.Select(l => l.ProductId).Distinct()], cancellationToken);
+        var units = await catalog.GetUnitNamesAsync(
+            [.. products.Values.Select(p => p.BaseUnitId).Concat(records.Select(l => l.EnteredUnitId).OfType<Guid>()).Distinct()], cancellationToken);
+        var names = await NamesAsync(records.Select(l => l.CreatedBy), records.Select(l => l.PartyId), cancellationToken);
+        var seesCost = await permissions.HasAsync(InventoryPermissions.CostView, cancellationToken);
+        var seesPrice = await permissions.HasAsync(InventoryPermissions.PriceView, cancellationToken);
+
+        return [.. records.Select(l =>
+        {
+            var card = products.GetValueOrDefault(l.ProductId);
+            var baseUnit = card is null ? string.Empty : units.GetValueOrDefault(card.BaseUnitId) ?? string.Empty;
+            var enteredUnit = l.EnteredUnitId is { } unitId ? units.GetValueOrDefault(unitId) : null;
+            var branch = names.Branch(l.BranchId);
+            var party = names.Party(l.PartyId);
+            var priced = l.Kind != MovementKind.Reversal;
+            var condition = l.ToBinId is not null
+                ? (l.ToConditionUnspecified == true ? null : l.ToConditionName)
+                : (l.FromConditionUnspecified == true ? null : l.FromConditionName);
+            return new MovementLineRow(
+                l.MovementId,
+                l.LineNo,
+                l.CreatedAt,
+                (int)l.Kind,
+                MovementTexts.KindName(l.Kind),
+                l.Reason,
+                l.CreatedBy,
+                names.User(l.CreatedBy),
+                l.PartyId,
+                party?.Code,
+                party?.Name,
+                (int)l.DocumentKind,
+                l.DocumentId,
+                MovementTexts.DocumentLabel(l.DocumentKind, l.DocumentId, l.DocumentCode),
+                MovementTexts.DocumentLink(l.DocumentKind, l.DocumentId),
+                l.BranchId,
+                branch,
+                l.ProductId,
+                card?.InternalCode ?? string.Empty,
+                card?.Designation ?? string.Empty,
+                l.Quantity,
+                baseUnit,
+                l.EnteredQuantity,
+                enteredUnit,
+                MovementTexts.Quantity(l.Quantity, baseUnit, l.EnteredQuantity, enteredUnit),
+                l.FromBinId,
+                MovementTexts.Place(l.FromBinCode, l.FromBinKind, branch, l.FromConditionName, l.FromConditionUnspecified == true, l.FromDocumentKind, l.FromDocumentId, l.FromDocumentCode),
+                l.ToBinId,
+                MovementTexts.Place(l.ToBinCode, l.ToBinKind, branch, l.ToConditionName, l.ToConditionUnspecified == true, l.ToDocumentKind, l.ToDocumentId, l.ToDocumentCode),
+                condition,
+                l.ReceiptDate,
+                l.LotNo,
+                l.ReversesMovementId,
+                l.ReversedByMovementId)
+            {
+                PurchasePrice = priced && seesCost && MovementTexts.PriceIsPurchase(l.Kind) ? Price(l.UnitPrice, l.PriceCurrency, l.PriceRate) : null,
+                SalePrice = priced && seesPrice && MovementTexts.PriceIsSale(l.Kind) ? Price(l.UnitPrice, l.PriceCurrency, l.PriceRate) : null,
+                UnitCost = priced && seesCost ? Price(l.BatchUnitCost, l.BatchCostCurrency, l.BatchCostRate) : null,
+            };
+        })];
+    }
+
+    private static ReportPrice? Price(decimal? amount, string? currency, decimal? rate) =>
+        amount is { } value ? new ReportPrice(value, string.IsNullOrEmpty(currency) ? DefaultCurrency : currency, rate) : null;
+
+    /// <summary>The names a page shows, each set asked of its module once.</summary>
+    private async Task<PageNames> NamesAsync(IEnumerable<Guid?> userIds, IEnumerable<Guid?> partyIds, CancellationToken cancellationToken) =>
+        new(
+            await users.FindManyAsync([.. userIds.OfType<Guid>().Distinct()], cancellationToken),
+            await parties.FindManyAsync([.. partyIds.OfType<Guid>().Distinct()], cancellationToken),
+            await access.CodesAsync(cancellationToken));
+
+    private sealed record PageNames(
+        IReadOnlyDictionary<Guid, UserReference> Users,
+        IReadOnlyDictionary<Guid, PartyReference> Parties,
+        IReadOnlyDictionary<Guid, string> Branches)
+    {
+        public string? User(Guid? id) => id is { } key ? Users.GetValueOrDefault(key)?.FullName : null;
+
+        public PartyReference? Party(Guid? id) => id is { } key ? Parties.GetValueOrDefault(key) : null;
+
+        public string? Branch(Guid? id) => id is { } key ? Branches.GetValueOrDefault(key) : null;
     }
 }

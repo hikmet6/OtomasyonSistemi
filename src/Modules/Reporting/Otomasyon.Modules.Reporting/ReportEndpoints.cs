@@ -21,6 +21,10 @@ internal static class ReportEndpoints
             AnswerAsync(() => queries.ListAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(movements);
         api.MapGet("/reports/movements/users", (MovementQueries queries, CancellationToken cancellationToken) =>
             AnswerAsync(() => queries.UsersAsync(cancellationToken))).RequireAuthorization(movements);
+        api.MapGet("/reports/movements/{id:guid}", (Guid id, HttpRequest request, MovementQueries queries, CancellationToken cancellationToken) =>
+            AnswerAsync(() => queries.DetailAsync(id, ReportQuery.From(request), cancellationToken))).RequireAuthorization(movements);
+        api.MapGet("/reports/movement-lines", (HttpRequest request, MovementQueries queries, CancellationToken cancellationToken) =>
+            AnswerAsync(() => queries.LinesAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(movements);
     }
 
     private static async Task<IResult> AnswerAsync<T>(Func<Task<T>> read)
