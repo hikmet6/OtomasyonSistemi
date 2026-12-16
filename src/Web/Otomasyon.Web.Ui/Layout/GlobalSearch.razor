@@ -1,0 +1,139 @@
+@implements IDisposable
+@inject ISearchClient Search
+@inject NavigationManager Navigation
+
+@* The top bar's search (issue 16b, K6 a), on Ürün Ara's box: while typing it suggests up to five screens the user can
+   see and, with the product view, the first cards; Enter goes where SearchRoute says (a shelf label to Raf Sorgula, a
+   screen title to the screen, anything else to Ürün Ara with the detail of a single card). *@
+<div class="global-search">
+    <ProductSearchBox Text="@text" Placeholder="@Placeholder" AutoFocus="@AutoFocus" OnSearch="TypedAsync" OnEnter="EnterAsync" Class="global-search-box" />
+    <MudPopover Open="@Open" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" RelativeWidth="DropdownWidth.Relative"
+                Class="global-search-list" Fixed="false">
+        <MudList T="string" Dense="true">
+            @if (screens.Count > 0)
+            {
+                <MudListSubheader>Ekranlar</MudListSubheader>
+                @foreach (var screen in screens)
+                {
+                    <MudListItem T="string" Icon="@screen.Icon" OnClick="() => Go(screen.Route)">@screen.Title</MudListItem>
+                }
+            }
+            @if (cards.Count > 0)
+            {
+                <MudListSubheader>Ürünler</MudListSubheader>
+                @foreach (var card in cards)
+                {
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.Inventory2" OnClick="() => Go(SearchRoute.ProductUrl(card.InternalCode))">
+                        <b>@card.Designation</b> <span class="mud-text-secondary">@card.InternalCode · @card.BrandName</span>
+                    </MudListItem>
+                }
+            }
+            @if (canSearchProducts && text.Trim().Length >= 2)
+            {
+                <MudListItem T="string" Icon="@Icons.Material.Filled.Search" OnClick="() => Go(SearchRoute.ProductUrl(text.Trim()))">
+                    Ürün Ara'da ara: “@text.Trim()”
+                </MudListItem>
+            }
+        </MudList>
+    </MudPopover>
+    <MudOverlay Visible="@Open" OnClick="Close" AutoClose="true" />
+</div>
+
+@code {
+    private const int MaxCards = 5;
+
+    private string text = string.Empty;
+    private IReadOnlyList<ScreenEntry> screens = [];
+    private List<SearchCard> cards = [];
+    private CancellationTokenSource? running;
+    private bool canSearchProducts;
+    private bool canQueryBins;
+    private Func<string, bool> has = _ => false;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [Parameter]
+    public bool AutoFocus { get; set; }
+
+    /// <summary>Raised after the search went somewhere (the phone closes its search field).</summary>
+    [Parameter]
+    public EventCallback OnDone { get; set; }
+
+    private bool Open => text.Trim().Length > 0 && (screens.Count > 0 || cards.Count > 0 || canSearchProducts && text.Trim().Length >= 2);
+
+    private string Placeholder => canSearchProducts ? "Ara: ürün, barkod, raf etiketi, ekran" : "Ekran ara";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = (await AuthState).User;
+        has = user.HasPermission;
+        canSearchProducts = user.HasPermission(CatalogPermissions.ProductsView);
+        canQueryBins = Otomasyon.Web.Ui.Navigation.ScreenCatalog.CanQueryBins(user.HasPermission);
+    }
+
+    private IEnumerable<ScreenEntry> Visible => Otomasyon.Web.Ui.Navigation.ScreenCatalog.VisibleTo(has);
+
+    private async Task TypedAsync(string value)
+    {
+        text = value;
+        screens = SearchRoute.Suggest(value, Visible);
+        Cancel();
+        cards = [];
+        if (!canSearchProducts || value.Trim().Length < 2 || BinLabel.TryParse(value, out _, out _))
+        {
+            return;
+        }
+
+        var mine = running = new CancellationTokenSource();
+        try
+        {
+            var result = await Search.SearchAsync(new SearchQuery(value, Take: MaxCards), mine.Token);
+            if (!mine.IsCancellationRequested && result.Succeeded)
+            {
+                cards = [.. (result.Value!.Resolved?.Cards ?? [])
+                    .Concat(result.Value.Groups.SelectMany(g => g.Layers).SelectMany(l => l.Cards))
+                    .DistinctBy(c => c.Id)
+                    .Take(MaxCards)];
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer text took over.
+        }
+    }
+
+    private async Task EnterAsync(string value)
+    {
+        if (SearchRoute.For(value, Visible, canSearchProducts, canQueryBins) is { } route)
+        {
+            await GoAsync(route);
+        }
+    }
+
+    private void Go(string route) => _ = GoAsync(route);
+
+    private async Task GoAsync(string route)
+    {
+        Close();
+        Navigation.NavigateTo(route);
+        await OnDone.InvokeAsync();
+    }
+
+    private void Close()
+    {
+        Cancel();
+        text = string.Empty;
+        screens = [];
+        cards = [];
+    }
+
+    private void Cancel()
+    {
+        running?.Cancel();
+        running?.Dispose();
+        running = null;
+    }
+
+    public void Dispose() => Cancel();
+}

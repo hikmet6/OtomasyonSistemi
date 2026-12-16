@@ -1,0 +1,40 @@
+@implements IDisposable
+@inject ShellLocation Shell
+
+@* The top bar's location (issue 16b, K6 c): where the screens start and what Bekleyen İşler counts. Hidden without the
+   stock view. Screens already open keep their own selector (Denetleyici kararı 5). *@
+@if (Shell.Branches.Count > 0)
+{
+    <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" aria-label="Lokasyon seç">
+        <ActivatorContent Context="menu">
+            <MudButton Color="Color.Inherit" StartIcon="@Icons.Material.Filled.Store" EndIcon="@Icons.Material.Filled.ArrowDropDown"
+                       Class="location-picker" title="Açılan ekranlar bu lokasyonla başlar" OnClick="@(e => menu.ToggleAsync(e))">
+                @(Compact ? Shell.ShortTitle : Shell.Title)
+            </MudButton>
+        </ActivatorContent>
+        <ChildContent>
+            <MudText Typo="Typo.caption" Class="px-4 pt-2 d-block mud-text-secondary">Açılan ekranlar bu lokasyonla başlar</MudText>
+            <MudMenuItem OnClick="() => Shell.ChooseAsync(null)" Icon="@(Shell.Current is null ? Icons.Material.Filled.Check : null)">
+                @ShellLocation.AllLocations
+            </MudMenuItem>
+            @foreach (var branch in Shell.Branches)
+            {
+                <MudMenuItem OnClick="() => Shell.ChooseAsync(branch.BranchId)" Icon="@(Shell.Current == branch.BranchId ? Icons.Material.Filled.Check : null)">
+                    @branch.Name (@branch.Code)
+                </MudMenuItem>
+            }
+        </ChildContent>
+    </MudMenu>
+}
+
+@code {
+    /// <summary>The phone's top bar shows the location's code only.</summary>
+    [Parameter]
+    public bool Compact { get; set; }
+
+    protected override void OnInitialized() => Shell.Changed += Redraw;
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Shell.Changed -= Redraw;
+}

@@ -1,0 +1,49 @@
+@implements IDisposable
+@inject PendingWork Pending
+
+@* The bell (issue 16b, K6 d): its badge is Bekleyen İşler's total, its list the same rows with their links. Nothing is
+   stored or marked read here; issue 17 makes it live. *@
+<MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" aria-label="@PendingTexts.Title">
+    <ActivatorContent Context="menu">
+        <MudBadge Content="@Pending.Total" Visible="@(Pending.Total > 0)" Color="Color.Error" Overlap="true" Max="99">
+            <MudIconButton Icon="@Icons.Material.Filled.Notifications" Color="Color.Inherit" aria-label="@BellLabel" OnClick="@(e => menu.ToggleAsync(e))" />
+        </MudBadge>
+    </ActivatorContent>
+    <ChildContent>
+        <MudText Typo="Typo.subtitle2" Class="px-4 pt-2">@PendingTexts.Title</MudText>
+        @if (Pending.Rows.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="px-4 py-2 mud-text-secondary">@PendingTexts.Nothing</MudText>
+        }
+        @foreach (var row in Pending.Rows)
+        {
+            <MudMenuItem Href="@(row.Error is null ? row.Source.Route : null)" Class="@(row.Highlight ? "pending-locked" : null)">
+                <div class="pending-line bell-line">
+                    <span class="pending-text">
+                        @row.Source.Title
+                        @if (row.Note is { } note)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Error">@note</MudText>
+                        }
+                    </span>
+                    <MudChip T="string" Size="Size.Small" Color="@(row.Error is not null ? Color.Warning : row.Highlight ? Color.Error : Color.Default)">@row.CountText</MudChip>
+                </div>
+            </MudMenuItem>
+        }
+        <MudDivider />
+        <MudMenuItem OnClick="RefreshAsync" AutoClose="false" Icon="@Icons.Material.Filled.Refresh">Yenile</MudMenuItem>
+        <MudMenuItem Href="@PendingRoutes.Tasks" Icon="@Icons.Material.Filled.PendingActions">Tümünü gör</MudMenuItem>
+    </ChildContent>
+</MudMenu>
+
+@code {
+    private string BellLabel => Pending.Total > 0 ? $"{PendingTexts.Title}: {Pending.Total}" : PendingTexts.Title;
+
+    protected override void OnInitialized() => Pending.Changed += Redraw;
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    private Task RefreshAsync() => Pending.RefreshAsync();
+
+    public void Dispose() => Pending.Changed -= Redraw;
+}

@@ -372,3 +372,47 @@ code {
     border-left: 4px solid var(--mud-palette-error);
     background-color: rgba(244, 67, 54, 0.06);
 }
+
+/* Top bar (issue 16b): the search sits on a light field; on a phone it opens over the whole bar. */
+.topbar-title {
+    white-space: nowrap;
+    margin-right: 16px;
+}
+
+.topbar-search {
+    flex: 0 1 480px;
+    min-width: 0;
+}
+
+.topbar-search-open {
+    flex: 1 1 auto;
+}
+
+.topbar-search .mud-input.mud-input-outlined {
+    background-color: var(--mud-palette-surface);
+    border-radius: var(--mud-default-borderradius);
+}
+
+.topbar-search .search-box input {
+    font-size: 16px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+}
+
+.global-search {
+    position: relative;
+}
+
+.global-search-list {
+    max-height: 70vh;
+    overflow-y: auto;
+}
+
+.location-picker {
+    text-transform: none;
+    white-space: nowrap;
+}
+
+.bell-line {
+    min-width: 240px;
+}

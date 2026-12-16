@@ -19,13 +19,15 @@ public sealed class ShellLocation
     private readonly IStockClient stock;
     private readonly LocationPreference location;
     private readonly PendingWork pending;
+    private readonly ISearchClient search;
     private string? startedFor;
 
-    public ShellLocation(IStockClient stock, LocationPreference location, PendingWork pending)
+    public ShellLocation(IStockClient stock, LocationPreference location, PendingWork pending, ISearchClient search)
     {
         this.stock = stock;
         this.location = location;
         this.pending = pending;
+        this.search = search;
         location.Changed += branch =>
         {
             Current = branch;
@@ -41,6 +43,9 @@ public sealed class ShellLocation
 
     /// <summary>The chosen location; null for all locations.</summary>
     public Guid? Current { get; private set; }
+
+    /// <summary>The user menu's device line ("Cihaz: Tezgâh · Telefon", K2); null when this browser is no approved device.</summary>
+    public string? DeviceLine { get; private set; }
 
     /// <summary>"Depo (DEPO1)" or "Tüm lokasyonlar".</summary>
     public string Title => Branches.FirstOrDefault(b => b.BranchId == Current) is { } branch ? $"{branch.Name} ({branch.Code})" : AllLocations;
@@ -63,6 +68,8 @@ public sealed class ShellLocation
         startedFor = who;
         Branches = [];
         Current = null;
+        DeviceLine = null;
+        var device = search.GetCurrentDeviceAsync();
         if (user.HasPermission(InventoryPermissions.StockView))
         {
             var list = await stock.GetStockBranchesAsync();
@@ -70,6 +77,7 @@ public sealed class ShellLocation
             Current = await location.InitialAsync([.. Branches.Select(b => b.BranchId)]);
         }
 
+        DeviceLine = ShellTexts.DeviceLine((await device).Value);
         Changed?.Invoke();
         await pending.UseAsync(user.HasPermission, Current);
     }

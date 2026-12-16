@@ -11,17 +11,60 @@
 <MudSnackbarProvider />
 
 <AuthorizeView>
-    <Authorized>
+    <Authorized Context="auth">
         <MudLayout>
+            @* The top bar (issue 16b, K6): search, location, bell and the user menu. Below the md breakpoint the search is an
+               icon that opens the field over the bar, and the location shows its code only. *@
+            <MudHidden Breakpoint="Breakpoint.SmAndDown" @bind-Hidden="narrow" />
             <MudAppBar Elevation="1">
-                <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
-                               aria-label="Menü" OnClick="() => drawerOpen = !drawerOpen" />
-                <MudText Typo="Typo.h6">Otomasyon</MudText>
-                <MudSpacer />
-                <MudMenu StartIcon="@Icons.Material.Filled.AccountCircle" Label="@context.User.FindFirst(UserClaims.FullName)?.Value"
-                         Color="Color.Inherit" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-                    <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="SignOutAsync">Çıkış</MudMenuItem>
-                </MudMenu>
+                @if (narrow && searchOpen)
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Color="Color.Inherit" Edge="Edge.Start" aria-label="Aramayı kapat"
+                                   OnClick="() => searchOpen = false" />
+                    <div class="topbar-search topbar-search-open">
+                        <GlobalSearch AutoFocus="true" OnDone="() => searchOpen = false" />
+                    </div>
+                }
+                else
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                                   aria-label="Menü" OnClick="() => drawerOpen = !drawerOpen" />
+                    <MudText Typo="Typo.h6" Class="topbar-title">Otomasyon</MudText>
+                    @if (!narrow)
+                    {
+                        <div class="topbar-search">
+                            <GlobalSearch />
+                        </div>
+                    }
+                    <MudSpacer />
+                    @if (narrow)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Search" Color="Color.Inherit" aria-label="Ara" OnClick="() => searchOpen = true" />
+                    }
+                    <LocationPicker Compact="narrow" />
+                    <NotificationBell />
+                    <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" aria-label="Kullanıcı menüsü">
+                        <ActivatorContent Context="menu">
+                            @if (narrow)
+                            {
+                                <MudIconButton Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit" aria-label="Kullanıcı menüsü" OnClick="@(e => menu.ToggleAsync(e))" />
+                            }
+                            else
+                            {
+                                <MudButton StartIcon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit" OnClick="@(e => menu.ToggleAsync(e))">@auth.User.FindFirst(UserClaims.FullName)?.Value</MudButton>
+                            }
+                        </ActivatorContent>
+                        <ChildContent>
+                            <MudText Typo="Typo.subtitle2" Class="px-4 pt-2">@auth.User.FindFirst(UserClaims.FullName)?.Value</MudText>
+                            @if (Shell.DeviceLine is { } device)
+                            {
+                                <MudText Typo="Typo.caption" Class="px-4 pb-1 d-block mud-text-secondary">@device</MudText>
+                            }
+                            <MudDivider Class="my-1" />
+                            <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="SignOutAsync">Çıkış</MudMenuItem>
+                        </ChildContent>
+                    </MudMenu>
+                }
             </MudAppBar>
             <MudDrawer @bind-Open="drawerOpen" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md" Elevation="1">
                 <NavMenu />
@@ -43,11 +86,19 @@
 
 @code {
     private bool drawerOpen = true;
+    private bool narrow;
+    private bool searchOpen;
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
-    protected override void OnInitialized() => Navigation.LocationChanged += Navigated;
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += Navigated;
+        Shell.Changed += Redraw;
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
 
     /// <summary>Starts the top bar's location and Bekleyen İşler for the signed-in user; forgets them on sign-out.</summary>
     protected override async Task OnParametersSetAsync()
@@ -78,5 +129,9 @@
         Navigation.NavigateTo("giris");
     }
 
-    public void Dispose() => Navigation.LocationChanged -= Navigated;
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= Navigated;
+        Shell.Changed -= Redraw;
+    }
 }
