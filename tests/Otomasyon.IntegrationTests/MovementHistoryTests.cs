@@ -230,4 +230,21 @@ public sealed class MovementHistoryTests(OtomasyonApiFactory factory) : IClassFi
 
         Assert.Contains(users, u => u.Id == world.AdminId && u.UserName == OtomasyonApiFactory.AdminUserName && u.FullName == "Test Yönetici");
     }
+
+    [Fact]
+    public async Task The_location_box_offers_the_users_locations_and_says_where_it_may_post()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var reader = await world.OperatorAsync([InventoryPermissions.MovementsView], BranchAccessLevel.View);
+        var worker = await world.OperatorAsync([InventoryPermissions.MovementsView]);
+
+        var read = await reader.ReportAsync<List<ReportBranchInfo>>("/reports/branches");
+        var work = await worker.ReportAsync<List<ReportBranchInfo>>("/reports/branches");
+        var all = await world.Admin.ReportAsync<List<ReportBranchInfo>>("/reports/branches");
+
+        Assert.Equal([(world.Branch.Id, world.Branch.Code, false)], read.Select(b => (b.Id, b.Code, b.CanOperate)));
+        Assert.Equal([(world.Branch.Id, true)], work.Select(b => (b.Id, b.CanOperate)));
+        Assert.Contains(all, b => b.Id == world.Branch.Id && b.CanOperate);
+        Assert.Equal(all.Select(b => b.Code).Order(StringComparer.Ordinal), all.Select(b => b.Code));
+    }
 }

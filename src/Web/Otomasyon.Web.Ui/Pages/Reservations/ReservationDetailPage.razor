@@ -35,6 +35,10 @@
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">Açık</MudChip>
         }
+        <MudSpacer />
+        <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.MovementsView)">
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.History" Href="@ReportTexts.DocumentMovements(DocumentKind.Reservation, header.Code)">Hareketleri gör</MudButton>
+        </AuthorizeView>
     </MudStack>
 
     <MudPaper Outlined="true" Class="pa-3 mb-3">

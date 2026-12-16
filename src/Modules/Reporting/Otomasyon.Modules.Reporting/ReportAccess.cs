@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Reporting;
@@ -39,6 +40,15 @@ internal sealed class ReportAccess(IBranchAccess access, ICurrentUser user, IBra
 
         var every = await BranchesAsync(cancellationToken);
         return new ReportScope(visible, every.Count > 0 && every.All(b => visible.Contains(b.Id)));
+    }
+
+    /// <summary>The locations the user may see, in code order, with whether they may post there.</summary>
+    public async Task<IReadOnlyList<ReportBranchInfo>> VisibleAsync(CancellationToken cancellationToken)
+    {
+        var mine = await EntriesAsync(cancellationToken);
+        return [.. (await BranchesAsync(cancellationToken))
+            .Where(b => mine.Any(e => e.BranchId == b.Id))
+            .Select(b => new ReportBranchInfo(b.Id, b.Code, b.Name, mine.Any(e => e.BranchId == b.Id && e.Level == BranchAccessLevel.Operate)))];
     }
 
     /// <summary>Whether the user may post at the location (İşlem): the reports show "Geri al" only there.</summary>

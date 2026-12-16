@@ -29,6 +29,10 @@
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Error">@CountTexts.StaleChip</MudChip>
         }
+        <MudSpacer />
+        <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.MovementsView)">
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.History" Href="@ReportTexts.DocumentMovements(DocumentKind.CountSession, header.Code)">Hareketleri gör</MudButton>
+        </AuthorizeView>
     </MudStack>
     <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
         @header.BranchCode · @(header.StartedByName ?? "—") · @CountTexts.Moment(header.StartedAt)@(header.Note is { Length: > 0 } note ? " · " + note : string.Empty)

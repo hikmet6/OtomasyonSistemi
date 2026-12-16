@@ -28,6 +28,10 @@ internal static class ReportEndpoints
         api.MapGet("/reports/movement-lines", (HttpRequest request, MovementQueries queries, CancellationToken cancellationToken) =>
             AnswerAsync(() => queries.LinesAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(movements);
 
+        // The locations a report may show (K1) for the screens' location box: the caller's own, so no permission beyond signing in.
+        api.MapGet("/reports/branches", (ReportAccess access, CancellationToken cancellationToken) =>
+            AnswerAsync(() => access.VisibleAsync(cancellationToken))).RequireAuthorization();
+
         var stock = PermissionPolicy.For(InventoryPermissions.StockView);
         api.MapGet("/reports/stock-status", (HttpRequest request, StockStatusQueries queries, CancellationToken cancellationToken) =>
             AnswerAsync(() => queries.StatusAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(stock);

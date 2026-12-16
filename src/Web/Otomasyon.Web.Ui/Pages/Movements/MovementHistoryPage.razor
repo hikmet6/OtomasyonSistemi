@@ -1,0 +1,540 @@
+@page "/hareketler"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.MovementsView)]
+@implements IDisposable
+@inject IReportsClient Reports
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject IPartiesClient Parties
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+@* Hareket Geçmişi (issue 15): who, when, with which document, from where to where. Liste is a row per movement,
+   Ayrıntılı Liste a row per line; the filters live in the address, so a link ("Hareketleri gör") or a reload opens the
+   same list. Only the locations the user may see are offered; the API refuses the others (K1). *@
+<PageTitle>Hareket Geçmişi</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">Hareket Geçmişi</MudText>
+    <MudSpacer />
+    <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary">
+        <MudButton Variant="@(detailed ? Variant.Outlined : Variant.Filled)" OnClick="() => ViewChangedAsync(false)">Liste</MudButton>
+        <MudButton Variant="@(detailed ? Variant.Filled : Variant.Outlined)" OnClick="() => ViewChangedAsync(true)">Ayrıntılı Liste</MudButton>
+    </MudButtonGroup>
+    <ExcelExportButton Key="@(detailed ? "hareket-satirlari" : "hareketler")" Permission="@InventoryPermissions.MovementsExport" Query="ExportQuery" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" Class="op-location">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+            @foreach (var branch in branches)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="6" sm="4" md="2">
+        <MudDatePicker Date="from" DateChanged="FromChangedAsync" Label="Başlangıç" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    <MudItem xs="6" sm="4" md="2">
+        <MudDatePicker Date="to" DateChanged="ToChangedAsync" Label="Bitiş" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    <MudItem xs="6" sm="4" md="2">
+        <MudSelect T="MovementKind?" Value="kind" ValueChanged="KindChangedAsync" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" Clearable="true">
+            @foreach (var choice in MovementTexts.Kinds)
+            {
+                <MudSelectItem T="MovementKind?" Value="@((MovementKind?)choice)">@MovementTexts.KindName(choice)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="6" sm="4" md="3">
+        <MudSelect T="Guid?" Value="userId" ValueChanged="UserChangedAsync" Label="Kullanıcı" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" Clearable="true">
+            @foreach (var user in users)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)user.Id)">@user.FullName (@user.UserName)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    @if (mayPickProduct)
+    {
+        <MudItem xs="12" sm="6" md="3">
+            <ProductPicker Value="product" ValueChanged="ProductChangedAsync" BranchId="branchId" Placeholder="Ürün (isteğe bağlı)" />
+        </MudItem>
+    }
+    @if (mayPickBin && branches.FirstOrDefault(b => b.Id == branchId) is { } here)
+    {
+        <MudItem xs="12" sm="6" md="2">
+            <BinPicker Value="bin" ValueChanged="BinChangedAsync" BranchId="here.Id" BranchCode="@here.Code" Kinds="allKinds" AllowInactive="true"
+                       Label="Raf" Placeholder="AA01 ya da alan" />
+        </MudItem>
+    }
+    <MudItem xs="6" sm="4" md="2">
+        <MudTextField T="string" Value="document" ValueChanged="DocumentChangedAsync" Label="Belge" Placeholder="AYR-… / SAY-…" Clearable="true"
+                      MaxLength="ReportLimits.MaxDocumentLength" Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    @if (mayPickParty)
+    {
+        <MudItem xs="12" sm="6" md="3">
+            <PartyPicker Value="party" ValueChanged="PartyChangedAsync" Role="@null" IncludeInactive="true" Label="Cari" />
+        </MudItem>
+    }
+</MudGrid>
+
+@if (Hidden().ToList() is { Count: > 0 } hidden)
+{
+    <MudStack Row="true" Spacing="1" Class="mb-2" Wrap="Wrap.Wrap">
+        @foreach (var (label, clear) in hidden)
+        {
+            <MudChip T="string" Size="Size.Small" OnClose="_ => clear()">@label</MudChip>
+        }
+    </MudStack>
+}
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (!loading && error is null)
+{
+    <MudText Typo="Typo.body2" Class="mb-1">@ReportTexts.Total(total, capped) @(detailed ? "kalem" : "hareket")</MudText>
+}
+
+@if (!detailed)
+{
+    <MudTable Items="rows" Loading="loading" Hover="true" Dense="true" T="MovementRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+              OnRowClick="args => OpenAsync(args.Item!.Id)" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>Tarih</MudTh>
+            <MudTh>Tür</MudTh>
+            <MudTh>Belge</MudTh>
+            <MudTh>Lokasyon</MudTh>
+            <MudTh>Kullanıcı</MudTh>
+            <MudTh>Cari</MudTh>
+            <MudTh>Gerekçe</MudTh>
+            <MudTh>Satır</MudTh>
+            <MudTh>Ürünler</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Tarih">@CountTexts.Moment(context.CreatedAt)</MudTd>
+            <MudTd DataLabel="Tür">
+                @context.KindName
+                @if (context.ReversedByMovementId is not null)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@ReportTexts.Reversed</MudChip>
+                }
+                @if (context.ReversesMovementId is { } of)
+                {
+                    <span @onclick:stopPropagation="true"><MudLink Typo="Typo.caption" Class="d-block" OnClick="() => OpenAsync(of)">geri alınan hareket</MudLink></span>
+                }
+            </MudTd>
+            <MudTd DataLabel="Belge">
+                @if (context.DocumentLink is { } link)
+                {
+                    <a href="@link" @onclick:stopPropagation="true">@context.Document</a>
+                }
+                else
+                {
+                    @context.Document
+                }
+            </MudTd>
+            <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+            <MudTd DataLabel="Kullanıcı">@context.UserName</MudTd>
+            <MudTd DataLabel="Cari">@context.PartyName</MudTd>
+            <MudTd DataLabel="Gerekçe">@context.Reason</MudTd>
+            <MudTd DataLabel="Satır">@context.LineCount</MudTd>
+            <MudTd DataLabel="Ürünler">@context.Products</MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Bu süzgece uyan hareket yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
+else
+{
+    <MudTable Items="lines" Loading="loading" Hover="true" Dense="true" T="MovementLineRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+              OnRowClick="args => OpenAsync(args.Item!.MovementId)" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>Tarih</MudTh>
+            <MudTh>Tür</MudTh>
+            <MudTh>Belge</MudTh>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Miktar</MudTh>
+            <MudTh>Kaynak</MudTh>
+            <MudTh>Hedef</MudTh>
+            <MudTh>Giriş tarihi</MudTh>
+            <MudTh>Kullanıcı</MudTh>
+            <MudTh>Cari</MudTh>
+            @if (costs)
+            {
+                <MudTh>Alış fiyatı</MudTh>
+            }
+            @if (prices)
+            {
+                <MudTh>Satış fiyatı</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Tarih">@CountTexts.Moment(context.CreatedAt)</MudTd>
+            <MudTd DataLabel="Tür">
+                @context.KindName
+                @if (context.ReversedByMovementId is not null)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@ReportTexts.Reversed</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Belge">
+                @if (context.DocumentLink is { } link)
+                {
+                    <a href="@link" @onclick:stopPropagation="true">@context.Document</a>
+                }
+                else
+                {
+                    @context.Document
+                }
+            </MudTd>
+            <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+            <MudTd DataLabel="Miktar">@context.QuantityText</MudTd>
+            <MudTd DataLabel="Kaynak">@context.Source</MudTd>
+            <MudTd DataLabel="Hedef">@context.Target</MudTd>
+            <MudTd DataLabel="Giriş tarihi">@(context.ReceiptDate is { } day ? OperationTexts.Date(day) : MovementTexts.None)</MudTd>
+            <MudTd DataLabel="Kullanıcı">@context.UserName</MudTd>
+            <MudTd DataLabel="Cari">@context.PartyName</MudTd>
+            @if (costs)
+            {
+                <MudTd DataLabel="Alış fiyatı">@ReportTexts.Price(context.PurchasePrice)</MudTd>
+            }
+            @if (prices)
+            {
+                <MudTd DataLabel="Satış fiyatı">@ReportTexts.Price(context.SalePrice)</MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Bu süzgece uyan hareket yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
+@if (hasMore)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">
+        Daha fazla göster (@Shown / @ReportTexts.Total(total, capped))
+    </MudButton>
+}
+
+@code {
+    private const int PageSize = ReportLimits.DefaultTake;
+
+    private static readonly BinKind[] allKinds = Enum.GetValues<BinKind>();
+
+    private List<ReportBranchInfo> branches = [];
+    private List<MovementUserInfo> users = [];
+    private Guid? branchId;
+    private DateTime? from;
+    private DateTime? to;
+    private MovementKind? kind;
+    private Guid? userId;
+    private Guid? productId;
+    private ProductStockForm? product;
+    private Guid? binId;
+    private BinInfo? bin;
+    private string? document;
+    private DocumentKind? documentKind;
+    private Guid? documentId;
+    private Guid? partyId;
+    private PartyListItem? party;
+    private bool detailed;
+
+    private List<MovementRow> rows = [];
+    private List<MovementLineRow> lines = [];
+    private int total;
+    private bool capped;
+    private bool hasMore;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private string? written;
+
+    private bool mayPickProduct;
+    private bool mayPickBin;
+    private bool mayPickParty;
+    private bool costs;
+    private bool prices;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private int Shown => detailed ? lines.Count : rows.Count;
+
+    private MovementQuery Query => new(
+        branchId, from is { } f ? DateOnly.FromDateTime(f) : null, to is { } t ? DateOnly.FromDateTime(t) : null, productId, binId,
+        documentKind, documentId, string.IsNullOrWhiteSpace(document) ? null : document.Trim(), userId, partyId, kind);
+
+    /// <summary>The list's current filters for "Excel'e aktar": the same names the list's API reads.</summary>
+    private string? ExportQuery() => Query.Filters();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        mayPickProduct = user.HasPermission(CatalogPermissions.ProductsView);
+        mayPickBin = user.HasPermission(InventoryPermissions.BinsView);
+        mayPickParty = user.HasPermission(PartiesPermissions.PartiesView);
+        costs = user.HasPermission(InventoryPermissions.CostView);
+        prices = user.HasPermission(InventoryPermissions.PriceView);
+
+        var visible = await Reports.GetBranchesAsync();
+        branches = visible.Succeeded ? [.. visible.Value!] : [];
+        var people = await Reports.GetMovementUsersAsync();
+        users = people.Succeeded ? [.. people.Value!] : [];
+
+        Navigation.LocationChanged += AddressChanged;
+        await ReadAddressAsync(Navigation.Uri);
+        await LoadAsync();
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= AddressChanged;
+
+    /// <summary>A link to this page from this page (the menu, "Hareketleri gör") re-reads the filters.</summary>
+    private void AddressChanged(object? sender, LocationChangedEventArgs args)
+    {
+        if (args.Location == written || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.MovementsPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            await ReadAddressAsync(args.Location);
+            await LoadAsync();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// The filters an address names. With none, the location is the remembered one (as on the other screens); with any,
+    /// the address's alone, so a document's link is not cut down to another location.
+    /// </summary>
+    private async Task ReadAddressAsync(string uri)
+    {
+        var address = ReportTexts.ParseQuery(uri);
+        var (query, view) = ReportTexts.ReadMovementAddress(address);
+        detailed = view;
+        branchId = query.BranchId is { } wanted && branches.Any(b => b.Id == wanted) ? wanted : null;
+        if (address.Count == 0)
+        {
+            branchId = await Location.InitialAsync([.. branches.Select(b => b.Id)]);
+        }
+
+        from = query.From?.ToDateTime(TimeOnly.MinValue);
+        to = query.To?.ToDateTime(TimeOnly.MinValue);
+        kind = query.Kind;
+        userId = query.UserId;
+        document = query.Document;
+        documentKind = query.DocumentKind;
+        documentId = query.DocumentId;
+
+        productId = query.ProductId;
+        product = null;
+        if (productId is { } card && mayPickProduct && await Operations.GetFormAsync(card) is { Succeeded: true } form)
+        {
+            product = form.Value;
+        }
+
+        binId = branchId is null ? null : query.BinId;
+        bin = null;
+        if (binId is { } shelf && mayPickBin && await Inventory.GetBinsAsync(branchId!.Value) is { Succeeded: true } bins)
+        {
+            bin = bins.Value!.FirstOrDefault(b => b.Id == shelf);
+        }
+
+        partyId = query.PartyId;
+        party = null;
+        if (partyId is { } id && mayPickParty && await Parties.GetAsync(id) is { Succeeded: true, Value: { } card2 })
+        {
+            party = new PartyListItem(card2.Id, card2.Code, card2.Title, card2.Kind, card2.IsCustomer, card2.IsSupplier, card2.IsActive);
+        }
+    }
+
+    /// <summary>The filters the boxes cannot show (a link's document, a card this user cannot open): each a chip to drop.</summary>
+    private IEnumerable<(string Label, Func<Task> Clear)> Hidden()
+    {
+        if (documentKind is { } kindOfDocument && string.IsNullOrWhiteSpace(document))
+        {
+            yield return ($"Belge: {MovementTexts.DocumentKindName(kindOfDocument)}", () => DocumentChangedAsync(null));
+        }
+
+        if (documentId is not null && !string.IsNullOrWhiteSpace(document))
+        {
+            yield return ("Belge bağlantısından", () => DocumentChangedAsync(null));
+        }
+
+        if (productId is not null && product is null)
+        {
+            yield return ("Ürün süzgeci", () => ProductChangedAsync(null));
+        }
+
+        if (binId is not null && bin is null)
+        {
+            yield return ("Raf süzgeci", () => BinChangedAsync(null));
+        }
+
+        if (partyId is not null && party is null)
+        {
+            yield return ("Cari süzgeci", () => PartyChangedAsync(null));
+        }
+    }
+
+    private async Task ViewChangedAsync(bool value)
+    {
+        if (detailed == value)
+        {
+            return;
+        }
+
+        detailed = value;
+        await ApplyAsync();
+    }
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        bin = null;
+        binId = null;
+        await Location.RememberAsync(value);
+        await ApplyAsync();
+    }
+
+    private async Task FromChangedAsync(DateTime? value)
+    {
+        from = value;
+        await ApplyAsync();
+    }
+
+    private async Task ToChangedAsync(DateTime? value)
+    {
+        to = value;
+        await ApplyAsync();
+    }
+
+    private async Task KindChangedAsync(MovementKind? value)
+    {
+        kind = value;
+        await ApplyAsync();
+    }
+
+    private async Task UserChangedAsync(Guid? value)
+    {
+        userId = value;
+        await ApplyAsync();
+    }
+
+    private async Task ProductChangedAsync(ProductStockForm? value)
+    {
+        product = value;
+        productId = value?.ProductId;
+        await ApplyAsync();
+    }
+
+    private async Task BinChangedAsync(BinInfo? value)
+    {
+        bin = value;
+        binId = value?.Id;
+        await ApplyAsync();
+    }
+
+    /// <summary>A typed code replaces a link's document (kind and id).</summary>
+    private async Task DocumentChangedAsync(string? value)
+    {
+        document = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        documentKind = null;
+        documentId = null;
+        await ApplyAsync();
+    }
+
+    private async Task PartyChangedAsync(PartyListItem? value)
+    {
+        party = value;
+        partyId = value?.Id;
+        await ApplyAsync();
+    }
+
+    /// <summary>Writes the filters into the address (no new history entry) and reloads the list.</summary>
+    private async Task ApplyAsync()
+    {
+        written = Navigation.ToAbsoluteUri(ReportTexts.MovementAddress(Query, detailed)).ToString();
+        Navigation.NavigateTo(written, replace: true);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        rows = [];
+        lines = [];
+        await FetchAsync(mine, 0);
+    }
+
+    private Task MoreAsync() => FetchAsync(generation, Shown);
+
+    private async Task FetchAsync(int mine, int skip)
+    {
+        loading = true;
+        ApiResult failure;
+        int count;
+        if (detailed)
+        {
+            var page = await Reports.GetMovementLinesAsync(Query, skip, PageSize);
+            if (mine != generation)
+            {
+                return;
+            }
+
+            failure = page;
+            count = page.Value?.Items.Count ?? 0;
+            if (page.Succeeded)
+            {
+                lines.AddRange(page.Value!.Items);
+                (total, capped) = (page.Value.Total, page.Value.TotalIsCapped);
+            }
+        }
+        else
+        {
+            var page = await Reports.GetMovementsAsync(Query, skip, PageSize);
+            if (mine != generation)
+            {
+                return;
+            }
+
+            failure = page;
+            count = page.Value?.Items.Count ?? 0;
+            if (page.Succeeded)
+            {
+                rows.AddRange(page.Value!.Items);
+                (total, capped) = (page.Value.Total, page.Value.TotalIsCapped);
+            }
+        }
+
+        loading = false;
+        error = failure.Succeeded ? null : failure.ErrorText;
+        hasMore = failure.Succeeded && count == PageSize && (Shown < total || capped);
+    }
+
+    private async Task OpenAsync(Guid id)
+    {
+        var reversed = EventCallback.Factory.Create(this, ReversedAsync);
+        await Dialogs.ShowAsync<MovementDetailDialog>("Hareket", new DialogParameters { ["MovementId"] = id, ["OnReversed"] = reversed },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true });
+    }
+
+    private async Task ReversedAsync()
+    {
+        Snackbar.Add("Hareket geri alındı.", Severity.Success);
+        await LoadAsync();
+    }
+}

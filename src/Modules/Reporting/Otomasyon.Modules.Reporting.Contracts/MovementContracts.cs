@@ -126,3 +126,9 @@ public sealed record MovementLineList(IReadOnlyList<MovementLineRow> Items, int 
 /// reversal, not reversed yet).
 /// </summary>
 public sealed record MovementDetail(MovementRow Header, IReadOnlyList<MovementLineRow> Lines, int LineTotal, bool CanReverse);
+
+/// <summary>
+/// A location the reports may show to the caller (K1), in code order. <see cref="CanOperate"/>: the caller has İşlem
+/// access there, so the screens offer "Geri al" on its movements (with the permission).
+/// </summary>
+public sealed record ReportBranchInfo(Guid Id, string Code, string Name, bool CanOperate);

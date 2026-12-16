@@ -1,0 +1,124 @@
+using System.Globalization;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Reporting.Contracts;
+using Otomasyon.Web.Ui.Excel;
+
+namespace Otomasyon.Web.Ui.Reports;
+
+/// <summary>
+/// The report screens' pure texts (issue 15): the capped total ("10.000+"), a price ("12,50 TRY", "2,10 USD · kur 32,4"),
+/// the condition split, and the screens' addresses (the filters in the address bar, so a link or a reload opens the same
+/// list). The movement texts themselves (kinds, documents, "nereden nereye") are <see cref="MovementTexts"/>, which the
+/// server writes with.
+/// </summary>
+public static class ReportTexts
+{
+    public const string MovementsPath = "/hareketler";
+
+    public const string StockStatusPath = "/stok-durumu";
+
+    public const string BinContentsPath = "/raf-icerigi";
+
+    /// <summary>What a reversed movement's chip says.</summary>
+    public const string Reversed = "Geri alındı";
+
+    /// <summary>The extra warning of Geri al on an opening part.</summary>
+    public const string OpeningPartWarning = "Açılış aktarımının bir parçası (500 satıra kadar).";
+
+    private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
+
+    /// <summary>"1.234", or "10.000+" when the count stopped at its cap.</summary>
+    public static string Total(int total, bool capped) =>
+        capped ? ReportLimits.MovementTotalCap.ToString("N0", Turkish) + "+" : total.ToString("N0", Turkish);
+
+    /// <summary>"12,50 TRY"; a foreign currency with its rate: "2,10 USD · kur 32,4"; "—" when none was recorded.</summary>
+    public static string Price(ReportPrice? price) =>
+        price is null
+            ? MovementTexts.None
+            : $"{price.Amount.ToString("#,##0.00##", Turkish)} {price.Currency}" + (price.Rate is { } rate ? $" · kur {rate.ToString("0.######", Turkish)}" : string.Empty);
+
+    /// <summary>The stock for sale by condition: "Kutulu 13 · Açık 3"; empty when there is none.</summary>
+    public static string Conditions(IEnumerable<ReportConditionQuantity> shares) =>
+        string.Join(" · ", shares.Select(s => $"{s.Name} {MovementTexts.Number(s.Quantity)}"));
+
+    /// <summary>A quantity with its unit: "12 Adet".</summary>
+    public static string Amount(decimal quantity, string? unit) => MovementTexts.Quantity(quantity, unit);
+
+    /// <summary>The Hareket Geçmişi address of a document's movements ("Hareketleri gör" on a reservation or a count).</summary>
+    public static string DocumentMovements(DocumentKind kind, string code) =>
+        $"{MovementsPath}?belgeTuru={kind}&belge={Uri.EscapeDataString(code)}";
+
+    /// <summary>Hareket Geçmişi's address for these filters and view.</summary>
+    public static string MovementAddress(MovementQuery query, bool detailed)
+    {
+        var filters = ExcelQuery.Of(
+            ("lokasyon", query.BranchId), ("baslangic", query.From), ("bitis", query.To), ("urun", query.ProductId), ("raf", query.BinId),
+            ("belgeTuru", query.DocumentKind), ("belgeNo", query.DocumentId), ("belge", query.Document), ("kullanici", query.UserId),
+            ("cari", query.PartyId), ("tur", query.Kind), ("gorunum", detailed ? "ayrintili" : null));
+        return filters is null ? MovementsPath : $"{MovementsPath}?{filters}";
+    }
+
+    /// <summary>The filters and view an address names; a value it cannot read is left out.</summary>
+    public static (MovementQuery Query, bool Detailed) ReadMovementAddress(IReadOnlyDictionary<string, string> address) =>
+        (new MovementQuery(
+            Id(address, "lokasyon"), Day(address, "baslangic"), Day(address, "bitis"), Id(address, "urun"), Id(address, "raf"),
+            Choice<DocumentKind>(address, "belgeTuru"), Id(address, "belgeNo"), Text(address, "belge"), Id(address, "kullanici"),
+            Id(address, "cari"), Choice<MovementKind>(address, "tur")),
+         Text(address, "gorunum") == "ayrintili");
+
+    /// <summary>Stok Durumu's (or Raf İçeriği's) address for these filters and view.</summary>
+    public static string StockAddress(string path, StockReportQuery query, bool detailed)
+    {
+        var filters = ExcelQuery.Of(
+            ("lokasyon", query.BranchId), ("urun", query.ProductId), ("ara", query.Text), ("marka", query.BrandId), ("kategori", query.CategoryId),
+            ("satilabilir", query.OnlyAvailable ? true : null), ("raf", query.BinId), ("alan", query.BinKind), ("muhafaza", query.ConditionId),
+            ("girisBaslangic", query.ReceiptFrom), ("girisBitis", query.ReceiptTo), ("belgesiz", query.Documentless ? true : null),
+            ("harf", query.Prefix), ("gorunum", detailed ? "ayrintili" : null));
+        return filters is null ? path : $"{path}?{filters}";
+    }
+
+    public static (StockReportQuery Query, bool Detailed) ReadStockAddress(IReadOnlyDictionary<string, string> address) =>
+        (new StockReportQuery(
+            Id(address, "lokasyon"), Id(address, "urun"), Text(address, "ara"), Id(address, "marka"), Id(address, "kategori"),
+            Text(address, "satilabilir") == "true", Id(address, "raf"), Choice<BinKind>(address, "alan"), Id(address, "muhafaza"),
+            Day(address, "girisBaslangic"), Day(address, "girisBitis"), Text(address, "belgesiz") == "true", Text(address, "harf")),
+         Text(address, "gorunum") == "ayrintili");
+
+    /// <summary>The query part of an address as name-value pairs (the last one wins), names as written.</summary>
+    public static IReadOnlyDictionary<string, string> ParseQuery(string uri)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var start = uri.IndexOf('?', StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return result;
+        }
+
+        var end = uri.IndexOf('#', start);
+        var query = end < 0 ? uri[(start + 1)..] : uri[(start + 1)..end];
+        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var equals = pair.IndexOf('=', StringComparison.Ordinal);
+            var name = Uri.UnescapeDataString(equals < 0 ? pair : pair[..equals]);
+            var value = equals < 0 ? string.Empty : Uri.UnescapeDataString(pair[(equals + 1)..].Replace('+', ' '));
+            result[name] = value;
+        }
+
+        return result;
+    }
+
+    private static string? Text(IReadOnlyDictionary<string, string> address, string name) =>
+        address.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
+
+    private static Guid? Id(IReadOnlyDictionary<string, string> address, string name) =>
+        Guid.TryParse(Text(address, name), out var id) ? id : null;
+
+    private static DateOnly? Day(IReadOnlyDictionary<string, string> address, string name) =>
+        DateOnly.TryParseExact(Text(address, name), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+
+    private static TEnum? Choice<TEnum>(IReadOnlyDictionary<string, string> address, string name)
+        where TEnum : struct, Enum =>
+        Enum.TryParse<TEnum>(Text(address, name), ignoreCase: true, out var value) && Enum.IsDefined(value) && !int.TryParse(Text(address, name), out _)
+            ? value
+            : null;
+}

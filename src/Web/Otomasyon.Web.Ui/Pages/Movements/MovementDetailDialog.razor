@@ -1,0 +1,183 @@
+@inject IReportsClient Reports
+@inject IDialogService Dialogs
+
+@* A movement's detail (issue 15): who, when, with which document, and every line "nereden nereye"; a 500-line opening
+   movement is read a page at a time. "Geri al" only where the API says the user may (permission, İşlem access, not a
+   reversal, not reversed). *@
+<MudDialog>
+    <DialogContent>
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+        }
+        @if (detail is null && error is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        @if (detail is { } shown)
+        {
+            var header = shown.Header;
+            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2">
+                <MudText Typo="Typo.h6">@header.KindName</MudText>
+                @if (header.ReversedByMovementId is { } by)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" OnClick="() => Open(by)">@ReportTexts.Reversed</MudChip>
+                }
+                @if (header.ReversesMovementId is { } of)
+                {
+                    <MudLink OnClick="() => Open(of)">Geri alınan hareketi aç</MudLink>
+                }
+            </MudStack>
+            <MudGrid Spacing="1" Class="mb-2">
+                <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Tarih</MudText><MudText>@CountTexts.Moment(header.CreatedAt)</MudText></MudItem>
+                <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Kullanıcı</MudText><MudText>@(header.UserName ?? MovementTexts.None)</MudText></MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudText Typo="Typo.caption">Belge</MudText>
+                    @if (header.DocumentLink is { } link)
+                    {
+                        <MudLink Href="@link">@header.Document</MudLink>
+                    }
+                    else
+                    {
+                        <MudText>@(header.Document.Length > 0 ? header.Document : MovementTexts.None)</MudText>
+                    }
+                </MudItem>
+                <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Cari</MudText><MudText>@(header.PartyName ?? MovementTexts.None)</MudText></MudItem>
+                <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@(header.BranchCode ?? MovementTexts.None)</MudText></MudItem>
+                <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Gerekçe</MudText><MudText>@(header.Reason ?? MovementTexts.None)</MudText></MudItem>
+                @if (header.Note is { Length: > 0 } text)
+                {
+                    <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">Not</MudText><MudText>@text</MudText></MudItem>
+                }
+            </MudGrid>
+
+            <MudTable Items="lines" Dense="true" Hover="true" T="MovementLineRow" Breakpoint="Breakpoint.Sm" Loading="loading" LoadingProgressColor="Color.Primary">
+                <HeaderContent>
+                    <MudTh>#</MudTh>
+                    <MudTh>Ürün</MudTh>
+                    <MudTh>Miktar</MudTh>
+                    <MudTh>Kaynak</MudTh>
+                    <MudTh>Hedef</MudTh>
+                    <MudTh>Giriş tarihi</MudTh>
+                    <MudTh>Lot</MudTh>
+                    @if (costs)
+                    {
+                        <MudTh>Alış fiyatı</MudTh>
+                    }
+                    @if (prices)
+                    {
+                        <MudTh>Satış fiyatı</MudTh>
+                    }
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="#">@context.LineNo</MudTd>
+                    <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+                    <MudTd DataLabel="Miktar">@context.QuantityText</MudTd>
+                    <MudTd DataLabel="Kaynak">@context.Source</MudTd>
+                    <MudTd DataLabel="Hedef">@context.Target</MudTd>
+                    <MudTd DataLabel="Giriş tarihi">@(context.ReceiptDate is { } day ? OperationTexts.Date(day) : MovementTexts.None)</MudTd>
+                    <MudTd DataLabel="Lot">@(context.LotNo ?? MovementTexts.None)</MudTd>
+                    @if (costs)
+                    {
+                        <MudTd DataLabel="Alış fiyatı">@ReportTexts.Price(context.PurchasePrice)</MudTd>
+                    }
+                    @if (prices)
+                    {
+                        <MudTd DataLabel="Satış fiyatı">@ReportTexts.Price(context.SalePrice)</MudTd>
+                    }
+                </RowTemplate>
+            </MudTable>
+            @if (lines.Count < shown.LineTotal)
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Class="mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@lines.Count / @shown.LineTotal)</MudButton>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (detail is { CanReverse: true })
+        {
+            <MudButton Color="Color.Error" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" OnClick="ReverseAsync">Geri al</MudButton>
+        }
+        <MudSpacer />
+        <MudButton OnClick="() => MudDialog.Close()">Kapat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const int PageSize = 200;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [Parameter]
+    public Guid MovementId { get; set; }
+
+    /// <summary>Called after a successful "Geri al", so the list behind refreshes even if the window is closed with Esc.</summary>
+    [Parameter]
+    public EventCallback OnReversed { get; set; }
+
+    private MovementDetail? detail;
+    private List<MovementLineRow> lines = [];
+    private bool loading;
+    private string? error;
+    private bool costs;
+    private bool prices;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        costs = user.HasPermission(InventoryPermissions.CostView);
+        prices = user.HasPermission(InventoryPermissions.PriceView);
+        await LoadAsync(MovementId);
+    }
+
+    private async Task LoadAsync(Guid id)
+    {
+        detail = null;
+        lines = [];
+        error = null;
+        var result = await Reports.GetMovementAsync(id, 0, PageSize);
+        if (result.Succeeded)
+        {
+            detail = result.Value!;
+            lines = [.. detail.Lines];
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        loading = true;
+        var result = await Reports.GetMovementAsync(detail!.Header.Id, lines.Count, PageSize);
+        loading = false;
+        if (result.Succeeded)
+        {
+            lines.AddRange(result.Value!.Lines);
+        }
+        else
+        {
+            error = result.ErrorText;
+        }
+    }
+
+    /// <summary>The reversal or the reversed movement opens in this same window.</summary>
+    private Task Open(Guid id) => LoadAsync(id);
+
+    private async Task ReverseAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<ReverseMovementDialog>("Hareketi geri al", new DialogParameters { ["Movement"] = detail!.Header },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            await OnReversed.InvokeAsync();
+        }
+
+        await LoadAsync(detail!.Header.Id);
+    }
+}

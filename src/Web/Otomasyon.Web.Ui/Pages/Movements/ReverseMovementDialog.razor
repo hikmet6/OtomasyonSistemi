@@ -1,0 +1,90 @@
+@inject IReportsClient Reports
+@inject IStockOperationsClient Operations
+
+@* Geri al (issue 15, K10): a reversal reason and a note, what will happen, and the engine's message when it refuses
+   ("Geri alınamıyor: …", "zaten geri alındı", a count lock). Nothing is written until "Geri al". *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            <b>@Movement.KindName</b> · @CountTexts.Moment(Movement.CreatedAt)@(Movement.Document.Length > 0 ? " · " + Movement.Document : string.Empty)
+        </MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Bu hareketin @(Movement.LineCount) satırı ters hareketle geri alınır: stok hareketten önceki haline döner, hareket
+            silinmez ve "Geri alındı" olarak kalır.
+        </MudText>
+        @if (Movement.Kind == (int)MovementKind.OpeningBalance)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@ReportTexts.OpeningPartWarning</MudAlert>
+        }
+        @if (Movement.DocumentKind == (int)DocumentKind.Reservation)
+        {
+            <MudText Typo="Typo.caption" Class="mb-2 d-block">Ayırmanın durumu (açık ya da kapalı) yeniden hesaplanır.</MudText>
+        }
+        <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter"
+                   Error="@(failure?.ErrorsOf("reasonId").Count > 0)" ErrorText="@(failure is null ? null : string.Join(" ", failure.ErrorsOf("reasonId")))">
+            @foreach (var reason in reasons)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField T="string" @bind-Value="note" Label="@(Chosen?.RequiresNote == true ? "Açıklama (zorunlu)" : "Açıklama")" MaxLength="500"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+        @if (loadError is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@loadError</MudAlert>
+        }
+        @if (failure is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@failure.ErrorText</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Geri al</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public MovementRow Movement { get; set; } = null!;
+
+    private List<StockReasonInfo> reasons = [];
+    private Guid? reasonId;
+    private string? note;
+    private string? loadError;
+    private ApiResult? failure;
+    private bool busy;
+
+    private StockReasonInfo? Chosen => reasons.FirstOrDefault(r => r.Id == reasonId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var list = await Operations.GetReasonsAsync(StockReasonScope.Reversal);
+        reasons = list.Succeeded ? [.. list.Value!.Where(r => r.IsActive).OrderBy(r => r.SortOrder)] : [];
+        loadError = list.Succeeded ? null : list.ErrorText;
+    }
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        failure = null;
+        var result = await Reports.ReverseAsync(Movement.Id, new ReverseMovementRequest(reasonId, string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

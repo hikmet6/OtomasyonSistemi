@@ -15,9 +15,13 @@
     [Parameter]
     public EventCallback<PartyListItem?> ValueChanged { get; set; }
 
-    /// <summary><see cref="PartyRoles.Customer"/> or <see cref="PartyRoles.Supplier"/>.</summary>
+    /// <summary><see cref="PartyRoles.Customer"/> or <see cref="PartyRoles.Supplier"/>; null for every party (a report filter).</summary>
     [Parameter, EditorRequired]
-    public string Role { get; set; } = PartyRoles.Customer;
+    public string? Role { get; set; } = PartyRoles.Customer;
+
+    /// <summary>Offers passive cards too: a report looks back at parties that may have been closed since.</summary>
+    [Parameter]
+    public bool IncludeInactive { get; set; }
 
     [Parameter]
     public string? Label { get; set; }
@@ -28,7 +32,9 @@
     [Parameter]
     public bool Disabled { get; set; }
 
-    private string Helper => Role == PartyRoles.Supplier
+    private string Helper => Role is null
+        ? $"Cari adı yazdıkça cari listesi açılır (en az {PartySearch.MinLength} karakter)."
+        : Role == PartyRoles.Supplier
         ? $"Tedarikçi adı yazdıkça cari listesi açılır (en az {PartySearch.MinLength} karakter)."
         : $"Müşteri adı yazdıkça cari listesi açılır (en az {PartySearch.MinLength} karakter).";
 
@@ -40,6 +46,6 @@
         }
 
         var result = await Parties.SearchAsync(text.Trim(), Role);
-        return result.Succeeded ? result.Value!.Where(p => p.IsActive).ToList() : [];
+        return result.Succeeded ? result.Value!.Where(p => IncludeInactive || p.IsActive).ToList() : [];
     }
 }

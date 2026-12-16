@@ -9,7 +9,8 @@
         <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Ana Sayfa</MudNavLink>
 
         @if (context.User.HasPermission(CatalogPermissions.ProductsView) || CanQueryBins(context.User) || CanQuick(context.User)
-            || CanCount(context.User) || CanOperate(context.User, InventoryPermissions.CountsDifferences))
+            || CanCount(context.User) || CanOperate(context.User, InventoryPermissions.CountsDifferences)
+            || context.User.HasPermission(InventoryPermissions.MovementsView))
         {
             <MudNavGroup Title="Stok" Icon="@Icons.Material.Filled.Warehouse" Expanded="true">
                 @if (context.User.HasPermission(CatalogPermissions.ProductsView))
@@ -31,6 +32,10 @@
                 @if (CanOperate(context.User, InventoryPermissions.CountsDifferences))
                 {
                     <MudNavLink Href="/sayim/farklar" Icon="@Icons.Material.Filled.Difference">Sayım Farkları</MudNavLink>
+                }
+                @if (context.User.HasPermission(InventoryPermissions.MovementsView))
+                {
+                    <MudNavLink Href="/hareketler" Icon="@Icons.Material.Filled.History">Hareket Geçmişi</MudNavLink>
                 }
             </MudNavGroup>
         }

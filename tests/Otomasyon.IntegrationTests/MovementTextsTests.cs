@@ -1,0 +1,149 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Reporting.Contracts;
+using Otomasyon.Web.Ui.Reports;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>The texts the report screens and files share (issue 15): kinds, documents, "nereden nereye", amounts, addresses. Pure.</summary>
+public sealed class MovementTextsTests
+{
+    private static readonly Guid Id = Guid.Parse("0000000a-1b2c-3d4e-5f60-718293a4b5c6");
+
+    [Fact]
+    public void Every_kind_has_a_name_and_the_filter_lists_them_all()
+    {
+        Assert.Equal(Enum.GetValues<MovementKind>(), MovementTexts.Kinds);
+        Assert.All(MovementTexts.Kinds, kind => Assert.False(string.IsNullOrWhiteSpace(MovementTexts.KindName(kind))));
+        Assert.Equal(MovementTexts.Kinds.Count, MovementTexts.Kinds.Select(MovementTexts.KindName).Distinct().Count());
+        Assert.Equal("Ters hareket", MovementTexts.KindName(MovementKind.Reversal));
+        Assert.Equal("Açılış stoğu", MovementTexts.KindName(MovementKind.OpeningBalance));
+    }
+
+    [Fact]
+    public void A_document_reads_as_kind_and_code_and_an_opening_by_its_short_code()
+    {
+        Assert.Equal("Ayırma · AYR-000001", MovementTexts.DocumentLabel(DocumentKind.Reservation, Id, "AYR-000001"));
+        Assert.Equal("Sayım · SAY-000012", MovementTexts.DocumentLabel(DocumentKind.CountSession, Id, "SAY-000012"));
+        Assert.Equal("Açılış aktarımı · 0000000A", MovementTexts.DocumentLabel(DocumentKind.OpeningImport, Id, null));
+        Assert.Equal(string.Empty, MovementTexts.DocumentLabel(DocumentKind.None, Guid.Empty, null));
+    }
+
+    [Fact]
+    public void Only_a_reservation_and_a_count_link_to_their_screen()
+    {
+        Assert.Equal($"/ayrilanlar/{Id}", MovementTexts.DocumentLink(DocumentKind.Reservation, Id));
+        Assert.Equal($"/sayim/{Id}", MovementTexts.DocumentLink(DocumentKind.CountSession, Id));
+        Assert.Null(MovementTexts.DocumentLink(DocumentKind.OpeningImport, Id));
+        Assert.Null(MovementTexts.DocumentLink(DocumentKind.None, Guid.Empty));
+    }
+
+    [Fact]
+    public void A_side_names_the_shelf_or_the_area_the_location_and_a_tracked_condition()
+    {
+        Assert.Equal("AA01 · DEPO1 · Kutulu", MovementTexts.Place("AA01", BinKind.Shelf, "DEPO1", "Kutulu", false));
+        Assert.Equal("AA01 · DEPO1", MovementTexts.Place("AA01", BinKind.Shelf, "DEPO1", "Belirtilmemiş", true));
+        Assert.Equal("Gelenler · DEPO1", MovementTexts.Place("GELENLER", BinKind.Incoming, "DEPO1", null, true));
+        Assert.Equal(
+            "Ayrılanlar AYR-000001 · DEPO1",
+            MovementTexts.Place("AYRILANLAR", BinKind.Reserved, "DEPO1", null, true, DocumentKind.Reservation, Id, "AYR-000001"));
+        Assert.Equal(MovementTexts.None, MovementTexts.Place(null, null, "DEPO1", null, true));
+    }
+
+    [Fact]
+    public void A_quantity_shows_the_unit_it_was_entered_in()
+    {
+        Assert.Equal("24 Adet", MovementTexts.Quantity(24, "Adet"));
+        Assert.Equal("2 Koli (= 24 Adet)", MovementTexts.Quantity(24, "Adet", 2, "Koli"));
+        Assert.Equal("1,5 Metre", MovementTexts.Quantity(1.5m, "Metre", 1.5m, "Metre"));
+    }
+
+    [Theory]
+    [InlineData(1234, false, "1.234")]
+    [InlineData(10_000, true, "10.000+")]
+    [InlineData(0, false, "0")]
+    public void A_capped_total_says_so(int total, bool capped, string text)
+    {
+        Assert.Equal(text, ReportTexts.Total(total, capped));
+    }
+
+    [Fact]
+    public void A_price_shows_its_currency_and_a_foreign_rate()
+    {
+        Assert.Equal("12,50 TRY", ReportTexts.Price(new ReportPrice(12.5m, "TRY", null)));
+        Assert.Equal("2,10 USD · kur 32,4", ReportTexts.Price(new ReportPrice(2.1m, "USD", 32.4m)));
+        Assert.Equal("1.250,00 TRY", ReportTexts.Price(new ReportPrice(1250m, "TRY", null)));
+        Assert.Equal(MovementTexts.None, ReportTexts.Price(null));
+    }
+
+    [Fact]
+    public void The_conditions_read_in_the_order_given()
+    {
+        Assert.Equal(
+            "Kutulu 13 · Açık 3",
+            ReportTexts.Conditions([new ReportConditionQuantity(Guid.NewGuid(), "Kutulu", 13), new ReportConditionQuantity(Guid.NewGuid(), "Açık", 3)]));
+        Assert.Equal(string.Empty, ReportTexts.Conditions([]));
+    }
+
+    [Fact]
+    public void A_documents_movements_link_carries_its_kind_and_code()
+    {
+        Assert.Equal("/hareketler?belgeTuru=Reservation&belge=AYR-000001", ReportTexts.DocumentMovements(DocumentKind.Reservation, "AYR-000001"));
+
+        var (query, detailed) = ReportTexts.ReadMovementAddress(ReportTexts.ParseQuery("/hareketler?belgeTuru=CountSession&belge=SAY-000012"));
+
+        Assert.Equal(new MovementQuery(DocumentKind: DocumentKind.CountSession, Document: "SAY-000012"), query);
+        Assert.False(detailed);
+    }
+
+    [Fact]
+    public void The_movement_address_holds_every_filter_and_the_view()
+    {
+        var query = new MovementQuery(
+            Guid.NewGuid(), new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 16), Guid.NewGuid(), Guid.NewGuid(), DocumentKind.Reservation,
+            Guid.NewGuid(), "AYR-000001", Guid.NewGuid(), Guid.NewGuid(), MovementKind.Deliver);
+
+        var address = ReportTexts.MovementAddress(query, detailed: true);
+        var (read, detailed) = ReportTexts.ReadMovementAddress(ReportTexts.ParseQuery(address));
+
+        Assert.Equal(query, read);
+        Assert.True(detailed);
+        Assert.Equal("/hareketler", ReportTexts.MovementAddress(new MovementQuery(), detailed: false));
+    }
+
+    [Fact]
+    public void A_value_the_address_cannot_read_is_left_out()
+    {
+        var (query, _) = ReportTexts.ReadMovementAddress(
+            ReportTexts.ParseQuery("/hareketler?lokasyon=xyz&baslangic=16.12.2026&tur=99&belgeTuru=1&urun=&belge=%20"));
+
+        Assert.Equal(new MovementQuery(), query);
+    }
+
+    [Fact]
+    public void The_api_filters_use_the_api_names()
+    {
+        var product = Guid.NewGuid();
+
+        Assert.Equal(
+            $"from=2026-12-01&productId={product}&documentKind=Reservation&document=AYR-000001&kind=Sale",
+            new MovementQuery(From: new DateOnly(2026, 12, 1), ProductId: product, DocumentKind: DocumentKind.Reservation, Document: "AYR-000001", Kind: MovementKind.Sale).Filters());
+        Assert.Null(new MovementQuery().Filters());
+        Assert.Equal("q=6204&onlyAvailable=true&binKind=Incoming&prefix=A", new StockReportQuery(Text: "6204", OnlyAvailable: true, BinKind: BinKind.Incoming, Prefix: "A").Filters());
+    }
+
+    [Fact]
+    public void The_stock_address_holds_every_filter_and_the_view()
+    {
+        var query = new StockReportQuery(
+            Guid.NewGuid(), Guid.NewGuid(), "6204 2RS", Guid.NewGuid(), Guid.NewGuid(), true, Guid.NewGuid(), BinKind.Reserved, Guid.NewGuid(),
+            new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30), true, "AB");
+
+        var address = ReportTexts.StockAddress(ReportTexts.StockStatusPath, query, detailed: true);
+        var (read, detailed) = ReportTexts.ReadStockAddress(ReportTexts.ParseQuery(address));
+
+        Assert.StartsWith("/stok-durumu?", address, StringComparison.Ordinal);
+        Assert.Equal(query, read);
+        Assert.True(detailed);
+        Assert.Equal("/raf-icerigi", ReportTexts.StockAddress(ReportTexts.BinContentsPath, new StockReportQuery(), detailed: false));
+    }
+}

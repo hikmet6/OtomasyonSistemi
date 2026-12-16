@@ -11,6 +11,7 @@ using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Organization;
 using Otomasyon.Web.Ui.Parties;
+using Otomasyon.Web.Ui.Reports;
 using Otomasyon.Web.Ui.Search;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
@@ -38,6 +39,7 @@ builder.Services.AddScoped<IStockOperationsClient, HttpStockOperationsClient>();
 builder.Services.AddScoped<IReservationsClient, HttpReservationsClient>();
 builder.Services.AddScoped<ICountsClient, HttpCountsClient>();
 builder.Services.AddScoped<ISearchClient, HttpSearchClient>();
+builder.Services.AddScoped<IReportsClient, HttpReportsClient>();
 // Excel uploads and exports get their own client: a 50,000-card write can outlast the default 100 s timeout.
 builder.Services.AddScoped<Otomasyon.Web.Ui.Excel.IExcelClient>(sp => new HttpExcelClient(
     new HttpClient(new SessionExpiryHandler(sp) { InnerHandler = new HttpClientHandler() })
