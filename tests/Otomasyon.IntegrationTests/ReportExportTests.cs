@@ -120,6 +120,19 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task A_text_that_looks_like_a_formula_stays_text_in_the_file()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        await world.PostedAsync(new PostingRequest(MovementKind.Receipt,
+            [new PostingLine(grease.Id, 1, To: new StockTarget(world.Bin("AA01").Id), Batch: world.Bought())], Note: "=1+1"));
+
+        var (rows, _) = await FileAsync(world.Admin, "hareketler", $"productId={grease.Id}");
+
+        Assert.Equal(["=1+1"], Column(rows, "Açıklama"));
+    }
+
+    [Fact]
     public async Task The_files_keep_to_the_users_locations_and_refuse_a_bad_filter()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
