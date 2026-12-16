@@ -1,0 +1,103 @@
+@implements IDisposable
+@inject PendingWork Pending
+@inject ShellLocation Shell
+
+@* Bekleyen İşler (issue 16b, K5) as the home page and Görevler show it: a row per kind of waiting work with its count and
+   link, a waiting count that locks shelves in red first. Rows with nothing waiting are left out. *@
+<MudPaper Outlined="true" Class="pa-3 home-panel">
+    <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-1">
+        <MudIcon Icon="@Icons.Material.Filled.PendingActions" Color="Color.Primary" Size="Size.Small" />
+        <MudText Typo="@(Large ? Typo.h4 : Typo.h6)">@PendingTexts.Title</MudText>
+        @if (Pending.Total > 0)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Primary">@Pending.Total</MudChip>
+        }
+        <MudSpacer />
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">@Shell.Title</MudText>
+        @if (ShowRefresh)
+        {
+            <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" aria-label="Yenile" Disabled="refreshing" OnClick="RefreshAsync" />
+        }
+    </MudStack>
+
+    @if (!Pending.Loaded)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (Pending.Rows.Count == 0)
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">@PendingTexts.Nothing</MudText>
+    }
+    else
+    {
+        <MudList T="string" Dense="true" Padding="false">
+            @foreach (var row in Pending.Rows)
+            {
+                <MudListItem T="string" Href="@(row.Error is null ? row.Source.Route : null)" Class="@(row.Highlight ? "pending-row pending-locked" : "pending-row")">
+                    <div class="pending-line">
+                        <div class="pending-text">
+                            <MudText Typo="Typo.body1" Color="@(row.Highlight ? Color.Error : Color.Default)">@row.Source.Title</MudText>
+                            @if (row.Note is { } note)
+                            {
+                                <MudText Typo="Typo.caption" Color="@(row.Highlight ? Color.Error : Color.Default)">@note</MudText>
+                            }
+                            @if (row.Source.BranchIndependent)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@PendingTexts.AllLocations</MudText>
+                            }
+                            @if (row.Error is { } failure)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Error">@failure</MudText>
+                            }
+                        </div>
+                        @if (row.Error is null)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="@(row.Highlight ? Color.Error : Color.Default)">@row.CountText</MudChip>
+                        }
+                        else
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="RefreshAsync">Yeniden dene</MudButton>
+                        }
+                    </div>
+                </MudListItem>
+            }
+        </MudList>
+    }
+    @if (Pending.RefusedNote is { } refused)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">@refused</MudText>
+    }
+</MudPaper>
+
+@code {
+    private bool refreshing;
+
+    /// <summary>Shows the Yenile button (the home page and Görevler).</summary>
+    [Parameter]
+    public bool ShowRefresh { get; set; }
+
+    /// <summary>Görevler: the panel is the page, so its title is the page's.</summary>
+    [Parameter]
+    public bool Large { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Pending.Changed += Redraw;
+        Shell.Changed += Redraw;
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task RefreshAsync()
+    {
+        refreshing = true;
+        await Pending.RefreshAsync();
+        refreshing = false;
+    }
+
+    public void Dispose()
+    {
+        Pending.Changed -= Redraw;
+        Shell.Changed -= Redraw;
+    }
+}

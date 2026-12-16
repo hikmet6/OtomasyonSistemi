@@ -1,6 +1,9 @@
 @inherits LayoutComponentBase
 @inject IAuthClient Auth
 @inject NavigationManager Navigation
+@inject ShellLocation Shell
+@inject PendingWork Pending
+@implements IDisposable
 
 <MudThemeProvider />
 <MudPopoverProvider />
@@ -41,9 +44,39 @@
 @code {
     private bool drawerOpen = true;
 
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += Navigated;
+
+    /// <summary>Starts the top bar's location and Bekleyen İşler for the signed-in user; forgets them on sign-out.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = (await AuthState).User;
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            await Shell.StartAsync(user);
+        }
+        else
+        {
+            Shell.Stop();
+        }
+    }
+
+    /// <summary>Bekleyen İşler is read again on navigation when its last read is older than a minute (17 pushes it live).</summary>
+    private void Navigated(object? sender, LocationChangedEventArgs args)
+    {
+        if (Pending.Loaded && Pending.ReadAt is { } read && DateTimeOffset.UtcNow - read > TimeSpan.FromMinutes(1))
+        {
+            _ = Pending.RefreshAsync();
+        }
+    }
+
     private async Task SignOutAsync()
     {
         await Auth.LogoutAsync();
         Navigation.NavigateTo("giris");
     }
+
+    public void Dispose() => Navigation.LocationChanged -= Navigated;
 }

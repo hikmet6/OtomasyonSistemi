@@ -1,7 +1,136 @@
 @page "/"
 @attribute [Authorize]
+@using Otomasyon.Web.Ui.Favorites
+@using Otomasyon.Web.Ui.Navigation
+@using Otomasyon.Web.Ui.Pending
+@implements IDisposable
+@inject FavoritesState Favorites
+@inject PendingWork Pending
+@inject ShellLocation Shell
+@inject ISnackbar Snackbar
 
 <PageTitle>Otomasyon</PageTitle>
 
-<MudText Typo="Typo.h4" Class="mb-2">Otomasyon – Envanter</MudText>
-<MudText>Soldaki menüden bir ekran seçin.</MudText>
+@* The home page (issue 16b): Bekleyen İşler on top, the two favorite panels, then the tiles of every screen the user may
+   see, grouped as the menu is (both read ScreenCatalog). One column on a phone. *@
+<MudStack Spacing="3">
+    <PendingWorkPanel ShowRefresh="true" />
+
+    <MudGrid Spacing="2">
+        <MudItem xs="12" md="6">
+            @FavoritePanel("Favori Ekranlar", panels.Screens)
+        </MudItem>
+        <MudItem xs="12" md="6">
+            @FavoritePanel("Favori Raporlar", panels.Reports)
+        </MudItem>
+    </MudGrid>
+
+    @foreach (var (group, entries) in groups)
+    {
+        <section aria-label="@ScreenCatalog.GroupTitle(group)">
+            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="mb-1">
+                <MudIcon Icon="@ScreenCatalog.GroupIcon(group)" Size="Size.Small" />
+                <MudText Typo="Typo.h6">@ScreenCatalog.GroupTitle(group)</MudText>
+            </MudStack>
+            <MudGrid Spacing="2">
+                @foreach (var entry in entries)
+                {
+                    <MudItem xs="12" sm="6" md="4" lg="3">
+                        @Tile(entry)
+                    </MudItem>
+                }
+            </MudGrid>
+        </section>
+    }
+</MudStack>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private System.Security.Claims.ClaimsPrincipal user = new();
+    private IReadOnlyList<(ScreenGroup Group, IReadOnlyList<ScreenEntry> Entries)> groups = [];
+    private FavoritePanels panels = new([], []);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Favorites.Changed += Redraw;
+        user = (await AuthState).User;
+        groups = ScreenCatalog.Groups(user.HasPermission);
+        Resolve();
+
+        // Opening the home page reads the counts again (17 will push them); the layout starts the service for the user.
+        if (Pending.Loaded)
+        {
+            _ = Pending.RefreshAsync();
+        }
+
+        if (user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value is { } id)
+        {
+            await Favorites.EnsureLoadedAsync(id);
+        }
+    }
+
+    private void Resolve() => panels = FavoriteLists.Resolve(Favorites.Items, ScreenCatalog.All, user.HasPermission);
+
+    private void Redraw() => _ = InvokeAsync(() =>
+    {
+        Resolve();
+        StateHasChanged();
+    });
+
+    private async Task StarAsync(ScreenEntry entry)
+    {
+        if (await Favorites.ToggleAsync(entry) is { } message)
+        {
+            Snackbar.Add(message, Severity.Warning);
+        }
+    }
+
+    public void Dispose() => Favorites.Changed -= Redraw;
+
+    private RenderFragment FavoritePanel(string title, IReadOnlyList<ScreenEntry> entries) => __builder =>
+    {
+        <MudPaper Outlined="true" Class="pa-3 home-panel">
+            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.Star" Color="Color.Warning" Size="Size.Small" />
+                <MudText Typo="Typo.h6">@title</MudText>
+            </MudStack>
+            @if (Favorites.LoadError is { } loadError)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Error">@loadError</MudText>
+            }
+            else if (entries.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Kutucuktaki yıldızla ekleyin.</MudText>
+            }
+            else
+            {
+                <MudGrid Spacing="1">
+                    @foreach (var entry in entries)
+                    {
+                        <MudItem xs="12" sm="6">
+                            @Tile(entry)
+                        </MudItem>
+                    }
+                </MudGrid>
+            }
+        </MudPaper>
+    };
+
+    /// <summary>A tile: the whole card is the link; the star is a button of its own.</summary>
+    private RenderFragment Tile(ScreenEntry entry) => __builder =>
+    {
+        var starred = Favorites.IsFavorite(entry);
+        <MudPaper Outlined="true" Class="home-tile">
+            <a href="@entry.Route" class="home-tile-link">
+                <MudIcon Icon="@entry.Icon" Color="Color.Primary" />
+                <span class="home-tile-title">@entry.Title</span>
+            </a>
+            <MudIconButton Icon="@(starred ? Icons.Material.Filled.Star : Icons.Material.Outlined.StarOutline)"
+                           Color="@(starred ? Color.Warning : Color.Default)" Disabled="@Favorites.IsBusy(entry)"
+                           aria-label="@(starred ? "Favorilerden çıkar" : "Favorilere ekle")" aria-pressed="@(starred ? "true" : "false")"
+                           OnClick="() => StarAsync(entry)" Class="home-tile-star" />
+        </MudPaper>
+    };
+}

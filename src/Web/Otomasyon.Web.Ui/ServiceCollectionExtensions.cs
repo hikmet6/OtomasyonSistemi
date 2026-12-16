@@ -16,6 +16,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Search.LocationPreference>();
         services.AddScoped<Favorites.FavoritesState>();
         services.AddScoped<Pending.PendingWork>();
+        services.AddScoped<Layout.ShellLocation>();
         return services;
     }
 }
