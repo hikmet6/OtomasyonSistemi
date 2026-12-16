@@ -17,10 +17,7 @@
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
     <MudText Typo="Typo.h4">Stok Durumu</MudText>
     <MudSpacer />
-    <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary">
-        <MudButton Variant="@(detailed ? Variant.Outlined : Variant.Filled)" OnClick="() => ViewChangedAsync(false)">Liste</MudButton>
-        <MudButton Variant="@(detailed ? Variant.Filled : Variant.Outlined)" OnClick="() => ViewChangedAsync(true)">Ayrıntılı Liste</MudButton>
-    </MudButtonGroup>
+    <ListModeSwitch Detailed="detailed" DetailedChanged="ViewChangedAsync" />
     <ExcelExportButton Key="@(detailed ? "stok-bakiyeleri" : "stok-durumu")" Permission="@InventoryPermissions.StockExport" Query="ExportQuery" />
 </MudStack>
 
