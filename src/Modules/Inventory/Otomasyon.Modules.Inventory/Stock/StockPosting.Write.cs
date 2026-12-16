@@ -83,7 +83,7 @@ internal sealed partial class StockPosting
                     await db.SaveChangesAsync(cancellationToken);
                 }
 
-                var movement = NewMovement(companyId, actor, header, lines, batches);
+                var movement = NewMovement(companyId, context.BranchId, actor, header, lines, batches);
                 db.StockMovements.Add(movement);
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
@@ -378,7 +378,7 @@ internal sealed partial class StockPosting
         new("@q", SqlDbType.Decimal) { Precision = 18, Scale = 3, Value = quantity };
 
     private static StockMovement NewMovement(
-        Guid companyId, PostingActor actor, MovementHeader header, IReadOnlyList<PlannedLine> lines, Dictionary<string, Guid> batches)
+        Guid companyId, Guid branchId, PostingActor actor, MovementHeader header, IReadOnlyList<PlannedLine> lines, Dictionary<string, Guid> batches)
     {
         var movement = new StockMovement
         {
@@ -393,6 +393,7 @@ internal sealed partial class StockPosting
             IdempotencyKey = header.IdempotencyKey,
             RequestHash = header.IdempotencyKey is null ? null : header.RequestHash,
             ReversesMovementId = header.ReversesMovementId,
+            BranchId = branchId,
             CreatedBy = actor.UserId,
         };
         for (var i = 0; i < lines.Count; i++)

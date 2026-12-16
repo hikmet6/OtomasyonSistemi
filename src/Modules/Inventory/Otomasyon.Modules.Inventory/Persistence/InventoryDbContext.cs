@@ -30,6 +30,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     /// <summary>The movements a user wrote, the latest first (Hareket Geçmişi's user filter, issue 15).</summary>
     public const string MovementUserIndex = "IX_StockMovements_CreatedBy_CreatedAt";
 
+    public const string MovementBranchIndex = "IX_StockMovements_BranchId_CreatedAt";
+
     public const string ConditionNameIndex ="IX_StorageConditions_CompanyId_SearchKey";
 
     public const string MovementsTrigger = "TR_StockMovements_Immutable";
@@ -274,6 +276,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             movement.HasIndex(m => new { m.PartyId, m.CreatedAt }).HasFilter("[PartyId] IS NOT NULL");
             // Hareket Geçmişi's user filter (issue 15): who wrote what, the latest first.
             movement.HasIndex(m => new { m.CreatedBy, m.CreatedAt }).HasFilter("[CreatedBy] IS NOT NULL").HasDatabaseName(MovementUserIndex);
+            // Hareket Geçmişi by location (issue 15, review 15 I-2): a location's movements, the latest first, with their writers.
+            movement.HasIndex(m => new { m.BranchId, m.CreatedAt }).IsDescending(false, true).IncludeProperties(m => m.CreatedBy)
+                .HasFilter("[BranchId] IS NOT NULL").HasDatabaseName(MovementBranchIndex);
             movement.ToTable(t => t.HasTrigger(MovementsTrigger));
         });
 

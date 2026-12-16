@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
@@ -16,7 +17,7 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// The reports at the size of the business (issue 15, step 10): 50,001 cards, 150,000 positive and 60,000 zero balances,
-/// two locations with 1,000 shelves each, about 280,000 movements (1–3 lines; entries, sales, moves, reservations, count
+/// two locations with 1,000 shelves each (and a small one with 3,000 movements, and an empty one), about 280,000 movements (1–3 lines; entries, sales, moves, reservations, count
 /// differences; 6 users; 12 months; a party and a document on part of them), 200 opening movements of 500 lines and 2,000
 /// reversals: over 600,000 ledger lines. Every read is over HTTP, the median of 10 after a warm-up. Writes the numbers to
 /// <c>otomasyon-reports.txt</c> in the temp folder. Explicit: it runs only when asked
@@ -31,6 +32,9 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
     private const int Reservations = 2_000;
     private const int Runs = 10;
 
+    /// <summary>The small location's movements: about 1 % of the ledger (review 15, I-2).</summary>
+    private const int SmallMovements = 3_000;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact(Explicit = true)]
@@ -38,6 +42,8 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
     {
         var first = await StockWorld.CreateAsync(factory, true, "BIG");
         var second = await StockWorld.CreateAsync(factory, true);
+        var small = await StockWorld.CreateAsync(factory, true, [.. Enumerable.Range(1, 20).Select(i => $"C{i:00}")]);
+        var empty = await StockWorld.CreateAsync(factory, true, "E01");
         var template = await first.BearingAsync("6204 2RS C3");
         await EquivalenceRecomputeBenchmark.CloneAsync(factory, template.Id, await factory.VersionAsync());
         var otherBrand = await first.Admin.CreateBrandAsync();
@@ -49,6 +55,7 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         await AddReservationsAsync(first, second);
         await FillAsync(first, second, template.CategoryId, otherBrand.Id, child.Id);
         await RenameShelvesAsync(first.Branch.Id, "K-A00", "Z", 50);
+        await FillSmallAsync(first, small, SmallMovements);
         setup.Stop();
 
         var size = await SizeAsync();
@@ -58,9 +65,9 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         report.AppendLine(CultureInfo.InvariantCulture, $"Read committed snapshot: {(await SnapshotOnAsync() ? "on" : "OFF")}");
         var failures = new List<string>();
 
-        async Task<TimeSpan> Measure(string name, string url, double targetMs)
+        async Task<TimeSpan> Measure(string name, string url, double targetMs, HttpClient? client = null)
         {
-            var time = await MedianAsync(() => OkAsync(admin, url));
+            var time = await MedianAsync(() => OkAsync(client ?? admin, url));
             var line = $"{name}: {Ms(time)} (target <= {targetMs.ToString(CultureInfo.InvariantCulture)} ms)";
             report.AppendLine(line);
             if (time.TotalMilliseconds > targetMs)
@@ -87,12 +94,26 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         await Measure("Filter document by kind and id", $"/api/reports/movements?documentKind=Reservation&documentId={reservation.Id}", 100);
         await Measure("Filter party", $"/api/reports/movements?partyId={party}", 200);
         await Measure("Filter location + one day", $"/api/reports/movements?branchId={first.Branch.Id}&from=2026-06-15&to=2026-06-15", 300);
-        await Measure("Filter one month", "/api/reports/movements?from=2026-06-01&to=2026-06-30", 500);
+        await Measure("Filter location + one month", $"/api/reports/movements?branchId={first.Branch.Id}&from=2026-06-01&to=2026-06-30", 500);
+        await Measure("Filter one month (every location)", "/api/reports/movements?from=2026-06-01&to=2026-06-30", 500);
         await Measure("Filter user (no dates)", $"/api/reports/movements?userId={user}", 300);
         await Measure("Filter product + dates", $"/api/reports/movements?productId={product.Id}&from=2026-01-01&to=2026-12-31", 150);
+        await Measure("Filter matching nothing (a location with no movements, no date)", $"/api/reports/movements?branchId={empty.Branch.Id}", 1000);
         await Measure("Filter matching nothing (location + a kind never written)", $"/api/reports/movements?branchId={first.Branch.Id}&kind=InternalUse", 1000);
         await Measure("Deep page (skip 100,000)", "/api/reports/movements?skip=100000&take=50", 1000);
         await Measure("Movement detail (500-line opening, take 200)", $"/api/reports/movements/{opening}?take=200", 150);
+
+        // Restricted readers (review 15, I-2 and M7): the location comes from the view's computed BranchId on every row.
+        var halfReader = await second.OperatorAsync([InventoryPermissions.MovementsView], BranchAccessLevel.View);
+        var smallReader = await small.OperatorAsync([InventoryPermissions.MovementsView], BranchAccessLevel.View);
+        await Measure("Restricted to the second location (half the ledger): Liste first page, no filter", "/api/reports/movements?take=50", 300, halfReader);
+        await Measure("Restricted to the second location: Liste first page, its location (the page's default)", $"/api/reports/movements?branchId={second.Branch.Id}&take=50", 300, halfReader);
+        await Measure("Restricted to the second location: Ayrıntılı first page", $"/api/reports/movement-lines?branchId={second.Branch.Id}&take=50", 300, halfReader);
+        await Measure("Restricted to the second location: the user list", "/api/reports/movements/users", 300, halfReader);
+        await Measure($"Restricted to a small location ({SmallMovements.ToString("N0", CultureInfo.InvariantCulture)} movements): Liste first page", $"/api/reports/movements?branchId={small.Branch.Id}&take=50", 300, smallReader);
+        await Measure("Restricted to a small location: Ayrıntılı first page", $"/api/reports/movement-lines?branchId={small.Branch.Id}&take=50", 300, smallReader);
+        await Measure("Restricted to a small location: the user list", "/api/reports/movements/users", 300, smallReader);
+        await Measure("Administrator: the user list", "/api/reports/movements/users", 300);
         await Measure("Stok Durumu Liste, first page (all locations)", "/api/reports/stock-status?take=50", 500);
         await Measure("Stok Durumu Liste: brand (2,000 cards)", $"/api/reports/stock-status?brandId={otherBrand.Id}", 500);
         await Measure("Stok Durumu Liste: category (2,000 cards)", $"/api/reports/stock-status?categoryId={child.Id}", 500);
@@ -127,7 +148,8 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         var busy = busyReads.Order().ElementAt(Runs / 2);
         var busyLine = $"Liste first page during 16 writes: {Ms(busy)} (target <= 2 x {Ms(list)})";
         report.AppendLine(busyLine);
-        if (busy > list * 2 && busy > TimeSpan.FromMilliseconds(50))
+        // The brief's target as written: no floor under it (review 15, N-1).
+        if (busy > list * 2)
         {
             failures.Add(busyLine);
         }
@@ -448,12 +470,13 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
                 INTO #m
                 FROM (SELECT TOP ({Movements}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS n FROM sys.all_objects a CROSS JOIN sys.all_objects b CROSS JOIN sys.all_objects c) x;
             CREATE UNIQUE CLUSTERED INDEX IX_m ON #m (n);
-            INSERT INTO inventory.StockMovements (Id, CompanyId, Kind, Reason, PartyId, DocumentKind, DocumentId, CreatedAt, CreatedBy)
+            INSERT INTO inventory.StockMovements (Id, CompanyId, Kind, Reason, PartyId, DocumentKind, DocumentId, CreatedAt, CreatedBy, BranchId)
                 SELECT m.Id, '{companyId}', m.Kind, CASE m.Kind WHEN 14 THEN 'Sayım farkı' ELSE NULL END,
                        CASE WHEN m.Kind = 11 OR (m.Kind = 3 AND m.n % 4 = 0) THEN pt.Id ELSE NULL END,
                        CASE m.Kind WHEN 11 THEN 1 WHEN 14 THEN 5 ELSE 0 END,
                        CASE m.Kind WHEN 11 THEN r.Id WHEN 14 THEN c.Id ELSE '{none}' END,
-                       DATEADD(second, m.n * 112, CAST('2026-01-01T00:00:00+00:00' AS datetimeoffset)), u.Id
+                       DATEADD(second, m.n * 112, CAST('2026-01-01T00:00:00+00:00' AS datetimeoffset)), u.Id,
+                       CASE m.br WHEN 0 THEN '{first.Branch.Id}' ELSE '{second.Branch.Id}' END
                 FROM #m m JOIN #u u ON u.i = m.n % 6 JOIN #pt pt ON pt.i = m.n % 500 JOIN #c c ON c.i = m.n % 1000
                 JOIN #r r ON r.i = (m.n / 10 * 2 + m.br) % {Reservations};
             INSERT INTO inventory.StockMovementLines
@@ -478,8 +501,8 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
             SELECT NEWID() AS Id, x.n, x.n / 10 AS imp INTO #o
                 FROM (SELECT TOP ({Openings}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS n FROM sys.all_objects) x;
             SELECT DISTINCT imp, NEWID() AS DocumentId INTO #oi FROM (SELECT DISTINCT imp FROM #o) i;
-            INSERT INTO inventory.StockMovements (Id, CompanyId, Kind, DocumentKind, DocumentId, CreatedAt, CreatedBy)
-                SELECT o.Id, '{companyId}', 2, 6, oi.DocumentId, DATEADD(minute, o.n, CAST('2026-01-02T06:00:00+00:00' AS datetimeoffset)), u.Id
+            INSERT INTO inventory.StockMovements (Id, CompanyId, Kind, DocumentKind, DocumentId, CreatedAt, CreatedBy, BranchId)
+                SELECT o.Id, '{companyId}', 2, 6, oi.DocumentId, DATEADD(minute, o.n, CAST('2026-01-02T06:00:00+00:00' AS datetimeoffset)), u.Id, '{second.Branch.Id}'
                 FROM #o o JOIN #oi oi ON oi.imp = o.imp JOIN #u u ON u.i = 0;
             INSERT INTO inventory.StockMovementLines
                 (Id, MovementId, [LineNo], ProductId, Quantity, FromDocumentKind, FromDocumentId, ToBinId, ToConditionId, ToDocumentKind, ToDocumentId, BatchId)
@@ -488,15 +511,43 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
                 JOIN #p p ON p.n = (o.n * {OpeningLines} + k.k) % @pc JOIN #bt bt ON bt.n = p.n JOIN #b b ON b.m = 1000 + (o.n * 7 + k.k) % 1000;
 
             -- 2,000 reversals of entries, an hour after each.
-            SELECT NEWID() AS Id, m.Id AS Original, m.n INTO #rv FROM #m m WHERE m.n % 140 = 0;
-            INSERT INTO inventory.StockMovements (Id, CompanyId, Kind, Reason, DocumentKind, DocumentId, ReversesMovementId, CreatedAt, CreatedBy)
+            SELECT NEWID() AS Id, m.Id AS Original, m.n, m.br INTO #rv FROM #m m WHERE m.n % 140 = 0;
+            INSERT INTO inventory.StockMovements (Id, CompanyId, Kind, Reason, DocumentKind, DocumentId, ReversesMovementId, CreatedAt, CreatedBy, BranchId)
                 SELECT rv.Id, '{companyId}', 15, 'Yanlış girildi', 0, '{none}', rv.Original,
-                       DATEADD(second, rv.n * 112 + 3600, CAST('2026-01-01T00:00:00+00:00' AS datetimeoffset)), u.Id
+                       DATEADD(second, rv.n * 112 + 3600, CAST('2026-01-01T00:00:00+00:00' AS datetimeoffset)), u.Id,
+                       CASE rv.br WHEN 0 THEN '{first.Branch.Id}' ELSE '{second.Branch.Id}' END
                 FROM #rv rv JOIN #u u ON u.i = (rv.n + 1) % 6;
             INSERT INTO inventory.StockMovementLines
                 (Id, MovementId, [LineNo], ProductId, Quantity, FromBinId, FromConditionId, FromDocumentKind, FromDocumentId, ToDocumentKind, ToDocumentId, BatchId)
                 SELECT NEWID(), rv.Id, l.[LineNo], l.ProductId, l.Quantity, l.ToBinId, l.ToConditionId, 0, '{none}', 0, '{none}', l.BatchId
                 FROM #rv rv JOIN inventory.StockMovementLines l ON l.MovementId = rv.Original;
+            """;
+        await db.Database.ExecuteSqlRawAsync(sql, Ct);
+    }
+
+    /// <summary>
+    /// The small location's ledger: <paramref name="count"/> one-line receipts into its shelves over the year, so a reader
+    /// of that location alone finds a page only after skipping most of the ledger (review 15, I-2).
+    /// </summary>
+    private async Task FillSmallAsync(StockWorld first, StockWorld small, int count)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        var companyId = await db.Bins.Where(b => b.BranchId == small.Branch.Id).Select(b => b.CompanyId).FirstAsync(Ct);
+        var none = Guid.Empty;
+        var sql = $"""
+            SET NOCOUNT ON;
+            SELECT b.Id, ROW_NUMBER() OVER (ORDER BY b.Code) - 1 AS m INTO #sb FROM inventory.Bins b WHERE b.BranchId = '{small.Branch.Id}' AND b.Kind = {(int)BinKind.Shelf};
+            DECLARE @bc int = (SELECT COUNT(*) FROM #sb);
+            SELECT TOP ({count}) NEWID() AS Id, bt.Id AS BatchId, bt.ProductId, ROW_NUMBER() OVER (ORDER BY bt.Id) - 1 AS n INTO #sm FROM inventory.Batches bt;
+            INSERT INTO inventory.StockMovements (Id, CompanyId, Kind, DocumentKind, DocumentId, CreatedAt, CreatedBy, BranchId)
+                SELECT m.Id, '{companyId}', 1, 0, '{none}', DATEADD(second, m.n * (31536000 / {count}), CAST('2026-01-01T00:00:00+00:00' AS datetimeoffset)), '{first.AdminId}', '{small.Branch.Id}'
+                FROM #sm m;
+            INSERT INTO inventory.StockMovementLines
+                (Id, MovementId, [LineNo], ProductId, Quantity, FromDocumentKind, FromDocumentId, ToBinId, ToConditionId, ToDocumentKind, ToDocumentId, BatchId)
+                SELECT NEWID(), m.Id, 1, m.ProductId, 1, 0, '{none}', b.Id, '{first.Boxed}', 0, '{none}', m.BatchId
+                FROM #sm m JOIN #sb b ON b.m = m.n % @bc;
             """;
         await db.Database.ExecuteSqlRawAsync(sql, Ct);
     }

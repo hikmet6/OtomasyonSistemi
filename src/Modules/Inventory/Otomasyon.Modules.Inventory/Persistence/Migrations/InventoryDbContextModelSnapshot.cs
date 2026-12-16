@@ -386,6 +386,9 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uniqueidentifier");
 
@@ -441,6 +444,13 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_StockMovements_ReversesMovementId")
                         .HasFilter("[ReversesMovementId] IS NOT NULL");
+
+                    b.HasIndex("BranchId", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_StockMovements_BranchId_CreatedAt")
+                        .HasFilter("[BranchId] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("BranchId", "CreatedAt"), new[] { "CreatedBy" });
 
                     b.HasIndex("CompanyId", "IdempotencyKey")
                         .IsUnique()
