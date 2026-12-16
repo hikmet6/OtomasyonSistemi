@@ -55,7 +55,7 @@ internal sealed class OpeningStockImportTemplate(
 
     /// <summary>I-1: this import's written parts are not the parts the file makes now (the server was updated meanwhile).</summary>
     public const string ResumeMismatchMessage =
-        "Bu dosyanın bir kısmı daha önce başka bir parça düzeniyle yazılmış (sunucu bu arada güncellenmiş olabilir); aynı dosya kaldığı yerden "
+        "Bu dosyanın bir kısmı daha önce başka bir parça düzeniyle yazılmış (sunucu ya da lokasyonlar bu arada değişmiş olabilir); aynı dosya kaldığı yerden "
         + "tamamlanamaz. Yazılmamış satırları yeni bir dosyaya alıp yükleyin: yazılmış satırlar yeni dosyada \"daha önce açılış\" hatası verir.";
 
     private readonly Dictionary<int, int> partOf = [];

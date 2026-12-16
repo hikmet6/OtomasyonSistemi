@@ -7,7 +7,7 @@ namespace Otomasyon.Modules.Inventory;
 /// <summary>
 /// The "Raflar" Excel template (issue 13): opens shelves from a file through <see cref="BinWriter.CreateManyAsync"/>, the
 /// same path as pasting codes on the Bins screen. Natural key (Lokasyon kodu, Raf kodu). Shelves are never updated: a
-/// known shelf is "Zaten var" in either mode. A part is one location's rows, at most 1000 (the writer's limit). The
+/// known shelf is "Aynı" in either mode. A part is one location's rows, at most 1000 (the writer's limit). The
 /// caller needs operate access to the location (the check of the Bins screen); a location they cannot reach is an
 /// invalid row. A code breaking <see cref="BinCodeRules"/> is invalid as written; nothing is corrected silently.
 /// </summary>
@@ -46,7 +46,7 @@ internal sealed class BinImportTemplate(IBranchDirectory branches, BinAccess acc
 
     public IReadOnlyList<string> GuideNotes { get; } =
     [
-        "Var olan raf değiştirilmez: dosyada yeniden geçen raf \"Zaten var\" olarak atlanır. Kodu ya da notu değiştirmek için Raflar ekranını kullanın.",
+        "Var olan raf değiştirilmez: dosyada yeniden geçen raf \"Aynı\" olarak atlanır. Kodu ya da notu değiştirmek için Raflar ekranını kullanın.",
     ];
 
     public string? KeyOf(ExcelRow row) =>
