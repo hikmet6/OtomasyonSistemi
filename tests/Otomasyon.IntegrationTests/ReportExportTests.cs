@@ -151,6 +151,59 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal((400, ExportEngine.TooManyRows), (refused.Status, refused.Message));
     }
 
+    [Fact]
+    public async Task A_posting_between_pages_neither_repeats_nor_drops_a_row()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02", "AA03", "AA04", "AA05");
+        var grease = await world.GreaseAsync();
+        foreach (var bin in new[] { "AA01", "AA02", "AA03", "AA04", "AA05" })
+        {
+            await world.ReceiveAsync(grease.Id, bin, 2);
+        }
+
+        var query = $"productId={grease.Id}";
+        var balances = (await world.Admin.StockBalancesAsync("?" + query)).Items.Select(b => b.Place).ToList();
+
+        // A sale that empties the first balance (it leaves the list) and a new receipt (it tops the newest-first list).
+        var balanceRows = await PagedAsync(world.AdminId, "stok-bakiyeleri", query, () => world.SellAsync(grease.Id, "AA01", 2));
+        var movements = (await world.Admin.MovementsAsync("?" + query)).Items.Select(m => m.CreatedAt).ToList();
+        var movementRows = await PagedAsync(world.AdminId, "hareketler", query, () => world.ReceiveAsync(grease.Id, "AA01", 1));
+
+        Assert.Equal(5, balances.Count);
+        Assert.Equal(balances, balanceRows.Values("Raf").Cast<string>());
+        Assert.Equal(6, movements.Count);
+        Assert.Equal(movements, movementRows.Values("Tarih").Cast<DateTimeOffset>());
+    }
+
+    /// <summary>
+    /// Reads an export source two rows at a time as the engine does, running <paramref name="betweenPages"/> after the
+    /// first page: the rows and the source's headers.
+    /// </summary>
+    private async Task<PagedRows> PagedAsync(Guid userId, string key, string query, Func<Task> betweenPages) =>
+        await AsUser.RunAsync(factory, userId, async s =>
+        {
+            var source = s.GetServices<IExportSource>().Single(x => x.Key == key);
+            var parameters = query.Split('&').Select(p => p.Split('=')).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
+            var context = new ExportContext(s.GetRequiredService<IImportPermissions>(), parameters);
+            var headers = (await source.ColumnsAsync(context, Ct)).Select(c => c.Column.Header).ToList();
+            var rows = new List<IReadOnlyList<object?>>();
+            var page = await source.ReadPageAsync(context, 0, 2, Ct);
+            rows.AddRange(page);
+            await betweenPages();
+            while (page.Count == 2)
+            {
+                page = await source.ReadPageAsync(context, rows.Count, 2, Ct);
+                rows.AddRange(page);
+            }
+
+            return new PagedRows(headers, rows);
+        });
+
+    private sealed record PagedRows(List<string> Headers, List<IReadOnlyList<object?>> Rows)
+    {
+        public IEnumerable<object?> Values(string header) => Rows.Select(r => r[Headers.IndexOf(header)]);
+    }
+
     private static async Task<(List<string[]> Rows, string? Name)> FileAsync(HttpClient client, string key, string query)
     {
         using var response = await client.GetAsync($"/api/excel/exports/{key}?{query}", Ct);

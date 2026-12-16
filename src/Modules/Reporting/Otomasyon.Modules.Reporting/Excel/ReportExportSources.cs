@@ -10,7 +10,8 @@ namespace Otomasyon.Modules.Reporting.Excel;
 /// <summary>
 /// "Excel'e aktar" for the reports (issue 15, K11): each file is its screen, read through the same queries with the
 /// screen's filters (the query string the screen sends), so location access (K1) and the price rules (K2) are the
-/// screen's. Pages of 500; a refusal of the query is the export's refusal. Price and cost columns carry their
+/// screen's. Pages of 500, all read in one SNAPSHOT transaction (`ExportSnapshot`); a refusal of the query is the
+/// export's refusal. Price and cost columns carry their
 /// permission and are left out of the file without it.
 /// </summary>
 internal static class ReportExport
@@ -53,7 +54,7 @@ internal static class ReportExport
 }
 
 /// <summary>Hareket Geçmişi, Liste: one row per movement, the latest first.</summary>
-internal sealed class MovementExportSource(MovementQueries queries) : IExportSource
+internal sealed class MovementExportSource(MovementQueries queries, ExportSnapshot snapshot) : IExportSource
 {
     public string Key => "hareketler";
 
@@ -73,7 +74,7 @@ internal sealed class MovementExportSource(MovementQueries queries) : IExportSou
             new ExcelColumn("Gerekçe"), new ExcelColumn("Açıklama"), new ExcelColumn("Durum")));
 
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
-        ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
+        snapshot.ReadAsync(take, async () =>
         {
             var filter = MovementFilter.Read(ReportExport.Query(context));
             await ReportExport.RefuseWhenTooManyAsync(skip, () => queries.ExceedsAsync(filter, lines: false, ExcelLimits.MaxRows, cancellationToken));
@@ -83,11 +84,11 @@ internal sealed class MovementExportSource(MovementQueries queries) : IExportSou
                 m.CreatedAt, ReportExport.Time(m.CreatedAt), m.KindName, m.Document, m.UserName, m.PartyCode, m.PartyName, m.BranchCode,
                 m.LineCount, m.Products, m.Reason, m.Note, ReportExport.Status(m.ReversedByMovementId),
             ])];
-        });
+        }, cancellationToken);
 }
 
 /// <summary>Hareket Geçmişi, Ayrıntılı Liste: one row per ledger line, with the price columns of the caller's permissions (K2).</summary>
-internal sealed class MovementLineExportSource(MovementQueries queries) : IExportSource
+internal sealed class MovementLineExportSource(MovementQueries queries, ExportSnapshot snapshot) : IExportSource
 {
     public string Key => "hareket-satirlari";
 
@@ -118,7 +119,7 @@ internal sealed class MovementLineExportSource(MovementQueries queries) : IExpor
             new ExcelColumn("Durum")));
 
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
-        ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
+        snapshot.ReadAsync(take, async () =>
         {
             var filter = MovementFilter.Read(ReportExport.Query(context));
             await ReportExport.RefuseWhenTooManyAsync(skip, () => queries.ExceedsAsync(filter, lines: true, ExcelLimits.MaxRows, cancellationToken));
@@ -132,11 +133,11 @@ internal sealed class MovementLineExportSource(MovementQueries queries) : IExpor
                 l.SalePrice?.Amount, l.SalePrice?.Currency, l.SalePrice?.Rate,
                 ReportExport.Status(l.ReversedByMovementId),
             ])];
-        });
+        }, cancellationToken);
 }
 
 /// <summary>Stok Durumu, Liste: one row per card and location, the stock screens' columns (K6).</summary>
-internal sealed class StockStatusExportSource(StockStatusQueries queries) : IExportSource
+internal sealed class StockStatusExportSource(StockStatusQueries queries, ExportSnapshot snapshot) : IExportSource
 {
     public string Key => "stok-durumu";
 
@@ -158,7 +159,7 @@ internal sealed class StockStatusExportSource(StockStatusQueries queries) : IExp
             new ExcelColumn("Yoldaki", ExcelColumnKind.Number), new ExcelColumn("Muhafaza kırılımı", Width: 40)));
 
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
-        ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
+        snapshot.ReadAsync(take, async () =>
         {
             var filter = StockFilter.Read(ReportExport.Query(context));
             await ReportExport.RefuseWhenTooManyAsync(skip, async () => (await queries.StatusAsync(filter, 0, 1, counted: true, cancellationToken)).Total > ExcelLimits.MaxRows);
@@ -169,11 +170,11 @@ internal sealed class StockStatusExportSource(StockStatusQueries queries) : IExp
                 s.Shelf, s.Incoming, s.Available, s.Outgoing, s.Reserved, s.Damaged, s.InTransit,
                 string.Join(" · ", s.AvailableByCondition.Select(c => $"{c.Name} {MovementTexts.Number(c.Quantity)}")),
             ])];
-        });
+        }, cancellationToken);
 }
 
 /// <summary>Stok Durumu, Ayrıntılı Liste: one row per balance; the batch's purchase cost with <c>Cost.View</c> only (K2).</summary>
-internal sealed class StockBalanceExportSource(StockStatusQueries queries) : IExportSource
+internal sealed class StockBalanceExportSource(StockStatusQueries queries, ExportSnapshot snapshot) : IExportSource
 {
     public string Key => "stok-bakiyeleri";
 
@@ -196,7 +197,7 @@ internal sealed class StockBalanceExportSource(StockStatusQueries queries) : IEx
             new ExportColumn(new ExcelColumn("Maliyet kuru", ExcelColumnKind.Number), InventoryPermissions.CostView)));
 
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
-        ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
+        snapshot.ReadAsync(take, async () =>
         {
             var filter = StockFilter.Read(ReportExport.Query(context));
             await ReportExport.RefuseWhenTooManyAsync(skip, async () => (await queries.BalancesAsync(filter, 0, 1, counted: true, cancellationToken)).Total > ExcelLimits.MaxRows);
@@ -206,11 +207,11 @@ internal sealed class StockBalanceExportSource(StockStatusQueries queries) : IEx
                 b.InternalCode, b.Designation, b.BaseUnit, b.BranchCode, b.Place, b.Condition, b.ReceiptDate, b.LotNo, b.Document, b.Quantity,
                 b.UnitCost?.Amount, b.UnitCost?.Currency, b.UnitCost?.Rate,
             ])];
-        });
+        }, cancellationToken);
 }
 
 /// <summary>Raf İçeriği: what stands in the bins, bin by bin in shelf order; every visible location when the file names none.</summary>
-internal sealed class BinContentsExportSource(StockStatusQueries queries) : IExportSource
+internal sealed class BinContentsExportSource(StockStatusQueries queries, ExportSnapshot snapshot) : IExportSource
 {
     public string Key => "raf-icerigi";
 
@@ -230,7 +231,7 @@ internal sealed class BinContentsExportSource(StockStatusQueries queries) : IExp
             new ExcelColumn("Miktar", ExcelColumnKind.Number)));
 
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
-        ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
+        snapshot.ReadAsync(take, async () =>
         {
             var filter = StockFilter.Read(ReportExport.Query(context));
             await ReportExport.RefuseWhenTooManyAsync(skip, async () => (await queries.BinContentsAsync(filter, 0, 1, counted: true, cancellationToken)).Total > ExcelLimits.MaxRows);
@@ -239,5 +240,5 @@ internal sealed class BinContentsExportSource(StockStatusQueries queries) : IExp
             [
                 b.BranchCode, b.Place, b.InternalCode, b.Designation, b.BaseUnit, b.Condition, b.ReceiptDate, b.LotNo, b.Document, b.Quantity,
             ])];
-        });
+        }, cancellationToken);
 }

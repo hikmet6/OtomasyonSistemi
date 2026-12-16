@@ -30,6 +30,7 @@ public static class ReportingModule
         services.AddScoped<ReportAccess>();
         services.AddScoped<MovementQueries>();
         services.AddScoped<StockStatusQueries>();
+        services.AddScoped<Excel.ExportSnapshot>();
         services.AddScoped<IExportSource, Excel.MovementExportSource>();
         services.AddScoped<IExportSource, Excel.MovementLineExportSource>();
         services.AddScoped<IExportSource, Excel.StockStatusExportSource>();
