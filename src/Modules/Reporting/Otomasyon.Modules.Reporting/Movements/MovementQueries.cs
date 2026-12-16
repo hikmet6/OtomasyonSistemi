@@ -37,10 +37,16 @@ internal sealed class MovementQueries(
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
     /// <summary>Liste: one row per movement.</summary>
-    public async Task<MovementList> ListAsync(ReportQuery query, CancellationToken cancellationToken, int maxTake = ReportLimits.MaxTake)
+    public Task<MovementList> ListAsync(ReportQuery query, CancellationToken cancellationToken)
     {
         var filter = MovementFilter.Read(query);
-        var (skip, take) = query.Page(maxTake);
+        var (skip, take) = query.Page();
+        return ListAsync(filter, skip, take, counted: true, cancellationToken);
+    }
+
+    /// <summary>A page of the Liste; the Excel file reads its pages without the total (<paramref name="counted"/> false).</summary>
+    public async Task<MovementList> ListAsync(MovementFilter filter, int skip, int take, bool counted, CancellationToken cancellationToken)
+    {
         var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
         var headers = await HeadersAsync(filter, scope, cancellationToken);
         if (headers is null)
@@ -48,7 +54,7 @@ internal sealed class MovementQueries(
             return new MovementList([], 0, false);
         }
 
-        var counted = await headers.Take(ReportLimits.MovementTotalCap + 1).CountAsync(cancellationToken);
+        var total = counted ? await headers.Take(ReportLimits.MovementTotalCap + 1).CountAsync(cancellationToken) : 0;
         var ids = await headers
             .OrderByDescending(m => m.CreatedAt)
             .ThenByDescending(m => m.MovementId)
@@ -56,14 +62,20 @@ internal sealed class MovementQueries(
             .Take(take)
             .Select(m => m.MovementId)
             .ToListAsync(cancellationToken);
-        return new MovementList(await RowsAsync(ids, cancellationToken), Math.Min(counted, ReportLimits.MovementTotalCap), counted > ReportLimits.MovementTotalCap);
+        return new MovementList(await RowsAsync(ids, cancellationToken), Math.Min(total, ReportLimits.MovementTotalCap), total > ReportLimits.MovementTotalCap);
     }
 
     /// <summary>Ayrıntılı Liste: one row per ledger line; the card and bin filters keep lines, not whole movements.</summary>
-    public async Task<MovementLineList> LinesAsync(ReportQuery query, CancellationToken cancellationToken, int maxTake = ReportLimits.MaxTake)
+    public Task<MovementLineList> LinesAsync(ReportQuery query, CancellationToken cancellationToken)
     {
         var filter = MovementFilter.Read(query);
-        var (skip, take) = query.Page(maxTake);
+        var (skip, take) = query.Page();
+        return LinesAsync(filter, skip, take, counted: true, cancellationToken);
+    }
+
+    /// <summary>A page of the Ayrıntılı Liste; the Excel file reads its pages without the total (<paramref name="counted"/> false).</summary>
+    public async Task<MovementLineList> LinesAsync(MovementFilter filter, int skip, int take, bool counted, CancellationToken cancellationToken)
+    {
         var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
         var lines = await LinesAsync(filter, scope, cancellationToken);
         if (lines is null)
@@ -71,7 +83,7 @@ internal sealed class MovementQueries(
             return new MovementLineList([], 0, false);
         }
 
-        var counted = await lines.Take(ReportLimits.MovementTotalCap + 1).CountAsync(cancellationToken);
+        var total = counted ? await lines.Take(ReportLimits.MovementTotalCap + 1).CountAsync(cancellationToken) : 0;
         var ids = await lines
             .OrderByDescending(l => l.CreatedAt)
             .ThenByDescending(l => l.MovementId)
@@ -83,8 +95,8 @@ internal sealed class MovementQueries(
         var records = await db.MovementLines.Where(l => ids.Contains(l.LineId)).ToDictionaryAsync(l => l.LineId, cancellationToken);
         return new MovementLineList(
             await LineRowsAsync([.. ids.Where(records.ContainsKey).Select(id => records[id])], cancellationToken),
-            Math.Min(counted, ReportLimits.MovementTotalCap),
-            counted > ReportLimits.MovementTotalCap);
+            Math.Min(total, ReportLimits.MovementTotalCap),
+            total > ReportLimits.MovementTotalCap);
     }
 
     /// <summary>One movement and a page of its lines, if it is at a location the user may see (else 403; 404 when it is not there).</summary>

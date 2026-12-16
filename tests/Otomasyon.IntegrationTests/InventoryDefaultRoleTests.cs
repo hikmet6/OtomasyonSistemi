@@ -8,7 +8,7 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// The inventory permissions reach the starting roles the owner chose: bins (issue 09, S5: only the branch manager opens
-/// bins), stock (issue 10), the operation keys of issue 11 and the count keys of issue 12.
+/// bins), stock (issue 10), the operation keys of issue 11, the count keys of issue 12 and the report keys of issue 15.
 /// </summary>
 public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
@@ -79,6 +79,15 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         { InventoryPermissions.ReasonsManage, [StartingRoles.BranchManager] },
     };
 
+    /// <summary>The starting roles of the issue 15 keys: everyone reads Hareket Geçmişi; the branch manager exports the reports and reverses a movement.</summary>
+    public static TheoryData<string, string[]> ReportRoles => new()
+    {
+        { InventoryPermissions.MovementsView, [StartingRoles.BranchManager, StartingRoles.Sales, StartingRoles.Warehouse] },
+        { InventoryPermissions.MovementsExport, [StartingRoles.BranchManager] },
+        { InventoryPermissions.MovementsReverse, [StartingRoles.BranchManager] },
+        { InventoryPermissions.StockExport, [StartingRoles.BranchManager] },
+    };
+
     /// <summary>The starting roles of the issue 12 keys: a warehouse worker counts, the branch manager approves and reads the report.</summary>
     public static TheoryData<string, string[]> CountRoles => new()
     {
@@ -91,6 +100,7 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
     [Theory]
     [MemberData(nameof(OperationRoles))]
     [MemberData(nameof(CountRoles))]
+    [MemberData(nameof(ReportRoles))]
     public async Task Each_operation_permission_reaches_exactly_its_starting_roles_on_every_channel(string key, string[] roles)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

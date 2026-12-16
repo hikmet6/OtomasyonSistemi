@@ -23,10 +23,16 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
     private static readonly BinKind[] DocumentAreas = [BinKind.Reserved, BinKind.Outgoing, BinKind.InTransit];
 
     /// <summary>Liste: one row per card and location, by internal code and then location code.</summary>
-    public async Task<StockStatusList> StatusAsync(ReportQuery query, CancellationToken cancellationToken, int maxTake = ReportLimits.MaxTake)
+    public Task<StockStatusList> StatusAsync(ReportQuery query, CancellationToken cancellationToken)
     {
         var filter = StockFilter.Read(query);
-        var (skip, take) = query.Page(maxTake);
+        var (skip, take) = query.Page();
+        return StatusAsync(filter, skip, take, counted: true, cancellationToken);
+    }
+
+    /// <summary>A page of the Liste; the Excel file reads its pages without the total.</summary>
+    public async Task<StockStatusList> StatusAsync(StockFilter filter, int skip, int take, bool counted, CancellationToken cancellationToken)
+    {
         var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
         if (scope.None)
         {
@@ -52,7 +58,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
             groups = groups.Where(g => g.Shelf + g.Incoming > 0);
         }
 
-        var total = await groups.CountAsync(cancellationToken);
+        var total = counted ? await groups.CountAsync(cancellationToken) : 0;
         var page = await groups
             .OrderBy(g => g.InternalCode)
             .ThenBy(g => g.ProductId)
@@ -102,10 +108,16 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
     }
 
     /// <summary>Ayrıntılı Liste: one row per balance, by internal code, location, shelf order and receipt date.</summary>
-    public async Task<StockBalanceList> BalancesAsync(ReportQuery query, CancellationToken cancellationToken, int maxTake = ReportLimits.MaxTake)
+    public Task<StockBalanceList> BalancesAsync(ReportQuery query, CancellationToken cancellationToken)
     {
         var filter = StockFilter.Read(query);
-        var (skip, take) = query.Page(maxTake);
+        var (skip, take) = query.Page();
+        return BalancesAsync(filter, skip, take, counted: true, cancellationToken);
+    }
+
+    /// <summary>A page of the Ayrıntılı Liste; the Excel file reads its pages without the total.</summary>
+    public async Task<StockBalanceList> BalancesAsync(StockFilter filter, int skip, int take, bool counted, CancellationToken cancellationToken)
+    {
         var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
         if (scope.None)
         {
@@ -113,7 +125,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         }
 
         var balances = Balances(filter, scope);
-        var total = await balances.CountAsync(cancellationToken);
+        var total = counted ? await balances.CountAsync(cancellationToken) : 0;
         var ids = await balances
             .OrderBy(b => b.InternalCode)
             .ThenBy(b => b.ProductId)
@@ -155,20 +167,35 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
     }
 
     /// <summary>Raf İçeriği: the balances of one location's bins, the bins in shelf order; the location is required.</summary>
-    public async Task<BinContentsReportList> BinContentsAsync(ReportQuery query, CancellationToken cancellationToken, int maxTake = ReportLimits.MaxTake)
+    public Task<BinContentsReportList> BinContentsAsync(ReportQuery query, CancellationToken cancellationToken)
     {
         var filter = StockFilter.Read(query);
-        var (skip, take) = query.Page(maxTake);
+        var (skip, take) = query.Page();
         if (filter.BranchId is null)
         {
             throw ReportRefusedException.Invalid("branchId", BranchRequiredMessage);
         }
 
+        return BinContentsAsync(filter, skip, take, counted: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// A page of Raf İçeriği. The screen always names a location; the Excel file without one reads every location the
+    /// user may see, location by location.
+    /// </summary>
+    public async Task<BinContentsReportList> BinContentsAsync(StockFilter filter, int skip, int take, bool counted, CancellationToken cancellationToken)
+    {
         var scope = await access.ScopeAsync(filter.BranchId, cancellationToken);
+        if (scope.None)
+        {
+            return new BinContentsReportList([], 0);
+        }
+
         var balances = Balances(filter, scope);
-        var total = await balances.CountAsync(cancellationToken);
+        var total = counted ? await balances.CountAsync(cancellationToken) : 0;
         var ids = await balances
-            .OrderBy(b => b.SortKey)
+            .OrderBy(await BranchRankAsync<StockBalanceRecord>(b => b.BranchId, cancellationToken))
+            .ThenBy(b => b.SortKey)
             .ThenBy(b => b.BinId)
             .ThenBy(b => b.InternalCode)
             .ThenBy(b => b.ReceiptDate)
@@ -178,7 +205,10 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
             .Select(b => b.QuantId)
             .ToListAsync(cancellationToken);
         var records = await RecordsAsync(ids, cancellationToken);
+        var codes = await access.CodesAsync(cancellationToken);
         return new BinContentsReportList([.. records.Select(b => new BinContentsReportRow(
+            b.BranchId,
+            codes.GetValueOrDefault(b.BranchId) ?? string.Empty,
             b.BinId,
             b.BinCode ?? string.Empty,
             (int)b.BinKind,

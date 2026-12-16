@@ -69,6 +69,8 @@ public sealed record StockBalanceList(IReadOnlyList<StockBalanceRow> Items, int 
 /// cost is Stok Durumu's alone.
 /// </summary>
 public sealed record BinContentsReportRow(
+    Guid BranchId,
+    string BranchCode,
     Guid BinId,
     string BinCode,
     int BinKind,

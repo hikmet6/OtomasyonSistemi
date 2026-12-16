@@ -1,0 +1,146 @@
+using System.Globalization;
+using System.Net;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Stock;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The report exports (issue 15, step 7, K11): each file is its screen (the same filters, rows and order), prices and
+/// costs only with their permission (K2), the user's locations only (K1), a bad filter refused, the file named after
+/// the report and the day.
+/// </summary>
+public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task The_movement_files_are_the_screens_lists()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var grease = await world.GreaseAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(grease.Id, "AA01", 5);
+        await world.MoveAsync(grease.Id, "AA01", "AA02", 2);
+        await world.SellAsync(grease.Id, "AA02", 1, customer.Id);
+        var query = $"productId={grease.Id}&branchId={world.Branch.Id}";
+
+        var (movements, name) = await FileAsync(world.Admin, "hareketler", query);
+        var (lines, _) = await FileAsync(world.Admin, "hareket-satirlari", query);
+        var screen = await world.Admin.MovementsAsync("?" + query);
+        var screenLines = await world.Admin.MovementLinesAsync("?" + query);
+
+        Assert.Matches(@"^Hareket geçmişi \d{4}-\d{2}-\d{2}\.xlsx$", name);
+        Assert.Equal(screen.Items.Select(r => r.KindName), Column(movements, "Tür"));
+        Assert.Equal(screen.Items.Select(r => r.Products), Column(movements, "Ürünler"));
+        Assert.Equal([customer.Code, "", ""], Column(movements, "Cari kodu"));
+        Assert.Equal(screenLines.Items.Select(l => l.Source), Column(lines, "Kaynak"));
+        Assert.Equal(screenLines.Items.Select(l => l.Target), Column(lines, "Hedef"));
+        Assert.Equal(["1", "2", "5"], Column(lines, "Miktar"));
+        Assert.All(Column(movements, "Tarih"), d => Assert.Matches(@"^\d{2}\.\d{2}\.\d{4}$", d));
+    }
+
+    [Fact]
+    public async Task Price_and_cost_columns_are_in_the_files_only_with_their_permission()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        await world.PostedAsync(new PostingRequest(MovementKind.Receipt,
+            [new PostingLine(grease.Id, 10, To: new StockTarget(world.Bin("AA01").Id), Batch: world.Bought(), Price: new LinePrice(12.5m))]));
+        await world.SellAsync(grease.Id, "AA01", 2, price: 20m);
+        var plain = await world.OperatorAsync(
+            [InventoryPermissions.MovementsView, InventoryPermissions.MovementsExport, InventoryPermissions.StockView, InventoryPermissions.StockExport],
+            BranchAccessLevel.View);
+        var query = $"productId={grease.Id}";
+
+        var (plainLines, _) = await FileAsync(plain, "hareket-satirlari", query);
+        var (plainBalances, _) = await FileAsync(plain, "stok-bakiyeleri", query);
+        var (lines, _) = await FileAsync(world.Admin, "hareket-satirlari", query);
+        var (balances, _) = await FileAsync(world.Admin, "stok-bakiyeleri", query);
+
+        string[] priced = ["Alış fiyatı", "Alış para birimi", "Alış kuru", "Parti maliyeti", "Satış fiyatı", "Satış para birimi", "Satış kuru"];
+        Assert.All(priced, header => Assert.DoesNotContain(header, plainLines[0]));
+        Assert.All(priced, header => Assert.Contains(header, lines[0]));
+        Assert.DoesNotContain("Alış maliyeti", plainBalances[0]);
+        Assert.Contains("Alış maliyeti", balances[0]);
+        Assert.Equal([string.Empty, "12.5"], Column(lines, "Alış fiyatı").Select(Normalized));
+        Assert.Equal(["20", string.Empty], Column(lines, "Satış fiyatı").Select(Normalized));
+        Assert.Equal(["12.5"], Column(balances, "Alış maliyeti").Select(Normalized));
+        Assert.Equal(["8"], Column(plainBalances, "Miktar"));
+    }
+
+    [Fact]
+    public async Task The_stock_files_are_the_screens_lists()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A01", "A-01", "AB01");
+        var grease = await world.GreaseAsync();
+        await world.ReceiveAsync(grease.Id, "A01", 3);
+        await world.ReceiveAsync(grease.Id, "A-01", 2);
+        await world.ReceiveAsync(grease.Id, "AB01", 1);
+        await world.ReceiveIncomingAsync(grease.Id, 4);
+        await world.DamageAsync(grease.Id, "A01", 1);
+
+        var (status, name) = await FileAsync(world.Admin, "stok-durumu", $"productId={grease.Id}");
+        var (contents, contentsName) = await FileAsync(world.Admin, "raf-icerigi", $"branchId={world.Branch.Id}&prefix=A");
+
+        Assert.Matches(@"^Stok durumu \d{4}-\d{2}-\d{2}\.xlsx$", name);
+        Assert.Matches(@"^Raf içeriği \d{4}-\d{2}-\d{2}\.xlsx$", contentsName);
+        Assert.Equal(
+            [("5", "4", "9", "1")],
+            status.Skip(1).Select(r => (r[Index(status, "Raflar")], r[Index(status, "Gelenler")], r[Index(status, "Satılabilir")], r[Index(status, "Hasarlı")])));
+        Assert.Equal(["A-01", "A01"], Column(contents, "Raf").Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_files_keep_to_the_users_locations_and_refuse_a_bad_filter()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var other = await StockWorld.CreateAsync(factory, true, "BB01");
+        var grease = await world.GreaseAsync();
+        await world.ReceiveAsync(grease.Id, "AA01", 2);
+        await other.ReceiveAsync(grease.Id, "BB01", 3);
+        var reader = await world.OperatorAsync(
+            [InventoryPermissions.MovementsView, InventoryPermissions.MovementsExport, InventoryPermissions.StockView, InventoryPermissions.StockExport],
+            BranchAccessLevel.View);
+
+        var (movements, _) = await FileAsync(reader, "hareketler", $"productId={grease.Id}");
+        var (status, _) = await FileAsync(reader, "stok-durumu", $"productId={grease.Id}");
+
+        Assert.Equal([world.Branch.Code], Column(movements, "Lokasyon"));
+        Assert.Equal([world.Branch.Code], Column(status, "Lokasyon"));
+        foreach (var key in new[] { "hareketler", "hareket-satirlari", "stok-durumu", "stok-bakiyeleri", "raf-icerigi" })
+        {
+            using var refused = await reader.GetAsync($"/api/excel/exports/{key}?branchId={other.Branch.Id}", Ct);
+            Assert.True(refused.StatusCode == HttpStatusCode.Forbidden, $"{key}: {refused.StatusCode}");
+            using var bad = await reader.GetAsync($"/api/excel/exports/{key}?productId=abc", Ct);
+            Assert.True(bad.StatusCode == HttpStatusCode.BadRequest, $"{key}: {bad.StatusCode}");
+        }
+
+        using var backwards = await reader.GetAsync("/api/excel/exports/hareketler?from=2026-06-02&to=2026-06-01", Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, backwards.StatusCode);
+    }
+
+    private static async Task<(List<string[]> Rows, string? Name)> FileAsync(HttpClient client, string key, string query)
+    {
+        using var response = await client.GetAsync($"/api/excel/exports/{key}?{query}", Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{key}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
+        return (ExcelTestData.ReadSheet(await response.Content.ReadAsByteArrayAsync(Ct)), response.Content.Headers.ContentDisposition?.FileNameStar);
+    }
+
+    private static int Index(List<string[]> rows, string header)
+    {
+        var index = Array.IndexOf(rows[0], header);
+        Assert.True(index >= 0, $"No column {header}: {string.Join(" | ", rows[0])}");
+        return index;
+    }
+
+    private static IEnumerable<string> Column(List<string[]> rows, string header)
+    {
+        var index = Index(rows, header);
+        return [.. rows.Skip(1).Select(r => r[index])];
+    }
+
+    private static string Normalized(string number) =>
+        number.Length == 0 ? number : decimal.Parse(number.Replace(',', '.'), CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
+}
