@@ -120,7 +120,7 @@
 @if (!detailed)
 {
     <MudTable Items="rows" Loading="loading" Hover="true" Dense="true" T="StockStatusRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
-              OnRowClick="args => OpenMovements(args.Item!.ProductId, args.Item.BranchId)" RowClass="search-stock">
+              OnRowClick="args => OpenMovements(args.Item!.ProductId, args.Item.BranchId)" RowClass="@(mayOpenMovements ? "search-stock" : string.Empty)">
         <HeaderContent>
             <MudTh>Ürün</MudTh>
             <MudTh>Lokasyon</MudTh>
@@ -158,7 +158,7 @@
 else
 {
     <MudTable Items="balances" Loading="loading" Hover="true" Dense="true" T="StockBalanceRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
-              OnRowClick="args => OpenMovements(args.Item!.ProductId, args.Item.BranchId)" RowClass="search-stock">
+              OnRowClick="args => OpenMovements(args.Item!.ProductId, args.Item.BranchId)" RowClass="@(mayOpenMovements ? "search-stock" : string.Empty)">
         <HeaderContent>
             <MudTh>Ürün</MudTh>
             <MudTh>Yer</MudTh>
@@ -179,7 +179,7 @@ else
             <MudTd DataLabel="Giriş tarihi">@(context.ReceiptDate is { } day ? OperationTexts.Date(day) : MovementTexts.None)</MudTd>
             <MudTd DataLabel="Lot">@(context.LotNo ?? MovementTexts.None)</MudTd>
             <MudTd DataLabel="Belge">
-                @if (context.DocumentLink is { } link)
+                @if (ReportTexts.OpenableLink(context.DocumentLink, viewer) is { } link)
                 {
                     <a href="@link" @onclick:stopPropagation="true">@context.Document</a>
                 }
@@ -240,6 +240,8 @@ else
 
     private bool mayPickProduct;
     private bool mayPickBin;
+    private bool mayOpenMovements;
+    private System.Security.Claims.ClaimsPrincipal viewer = new();
     private bool costs;
 
     [CascadingParameter]
@@ -260,6 +262,8 @@ else
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthState).User;
+        viewer = user;
+        mayOpenMovements = user.HasPermission(InventoryPermissions.MovementsView);
         mayPickProduct = user.HasPermission(CatalogPermissions.ProductsView);
         mayPickBin = user.HasPermission(InventoryPermissions.BinsView);
         costs = user.HasPermission(InventoryPermissions.CostView);
@@ -286,7 +290,7 @@ else
 
     private void AddressChanged(object? sender, LocationChangedEventArgs args)
     {
-        if (args.Location == written || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.StockStatusPath, StringComparison.OrdinalIgnoreCase))
+        if (ReportTexts.SameAddress(args.Location, written) || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.StockStatusPath, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -339,9 +343,14 @@ else
         ? SearchNames.ConditionColor(condition.Priority, condition.IsUnspecified)
         : SearchNames.ConditionColor(int.MaxValue, unspecified: true);
 
-    /// <summary>A row opens the card's movements at its location.</summary>
-    private void OpenMovements(Guid card, Guid branch) =>
-        Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: branch, ProductId: card)));
+    /// <summary>A row opens the card's movements at its location, for a user who may see Hareket Geçmişi (M3).</summary>
+    private void OpenMovements(Guid card, Guid branch)
+    {
+        if (mayOpenMovements)
+        {
+            Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: branch, ProductId: card)));
+        }
+    }
 
     private async Task ViewChangedAsync(bool value)
     {
@@ -431,7 +440,7 @@ else
 
     private async Task ApplyAsync()
     {
-        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.StockStatusPath, Query)).ToString();
+        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.StockStatusPath, Query)).AbsoluteUri;
         Navigation.NavigateTo(written, replace: true);
         await LoadAsync();
     }

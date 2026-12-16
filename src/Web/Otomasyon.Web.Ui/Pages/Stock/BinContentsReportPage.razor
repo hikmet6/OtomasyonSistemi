@@ -82,7 +82,7 @@
             <MudText Typo="Typo.body2" Class="mud-text-secondary">@group.First.BranchCode · @ReportTexts.GroupSummary(group.Rows)</MudText>
         </MudStack>
         <MudTable Items="group.Rows" Dense="true" Hover="true" T="BinContentsReportRow" Breakpoint="Breakpoint.Sm" Elevation="0"
-                  OnRowClick="args => OpenMovements(args.Item!)" RowClass="search-stock">
+                  OnRowClick="args => OpenMovements(args.Item!)" RowClass="@(mayOpenMovements ? "search-stock" : string.Empty)">
             <HeaderContent>
                 <MudTh>Ürün</MudTh>
                 <MudTh>Muhafaza</MudTh>
@@ -97,7 +97,7 @@
                 <MudTd DataLabel="Giriş tarihi">@(context.ReceiptDate is { } day ? OperationTexts.Date(day) : MovementTexts.None)</MudTd>
                 <MudTd DataLabel="Lot">@(context.LotNo ?? MovementTexts.None)</MudTd>
                 <MudTd DataLabel="Belge">
-                    @if (context.DocumentLink is { } link)
+                    @if (ReportTexts.OpenableLink(context.DocumentLink, viewer) is { } link)
                     {
                         <a href="@link" @onclick:stopPropagation="true">@context.Document</a>
                     }
@@ -135,6 +135,8 @@
     private int generation;
     private string? written;
     private bool mayPickBin;
+    private bool mayOpenMovements;
+    private System.Security.Claims.ClaimsPrincipal viewer = new();
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
@@ -146,7 +148,9 @@
 
     protected override async Task OnInitializedAsync()
     {
-        mayPickBin = (await AuthState).User.HasPermission(InventoryPermissions.BinsView);
+        viewer = (await AuthState).User;
+        mayPickBin = viewer.HasPermission(InventoryPermissions.BinsView);
+        mayOpenMovements = viewer.HasPermission(InventoryPermissions.MovementsView);
         var visible = await Reports.GetBranchesAsync();
         branches = visible.Succeeded ? [.. visible.Value!] : [];
         error = visible.Succeeded ? null : visible.ErrorText;
@@ -160,7 +164,7 @@
 
     private void AddressChanged(object? sender, LocationChangedEventArgs args)
     {
-        if (args.Location == written || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.BinContentsPath, StringComparison.OrdinalIgnoreCase))
+        if (ReportTexts.SameAddress(args.Location, written) || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.BinContentsPath, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -191,9 +195,14 @@
         }
     }
 
-    /// <summary>A line opens its card's movements at this location.</summary>
-    private void OpenMovements(BinContentsReportRow row) =>
-        Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: row.BranchId, ProductId: row.ProductId)));
+    /// <summary>A line opens its card's movements at this location, for a user who may see Hareket Geçmişi (M3).</summary>
+    private void OpenMovements(BinContentsReportRow row)
+    {
+        if (mayOpenMovements)
+        {
+            Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: row.BranchId, ProductId: row.ProductId)));
+        }
+    }
 
     private async Task BranchChangedAsync(Guid? value)
     {
@@ -225,7 +234,7 @@
 
     private async Task ApplyAsync()
     {
-        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.BinContentsPath, Query)).ToString();
+        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.BinContentsPath, Query)).AbsoluteUri;
         Navigation.NavigateTo(written, replace: true);
         await LoadAsync();
     }

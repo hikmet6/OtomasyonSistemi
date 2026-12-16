@@ -33,7 +33,7 @@
                 <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Kullanıcı</MudText><MudText>@(header.UserName ?? MovementTexts.None)</MudText></MudItem>
                 <MudItem xs="6" sm="3">
                     <MudText Typo="Typo.caption">Belge</MudText>
-                    @if (header.DocumentLink is { } link)
+                    @if (ReportTexts.OpenableLink(header.DocumentLink, viewer) is { } link)
                     {
                         <MudLink Href="@link">@header.Document</MudLink>
                     }
@@ -124,11 +124,13 @@
     private bool loading;
     private string? error;
     private bool costs;
+    private System.Security.Claims.ClaimsPrincipal viewer = new();
     private bool prices;
 
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthState).User;
+        viewer = user;
         costs = user.HasPermission(InventoryPermissions.CostView);
         prices = user.HasPermission(InventoryPermissions.PriceView);
         await LoadAsync(MovementId);

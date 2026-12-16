@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Security.Claims;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Reporting.Contracts;
+using Otomasyon.Web.Ui.Auth;
 using Otomasyon.Web.Ui.Excel;
 
 namespace Otomasyon.Web.Ui.Reports;
@@ -59,6 +61,18 @@ public static class ReportTexts
         return units.Count == 1 ? $"{count} · toplam {Amount(rows.Sum(r => r.Quantity), units[0])}" : count;
     }
 
+    /// <summary>
+    /// A document's link when the user may open its screen (Ayrılanlar needs Reservations.View, Sayım Counts.View); null
+    /// otherwise, so the code shows as plain text instead of leading to "yetkiniz yok" (review 15, platform M3).
+    /// </summary>
+    public static string? OpenableLink(string? link, ClaimsPrincipal user) => link switch
+    {
+        null => null,
+        _ when link.StartsWith("/ayrilanlar/", StringComparison.Ordinal) => user.HasPermission(InventoryPermissions.ReservationsView) ? link : null,
+        _ when link.StartsWith("/sayim/", StringComparison.Ordinal) => user.HasPermission(InventoryPermissions.CountsView) ? link : null,
+        _ => link,
+    };
+
     /// <summary>The Hareket Geçmişi address of a document's movements ("Hareketleri gör" on a reservation or a count).</summary>
     public static string DocumentMovements(DocumentKind kind, string code) =>
         $"{MovementsPath}?belgeTuru={kind}&belge={Uri.EscapeDataString(code)}";
@@ -99,6 +113,24 @@ public static class ReportTexts
             Id(address, "lokasyon"), Id(address, "urun"), Text(address, "ara"), Id(address, "marka"), Id(address, "kategori"),
             Text(address, "satilabilir") == "true", Id(address, "raf"), Choice<BinKind>(address, "alan"), Id(address, "muhafaza"),
             Day(address, "girisBaslangic"), Day(address, "girisBitis"), Text(address, "belgesiz") == "true", Text(address, "harf"));
+
+    /// <summary>
+    /// Whether two addresses are the same page with the same filters, however each is escaped: the browser reports the
+    /// address escaped ("6204%202RS"), <see cref="Uri.ToString"/> gives it unescaped, so a plain string comparison took the
+    /// page's own write for a new address and loaded it twice (review 15, platform M4).
+    /// </summary>
+    public static bool SameAddress(string? first, string? second)
+    {
+        if (first is null || second is null || !Uri.TryCreate(first, UriKind.Absolute, out var a) || !Uri.TryCreate(second, UriKind.Absolute, out var b)
+            || !a.AbsolutePath.Equals(b.AbsolutePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var x = ParseQuery(first);
+        var y = ParseQuery(second);
+        return x.Count == y.Count && x.All(pair => y.TryGetValue(pair.Key, out var value) && value == pair.Value);
+    }
 
     /// <summary>The query part of an address as name-value pairs (the last one wins), names as written.</summary>
     public static IReadOnlyDictionary<string, string> ParseQuery(string uri)

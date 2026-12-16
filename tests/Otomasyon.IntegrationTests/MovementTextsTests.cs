@@ -146,6 +146,35 @@ public sealed class MovementTextsTests
     }
 
     [Fact]
+    public void The_address_the_browser_reports_back_is_the_one_written()
+    {
+        var written = new Uri(new Uri("https://depo.local/"), ReportTexts.StockAddress(ReportTexts.StockStatusPath, new StockReportQuery(Text: "6204 2RS çelik")));
+        var reported = "https://depo.local/stok-durumu?ara=6204%202RS%20%C3%A7elik";
+
+        Assert.NotEqual(reported, written.ToString());
+        Assert.True(ReportTexts.SameAddress(reported, written.ToString()));
+        Assert.True(ReportTexts.SameAddress(reported, written.AbsoluteUri));
+        Assert.False(ReportTexts.SameAddress(reported, "https://depo.local/stok-durumu?ara=6204"));
+        Assert.False(ReportTexts.SameAddress(reported, "https://depo.local/raf-icerigi?ara=6204%202RS%20%C3%A7elik"));
+        Assert.False(ReportTexts.SameAddress(reported, null));
+    }
+
+    [Fact]
+    public void A_document_links_only_for_a_user_who_may_open_its_screen()
+    {
+        static System.Security.Claims.ClaimsPrincipal With(params string[] permissions) =>
+            new(new System.Security.Claims.ClaimsIdentity(permissions.Select(p => new System.Security.Claims.Claim(Otomasyon.Web.Ui.Auth.UserClaims.Permission, p)), "Test"));
+        var reservation = MovementTexts.DocumentLink(DocumentKind.Reservation, Id);
+        var count = MovementTexts.DocumentLink(DocumentKind.CountSession, Id);
+
+        Assert.Equal(reservation, ReportTexts.OpenableLink(reservation, With(InventoryPermissions.ReservationsView)));
+        Assert.Null(ReportTexts.OpenableLink(reservation, With(InventoryPermissions.CountsView)));
+        Assert.Equal(count, ReportTexts.OpenableLink(count, With(InventoryPermissions.CountsView)));
+        Assert.Null(ReportTexts.OpenableLink(count, With()));
+        Assert.Null(ReportTexts.OpenableLink(null, With(InventoryPermissions.ReservationsView)));
+    }
+
+    [Fact]
     public void Raf_icerigi_groups_by_bin_in_the_order_given_and_totals_one_unit_only()
     {
         var a = Guid.NewGuid();

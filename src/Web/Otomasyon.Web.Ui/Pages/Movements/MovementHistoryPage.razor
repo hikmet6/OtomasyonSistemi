@@ -135,7 +135,7 @@
                 }
             </MudTd>
             <MudTd DataLabel="Belge">
-                @if (context.DocumentLink is { } link)
+                @if (ReportTexts.OpenableLink(context.DocumentLink, viewer) is { } link)
                 {
                     <a href="@link" @onclick:stopPropagation="true">@context.Document</a>
                 }
@@ -190,7 +190,7 @@ else
                 }
             </MudTd>
             <MudTd DataLabel="Belge">
-                @if (context.DocumentLink is { } link)
+                @if (ReportTexts.OpenableLink(context.DocumentLink, viewer) is { } link)
                 {
                     <a href="@link" @onclick:stopPropagation="true">@context.Document</a>
                 }
@@ -262,6 +262,7 @@ else
 
     private bool mayPickProduct;
     private bool mayPickBin;
+    private System.Security.Claims.ClaimsPrincipal viewer = new();
     private bool mayPickParty;
     private bool costs;
     private bool prices;
@@ -281,6 +282,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthState).User;
+        viewer = user;
         mayPickProduct = user.HasPermission(CatalogPermissions.ProductsView);
         mayPickBin = user.HasPermission(InventoryPermissions.BinsView);
         mayPickParty = user.HasPermission(PartiesPermissions.PartiesView);
@@ -302,7 +304,7 @@ else
     /// <summary>A link to this page from this page (the menu, "Hareketleri gör") re-reads the filters.</summary>
     private void AddressChanged(object? sender, LocationChangedEventArgs args)
     {
-        if (args.Location == written || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.MovementsPath, StringComparison.OrdinalIgnoreCase))
+        if (ReportTexts.SameAddress(args.Location, written) || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.MovementsPath, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -465,7 +467,7 @@ else
     /// <summary>Writes the filters into the address (no new history entry) and reloads the list.</summary>
     private async Task ApplyAsync()
     {
-        written = Navigation.ToAbsoluteUri(ReportTexts.MovementAddress(Query)).ToString();
+        written = Navigation.ToAbsoluteUri(ReportTexts.MovementAddress(Query)).AbsoluteUri;
         Navigation.NavigateTo(written, replace: true);
         await LoadAsync();
     }
