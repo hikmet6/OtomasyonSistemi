@@ -228,7 +228,7 @@ _Avoid_: önizleme, simülasyon
 `acilis-stogu` şablonunun bir çalıştırması: mevcut stok Excel'inden kart, eksik marka, raf ve stoğu açar. Belge türü `OpeningImport`, belge kimliği aktarımın `ImportId`'sidir. Dosya bir lokasyonun en çok 500 satırlık parçalarıyla yazılır; açılış bir kart ve raf için bir kez yazılır, yanlışı sayım ya da Düzeltme girişi düzeltir (ADR 0012).
 
 **Açılış Tarihi** (Opening date):
-Açılış stoğu dosyasında **Giriş Tarihi** hücresi boş satırlara yazılan giriş tarihi. Excel ekranında seçilir, varsayılanı bugündür (İstanbul), gelecekte olamaz.
+Açılış stoğu dosyasında **Giriş Tarihi** hücresi boş satırlara yazılan giriş tarihi. Excel ekranında seçilir, varsayılanı bugündür (İstanbul), gelecekte olamaz. Yarıda kalan bir aktarım aynı dosyayla tamamlanırken yazılmış parçaların açılış tarihi geçer (ADR 0012).
 
 ## Yetki
 
