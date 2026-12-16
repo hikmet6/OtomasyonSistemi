@@ -27,7 +27,8 @@ internal static class StockReasonRules
         (StockReasonScope.Correction, ["Yanlış rafa konmuş", "Raf / etiket karışıklığı"]),
         (StockReasonScope.Damage, ["Taşımada hasar", "Depoda hasar", "Müşteriden hasarlı döndü"]),
         (StockReasonScope.Adjustment, ["Rafta bulundu, sistemde yoktu", "Açılış stoğunda eksik kalmıştı"]),
-        (StockReasonScope.CountDifference, ["Sayım farkı", "Açılış stoğundaki hata"]));
+        (StockReasonScope.CountDifference, ["Sayım farkı", "Açılış stoğundaki hata"]),
+        (StockReasonScope.Reversal, ["Yanlış girildi", "Mükerrer kayıt"]));
 
     /// <summary>The key names are unique by (fold of the name, scope).</summary>
     public static string Key(string name) => SearchText.Fold(name.Trim(), NameLength);

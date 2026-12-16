@@ -64,10 +64,10 @@ public sealed class StockReasonRulesTests
     }
 
     [Fact]
-    public void The_starting_list_covers_five_scopes_and_each_ends_with_Diger_which_needs_a_note()
+    public void The_starting_list_covers_six_scopes_and_each_ends_with_Diger_which_needs_a_note()
     {
         Assert.Equal(
-            [StockReasonScope.Waste, StockReasonScope.Correction, StockReasonScope.Damage, StockReasonScope.Adjustment, StockReasonScope.CountDifference],
+            [StockReasonScope.Waste, StockReasonScope.Correction, StockReasonScope.Damage, StockReasonScope.Adjustment, StockReasonScope.CountDifference, StockReasonScope.Reversal],
             StockReasonRules.Seed.Select(s => s.Scope).Distinct());
         foreach (var scope in StockReasonRules.Seed.GroupBy(s => s.Scope))
         {
@@ -82,5 +82,8 @@ public sealed class StockReasonRulesTests
         Assert.Equal(
             ["Rafta bulundu, sistemde yoktu", "Açılış stoğunda eksik kalmıştı", "Diğer"],
             StockReasonRules.Seed.Where(s => s.Scope == StockReasonScope.Adjustment).Select(s => s.Name));
+        Assert.Equal(
+            ["Yanlış girildi", "Mükerrer kayıt", "Diğer"],
+            StockReasonRules.Seed.Where(s => s.Scope == StockReasonScope.Reversal).Select(s => s.Name));
     }
 }

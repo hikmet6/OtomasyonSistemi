@@ -189,3 +189,12 @@ public static class ReservationLimits
 
     public const int MaxDays = 365;
 }
+
+/// <summary>
+/// Geri al (issue 15): reverses a movement with a reason of the <see cref="StockReasonScope.Reversal"/> list (a note when
+/// the reason asks for one). No key: a movement is reversed once at most, so a second send is refused as already done.
+/// </summary>
+public sealed record ReverseMovementRequest(Guid? ReasonId, string? Note);
+
+/// <summary>The reversal written: its movement id.</summary>
+public sealed record ReverseMovementResult(Guid MovementId);

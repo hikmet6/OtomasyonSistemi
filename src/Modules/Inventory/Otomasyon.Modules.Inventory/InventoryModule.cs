@@ -150,6 +150,7 @@ public static class InventoryModule
         Operations.StockOperationEndpoints.Map(api);
         Operations.StockOperationReadEndpoints.Map(api);
         Operations.ReservationEndpoints.Map(api);
+        Operations.MovementReversalEndpoints.Map(api);
         Counts.CountEndpoints.Map(api);
 
         // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).

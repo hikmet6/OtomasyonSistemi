@@ -296,6 +296,13 @@ internal sealed partial class ReservationService
                 cancellationToken);
     }
 
+    /// <summary>
+    /// Repairs one reservation's open or closed state after a posting under it that the reservation screens did not write
+    /// (Geri al, issue 15: a reversed delivery brings goods back and reopens it).
+    /// </summary>
+    internal Task<int> RepairDocumentAsync(Guid id, CancellationToken cancellationToken) =>
+        RepairAsync(db.Reservations.Where(r => r.Id == id), cancellationToken);
+
     /// <summary>The reservation as it stands after its state is repaired; null when it does not exist.</summary>
     private async Task<Reservation?> RepairedAsync(Guid id, CancellationToken cancellationToken)
     {
