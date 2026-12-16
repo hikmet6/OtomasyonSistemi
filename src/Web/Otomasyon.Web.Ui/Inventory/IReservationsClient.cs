@@ -12,6 +12,31 @@ public enum ReservationState
     All,
 }
 
+/// <summary>
+/// The names of <see cref="ReservationState"/> in Ayrılanlar' address (<c>/ayrilanlar?durum=suresi-dolan</c>, issue 16b), so
+/// Bekleyen İşler opens the list at its state.
+/// </summary>
+public static class ReservationStates
+{
+    public static string AddressName(ReservationState state) => state switch
+    {
+        ReservationState.Open => "acik",
+        ReservationState.Expired => "suresi-dolan",
+        ReservationState.Closed => "kapali",
+        _ => "tumu",
+    };
+
+    /// <summary>The state an address names; null for none or an unknown name, which the page ignores.</summary>
+    public static ReservationState? FromAddress(string? text) => text switch
+    {
+        "acik" => ReservationState.Open,
+        "suresi-dolan" => ReservationState.Expired,
+        "kapali" => ReservationState.Closed,
+        "tumu" => ReservationState.All,
+        _ => null,
+    };
+}
+
 /// <summary>One page of Ayrılanlar.</summary>
 public sealed record ReservationListQuery(
     ReservationState State = ReservationState.Open, Guid? BranchId = null, Guid? PartyId = null, string? Code = null, int Skip = 0, int Take = 50)

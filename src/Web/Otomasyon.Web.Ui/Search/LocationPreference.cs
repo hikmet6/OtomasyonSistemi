@@ -5,7 +5,7 @@ namespace Otomasyon.Web.Ui.Search;
 /// <summary>
 /// The location the search screens start from (owner ruling S5): the one chosen on a screen, remembered in the browser;
 /// otherwise the approved device's location; otherwise none. "All locations" chosen on purpose is remembered too, so the
-/// device's location does not come back over it. 16b's top-bar selector is meant to use the same store.
+/// device's location does not come back over it. The top-bar selector (issue 16b) reads and writes the same store.
 /// </summary>
 public sealed class LocationPreference(IJSRuntime js, ISearchClient search)
 {
@@ -34,6 +34,12 @@ public sealed class LocationPreference(IJSRuntime js, ISearchClient search)
         return device.Value?.BranchId is { } branch && visible.Contains(branch) ? branch : null;
     }
 
+    /// <summary>
+    /// Raised with the new choice (null: all locations) whenever a screen or the top-bar selector remembers one (issue 16b):
+    /// the home page and Bekleyen İşler follow it. Screens already open keep their own selector (Denetleyici kararı 5).
+    /// </summary>
+    public event Action<Guid?>? Changed;
+
     /// <summary>Remembers a choice made on a screen; null is "all locations".</summary>
     public async Task RememberAsync(Guid? branchId)
     {
@@ -45,6 +51,8 @@ public sealed class LocationPreference(IJSRuntime js, ISearchClient search)
         {
             // Storage refused (private mode): the choice lasts only for this page.
         }
+
+        Changed?.Invoke(branchId);
     }
 
     private async Task<string?> ReadAsync()

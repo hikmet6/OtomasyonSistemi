@@ -176,6 +176,14 @@ internal sealed class ApiHttp(HttpClient http)
     /// </summary>
     private static async Task<ApiResult> FailureAsync(HttpResponseMessage response)
     {
+        var failure = await ReadFailureAsync(response);
+        return response.StatusCode == HttpStatusCode.Forbidden
+            ? new ApiResult { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, Forbidden = true }
+            : failure;
+    }
+
+    private static async Task<ApiResult> ReadFailureAsync(HttpResponseMessage response)
+    {
         JsonElement root;
         try
         {

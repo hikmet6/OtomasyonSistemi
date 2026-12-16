@@ -115,6 +115,13 @@
     /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
     private string? ExportQuery() => ExcelQuery.Of(("state", State.ToString().ToLowerInvariant()), ("branchId", branchId));
 
+    /// <summary>The tab to open at (<c>?sekme=onay</c>, from Bekleyen İşler); "onay" only for whoever may approve.</summary>
+    [SupplyParameterFromQuery(Name = "sekme")]
+    public string? Sekme { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
     private const int PageSize = 50;
 
     private static readonly BinKind[] shelves = [BinKind.Shelf];
@@ -140,6 +147,9 @@
     private bool busy;
     private string? error;
     private int generation;
+    private string? appliedSekme;
+    private bool initialized;
+    private bool canApprove;
 
     /// <summary>The chosen location when the user may operate there: counts start only at one.</summary>
     private BinBranchSummary? Operable => branches.FirstOrDefault(b => b.BranchId == branchId && b.CanOperate);
@@ -147,11 +157,45 @@
     protected override async Task OnInitializedAsync()
     {
         starter = new CountStarter(Counts, Dialogs);
+        canApprove = (await AuthState).User.HasPermission(InventoryPermissions.CountsApprove);
+        tab = TabOf(Sekme);
+        appliedSekme = Sekme;
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await LoadAsync();
+        initialized = true;
     }
+
+    /// <summary>A link to another tab while the page is open (Bekleyen İşler, the bell) switches to it.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (initialized && Sekme != appliedSekme)
+        {
+            appliedSekme = Sekme;
+            tab = TabOf(Sekme);
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>The tab an address names; unknown names, and "onay" without the approve permission, open Açık.</summary>
+    private CountTab TabOf(string? name) => name switch
+    {
+        "onay" when canApprove => CountTab.Pending,
+        "sayilmamis" => CountTab.Uncounted,
+        "gecmis" => CountTab.Done,
+        "iptal" => CountTab.Cancelled,
+        _ => CountTab.Open,
+    };
+
+    private static string NameOf(CountTab value) => value switch
+    {
+        CountTab.Pending => "onay",
+        CountTab.Uncounted => "sayilmamis",
+        CountTab.Done => "gecmis",
+        CountTab.Cancelled => "iptal",
+        _ => "acik",
+    };
 
     private async Task BranchChangedAsync(Guid? value)
     {
@@ -170,6 +214,8 @@
     private async Task TabChangedAsync(CountTab value)
     {
         tab = value;
+        appliedSekme = NameOf(value);
+        Navigation.NavigateTo($"/sayim?sekme={appliedSekme}", replace: true);
         await LoadAsync();
     }
 

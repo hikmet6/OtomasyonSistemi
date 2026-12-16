@@ -33,6 +33,40 @@ public sealed class LocationPreferenceTests
         Assert.Null(await new LocationPreference(new Storage(null), new Device(Guid.NewGuid())).InitialAsync([Depo, Magaza], allowAll: false));
     }
 
+    [Fact]
+    public async Task Remembering_a_choice_tells_the_listeners_and_needs_none()
+    {
+        var preference = new LocationPreference(new Storage(null), new Device(Magaza));
+        await preference.RememberAsync(Depo);
+
+        var heard = new List<Guid?>();
+        preference.Changed += heard.Add;
+        await preference.RememberAsync(Magaza);
+        await preference.RememberAsync(null);
+
+        Assert.Equal([Magaza, null], heard);
+    }
+
+    [Fact]
+    public async Task A_refused_store_still_tells_the_listeners()
+    {
+        var preference = new LocationPreference(new RefusingStorage(), new Device(Magaza));
+        Guid? heard = Guid.Empty;
+        preference.Changed += branch => heard = branch;
+
+        await preference.RememberAsync(Depo);
+
+        Assert.Equal(Depo, heard);
+    }
+
+    private sealed class RefusingStorage : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => throw new JSException("Depolama kapalı");
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, args);
+    }
+
     private sealed class Storage(string? stored) : IJSRuntime
     {
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult((TValue)(object?)stored!);

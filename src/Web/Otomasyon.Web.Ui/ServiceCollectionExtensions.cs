@@ -15,6 +15,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Inventory.LabelPrintSelection>();
         services.AddScoped<Search.LocationPreference>();
         services.AddScoped<Favorites.FavoritesState>();
+        services.AddScoped<Pending.PendingWork>();
         return services;
     }
 }

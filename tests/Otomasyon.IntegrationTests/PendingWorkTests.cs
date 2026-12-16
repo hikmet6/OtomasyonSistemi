@@ -1,0 +1,382 @@
+using System.Reflection;
+using Microsoft.JSInterop;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Equivalence;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Pending;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// Bekleyen İşler (issue 16b, K5): one service counts what waits for the user, from the endpoints that exist today; the
+/// home panel, the bell and Görevler read it. Pure, with fake clients.
+/// </summary>
+public sealed class PendingWorkTests
+{
+    private static readonly Guid Depo = Guid.NewGuid();
+
+    private static readonly string[] Everything =
+    [
+        InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove,
+        IdentityPermissions.DevicesView, CatalogPermissions.EquivalenceView,
+    ];
+
+    [Fact]
+    public async Task No_source_is_asked_without_its_permission()
+    {
+        var world = new World();
+        var pending = world.Pending();
+
+        await pending.UseAsync(_ => false, Depo);
+
+        Assert.Equal(0, world.Calls);
+        Assert.Empty(pending.Rows);
+        Assert.Equal(0, pending.Total);
+    }
+
+    [Fact]
+    public async Task Rows_with_nothing_waiting_are_left_out()
+    {
+        var world = new World { Reservations = new(Open: 4, Expired: 0), Counts = new(0, 0, 0), PendingDevices = 0, UndefinedAffixes = 0 };
+        var pending = world.Pending();
+
+        await pending.UseAsync(Everything.Contains, Depo);
+
+        Assert.Empty(pending.Rows);
+        Assert.Equal(0, pending.Total);
+    }
+
+    [Fact]
+    public async Task Each_source_shows_its_count_and_the_badge_is_their_sum()
+    {
+        var world = new World { Reservations = new(Open: 4, Expired: 2), Counts = new(Open: 3, PendingApproval: 1, Stale: 1), PendingDevices = 2, UndefinedAffixes = 7 };
+        var pending = world.Pending();
+
+        await pending.UseAsync(Everything.Contains, Depo);
+
+        Assert.Equal(
+            [("sayim-onay", 1), ("ayirma-suresi-dolan", 2), ("sayim-acik", 3), ("sayim-bayat", 1), ("cihaz-onay", 2), ("tanimsiz-ek", 7)],
+            pending.Rows.Select(r => (r.Source.Key, r.Count)));
+        Assert.Equal(16, pending.Total);
+        Assert.Equal("/ayrilanlar?durum=suresi-dolan", pending.Rows.Single(r => r.Source.Key == "ayirma-suresi-dolan").Source.Route);
+        Assert.Equal("/sayim?sekme=onay", pending.Rows.Single(r => r.Source.Key == "sayim-onay").Source.Route);
+    }
+
+    [Fact]
+    public async Task A_chosen_location_goes_to_the_location_bound_sources_and_all_locations_sends_none()
+    {
+        var world = new World { Reservations = new(1, 1), Counts = new(1, 0, 0) };
+        var pending = world.Pending();
+
+        await pending.UseAsync(Everything.Contains, Depo);
+        Assert.Equal([Depo], world.ReservationBranches);
+        Assert.Equal([Depo], world.CountBranches);
+
+        await pending.SetBranchAsync(null);
+        Assert.Equal([Depo, null], world.ReservationBranches);
+        Assert.Equal([Depo, null], world.CountBranches);
+        Assert.False(pending.Rows.Single(r => r.Source.Key == "sayim-acik").Source.BranchIndependent);
+    }
+
+    [Fact]
+    public async Task Devices_and_undefined_affixes_do_not_depend_on_the_location()
+    {
+        var world = new World { PendingDevices = 1, UndefinedAffixes = 1 };
+        var pending = world.Pending();
+
+        await pending.UseAsync(Everything.Contains, Depo);
+
+        Assert.All(pending.Rows.Where(r => r.Source.Key is "cihaz-onay" or "tanimsiz-ek"), r => Assert.True(r.Source.BranchIndependent));
+    }
+
+    [Fact]
+    public async Task A_failing_source_shows_as_unreadable_without_hiding_the_others_and_is_not_counted()
+    {
+        var world = new World { Counts = new(2, 0, 0), PendingDevices = 1, ReservationError = "Sunucuya ulaşılamadı." };
+        var pending = world.Pending();
+
+        await pending.UseAsync(Everything.Contains, Depo);
+
+        var failed = Assert.Single(pending.Rows, r => r.Source.Key == "ayirma-suresi-dolan");
+        Assert.Equal("Sunucuya ulaşılamadı.", failed.Error);
+        Assert.Equal(PendingTexts.Unreadable, failed.CountText);
+        Assert.Contains(pending.Rows, r => r.Source.Key == "sayim-acik" && r.Count == 2);
+        Assert.Equal(3, pending.Total);
+    }
+
+    [Fact]
+    public async Task A_location_the_user_may_not_read_hides_its_sources_and_says_so()
+    {
+        var world = new World { Counts = new(2, 0, 0), PendingDevices = 1, ReservationForbidden = true, CountsForbidden = true };
+        var pending = world.Pending();
+
+        await pending.UseAsync(Everything.Contains, Depo);
+
+        Assert.Equal(["cihaz-onay"], pending.Rows.Select(r => r.Source.Key));
+        Assert.Equal(PendingTexts.Refused, pending.RefusedNote);
+        Assert.Equal(1, pending.Total);
+    }
+
+    [Fact]
+    public async Task A_full_page_of_undefined_affixes_reads_500_plus()
+    {
+        var world = new World { UndefinedAffixes = PendingWork.UndefinedAffixCap };
+        var pending = world.Pending();
+
+        await pending.UseAsync(Everything.Contains, Depo);
+
+        var row = Assert.Single(pending.Rows);
+        Assert.Equal("500+", row.CountText);
+        Assert.Equal(500, row.Count);
+    }
+
+    [Fact]
+    public void The_undefined_affix_cap_is_the_lists_cap()
+    {
+        Assert.Equal(Otomasyon.Modules.Catalog.Equivalence.EquivalenceRules.ListCount, PendingWork.UndefinedAffixCap);
+    }
+
+    [Fact]
+    public async Task Counts_waiting_for_approval_need_the_approve_permission()
+    {
+        var world = new World { Counts = new(Open: 3, PendingApproval: 2, Stale: 0) };
+        var pending = world.Pending();
+
+        await pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+
+        Assert.Equal(["sayim-acik"], pending.Rows.Select(r => r.Source.Key));
+    }
+
+    [Fact]
+    public async Task A_waiting_count_that_locks_its_shelves_stands_out()
+    {
+        var world = new World { Counts = new(Open: 0, PendingApproval: 2, Stale: 0, LocksEntry: true) };
+        var pending = world.Pending();
+        await pending.UseAsync(Everything.Contains, Depo);
+        var locking = Assert.Single(pending.Rows);
+
+        world.Counts = new(Open: 0, PendingApproval: 2, Stale: 0, LocksEntry: false);
+        await pending.RefreshAsync();
+        var plain = Assert.Single(pending.Rows);
+
+        Assert.True(locking.Highlight);
+        Assert.Equal(PendingTexts.LocksShelves, locking.Note);
+        Assert.False(plain.Highlight);
+        Assert.Null(plain.Note);
+    }
+
+    [Fact]
+    public async Task Calls_at_once_share_one_read()
+    {
+        var gate = new TaskCompletionSource();
+        var world = new World { Counts = new(1, 0, 0), Gate = gate };
+        var pending = world.Pending();
+
+        var first = pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+        var second = pending.RefreshAsync();
+        var third = pending.RefreshAsync();
+        gate.SetResult();
+        await Task.WhenAll(first, second, third);
+
+        Assert.Single(world.CountBranches);
+        Assert.Equal(1, Assert.Single(pending.Rows).Count);
+    }
+
+    [Fact]
+    public async Task When_the_location_changes_quickly_the_last_choice_wins()
+    {
+        var other = Guid.NewGuid();
+        var world = new World { Gate = new TaskCompletionSource() };
+        world.CountsFor = branch => branch == Depo ? new(Open: 9, 0, 0) : new(Open: 1, 0, 0);
+        var pending = world.Pending();
+        var changes = 0;
+        pending.Changed += () => changes++;
+
+        var slow = pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+        world.Gate = null;
+        await pending.SetBranchAsync(other);
+        world.ReleaseFirst();
+        await slow;
+
+        Assert.Equal(1, Assert.Single(pending.Rows).Count);
+        Assert.Equal(other, pending.BranchId);
+        Assert.True(changes >= 1);
+    }
+
+    [Fact]
+    public async Task The_location_store_drives_the_counts()
+    {
+        var world = new World { Counts = new(1, 0, 0) };
+        var location = new LocationPreference(new NoStorage(), new NoDevice());
+        var pending = world.Pending(location);
+        await pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+
+        await location.RememberAsync(null);
+        await pending.Idle();
+
+        Assert.Equal([Depo, null], world.CountBranches);
+        Assert.Null(pending.BranchId);
+    }
+
+    [Theory]
+    [InlineData("suresi-dolan", ReservationState.Expired)]
+    [InlineData("acik", ReservationState.Open)]
+    [InlineData("kapali", ReservationState.Closed)]
+    [InlineData("tumu", ReservationState.All)]
+    [InlineData("bilinmeyen", null)]
+    [InlineData(null, null)]
+    public void Ayrilanlar_reads_its_state_from_the_address(string? text, ReservationState? state)
+    {
+        Assert.Equal(state, ReservationStates.FromAddress(text));
+        if (state is { } known)
+        {
+            Assert.Equal(text, ReservationStates.AddressName(known));
+        }
+    }
+
+    /// <summary>The fake endpoints, counting every call.</summary>
+    private sealed class World
+    {
+        private TaskCompletionSource? held;
+
+        public ReservationSummary Reservations { get; set; } = new(0, 0);
+
+        public CountSummary Counts { get; set; } = new(0, 0, 0);
+
+        public Func<Guid?, CountSummary>? CountsFor { get; set; }
+
+        public int PendingDevices { get; set; }
+
+        public int UndefinedAffixes { get; set; }
+
+        public string? ReservationError { get; set; }
+
+        public bool ReservationForbidden { get; set; }
+
+        public bool CountsForbidden { get; set; }
+
+        /// <summary>When set, the next count read waits for it (the first of a quick change of location).</summary>
+        public TaskCompletionSource? Gate { get; set; }
+
+        public List<Guid?> ReservationBranches { get; } = [];
+
+        public List<Guid?> CountBranches { get; } = [];
+
+        public int Calls { get; private set; }
+
+        public void ReleaseFirst() => held?.SetResult();
+
+        public PendingWork Pending(LocationPreference? location = null) =>
+            new(Fake.Of<IReservationsClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
+                Fake.Of<IEquivalenceClient>(Affixes), location ?? new LocationPreference(new NoStorage(), new NoDevice()));
+
+        private async Task<object> Reservation(string method, object?[] args)
+        {
+            Assert.Equal(nameof(IReservationsClient.GetSummaryAsync), method);
+            Calls++;
+            ReservationBranches.Add((Guid?)args[0]);
+            await Task.Yield();
+            return ReservationForbidden ? Forbidden<ReservationSummary>()
+                : ReservationError is { } error ? ApiResult<ReservationSummary>.Failed([error])
+                : ApiResult<ReservationSummary>.Success(Reservations);
+        }
+
+        private async Task<object> Count(string method, object?[] args)
+        {
+            Assert.Equal(nameof(ICountsClient.GetSummaryAsync), method);
+            Calls++;
+            var branch = (Guid?)args[0];
+            CountBranches.Add(branch);
+            if (Gate is { } gate)
+            {
+                held = gate;
+                Gate = null;
+                await gate.Task;
+            }
+            else
+            {
+                await Task.Yield();
+            }
+
+            return CountsForbidden ? Forbidden<CountSummary>() : ApiResult<CountSummary>.Success(CountsFor?.Invoke(branch) ?? Counts);
+        }
+
+        private async Task<object> Devices(string method, object?[] args)
+        {
+            Assert.Equal(nameof(IIdentityAdminClient.GetDevicesAsync), method);
+            Calls++;
+            await Task.Yield();
+            IReadOnlyList<RegisteredDeviceSummary> devices =
+            [
+                .. Enumerable.Range(0, PendingDevices).Select(_ => Device(DeviceStatus.Pending)),
+                Device(DeviceStatus.Approved),
+                Device(DeviceStatus.Revoked),
+            ];
+            return ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success(devices);
+        }
+
+        private async Task<object> Affixes(string method, object?[] args)
+        {
+            Assert.Equal(nameof(IEquivalenceClient.GetUndefinedAffixesAsync), method);
+            Calls++;
+            await Task.Yield();
+            IReadOnlyList<UndefinedAffix> rows = [.. Enumerable.Range(0, UndefinedAffixes).Select(_ => (UndefinedAffix)null!)];
+            return ApiResult<IReadOnlyList<UndefinedAffix>>.Success(rows);
+        }
+
+        private static ApiResult<T> Forbidden<T>() =>
+            ApiResult<T>.Failed(new ApiResult { Errors = ["Bu lokasyonu görme yetkiniz yok."], Forbidden = true });
+
+        private static RegisteredDeviceSummary Device(DeviceStatus status) =>
+            new(Guid.NewGuid(), null, Channels.None, null, status, true, [], null, null, DateTimeOffset.UtcNow, null, null);
+    }
+
+    private sealed class NoStorage : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, args);
+    }
+
+    private sealed class NoDevice : ISearchClient
+    {
+        public Task<ApiResult<CurrentDeviceResponse>> GetCurrentDeviceAsync() =>
+            Task.FromResult(ApiResult<CurrentDeviceResponse>.Success(new CurrentDeviceResponse(null, null, Channels.None, null)));
+
+        public Task<ApiResult<SearchResponse>> SearchAsync(SearchQuery query, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<ApiResult<SearchResolveResult>> ResolveAsync(string code, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<ApiResult<ProductSummary>> GetProductAsync(Guid id) => throw new NotSupportedException();
+    }
+}
+
+/// <summary>
+/// A fake of a wide client interface: every call goes to one handler with the method's name and arguments, which answers
+/// with the task the method returns. A call the handler does not expect fails the test there.
+/// </summary>
+public class Fake : DispatchProxy
+{
+    private Func<string, object?[], Task<object>> handler = null!;
+
+    public static T Of<T>(Func<string, object?[], Task<object>> handler) where T : class
+    {
+        var proxy = Create<T, Fake>();
+        ((Fake)(object)proxy).handler = handler;
+        return proxy;
+    }
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        var answer = handler(targetMethod!.Name, args ?? []);
+        var resultType = targetMethod.ReturnType.GetGenericArguments().Single();
+        return typeof(Fake).GetMethod(nameof(Cast), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(resultType).Invoke(null, [answer]);
+    }
+
+    private static async Task<T> Cast<T>(Task<object> answer) => (T)await answer;
+}

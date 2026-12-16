@@ -98,6 +98,10 @@
     /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
     private string? ExportQuery() => ExcelQuery.Of(("state", state.ToString().ToLowerInvariant()), ("branchId", branchId), ("partyId", customer?.Id), ("q", code));
 
+    /// <summary>The state to open at (<c>?durum=suresi-dolan</c>, from Bekleyen İşler); an unknown name is ignored.</summary>
+    [SupplyParameterFromQuery(Name = "durum")]
+    public string? Durum { get; set; }
+
     private const int PageSize = 50;
 
     private List<BinBranchSummary> branches = [];
@@ -111,15 +115,31 @@
     private bool loading = true;
     private string? error;
     private int generation;
+    private string? appliedDurum;
+    private bool initialized;
 
     private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
 
     protected override async Task OnInitializedAsync()
     {
+        state = ReservationStates.FromAddress(Durum) ?? ReservationState.Open;
+        appliedDurum = Durum;
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await LoadAsync();
+        initialized = true;
+    }
+
+    /// <summary>A link to another state while the page is open (Bekleyen İşler, the bell) switches the list to it.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (initialized && Durum != appliedDurum)
+        {
+            appliedDurum = Durum;
+            state = ReservationStates.FromAddress(Durum) ?? ReservationState.Open;
+            await LoadAsync();
+        }
     }
 
     private async Task BranchChangedAsync(Guid? value)
@@ -144,6 +164,8 @@
     private async Task StateChangedAsync(ReservationState value)
     {
         state = value;
+        appliedDurum = ReservationStates.AddressName(value);
+        Navigation.NavigateTo($"/ayrilanlar?durum={appliedDurum}", replace: true);
         await LoadAsync();
     }
 

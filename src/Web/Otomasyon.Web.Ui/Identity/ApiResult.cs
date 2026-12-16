@@ -25,6 +25,12 @@ public class ApiResult
     /// </summary>
     public bool NoAnswer { get; init; }
 
+    /// <summary>
+    /// The API refused with 403: the user may not do this, or not at this location. A panel that counts several things
+    /// (Bekleyen İşler) leaves such a source out instead of showing it as broken.
+    /// </summary>
+    public bool Forbidden { get; init; }
+
     public string ErrorText => string.Join(" ", Errors);
 
     /// <summary>The messages of one field and of the fields under it (<c>lines[0]</c> takes <c>lines[0].quantity</c>).</summary>
@@ -34,7 +40,7 @@ public class ApiResult
     public static ApiResult Failed(IEnumerable<string> errors) => new() { Errors = [.. errors] };
 
     public static ApiResult Failed(ApiResult failure) =>
-        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, NoAnswer = failure.NoAnswer };
+        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, NoAnswer = failure.NoAnswer, Forbidden = failure.Forbidden };
 }
 
 /// <summary>The outcome of a call that returns a value; <see cref="Value"/> is set when it worked.</summary>
@@ -47,5 +53,5 @@ public sealed class ApiResult<T> : ApiResult
     public static new ApiResult<T> Failed(IEnumerable<string> errors) => new() { Errors = [.. errors] };
 
     public static new ApiResult<T> Failed(ApiResult failure) =>
-        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, NoAnswer = failure.NoAnswer };
+        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, NoAnswer = failure.NoAnswer, Forbidden = failure.Forbidden };
 }
