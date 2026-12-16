@@ -47,3 +47,11 @@ ADR 0004 · GLOSSARY: Kanal
 **2026-12-09 — 13'ten.** Menüde "Excel" grubu var, yalnız en az bir `*.Import` izni olana görünür; içinde "Excel İçe Aktar" (`/excel`, `?sablon=` ile şablon önceden seçilir). Ana sayfada Excel kutucuğu yok. Dosya seçimi `InputFile` ile yapılıyor (MudBlazor 9.14'te `MudFileUpload` + `ActivatorContent` derlenmedi). İndirme `IFileDownloader` arayüzünden (Web.Ui) geçer; tarayıcıda `wwwroot/js/download.js`. Masaüstü uygulaması kendi uyarlamasını yazar. Excel sayfası bilgisayar sayfasıdır; telefon önceliği yok.
 
 **2026-12-15 — 14'ten.** Excel hub'ında "Açılış tarihi" alanı var (MudDatePicker; varsayılan bugün (İstanbul), gelecek tarih seçilemez, yardım metni "Giriş tarihi boş satırlara yazılır"). Alan adresteki `openingDate=yyyy-MM-dd` sorgusuyla da gelir; değişince deneme raporu silinir. Yeni menü öğesi yoktur (şablon "Excel İçe Aktar" altındadır) ve ana sayfada açılış kutucuğu yoktur.
+
+**2026-12-16 — 15'ten.**
+- **Sayfalar ve menü.** `NavMenu` "Stok" grubunda üç bağlantı var: Hareket Geçmişi (`/hareketler`, `Inventory.Movements.View`), Stok Durumu (`/stok-durumu`) ve Raf İçeriği (`/raf-icerigi`) (ikisi `Inventory.Stock.View`). Ana sayfada rapor kutucuğu yok.
+- **Liste / Ayrıntılı.** Anahtar her sayfada yerel (`MudButtonGroup`) ve adreste **yok**; 16b ortak bileşene çıkarır ve adreste tutup tutmayacağına karar verir. Süzgeçler adreste: `/hareketler?urun=…&lokasyon=…`, `/stok-durumu?…`, `/raf-icerigi?raf=…`.
+- **Favori Raporlar.** Rota ve başlıklar: "Hareket Geçmişi" `/hareketler`, "Stok Durumu" `/stok-durumu`, "Raf İçeriği" `/raf-icerigi`.
+- **Tara akışı** bir rafı `/raf-icerigi?lokasyon=…&raf=…` ile bu rapora bağlayabilir (Raf Sorgula'ya bağlantı eklenmedi).
+- **Ayrıntı.** Hareket ayrıntısı çekmece değil iletişim kutusudur (`ReverseMovementDialog` ile birlikte).
+- **Metinler.** Sunucu yazdığı metinleri `Inventory.Contracts`'taki `MovementTexts` ile üretir; Web.Ui'de yalnız ekrana özel `ReportTexts` vardır.

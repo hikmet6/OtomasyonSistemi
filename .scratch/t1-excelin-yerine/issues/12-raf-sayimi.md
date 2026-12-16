@@ -96,3 +96,5 @@ GLOSSARY: Sayım, Raf
   - Sayım Farkları menüde raf ve stok görüntüleme izni de ister; satırdan sayıma yalnız `Counts.View` ile gidilir.
 - `Inventory:CountLock:BlocksEntry` artık `appsettings.json`'da görünür.
 - Bitir, Yeniden say ve İptal boş gövdeyi varsayılan istek sayar.
+
+**2026-12-16 — 15'te kapandı.** Sayım farkı Hareket Geçmişi'nden geri alınabilir; `CountResults` değişmez (sonuç onay anının kaydıdır) ve sayımdaki rafa yazan geri alma kilit iletisiyle reddedilir. Sayım hareketleri "Sayım · SAY-…" belgesiyle görünür ve sayım ayrıntısından süzülür; Stok Durumu kilitli rafın miktarını gizlemez (varsayılan 8).

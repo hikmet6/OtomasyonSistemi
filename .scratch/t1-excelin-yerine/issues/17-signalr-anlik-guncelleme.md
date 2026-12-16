@@ -23,3 +23,5 @@ Blocked by: 10
 **2026-12-09 — 13'ten.** İçe aktarım yazma bitince şablonun `WrittenAsync` kancası bir kez çalışır. Kart ve min/maks şablonları `ProductWriter.BulkFinishedAsync` ile arama dizinini yeniler; ana kod şablonu `ICatalogChangeFeed.ReferenceDataChangedAsync`'i, eşdeğerlik şablonları `DefinitionsChangedAsync`'i çağırır. Açık ekranlar kendiliğinden yenilenmez; 17 bu kancaya bir yayın bağlayabilir. İçe aktarım stok yazmaz (14 yazacak; o yol `IStockPostedHandler`'dan geçer).
 
 **2026-12-15 — 14'ten.** Açılış aktarımı her parça için bir stok yazıldı olayı üretir (`IStockPostedHandler`): 60.000 satırda yaklaşık 120 olay. Canlı güncellemeyi toplu aktarım sırasında birleştirmek ya da bastırmak 17'nin işidir.
+
+**2026-12-16 — 15'ten.** Rapor sayfaları bugün yeniden yükleyerek tazelenir; yazılan bir hareket (`IStockPostedHandler`) Hareket Geçmişi, Stok Durumu ve Raf İçeriği'ni yenilemelidir. 500 satırlık açılış parçası tek harekettir, yani tek olaydır. Geri al da `IStockPosting` yolundan geçtiği için aynı olayı üretir (ters hareket, belge asıl hareketin belgesi).

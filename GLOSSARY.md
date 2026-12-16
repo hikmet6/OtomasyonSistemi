@@ -148,11 +148,14 @@ Stoğu değiştiren ve sonradan değiştirilemeyen kayıt; hata ancak ters **Har
 Bir **Stok Kartı**'nın bir **Raf** ya da **Alan**'da, bir **Parti** ve **Muhafaza Durumu**'nda (belge alanlarında bir belgeye bağlı) duran miktarı; temel birimdedir ve hiçbir zaman eksiye düşmez.
 
 **Ters Hareket** (Reversal):
-Yanlış bir **Hareket**'i geri alan, kaynağı ve hedefi yer değiştirmiş **Hareket**; bir **Hareket** yalnızca bir kez ters çevrilir.
+Yanlış bir **Hareket**'i geri alan, kaynağı ve hedefi yer değiştirmiş **Hareket**; bir **Hareket** yalnızca bir kez ters çevrilir. Hareket Geçmişi'ndeki "Geri al" düğmesiyle yazılır (`MovementKind.Reversal`, tür adı "Ters hareket"); ters hareketin tersi alınmaz.
 
 **Gerekçe** (Reason):
 Fire, Raf Düzelt, Hasarlıya al ve düzeltme girişi gibi işlemlerde seçilen neden; işleme göre ayrı listelerden seçilir ve Tanımlar › Gerekçeler'den düzenlenir. **Hareket**'e gerekçenin adı (varsa notuyla: "Diğer: kırık kutu") yazılır; gerekçeyi sonradan değiştirmek ya da pasife almak eski kayıtları değiştirmez.
 _Avoid_: sebep, açıklama
+
+**Ters hareket gerekçesi** (Reversal reason, kapsam `StockReasonScope.Reversal`):
+**Geri al**'da seçilen gerekçe: "Yanlış girildi", "Mükerrer kayıt" ya da açıklaması zorunlu "Diğer".
 
 **Sayım Kilidi** (Count lock):
 **Sayım** başlayınca **Raf**a konan, onay ya da iptale kadar (Onay bekliyorken de) süren kilit: kilitli raftan mal çıkamaz, rafa mal konamaz (ayar: `Inventory:CountLock:BlocksEntry`, varsayılan açık); raf pasife alınamaz ve silinemez. Yalnız sayımın kendi farkı kilitten geçer; onayda fark yazılırken kilit aynı anda kalkar (ADR 0010).
@@ -211,6 +214,20 @@ Bir **Sayım**da ürün ve muhafaza durumu başına sayılan ile sistem miktarı
 
 **Sayım Görevi** (Count task):
 Toplamada "bulunamadı" gibi bir durumdan sonra bir **Raf**ın sayılması için açılan iş.
+
+## Raporlar
+
+**Hareket Geçmişi** (Movement history):
+**Hareket**'lerin ürün, raf, lokasyon, belge, kullanıcı, cari, tür ve tarihe göre süzülen listesi (`/hareketler`); her satır kim, ne zaman, hangi belgeyle, nereden nereye sorusunu yanıtlar. **Liste** hareket başına, **Ayrıntılı Liste** kalem başına bir satırdır; "Geri al" buradan yapılır.
+
+**Stok Durumu** (Stock status):
+**Bakiye**'lerin lokasyon, raf, parti ve **Muhafaza Durumu** kırılımıyla raporu (`/stok-durumu`). **Liste** ürün × lokasyondur ve Raflar, Gelenler, Satılabilir, Gidecekler, Ayrılanlar, Hasarlı, Yoldaki kolonlarını taşır; **Ayrıntılı Liste** bakiye başınadır. Yalnız pozitif bakiye görünür.
+
+**Raf İçeriği** (Bin contents):
+Bir **Lokasyon**'un **Raf**larının ve her rafta ne olduğunun raporu (`/raf-icerigi`); raf, raf harfi ya da **Alan** türüyle daraltılır.
+
+**Rapor Görünümü** (Reporting view):
+Raporların okuduğu, `reporting` şemasındaki salt okunur veritabanı view'i (`Movements`, `MovementLines`, `Documents`, `StockBalances`, `CategoryTree`); diğer modüllerin tablolarını yalnız okur (ADR 0013).
 
 ## Veri aktarımı
 

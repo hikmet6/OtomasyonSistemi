@@ -98,3 +98,5 @@ GLOSSARY: Ayırma, Ayrılanlar, Hasarlı, Muhafaza Durumu, Cari
 - 11'in ekranları kilit iletisini olduğu gibi gösterir.
 - Ayırma iptalinde önerilen dönüş rafı kilitli rafı atlar; mal Gelenler'e döner.
 - 11'in belgesiz Düzeltme girişi pasif kartta reddedilmeye devam eder; istisna yalnız sayım belgesine tanınır.
+
+**2026-12-16 — 15'te kapandı.** Ters hareket ayırma belgesine yazıldığında uç sonda ayırmayı onarır (`ReservationService.RepairDocumentAsync`; kapalı ayırma, mal geri döndüyse yeniden açılır); "Geri al" düğmesi Hareket Geçmişi'nde. Gerekçe tohumu `Reversal` kapsamıyla tamamlandı. Müşteri × Ürün satış raporu T2'de kaldı; Hareket Geçmişi'nin Cari süzgeci hareket düzeyinde yeter.

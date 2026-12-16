@@ -421,3 +421,47 @@ Brif: `.superpowers/sdd/execution-plan/task-14-brief.md`, "Denetleyici kararı (
   - B (50.000 var olan kart): temiz deneme 3,9 s, yazma 29,5 s, parça başına 0,25 s, tepe 667 MB, ikinci yükleme 1,0 s + 1,1 s.
 - **Test kapsamı.** Ekranın otomatik testi yok (16a kararı). Kabul tarayıcıda yapılır: brifteki D-1…D-11 adımları, rapordaki dev veritabanı hazırlığı ve `test-data/task-14/` örnek dosyalarıyla.
 - **Devir notları.** 15, 16, 17 ve 18'in 2026-12-15 notlarında. 10 ve 13'e "14'te kapandı" notu eklendi.
+
+## Task 15: Hareket geçmişi ve stok durumu
+
+Brif: `.superpowers/sdd/execution-plan/task-15-brief.md`, "Denetleyici kararı (2026-12-16)" dahil. Rapor: `.superpowers/sdd/execution-plan/task-15-report.md`. Karar kaydı: ADR 0013. Durum: yapıldı (tarayıcı kabulü E-1…E-13 denetleyicide).
+
+### Denetleyici notları
+
+- **Commit'ler** (taban `cba49dd`, "Issue 15" başlıklarıyla):
+  - `49dec1d` Reporting module skeleton
+  - `66ff9dc` reporting views and the movement user index
+  - `0ae7485` Hareket Geçmişi list
+  - `442b2bc` Ayrıntılı Liste and movement detail
+  - `ae62ca7` Stok Durumu and Raf İçeriği
+  - `8c0a87c` reverse a movement
+  - `e51fdbc` report exports and permission tests
+  - `2d205a7` Hareket Geçmişi screen
+  - `1828923` Stok Durumu and Raf İçeriği screens
+  - `65f15a0` reports benchmark
+  - `983d40e` refuse an over-cap report export at once (benchmark: 46.6 s to 0.2 s)
+  - `ed83ef1` keep the Liste/Ayrıntılı choice out of the report addresses
+  - Belge commit'i sonra gelir.
+- **Kapsam.** Reporting modülü gerçek modül oldu (`ReportingDbContext`, `reporting` view'leri); Hareket Geçmişi (Liste ve Ayrıntılı Liste, ayrıntı, Geri al), Stok Durumu, Raf İçeriği ve beş Excel kaynağı. Dört yeni izin: `Inventory.Movements.View/Export/Reverse`, `Inventory.Stock.Export`. Göç: Reporting `AddReportingViews`, Inventory `AddMovementUserIndex`.
+- **Test.** Taban 2416 toplam / 2405 geçer / 11 skipped; şimdi 2486 / 2474 / 12 skipped (yeni açık `ReportsBenchmark`), 0 başarısız, sıfır uyarı.
+- **Ölçüm** (`ReportsBenchmark`, LocalDB, HTTP, 10 tekrarın medyanı; 50.001 kart, 152.303 pozitif + 60.000 sıfır bakiye, 282.200 hareket, 663.999 defter satırı, RCSI açık; hepsi eşiğin altında):
+  - Hareket Liste ilk sayfa 10,1 ms, Ayrıntılı 10,6 ms; süzgeçler 7–43 ms; derin sayfa 17,3 ms; 500 kalemlik ayrıntı 12,9 ms.
+  - Stok Durumu Liste ilk sayfa 224,6 ms (≤ 500), Ayrıntılı 228,4 ms (≤ 300); Raf İçeriği tek raf 9,3 ms.
+  - 16 eşzamanlı yazma sürerken Liste 15,2 ms; Geri al tek hareket 38,5 ms, 500 satırlık açılış parçası 182,9 ms.
+  - Excel: Hareket Ayrıntılı 96.341 satır 14,4 s (+248 MB); Stok Durumu Liste 50.002 satır 10,7 s; Stok Ayrıntılı bir lokasyon 76.321 satır 22,3 s; iki lokasyon 400 ile 0,2 s (983d40e'den önce 46,6 s).
+  - `StockBalances` toplamı = `StockQuants` pozitif toplamı (754.455). Koşullu indeks gerekmedi; sıfır satır temizliği yapılmadı. Ayrıntılı tablo ADR 0013'te.
+- **Sapmalar.**
+  - `MovementTexts` `Inventory.Contracts`'ta (sunucu metni yazar); Web.Ui'de ekrana özel `ReportTexts`. Tür adları motorun var olan adlarıdır; `MovementRules.KindName` `MovementTexts`'e yönlenir.
+  - K3: satır iki yanda tek lokasyon kodu gösterir (T2 transferi taraf başına lokasyon ister).
+  - `raf-icerigi` dışa aktarımı `branchId` olmadan görünen bütün lokasyonları Lokasyon sütunuyla yazar; ekran ucu lokasyonu zorunlu kılar.
+  - Dışa aktarım OFFSET ile okur; ilk sayfadan önce sayım yapıp sınırı aşanı hemen reddeder.
+  - Eklenenler: `GET /api/reports/branches`, `MovementDetail.CanReverse`, `MovementLineRow.UnitCost` ve `Condition`, `BinContentsReportRow.BranchId/BranchCode`.
+  - Hareket ayrıntısı iletişim kutusudur (çekmece değil); Cari süzgeci pasif cariler dahil hepsini kabul eder; `Reversal` gerekçeleri tohumun son kapsamıdır; Liste/Ayrıntılı seçimi adreste değildir.
+- **Test kapsamı.** Ekranların otomatik testi yok (16a kararı); kabul tarayıcıda: brifteki E-1…E-13 adımları. E-10'dan sonrası dev veritabanına yazar; iş sonunda yedek geri yüklenir.
+- **Devir notları.**
+  - Issue 16, 17 ve 18'in 2026-12-16 notlarında; 10, 11, 12, 13 ve 14'e "15'te kapandı" notu eklendi.
+  - **T2** (ayrı issue dosyası yok, burada ve issue 15 notunda):
+    - Transfer iki lokasyona dokunduğunda K1 ve K3 genişler: bugün bir satır iki yanda aynı lokasyon kodunu gösterir; hareketin lokasyonu iki taraflı görünürlük olmalıdır.
+    - Satış raporları (Müşteri × Ürün, Ürün × Müşteri, Eşdeğer Grup Satışı) `reporting.MovementLines` üzerine, `Sale` + `Deliver` ve ters hareket işaretli karşıt olarak, `PartyId` ile kurulur.
+    - Stok Durumu'na Kontrolde ve Tedarikte kolonları eklenir (Gidecekler ve Yoldaki kolonları var, T1'de boş).
+- **Sahibe düşen.** Yok; önerilir: Roller'de yeni dört izni gözden geçirmek, canlıda `Cost.View` verilecek kişiyi belirlemek.

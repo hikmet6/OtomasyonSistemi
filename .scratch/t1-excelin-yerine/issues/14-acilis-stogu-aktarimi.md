@@ -67,3 +67,5 @@ ADR 0003 · GLOSSARY: Parti, Giriş Tarihi, Muhafaza Durumu
   - (d) Tarayıcı örnek dosyaları açık `OpeningImportBenchmark.WriteBrowserSampleFiles` olgusuyla `.superpowers/sdd/execution-plan/test-data/task-14/` altına üretilir; klasör git'te yok sayılır, dosyalar diskte durur, commit'lenmedi (13'teki gibi).
   - (e) Sözleşmeye üç küçük ekleme yapıldı: `OpeningCardRequest.BaseCode`, `OpeningCardPlan.BaseCodeDiffers` (K5 denetimi) ve `IOpeningCards.OpenedCards`.
   - (f) D-06'daki "gelecek tarih" satırı 31.12.2099'dur; dosya önceden üretildiği için "yarın" yazılamaz.
+
+**2026-12-16 — 15'te kapandı.** Açılışın gösterim kodu türetildi: aktarım kimliğinin ilk 8 onaltılık hanesi, büyük harfle, "Açılış aktarımı · XXXXXXXX" (saklanmaz, yalnız gösterim). Açılış parçaları Hareket Geçmişi'nden tek tek geri alınabilir (parça başına bir hareket; ek uyarı "Açılış aktarımının bir parçası (500 satıra kadar)"); geri alınan parçanın (kart, raf) çifti 14'ün K1'ini tetiklemez. Toplu geri alma yoktur (18).
