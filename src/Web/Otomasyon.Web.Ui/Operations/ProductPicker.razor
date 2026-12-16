@@ -24,7 +24,10 @@
 }
 else
 {
-    <ProductSearchBox Text="@text" Placeholder="@Placeholder" AutoFocus="AutoFocus" OnSearch="SearchAsync" OnEnter="EnterAsync" Class="op-product-box" />
+    <div class="scan-field">
+        <ProductSearchBox Text="@text" Placeholder="@Placeholder" AutoFocus="AutoFocus" OnSearch="SearchAsync" OnEnter="EnterAsync" Class="op-product-box" />
+        <ScanButton Title="Ürünü kamerayla okut" OnRead="EnterAsync" />
+    </div>
     @if (busy)
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" />

@@ -1,0 +1,27 @@
+@inject IDialogService Dialogs
+
+@* A form box's camera (issue 16b, step 9): Tara in its return mode; the text read goes into the box as if typed and
+   confirmed with Enter, so the box's own rules (location, kind, messages) apply. *@
+<MudIconButton Icon="@Icons.Material.Filled.QrCodeScanner" aria-label="@Title" title="@Title" Disabled="Disabled"
+               OnClick="ReadAsync" Class="scan-button" />
+
+@code {
+    /// <summary>The dialog's title and the button's accessible name ("Rafı kamerayla okut").</summary>
+    [Parameter]
+    public string Title { get; set; } = "Kamerayla okut";
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>The text read; not called when the dialog is closed.</summary>
+    [Parameter]
+    public EventCallback<string> OnRead { get; set; }
+
+    private async Task ReadAsync()
+    {
+        if (await Scan.ReadTextAsync(Dialogs, Title) is { } text)
+        {
+            await OnRead.InvokeAsync(text);
+        }
+    }
+}

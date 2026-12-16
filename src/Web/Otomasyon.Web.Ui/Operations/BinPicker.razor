@@ -2,11 +2,14 @@
 
 @* The bin box of the stock forms (issue 11): a shelf code, an area ("gelenler") or a label read from the shelf's QR code
    (B:LOKASYON:RAF), resolved the way Raf Sorgula resolves it, within the form's location. *@
-<MudTextField T="string" Value="text" ValueChanged="ChangedAsync" Label="@Label" Placeholder="@Placeholder" Disabled="Disabled"
-              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="100" UserAttributes="attributes"
-              Adornment="Adornment.End" AdornmentIcon="@(Value is null ? Icons.Material.Filled.Search : Icons.Material.Filled.Check)"
-              AdornmentColor="@(Value is null ? Color.Default : Color.Success)" OnAdornmentClick="() => ResolveAsync(text)"
-              Error="@(shown is not null)" ErrorText="@shown" HelperText="@(Value is { CountLocked: true } ? "(sayımda) " + OperationTexts.CountLockedHint(Value.EntryLocked) : HelperText)" Class="op-bin" />
+<div class="scan-field">
+    <MudTextField T="string" Value="text" ValueChanged="ChangedAsync" Label="@Label" Placeholder="@Placeholder" Disabled="Disabled"
+                  Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="100" UserAttributes="attributes"
+                  Adornment="Adornment.End" AdornmentIcon="@(Value is null ? Icons.Material.Filled.Search : Icons.Material.Filled.Check)"
+                  AdornmentColor="@(Value is null ? Color.Default : Color.Success)" OnAdornmentClick="() => ResolveAsync(text)"
+                  Error="@(shown is not null)" ErrorText="@shown" HelperText="@(Value is { CountLocked: true } ? "(sayımda) " + OperationTexts.CountLockedHint(Value.EntryLocked) : HelperText)" Class="op-bin" />
+    <ScanButton Title="@($"{Label} kamerayla okut")" Disabled="Disabled" OnRead="ResolveAsync" />
+</div>
 
 @code {
     private static readonly Dictionary<string, object?> attributes = new()

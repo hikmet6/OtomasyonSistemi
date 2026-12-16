@@ -23,10 +23,13 @@ else
         <OperationLocationSelect Session="session" OnChanged="ResetBin" Disabled="busy" />
 
         <MudText Typo="Typo.h6">1) Raf</MudText>
-        <MudTextField T="string" @bind-Value="binText" Immediate="true" OnKeyDown="BinKeyAsync" Label="Raf kodu ya da etiket" Placeholder="AA01, gelenler ya da B:DEPO1:AA01"
-                      Variant="Variant.Outlined" Class="binquery-input" MaxLength="100" UserAttributes="binAttributes" AutoFocus="true"
-                      Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" OnAdornmentClick="LoadBinAsync"
-                      Error="@(binError is not null)" ErrorText="@binError" />
+        <div class="scan-field">
+            <MudTextField T="string" @bind-Value="binText" Immediate="true" OnKeyDown="BinKeyAsync" Label="Raf kodu ya da etiket" Placeholder="AA01, gelenler ya da B:DEPO1:AA01"
+                          Variant="Variant.Outlined" Class="binquery-input" MaxLength="100" UserAttributes="binAttributes" AutoFocus="true"
+                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" OnAdornmentClick="LoadBinAsync"
+                          Error="@(binError is not null)" ErrorText="@binError" />
+            <ScanButton Title="Rafı kamerayla okut" Disabled="busy" OnRead="ReadBinAsync" />
+        </div>
         @if (loadingBin)
         {
             <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
@@ -217,6 +220,13 @@ else
         {
             await LoadBinAsync();
         }
+    }
+
+    /// <summary>The shelf camera's reading, as if typed and confirmed with Enter.</summary>
+    private Task ReadBinAsync(string text)
+    {
+        binText = text;
+        return LoadBinAsync();
     }
 
     /// <summary>The shelf of a code or a label (Raf Sorgula's reading and messages); a label of another location the user may operate at moves the form there.</summary>

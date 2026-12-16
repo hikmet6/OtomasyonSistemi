@@ -496,3 +496,19 @@ code {
     height: 1px;
     opacity: 0;
 }
+
+/* A form box with its camera button (issue 16b, step 9). */
+.scan-field {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+.scan-field > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.scan-button {
+    margin-top: 4px;
+}
