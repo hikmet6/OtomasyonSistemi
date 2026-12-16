@@ -10,6 +10,7 @@ using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Navigation;
+using Otomasyon.Web.Ui.Pending;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -222,6 +223,16 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         Assert.DoesNotContain("urun-ara", onComputer);
         Assert.DoesNotContain("stok-durumu", onPhone);
         Assert.Equal(["stok-durumu", "raf-icerigi", "muhafaza-durumlari", "gerekceler"], onComputer);
+    }
+
+
+    [Fact]
+    public void Gorevler_needs_a_signed_in_user_and_stays_out_of_the_menu_and_the_tiles()
+    {
+        var page = PageRoutes()[PendingRoutes.Tasks];
+
+        Assert.NotEmpty(page.GetCustomAttributes<AuthorizeAttribute>());
+        Assert.DoesNotContain(ScreenCatalog.All, entry => entry.Route == PendingRoutes.Tasks);
     }
 
     private static async Task<IReadOnlyList<string>> PermissionsAsync(HttpClient client, Channels channel)

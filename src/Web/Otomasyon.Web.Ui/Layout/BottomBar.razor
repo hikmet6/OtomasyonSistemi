@@ -1,0 +1,85 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject PendingWork Pending
+
+@* The phone's bottom bar (issue 16b, K7): Ara, Tara, Görevler and Menü, shown below the md breakpoint only. The button of
+   the screen on show is marked. *@
+<MudPaper Elevation="8" Square="true" Class="bottom-bar" role="navigation" aria-label="Alt menü">
+    <MudButton Variant="Variant.Text" Color="@(Active("/urun-ara") ? Color.Primary : Color.Default)" Class="bottom-bar-button"
+               OnClick="SearchAsync" aria-current="@(Active("/urun-ara") ? "page" : null)">
+        <span class="bottom-bar-inner"><MudIcon Icon="@Icons.Material.Filled.Search" /><span>Ara</span></span>
+    </MudButton>
+    @if (ScanContent is not null)
+    {
+        @ScanContent
+    }
+    <MudButton Variant="Variant.Text" Color="@(Active(PendingRoutes.Tasks) ? Color.Primary : Color.Default)" Class="bottom-bar-button"
+               Href="@PendingRoutes.Tasks" aria-current="@(Active(PendingRoutes.Tasks) ? "page" : null)">
+        <span class="bottom-bar-inner">
+            <MudBadge Content="@Pending.Total" Visible="@(Pending.Total > 0)" Color="Color.Error" Overlap="true" Max="99">
+                <MudIcon Icon="@Icons.Material.Filled.PendingActions" />
+            </MudBadge>
+            <span>Görevler</span>
+        </span>
+    </MudButton>
+    <MudButton Variant="Variant.Text" Color="@(MenuOpen ? Color.Primary : Color.Default)" Class="bottom-bar-button" OnClick="OnMenu"
+               aria-expanded="@(MenuOpen ? "true" : "false")">
+        <span class="bottom-bar-inner"><MudIcon Icon="@Icons.Material.Filled.Menu" /><span>Menü</span></span>
+    </MudButton>
+</MudPaper>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    /// <summary>Whether the drawer is open (Menü is marked then).</summary>
+    [Parameter]
+    public bool MenuOpen { get; set; }
+
+    /// <summary>Menü: opens or closes the drawer.</summary>
+    [Parameter]
+    public EventCallback OnMenu { get; set; }
+
+    /// <summary>Ara for a user without Ürün Ara: the top bar's screen search opens instead.</summary>
+    [Parameter]
+    public EventCallback OnSearch { get; set; }
+
+    /// <summary>The Tara button (issue 16b, K8), placed between Ara and Görevler.</summary>
+    [Parameter]
+    public RenderFragment? ScanContent { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += Navigated;
+        Pending.Changed += Redraw;
+    }
+
+    private bool Active(string route)
+    {
+        var path = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0];
+        return path == route;
+    }
+
+    /// <summary>Ürün Ara with its box in focus (it focuses itself on opening); without it, the top bar's screen search.</summary>
+    private async Task SearchAsync()
+    {
+        if ((await AuthState).User.HasPermission(CatalogPermissions.ProductsView))
+        {
+            Navigation.NavigateTo("/urun-ara");
+        }
+        else
+        {
+            await OnSearch.InvokeAsync();
+        }
+    }
+
+    private void Navigated(object? sender, LocationChangedEventArgs args) => Redraw();
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= Navigated;
+        Pending.Changed -= Redraw;
+    }
+}

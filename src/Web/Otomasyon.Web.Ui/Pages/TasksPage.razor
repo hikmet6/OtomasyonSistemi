@@ -1,0 +1,20 @@
+@page "/gorevler"
+@attribute [Authorize]
+@inject PendingWork Pending
+
+<PageTitle>Görevler</PageTitle>
+
+@* Görevler (issue 16b, K7): Bekleyen İşler on a page of its own, the phone's bottom bar opens it. Not in the menu or the
+   catalog; its rows follow the user's permissions as the home panel does. *@
+<MudText Typo="Typo.h4" Class="mb-3">Görevler</MudText>
+<PendingWorkPanel ShowRefresh="true" />
+
+@code {
+    protected override void OnInitialized()
+    {
+        if (Pending.Loaded)
+        {
+            _ = Pending.RefreshAsync();
+        }
+    }
+}

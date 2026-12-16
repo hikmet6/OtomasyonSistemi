@@ -7,7 +7,7 @@
 <MudPaper Outlined="true" Class="pa-3 home-panel">
     <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-1">
         <MudIcon Icon="@Icons.Material.Filled.PendingActions" Color="Color.Primary" Size="Size.Small" />
-        <MudText Typo="@(Large ? Typo.h4 : Typo.h6)">@PendingTexts.Title</MudText>
+        <MudText Typo="Typo.h6">@PendingTexts.Title</MudText>
         @if (Pending.Total > 0)
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Primary">@Pending.Total</MudChip>
@@ -75,10 +75,6 @@
     /// <summary>Shows the Yenile button (the home page and Görevler).</summary>
     [Parameter]
     public bool ShowRefresh { get; set; }
-
-    /// <summary>Görevler: the panel is the page, so its title is the page's.</summary>
-    [Parameter]
-    public bool Large { get; set; }
 
     protected override void OnInitialized()
     {
