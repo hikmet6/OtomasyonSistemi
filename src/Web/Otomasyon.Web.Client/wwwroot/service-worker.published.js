@@ -6,6 +6,13 @@ self.addEventListener('install', event => event.waitUntil(onInstall(event)));
 self.addEventListener('activate', event => event.waitUntil(onActivate(event)));
 self.addEventListener('fetch', event => event.respondWith(onFetch(event)));
 
+// A new version waits until the user chooses "Yenile" (js/pwa.js); it never takes over on its own.
+self.addEventListener('message', event => {
+    if (event.data === 'skipWaiting') {
+        self.skipWaiting();
+    }
+});
+
 const cacheNamePrefix = 'offline-cache-';
 const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
 const offlineAssetsInclude = [ /\.dll$/, /\.pdb$/, /\.wasm/, /\.html/, /\.js$/, /\.json$/, /\.css$/, /\.woff$/, /\.png$/, /\.jpe?g$/, /\.gif$/, /\.ico$/, /\.blat$/, /\.dat$/, /\.webmanifest$/ ];
@@ -38,6 +45,13 @@ async function onActivate(event) {
 }
 
 async function onFetch(event) {
+    // The API always goes to the network, a navigation to it included, never to the cache nor to the app's page (issue
+    // 16b, K12 d): its answers are live data, and a stale or rewritten one would look like a working call.
+    const address = new URL(event.request.url);
+    if (address.origin === self.origin && address.pathname.startsWith('/api/')) {
+        return fetch(event.request);
+    }
+
     let cachedResponse = null;
     if (event.request.method === 'GET') {
         // For all navigation requests, try to serve index.html from cache,

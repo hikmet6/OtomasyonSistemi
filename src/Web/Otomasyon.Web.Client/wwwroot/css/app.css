@@ -512,3 +512,30 @@ code {
 .scan-button {
     margin-top: 4px;
 }
+
+/* "Yeni sürüm hazır · Yenile" (issue 16b, K12 e): shown by js/pwa.js when a new version waits. */
+.pwa-update {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    z-index: 2000;
+    padding: 10px 16px;
+    border-radius: 4px;
+    background: #323232;
+    color: #fff;
+    font-family: Roboto, Helvetica, Arial, sans-serif;
+    font-size: 0.875rem;
+    box-shadow: 0 3px 5px -1px rgba(0, 0, 0, 0.2), 0 6px 10px rgba(0, 0, 0, 0.14);
+}
+
+.pwa-update button {
+    background: none;
+    border: none;
+    color: #9d93ff;
+    font: inherit;
+    font-weight: 600;
+    text-transform: uppercase;
+    cursor: pointer;
+    padding: 0 0 0 4px;
+}
