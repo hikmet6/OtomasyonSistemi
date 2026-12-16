@@ -1,6 +1,7 @@
 @implements IDisposable
 @inject NavigationManager Navigation
 @inject PendingWork Pending
+@inject IDialogService Dialogs
 
 @* The phone's bottom bar (issue 16b, K7): Ara, Tara, Görevler and Menü, shown below the md breakpoint only. The button of
    the screen on show is marked. *@
@@ -9,9 +10,11 @@
                OnClick="SearchAsync" aria-current="@(Active("/urun-ara") ? "page" : null)">
         <span class="bottom-bar-inner"><MudIcon Icon="@Icons.Material.Filled.Search" /><span>Ara</span></span>
     </MudButton>
-    @if (ScanContent is not null)
+    @if (canScan)
     {
-        @ScanContent
+        <MudButton Variant="Variant.Text" Color="Color.Default" Class="bottom-bar-button" OnClick="() => Scan.OpenAsync(Dialogs)">
+            <span class="bottom-bar-inner"><MudIcon Icon="@Icons.Material.Filled.QrCodeScanner" /><span>Tara</span></span>
+        </MudButton>
     }
     <MudButton Variant="Variant.Text" Color="@(Active(PendingRoutes.Tasks) ? Color.Primary : Color.Default)" Class="bottom-bar-button"
                Href="@PendingRoutes.Tasks" aria-current="@(Active(PendingRoutes.Tasks) ? "page" : null)">
@@ -44,9 +47,9 @@
     [Parameter]
     public EventCallback OnSearch { get; set; }
 
-    /// <summary>The Tara button (issue 16b, K8), placed between Ara and Görevler.</summary>
-    [Parameter]
-    public RenderFragment? ScanContent { get; set; }
+    private bool canScan;
+
+    protected override async Task OnParametersSetAsync() => canScan = ScanReading.CanScan((await AuthState).User.HasPermission);
 
     protected override void OnInitialized()
     {

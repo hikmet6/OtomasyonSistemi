@@ -155,6 +155,13 @@ else
     [SupplyParameterFromQuery(Name = "q")]
     public string? Q { get; set; }
 
+    /// <summary>
+    /// <c>ac=1</c> (the top bar's search and Tara, issue 16b): the query runs as Enter does, so the code of one card opens
+    /// its detail. The address then drops it, so going back does not open the card again.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "ac")]
+    public int? Ac { get; set; }
+
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
@@ -217,11 +224,15 @@ else
     {
         // The address carries the query (?q=); a change of it from outside (a link, the back button) searches again.
         var wanted = Q ?? string.Empty;
-        if (wanted != lastAddress)
+        if (wanted != lastAddress || Ac == 1)
         {
             lastAddress = wanted;
             text = wanted;
-            if (ready || wanted.Length > 0)
+            if (Ac == 1 && wanted.Trim().Length > 0)
+            {
+                await EnterAsync(wanted);
+            }
+            else if (ready || wanted.Length > 0)
             {
                 await RunAsync();
             }

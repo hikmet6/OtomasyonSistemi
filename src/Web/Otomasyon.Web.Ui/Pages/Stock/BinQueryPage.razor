@@ -64,6 +64,9 @@
                     <MudChip T="string" Size="Size.Small" Color="Color.Warning">Sayımda</MudChip>
                 }
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@query.Total kalem</MudChip>
+                @* The way on to the report (issue 15's hand-over, 16b Çelişki 5); the page already needs the stock view. *@
+                <MudLink Href="@ReportTexts.StockAddress(ReportTexts.BinContentsPath, new StockReportQuery(BranchId: bin.BranchId, BinId: bin.Id))"
+                         Typo="Typo.body2" Class="ml-2">Raf içeriği raporu</MudLink>
             </MudStack>
             @if (bin.CountLocked)
             {

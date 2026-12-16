@@ -1,0 +1,253 @@
+@implements IAsyncDisposable
+@inject IBarcodeScanner Scanner
+@inject ISearchClient Search
+@inject NavigationManager Navigation
+
+@* Tara (issue 16b, K8 and K9): the back camera reads a few frames a second; "Elle yaz" (a hand reader's Enter too) and
+   "Fotoğraftan oku" are always there, also when the camera is refused, missing or the address is not HTTPS. In the
+   general mode a reading goes where ScanReading says; in the return mode (a form's camera button) the text goes back to
+   the box. *@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6"><MudIcon Icon="@Icons.Material.Filled.QrCodeScanner" Class="mr-2" Style="vertical-align: middle" />@(Title ?? ScanTexts.Title)</MudText>
+    </TitleContent>
+    <DialogContent>
+        <div class="scan-video-box">
+            <video @ref="video" class="scan-video" playsinline muted aria-label="Kamera görüntüsü"></video>
+            @if (!cameraOn)
+            {
+                <div class="scan-video-off">
+                    <MudIcon Icon="@Icons.Material.Filled.NoPhotography" Size="Size.Large" />
+                </div>
+            }
+        </div>
+        @if (cameraMessage is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@cameraMessage</MudAlert>
+        }
+        else if (cameraOn)
+        {
+            <MudText Typo="Typo.body2" Class="mt-2 mud-text-secondary">@ScanTexts.Hint</MudText>
+        }
+
+        <div class="d-flex align-center gap-2 mt-3">
+            <MudTextField T="string" @bind-Value="manual" Label="@ScanTexts.Manual" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          MaxLength="@ScanReading.MaxLength" Immediate="true" OnKeyDown="ManualKeyAsync" Disabled="busy" Class="flex-grow-1" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ManualAsync" Disabled="@(busy || string.IsNullOrWhiteSpace(manual))">Tamam</MudButton>
+        </div>
+        <label class="scan-photo mt-3">
+            <MudIcon Icon="@Icons.Material.Filled.PhotoCamera" Size="Size.Small" />
+            <span>@ScanTexts.Photo</span>
+            <input @ref="photo" type="file" accept="image/*" capture="environment" class="scan-photo-input" @onchange="PhotoAsync" disabled="@busy" />
+        </label>
+
+        @if (busy)
+        {
+            <MudProgressLinear Indeterminate="true" Class="mt-3" />
+        }
+        @if (message is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">
+                @message
+                @if (retryText is not null)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Inherit" OnClick="RetryAsync" Class="ml-2">Yeniden dene</MudButton>
+                }
+            </MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Kapat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly ScanRepeats repeats = new();
+    private ElementReference video;
+    private ElementReference photo;
+    private bool cameraOn;
+    private string? cameraMessage;
+    private string manual = string.Empty;
+    private string? message;
+    private string? retryText;
+    private bool busy;
+    private bool closed;
+    private Func<string, bool> has = _ => false;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    /// <summary>The general mode goes where the reading leads; the return mode gives the text back to a form's box.</summary>
+    [Parameter]
+    public ScanMode Mode { get; set; }
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    protected override async Task OnInitializedAsync() => has = (await AuthState).User.HasPermission;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            var support = await Scanner.ProbeAsync();
+            cameraMessage = ScanTexts.ForCameraError(null, support.IsSecureContext, support.HasMediaDevices);
+            if (cameraMessage is null && !closed)
+            {
+                var error = await Scanner.StartAsync(video, ReadAsync);
+                cameraMessage = ScanTexts.ForCameraError(error, support.IsSecureContext, support.HasMediaDevices);
+                cameraOn = cameraMessage is null;
+            }
+        }
+        catch (JSException)
+        {
+            cameraMessage = ScanTexts.CameraFailed;
+        }
+
+        StateHasChanged();
+    }
+
+    private Task ReadAsync(string text) => InvokeAsync(() => HandleAsync(text, fromCamera: true));
+
+    private async Task ManualKeyAsync(KeyboardEventArgs args)
+    {
+        if (args.Key is "Enter" or "NumpadEnter")
+        {
+            await ManualAsync();
+        }
+    }
+
+    private async Task ManualAsync()
+    {
+        var text = manual;
+        manual = string.Empty;
+        await HandleAsync(text, fromCamera: false);
+    }
+
+    private async Task PhotoAsync()
+    {
+        busy = true;
+        message = null;
+        string? text;
+        try
+        {
+            text = await Scanner.DecodeImageAsync(photo);
+        }
+        catch (JSException)
+        {
+            text = null;
+        }
+        finally
+        {
+            busy = false;
+        }
+
+        if (text is null)
+        {
+            message = ScanTexts.NothingInPhoto;
+            retryText = null;
+            return;
+        }
+
+        await HandleAsync(text, fromCamera: false);
+    }
+
+    private Task RetryAsync() => retryText is { } text ? HandleAsync(text, fromCamera: false) : Task.CompletedTask;
+
+    private async Task HandleAsync(string read, bool fromCamera)
+    {
+        if (closed || busy)
+        {
+            return;
+        }
+
+        var reading = ScanReading.Classify(read);
+        if (reading.Kind == ScanKind.Empty || fromCamera && repeats.IsRepeat(reading.Text, DateTimeOffset.UtcNow))
+        {
+            return;
+        }
+
+        retryText = null;
+        message = reading.Kind is ScanKind.Invalid ? reading.Message : null;
+        if (message is not null)
+        {
+            StateHasChanged();
+            return;
+        }
+
+        if (Mode == ScanMode.ReturnText)
+        {
+            await CloseAsync(reading.Text);
+            return;
+        }
+
+        message = reading.Kind == ScanKind.Unreadable ? reading.Message : ScanReading.Refusal(reading, has);
+        if (message is not null)
+        {
+            StateHasChanged();
+            return;
+        }
+
+        if (reading.Route is { } route)
+        {
+            await GoAsync(route);
+            return;
+        }
+
+        busy = true;
+        StateHasChanged();
+        ScanOutcome outcome;
+        try
+        {
+            outcome = ScanReading.AfterResolve(await Search.ResolveAsync(reading.Text), reading.Text);
+        }
+        finally
+        {
+            busy = false;
+        }
+
+        if (outcome.Route is { } found)
+        {
+            await GoAsync(found);
+            return;
+        }
+
+        message = outcome.Message;
+        retryText = outcome.CanRetry ? reading.Text : null;
+        StateHasChanged();
+    }
+
+    private async Task GoAsync(string route)
+    {
+        await CloseAsync(null);
+        Navigation.NavigateTo(route);
+    }
+
+    private async Task CloseAsync(string? text)
+    {
+        closed = true;
+        await Scanner.StopAsync();
+        MudDialog.Close(DialogResult.Ok(text));
+    }
+
+    private void Cancel()
+    {
+        closed = true;
+        _ = Scanner.StopAsync();
+        MudDialog.Cancel();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        closed = true;
+        await Scanner.StopAsync();
+    }
+}

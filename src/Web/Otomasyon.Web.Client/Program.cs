@@ -49,6 +49,7 @@ builder.Services.AddScoped<Otomasyon.Web.Ui.Excel.IExcelClient>(sp => new HttpEx
         Timeout = HttpExcelClient.Timeout,
     }));
 builder.Services.AddScoped<Otomasyon.Web.Ui.Excel.IFileDownloader, JsFileDownloader>();
+builder.Services.AddScoped<Otomasyon.Web.Ui.Scanning.IBarcodeScanner, JsBarcodeScanner>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<CookieAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<CookieAuthenticationStateProvider>());

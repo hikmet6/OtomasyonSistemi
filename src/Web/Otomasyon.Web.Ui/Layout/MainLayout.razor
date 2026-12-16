@@ -3,6 +3,7 @@
 @inject NavigationManager Navigation
 @inject ShellLocation Shell
 @inject PendingWork Pending
+@inject IDialogService Dialogs
 @implements IDisposable
 
 <MudThemeProvider />
@@ -39,6 +40,11 @@
                         <div class="topbar-search">
                             <GlobalSearch />
                         </div>
+                        @if (canScan)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.QrCodeScanner" Color="Color.Inherit" aria-label="Tara" title="Tara"
+                                           OnClick="() => Scan.OpenAsync(Dialogs)" />
+                        }
                     }
                     <MudSpacer />
                     @if (narrow)
@@ -96,6 +102,7 @@
     private bool drawerOpen = true;
     private bool narrow;
     private bool searchOpen;
+    private bool canScan;
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
@@ -112,6 +119,7 @@
     protected override async Task OnParametersSetAsync()
     {
         var user = (await AuthState).User;
+        canScan = ScanReading.CanScan(user.HasPermission);
         if (user.Identity?.IsAuthenticated == true)
         {
             await Shell.StartAsync(user);

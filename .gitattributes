@@ -7,3 +7,7 @@
 # Binary assets.
 *.png binary
 *.ico binary
+*.wasm binary
+
+# Vendored third-party files keep their bytes as published, so their SHA-256 in the folder's README still holds.
+src/Web/Otomasyon.Web.Client/wwwroot/lib/** -text

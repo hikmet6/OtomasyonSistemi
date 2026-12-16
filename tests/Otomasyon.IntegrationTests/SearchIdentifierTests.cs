@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Search;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -74,5 +76,24 @@ public sealed class SearchIdentifierTests(OtomasyonApiFactory factory) : IClassF
 
         Assert.Equal((SearchResolveKind.Bin, "MAGAZA", "AB01"), (bin.Kind, bin.BranchCode, bin.BinCode));
         Assert.Equal((SearchResolveKind.None, 0), (none.Kind, none.ProductIds.Count));
+    }
+
+    [Fact]
+    public void Identifiers_are_upper_cased_the_invariant_way_in_a_turkish_culture()
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+        try
+        {
+            Assert.Equal("ABCI-1", IdentifierKeys.Barcode(" abci-1 "));
+            Assert.Equal(IdentifierKeys.InternalCode("RSI-000001"), IdentifierKeys.InternalCode("rsi-000001"));
+            Assert.DoesNotContain('İ', IdentifierKeys.InternalCode("rsi-000001"));
+            Assert.True(IdentifierKeys.TryBinLabel("b:izmir:ic01", out var branchCode, out var binCode));
+            Assert.Equal(("IZMIR", "IC01"), (branchCode, binCode));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
     }
 }
