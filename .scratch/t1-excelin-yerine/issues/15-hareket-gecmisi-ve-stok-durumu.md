@@ -127,7 +127,7 @@ GLOSSARY: Hareket, Muhafaza Durumu, Alan
   - Belge kodu süzgeci türü de kullanır (6,2 ms).
 - **Test:** 2504 toplam / 2492 geçer / 12 skipped / 0 başarısız.
 
-**2026-12-16 — son düzeltmeler (yeniden inceleme "READY", tarayıcı kabulü geçti; commit'ler `b2223fe..` belge commit'ine kadar).**
+**2026-12-16 — son düzeltmeler (yeniden inceleme "READY", tarayıcı kabulü geçti; commit'ler `b2223fe..e223b20`).**
 - **Muhafaza sütunu (F-1).** Stok Durumu Ayrıntılı, Raf İçeriği ve üç dosyanın (`hareket-satirlari`, `stok-bakiyeleri`, `raf-icerigi`) Muhafaza sütunu, muhafaza takipsiz kartta "—" yerine "Belirtilmemiş" yazar. Liste çipleri, Raf Sorgula ve süzgeç kutusu da böyle yazar. K3'ün kuralı yalnız Kaynak/Hedef metni içindir: orada "Belirtilmemiş" yazılmaz.
 - **Geri al iletişim kutusu.** Kısa bir gerekçede yazılan açıklama, adı daha uzun bir gerekçeye geçince sığmıyorsa "Geri al" kapalı kalır (`MovementLimits.NoteFits`, sunucunun kuralı).
 - **`AddMovementBranch`.** Doldurma betiği `SET XACT_ABORT ON` ile kendi işleminde çalışır; bir hata tetikleyicinin kapatılmasını da geri alır.
