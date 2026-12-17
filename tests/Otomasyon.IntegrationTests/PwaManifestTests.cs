@@ -150,12 +150,16 @@ public sealed partial class PwaManifestTests
     }
 
     [Fact]
-    public void The_development_service_worker_does_nothing()
+    public void The_development_service_worker_caches_nothing_but_lets_a_waiting_version_take_over()
     {
         var worker = File.ReadAllText(Path.Combine(WebRoot, "service-worker.js"));
 
         Assert.DoesNotContain("caches", worker, StringComparison.Ordinal);
         Assert.DoesNotContain("respondWith", worker, StringComparison.Ordinal);
+
+        // A worker from an earlier visit may still wait; pwa.js offers Yenile, which needs this answer (browser re-check).
+        Assert.Single(Regex.Matches(worker, @"skipWaiting\(\)"));
+        Assert.Matches(SkipWaitingOnlyOnTheMessage(), worker);
     }
 
     [Fact]

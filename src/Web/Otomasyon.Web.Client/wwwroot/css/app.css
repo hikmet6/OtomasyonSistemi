@@ -628,3 +628,9 @@ code {
         display: none;
     }
 }
+
+/* Liste / Ayrıntılı Liste: the group's outlined padding reaches the filled button too, so it gets a border of its own
+   colour and both stand the same height (browser re-check B-2). */
+.list-mode-switch .mud-button-filled {
+    border: 1px solid var(--mud-palette-primary);
+}

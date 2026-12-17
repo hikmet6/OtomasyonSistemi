@@ -1,7 +1,9 @@
 @* The one Liste / Ayrıntılı Liste switch of the reports (issue 16b, K11): Liste a row per document or card, Ayrıntılı
    Liste a row per line or balance. Not kept in the address nor remembered: a report opens as Liste. The chosen one is
-   filled in the primary colour (each button names its colour: the group's does not reach a child's own Variant). *@
-<MudButtonGroup Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" role="group" aria-label="Görünüm">
+   filled in the primary colour. OverrideStyles="false": by default the group paints every button with its own background
+   (inherit), which hid the filled one (browser re-check B-2). *@
+<MudButtonGroup Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" OverrideStyles="false" Class="list-mode-switch"
+                role="group" aria-label="Görünüm">
     <MudButton Variant="@(Detailed ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" OnClick="() => ChooseAsync(false)"
                aria-pressed="@(Detailed ? "false" : "true")" aria-label="Liste görünümü">Liste</MudButton>
     <MudButton Variant="@(Detailed ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" OnClick="() => ChooseAsync(true)"
