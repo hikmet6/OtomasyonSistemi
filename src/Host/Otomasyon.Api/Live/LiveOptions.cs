@@ -1,0 +1,28 @@
+namespace Otomasyon.Api.Live;
+
+/// <summary>
+/// The live channel's timings (issue 17, K6 and K8; appsettings section <c>Live</c>). A topic's signals wait
+/// <see cref="CoalesceMs"/> to merge, and a topic sends at most every <see cref="MinIntervalMs"/>, or every
+/// <see cref="BulkMinIntervalMs"/> while everything waiting is bulk (the opening import). A connection's view of what its
+/// user may see is at most <see cref="AccessCacheSeconds"/> old when a message goes out, all of them are read again every
+/// <see cref="SweepSeconds"/>, and a connection lives at most <see cref="MaxConnectionHours"/>.
+/// </summary>
+public sealed class LiveOptions
+{
+    public const string Section = "Live";
+
+    public int CoalesceMs { get; set; } = 250;
+
+    public int MinIntervalMs { get; set; } = 1000;
+
+    public int BulkMinIntervalMs { get; set; } = 10000;
+
+    public int AccessCacheSeconds { get; set; } = 10;
+
+    public int SweepSeconds { get; set; } = 30;
+
+    public double MaxConnectionHours { get; set; } = 12;
+
+    /// <summary>How many signals may wait for the broadcaster; beyond it a topic's signals merge into one wide signal.</summary>
+    public int QueueCapacity { get; set; } = 4096;
+}

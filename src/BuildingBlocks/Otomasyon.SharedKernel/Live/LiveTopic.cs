@@ -1,0 +1,33 @@
+namespace Otomasyon.SharedKernel.Live;
+
+/// <summary>
+/// What a live signal is about (issue 17, K2). The numbers go over the wire and are never renumbered: a new topic takes
+/// a new number (T2's documents), an old one keeps its own. A client ignores a topic it does not know.
+/// </summary>
+public enum LiveTopic
+{
+    /// <summary>Balances changed: a stock movement was posted (or reversed).</summary>
+    Stock = 1,
+
+    /// <summary>A reservation was opened, added to, delivered, cancelled or extended.</summary>
+    Reservations = 2,
+
+    /// <summary>A count was started, counted, finished, approved, sent back or cancelled.</summary>
+    Counts = 3,
+
+    /// <summary>A device waits for approval, or was approved or revoked.</summary>
+    Devices = 4,
+
+    /// <summary>Cards, definitions, reference data or an import of them changed.</summary>
+    Catalog = 5,
+
+    /// <summary>Server only: who may see what changed (users, roles, permissions, devices, locations). Never sent to a client.</summary>
+    Access = 6,
+}
+
+/// <summary>How hurried a signal is: a bulk write (the opening import) is sent at most every ten seconds.</summary>
+public enum LivePace
+{
+    Normal = 0,
+    Bulk = 1,
+}

@@ -16,6 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Otomasyon.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Otomasyon.Infrastructure\Otomasyon.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Identity\Otomasyon.Modules.Identity\Otomasyon.Modules.Identity.csproj" />
     <ProjectReference Include="..\..\Modules\Organization\Otomasyon.Modules.Organization\Otomasyon.Modules.Organization.csproj" />
