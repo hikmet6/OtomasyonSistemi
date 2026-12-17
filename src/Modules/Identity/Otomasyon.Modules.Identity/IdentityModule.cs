@@ -92,6 +92,7 @@ public static class IdentityModule
         services.AddScoped<IBranchAccess, BranchAccess>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.TryAddScoped<IRequestChannel, DeviceRequestChannel>();
+        services.AddScoped<ILiveAccess, LiveAccessReader>();
 
         services.AddSingleton(new PermissionDefinition(
             IdentityPermissions.Login, "Sistem", "Oturum", "Giriş", "Uygulamaya giriş yapar"));

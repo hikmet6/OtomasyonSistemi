@@ -33,12 +33,13 @@ internal sealed class DeviceRequestChannel(DeviceCookie cookie, IdentityModuleDb
             .Select(d => new { d.Status, d.Kind, d.AllowAllUsers, Listed = d.AllowedUsers.Any(u => u.UserId == userId) })
             .SingleOrDefaultAsync(cancellationToken);
 
-        var channel =
-            device is { Status: DeviceStatus.Approved, Kind: Channels.Phone or Channels.Computer } && (device.AllowAllUsers || device.Listed)
-                ? device.Kind
-                : Channels.None;
+        var channel = device is null ? Channels.None : ChannelOf(device.Status, device.Kind, device.AllowAllUsers, device.Listed);
 
         _known[(deviceId, userId)] = channel;
         return channel;
     }
+
+    /// <summary>The rule: an approved phone or computer, open to everyone or listing the user, is its kind; anything else is None.</summary>
+    public static Channels ChannelOf(DeviceStatus status, Channels kind, bool allowAllUsers, bool listed) =>
+        status == DeviceStatus.Approved && kind is Channels.Phone or Channels.Computer && (allowAllUsers || listed) ? kind : Channels.None;
 }
