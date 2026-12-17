@@ -16,15 +16,18 @@ internal sealed class JsBarcodeScanner(IJSRuntime js) : IBarcodeScanner, IAsyncD
         return new CameraSupport(support.IsSecureContext, support.HasMediaDevices);
     }
 
-    public async Task<string?> StartAsync(ElementReference video, Func<string, Task> onRead)
+    public async Task<string?> StartAsync(ElementReference video, Func<string, Task> onRead, Func<Task> onLost)
     {
+        var mine = DotNetObjectReference.Create(new Receiver(onRead, onLost));
         receiver?.Dispose();
-        receiver = DotNetObjectReference.Create(new Receiver(onRead));
-        return await (await ModuleAsync()).InvokeAsync<string?>("start", video, receiver);
+        receiver = mine;
+        return await (await ModuleAsync()).InvokeAsync<string?>("start", video, mine);
     }
 
     public async Task StopAsync()
     {
+        // Only the receiver of the camera this call stops: a start meanwhile keeps its own (review 16b platform M1).
+        var mine = receiver;
         if (module is not null)
         {
             try
@@ -37,8 +40,11 @@ internal sealed class JsBarcodeScanner(IJSRuntime js) : IBarcodeScanner, IAsyncD
             }
         }
 
-        receiver?.Dispose();
-        receiver = null;
+        mine?.Dispose();
+        if (ReferenceEquals(receiver, mine))
+        {
+            receiver = null;
+        }
     }
 
     public async Task<string?> DecodeImageAsync(ElementReference fileInput) =>
@@ -65,10 +71,13 @@ internal sealed class JsBarcodeScanner(IJSRuntime js) : IBarcodeScanner, IAsyncD
 
     private sealed record Support(bool IsSecureContext, bool HasMediaDevices);
 
-    /// <summary>The JS reader's callback: each code read goes to the dialog.</summary>
-    private sealed class Receiver(Func<string, Task> onRead)
+    /// <summary>The JS reader's callbacks: each code read, and a camera that went away, go to the dialog.</summary>
+    private sealed class Receiver(Func<string, Task> onRead, Func<Task> onLost)
     {
         [JSInvokable("OnRead")]
         public Task OnReadAsync(string text) => onRead(text);
+
+        [JSInvokable("OnLost")]
+        public Task OnLostAsync() => onLost();
     }
 }

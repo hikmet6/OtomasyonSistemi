@@ -31,6 +31,18 @@ public sealed class ScanTextsTests
         Assert.Equal(message, ScanTexts.ForCameraError(error, isSecureContext: true, hasMediaDevices: true));
     }
 
+    [Theory]
+    [InlineData("NotReadableError", true)]
+    [InlineData("AbortError", true)]
+    [InlineData("NotAllowedError", false)]
+    [InlineData("NotFoundError", false)]
+    [InlineData(null, false)]
+    public void The_camera_is_offered_again_only_when_trying_again_may_help(string? error, bool offered)
+    {
+        Assert.Equal(offered, ScanTexts.CanReopen(ScanTexts.ForCameraError(error, isSecureContext: true, hasMediaDevices: true)));
+        Assert.False(ScanTexts.CanReopen(ScanTexts.ForCameraError(error, isSecureContext: false, hasMediaDevices: true)));
+    }
+
     [Fact]
     public void A_secure_browser_without_a_camera_interface_has_no_camera()
     {

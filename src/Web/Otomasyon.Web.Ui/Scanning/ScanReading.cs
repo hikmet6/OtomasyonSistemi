@@ -1,3 +1,4 @@
+using System.Globalization;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.SharedKernel;
 using Otomasyon.Web.Ui.Identity;
@@ -34,7 +35,8 @@ public static class ScanReading
     public const int MaxLength = 100;
 
     /// <summary>Sorts a reading: a label opens Raf Sorgula, a malformed label (<c>B:MAGAZA</c>) and a code over 100
-    /// characters or holding control characters (a GS1 separator) are refused, anything else is resolved.</summary>
+    /// characters or holding control or invisible format characters (a GS1 separator, a zero-width space, a direction
+    /// mark: review 16b N3) are refused, anything else is resolved.</summary>
     public static ScanClass Classify(string? read)
     {
         var text = read?.Trim() ?? string.Empty;
@@ -43,7 +45,7 @@ public static class ScanReading
             return new ScanClass(ScanKind.Empty, text, null, null);
         }
 
-        if (text.Length > MaxLength || text.Any(char.IsControl))
+        if (text.Length > MaxLength || text.Any(IsHidden))
         {
             return new ScanClass(ScanKind.Invalid, text, null, ScanTexts.InvalidCode);
         }
@@ -57,6 +59,8 @@ public static class ScanReading
             ? new ScanClass(ScanKind.Unreadable, text, null, BinInput.UnreadableLabel)
             : new ScanClass(ScanKind.Resolve, text, null, null);
     }
+
+    private static bool IsHidden(char c) => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format;
 
     /// <summary>The catalog's answer for a code: one card opens its detail on Ürün Ara, several the list there; nothing
     /// found and a failed call keep the dialog open (a failed call can be retried).</summary>

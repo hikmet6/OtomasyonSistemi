@@ -60,6 +60,9 @@ public sealed class ScanReadingTests
     [Theory]
     [InlineData("\u001d0108690000000999")]
     [InlineData("869\t0000")]
+    [InlineData("8690000\u200b000999")]
+    [InlineData("\u202e8690000000999")]
+    [InlineData("\ufeff8690000000999")]
     public void A_code_with_control_characters_is_refused(string read)
     {
         var reading = ScanReading.Classify(read);

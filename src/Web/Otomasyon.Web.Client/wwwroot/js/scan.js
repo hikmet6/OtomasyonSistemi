@@ -24,6 +24,7 @@ let timer = 0;
 let busy = false;
 let canvas = null;
 let run = 0;
+let onVisible = null;
 
 export function probe() {
     return {
@@ -56,12 +57,48 @@ export async function start(element, receiver) {
         element.setAttribute("playsinline", "");
         element.srcObject = opened;
         await element.play();
+        if (mine !== run) {
+            return null;
+        }
+
+        watchForLoss(opened, element, receiver, mine);
         timer = setInterval(() => readFrame(receiver, mine), frameInterval);
         return null;
     } catch (error) {
-        stop();
+        // Only this start's camera: a newer start may already have its own running (review 16b platform M1).
+        if (mine === run) {
+            stop();
+        }
+
         return (error && error.name) || "Error";
     }
+}
+
+// The camera can go away under the dialog: another app takes it, or iOS ends the track while the page is in the
+// background. Then the dialog is told, so it can say so and offer to open the camera again (review 16b platform M2).
+function watchForLoss(opened, element, receiver, mine) {
+    const lost = () => {
+        if (mine !== run) {
+            return;
+        }
+
+        stop();
+        receiver.invokeMethodAsync("OnLost").catch(() => {});
+    };
+
+    opened.getTracks().forEach((track) => track.addEventListener("ended", lost));
+    onVisible = () => {
+        if (document.visibilityState !== "visible" || mine !== run) {
+            return;
+        }
+
+        if (opened.getTracks().some((track) => track.readyState === "ended")) {
+            lost();
+        } else if (element.paused) {
+            element.play().catch(lost);
+        }
+    };
+    document.addEventListener("visibilitychange", onVisible);
 }
 
 async function readFrame(receiver, mine) {
@@ -72,8 +109,12 @@ async function readFrame(receiver, mine) {
     busy = true;
     try {
         canvas ??= document.createElement("canvas");
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+            // Setting the size clears the canvas and its memory; only when the camera's size changes (platform N4).
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+        }
+
         const context = canvas.getContext("2d", { willReadFrequently: true });
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
         const results = await readBarcodes(context.getImageData(0, 0, canvas.width, canvas.height), readerOptions);
@@ -90,6 +131,11 @@ async function readFrame(receiver, mine) {
 
 export function stop() {
     run++;
+    if (onVisible) {
+        document.removeEventListener("visibilitychange", onVisible);
+        onVisible = null;
+    }
+
     if (timer) {
         clearInterval(timer);
         timer = 0;

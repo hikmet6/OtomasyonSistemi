@@ -23,7 +23,13 @@
         </div>
         @if (cameraMessage is not null)
         {
-            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@cameraMessage</MudAlert>
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                @cameraMessage
+                @if (canReopen)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Inherit" OnClick="StartCameraAsync" Class="ml-2">@ScanTexts.Reopen</MudButton>
+                }
+            </MudAlert>
         }
         else if (cameraOn)
         {
@@ -67,6 +73,7 @@
     private ElementReference photo;
     private bool cameraOn;
     private string? cameraMessage;
+    private bool canReopen;
     private string manual = string.Empty;
     private string? message;
     private string? retryText;
@@ -91,31 +98,51 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
+        if (firstRender)
         {
-            return;
+            await StartCameraAsync();
         }
+    }
 
+    private async Task StartCameraAsync()
+    {
+        canReopen = false;
         try
         {
             var support = await Scanner.ProbeAsync();
             cameraMessage = ScanTexts.ForCameraError(null, support.IsSecureContext, support.HasMediaDevices);
             if (cameraMessage is null && !closed)
             {
-                var error = await Scanner.StartAsync(video, ReadAsync);
+                var error = await Scanner.StartAsync(video, ReadAsync, LostAsync);
                 cameraMessage = ScanTexts.ForCameraError(error, support.IsSecureContext, support.HasMediaDevices);
                 cameraOn = cameraMessage is null;
+                canReopen = ScanTexts.CanReopen(cameraMessage);
             }
         }
         catch (JSException)
         {
             cameraMessage = ScanTexts.CameraFailed;
+            canReopen = true;
         }
 
         StateHasChanged();
     }
 
     private Task ReadAsync(string text) => InvokeAsync(() => HandleAsync(text, fromCamera: true));
+
+    /// <summary>The camera went away while the dialog was open (review 16b platform M2): say so and offer to open it again.</summary>
+    private Task LostAsync() => InvokeAsync(() =>
+    {
+        if (closed)
+        {
+            return;
+        }
+
+        cameraOn = false;
+        cameraMessage = ScanTexts.CameraFailed;
+        canReopen = true;
+        StateHasChanged();
+    });
 
     private async Task ManualKeyAsync(KeyboardEventArgs args)
     {

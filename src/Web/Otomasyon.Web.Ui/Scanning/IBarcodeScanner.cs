@@ -16,9 +16,10 @@ public interface IBarcodeScanner
 
     /// <summary>
     /// Opens the back camera into the video element and reads a few frames a second, calling back with each code read.
-    /// Returns null when the camera runs, otherwise the browser's error name (<c>NotAllowedError</c>, ...).
+    /// Returns null when the camera runs, otherwise the browser's error name (<c>NotAllowedError</c>, ...). <paramref name="onLost"/>
+    /// is called when a running camera goes away (another app took it, iOS ended it in the background); it is off then.
     /// </summary>
-    Task<string?> StartAsync(ElementReference video, Func<string, Task> onRead);
+    Task<string?> StartAsync(ElementReference video, Func<string, Task> onRead, Func<Task> onLost);
 
     /// <summary>Stops every camera track (the camera light goes off).</summary>
     Task StopAsync();

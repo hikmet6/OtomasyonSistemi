@@ -27,6 +27,14 @@ public static class ScanTexts
 
     public const string CameraFailed = "Kamera açılamadı; Elle yaz ya da Fotoğraftan oku ile devam edin.";
 
+    public const string Reopen = "Kamerayı yeniden aç";
+
+    /// <summary>
+    /// Whether "Kamerayı yeniden aç" is offered for the camera's message: when trying again may help (the camera was in
+    /// use, failed or went away), not when the address, the permission or the device rules it out.
+    /// </summary>
+    public static bool CanReopen(string? cameraMessage) => cameraMessage is InUse or CameraFailed;
+
     /// <summary>The dialog's message when the catalog knows nothing by the code.</summary>
     public static string NotFound(string read) => $"Kayıtlı ürün ya da raf bulunamadı: {read}";
 
