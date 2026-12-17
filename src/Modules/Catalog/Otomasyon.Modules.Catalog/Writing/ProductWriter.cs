@@ -5,6 +5,7 @@ using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Modules.Catalog.Writing;
 
@@ -22,7 +23,8 @@ internal sealed class ProductWriter(
     ICatalogChangeFeed feed,
     IStockUsage stockUsage,
     EquivalenceSnapshots snapshots,
-    Search.ICatalogSearchIndex searchIndex)
+    Search.ICatalogSearchIndex searchIndex,
+    ILiveSignals live)
 {
     /// <summary>Why a card with stock keeps its units and tracking (issue 10, hand-over note 1).</summary>
     public const string StockLockedMessage = "Bu kartın stok hareketi var; birim ve takip tipi değiştirilemez.";
@@ -296,10 +298,14 @@ internal sealed class ProductWriter(
         return found;
     }
 
-    /// <summary>After a bulk write: the search index is rebuilt once (ADR 0008), not refreshed per card or per part.</summary>
+    /// <summary>
+    /// After a bulk write: the search index is rebuilt once (ADR 0008), not refreshed per card or per part, and the open
+    /// screens hear it once (issue 17): a bulk write does not go through the change feed card by card.
+    /// </summary>
     public async Task BulkFinishedAsync(CancellationToken cancellationToken)
     {
         await searchIndex.RebuildAsync(cancellationToken);
+        live.Publish(LiveSignal.Everything(LiveTopic.Catalog));
         bulk = null;
     }
 

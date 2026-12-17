@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Modules.Identity.Persistence;
 
 namespace Otomasyon.Modules.Identity;
@@ -18,7 +19,9 @@ internal static class UserEndpoints
         users.MapGet("/{id:guid}/effective-permissions", EffectivePermissionsAsync)
             .RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersView));
 
-        var manage = users.MapGroup("").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersManage));
+        // Every change here can change what an open live connection may see (issue 17, K6).
+        var manage = users.MapGroup("").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersManage))
+            .PublishesLive(LiveTopic.Access);
         manage.MapGet("/assignable-roles", AssignableRolesAsync);
         manage.MapPost("/", CreateAsync);
         manage.MapPut("/{id:guid}", UpdateAsync);

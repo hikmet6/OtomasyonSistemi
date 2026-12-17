@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Modules.Identity.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
 
@@ -21,8 +22,8 @@ internal static class DeviceEndpoints
 
         var manage = devices.MapGroup("").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.DevicesManage));
         manage.MapGet("/assignable-users", AssignableUsersAsync);
-        manage.MapPost("/{id:guid}/approve", ApproveAsync);
-        manage.MapPost("/{id:guid}/revoke", RevokeAsync);
+        manage.MapPost("/{id:guid}/approve", ApproveAsync).PublishesLive(LiveTopic.Devices, LiveTopic.Access);
+        manage.MapPost("/{id:guid}/revoke", RevokeAsync).PublishesLive(LiveTopic.Devices, LiveTopic.Access);
     }
 
     /// <summary>

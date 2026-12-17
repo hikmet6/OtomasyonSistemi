@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -14,14 +15,20 @@ internal static class ReservationEndpoints
         var view = PermissionPolicy.For(InventoryPermissions.ReservationsView);
         var create = PermissionPolicy.For(InventoryPermissions.ReservationsCreate);
 
-        api.MapPost("/reservations", CreateAsync).RequireAuthorization(create);
-        api.MapPost("/reservations/{id:guid}/lines", AddLinesAsync).RequireAuthorization(create);
+        api.MapPost("/reservations", CreateAsync).RequireAuthorization(create).PublishesLive(LiveTopic.Reservations);
+        api.MapPost("/reservations/{id:guid}/lines", AddLinesAsync).RequireAuthorization(create).PublishesLive(LiveTopic.Reservations);
         api.MapGet("/reservations", ListAsync).RequireAuthorization(view);
         api.MapGet("/reservations/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/reservations/{id:guid}", DetailAsync).RequireAuthorization(view);
-        api.MapPost("/reservations/{id:guid}/deliver", DeliverAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsDeliver));
-        api.MapPost("/reservations/{id:guid}/cancel", CancelAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsCancel));
-        api.MapPost("/reservations/{id:guid}/extend", ExtendAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsExtend));
+        api.MapPost("/reservations/{id:guid}/deliver", DeliverAsync)
+            .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsDeliver))
+            .PublishesLive(LiveTopic.Reservations);
+        api.MapPost("/reservations/{id:guid}/cancel", CancelAsync)
+            .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsCancel))
+            .PublishesLive(LiveTopic.Reservations);
+        api.MapPost("/reservations/{id:guid}/extend", ExtendAsync)
+            .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsExtend))
+            .PublishesLive(LiveTopic.Reservations);
     }
 
     private static async Task<IResult> CreateAsync(CreateReservationRequest request, ReservationService reservations, CancellationToken cancellationToken) =>

@@ -138,7 +138,8 @@ internal interface IStockPosting
 }
 
 /// <summary>What happened, for the hooks run after a posting commits (17: live updates).</summary>
-internal sealed record StockPostedEvent(Guid MovementId, IReadOnlyList<Guid> ProductIds, IReadOnlyList<Guid> BinIds, IReadOnlyList<Guid> BranchIds);
+internal sealed record StockPostedEvent(
+    Guid MovementId, IReadOnlyList<Guid> ProductIds, IReadOnlyList<Guid> BinIds, IReadOnlyList<Guid> BranchIds, MovementKind Kind);
 
 /// <summary>Runs after a posting commits; a failure is logged and the posting stays done.</summary>
 internal interface IStockPostedHandler

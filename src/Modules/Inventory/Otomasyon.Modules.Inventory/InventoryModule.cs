@@ -40,6 +40,7 @@ public static class InventoryModule
         services.AddScoped<Counts.CountService>();
         services.AddScoped<StockPicker>();
         services.AddScoped<IStockPosting, StockPosting>();
+        services.AddScoped<IStockPostedHandler, StockLiveHandler>();
         services.AddScoped<StockAvailability>();
         services.AddScoped<IStockAvailability>(provider => provider.GetRequiredService<StockAvailability>());
         services.AddScoped<IStockUsage, StockUsage>();

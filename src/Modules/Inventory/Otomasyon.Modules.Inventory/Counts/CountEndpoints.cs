@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Modules.Inventory.Counts;
 
@@ -15,21 +16,21 @@ internal static class CountEndpoints
         var perform = PermissionPolicy.For(InventoryPermissions.CountsPerform);
         var approve = PermissionPolicy.For(InventoryPermissions.CountsApprove);
 
-        api.MapPost("/counts", StartAsync).RequireAuthorization(perform);
+        api.MapPost("/counts", StartAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Counts);
         api.MapGet("/counts", ListAsync).RequireAuthorization(view);
         api.MapGet("/counts/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/counts/uncounted", UncountedAsync).RequireAuthorization(view);
         api.MapGet("/counts/differences", DifferencesAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.CountsDifferences));
         api.MapGet("/counts/{id:guid}", DetailAsync).RequireAuthorization(view);
-        api.MapPost("/counts/{id:guid}/lines", AddLinesAsync).RequireAuthorization(perform);
-        api.MapPut("/counts/{id:guid}/lines/{lineId:guid}", ChangeLineAsync).RequireAuthorization(perform);
-        api.MapDelete("/counts/{id:guid}/lines/{lineId:guid}", DeleteLineAsync).RequireAuthorization(perform);
-        api.MapPost("/counts/{id:guid}/submit", SubmitAsync).RequireAuthorization(perform);
+        api.MapPost("/counts/{id:guid}/lines", AddLinesAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Counts);
+        api.MapPut("/counts/{id:guid}/lines/{lineId:guid}", ChangeLineAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Counts);
+        api.MapDelete("/counts/{id:guid}/lines/{lineId:guid}", DeleteLineAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Counts);
+        api.MapPost("/counts/{id:guid}/submit", SubmitAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Counts);
         api.MapGet("/counts/{id:guid}/review", ReviewAsync).RequireAuthorization(approve);
-        api.MapPost("/counts/{id:guid}/approve", ApproveAsync).RequireAuthorization(approve);
-        api.MapPost("/counts/{id:guid}/return", ReturnAsync).RequireAuthorization(approve);
+        api.MapPost("/counts/{id:guid}/approve", ApproveAsync).RequireAuthorization(approve).PublishesLive(LiveTopic.Counts);
+        api.MapPost("/counts/{id:guid}/return", ReturnAsync).RequireAuthorization(approve).PublishesLive(LiveTopic.Counts);
         // Counts.View guards the route; who may cancel which count (Say: counting, Farkı onayla: also waiting) is the handler's rule.
-        api.MapPost("/counts/{id:guid}/cancel", CancelAsync).RequireAuthorization(view);
+        api.MapPost("/counts/{id:guid}/cancel", CancelAsync).RequireAuthorization(view).PublishesLive(LiveTopic.Counts);
     }
 
     private static async Task<IResult> StartAsync(StartCountRequest request, CountService counts, CancellationToken cancellationToken)

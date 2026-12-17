@@ -198,6 +198,77 @@ public sealed class LiveHubAuthorizationTests(LiveHubApiFactory factory) : IClas
         await listener.AssertNoneAsync(s => s.Topic == LiveTopic.Access);
     }
 
+    [Fact]
+    public async Task Revoking_the_device_cuts_its_open_connection_within_a_second_or_two()
+    {
+        var admin = await factory.AdministratorAsync();
+        await LiveDevices.CreateUserAsync(admin, "hub.kesilen");
+        var (browser, deviceId) = await LiveDevices.SignedInOnNewDeviceAsync(factory, admin, "hub.kesilen");
+        await using var listener = await LiveListener.ConnectAsync(factory, browser);
+
+        await LiveDevices.RevokeAsync(admin, deviceId);
+
+        await listener.AssertCutAsync(TimeSpan.FromSeconds(2));
+        browser.Dispose();
+    }
+
+    [Fact]
+    public async Task Deactivating_the_user_resetting_the_password_or_taking_the_login_permission_cuts_the_connection()
+    {
+        var admin = await factory.AdministratorAsync();
+        var passive = await LiveDevices.CreateUserAsync(admin, "hub.pasif");
+        var reset = await LiveDevices.CreateUserAsync(admin, "hub.sifirlanan");
+        var noLogin = await LiveDevices.CreateUserAsync(admin, "hub.girissiz");
+        var (passiveBrowser, _) = await LiveDevices.SignedInOnNewDeviceAsync(factory, admin, "hub.pasif");
+        var (resetBrowser, _) = await LiveDevices.SignedInOnNewDeviceAsync(factory, admin, "hub.sifirlanan");
+        var (noLoginBrowser, _) = await LiveDevices.SignedInOnNewDeviceAsync(factory, admin, "hub.girissiz");
+        await using var passiveListener = await LiveListener.ConnectAsync(factory, passiveBrowser);
+        await using var resetListener = await LiveListener.ConnectAsync(factory, resetBrowser);
+        await using var noLoginListener = await LiveListener.ConnectAsync(factory, noLoginBrowser);
+
+        using (var status = await admin.PutAsJsonAsync($"/api/users/{passive.Id}/status", new SetUserStatusRequest(false)))
+        {
+            Assert.True(status.IsSuccessStatusCode);
+        }
+
+        await passiveListener.AssertCutAsync(TimeSpan.FromSeconds(2));
+        using (var password = await admin.PostAsJsonAsync($"/api/users/{reset.Id}/password", new ResetPasswordRequest("Yeni-sifre-12")))
+        {
+            Assert.True(password.IsSuccessStatusCode);
+        }
+
+        await resetListener.AssertCutAsync(TimeSpan.FromSeconds(2));
+        await LiveDevices.SetGrantsAsync(admin, noLogin.Id);
+        await noLoginListener.AssertCutAsync(TimeSpan.FromSeconds(2));
+        passiveBrowser.Dispose();
+        resetBrowser.Dispose();
+        noLoginBrowser.Dispose();
+    }
+
+    [Fact]
+    public async Task Losing_the_stock_view_keeps_the_connection_but_stops_stock_signals_until_it_is_given_back()
+    {
+        var admin = await factory.AdministratorAsync();
+        var user = await LiveDevices.CreateUserAsync(admin, "hub.stokalinan", LiveDevices.Grant(InventoryPermissions.StockView));
+        var (browser, _) = await LiveDevices.SignedInOnNewDeviceAsync(factory, admin, "hub.stokalinan");
+        await using var listener = await LiveListener.ConnectAsync(factory, browser);
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid(), third = Guid.NewGuid();
+
+        factory.Publish(new LiveSignal(LiveTopic.Stock, [first], [], []));
+        await listener.WaitForAsync(s => s.TouchesProduct(first));
+        await LiveDevices.SetGrantsAsync(admin, user.Id, LiveDevices.Grant(IdentityPermissions.Login));
+        await Task.Delay(300, Ct);
+        factory.Publish(new LiveSignal(LiveTopic.Stock, [second], [], []));
+        await listener.AssertNoneAsync(s => s.TouchesProduct(second));
+        await LiveDevices.SetGrantsAsync(admin, user.Id, LiveDevices.Grant(IdentityPermissions.Login), LiveDevices.Grant(InventoryPermissions.StockView));
+        await Task.Delay(300, Ct);
+        factory.Publish(new LiveSignal(LiveTopic.Stock, [third], [], []));
+
+        await listener.WaitForAsync(s => s.TouchesProduct(third));
+        Assert.False(listener.Closed.IsCompleted);
+        browser.Dispose();
+    }
+
     private const string HubConnectionStateConnected = "Connected";
 
     private async Task<HttpStatusCode?> RefusalAsync(BrowserClient browser)

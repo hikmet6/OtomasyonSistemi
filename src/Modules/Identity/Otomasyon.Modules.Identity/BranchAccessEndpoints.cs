@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Modules.Identity.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
 
@@ -15,7 +16,7 @@ internal static class BranchAccessEndpoints
     {
         var access = api.MapGroup("/users/{id:guid}/branch-access");
         access.MapGet("/", GetAsync).RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersView));
-        access.MapPut("/", SetAsync).RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersManage));
+        access.MapPut("/", SetAsync).RequireAuthorization(PermissionPolicy.For(IdentityPermissions.UsersManage)).PublishesLive(LiveTopic.Access);
     }
 
     private static async Task<IResult> GetAsync(Guid id, IdentityModuleDbContext db, CancellationToken cancellationToken)

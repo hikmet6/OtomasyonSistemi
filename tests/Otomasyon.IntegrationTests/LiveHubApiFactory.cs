@@ -52,6 +52,9 @@ internal sealed class LiveListener : IAsyncDisposable
 
     public static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(600);
 
+    /// <summary>Longer than the test pacing (20 ms merge, 50 ms apart): whatever was published before has gone out.</summary>
+    public static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(150);
+
     private readonly List<LiveSignal> received = [];
     private readonly List<JsonElement> raw = [];
     private readonly Lock gate = new();
@@ -166,7 +169,21 @@ internal sealed class LiveListener : IAsyncDisposable
     }
 
     /// <summary>Waits up to <see cref="Patience"/> for a signal that matches; fails the test otherwise.</summary>
-    public async Task<LiveSignal> WaitForAsync(Func<LiveSignal, bool> match, TimeSpan? timeout = null)
+    public Task<LiveSignal> WaitForAsync(Func<LiveSignal, bool> match, TimeSpan? timeout = null) => WaitForAsync(match, 0, timeout);
+
+    /// <summary>
+    /// Lets the signals of earlier steps go out first (<see cref="Settle"/>: a change merged with another document loses its
+    /// document), runs the action and waits for one more matching signal than had arrived before it.
+    /// </summary>
+    public async Task<LiveSignal> WaitForNewAsync(Func<LiveSignal, bool> match, Func<Task> action, TimeSpan? timeout = null)
+    {
+        await Task.Delay(Settle, Ct);
+        var before = Received.Count(match);
+        await action();
+        return await WaitForAsync(match, before, timeout);
+    }
+
+    private async Task<LiveSignal> WaitForAsync(Func<LiveSignal, bool> match, int skip, TimeSpan? timeout)
     {
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         cancel.CancelAfter(timeout ?? Patience);
@@ -174,7 +191,7 @@ internal sealed class LiveListener : IAsyncDisposable
         {
             while (true)
             {
-                if (Received.FirstOrDefault(match) is { } found)
+                if (Received.Where(match).Skip(skip).FirstOrDefault() is { } found)
                 {
                     return found;
                 }

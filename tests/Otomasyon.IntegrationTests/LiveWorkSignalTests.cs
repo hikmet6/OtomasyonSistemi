@@ -1,0 +1,189 @@
+using System.Net;
+using System.Net.Http.Json;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel;
+using Otomasyon.SharedKernel.Live;
+using static Otomasyon.IntegrationTests.CountTestData;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The other live topics (issue 17, K3, K14): every count and reservation endpoint that changes something sends its topic
+/// with the document after it answered with success, and only then; a device waiting for approval, approved or revoked
+/// sends Devices; cards, definitions and imports send Catalog, a bulk import once. Over the real hub, as the administrator.
+/// </summary>
+public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixture<LiveHubApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static DateOnly Today => IstanbulTime.DayOf(DateTimeOffset.UtcNow);
+
+    private async Task<(StockWorld World, BrowserClient Admin)> WorldAsync(params string[] shelves)
+    {
+        var admin = await factory.AdministratorAsync();
+        return (await StockWorld.CreateAsync(factory, admin.Http, true, shelves), admin);
+    }
+
+    private static Func<LiveSignal, bool> Of(LiveTopic topic, Guid document) => s => s.Topic == topic && s.DocumentId == document;
+
+    [Fact]
+    public async Task Every_step_of_a_count_sends_counts_with_the_count()
+    {
+        var (world, admin) = await WorldAsync("A-01", "A-02", "A-03");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 5, condition: world.Boxed);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        var http = world.Admin;
+
+        var count = await http.StartedAsync(world.Bin("A-01").Id);
+        var id = count.Header.Id;
+        await listener.WaitForAsync(Of(LiveTopic.Counts, id));
+        var counted = default(CountDetail);
+        await listener.WaitForNewAsync(Of(LiveTopic.Counts, id), async () => counted = await http.CountedAsync(id, Pile(product.Id, 4, world.Boxed)));
+        var lineId = Assert.Single(counted!.Lines).LineId;
+        await listener.WaitForNewAsync(Of(LiveTopic.Counts, id), async () =>
+        {
+            using var change = await http.PutAsJsonAsync($"/api/counts/{id}/lines/{lineId}", new ChangeCountLineRequest(3), Ct);
+            Assert.True(change.IsSuccessStatusCode);
+        });
+        await listener.WaitForNewAsync(Of(LiveTopic.Counts, id), async () =>
+        {
+            using var delete = await http.DeleteAsync($"/api/counts/{id}/lines/{lineId}", Ct);
+            Assert.True(delete.IsSuccessStatusCode);
+        });
+        await http.CountedAsync(id, Pile(product.Id, 4, world.Boxed));
+        await listener.WaitForNewAsync(Of(LiveTopic.Counts, id), () => http.SubmittedAsync(id));
+        var review = await http.ReviewAsync(id);
+        var reason = await http.ReasonAsync(StockReasonScope.CountDifference, "Sayım farkı");
+        await listener.WaitForNewAsync(Of(LiveTopic.Counts, id), () => http.ApprovedAsync(id, new ApproveCountRequest(StockOperationTestData.NewKey(), review.Stamp, reason.Id)));
+        await listener.WaitForAsync(s => s.Topic == LiveTopic.Stock && s.TouchesProduct(product.Id));
+
+        var returned = (await http.StartedAsync(world.Bin("A-02").Id)).Header.Id;
+        await http.CountedAsync(returned, Pile(product.Id, 1, world.Boxed));
+        await http.SubmittedAsync(returned);
+        await listener.WaitForNewAsync(Of(LiveTopic.Counts, returned), async () =>
+        {
+            using var back = await http.ReturnCountAsync(returned, "Bir daha say");
+            Assert.True(back.IsSuccessStatusCode);
+        });
+        var cancelled = (await http.StartedAsync(world.Bin("A-03").Id)).Header.Id;
+        await listener.WaitForNewAsync(Of(LiveTopic.Counts, cancelled), async () =>
+        {
+            using var cancel = await http.CancelCountAsync(cancelled);
+            Assert.True(cancel.IsSuccessStatusCode);
+        });
+    }
+
+    [Fact]
+    public async Task Every_step_of_a_reservation_sends_reservations_and_delivery_and_cancel_also_stock()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "A-01", 10);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        var http = world.Admin;
+
+        var opened = await http.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 3)));
+        var id = opened.Reservation.Header.Id;
+        await listener.WaitForAsync(Of(LiveTopic.Reservations, id));
+        await listener.WaitForNewAsync(Of(LiveTopic.Reservations, id), () => Ok(http.PostAsJsonAsync(
+            $"/api/reservations/{id}/lines", new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 2)]), Ct)));
+        await listener.WaitForNewAsync(Of(LiveTopic.Reservations, id), () => Ok(http.PostAsJsonAsync(
+            $"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(30)), Ct)));
+        var stockBefore = listener.Received.Count(s => s.Topic == LiveTopic.Stock && s.TouchesProduct(product.Id));
+        await listener.WaitForNewAsync(Of(LiveTopic.Reservations, id), () => Ok(http.PostAsJsonAsync(
+            $"/api/reservations/{id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 1)]), Ct)));
+        await listener.WaitForNewAsync(Of(LiveTopic.Reservations, id), () => Ok(http.PostAsJsonAsync(
+            $"/api/reservations/{id}/cancel", new CancelReservationRequest(StockOperationTestData.NewKey()), Ct)));
+        await Task.Delay(LiveListener.Quiet, Ct);
+
+        Assert.True(listener.Received.Count(s => s.Topic == LiveTopic.Stock && s.TouchesProduct(product.Id)) >= stockBefore + 1);
+        Assert.Contains(listener.Received, s => s.Topic == LiveTopic.Stock && s.TouchesProduct(product.Id) && s.TouchesBranch(world.Branch.Id));
+    }
+
+    [Fact]
+    public async Task Refused_answers_and_reads_send_nothing()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "A-01", 10);
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)))).Reservation.Header.Id;
+        var readerUser = await LiveDevices.CreateUserAsync(admin, "canli.okur", LiveDevices.Grant(InventoryPermissions.ReservationsView), LiveDevices.Grant(InventoryPermissions.CountsView));
+        await LiveDevices.SetBranchesAsync(admin, readerUser.Id, world.Branch.Id);
+        var (readerBrowser, _) = await LiveDevices.SignedInOnNewDeviceAsync(factory, admin, "canli.okur");
+        using var reader = readerBrowser;
+        using var stranger = factory.CreateClient();
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        using var past = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(-1)), Ct);
+        using var forbidden = await reader.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(9)));
+        using var unauthorized = await stranger.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(9)), Ct);
+        using var badCount = await world.Admin.StartCountAsync(Guid.NewGuid());
+        using var read = await world.Admin.GetAsync($"/api/reservations/{id}", Ct);
+        using var list = await world.Admin.GetAsync("/api/counts", Ct);
+
+        Assert.Equal(
+            [HttpStatusCode.BadRequest, HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized, HttpStatusCode.OK, HttpStatusCode.OK],
+            [past.StatusCode, forbidden.StatusCode, unauthorized.StatusCode, read.StatusCode, list.StatusCode]);
+        Assert.False(badCount.IsSuccessStatusCode);
+        await listener.AssertNoneAsync(s => s.Topic is LiveTopic.Reservations or LiveTopic.Counts);
+    }
+
+    [Fact]
+    public async Task A_device_waiting_for_approval_and_its_approval_and_revocation_send_devices()
+    {
+        var admin = await factory.AdministratorAsync();
+        await LiveDevices.CreateUserAsync(admin, "canli.yenicihaz");
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        using var browser = new BrowserClient(factory);
+
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Devices, async () =>
+        {
+            using var waiting = await browser.LoginAsync("canli.yenicihaz", LiveDevices.Password);
+            Assert.Equal(HttpStatusCode.Forbidden, waiting.StatusCode);
+        });
+        var devices = await admin.GetFromJsonAsync<List<Otomasyon.Modules.Identity.Contracts.RegisteredDeviceSummary>>("/api/devices");
+        var device = devices.Single(d => d.RequestedBy?.UserName == "canli.yenicihaz");
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Devices, () => LiveDevices.ApproveAsync(admin, device.Id, Otomasyon.Modules.Identity.Contracts.Channels.Computer));
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Devices, () => LiveDevices.RevokeAsync(admin, device.Id));
+        await listener.AssertNoneAsync(s => s.Topic == LiveTopic.Access);
+    }
+
+    [Fact]
+    public async Task A_saved_card_a_definition_and_an_import_send_catalog_and_a_bulk_import_sends_it_once()
+    {
+        var admin = await factory.AdministratorAsync();
+        var http = admin.Http;
+        var setup = await http.CreateSetupAsync();
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        var card = await http.CreateProductAsync(setup.ProductRequest("6204 " + Guid.NewGuid().ToString("N")[..4]));
+        await listener.WaitForAsync(s => s.Topic == LiveTopic.Catalog && !s.Wide && s.ProductIds.Contains(card.Id));
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Catalog && s.Wide, () => http.CreateBrandAsync());
+
+        await Task.Delay(LiveListener.Quiet, Ct);
+        var before = listener.Received.Count(s => s.Topic == LiveTopic.Catalog);
+        var widesBefore = listener.Received.Count(s => s.Topic == LiveTopic.Catalog && s.Wide);
+        var report = default(Otomasyon.SharedKernel.Excel.ImportReport);
+        string[] headers = ["Marka", "Kategori", "Tam kod", "Ad", "Birim", "Takip tipi", "Barkodlar", "Alternatif kodlar", "Tercih edilen tedarikçi", "Liste fiyatı", "Para birimi", "Not", "Aktif", "İç kod"];
+        var rows = Enumerable.Range(0, 60)
+            .Select(i => new[] { setup.Brand.Name, setup.Category.Name, $"NU{i:000} {Guid.NewGuid().ToString("N")[..4]}", "", setup.Unit.Name, "", "", "", "", "", "", "", "", "" })
+            .ToArray();
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Catalog && s.Wide, async () => report = await http.ImportAsync("urun-kartlari", ExcelTestData.Xlsx(headers, rows)));
+        await Task.Delay(LiveListener.Quiet, Ct);
+
+        // One wide message for the import, not one per card (a background equivalence recompute may add one more).
+        Assert.Equal(60, report!.Created);
+        Assert.InRange(listener.Received.Count(s => s.Topic == LiveTopic.Catalog && s.Wide) - widesBefore, 1, 2);
+        Assert.InRange(listener.Received.Count(s => s.Topic == LiveTopic.Catalog) - before, 1, 4);
+    }
+
+    private static async Task Ok(Task<HttpResponseMessage> sending)
+    {
+        using var response = await sending;
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
+    }
+}

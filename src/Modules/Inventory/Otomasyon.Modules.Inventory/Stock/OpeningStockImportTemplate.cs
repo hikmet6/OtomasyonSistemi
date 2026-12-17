@@ -7,6 +7,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.SharedKernel;
+using Otomasyon.SharedKernel.Live;
 using static Otomasyon.Modules.Inventory.Stock.OpeningStockRules;
 
 namespace Otomasyon.Modules.Inventory.Stock;
@@ -27,7 +28,8 @@ internal sealed class OpeningStockImportTemplate(
     BinWriter binWriter,
     IStockPosting posting,
     TimeProvider clock,
-    IOptionsMonitor<CountLockOptions> countLock) : IImportTemplate
+    IOptionsMonitor<CountLockOptions> countLock,
+    ILiveSignals live) : IImportTemplate
 {
     public const string OpeningDateParameter = Otomasyon.SharedKernel.Excel.ImportTexts.OpeningDateParameter;
     public const string PassiveShelfMessage = "Raf pasif; önce Raflar ekranından aktifleştirin.";
@@ -76,6 +78,10 @@ internal sealed class OpeningStockImportTemplate(
     private DateOnly openingDate;
     private string? resumedDateNote;
     private readonly Dictionary<int, RowPlan> rowPlans = [];
+
+    /// <summary>The locations a part of this import was posted at: the closing live signal names them (issue 17).</summary>
+    private readonly HashSet<Guid> postedBranches = [];
+
     private int openedShelves;
 
     public string Key => "acilis-stogu";
@@ -484,6 +490,7 @@ internal sealed class OpeningStockImportTemplate(
             cancellationToken);
         if (outcome.Posted is { } posted)
         {
+            postedBranches.Add(branchId);
             return [.. part.Select(_ => posted.AlreadyPosted ? ImportOutcome.Unchanged : ImportOutcome.Create)];
         }
 
@@ -513,6 +520,12 @@ internal sealed class OpeningStockImportTemplate(
         }
 
         context.AddNote(EquivalenceNote);
+
+        // The parts were paced as bulk (K8); the last word is one wide signal per import, sent at once.
+        if (postedBranches.Count > 0)
+        {
+            live.Publish(new LiveSignal(LiveTopic.Stock, [], [], [.. postedBranches], Wide: true));
+        }
     }
 
     /// <summary>

@@ -2,11 +2,13 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Identity.Persistence;
+using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Modules.Identity.Devices;
 
 /// <summary>Registers the devices people sign in from.</summary>
-internal sealed class DeviceRegistry(IdentityModuleDbContext db, DeviceCookie cookie, UserManager<AppUser> users, TimeProvider clock)
+internal sealed class DeviceRegistry(
+    IdentityModuleDbContext db, DeviceCookie cookie, UserManager<AppUser> users, TimeProvider clock, ILiveSignals live)
 {
     public const string FirstDeviceName = "İlk yönetici cihazı";
 
@@ -34,6 +36,7 @@ internal sealed class DeviceRegistry(IdentityModuleDbContext db, DeviceCookie co
         }
 
         device.LastSeenAt = clock.GetUtcNow();
+        var status = db.Entry(device).State == EntityState.Added ? (DeviceStatus?)null : device.Status;
 
         if (device.Status != DeviceStatus.Approved
             && !await db.RegisteredDevices.AnyAsync(d => d.Status == DeviceStatus.Approved, cancellationToken)
@@ -46,6 +49,11 @@ internal sealed class DeviceRegistry(IdentityModuleDbContext db, DeviceCookie co
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        if (status != device.Status)
+        {
+            // A new device waiting for approval (or the first one approved at once): the Cihazlar screen and the bell (issue 17).
+            live.Publish(new LiveSignal(LiveTopic.Devices, [], [], [], device.Id));
+        }
 
         // Written again on every sign-in, so the cookie of a device in use never runs out.
         cookie.Issue(device.Id);

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Modules.Identity.Persistence;
 
 namespace Otomasyon.Modules.Identity;
@@ -12,7 +13,8 @@ internal static class RoleEndpoints
 {
     public static void Map(IEndpointRouteBuilder api)
     {
-        var roles = api.MapGroup("/roles").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.RolesManage));
+        var roles = api.MapGroup("/roles").RequireAuthorization(PermissionPolicy.For(IdentityPermissions.RolesManage))
+            .PublishesLive(LiveTopic.Access);
 
         roles.MapGet("/", ListAsync);
         roles.MapPost("/", CreateAsync);

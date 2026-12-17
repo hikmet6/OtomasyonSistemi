@@ -47,6 +47,7 @@ public static class CatalogModule
         services.AddSingleton<CatalogSearchIndex>();
         services.AddSingleton<ICatalogSearchIndex>(provider => provider.GetRequiredService<CatalogSearchIndex>());
         services.AddSingleton<ICatalogChangeSubscriber>(provider => provider.GetRequiredService<CatalogSearchIndex>());
+        services.AddSingleton<ICatalogChangeSubscriber, LiveCatalogSubscriber>();
         services.AddHostedService<CatalogSearchIndexService>();
         services.AddScoped<ProductEquivalence>();
         services.AddScoped<EquivalenceRecomputer>();

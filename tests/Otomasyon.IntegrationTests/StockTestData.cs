@@ -60,9 +60,12 @@ internal sealed class StockWorld
 
     public BinInfo Area(BinKind kind) => Bins[BinAreas.CodeOf(kind)];
 
-    public static async Task<StockWorld> CreateAsync(OtomasyonApiFactory factory, bool reservedArea = true, params string[] shelves)
+    public static async Task<StockWorld> CreateAsync(OtomasyonApiFactory factory, bool reservedArea = true, params string[] shelves) =>
+        await CreateAsync(factory, await factory.SignedInAsAdministratorAsync(), reservedArea, shelves);
+
+    /// <summary>A world built by an administrator client the test already holds (the device flow's first device, issue 17).</summary>
+    public static async Task<StockWorld> CreateAsync(OtomasyonApiFactory factory, HttpClient admin, bool reservedArea = true, params string[] shelves)
     {
-        var admin = await factory.SignedInAsAdministratorAsync();
         var me = (await admin.GetFromJsonAsync<CurrentUserResponse>("/api/auth/me", Ct))!;
         var code = "S" + Guid.NewGuid().ToString("N")[..7].ToUpperInvariant();
         var branch = await InventoryTestData.CreateBranchAsync(admin, code, hasReservedArea: reservedArea);

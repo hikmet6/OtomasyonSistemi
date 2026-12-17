@@ -436,7 +436,8 @@ internal sealed partial class StockPosting
             movement.Id,
             [.. movement.Lines.Select(l => l.ProductId).Distinct()],
             [.. movement.Lines.SelectMany(l => new[] { l.FromBinId, l.ToBinId }).OfType<Guid>().Distinct()],
-            [context.BranchId]);
+            [context.BranchId],
+            movement.Kind);
         foreach (var handler in handlers)
         {
             try
