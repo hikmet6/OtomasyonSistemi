@@ -82,6 +82,17 @@ public sealed class SearchRouteTests
     }
 
     [Fact]
+    public void A_shelf_label_is_offered_raf_sorgula_and_never_the_product_search()
+    {
+        var allowed = SearchRoute.Options("b:depo1:aa01", [], [], canSearchProducts: true, canQueryBins: true);
+        var refused = SearchRoute.Options("B:DEPO1:AA01", [], [], canSearchProducts: true, canQueryBins: false);
+
+        var line = Assert.Single(allowed);
+        Assert.Equal((SearchOptionKind.Bin, "/raf-sorgula?etiket=B%3ADEPO1%3AAA01", "Raf Sorgula: B:DEPO1:AA01"), (line.Kind, line.Route, line.Title));
+        Assert.Empty(refused);
+    }
+
+    [Fact]
     public void The_list_holds_the_screens_then_the_cards_then_the_product_search()
     {
         var screens = SearchRoute.Suggest("stok", Screens);

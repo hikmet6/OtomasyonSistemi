@@ -62,9 +62,10 @@ public static class SearchRoute
 
     /// <summary>
     /// The lines of the drop-down list, in order: the screens, the cards, then "Ürün Ara'da ara" (with the product view and
-    /// at least two letters). Empty for an empty box.
+    /// at least two letters), or for a shelf label "Raf Sorgula: B:…" (with Raf Sorgula). Empty for an empty box.
     /// </summary>
-    public static List<SearchOption> Options(string? text, IEnumerable<ScreenEntry> screens, IEnumerable<SearchCard> cards, bool canSearchProducts)
+    public static List<SearchOption> Options(
+        string? text, IEnumerable<ScreenEntry> screens, IEnumerable<SearchCard> cards, bool canSearchProducts, bool canQueryBins = true)
     {
         var typed = Clip(text);
         if (typed.Length == 0)
@@ -78,7 +79,16 @@ public static class SearchRoute
             .. cards.Select(c => new SearchOption(SearchOptionKind.Card, ProductUrl(c.InternalCode), Icons.Material.Filled.Inventory2,
                 c.Designation, $"{c.InternalCode} · {c.BrandName}")),
         ];
-        if (canSearchProducts && typed.Length >= 2)
+        if (BinLabel.TryParse(typed, out var branchCode, out var binCode))
+        {
+            // A shelf label is no product search: Raf Sorgula for whoever may open it, nothing for anyone else (fix round M-3).
+            if (canQueryBins)
+            {
+                var label = BinLabel.Format(branchCode, binCode);
+                options.Add(new SearchOption(SearchOptionKind.Bin, SearchNames.BinQueryUrl(label), Icons.Material.Filled.QrCodeScanner, $"Raf Sorgula: {label}", null));
+            }
+        }
+        else if (canSearchProducts && typed.Length >= 2)
         {
             options.Add(new SearchOption(SearchOptionKind.Search, ProductUrl(typed), Icons.Material.Filled.Search, $"Ürün Ara'da ara: “{typed}”", null));
         }
@@ -137,6 +147,7 @@ public enum SearchOptionKind
     Screen,
     Card,
     Search,
+    Bin,
 }
 
 /// <summary>A line of the top bar's drop-down list: where it goes and what it shows.</summary>

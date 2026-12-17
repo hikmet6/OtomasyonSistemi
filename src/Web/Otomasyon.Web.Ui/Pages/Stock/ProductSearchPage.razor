@@ -8,6 +8,7 @@
 @inject LocationPreference Location
 @inject NavigationManager Navigation
 @inject IDialogService Dialogs
+@inject ISnackbar Snackbar
 
 <PageTitle>Ürün Ara</PageTitle>
 
@@ -159,6 +160,8 @@ else
     /// <c>ac=1</c> (the top bar's search and Tara, issue 16b): the query runs as Enter does, so the code of one card opens
     /// its detail. The address then drops it, so going back does not open the card again.
     /// </summary>
+    private bool canQueryBins;
+
     [SupplyParameterFromQuery(Name = "ac")]
     public int? Ac { get; set; }
 
@@ -200,6 +203,7 @@ else
         // The locations come with the stock permission, not the bins one; Raf Sorgula links only with the bins one (review
         // 08 platform M1). The lookups run at once (M6).
         var user = (await AuthState).User;
+        canQueryBins = Otomasyon.Web.Ui.Navigation.ScreenCatalog.CanQueryBins(user.HasPermission);
         var stockVisible = user.HasPermission(InventoryPermissions.StockView);
         var branchCall = stockVisible
             ? Stock.GetStockBranchesAsync()
@@ -247,7 +251,7 @@ else
     }
 
     /// <summary>
-    /// Enter (or a reader's Enter): a bin label opens Raf Sorgula; an identifier of one card opens its detail after the
+    /// Enter (or a reader's Enter): a bin label opens Raf Sorgula (or gets Tara's refusal without it); an identifier of one card opens its detail after the
     /// search; anything else is an ordinary search.
     /// </summary>
     private async Task EnterAsync(string value)
@@ -256,6 +260,13 @@ else
         if (BinLabel.TryParse(value, out _, out _))
         {
             running?.Cancel();
+            if (Otomasyon.Web.Ui.Layout.SearchRoute.Refusal(value, canQueryBins) is { } refusal)
+            {
+                // Without Raf Sorgula a label gets Tara's refusal, not that screen's not-authorised page (fix round M-3).
+                Snackbar.Add(refusal, Severity.Warning);
+                return;
+            }
+
             Navigation.NavigateTo(SearchNames.BinQueryUrl(value.Trim()));
             return;
         }

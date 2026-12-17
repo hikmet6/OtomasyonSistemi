@@ -17,13 +17,13 @@
                 @{ var index = 0; }
                 @if (screens.Count > 0)
                 {
-                    <MudListSubheader>Ekranlar</MudListSubheader>
+                    <MudListSubheader role="presentation">Ekranlar</MudListSubheader>
                 }
                 @foreach (var option in options)
                 {
                     if (option.Kind == SearchOptionKind.Card && options.FindIndex(o => o.Kind == SearchOptionKind.Card) == index)
                     {
-                        <MudListSubheader>Ürünler</MudListSubheader>
+                        <MudListSubheader role="presentation">Ürünler</MudListSubheader>
                     }
 
                     var mine = index++;
@@ -131,7 +131,7 @@
     private void Rebuild()
     {
         var keep = active >= 0 && active < options.Count ? options[active].Route : null;
-        options = SearchRoute.Options(text, screens, cards, canSearchProducts);
+        options = SearchRoute.Options(text, screens, cards, canSearchProducts, canQueryBins);
         active = keep is null ? -1 : options.FindIndex(o => o.Route == keep);
     }
 
