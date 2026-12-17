@@ -8,7 +8,8 @@ namespace Otomasyon.IntegrationTests;
 /// The installable app (issue 16b, K12): the manifest's fields and real icons whose PNG size matches what the manifest
 /// says, a maskable icon, index.html's links to files that exist and a guarded service-worker registration, a published
 /// service worker that never caches nor rewrites <c>/api/</c>, and the API host without <c>UseBlazorFrameworkFiles</c>
-/// (CLAUDE.md). Reads the files of the repository.
+/// (CLAUDE.md). Reads the files of the repository as text, so the script checks pin their shape, not their behaviour;
+/// <see cref="PwaServingTests"/> asks the real host (fix round N-3).
 /// </summary>
 public sealed partial class PwaManifestTests
 {

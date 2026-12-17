@@ -5,7 +5,9 @@ namespace Otomasyon.IntegrationTests;
 /// <summary>
 /// The phone's bottom bar never covers the page (issue 16b fix round, review platform I1–I3): it sits under the popover
 /// layer, and every fixed or sticky element pinned to the bottom keeps clear of it through <c>--app-bottom-space</c>.
-/// Pages put such elements in app.css, not in inline styles, so this check sees them all. Reads the sources.
+/// Pages put such elements in app.css, not in inline styles, so this check sees them all. Reads the sources as text, so
+/// it cannot see the cascade: whether a rule wins is <see cref="StylesheetOrderTests"/>' part and the browser's (fix round
+/// N-3).
 /// </summary>
 public sealed partial class BottomSpaceTests
 {

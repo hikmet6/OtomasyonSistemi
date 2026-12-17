@@ -5,7 +5,8 @@ namespace Otomasyon.IntegrationTests;
 /// <summary>
 /// Tara's camera script (<c>wwwroot/js/scan.js</c>, review 16b platform M1, M2, N4). The camera itself is tried in the
 /// browser and on the owner's iPhone; these pin the parts that are easy to undo by accident: a failed start stops only
-/// its own camera, a camera that goes away tells the dialog, and the canvas keeps its size between frames.
+/// its own camera, a camera that goes away tells the dialog, and the canvas keeps its size between frames. They read the
+/// script as text (there is no JS test runner here), so they pin its shape, not its behaviour (fix round N-3).
 /// </summary>
 public sealed partial class ScanScriptTests
 {
