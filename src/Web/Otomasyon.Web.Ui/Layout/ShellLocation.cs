@@ -24,6 +24,7 @@ public sealed class ShellLocation
     private readonly LocationPreference location;
     private readonly PendingWork pending;
     private readonly ISearchClient search;
+    private readonly PendingLive pendingLive;
     private string? startedFor;
     private bool branchesRead;
     private Task? starting;
@@ -31,8 +32,9 @@ public sealed class ShellLocation
     // Moves on whenever the user is forgotten: a start or retry of an earlier turn changes nothing (fix round M-4).
     private int generation;
 
-    public ShellLocation(IStockClient stock, LocationPreference location, PendingWork pending, ISearchClient search)
+    public ShellLocation(IStockClient stock, LocationPreference location, PendingWork pending, ISearchClient search, PendingLive pendingLive)
     {
+        this.pendingLive = pendingLive;
         this.stock = stock;
         this.location = location;
         this.pending = pending;
@@ -126,6 +128,11 @@ public sealed class ShellLocation
         DeviceLine = line;
         Changed?.Invoke();
         await pending.UseAsync(user.HasPermission, Current);
+        if (turn == generation)
+        {
+            // From now on live signals read Bekleyen İşler again (issue 17, K11).
+            pendingLive.Attach();
+        }
     }
 
     private async Task RetryAsync(int turn)
@@ -146,6 +153,7 @@ public sealed class ShellLocation
         Branches = [];
         Current = null;
         DeviceLine = null;
+        pendingLive.Detach();
         pending.Reset();
     }
 

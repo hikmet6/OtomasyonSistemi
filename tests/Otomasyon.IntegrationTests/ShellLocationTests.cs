@@ -2,11 +2,13 @@ using System.Security.Claims;
 using Microsoft.JSInterop;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Auth;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Layout;
+using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Pending;
 using Otomasyon.Web.Ui.Search;
 
@@ -41,6 +43,26 @@ public sealed class ShellLocationTests
         Assert.Empty(world.Pending.Rows);
         Assert.Equal(0, world.Pending.Total);
         Assert.False(world.Pending.Loaded);
+    }
+
+    [Fact]
+    public async Task Live_signals_read_bekleyen_isler_again_while_the_user_is_signed_in_and_not_after()
+    {
+        var world = new World();
+        var shell = world.Shell();
+        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView));
+        var reads = world.CountBranches.Count;
+
+        world.Transport.Send(LiveSignal.Everything(LiveTopic.Counts));
+        world.Clock.Advance(TimeSpan.FromSeconds(1));
+        await world.Pending.Idle();
+        Assert.Equal(reads + 1, world.CountBranches.Count);
+
+        shell.Stop();
+        world.Transport.Send(LiveSignal.Everything(LiveTopic.Counts));
+        world.Clock.Advance(TimeSpan.FromSeconds(1));
+        await world.Pending.Idle();
+        Assert.Equal(reads + 1, world.CountBranches.Count);
     }
 
     [Fact]
@@ -160,6 +182,8 @@ public sealed class ShellLocationTests
 
     private sealed class World
     {
+        private LiveUpdates? live;
+
         public World()
         {
             Pending = new PendingWork(
@@ -169,6 +193,12 @@ public sealed class ShellLocationTests
                 Fake.Of<IEquivalenceClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")));
             Location = new LocationPreference(new NoStorage(), new DeviceOnly(this));
         }
+
+        public ManualTimeProvider Clock { get; } = new();
+
+        public FakeLiveTransport Transport { get; } = new();
+
+        public LiveUpdates Live => live ??= new LiveUpdates(Transport, Clock);
 
         public PendingWork Pending { get; }
 
@@ -189,7 +219,8 @@ public sealed class ShellLocationTests
 
         public List<Guid?> CountBranches { get; } = [];
 
-        public ShellLocation Shell() => new(Fake.Of<IStockClient>(Branches), Location, Pending, new DeviceOnly(this));
+        public ShellLocation Shell() =>
+            new(Fake.Of<IStockClient>(Branches), Location, Pending, new DeviceOnly(this), new PendingLive(Live, Pending, Clock));
 
         private async Task<object> Branches(string method, object?[] args)
         {

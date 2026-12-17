@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MudBlazor.Services;
 using Otomasyon.Web.Ui.Auth;
 
@@ -16,6 +17,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Search.LocationPreference>();
         services.AddScoped<Favorites.FavoritesState>();
         services.AddScoped<Pending.PendingWork>();
+        services.TryAddScoped<Live.ILiveTransport, Live.NullLiveTransport>();
+        services.AddScoped<Live.LiveUpdates>();
+        services.AddScoped<Pending.PendingLive>();
         services.AddScoped<Layout.ShellLocation>();
         return services;
     }

@@ -1,0 +1,146 @@
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Equivalence;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Live;
+using Otomasyon.Web.Ui.Pending;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// Bekleyen İşler on live signals (issue 17, K11): a shower of reservation, count, device and catalog signals becomes one
+/// read, stock signals read nothing, nothing is read after sign-out, a reconnect reads once, and a source the user may not
+/// see is still never asked. Pure, with fake clients and a hand-moved clock.
+/// </summary>
+public sealed class PendingLiveTests
+{
+    private static readonly string[] Everything =
+    [
+        InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove,
+        IdentityPermissions.DevicesView, CatalogPermissions.EquivalenceView,
+    ];
+
+    private readonly ManualTimeProvider clock = new();
+    private readonly FakeLiveTransport transport = new();
+    private readonly List<string> endpoints = [];
+    private readonly LiveUpdates live;
+    private readonly PendingWork pending;
+    private readonly PendingLive pendingLive;
+
+    public PendingLiveTests()
+    {
+        live = new LiveUpdates(transport, clock);
+        pending = new PendingWork(
+            Fake.Of<IReservationsClient>((_, _) => Answer("reservations", ApiResult<ReservationSummary>.Success(new(1, 1)))),
+            Fake.Of<ICountsClient>((_, _) => Answer("counts", ApiResult<CountSummary>.Success(new(1, 1, 0)))),
+            Fake.Of<IIdentityAdminClient>((_, _) => Answer("devices", ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success([]))),
+            Fake.Of<IEquivalenceClient>((_, _) => Answer("affixes", ApiResult<IReadOnlyList<UndefinedAffix>>.Success([]))));
+        pendingLive = new PendingLive(live, pending, clock);
+    }
+
+    private async Task UsedAsync(Func<string, bool> permissions)
+    {
+        await live.StartAsync("ayse");
+        await pending.UseAsync(permissions, null);
+        pendingLive.Attach();
+        endpoints.Clear();
+    }
+
+    [Fact]
+    public async Task A_shower_of_work_signals_becomes_one_read()
+    {
+        await UsedAsync(Everything.Contains);
+
+        foreach (var topic in PendingLive.Topics)
+        {
+            transport.Send(new LiveSignal(topic, [], [], [], Guid.NewGuid()));
+            transport.Send(LiveSignal.Everything(topic));
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await pending.Idle();
+
+        Assert.Equal(["affixes", "counts", "devices", "reservations"], endpoints.Order());
+        clock.Advance(TimeSpan.FromSeconds(5));
+        await pending.Idle();
+        Assert.Equal(4, endpoints.Count);
+    }
+
+    [Fact]
+    public async Task A_stock_signal_reads_nothing()
+    {
+        await UsedAsync(Everything.Contains);
+
+        transport.Send(LiveSignal.Everything(LiveTopic.Stock));
+        clock.Advance(TimeSpan.FromSeconds(3));
+        await pending.Idle();
+
+        Assert.Empty(endpoints);
+    }
+
+    [Fact]
+    public async Task Nothing_is_read_after_sign_out()
+    {
+        await UsedAsync(Everything.Contains);
+
+        transport.Send(LiveSignal.Everything(LiveTopic.Counts));
+        pendingLive.Detach();
+        pending.Reset();
+        transport.Send(LiveSignal.Everything(LiveTopic.Counts));
+        clock.Advance(TimeSpan.FromSeconds(3));
+        await pending.Idle();
+
+        Assert.Empty(endpoints);
+    }
+
+    [Fact]
+    public async Task A_reconnect_reads_once()
+    {
+        await UsedAsync(Everything.Contains);
+        transport.Become(LiveConnectionState.Connected);
+        transport.Become(LiveConnectionState.Reconnecting);
+
+        transport.Become(LiveConnectionState.Connected);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await pending.Idle();
+
+        Assert.Equal(4, endpoints.Count);
+    }
+
+    [Fact]
+    public async Task A_source_the_user_may_not_see_is_never_asked()
+    {
+        await UsedAsync(InventoryPermissions.ReservationsView.Equals);
+
+        foreach (var topic in PendingLive.Topics)
+        {
+            transport.Send(LiveSignal.Everything(topic));
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await pending.Idle();
+
+        Assert.Equal(["reservations"], endpoints);
+    }
+
+    [Fact]
+    public void Attaching_twice_subscribes_once()
+    {
+        pendingLive.Attach();
+        pendingLive.Attach();
+        pendingLive.Detach();
+        pendingLive.Detach();
+
+        Assert.Equal([LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog], PendingLive.Topics);
+    }
+
+    private async Task<object> Answer(string endpoint, object result)
+    {
+        endpoints.Add(endpoint);
+        await Task.Yield();
+        return result;
+    }
+}
