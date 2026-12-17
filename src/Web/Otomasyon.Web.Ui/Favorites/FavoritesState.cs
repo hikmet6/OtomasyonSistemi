@@ -78,6 +78,11 @@ public sealed class FavoritesState(IFavoritesClient client)
         {
             result = adding ? await client.AddAsync(kind, entry.Key) : await client.RemoveAsync(kind, entry.Key);
         }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // A call that broke without an answer is a failed one: the star goes back (fix round N-4).
+            result = ApiResult.Failed([FavoriteLists.SaveFailed]);
+        }
         finally
         {
             // Whatever happened, the star is tappable again (review 16b N5).
@@ -98,6 +103,45 @@ public sealed class FavoritesState(IFavoritesClient client)
 
         Changed?.Invoke();
         return result.Succeeded ? null : result.ErrorText;
+    }
+
+    /// <summary>
+    /// Removes favorites the panels cannot show (<see cref="FavoriteLists.Hidden"/>), one call each; null when all went,
+    /// else the first message. One the server keeps stays in the list (browser check B-8).
+    /// </summary>
+    public async Task<string?> RemoveAllAsync(IReadOnlyList<FavoriteItem> favorites)
+    {
+        var who = owner;
+        string? error = null;
+        foreach (var favorite in favorites)
+        {
+            ApiResult result;
+            try
+            {
+                result = await client.RemoveAsync(favorite.Kind, favorite.Key);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                result = ApiResult.Failed([FavoriteLists.SaveFailed]);
+            }
+
+            if (who != owner)
+            {
+                return null;
+            }
+
+            if (result.Succeeded)
+            {
+                items = [.. items.Where(i => i != favorite)];
+            }
+            else
+            {
+                error ??= result.ErrorText;
+            }
+        }
+
+        Changed?.Invoke();
+        return error;
     }
 
     private List<FavoriteItem> Restore(List<FavoriteItem> before, FavoriteItem item)

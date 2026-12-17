@@ -17,10 +17,10 @@
 
     <MudGrid Spacing="2">
         <MudItem xs="12" md="6">
-            @FavoritePanel("Favori Ekranlar", panels.Screens)
+            @FavoritePanel("Favori Ekranlar", panels.Screens, FavoriteKind.Screen)
         </MudItem>
         <MudItem xs="12" md="6">
-            @FavoritePanel("Favori Raporlar", panels.Reports)
+            @FavoritePanel("Favori Raporlar", panels.Reports, FavoriteKind.Report)
         </MudItem>
     </MudGrid>
 
@@ -50,6 +50,8 @@
     private System.Security.Claims.ClaimsPrincipal user = new();
     private IReadOnlyList<(ScreenGroup Group, IReadOnlyList<ScreenEntry> Entries)> groups = [];
     private FavoritePanels panels = new([], []);
+    private IReadOnlyList<FavoriteItem> hidden = [];
+    private bool removing;
 
     protected override async Task OnInitializedAsync()
     {
@@ -70,7 +72,11 @@
         }
     }
 
-    private void Resolve() => panels = FavoriteLists.Resolve(Favorites.Items, ScreenCatalog.All, user.HasPermission);
+    private void Resolve()
+    {
+        panels = FavoriteLists.Resolve(Favorites.Items, ScreenCatalog.All, user.HasPermission);
+        hidden = FavoriteLists.Hidden(Favorites.Items, ScreenCatalog.All, user.HasPermission);
+    }
 
     private void Redraw() => _ = InvokeAsync(() =>
     {
@@ -86,9 +92,25 @@
         }
     }
 
+    private async Task RemoveHiddenAsync(IReadOnlyList<FavoriteItem> gone)
+    {
+        removing = true;
+        try
+        {
+            if (await Favorites.RemoveAllAsync(gone) is { } message)
+            {
+                Snackbar.Add(message, Severity.Warning);
+            }
+        }
+        finally
+        {
+            removing = false;
+        }
+    }
+
     public void Dispose() => Favorites.Changed -= Redraw;
 
-    private RenderFragment FavoritePanel(string title, IReadOnlyList<ScreenEntry> entries) => __builder =>
+    private RenderFragment FavoritePanel(string title, IReadOnlyList<ScreenEntry> entries, FavoriteKind kind) => __builder =>
     {
         <MudPaper Outlined="true" Class="pa-3 home-panel">
             <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="mb-2">
@@ -114,6 +136,14 @@
                     }
                 </MudGrid>
             }
+            @if (hidden.Where(h => h.Kind == kind).ToList() is { Count: > 0 } gone)
+            {
+                @* Favorites the user can no longer see still count toward the limit; they can be removed here (B-8). *@
+                <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="mt-2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@FavoriteLists.HiddenText(gone.Count)</MudText>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Disabled="removing" OnClick="() => RemoveHiddenAsync(gone)">Kaldır</MudButton>
+                </MudStack>
+            }
         </MudPaper>
     };
 
@@ -128,7 +158,7 @@
             </a>
             <MudIconButton Icon="@(starred ? Icons.Material.Filled.Star : Icons.Material.Outlined.StarOutline)"
                            Color="@(starred ? Color.Warning : Color.Default)" Disabled="@Favorites.IsBusy(entry)"
-                           aria-label="@(starred ? "Favorilerden çıkar" : "Favorilere ekle")" aria-pressed="@(starred ? "true" : "false")"
+                           aria-label="@FavoriteLists.StarLabel(entry, starred)" aria-pressed="@(starred ? "true" : "false")"
                            OnClick="() => StarAsync(entry)" Class="home-tile-star" />
         </MudPaper>
     };

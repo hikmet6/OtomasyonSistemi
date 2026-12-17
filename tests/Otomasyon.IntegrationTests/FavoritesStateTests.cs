@@ -33,7 +33,7 @@ public sealed class FavoritesStateTests
     }
 
     [Fact]
-    public async Task A_star_whose_call_broke_can_be_tapped_again()
+    public async Task A_star_whose_call_broke_is_put_back_and_can_be_tapped_again()
     {
         var client = new FakeFavorites([]) { Gate = new TaskCompletionSource() };
         var state = new FavoritesState(client);
@@ -42,8 +42,37 @@ public sealed class FavoritesStateTests
         var tap = state.ToggleAsync(StockEntry);
         client.Gate.SetException(new InvalidOperationException("kırıldı"));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => tap);
+        Assert.Equal(FavoriteLists.SaveFailed, await tap);
         Assert.False(state.IsBusy(StockEntry));
+        Assert.False(state.IsFavorite(StockEntry));
+    }
+
+    [Fact]
+    public async Task Hidden_favorites_are_removed_on_request()
+    {
+        FavoriteItem[] hidden = [new(FavoriteKind.Screen, "kaldirilan-ekran"), new(FavoriteKind.Report, "stok-durumu")];
+        var client = new FakeFavorites([new FavoriteItem(FavoriteKind.Screen, "urun-ara"), .. hidden]);
+        var state = new FavoritesState(client);
+        await state.EnsureLoadedAsync("ayse");
+
+        Assert.Null(await state.RemoveAllAsync(hidden));
+
+        Assert.Equal([new FavoriteItem(FavoriteKind.Screen, "urun-ara")], client.Stored);
+        Assert.Equal([new FavoriteItem(FavoriteKind.Screen, "urun-ara")], state.Items);
+    }
+
+    [Fact]
+    public async Task A_hidden_favorite_the_server_keeps_stays_with_the_servers_message()
+    {
+        FavoriteItem[] hidden = [new(FavoriteKind.Screen, "kaldirilan-ekran")];
+        var client = new FakeFavorites(hidden);
+        var state = new FavoritesState(client);
+        await state.EnsureLoadedAsync("ayse");
+        client.Refusal = "Kaldırılamadı.";
+
+        Assert.Equal("Kaldırılamadı.", await state.RemoveAllAsync(hidden));
+
+        Assert.Equal(hidden, state.Items);
     }
 
     [Fact]

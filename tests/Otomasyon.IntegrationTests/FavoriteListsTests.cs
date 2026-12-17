@@ -66,6 +66,26 @@ public sealed class FavoriteListsTests
         Assert.Equal(FavoriteKind.Screen, FavoriteLists.KindOf(ScreenCatalog.Find("stok-giris")!));
     }
 
+    [Fact]
+    public void The_favorites_the_panels_cannot_show_are_listed_so_they_can_be_removed()
+    {
+        FavoriteItem[] stored = [Screen("urun-ara"), Screen("kaldirilan-ekran"), Screen("ayrilanlar"), Report("stok-durumu"), Report("urun-ara")];
+
+        var hidden = FavoriteLists.Hidden(stored, ScreenCatalog.All, p => p == CatalogPermissions.ProductsView);
+
+        Assert.Equal([Screen("kaldirilan-ekran"), Screen("ayrilanlar"), Report("stok-durumu"), Report("urun-ara")], hidden);
+        Assert.Empty(FavoriteLists.Hidden([Screen("urun-ara")], ScreenCatalog.All, p => p == CatalogPermissions.ProductsView));
+        Assert.Equal("2 favori şu an görünmüyor (yetki ya da ekran değişti); 24 sınırına sayılıyor.", FavoriteLists.HiddenText(2));
+    }
+
+    [Theory]
+    [InlineData(false, "Favorilere ekle: Stok Giriş")]
+    [InlineData(true, "Favorilerden çıkar: Stok Giriş")]
+    public void The_star_names_its_screen(bool starred, string label)
+    {
+        Assert.Equal(label, FavoriteLists.StarLabel(ScreenCatalog.Find("stok-giris")!, starred));
+    }
+
     private static FavoriteItem Screen(string key) => new(FavoriteKind.Screen, key);
 
     private static FavoriteItem Report(string key) => new(FavoriteKind.Report, key);
