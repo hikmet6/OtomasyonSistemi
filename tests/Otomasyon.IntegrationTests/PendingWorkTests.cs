@@ -52,7 +52,7 @@ public sealed class PendingWorkTests
     {
         Assert.Equal(permissions.Order(), PendingWork.Sources.Single(s => s.Key == key).Permissions.Order());
 
-        var world = new World { Reservations = new(1, 1), Counts = new(1, 1, 1), PendingDevices = 1, UndefinedAffixes = 1 };
+        var world = new World { Reservations = new(1, 1), Counts = new(2, 1, 1), PendingDevices = 1, UndefinedAffixes = 1 };
         var pending = world.Pending();
         await pending.UseAsync(permissions.Contains, Depo);
 
@@ -87,7 +87,7 @@ public sealed class PendingWorkTests
     }
 
     [Fact]
-    public async Task Each_source_shows_its_count_and_the_badge_is_their_sum()
+    public async Task Each_source_shows_its_count_and_the_badge_counts_each_piece_of_work_once()
     {
         var world = new World { Reservations = new(Open: 4, Expired: 2), Counts = new(Open: 3, PendingApproval: 1, Stale: 1), PendingDevices = 2, UndefinedAffixes = 7 };
         var pending = world.Pending();
@@ -95,9 +95,9 @@ public sealed class PendingWorkTests
         await pending.UseAsync(Everything.Contains, Depo);
 
         Assert.Equal(
-            [("sayim-onay", 1), ("ayirma-suresi-dolan", 2), ("sayim-acik", 3), ("sayim-bayat", 1), ("cihaz-onay", 2), ("tanimsiz-ek", 7)],
+            [("sayim-onay", 1), ("ayirma-suresi-dolan", 2), ("sayim-acik", 2), ("sayim-bayat", 1), ("cihaz-onay", 2), ("tanimsiz-ek", 7)],
             pending.Rows.Select(r => (r.Source.Key, r.Count)));
-        Assert.Equal(16, pending.Total);
+        Assert.Equal(14, pending.Total);
         Assert.Equal("/ayrilanlar?durum=suresi-dolan", pending.Rows.Single(r => r.Source.Key == "ayirma-suresi-dolan").Source.Route);
         Assert.Equal("/sayim?sekme=onay", pending.Rows.Single(r => r.Source.Key == "sayim-onay").Source.Route);
     }
@@ -174,6 +174,20 @@ public sealed class PendingWorkTests
     public void The_undefined_affix_cap_is_the_lists_cap()
     {
         Assert.Equal(Otomasyon.Modules.Catalog.Equivalence.EquivalenceRules.ListCount, PendingWork.UndefinedAffixCap);
+    }
+
+    [Fact]
+    public async Task Open_counts_waiting_for_approval_or_over_a_day_are_not_counted_twice()
+    {
+        // Two counts: one being counted, one waiting for approval; both over a day old (browser check B-6: the badge said 5).
+        var world = new World { Counts = new(Open: 2, PendingApproval: 1, Stale: 2) };
+        var pending = world.Pending();
+
+        await pending.UseAsync(k => k is InventoryPermissions.CountsView or InventoryPermissions.CountsApprove, Depo);
+
+        Assert.Equal([("sayim-onay", 1), ("sayim-acik", 1), ("sayim-bayat", 2)], pending.Rows.Select(r => (r.Source.Key, r.Count)));
+        Assert.Equal(PendingTexts.AmongOpen, pending.Rows.Single(r => r.Source.Key == "sayim-bayat").Note);
+        Assert.Equal(2, pending.Total);
     }
 
     [Fact]

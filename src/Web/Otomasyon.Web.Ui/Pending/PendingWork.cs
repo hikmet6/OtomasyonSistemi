@@ -17,10 +17,12 @@ public sealed record PendingCount(int Count, bool Highlight = false, string? Not
 /// One kind of waiting work of Bekleyen İşler (issue 16b, K5): shown to whoever holds all of
 /// <see cref="Permissions"/>, linked to <see cref="Route"/>. <see cref="BranchIndependent"/> sources count every location
 /// whatever the top bar shows. <see cref="Fetch"/> reads its count through the refresh's shared reads, so sources of one
-/// endpoint cost one call. T2 adds its documents' sources to <see cref="PendingWork.Sources"/>.
+/// endpoint cost one call. A source whose work is already counted in another row (<see cref="PartOfTotal"/> false) shows
+/// its row but stays out of the badge. T2 adds its documents' sources to <see cref="PendingWork.Sources"/>.
 /// </summary>
 public sealed record PendingSource(
-    string Key, string Title, IReadOnlyList<string> Permissions, string Route, bool BranchIndependent, Func<PendingReads, Task<ApiResult<PendingCount>>> Fetch);
+    string Key, string Title, IReadOnlyList<string> Permissions, string Route, bool BranchIndependent, Func<PendingReads, Task<ApiResult<PendingCount>>> Fetch,
+    bool PartOfTotal = true);
 
 /// <summary>A row of the panel, the bell and Görevler; <see cref="Error"/> is set when its source could not be read.</summary>
 public sealed record PendingRow(PendingSource Source, int Count, string CountText, bool Highlight, string? Note, string? Error);
@@ -39,6 +41,9 @@ public static class PendingTexts
     public const string Refused = "Seçili lokasyonda bazı işleri görme yetkiniz yok.";
 
     public const string AllLocations = "tüm lokasyonlar";
+
+    /// <summary>The note of the 24-hour row: those counts are among the open ones and the ones waiting for approval.</summary>
+    public const string AmongOpen = "açık sayımların içinde";
 
     /// <summary>A count in Turkish (1.250), "500+" for a list that stopped at its cap.</summary>
     public static string CountText(PendingCount count) =>
@@ -107,9 +112,9 @@ public sealed class PendingWork
         new("ayirma-suresi-dolan", "Süresi dolan ayırma", [InventoryPermissions.ReservationsView], PendingRoutes.ExpiredReservations,
             false, async reads => Map(await reads.ReservationSummary(), s => new PendingCount(s.Expired))),
         new("sayim-acik", "Açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
-            false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.Open))),
+            false, async reads => Map(await reads.CountSummary(), s => new PendingCount(Math.Max(0, s.Open - s.PendingApproval)))),
         new("sayim-bayat", "24 saati geçen açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
-            false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.Stale))),
+            false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.Stale, Note: PendingTexts.AmongOpen)), PartOfTotal: false),
         new("cihaz-onay", "Onay bekleyen cihaz", [IdentityPermissions.DevicesView], PendingRoutes.Devices,
             true, async reads => Map(await reads.Devices(), list => new PendingCount(list.Count(d => d.Status == DeviceStatus.Pending)))),
         new("tanimsiz-ek", "Tanımsız ek", [CatalogPermissions.EquivalenceView], PendingRoutes.UndefinedAffixes,
@@ -122,8 +127,12 @@ public sealed class PendingWork
     /// <summary>The rows to show: counts above zero and sources that could not be read.</summary>
     public IReadOnlyList<PendingRow> Rows { get; private set; } = [];
 
-    /// <summary>The bell's badge: the sum of the rows that were read.</summary>
-    public int Total => Rows.Where(r => r.Error is null).Sum(r => r.Count);
+    /// <summary>
+    /// The bell's badge: the sum of the rows that were read, each piece of work once. "Açık sayım" counts the counts still
+    /// being counted (the ones waiting for approval have their own row) and the 24-hour row is among those two, so it stays
+    /// out (browser check B-6).
+    /// </summary>
+    public int Total => Rows.Where(r => r.Error is null && r.Source.PartOfTotal).Sum(r => r.Count);
 
     /// <summary>Set when sources were left out because the chosen location refused them.</summary>
     public string? RefusedNote { get; private set; }
