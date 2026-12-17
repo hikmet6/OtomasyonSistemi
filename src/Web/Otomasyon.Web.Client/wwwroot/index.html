@@ -7,8 +7,10 @@
     <title>Otomasyon</title>
     <base href="/" />
     <link rel="preload" id="webassembly" />
-    <link rel="stylesheet" href="css/app.css" />
     <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css" />
+    <!-- The app's rules after MudBlazor's, so a rule on a class given to a MudBlazor component wins over MudBlazor's rule of
+         the same weight (review 16b fix round I-1). -->
+    <link rel="stylesheet" href="css/app.css" />
     <!-- If you add any scoped CSS files, uncomment the following to load them
     <link href="Otomasyon.Web.Client.styles.css" rel="stylesheet" /> -->
     <link href="manifest.webmanifest" rel="manifest" />
