@@ -6,10 +6,10 @@
 <MudTextField T="string" Value="text" ValueChanged="OnInputAsync" Immediate="true" OnKeyDown="KeyDownAsync"
               Placeholder="@Placeholder" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
               Clearable="true" AutoFocus="@AutoFocus" FullWidth="true" Class="@("search-box " + Class)" MaxLength="100"
-              UserAttributes="attributes" />
+              UserAttributes="@Attributes" />
 
 @code {
-    private static readonly Dictionary<string, object?> attributes = new()
+    private static readonly Dictionary<string, object?> attributes = new(StringComparer.Ordinal)
     {
         ["inputmode"] = "search",
         ["enterkeyhint"] = "search",
@@ -34,6 +34,13 @@
 
     [Parameter]
     public string? Class { get; set; }
+
+    /// <summary>More attributes for the input itself (the top bar's combobox roles); they win over the defaults.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<string, object?>? InputAttributes { get; set; }
+
+    private Dictionary<string, object?> Attributes =>
+        InputAttributes is null ? attributes : new(attributes.Concat(InputAttributes).GroupBy(a => a.Key).Select(g => g.Last()), StringComparer.Ordinal);
 
     /// <summary>Raised 250 ms after the last keystroke, and at once when the field is cleared.</summary>
     [Parameter]

@@ -408,6 +408,11 @@ code {
     overflow-y: auto;
 }
 
+/* The line ↓/↑ marked (review 16b platform M7). */
+.global-search-active {
+    background-color: var(--mud-palette-action-default-hover);
+}
+
 .location-picker {
     text-transform: none;
     white-space: nowrap;

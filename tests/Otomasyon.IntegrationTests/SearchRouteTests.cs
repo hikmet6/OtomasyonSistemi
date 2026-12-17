@@ -1,7 +1,9 @@
 using System.Globalization;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Navigation;
+using Otomasyon.Web.Ui.Scanning;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -68,13 +70,60 @@ public sealed class SearchRouteTests
         Assert.Null(SearchRoute.For(text, Screens));
     }
 
+    [Theory]
+    [InlineData("B:DEPO1:AA01", false, ScanTexts.NoPermission)]
+    [InlineData("b:depo1:aa01", false, ScanTexts.NoPermission)]
+    [InlineData("B:DEPO1:AA01", true, null)]
+    [InlineData("6205", false, null)]
+    [InlineData("", false, null)]
+    public void A_shelf_label_without_raf_sorgula_gets_the_same_refusal_as_tara(string text, bool canQueryBins, string? refusal)
+    {
+        Assert.Equal(refusal, SearchRoute.Refusal(text, canQueryBins));
+    }
+
+    [Fact]
+    public void The_list_holds_the_screens_then_the_cards_then_the_product_search()
+    {
+        var screens = SearchRoute.Suggest("stok", Screens);
+        SearchCard[] cards = [Card("6205-2RS", "Rulman 6205", "SKF")];
+
+        var options = SearchRoute.Options("stok", screens, cards, canSearchProducts: true);
+
+        Assert.Equal([.. screens.Select(s => s.Route), SearchRoute.ProductUrl("6205-2RS"), SearchRoute.ProductUrl("stok")], options.Select(o => o.Route));
+        Assert.Equal("Rulman 6205", options[screens.Count].Title);
+        Assert.Equal("6205-2RS · SKF", options[screens.Count].Detail);
+        Assert.Equal("Ürün Ara'da ara: “stok”", options[^1].Title);
+        Assert.Empty(SearchRoute.Options("s", [], [], canSearchProducts: true));
+        Assert.Empty(SearchRoute.Options("stok", [], [], canSearchProducts: false));
+        Assert.Empty(SearchRoute.Options("   ", screens, cards, canSearchProducts: true));
+    }
+
+    [Theory]
+    [InlineData(-1, 3, true, 0)]
+    [InlineData(0, 3, true, 1)]
+    [InlineData(2, 3, true, 0)]
+    [InlineData(-1, 3, false, 2)]
+    [InlineData(0, 3, false, 2)]
+    [InlineData(1, 3, false, 0)]
+    [InlineData(-1, 0, true, -1)]
+    [InlineData(5, 3, true, 0)]
+    public void The_arrow_keys_move_the_marked_line_round_the_list(int active, int count, bool down, int next)
+    {
+        Assert.Equal(next, SearchRoute.MoveActive(active, count, down));
+    }
+
+    private static SearchCard Card(string code, string designation, string brand) =>
+        new(Guid.NewGuid(), code, designation, designation, Guid.NewGuid(), brand, Guid.NewGuid(), "Rulman", null, "Adet", true,
+            ParseStatus.Parsed, [], null, SearchMatch.Key, false, false, null, null, null);
+
     [Fact]
     public void Without_the_product_search_only_screens_and_labels_lead_somewhere()
     {
         Assert.Null(SearchRoute.For("6205", Screens, canSearchProducts: false));
         Assert.Equal("/stok-durumu", SearchRoute.For("Stok Durumu", Screens, canSearchProducts: false));
         Assert.Equal("/raf-sorgula?etiket=B%3ADEPO1%3AAA01", SearchRoute.For("B:DEPO1:AA01", Screens, canSearchProducts: false));
-        Assert.Equal("/urun-ara?q=B%3ADEPO1%3AAA01&ac=1", SearchRoute.For("B:DEPO1:AA01", Screens, canQueryBins: false));
+        // A shelf label without Raf Sorgula is refused as Tara refuses it, not searched as a product (review 16b M4).
+        Assert.Null(SearchRoute.For("B:DEPO1:AA01", Screens, canQueryBins: false));
         Assert.Null(SearchRoute.For("B:DEPO1:AA01", Screens, canSearchProducts: false, canQueryBins: false));
     }
 

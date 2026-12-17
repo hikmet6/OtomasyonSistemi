@@ -1,8 +1,11 @@
 using System.Globalization;
+using MudBlazor;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.SharedKernel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Navigation;
+using Otomasyon.Web.Ui.Scanning;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.Web.Ui.Layout;
@@ -26,7 +29,8 @@ public static class SearchRoute
     /// <summary>
     /// The address for the text: (1) a shelf label opens Raf Sorgula at it; (2) a screen title typed in full opens that
     /// screen; (3) anything else opens Ürün Ara with <c>ac=1</c>, which opens the detail of a single card. Null for an empty
-    /// box, and where the user may not go: no label without Raf Sorgula, no product search without Ürün Ara.
+    /// box, and where the user may not go: a label without Raf Sorgula (see <see cref="Refusal"/>), no product search without
+    /// Ürün Ara.
     /// </summary>
     public static string? For(string? text, IEnumerable<ScreenEntry> screens, bool canSearchProducts = true, bool canQueryBins = true)
     {
@@ -36,9 +40,9 @@ public static class SearchRoute
             return null;
         }
 
-        if (canQueryBins && BinLabel.TryParse(typed, out var branchCode, out var binCode))
+        if (BinLabel.TryParse(typed, out var branchCode, out var binCode))
         {
-            return SearchNames.BinQueryUrl(BinLabel.Format(branchCode, binCode));
+            return canQueryBins ? SearchNames.BinQueryUrl(BinLabel.Format(branchCode, binCode)) : null;
         }
 
         if (screens.FirstOrDefault(entry => Turkish.Compare(entry.Title, typed, CompareOptions.IgnoreCase) == 0) is { } screen)
@@ -47,6 +51,55 @@ public static class SearchRoute
         }
 
         return canSearchProducts ? ProductUrl(typed) : null;
+    }
+
+    /// <summary>
+    /// What the box says when Enter leads nowhere: a shelf label without Raf Sorgula gets Tara's refusal
+    /// (<see cref="ScanTexts.NoPermission"/>, review 16b M4); anything else stays quiet.
+    /// </summary>
+    public static string? Refusal(string? text, bool canQueryBins) =>
+        !canQueryBins && BinLabel.TryParse(Clip(text), out _, out _) ? ScanTexts.NoPermission : null;
+
+    /// <summary>
+    /// The lines of the drop-down list, in order: the screens, the cards, then "Ürün Ara'da ara" (with the product view and
+    /// at least two letters). Empty for an empty box.
+    /// </summary>
+    public static List<SearchOption> Options(string? text, IEnumerable<ScreenEntry> screens, IEnumerable<SearchCard> cards, bool canSearchProducts)
+    {
+        var typed = Clip(text);
+        if (typed.Length == 0)
+        {
+            return [];
+        }
+
+        List<SearchOption> options =
+        [
+            .. screens.Select(s => new SearchOption(SearchOptionKind.Screen, s.Route, s.Icon, s.Title, null)),
+            .. cards.Select(c => new SearchOption(SearchOptionKind.Card, ProductUrl(c.InternalCode), Icons.Material.Filled.Inventory2,
+                c.Designation, $"{c.InternalCode} · {c.BrandName}")),
+        ];
+        if (canSearchProducts && typed.Length >= 2)
+        {
+            options.Add(new SearchOption(SearchOptionKind.Search, ProductUrl(typed), Icons.Material.Filled.Search, $"Ürün Ara'da ara: “{typed}”", null));
+        }
+
+        return options;
+    }
+
+    /// <summary>The marked line after ↓ or ↑: round the list; -1 for an empty list.</summary>
+    public static int MoveActive(int active, int count, bool down)
+    {
+        if (count == 0)
+        {
+            return -1;
+        }
+
+        if (active < 0 || active >= count)
+        {
+            return down ? 0 : count - 1;
+        }
+
+        return ((down ? active + 1 : active - 1) + count) % count;
     }
 
     /// <summary>Ürün Ara at the text, opening the detail of a single card.</summary>
@@ -77,3 +130,14 @@ public static class ShellTexts
             ? $"Cihaz: {name} · {channel}"
             : null;
 }
+
+/// <summary>What a line of the top bar's drop-down list is.</summary>
+public enum SearchOptionKind
+{
+    Screen,
+    Card,
+    Search,
+}
+
+/// <summary>A line of the top bar's drop-down list: where it goes and what it shows.</summary>
+public sealed record SearchOption(SearchOptionKind Kind, string Route, string Icon, string Title, string? Detail);
