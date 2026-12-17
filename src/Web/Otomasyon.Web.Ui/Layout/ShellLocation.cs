@@ -9,8 +9,10 @@ namespace Otomasyon.Web.Ui.Layout;
 
 /// <summary>
 /// The location of the top bar (issue 16b, K6 c): the locations whose stock the user may see and the one chosen, kept in
-/// <see cref="LocationPreference"/>'s store. It starts Bekleyen İşler for the signed-in user and follows every choice made
-/// (here or on a screen). It is where screens start; screens already open keep their own selector (Denetleyici kararı 5).
+/// <see cref="LocationPreference"/>'s store. It starts Bekleyen İşler for the signed-in user and moves its counts with
+/// every choice of one of those locations (here or on a screen); a screen's choice outside them (a user without the stock
+/// view) leaves the counts and the caption on what the top bar shows. It is where screens start; screens already open keep
+/// their own selector (Denetleyici kararı 5).
 /// </summary>
 public sealed class ShellLocation
 {
@@ -21,6 +23,7 @@ public sealed class ShellLocation
     private readonly PendingWork pending;
     private readonly ISearchClient search;
     private string? startedFor;
+    private bool branchesRead;
 
     public ShellLocation(IStockClient stock, LocationPreference location, PendingWork pending, ISearchClient search)
     {
@@ -28,14 +31,10 @@ public sealed class ShellLocation
         this.location = location;
         this.pending = pending;
         this.search = search;
-        location.Changed += branch =>
-        {
-            Current = branch;
-            Changed?.Invoke();
-        };
+        location.Changed += Follow;
     }
 
-    /// <summary>Raised when the locations are read or another one is chosen.</summary>
+    /// <summary>Raised when the locations are read, another one is chosen, or the user signs out.</summary>
     public event Action? Changed;
 
     /// <summary>The locations whose stock the user may see; empty without the stock view (the selector is hidden then).</summary>
@@ -55,26 +54,38 @@ public sealed class ShellLocation
 
     /// <summary>
     /// Reads the user's locations and the starting one, and starts Bekleyen İşler, once per signed-in user (a browser tab
-    /// keeps its services across sign-outs).
+    /// keeps its services across sign-outs). Another user starts afresh: the previous one's counts, locations and device
+    /// line are gone before anything is read. A failed read of the locations is tried again on the next call.
     /// </summary>
     public async Task StartAsync(ClaimsPrincipal user)
     {
         var who = user.Identity?.Name;
-        if (who is null || who == startedFor)
+        if (who is null)
         {
             return;
         }
 
+        if (who == startedFor)
+        {
+            if (!branchesRead && user.HasPermission(InventoryPermissions.StockView) && await ReadBranchesAsync())
+            {
+                Changed?.Invoke();
+                await pending.SetBranchAsync(Current);
+            }
+
+            return;
+        }
+
+        Forget();
         startedFor = who;
-        Branches = [];
-        Current = null;
-        DeviceLine = null;
         var device = search.GetCurrentDeviceAsync();
         if (user.HasPermission(InventoryPermissions.StockView))
         {
-            var list = await stock.GetStockBranchesAsync();
-            Branches = list.Succeeded ? [.. list.Value!] : [];
-            Current = await location.InitialAsync([.. Branches.Select(b => b.BranchId)]);
+            await ReadBranchesAsync();
+        }
+        else
+        {
+            branchesRead = true;
         }
 
         DeviceLine = ShellTexts.DeviceLine((await device).Value);
@@ -82,9 +93,55 @@ public sealed class ShellLocation
         await pending.UseAsync(user.HasPermission, Current);
     }
 
-    /// <summary>Forgets the user (signed out), so the next one starts afresh.</summary>
-    public void Stop() => startedFor = null;
+    /// <summary>Forgets the user (signed out): the next one starts afresh, and nothing of this one stays on screen.</summary>
+    public void Stop()
+    {
+        if (startedFor is null && Branches.Count == 0 && DeviceLine is null && !pending.Loaded)
+        {
+            return;
+        }
+
+        Forget();
+        Changed?.Invoke();
+    }
 
     /// <summary>A choice in the top bar: remembered for the screens, and followed by Bekleyen İşler.</summary>
     public Task ChooseAsync(Guid? branchId) => location.RememberAsync(branchId);
+
+    private void Forget()
+    {
+        startedFor = null;
+        branchesRead = false;
+        Branches = [];
+        Current = null;
+        DeviceLine = null;
+        pending.Reset();
+    }
+
+    private async Task<bool> ReadBranchesAsync()
+    {
+        var who = startedFor;
+        var list = await stock.GetStockBranchesAsync();
+        if (who != startedFor || !list.Succeeded)
+        {
+            return false;
+        }
+
+        Branches = [.. list.Value!];
+        Current = await location.InitialAsync([.. Branches.Select(b => b.BranchId)]);
+        branchesRead = true;
+        return true;
+    }
+
+    private void Follow(Guid? branchId)
+    {
+        if (startedFor is null || branchId is { } chosen && Branches.All(b => b.BranchId != chosen) || branchId == Current)
+        {
+            return;
+        }
+
+        Current = branchId;
+        Changed?.Invoke();
+        _ = pending.SetBranchAsync(branchId);
+    }
 }

@@ -33,6 +33,37 @@ public sealed class FavoritesStateTests
     }
 
     [Fact]
+    public async Task A_star_whose_call_broke_can_be_tapped_again()
+    {
+        var client = new FakeFavorites([]) { Gate = new TaskCompletionSource() };
+        var state = new FavoritesState(client);
+        await state.EnsureLoadedAsync("ayse");
+
+        var tap = state.ToggleAsync(StockEntry);
+        client.Gate.SetException(new InvalidOperationException("kırıldı"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => tap);
+        Assert.False(state.IsBusy(StockEntry));
+    }
+
+    [Fact]
+    public async Task A_tap_answered_after_another_user_signed_in_leaves_their_list_alone()
+    {
+        var client = new FakeFavorites([new FavoriteItem(FavoriteKind.Screen, "stok-giris")]) { Gate = new TaskCompletionSource(), Refusal = "Kaydedilemedi." };
+        var state = new FavoritesState(client);
+        await state.EnsureLoadedAsync("ayse");
+        var tap = state.ToggleAsync(StockEntry);
+
+        client.Stored.Clear();
+        client.Stored.Add(new FavoriteItem(FavoriteKind.Screen, "urun-ara"));
+        await state.EnsureLoadedAsync("mehmet");
+        client.Gate.SetResult();
+
+        Assert.Null(await tap);
+        Assert.Equal([new FavoriteItem(FavoriteKind.Screen, "urun-ara")], state.Items);
+    }
+
+    [Fact]
     public async Task A_tap_shows_at_once_and_stays_when_the_server_agrees()
     {
         var client = new FakeFavorites([]) { Gate = new TaskCompletionSource() };

@@ -1,5 +1,4 @@
 using System.Reflection;
-using Microsoft.JSInterop;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -7,7 +6,6 @@ using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Pending;
-using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -208,18 +206,82 @@ public sealed class PendingWorkTests
     }
 
     [Fact]
-    public async Task The_location_store_drives_the_counts()
+    public async Task Reset_forgets_the_user_and_asks_nothing_until_the_next_one_starts()
+    {
+        var world = new World { Reservations = new(1, 2), Counts = new(1, 1, 1), PendingDevices = 3, UndefinedAffixes = 5 };
+        var pending = world.Pending();
+        await pending.UseAsync(Everything.Contains, Depo);
+        var calls = world.Calls;
+
+        pending.Reset();
+        await pending.RefreshAsync();
+        await pending.SetBranchAsync(null);
+        await pending.RefreshIfOlderAsync(TimeSpan.Zero, DateTimeOffset.UtcNow.AddHours(1));
+
+        Assert.Equal(calls, world.Calls);
+        Assert.Empty(pending.Rows);
+        Assert.Equal(0, pending.Total);
+        Assert.False(pending.Loaded);
+        Assert.Null(pending.ReadAt);
+        Assert.Null(pending.RefusedNote);
+    }
+
+    [Fact]
+    public async Task A_read_on_its_way_at_reset_is_dropped()
+    {
+        var world = new World { Counts = new(Open: 4, PendingApproval: 0, Stale: 0), Gate = new TaskCompletionSource() };
+        var pending = world.Pending();
+        var first = pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+
+        pending.Reset();
+        world.ReleaseFirst();
+        await first;
+
+        Assert.Empty(pending.Rows);
+        Assert.False(pending.Loaded);
+    }
+
+    [Fact]
+    public async Task The_next_user_reads_with_their_own_permissions()
+    {
+        var world = new World { Counts = new(Open: 2, PendingApproval: 0, Stale: 0), PendingDevices = 3 };
+        var pending = world.Pending();
+        await pending.UseAsync(Everything.Contains, Depo);
+
+        pending.Reset();
+        await pending.UseAsync(k => k == InventoryPermissions.CountsView, null);
+
+        Assert.Equal([("sayim-acik", 2)], pending.Rows.Select(r => (r.Source.Key, r.Count)));
+        Assert.Equal([Depo, null], world.CountBranches);
+    }
+
+    [Fact]
+    public async Task Navigation_reads_again_only_when_the_last_read_is_old()
     {
         var world = new World { Counts = new(1, 0, 0) };
-        var location = new LocationPreference(new NoStorage(), new NoDevice());
-        var pending = world.Pending(location);
+        var pending = world.Pending();
+        await pending.RefreshIfOlderAsync(TimeSpan.FromMinutes(1), DateTimeOffset.UtcNow.AddHours(1));
+        Assert.Equal(0, world.Calls);
+
         await pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+        var read = pending.ReadAt!.Value;
+        await pending.RefreshIfOlderAsync(TimeSpan.FromMinutes(1), read.AddSeconds(59));
+        Assert.Equal(1, world.Calls);
 
-        await location.RememberAsync(null);
-        await pending.Idle();
+        await pending.RefreshIfOlderAsync(TimeSpan.FromMinutes(1), read.AddSeconds(61));
+        Assert.Equal(2, world.Calls);
+    }
 
-        Assert.Equal([Depo, null], world.CountBranches);
-        Assert.Null(pending.BranchId);
+    [Fact]
+    public async Task A_refused_source_that_does_not_depend_on_the_location_is_left_out_without_the_location_note()
+    {
+        var world = new World { Counts = new(Open: 1, PendingApproval: 0, Stale: 0), DevicesForbidden = true };
+        var pending = world.Pending();
+
+        await pending.UseAsync(k => k is InventoryPermissions.CountsView or IdentityPermissions.DevicesView, Depo);
+
+        Assert.Equal(["sayim-acik"], pending.Rows.Select(r => r.Source.Key));
+        Assert.Null(pending.RefusedNote);
     }
 
     [Theory]
@@ -270,9 +332,11 @@ public sealed class PendingWorkTests
 
         public void ReleaseFirst() => held?.SetResult();
 
-        public PendingWork Pending(LocationPreference? location = null) =>
+        public bool DevicesForbidden { get; set; }
+
+        public PendingWork Pending() =>
             new(Fake.Of<IReservationsClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
-                Fake.Of<IEquivalenceClient>(Affixes), location ?? new LocationPreference(new NoStorage(), new NoDevice()));
+                Fake.Of<IEquivalenceClient>(Affixes));
 
         private async Task<object> Reservation(string method, object?[] args)
         {
@@ -310,6 +374,11 @@ public sealed class PendingWorkTests
             Assert.Equal(nameof(IIdentityAdminClient.GetDevicesAsync), method);
             Calls++;
             await Task.Yield();
+            if (DevicesForbidden)
+            {
+                return Forbidden<IReadOnlyList<RegisteredDeviceSummary>>();
+            }
+
             IReadOnlyList<RegisteredDeviceSummary> devices =
             [
                 .. Enumerable.Range(0, PendingDevices).Select(_ => Device(DeviceStatus.Pending)),
@@ -333,26 +402,6 @@ public sealed class PendingWorkTests
 
         private static RegisteredDeviceSummary Device(DeviceStatus status) =>
             new(Guid.NewGuid(), null, Channels.None, null, status, true, [], null, null, DateTimeOffset.UtcNow, null, null);
-    }
-
-    private sealed class NoStorage : IJSRuntime
-    {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
-
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
-            InvokeAsync<TValue>(identifier, args);
-    }
-
-    private sealed class NoDevice : ISearchClient
-    {
-        public Task<ApiResult<CurrentDeviceResponse>> GetCurrentDeviceAsync() =>
-            Task.FromResult(ApiResult<CurrentDeviceResponse>.Success(new CurrentDeviceResponse(null, null, Channels.None, null)));
-
-        public Task<ApiResult<SearchResponse>> SearchAsync(SearchQuery query, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task<ApiResult<SearchResolveResult>> ResolveAsync(string code, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task<ApiResult<ProductSummary>> GetProductAsync(Guid id) => throw new NotSupportedException();
     }
 }
 

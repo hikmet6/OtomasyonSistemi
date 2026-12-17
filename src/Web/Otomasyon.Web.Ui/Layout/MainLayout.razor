@@ -140,10 +140,7 @@
             Redraw();
         }
 
-        if (Pending.Loaded && Pending.ReadAt is { } read && DateTimeOffset.UtcNow - read > TimeSpan.FromMinutes(1))
-        {
-            _ = Pending.RefreshAsync();
-        }
+        _ = Pending.RefreshIfOlderAsync(TimeSpan.FromMinutes(1), DateTimeOffset.UtcNow);
     }
 
     private async Task SignOutAsync()

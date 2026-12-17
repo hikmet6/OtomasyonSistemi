@@ -72,7 +72,7 @@ public sealed class PendingReads(IReservationsClient reservations, ICountsClient
 /// Bekleyen İşler (issue 16b, K5): the one service the home panel, the bell and Görevler read, for the session. It counts
 /// only what has an endpoint today; a source the user may not see is never asked; rows with nothing waiting are left out; a
 /// source that fails shows as unreadable without hiding the others, and one refused for the chosen location is left out
-/// with a note. The counts follow the top bar's location (<see cref="LocationPreference.Changed"/>). Reads started together
+/// with a note. The counts follow the top bar's location (<see cref="Layout.ShellLocation"/> calls <see cref="SetBranchAsync"/>). Reads started together
 /// share one; when the location changes quickly the last choice wins. Issue 17 calls <see cref="RefreshAsync"/> from its
 /// live events and listens to <see cref="Changed"/>.
 /// </summary>
@@ -86,18 +86,16 @@ public sealed class PendingWork
     private readonly IIdentityAdminClient identity;
     private readonly IEquivalenceClient equivalence;
     private readonly LatestRead latest = new();
-    private Func<string, bool> has = _ => false;
+    private Func<string, bool>? has;
     private Task? running;
     private Guid? runningBranch;
 
-    public PendingWork(IReservationsClient reservations, ICountsClient counts, IIdentityAdminClient identity, IEquivalenceClient equivalence,
-        LocationPreference location)
+    public PendingWork(IReservationsClient reservations, ICountsClient counts, IIdentityAdminClient identity, IEquivalenceClient equivalence)
     {
         this.reservations = reservations;
         this.counts = counts;
         this.identity = identity;
         this.equivalence = equivalence;
-        location.Changed += branch => _ = SetBranchAsync(branch);
     }
 
     /// <summary>The sources in the order the panel lists them: a count that waits for approval first, it can lock shelves.</summary>
@@ -156,17 +154,48 @@ public sealed class PendingWork
         return RefreshAsync();
     }
 
-    /// <summary>Reads every source again; joins a read already on its way for the same location.</summary>
+    /// <summary>
+    /// Forgets the user (sign-out, or another user in the same tab): no rows, no badge, no read on its way, and nothing is
+    /// asked again until <see cref="UseAsync"/> starts the next user, so no request goes out with the previous user's
+    /// permissions or location (review 16b M2).
+    /// </summary>
+    public void Reset()
+    {
+        has = null;
+        latest.Start();
+        running = null;
+        runningBranch = null;
+        Rows = [];
+        RefusedNote = null;
+        BranchId = null;
+        Loaded = false;
+        ReadAt = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Reads every source again; joins a read already on its way for the same location. Nothing before <see cref="UseAsync"/>.</summary>
     public Task RefreshAsync()
     {
+        if (has is not { } permissions)
+        {
+            return Task.CompletedTask;
+        }
+
         if (running is { IsCompleted: false } && runningBranch == BranchId)
         {
             return running;
         }
 
         runningBranch = BranchId;
-        return running = ReadAsync(latest.Start(), BranchId, has);
+        return running = ReadAsync(latest.Start(), BranchId, permissions);
     }
+
+    /// <summary>
+    /// Navigation's read (deviation 8): only when the last read is older than <paramref name="age"/>, so moving between
+    /// screens does not ask every source each time. Page open, a location change and Yenile read at once.
+    /// </summary>
+    public Task RefreshIfOlderAsync(TimeSpan age, DateTimeOffset now) =>
+        Loaded && ReadAt is { } read && now - read > age ? RefreshAsync() : Task.CompletedTask;
 
     /// <summary>The read on its way, if any (tests and the layout wait for it).</summary>
     public Task Idle() => running ?? Task.CompletedTask;
@@ -185,7 +214,11 @@ public sealed class PendingWork
         var refused = false;
         foreach (var (source, answer) in visible.Zip(answers))
         {
-            if (answer.Forbidden)
+            if (answer.Forbidden && source.BranchIndependent)
+            {
+                // Not about the location (the user's permissions changed since sign-in): left out without the location note.
+            }
+            else if (answer.Forbidden)
             {
                 refused = true;
             }

@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Navigation;
 
 namespace Otomasyon.Web.Ui.Favorites;
@@ -68,11 +69,27 @@ public sealed class FavoritesState(IFavoritesClient client)
 
         var before = items;
         var adding = !Contains(kind, entry.Key);
+        var who = owner;
         items = adding ? [.. items, item] : [.. items.Where(i => i != item)];
         Changed?.Invoke();
 
-        var result = adding ? await client.AddAsync(kind, entry.Key) : await client.RemoveAsync(kind, entry.Key);
-        busy.Remove((kind, entry.Key));
+        ApiResult result;
+        try
+        {
+            result = adding ? await client.AddAsync(kind, entry.Key) : await client.RemoveAsync(kind, entry.Key);
+        }
+        finally
+        {
+            // Whatever happened, the star is tappable again (review 16b N5).
+            busy.Remove((kind, entry.Key));
+        }
+
+        if (who != owner)
+        {
+            // Another user signed in meanwhile: their list is not this tap's to change.
+            return null;
+        }
+
         if (!result.Succeeded)
         {
             // Put back what stood before this tap; another star's tap meanwhile keeps its own change.

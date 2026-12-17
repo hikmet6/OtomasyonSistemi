@@ -1,0 +1,205 @@
+using System.Security.Claims;
+using Microsoft.JSInterop;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Auth;
+using Otomasyon.Web.Ui.Equivalence;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Layout;
+using Otomasyon.Web.Ui.Pending;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The top bar's location and the start of Bekleyen İşler per user (issue 16b fix round, review engine M2 and platform
+/// M3, M4, M8): another user or a sign-out leaves nothing of the previous user on screen and asks nothing with their
+/// permissions; a failed read of the locations is tried again; a screen's choice outside the top bar's locations moves
+/// neither the counts nor the caption. Pure, with fake clients.
+/// </summary>
+public sealed class ShellLocationTests
+{
+    private static readonly StockBranchSummary Depo = new(Guid.NewGuid(), "DEPO1", "Depo");
+
+    private static readonly StockBranchSummary Magaza = new(Guid.NewGuid(), "MAGAZA", "Mağaza");
+
+    [Fact]
+    public async Task Signing_out_leaves_nothing_of_the_user_on_screen()
+    {
+        var world = new World { Device = new CurrentDeviceResponse(Guid.NewGuid(), "Tezgâh", Channels.Phone, null) };
+        var shell = world.Shell();
+        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView));
+        Assert.NotEmpty(world.Pending.Rows);
+        Assert.NotNull(shell.DeviceLine);
+
+        shell.Stop();
+
+        Assert.Empty(shell.Branches);
+        Assert.Null(shell.Current);
+        Assert.Null(shell.DeviceLine);
+        Assert.Empty(world.Pending.Rows);
+        Assert.Equal(0, world.Pending.Total);
+        Assert.False(world.Pending.Loaded);
+    }
+
+    [Fact]
+    public async Task Another_user_starts_with_nothing_of_the_first_and_never_reads_with_their_permissions()
+    {
+        var world = new World();
+        var shell = world.Shell();
+        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView, IdentityPermissions.DevicesView));
+        Assert.Contains(world.Pending.Rows, r => r.Source.Key == "cihaz-onay");
+        var gate = new TaskCompletionSource();
+        world.BranchGate = gate;
+
+        var second = shell.StartAsync(User("satis", InventoryPermissions.StockView));
+        Assert.Empty(world.Pending.Rows);
+        Assert.Null(shell.DeviceLine);
+        Assert.Empty(shell.Branches);
+        var devicesBefore = world.DeviceCalls;
+        await world.Pending.RefreshAsync();
+        gate.SetResult();
+        await second;
+        await world.Pending.Idle();
+
+        Assert.Equal(devicesBefore, world.DeviceCalls);
+        Assert.Empty(world.Pending.Rows);
+    }
+
+    [Fact]
+    public async Task A_failed_read_of_the_locations_is_tried_again()
+    {
+        var world = new World { BranchesFail = true };
+        var shell = world.Shell();
+        var user = User("yonetici", InventoryPermissions.StockView);
+        await shell.StartAsync(user);
+        Assert.Empty(shell.Branches);
+
+        world.BranchesFail = false;
+        await shell.StartAsync(user);
+        await shell.StartAsync(user);
+
+        Assert.Equal([Depo, Magaza], shell.Branches);
+        Assert.Equal(2, world.BranchCalls);
+    }
+
+    [Fact]
+    public async Task A_screens_choice_among_the_top_bars_locations_moves_the_counts_and_the_caption()
+    {
+        var world = new World();
+        var shell = world.Shell();
+        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView));
+
+        await world.Location.RememberAsync(Magaza.BranchId);
+        await world.Pending.Idle();
+
+        Assert.Equal(Magaza.BranchId, shell.Current);
+        Assert.Equal("Mağaza (MAGAZA)", shell.Title);
+        Assert.Equal(Magaza.BranchId, world.Pending.BranchId);
+    }
+
+    [Fact]
+    public async Task A_screens_choice_outside_the_top_bars_locations_moves_neither_the_counts_nor_the_caption()
+    {
+        var world = new World();
+        var shell = world.Shell();
+        await shell.StartAsync(User("telefon", InventoryPermissions.CountsView));
+        var calls = world.CountBranches.Count;
+
+        await world.Location.RememberAsync(Depo.BranchId);
+        await world.Pending.Idle();
+
+        Assert.Null(shell.Current);
+        Assert.Equal(ShellLocation.AllLocations, shell.Title);
+        Assert.Null(world.Pending.BranchId);
+        Assert.Equal(calls, world.CountBranches.Count);
+    }
+
+    private static ClaimsPrincipal User(string name, params string[] permissions) =>
+        new(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Name, name), .. permissions.Select(p => new Claim(UserClaims.Permission, p))], "test"));
+
+    private sealed class World
+    {
+        public World()
+        {
+            Pending = new PendingWork(
+                Fake.Of<IReservationsClient>((_, _) => Task.FromResult<object>(ApiResult<ReservationSummary>.Success(new(0, 0)))),
+                Fake.Of<ICountsClient>(Counts),
+                Fake.Of<IIdentityAdminClient>(Devices),
+                Fake.Of<IEquivalenceClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")));
+            Location = new LocationPreference(new NoStorage(), new DeviceOnly(this));
+        }
+
+        public PendingWork Pending { get; }
+
+        public LocationPreference Location { get; }
+
+        public CurrentDeviceResponse Device { get; set; } = new(null, null, Channels.None, null);
+
+        public bool BranchesFail { get; set; }
+
+        public TaskCompletionSource? BranchGate { get; set; }
+
+        public int BranchCalls { get; private set; }
+
+        public int DeviceCalls { get; private set; }
+
+        public List<Guid?> CountBranches { get; } = [];
+
+        public ShellLocation Shell() => new(Fake.Of<IStockClient>(Branches), Location, Pending, new DeviceOnly(this));
+
+        private async Task<object> Branches(string method, object?[] args)
+        {
+            Assert.Equal(nameof(IStockClient.GetStockBranchesAsync), method);
+            BranchCalls++;
+            if (BranchGate is { } gate)
+            {
+                BranchGate = null;
+                await gate.Task;
+            }
+
+            return BranchesFail
+                ? ApiResult<IReadOnlyList<StockBranchSummary>>.Failed(["Sunucuya ulaşılamadı."])
+                : ApiResult<IReadOnlyList<StockBranchSummary>>.Success([Depo, Magaza]);
+        }
+
+        private async Task<object> Counts(string method, object?[] args)
+        {
+            CountBranches.Add((Guid?)args[0]);
+            await Task.Yield();
+            return ApiResult<CountSummary>.Success(new CountSummary(Open: 2, PendingApproval: 0, Stale: 0));
+        }
+
+        private async Task<object> Devices(string method, object?[] args)
+        {
+            DeviceCalls++;
+            await Task.Yield();
+            IReadOnlyList<RegisteredDeviceSummary> devices =
+                [new(Guid.NewGuid(), null, Channels.None, null, DeviceStatus.Pending, true, [], null, null, DateTimeOffset.UtcNow, null, null)];
+            return ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success(devices);
+        }
+
+        private sealed class DeviceOnly(World world) : ISearchClient
+        {
+            public Task<ApiResult<CurrentDeviceResponse>> GetCurrentDeviceAsync() => Task.FromResult(ApiResult<CurrentDeviceResponse>.Success(world.Device));
+
+            public Task<ApiResult<Otomasyon.Modules.Catalog.Contracts.SearchResponse>> SearchAsync(SearchQuery query, CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException();
+
+            public Task<ApiResult<Otomasyon.Modules.Catalog.Contracts.SearchResolveResult>> ResolveAsync(string code, CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException();
+
+            public Task<ApiResult<Otomasyon.Modules.Catalog.Contracts.ProductSummary>> GetProductAsync(Guid id) => throw new NotSupportedException();
+        }
+    }
+
+    private sealed class NoStorage : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, args);
+    }
+}
