@@ -74,6 +74,41 @@ public sealed class UserFavoritesTests(OtomasyonApiFactory factory) : IClassFixt
         Assert.DoesNotContain(new FavoriteItem(FavoriteKind.Screen, "ekran-25"), items);
     }
 
+    [Fact]
+    public async Task Stars_added_at_once_at_23_never_go_past_24()
+    {
+        using var client = await UserAsync("fav.yaris");
+        for (var i = 1; i < FavoriteRules.MaxPerKind; i++)
+        {
+            await PutOkAsync(client, "screen", $"ekran-{i}");
+        }
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => client.PutAsync($"/api/me/favorites/screen/yaris-{i}", null, Ct)));
+
+        Assert.Single(answers, a => a.StatusCode == HttpStatusCode.OK);
+        Assert.All(answers.Where(a => a.StatusCode != HttpStatusCode.OK), a => Assert.Equal(HttpStatusCode.BadRequest, a.StatusCode));
+        Assert.Equal(FavoriteRules.MaxPerKind, (await ListAsync(client)).Count(i => i.Kind == FavoriteKind.Screen));
+        foreach (var answer in answers)
+        {
+            answer.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task The_same_star_added_at_once_from_several_devices_is_one_row()
+    {
+        using var client = await UserAsync("fav.ayni.anda");
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => client.PutAsync("/api/me/favorites/screen/urun-ara", null, Ct)));
+
+        Assert.All(answers, a => Assert.Equal(HttpStatusCode.OK, a.StatusCode));
+        Assert.Equal([new FavoriteItem(FavoriteKind.Screen, "urun-ara")], await ListAsync(client));
+        foreach (var answer in answers)
+        {
+            answer.Dispose();
+        }
+    }
+
     [Theory]
     [InlineData("page", "stok-durumu")]
     [InlineData("1", "stok-durumu")]
@@ -96,6 +131,10 @@ public sealed class UserFavoritesTests(OtomasyonApiFactory factory) : IClassFixt
     [InlineData("stok%20durumu")]
     [InlineData("stok-durumu%0A")]
     [InlineData("ı")]
+    [InlineData("-")]
+    [InlineData("---")]
+    [InlineData("-stok")]
+    [InlineData("stok-")]
     public async Task A_key_outside_the_catalog_alphabet_is_refused(string key)
     {
         using var client = await UserAsync($"fav.anahtar.{Math.Abs(key.GetHashCode(StringComparison.Ordinal)) % 100000}");

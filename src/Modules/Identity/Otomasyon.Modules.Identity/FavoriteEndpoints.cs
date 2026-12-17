@@ -54,7 +54,13 @@ internal static class FavoriteEndpoints
             return refused;
         }
 
-        var existing = await db.UserFavorites.Where(f => f.UserId == userId && f.Kind == favoriteKind).Select(f => f.Key).ToListAsync(cancellationToken);
+        // The count and the insert are one step: the user's rows of this kind are read under an update lock held to the
+        // end of the transaction, so two stars tapped at once on two devices cannot both pass at 23 (review 16b M1).
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var existing = await db.UserFavorites
+            .FromSql($"SELECT * FROM [identity].[UserFavorites] WITH (UPDLOCK, HOLDLOCK) WHERE [UserId] = {userId} AND [Kind] = {(int)favoriteKind}")
+            .Select(f => f.Key)
+            .ToListAsync(cancellationToken);
         if (existing.Contains(key, StringComparer.Ordinal))
         {
             return Results.Ok(new FavoriteItem(favoriteKind, key));
@@ -66,20 +72,8 @@ internal static class FavoriteEndpoints
         }
 
         db.UserFavorites.Add(new UserFavorite { UserId = userId, Kind = favoriteKind, Key = key });
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException)
-        {
-            // The same star tapped on two devices at once: the other request wrote the row, which is what was asked.
-            if (!await db.UserFavorites.AsNoTracking().AnyAsync(
-                f => f.UserId == userId && f.Kind == favoriteKind && f.Key == key, cancellationToken))
-            {
-                throw;
-            }
-        }
-
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return Results.Ok(new FavoriteItem(favoriteKind, key));
     }
 

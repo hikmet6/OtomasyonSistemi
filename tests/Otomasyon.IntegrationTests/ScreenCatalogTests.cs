@@ -32,7 +32,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
 
         Assert.Equal(entries.Count, entries.Select(e => e.Key).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(entries.Count, entries.Select(e => e.Route).Distinct(StringComparer.Ordinal).Count());
-        Assert.All(entries, e => Assert.Matches("^[a-z0-9-]{1,60}$", e.Key));
+        Assert.All(entries, e => Assert.True(FavoriteRules.IsValidKey(e.Key), $"{e.Key} cannot be stored as a favorite."));
         Assert.All(entries, e => Assert.False(string.IsNullOrWhiteSpace(e.Title)));
     }
 

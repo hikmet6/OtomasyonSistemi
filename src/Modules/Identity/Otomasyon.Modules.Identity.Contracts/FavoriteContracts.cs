@@ -32,7 +32,7 @@ public static partial class FavoriteRules
 
     public const string InvalidKindMessage = "Favori türü geçersiz.";
 
-    /// <summary>A catalog key: lower-case letters, digits and hyphens, at most 60 characters.</summary>
+    /// <summary>A catalog key: lower-case letters, digits and hyphens (not first or last), at most 60 characters.</summary>
     public static bool IsValidKey(string? key) => key is not null && KeyPattern().IsMatch(key);
 
     /// <summary>The kind as written in the address: <c>screen</c> or <c>report</c>.</summary>
@@ -50,7 +50,7 @@ public static partial class FavoriteRules
         return known;
     }
 
-    // \z, not $: "$" would also take a key ending in a line break.
-    [GeneratedRegex(@"^[a-z0-9-]{1,60}\z", RegexOptions.CultureInvariant)]
+    // \z, not $: "$" would also take a key ending in a line break. A key starts and ends with a letter or digit.
+    [GeneratedRegex(@"^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?\z", RegexOptions.CultureInvariant)]
     private static partial Regex KeyPattern();
 }
