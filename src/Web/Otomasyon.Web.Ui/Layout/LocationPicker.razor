@@ -10,7 +10,16 @@
             <MudButton Color="Color.Inherit" StartIcon="@Icons.Material.Filled.Store" EndIcon="@Icons.Material.Filled.ArrowDropDown"
                        Class="location-picker" title="Açılan ekranlar bu lokasyonla başlar" aria-label="@($"Lokasyon: {Shell.Title}")"
                        OnClick="@(e => menu.ToggleAsync(e))">
-                @(Compact ? Shell.ShortTitle : Shell.Title)
+                @if (Compact)
+                {
+                    <span class="location-picker-text location-picker-code">@Shell.ShortTitle</span>
+                }
+                else
+                {
+                    @* The full name on a wide screen; the code where the search needs the room (browser check B-5). *@
+                    <span class="location-picker-text location-picker-long">@Shell.Title</span>
+                    <span class="location-picker-text location-picker-short">@Shell.ShortTitle</span>
+                }
             </MudButton>
         </ActivatorContent>
         <ChildContent>

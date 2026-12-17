@@ -343,7 +343,8 @@ code {
 }
 
 .home-tile-title {
-    overflow-wrap: anywhere;
+    /* Whole words: a word breaks only when it alone is wider than the tile (browser check B-4). */
+    overflow-wrap: break-word;
     font-weight: 500;
 }
 
@@ -380,12 +381,15 @@ code {
 }
 
 .topbar-search {
-    flex: 0 1 480px;
-    min-width: 0;
+    flex: 1 1 480px;
+    /* The search keeps a usable width next to the location and the user name (browser check B-5). */
+    min-width: 220px;
+    max-width: 480px;
 }
 
 .topbar-search-open {
     flex: 1 1 auto;
+    max-width: none;
 }
 
 .topbar-search .mud-input.mud-input-outlined {
@@ -416,6 +420,36 @@ code {
 .location-picker {
     text-transform: none;
     white-space: nowrap;
+}
+
+/* The location button: the full name on a wide screen, the code below 1280 px and on a phone; a long one ends in an
+   ellipsis and the drop-down arrow stays (fix round N-1, browser check B-5). */
+.location-picker-text {
+    display: inline-block;
+    max-width: 16em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+
+.location-picker-code,
+.location-picker-short {
+    max-width: 7.5em;
+}
+
+.location-picker-short {
+    display: none;
+}
+
+@media (max-width: 1279.98px) {
+    .location-picker-long {
+        display: none;
+    }
+
+    .location-picker-short {
+        display: inline-block;
+    }
 }
 
 .bell-line {
@@ -586,12 +620,6 @@ code {
     .app-content {
         padding-left: max(16px, env(safe-area-inset-left));
         padding-right: max(16px, env(safe-area-inset-right));
-    }
-
-    .location-picker .mud-button-label {
-        max-width: 7.5em;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
 }
 
