@@ -68,6 +68,44 @@ public sealed class ShellLocationTests
     }
 
     [Fact]
+    public async Task Renders_during_a_start_ask_each_endpoint_once()
+    {
+        var gate = new TaskCompletionSource();
+        var world = new World { BranchGate = gate };
+        var shell = world.Shell();
+        var user = User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView);
+
+        var starts = Enumerable.Range(0, 7).Select(_ => shell.StartAsync(user)).ToList();
+        gate.SetResult();
+        await Task.WhenAll(starts);
+        await shell.StartAsync(user);
+
+        Assert.Equal(1, world.BranchCalls);
+        Assert.Equal(1, world.CurrentDeviceCalls);
+        Assert.Equal([Depo, Magaza], shell.Branches);
+    }
+
+    [Fact]
+    public async Task A_start_whose_user_signed_out_meanwhile_changes_nothing()
+    {
+        var gate = new TaskCompletionSource();
+        var world = new World { BranchGate = gate, Device = new CurrentDeviceResponse(Guid.NewGuid(), "Tezgâh", Channels.Phone, null) };
+        var shell = world.Shell();
+        var first = shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView, IdentityPermissions.DevicesView));
+
+        shell.Stop();
+        world.Device = new CurrentDeviceResponse(Guid.NewGuid(), "Depo telefonu", Channels.Phone, null);
+        await shell.StartAsync(User("satis", InventoryPermissions.StockView, InventoryPermissions.CountsView));
+        gate.SetResult();
+        await first;
+        await world.Pending.RefreshAsync();
+
+        Assert.Equal("Cihaz: Depo telefonu · Telefon", shell.DeviceLine);
+        Assert.Equal(0, world.DeviceCalls);
+        Assert.Equal(["sayim-acik"], world.Pending.Rows.Select(r => r.Source.Key));
+    }
+
+    [Fact]
     public async Task A_failed_read_of_the_locations_is_tried_again()
     {
         var world = new World { BranchesFail = true };
@@ -146,6 +184,9 @@ public sealed class ShellLocationTests
 
         public int DeviceCalls { get; private set; }
 
+        public int CurrentDeviceCalls { get; private set; }
+
+
         public List<Guid?> CountBranches { get; } = [];
 
         public ShellLocation Shell() => new(Fake.Of<IStockClient>(Branches), Location, Pending, new DeviceOnly(this));
@@ -183,7 +224,11 @@ public sealed class ShellLocationTests
 
         private sealed class DeviceOnly(World world) : ISearchClient
         {
-            public Task<ApiResult<CurrentDeviceResponse>> GetCurrentDeviceAsync() => Task.FromResult(ApiResult<CurrentDeviceResponse>.Success(world.Device));
+            public Task<ApiResult<CurrentDeviceResponse>> GetCurrentDeviceAsync()
+            {
+                world.CurrentDeviceCalls++;
+                return Task.FromResult(ApiResult<CurrentDeviceResponse>.Success(world.Device));
+            }
 
             public Task<ApiResult<Otomasyon.Modules.Catalog.Contracts.SearchResponse>> SearchAsync(SearchQuery query, CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException();

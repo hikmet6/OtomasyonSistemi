@@ -1,4 +1,6 @@
 using Microsoft.JSInterop;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Search;
 
@@ -15,9 +17,10 @@ public sealed class LocationPreference(IJSRuntime js, ISearchClient search)
 
     /// <summary>
     /// The starting location among the visible ones; null for all locations. A screen that needs one location (a stock
-    /// form, <paramref name="allowAll"/> false) passes over "all locations" to the device's location (browser check B2).
+    /// form, <paramref name="allowAll"/> false) passes over "all locations" to the device's location (browser check B2). A caller that
+    /// already asks for the device passes that call as <paramref name="device"/>, so it is asked once (review 16b B-3).
     /// </summary>
-    public async Task<Guid?> InitialAsync(IReadOnlyCollection<Guid> visible, bool allowAll = true)
+    public async Task<Guid?> InitialAsync(IReadOnlyCollection<Guid> visible, bool allowAll = true, Task<ApiResult<CurrentDeviceResponse>>? device = null)
     {
         var stored = await ReadAsync();
         if (stored == None && allowAll)
@@ -30,8 +33,8 @@ public sealed class LocationPreference(IJSRuntime js, ISearchClient search)
             return chosen;
         }
 
-        var device = await search.GetCurrentDeviceAsync();
-        return device.Value?.BranchId is { } branch && visible.Contains(branch) ? branch : null;
+        var current = await (device ?? search.GetCurrentDeviceAsync());
+        return current.Value?.BranchId is { } branch && visible.Contains(branch) ? branch : null;
     }
 
     /// <summary>

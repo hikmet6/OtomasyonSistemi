@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Auth;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Pending;
 using Otomasyon.Web.Ui.Search;
@@ -24,6 +26,10 @@ public sealed class ShellLocation
     private readonly ISearchClient search;
     private string? startedFor;
     private bool branchesRead;
+    private Task? starting;
+
+    // Moves on whenever the user is forgotten: a start or retry of an earlier turn changes nothing (fix round M-4).
+    private int generation;
 
     public ShellLocation(IStockClient stock, LocationPreference location, PendingWork pending, ISearchClient search)
     {
@@ -55,42 +61,33 @@ public sealed class ShellLocation
     /// <summary>
     /// Reads the user's locations and the starting one, and starts Bekleyen İşler, once per signed-in user (a browser tab
     /// keeps its services across sign-outs). Another user starts afresh: the previous one's counts, locations and device
-    /// line are gone before anything is read. A failed read of the locations is tried again on the next call.
+    /// line are gone before anything is read. A failed read of the locations is tried again on the next call. Calls while a
+    /// start or a retry is on its way share it, so the layout's renders ask each endpoint once (review 16b B-3); a start
+    /// whose user signed out meanwhile stops at its next step and changes nothing (fix round M-4).
     /// </summary>
-    public async Task StartAsync(ClaimsPrincipal user)
+    public Task StartAsync(ClaimsPrincipal user)
     {
         var who = user.Identity?.Name;
         if (who is null)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         if (who == startedFor)
         {
-            if (!branchesRead && user.HasPermission(InventoryPermissions.StockView) && await ReadBranchesAsync())
+            if (starting is { IsCompleted: false })
             {
-                Changed?.Invoke();
-                await pending.SetBranchAsync(Current);
+                return starting;
             }
 
-            return;
+            return branchesRead || !user.HasPermission(InventoryPermissions.StockView)
+                ? Task.CompletedTask
+                : starting = RetryAsync(generation);
         }
 
         Forget();
         startedFor = who;
-        var device = search.GetCurrentDeviceAsync();
-        if (user.HasPermission(InventoryPermissions.StockView))
-        {
-            await ReadBranchesAsync();
-        }
-        else
-        {
-            branchesRead = true;
-        }
-
-        DeviceLine = ShellTexts.DeviceLine((await device).Value);
-        Changed?.Invoke();
-        await pending.UseAsync(user.HasPermission, Current);
+        return starting = BeginAsync(user, generation);
     }
 
     /// <summary>Forgets the user (signed out): the next one starts afresh, and nothing of this one stays on screen.</summary>
@@ -108,9 +105,43 @@ public sealed class ShellLocation
     /// <summary>A choice in the top bar: remembered for the screens, and followed by Bekleyen İşler.</summary>
     public Task ChooseAsync(Guid? branchId) => location.RememberAsync(branchId);
 
+    private async Task BeginAsync(ClaimsPrincipal user, int turn)
+    {
+        var device = search.GetCurrentDeviceAsync();
+        if (user.HasPermission(InventoryPermissions.StockView))
+        {
+            await ReadBranchesAsync(turn, device);
+        }
+        else
+        {
+            branchesRead = true;
+        }
+
+        var line = ShellTexts.DeviceLine((await device).Value);
+        if (turn != generation)
+        {
+            return;
+        }
+
+        DeviceLine = line;
+        Changed?.Invoke();
+        await pending.UseAsync(user.HasPermission, Current);
+    }
+
+    private async Task RetryAsync(int turn)
+    {
+        if (await ReadBranchesAsync(turn, null) && turn == generation)
+        {
+            Changed?.Invoke();
+            await pending.SetBranchAsync(Current);
+        }
+    }
+
     private void Forget()
     {
+        generation++;
         startedFor = null;
+        starting = null;
         branchesRead = false;
         Branches = [];
         Current = null;
@@ -118,17 +149,23 @@ public sealed class ShellLocation
         pending.Reset();
     }
 
-    private async Task<bool> ReadBranchesAsync()
+    private async Task<bool> ReadBranchesAsync(int turn, Task<ApiResult<CurrentDeviceResponse>>? device)
     {
-        var who = startedFor;
         var list = await stock.GetStockBranchesAsync();
-        if (who != startedFor || !list.Succeeded)
+        if (turn != generation || !list.Succeeded)
         {
             return false;
         }
 
-        Branches = [.. list.Value!];
-        Current = await location.InitialAsync([.. Branches.Select(b => b.BranchId)]);
+        IReadOnlyList<StockBranchSummary> branches = [.. list.Value!];
+        var current = await location.InitialAsync([.. branches.Select(b => b.BranchId)], device: device);
+        if (turn != generation)
+        {
+            return false;
+        }
+
+        Branches = branches;
+        Current = current;
         branchesRead = true;
         return true;
     }
