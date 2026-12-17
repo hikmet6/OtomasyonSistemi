@@ -12,9 +12,9 @@ namespace Otomasyon.IntegrationTests;
 /// </summary>
 public sealed partial class PwaManifestTests
 {
-    private static readonly string Root = FindRoot();
+    private static readonly string Root = RepoFiles.Root;
 
-    private static readonly string WebRoot = Path.Combine(Root, "src", "Web", "Otomasyon.Web.Client", "wwwroot");
+    private static readonly string WebRoot = RepoFiles.WebRoot;
 
     [Fact]
     public void The_manifest_keeps_its_id_and_names_the_app_in_turkish()
@@ -106,8 +106,30 @@ public sealed partial class PwaManifestTests
         Assert.Contains("Yeni sürüm hazır", script, StringComparison.Ordinal);
         Assert.Contains("updatefound", script, StringComparison.Ordinal);
         Assert.Contains("postMessage('skipWaiting')", script, StringComparison.Ordinal);
-        Assert.Contains("event.data === 'skipWaiting'", worker, StringComparison.Ordinal);
         Assert.Single(Regex.Matches(worker, @"skipWaiting\(\)"));
+        Assert.Matches(SkipWaitingOnlyOnTheMessage(), worker);
+    }
+
+    [Fact]
+    public void Another_tab_that_took_the_new_version_leaves_a_reload_offer_here()
+    {
+        var script = File.ReadAllText(Path.Combine(WebRoot, "js", "pwa.js"));
+        var change = script[script.IndexOf("addEventListener('controllerchange'", StringComparison.Ordinal)..];
+
+        Assert.Matches(@"if \(reloading\) \{\s*window\.location\.reload\(\);\s*\} else \{", change);
+        Assert.Contains("Yeni sürüm etkin", change, StringComparison.Ordinal);
+        Assert.Contains("registration.update()", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_manifest_and_the_page_have_the_same_theme_colour()
+    {
+        using var manifest = Manifest();
+        var html = File.ReadAllText(Path.Combine(WebRoot, "index.html"));
+
+        var meta = Regex.Match(html, "<meta name=\"theme-color\" content=\"(?<color>#[0-9a-fA-F]{6})\"");
+        Assert.True(meta.Success, "index.html has no theme-color.");
+        Assert.Equal(manifest.RootElement.GetProperty("theme_color").GetString(), meta.Groups["color"].Value, ignoreCase: true);
     }
 
     [Fact]
@@ -115,11 +137,12 @@ public sealed partial class PwaManifestTests
     {
         var worker = File.ReadAllText(Path.Combine(WebRoot, "service-worker.published.js"));
         var fetch = worker[worker.IndexOf("async function onFetch", StringComparison.Ordinal)..];
-        var apiCheck = fetch.IndexOf("'/api/'", StringComparison.Ordinal);
+        var check = ApiToTheNetwork().Match(fetch);
 
-        Assert.True(apiCheck >= 0, "onFetch must send every /api/ request to the network.");
-        Assert.True(apiCheck < fetch.IndexOf("index.html", StringComparison.Ordinal), "the /api/ check must come before the index.html fallback.");
-        Assert.True(apiCheck < fetch.IndexOf("cache.match", StringComparison.Ordinal), "the /api/ check must come before the cache.");
+        Assert.True(check.Success, "onFetch must return fetch(event.request) for /api and /api/... in any case.");
+        Assert.Contains("const path = address.pathname.toLowerCase();", fetch[..check.Index], StringComparison.Ordinal);
+        Assert.True(check.Index < fetch.IndexOf("index.html", StringComparison.Ordinal), "the /api check must come before the index.html fallback.");
+        Assert.True(check.Index < fetch.IndexOf("cache.match", StringComparison.Ordinal), "the /api check must come before the cache.");
         Assert.DoesNotContain("cache.put", worker, StringComparison.Ordinal);
         Assert.Single(Regex.Matches(worker, @"cache\.addAll\(assetsRequests\)"));
         Assert.Contains("integrity: asset.hash", worker, StringComparison.Ordinal);
@@ -156,18 +179,11 @@ public sealed partial class PwaManifestTests
         return (BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16, 4)), BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20, 4)));
     }
 
-    private static string FindRoot()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "Otomasyon.slnx")))
-            {
-                return dir.FullName;
-            }
-        }
+    [GeneratedRegex(@"if \(address\.origin === self\.origin && \(path === '/api' \|\| path\.startsWith\('/api/'\)\)\) \{\s*return fetch\(event\.request\);\s*\}")]
+    private static partial Regex ApiToTheNetwork();
 
-        throw new InvalidOperationException("The repository root (Otomasyon.slnx) was not found above the test's folder.");
-    }
+    [GeneratedRegex(@"self\.addEventListener\('message', event => \{\s*if \(event\.data === 'skipWaiting'\) \{\s*self\.skipWaiting\(\);\s*\}\s*\}\);")]
+    private static partial Regex SkipWaitingOnlyOnTheMessage();
 
     [GeneratedRegex("<link[^>]*\\bhref=\"(?<href>[^\"]+)\"")]
     private static partial Regex LinkHref();

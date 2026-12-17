@@ -46,9 +46,11 @@ async function onActivate(event) {
 
 async function onFetch(event) {
     // The API always goes to the network, a navigation to it included, never to the cache nor to the app's page (issue
-    // 16b, K12 d): its answers are live data, and a stale or rewritten one would look like a working call.
+    // 16b, K12 d): its answers are live data, and a stale or rewritten one would look like a working call. "/api" itself
+    // and any capitals ("/API/...") too, as the server's routes ignore case (review 16b platform N1).
     const address = new URL(event.request.url);
-    if (address.origin === self.origin && address.pathname.startsWith('/api/')) {
+    const path = address.pathname.toLowerCase();
+    if (address.origin === self.origin && (path === '/api' || path.startsWith('/api/'))) {
         return fetch(event.request);
     }
 
