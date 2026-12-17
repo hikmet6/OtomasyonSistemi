@@ -8,7 +8,8 @@
     <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" aria-label="Lokasyon seç">
         <ActivatorContent Context="menu">
             <MudButton Color="Color.Inherit" StartIcon="@Icons.Material.Filled.Store" EndIcon="@Icons.Material.Filled.ArrowDropDown"
-                       Class="location-picker" title="Açılan ekranlar bu lokasyonla başlar" OnClick="@(e => menu.ToggleAsync(e))">
+                       Class="location-picker" title="Açılan ekranlar bu lokasyonla başlar" aria-label="@($"Lokasyon: {Shell.Title}")"
+                       OnClick="@(e => menu.ToggleAsync(e))">
                 @(Compact ? Shell.ShortTitle : Shell.Title)
             </MudButton>
         </ActivatorContent>

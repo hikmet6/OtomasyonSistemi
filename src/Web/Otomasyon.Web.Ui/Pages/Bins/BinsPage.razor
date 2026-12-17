@@ -144,7 +144,7 @@
         @if (CanChange(auth.User) && isPhone)
         {
             <MudFab Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Label="Yeni raf" OnClick="CreateAsync"
-                    Style="position: fixed; right: 16px; bottom: 16px; z-index: 10;" />
+                    Class="phone-fab" />
         }
     }
 </AuthorizeView>

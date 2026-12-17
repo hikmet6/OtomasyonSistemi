@@ -24,11 +24,13 @@ The `.wasm` hash equals the package's own `ZXING_WASM_SHA256`. The files keep th
 ## Licences
 
 - zxing-wasm: MIT, `LICENSE` here.
-- zxing-cpp, compiled into `zxing_reader.wasm`: Apache License 2.0 (https://github.com/zxing-cpp/zxing-cpp/blob/master/LICENSE).
-  The npm package does not ship that file, so it is not here yet; add it as `LICENSE-zxing-cpp` from the zxing-cpp
-  repository at the commit above.
+- zxing-cpp, compiled into `zxing_reader.wasm`: Apache License 2.0, `LICENSE-zxing-cpp` here. The npm package does not
+  ship that file; it was taken on 2026-12-17 from
+  https://raw.githubusercontent.com/zxing-cpp/zxing-cpp/16f1d281f280700abb73ea14b16f6af197a98a09/LICENSE
+  (SHA-256 `c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08`). zxing-cpp has no NOTICE file at that commit.
 
 ## Updating
 
 Download the new tarball from the registry into an empty folder, check its integrity against the registry, copy the same
-four files, and update the version, the dates and every hash above.
+four files, take zxing-cpp's `LICENSE` at the new `ZXING_CPP_COMMIT` (five files in all), and update the version, the
+dates and every hash above.

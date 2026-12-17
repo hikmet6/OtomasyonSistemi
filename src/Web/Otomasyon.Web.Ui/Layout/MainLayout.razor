@@ -13,7 +13,7 @@
 
 <AuthorizeView>
     <Authorized Context="auth">
-        <MudLayout>
+        <MudLayout Class="@(narrow ? "has-bottom-bar" : null)">
             @* The top bar (issue 16b, K6): search, location, bell and the user menu. Below the md breakpoint the search is an
                icon that opens the field over the bar, and the location shows its code only. *@
             <MudHidden Breakpoint="Breakpoint.SmAndDown" @bind-Hidden="narrow" />
@@ -79,8 +79,8 @@
             <MudDrawer @bind-Open="drawerOpen" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md" Elevation="1">
                 <NavMenu />
             </MudDrawer>
-            <MudMainContent Class="@(narrow ? "has-bottom-bar" : null)">
-                <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="my-4">
+            <MudMainContent>
+                <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="my-4 app-content">
                     @Body
                 </MudContainer>
             </MudMainContent>
@@ -133,6 +133,13 @@
     /// <summary>Bekleyen İşler is read again on navigation when its last read is older than a minute (17 pushes it live).</summary>
     private void Navigated(object? sender, LocationChangedEventArgs args)
     {
+        if (searchOpen)
+        {
+            // The phone's search field closes on the next page, whichever way the user got there.
+            searchOpen = false;
+            Redraw();
+        }
+
         if (Pending.Loaded && Pending.ReadAt is { } read && DateTimeOffset.UtcNow - read > TimeSpan.FromMinutes(1))
         {
             _ = Pending.RefreshAsync();

@@ -417,16 +417,20 @@ code {
     min-width: 240px;
 }
 
-/* The phone's bottom bar (issue 16b, K7): fixed to the bottom above the home indicator; the page keeps room for it. */
+/* The phone's bottom bar (issue 16b, K7): fixed to the bottom above the home indicator. It sits under the popover
+   layer (dropdowns and menus open over it) and under the open drawer and its overlay, which close the drawer on a
+   tap. Every fixed or sticky bottom element keeps clear of it through --app-bottom-space. */
 .bottom-bar {
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: calc(var(--mud-zindex-appbar) + 1);
+    z-index: calc(var(--mud-zindex-popover) - 1);
     display: flex;
     justify-content: space-around;
     padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
 }
 
 .bottom-bar-button {
@@ -443,10 +447,6 @@ code {
     gap: 2px;
     font-size: 0.75rem;
     line-height: 1;
-}
-
-.has-bottom-bar {
-    padding-bottom: calc(56px + env(safe-area-inset-bottom));
 }
 
 /* Tara (issue 16b): the camera picture, and "Fotoğraftan oku" as a button over a hidden file input. */
@@ -518,7 +518,7 @@ code {
     position: fixed;
     left: 50%;
     transform: translateX(-50%);
-    bottom: calc(72px + env(safe-area-inset-bottom));
+    bottom: calc(16px + var(--app-bottom-space, 0px));
     z-index: 2000;
     padding: 10px 16px;
     border-radius: 4px;
@@ -538,4 +538,60 @@ code {
     text-transform: uppercase;
     cursor: pointer;
     padding: 0 0 0 4px;
+}
+
+/* The room the bottom bar takes (issue 16b fix round): set on the layout while the bar is shown, and on the root for
+   the elements outside the layout (Blazor's error strip, the new-version strip) where the browser supports :has(). */
+.has-bottom-bar {
+    --app-bottom-space: calc(56px + env(safe-area-inset-bottom));
+}
+
+:root:has(.bottom-bar) {
+    --app-bottom-space: calc(56px + env(safe-area-inset-bottom));
+}
+
+.has-bottom-bar .mud-main-content {
+    padding-bottom: var(--app-bottom-space);
+}
+
+.has-bottom-bar .count-bar {
+    bottom: var(--app-bottom-space);
+}
+
+#blazor-error-ui {
+    bottom: var(--app-bottom-space, 0px);
+}
+
+/* Raflar's "Yeni raf" button on a phone. */
+.phone-fab {
+    position: fixed;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: calc(16px + var(--app-bottom-space, 0px));
+    z-index: 10;
+}
+
+/* Landscape on a notched phone: viewport-fit=cover lets the page run under the notch, so the bars and the content keep
+   the side safe areas. The top bar drops its title below 600 px so the location, the bell and the account button fit. */
+@media (max-width: 959.98px) {
+    .mud-appbar .mud-toolbar {
+        padding-left: max(16px, env(safe-area-inset-left));
+        padding-right: max(16px, env(safe-area-inset-right));
+    }
+
+    .app-content {
+        padding-left: max(16px, env(safe-area-inset-left));
+        padding-right: max(16px, env(safe-area-inset-right));
+    }
+
+    .location-picker .mud-button-label {
+        max-width: 7.5em;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+@media (max-width: 599.98px) {
+    .topbar-title {
+        display: none;
+    }
 }
