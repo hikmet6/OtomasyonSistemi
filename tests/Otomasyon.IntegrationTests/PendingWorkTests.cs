@@ -36,6 +36,44 @@ public sealed class PendingWorkTests
         Assert.Equal(0, pending.Total);
     }
 
+    public static TheoryData<string, string[], string> SourcePermissions => new()
+    {
+        { "sayim-onay", [InventoryPermissions.CountsView, InventoryPermissions.CountsApprove], "counts" },
+        { "ayirma-suresi-dolan", [InventoryPermissions.ReservationsView], "reservations" },
+        { "sayim-acik", [InventoryPermissions.CountsView], "counts" },
+        { "sayim-bayat", [InventoryPermissions.CountsView], "counts" },
+        { "cihaz-onay", [IdentityPermissions.DevicesView], "devices" },
+        { "tanimsiz-ek", [CatalogPermissions.EquivalenceView], "affixes" },
+    };
+
+    [Theory]
+    [MemberData(nameof(SourcePermissions))]
+    public async Task Each_source_needs_exactly_its_permissions_and_asks_only_its_endpoint(string key, string[] permissions, string endpoint)
+    {
+        Assert.Equal(permissions.Order(), PendingWork.Sources.Single(s => s.Key == key).Permissions.Order());
+
+        var world = new World { Reservations = new(1, 1), Counts = new(1, 1, 1), PendingDevices = 1, UndefinedAffixes = 1 };
+        var pending = world.Pending();
+        await pending.UseAsync(permissions.Contains, Depo);
+
+        Assert.Contains(pending.Rows, r => r.Source.Key == key);
+        Assert.Equal([endpoint], world.Endpoints.Distinct());
+        foreach (var left in permissions)
+        {
+            var without = world.Pending();
+            await without.UseAsync(p => p != left && permissions.Contains(p), Depo);
+            Assert.DoesNotContain(without.Rows, r => r.Source.Key == key);
+        }
+    }
+
+    [Fact]
+    public void Counts_are_written_the_turkish_way()
+    {
+        Assert.Equal("1.250", PendingTexts.CountText(new PendingCount(1250)));
+        Assert.Equal("12", PendingTexts.CountText(new PendingCount(12)));
+        Assert.Equal("500+", PendingTexts.CountText(new PendingCount(500, Capped: true)));
+    }
+
     [Fact]
     public async Task Rows_with_nothing_waiting_are_left_out()
     {
@@ -328,6 +366,9 @@ public sealed class PendingWorkTests
 
         public List<Guid?> CountBranches { get; } = [];
 
+        /// <summary>The endpoint of every call, in order: reservations, counts, devices, affixes.</summary>
+        public List<string> Endpoints { get; } = [];
+
         public int Calls { get; private set; }
 
         public void ReleaseFirst() => held?.SetResult();
@@ -341,6 +382,7 @@ public sealed class PendingWorkTests
         private async Task<object> Reservation(string method, object?[] args)
         {
             Assert.Equal(nameof(IReservationsClient.GetSummaryAsync), method);
+            Endpoints.Add("reservations");
             Calls++;
             ReservationBranches.Add((Guid?)args[0]);
             await Task.Yield();
@@ -352,6 +394,7 @@ public sealed class PendingWorkTests
         private async Task<object> Count(string method, object?[] args)
         {
             Assert.Equal(nameof(ICountsClient.GetSummaryAsync), method);
+            Endpoints.Add("counts");
             Calls++;
             var branch = (Guid?)args[0];
             CountBranches.Add(branch);
@@ -372,6 +415,7 @@ public sealed class PendingWorkTests
         private async Task<object> Devices(string method, object?[] args)
         {
             Assert.Equal(nameof(IIdentityAdminClient.GetDevicesAsync), method);
+            Endpoints.Add("devices");
             Calls++;
             await Task.Yield();
             if (DevicesForbidden)
@@ -391,6 +435,7 @@ public sealed class PendingWorkTests
         private async Task<object> Affixes(string method, object?[] args)
         {
             Assert.Equal(nameof(IEquivalenceClient.GetUndefinedAffixesAsync), method);
+            Endpoints.Add("affixes");
             Calls++;
             await Task.Yield();
             IReadOnlyList<UndefinedAffix> rows = [.. Enumerable.Range(0, UndefinedAffixes).Select(_ => (UndefinedAffix)null!)];
