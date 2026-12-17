@@ -135,3 +135,5 @@ GLOSSARY: Hareket, Muhafaza Durumu, Alan
 - **Devirler.**
   - 18'e veritabanı ayarları eklendi: `db_owner`, açık işlemler, `READ_COMMITTED_SNAPSHOT`, geri dönüş sırası.
   - T2'ye kopya kurallar eklendi (yukarıda).
+
+**2026-12-17 — 16b'den.** Liste/Ayrıntılı ortak bileşene (`ListModeSwitch`) çıktı (16b); seçim adreste yine yok.

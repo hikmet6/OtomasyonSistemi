@@ -94,7 +94,7 @@ Bir **Lokasyon** içinde kodla adreslenen stok yeri (ör. `AB01`).
 _Avoid_: göz, adres, shelf
 
 **Raf Etiketi** (Bin label):
-Bir **Raf**'ı ya da **Alan**'ı gösteren, QR'lı basılı etiket. QR içeriği `B:<lokasyon kodu>:<raf kodu>` (ör. `B:MAGAZA:AB01`); üzerinde lokasyon kodu ve büyük harfle raf kodu yazar. **Yoldaki** sanal olduğundan etiketi yoktur.
+Bir **Raf**'ı ya da **Alan**'ı gösteren, QR'lı basılı etiket. QR içeriği `B:<lokasyon kodu>:<raf kodu>` (ör. `B:MAGAZA:AB01`); üzerinde lokasyon kodu ve büyük harfle raf kodu yazar. **Yoldaki** sanal olduğundan etiketi yoktur. **Tara** bu etiketi okutunca rafın içeriğini **Raf Sorgula**'da açar.
 _Avoid_: barkod, raf barkodu
 
 **Alan** (Area):
@@ -247,6 +247,24 @@ _Avoid_: önizleme, simülasyon
 **Açılış Tarihi** (Opening date):
 Açılış stoğu dosyasında **Giriş Tarihi** hücresi boş satırlara yazılan giriş tarihi. Excel ekranında seçilir, varsayılanı bugündür (İstanbul), gelecekte olamaz. Yarıda kalan bir aktarım aynı dosyayla tamamlanırken yazılmış parçaların açılış tarihi geçer (ADR 0012).
 
+## Ekranlar
+
+**Kutucuk** (Tile):
+Ana sayfada bir ekrana (ya da rapora) giden, simge ve adı olan bağlantı; ekran kataloğundan üretilir, yetkisi olmayan kullanıcıda görünmez ve yıldızıyla **Favori Ekran** ya da **Favori Rapor**'a eklenir. Kutucuklar Stok, Depo işlemleri, Müşteri, Eşdeğerlik, Tanımlar ve Sistem gruplarında durur; soldaki menü aynı katalogdan üretilir.
+_Avoid_: kısayol, widget
+
+**Favori Ekran / Favori Rapor** (Favorite):
+Kullanıcının kutucuktaki yıldızla ana sayfaya sabitlediği ekran ya da rapor; sunucuda kullanıcıya bağlıdır (cihazlar arası aynı), tür başına en çok 24. Kullanıcının artık göremediği (izni alınmış) favori gizlenir ama silinmez ve sınıra sayılır.
+_Avoid_: yer imi, sık kullanılan
+
+**Bekleyen İşler** (Pending work):
+Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, açık ve onay bekleyen sayım, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır.
+_Avoid_: görev listesi, bildirim
+
+**Tara** (Scan):
+Kamerayla (ya da elle yazarak) yalnız raf etiketini, ürün barkodunu veya iç kodu okuyan tek düğme: raf etiketi **Raf Sorgula**'yı, ürün kodu **Ürün Ara** ayrıntısını açar. Belge ya da cari kodu okumaz.
+_Avoid_: tarama ekranı, barkod okuyucu
+
 ## Yetki
 
 **Rol** (Role):
@@ -259,7 +277,7 @@ Bir modüldeki bir özelliğin bir işlemini yapma yetkisi; **Kanal** bazında v
 **Rol**den bağımsız olarak bir kullanıcıya verilen (Ver) ya da ondan alınan (Engelle) **İzin**; Engelle her zaman kazanır.
 
 **Kanal** (Channel):
-Kullanıcının sisteme bağlandığı cihaz türü: Telefon, Bilgisayar veya Masaüstü uygulaması.
+Kullanıcının sisteme bağlandığı cihaz türü: Telefon, Bilgisayar veya Masaüstü uygulaması. Telefon düzeni kanal değil ekran genişliğidir: 375 px'lik bir masaüstü tarayıcı Bilgisayar izinleriyle çalışır; kanalı yalnız sunucu, kayıtlı cihazdan belirler.
 
 **Kayıtlı Cihaz** (Registered device):
 Yönetici onayıyla tanınan ve türü belirlenen cihaz; **Kanal** buradan belirlenir.

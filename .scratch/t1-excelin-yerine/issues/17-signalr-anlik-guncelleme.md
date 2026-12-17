@@ -25,3 +25,9 @@ Blocked by: 10
 **2026-12-15 — 14'ten.** Açılış aktarımı her parça için bir stok yazıldı olayı üretir (`IStockPostedHandler`): 60.000 satırda yaklaşık 120 olay. Canlı güncellemeyi toplu aktarım sırasında birleştirmek ya da bastırmak 17'nin işidir.
 
 **2026-12-16 — 15'ten.** Rapor sayfaları bugün yeniden yükleyerek tazelenir; yazılan bir hareket (`IStockPostedHandler`) Hareket Geçmişi, Stok Durumu ve Raf İçeriği'ni yenilemelidir. 500 satırlık açılış parçası tek harekettir, yani tek olaydır. Geri al da `IStockPosting` yolundan geçtiği için aynı olayı üretir (ters hareket, belge asıl hareketin belgesi).
+
+**2026-12-17 — 16b'den.**
+- **Bağlanma noktaları.** `PendingWork.RefreshAsync()` ve `Changed` olayı 17'nin bağlantı yeridir: 16b'de sayaçlar yalnız sayfa açılışında, lokasyon değişince, "Yenile" ile ve gezintide (son okuma 60 saniyeden eskiyse, `RefreshIfOlderAsync`) okunur. 17 hub'dan `RefreshAsync()`'i çağırır; olayla yenilenecek ekranlar: ana sayfa Bekleyen İşler paneli, zil ve `/gorevler` (üçü aynı `PendingWork` örneğini okur ve `Changed` ile yeniden çizilir).
+- **Sunucuda bildirim tablosu yok.** Bildirim saklama/okundu 17'nin işidir (16b'de zilin rozeti yalnız `PendingWork` toplamıdır; her kaynak kendi uçundan okunur, izni olmayana istek gitmez). Toplu işlemde (örn. açılış aktarımı) olay yağmurunu birleştirmek 17'dedir; `RefreshAsync` eşzamanlı çağrıları zaten birleştirir.
+- **`LocationPreference.Changed`** (`RememberAsync` çağrılınca yayılır) açık ekranların lokasyon aboneliğine hazırdır; bugün yalnız üst çubuk (`ShellLocation`) ve `PendingWork` kullanır, ekranlar kendi seçicilerini taşır ve kendiliğinden yeniden yüklenmez.
+- **Favoriler** sunucuda ama canlı değildir; başka cihazdaki yıldız bu cihazda sayfa açılışında görünür (17 gerekirse hub'a bağlar).
