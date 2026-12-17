@@ -27,6 +27,8 @@ CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICult
 CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentCulture;
 
 builder.Services.AddAuthorizationCore();
+// Before AddOtomasyonUi, which falls back to no live connection (the desktop app until its adapter comes).
+builder.Services.AddScoped<Otomasyon.Web.Ui.Live.ILiveTransport, SignalRLiveTransport>();
 builder.Services.AddOtomasyonUi();
 builder.Services.AddScoped<IIdentityAdminClient, HttpIdentityAdminClient>();
 builder.Services.AddScoped<IOrganizationClient, HttpOrganizationClient>();
