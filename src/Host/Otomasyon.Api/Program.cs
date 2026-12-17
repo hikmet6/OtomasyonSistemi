@@ -1,5 +1,6 @@
 using Otomasyon.Api;
 using Otomasyon.Api.Excel;
+using Otomasyon.Api.Live;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Infrastructure;
 using Otomasyon.Modules.Catalog;
@@ -24,6 +25,7 @@ builder.Services.AddCatalogModule(builder.Configuration);
 builder.Services.AddInventoryModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
 builder.Services.AddReportingModule(builder.Configuration);
+builder.Services.AddLiveUpdates(builder.Configuration);
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
@@ -55,6 +57,9 @@ api.MapInventoryEndpoints();
 api.MapReportingEndpoints();
 ExcelEndpoints.Map(api);
 ExcelEndpoints.MapExports(api);
+
+// Issue 17: the live hub (/api/live) under the same login policy.
+api.MapLiveHub();
 
 // An unknown API route is a real 404 for API callers, never the client shell.
 app.MapFallback("/api/{**path}", () => Results.NotFound());

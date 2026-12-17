@@ -7,7 +7,7 @@ namespace Otomasyon.IntegrationTests;
 /// device its cookie names. Holds the administrator's first device, approved automatically at setup,
 /// so tests in one class share it whatever order they run in.
 /// </summary>
-public sealed class DeviceFlowApiFactory : OtomasyonApiFactory
+public class DeviceFlowApiFactory : OtomasyonApiFactory
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private BrowserClient? _administrator;
