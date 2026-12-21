@@ -29,19 +29,38 @@ public sealed class SignalrBoundaryTests
     }
 
     [Fact]
-    public void SignalR_is_used_only_in_the_hub_folder_and_the_browser_host()
+    public void SignalR_is_named_only_in_the_hub_folder_and_the_browser_host()
     {
+        // Any mention: a using, a global using, a fully qualified name, a csproj <Using> or package (review 17 platform M-7).
+        string[] kinds = [".cs", ".razor", ".csproj", ".props", ".targets"];
         var src = Path.Combine(SolutionLayout.RepoRoot, "src");
         var violations = Directory.EnumerateFiles(src, "*.*", SearchOption.AllDirectories)
-            .Where(path => path.EndsWith(".cs", StringComparison.Ordinal) || path.EndsWith(".razor", StringComparison.Ordinal))
+            .Where(path => kinds.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
             .Select(path => Path.GetRelativePath(SolutionLayout.RepoRoot, path))
             .Where(path => !path.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
             .Where(path => !SignalrFolders.Any(folder => path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
-            .Where(path => File.ReadLines(Path.Combine(SolutionLayout.RepoRoot, path))
-                .Any(line => line.TrimStart().TrimStart('@').StartsWith("using Microsoft.AspNetCore.SignalR", StringComparison.Ordinal)))
+            .Where(path => File.ReadAllText(Path.Combine(SolutionLayout.RepoRoot, path)).Contains("Microsoft.AspNetCore.SignalR", StringComparison.Ordinal))
             .ToList();
 
         Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void The_shared_screens_the_contracts_and_the_shared_kernel_cannot_reach_the_signalr_server()
+    {
+        // The ASP.NET Core framework (a FrameworkReference, or the Web SDK that brings it) holds the SignalR server.
+        var reaching = SolutionLayout.SourceProjects
+            .Where(project => project.Name == SolutionLayout.WebUi || project.Name == SolutionLayout.SharedKernel || SolutionLayout.IsContracts(project.Name))
+            .Where(project =>
+            {
+                var file = XDocument.Load(Path.Combine(SolutionLayout.RepoRoot, project.RelativePath));
+                return file.Descendants("FrameworkReference").Any()
+                    || ((string?)file.Root!.Attribute("Sdk"))?.StartsWith("Microsoft.NET.Sdk.Web", StringComparison.Ordinal) == true;
+            })
+            .Select(project => project.Name)
+            .ToList();
+
+        Assert.Empty(reaching);
     }
 
     [Fact]
