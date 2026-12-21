@@ -1,0 +1,278 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Receiving;
+using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Parties.Contracts;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// Goods receipt documents (T2-01, K1–K4, K14): opened once per form with an <c>MK-</c> code, lines entered and counted in
+/// base units, one line per product, lot and condition, one price per product and lot, no stock before the control, the
+/// permissions and the location, the price kept from those without the cost permission.
+/// </summary>
+public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_receipt_opens_with_its_code_and_the_same_form_opens_it_once()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var request = ReceiptTestData.Open(world, externalNo: " İRS-1 ");
+
+        using var first = await world.Admin.OpenReceiptAsync(request);
+        using var again = await world.Admin.OpenReceiptAsync(request);
+        var opened = await ReceiptTestData.ReadAsync(first);
+        var replayed = await ReceiptTestData.ReadAsync(again);
+
+        Assert.Equal((HttpStatusCode.Created, HttpStatusCode.OK), (first.StatusCode, again.StatusCode));
+        Assert.Equal(opened.Id, replayed.Id);
+        Assert.Matches("^MK-[0-9]{6}$", opened.Code);
+        Assert.Equal((ReceiptStatus.AwaitingControl, ReceiptTexts.AwaitingControl, "İRS-1"), (opened.Status, opened.StateText, opened.ExternalNo));
+        Assert.Equal((world.Supplier.Id, world.Branch.Id), (opened.SupplierId, opened.BranchId));
+        Assert.True(opened.CanPerform);
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().GoodsReceipts.CountAsync(r => r.Id == opened.Id, Ct));
+    }
+
+    [Fact]
+    public async Task A_receipt_needs_an_active_supplier_and_an_arrival_day_not_ahead()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        var passive = await world.Admin.PostAsync<PartySummary>("/api/parties",
+            new SavePartyRequest(CatalogTestData.NewName("Cari"), PartyKind.Company, IsSupplier: true, IsActive: false));
+
+        using var none = await world.Admin.OpenReceiptAsync(ReceiptTestData.Open(world) with { SupplierId = null });
+        using var notSupplier = await world.Admin.OpenReceiptAsync(ReceiptTestData.Open(world, supplierId: customer.Id));
+        using var inactive = await world.Admin.OpenReceiptAsync(ReceiptTestData.Open(world, supplierId: passive.Id));
+        using var ahead = await world.Admin.OpenReceiptAsync(ReceiptTestData.Open(world, arrival: DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3)));
+        using var longNo = await world.Admin.OpenReceiptAsync(ReceiptTestData.Open(world, externalNo: new string('X', ReceiptLimits.ExternalNoLength + 1)));
+        using var noKey = await world.Admin.OpenReceiptAsync(ReceiptTestData.Open(world) with { IdempotencyKey = " " });
+
+        Assert.Equal(("supplierId", ReceiptRules.SupplierRequiredMessage), await StockOperationTestData.FieldErrorAsync(none));
+        Assert.Equal(("supplierId", ReceiptRules.SupplierMessage), await StockOperationTestData.FieldErrorAsync(notSupplier));
+        Assert.Equal(("supplierId", ReceiptRules.SupplierMessage), await StockOperationTestData.FieldErrorAsync(inactive));
+        Assert.Equal("arrivalDate", (await StockOperationTestData.FieldErrorAsync(ahead)).Field);
+        Assert.Equal("externalNo", (await StockOperationTestData.FieldErrorAsync(longNo)).Field);
+        Assert.Equal("idempotencyKey", (await StockOperationTestData.FieldErrorAsync(noKey)).Field);
+    }
+
+    [Fact]
+    public async Task A_line_is_written_once_per_client_id_and_once_per_product_lot_and_condition()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var lineId = Guid.NewGuid();
+        var line = ReceiptTestData.Line(bearing.Id, 10, lot: "l-7");
+
+        await world.Admin.SavedLineAsync(receipt.Id, lineId, line);
+        var replayed = await world.Admin.SavedLineAsync(receipt.Id, lineId, line);
+        using var twin = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), line);
+        await world.Admin.SavedLineAsync(receipt.Id, Guid.NewGuid(), line with { LotNo = "L-8" });
+        var detail = await world.Admin.SavedLineAsync(receipt.Id, Guid.NewGuid(), line with { ConditionId = world.Open });
+
+        var stored = Assert.Single(replayed.Lines);
+        Assert.Equal((lineId, 1, "L-7", world.Boxed, 10m, (decimal?)null), (stored.LineId, stored.LineNo, stored.LotNo, stored.ConditionId, stored.DocumentQuantity, stored.CountedSound));
+        Assert.Equal(("productId", ReceiptRules.DuplicateLineMessage(1)), await StockOperationTestData.FieldErrorAsync(twin));
+        Assert.Equal([1, 2, 3], detail.Lines.Select(l => l.LineNo));
+    }
+
+    [Fact]
+    public async Task The_lines_of_one_product_and_lot_keep_one_price()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        await world.Admin.SavedLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 5, price: 10m));
+
+        using var other = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 2, conditionId: world.Open, price: 12m));
+        using var wrongCurrency = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 2, conditionId: world.Open, price: 10m) with { Currency = "USD" });
+        var same = await world.Admin.SavedLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 2, conditionId: world.Open, price: 10m));
+        var otherLot = await world.Admin.SavedLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 2, lot: "B", price: 12m));
+        using var badPrice = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 2, lot: "C", price: -1m));
+
+        Assert.Equal(("unitPrice", ReceiptRules.OnePriceMessage), await StockOperationTestData.FieldErrorAsync(other));
+        Assert.Equal(("unitPrice", ReceiptRules.OnePriceMessage), await StockOperationTestData.FieldErrorAsync(wrongCurrency));
+        Assert.Equal(2, same.Lines.Count);
+        Assert.Equal([10m, 10m, 12m], otherLot.Lines.Select(l => l.UnitPrice!.Value));
+        Assert.Equal("unitPrice", (await StockOperationTestData.FieldErrorAsync(badPrice)).Field);
+    }
+
+    [Fact]
+    public async Task Quantities_are_in_the_base_unit_and_a_passive_or_serial_card_is_refused()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var serial = await world.BearingAsync(tracking: TrackingType.Serial);
+        var passive = await world.BearingAsync();
+        using (var made = await world.Admin.PutAsJsonAsync($"/api/products/{passive.Id}", new SaveProductRequest(
+            passive.CategoryId, null, passive.BrandId, passive.Designation, passive.Name, passive.UnitId, IsActive: false, RowVersion: passive.RowVersion), Ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, made.StatusCode);
+        }
+
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+
+        using var half = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 1.5m));
+        using var negative = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, -1m));
+        using var halfCounted = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 1, sound: 0.5m));
+        using var serialLine = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(serial.Id, 1));
+        using var passiveLine = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(passive.Id, 1));
+        using var unknown = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(Guid.NewGuid(), 1));
+        var notOnPaper = await world.Admin.SavedLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 0, sound: 2, damaged: 0));
+
+        Assert.Equal(("documentQuantity", StockQuantityRules.WholeMessage), await StockOperationTestData.FieldErrorAsync(half));
+        Assert.Equal("documentQuantity", (await StockOperationTestData.FieldErrorAsync(negative)).Field);
+        Assert.Equal(("countedSound", StockQuantityRules.WholeMessage), await StockOperationTestData.FieldErrorAsync(halfCounted));
+        Assert.Equal(("productId", StockPosting.SerialMessage), await StockOperationTestData.FieldErrorAsync(serialLine));
+        Assert.Equal(("productId", StockPosting.PassiveCardMessage), await StockOperationTestData.FieldErrorAsync(passiveLine));
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal((0m, 2m, 0m), (notOnPaper.Lines[0].DocumentQuantity, notOnPaper.Lines[0].CountedSound, notOnPaper.Lines[0].CountedDamaged));
+    }
+
+    [Fact]
+    public async Task Nothing_changes_the_stock_before_the_control_and_an_open_line_keeps_the_card_in_use()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var movements = await world.MovementCountAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var usage = scope.ServiceProvider.GetRequiredService<IStockUsage>();
+        Assert.False(await usage.HasStockOrMovementsAsync(bearing.Id, Ct));
+
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var lineId = Guid.NewGuid();
+        var counted = await world.Admin.SavedLineAsync(receipt.Id, lineId, ReceiptTestData.Line(bearing.Id, 10, 8, 2));
+
+        Assert.Empty(await world.QuantsAsync(bearing.Id));
+        Assert.Equal(movements, await world.MovementCountAsync());
+        Assert.True(await usage.HasStockOrMovementsAsync(bearing.Id, Ct));
+
+        using var removed = await world.Admin.DeleteAsync($"/api/receipts/{receipt.Id}/lines/{lineId}", Ct);
+        using var again = await world.Admin.DeleteAsync($"/api/receipts/{receipt.Id}/lines/{lineId}", Ct);
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (removed.StatusCode, again.StatusCode));
+        Assert.Empty((await world.Admin.ReceiptAsync(receipt.Id)).Lines);
+        Assert.False(await usage.HasStockOrMovementsAsync(bearing.Id, Ct));
+        Assert.Single(counted.Lines);
+    }
+
+    [Fact]
+    public async Task A_line_changed_on_another_device_is_a_conflict()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var lineId = Guid.NewGuid();
+        var read = (await world.Admin.SavedLineAsync(receipt.Id, lineId, ReceiptTestData.Line(bearing.Id, 10))).Lines.Single().Version;
+
+        var phone = await world.Admin.SavedLineAsync(receipt.Id, lineId, ReceiptTestData.Line(bearing.Id, 10, sound: 9) with { Version = read });
+        using var tablet = await world.Admin.SaveLineAsync(receipt.Id, lineId, ReceiptTestData.Line(bearing.Id, 10, sound: 7) with { Version = read });
+        using var blind = await world.Admin.SaveLineAsync(receipt.Id, lineId, ReceiptTestData.Line(bearing.Id, 10, sound: 6));
+        using var otherProduct = await world.Admin.SaveLineAsync(receipt.Id, lineId,
+            ReceiptTestData.Line((await world.BearingAsync()).Id, 10, sound: 9) with { Version = phone.Lines.Single().Version });
+
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (tablet.StatusCode, blind.StatusCode));
+        Assert.Equal("productId", (await StockOperationTestData.FieldErrorAsync(otherProduct)).Field);
+        Assert.Equal(9m, (await world.Admin.ReceiptAsync(receipt.Id)).Lines.Single().CountedSound);
+        Assert.NotEqual(receipt.Version, phone.Version);
+    }
+
+    [Fact]
+    public async Task The_permissions_and_the_location_guard_every_call()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var viewer = await world.OperatorAsync([InventoryPermissions.ReceivingView]);
+        var looker = await world.OperatorAsync([InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform], BranchAccessLevel.View);
+        var elsewhere = await StockWorld.CreateAsync(factory, true, "BB01");
+        var stranger = await elsewhere.OperatorAsync([InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform]);
+        var nobody = await world.OperatorAsync([InventoryPermissions.StockView]);
+
+        using var viewerOpens = await viewer.OpenReceiptAsync(ReceiptTestData.Open(world));
+        using var lookerOpens = await looker.OpenReceiptAsync(ReceiptTestData.Open(world));
+        using var lookerLine = await looker.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 1));
+        using var strangerReads = await stranger.GetAsync($"/api/receipts/{receipt.Id}", Ct);
+        using var nobodyReads = await nobody.GetAsync("/api/receipts", Ct);
+        using var unknown = await world.Admin.GetAsync($"/api/receipts/{Guid.NewGuid()}", Ct);
+        var seen = await viewer.ReceiptAsync(receipt.Id);
+        var strangersList = await stranger.GetFromJsonAsync<ReceiptList>("/api/receipts?state=all", Ct);
+        var viewersList = await viewer.GetFromJsonAsync<ReceiptList>($"/api/receipts?branchId={world.Branch.Id}&state=all", Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, viewerOpens.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, lookerOpens.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, lookerLine.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, strangerReads.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, nobodyReads.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.False(seen.CanPerform);
+        Assert.DoesNotContain(strangersList!.Items, r => r.Id == receipt.Id);
+        Assert.Contains(viewersList!.Items, r => r.Id == receipt.Id && r.Code == receipt.Code && r.StateText == ReceiptTexts.AwaitingControl);
+    }
+
+    [Fact]
+    public async Task A_price_needs_the_cost_permission_and_stays_when_someone_without_it_changes_the_line()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var clerk = await world.OperatorAsync([InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform]);
+        var lineId = Guid.NewGuid();
+        var priced = await world.Admin.SavedLineAsync(receipt.Id, lineId, ReceiptTestData.Line(bearing.Id, 10, price: 10m) with { Currency = "usd", Rate = 35m });
+
+        using var counted = await clerk.SaveLineAsync(receipt.Id, lineId, ReceiptTestData.Line(bearing.Id, 10, sound: 10, price: 1m) with { Version = priced.Lines[0].Version });
+        var text = await counted.Content.ReadAsStringAsync(Ct);
+        var twin = await clerk.SavedLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 1, conditionId: world.Open));
+        var admin = await world.Admin.ReceiptAsync(receipt.Id);
+
+        Assert.Equal(HttpStatusCode.OK, counted.StatusCode);
+        using (var json = JsonDocument.Parse(text))
+        {
+            var line = json.RootElement.GetProperty("lines")[0];
+            Assert.False(line.TryGetProperty("unitPrice", out _));
+            Assert.False(line.TryGetProperty("currency", out _));
+            Assert.False(json.RootElement.GetProperty("showsPrice").GetBoolean());
+        }
+
+        Assert.All(twin.Lines, l => Assert.Null(l.UnitPrice));
+        Assert.Equal([(10m, "USD", 35m), (10m, "USD", 35m)], admin.Lines.Select(l => (l.UnitPrice!.Value, l.Currency!, l.Rate!.Value)));
+        Assert.Equal(10m, admin.Lines[0].CountedSound);
+        Assert.True(admin.ShowsPrice);
+    }
+
+    [Fact]
+    public async Task A_receipt_waiting_for_its_control_changes_its_header_and_is_cancelled_with_a_reason()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var supplier = await world.Admin.CreatePartyAsync(isSupplier: true);
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+
+        using var changed = await world.Admin.PutAsJsonAsync($"/api/receipts/{receipt.Id}", new ChangeReceiptRequest(supplier.Id, yesterday, "F-9", "not"), Ct);
+        var header = await ReceiptTestData.ReadAsync(changed);
+        using var noReason = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(null));
+        using var cancelled = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id, "çift açıldı"));
+        var after = await ReceiptTestData.ReadAsync(cancelled);
+        using var lateLine = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 1));
+        using var again = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
+
+        Assert.Equal((supplier.Id, yesterday, "F-9", "not"), (header.SupplierId, header.ArrivalDate, header.ExternalNo, header.Note));
+        Assert.Equal("reasonId", (await StockOperationTestData.FieldErrorAsync(noReason)).Field);
+        Assert.Equal((ReceiptStatus.Cancelled, ReceiptTexts.Cancelled, "Yanlış girildi: çift açıldı"), (after.Status, after.StateText, after.CancelReason));
+        Assert.NotNull(after.CancelledAt);
+        Assert.Equal(HttpStatusCode.Conflict, lateLine.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+    }
+}

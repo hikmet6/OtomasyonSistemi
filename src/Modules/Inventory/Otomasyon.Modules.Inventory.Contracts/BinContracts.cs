@@ -229,4 +229,16 @@ public static class InventoryPermissions
 
     /// <summary>Stok Durumu and Raf İçeriği › Excel'e aktar (issue 15); with <see cref="StockView"/>.</summary>
     public const string StockExport = "Inventory.Stock.Export";
+
+    /// <summary>Mal Kabul › Görüntüle (T2-01, K14): the receipts, their detail and the discrepancies.</summary>
+    public const string ReceivingView = "Inventory.Receiving.View";
+
+    /// <summary>Mal Kabul › Kabul et: open a receipt, enter and count its lines, finish the control, cancel one still waiting.</summary>
+    public const string ReceivingPerform = "Inventory.Receiving.Perform";
+
+    /// <summary>Mal Kabul › Onayla (the person in charge): discrepancy decisions, returns, undoing them, cancelling a controlled receipt.</summary>
+    public const string ReceivingApprove = "Inventory.Receiving.Approve";
+
+    /// <summary>Mal Kabul › Excel'e aktar; with <see cref="ReceivingView"/>.</summary>
+    public const string ReceivingExport = "Inventory.Receiving.Export";
 }

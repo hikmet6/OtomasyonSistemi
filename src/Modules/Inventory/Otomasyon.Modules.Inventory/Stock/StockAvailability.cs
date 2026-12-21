@@ -119,7 +119,11 @@ internal sealed class StockUsage(InventoryDbContext db) : IStockUsage
 {
     public async Task<bool> HasStockOrMovementsAsync(Guid productId, CancellationToken cancellationToken = default) =>
         await db.StockQuants.AnyAsync(q => q.ProductId == productId, cancellationToken)
-        || await db.StockMovementLines.AnyAsync(l => l.ProductId == productId, cancellationToken);
+        || await db.StockMovementLines.AnyAsync(l => l.ProductId == productId, cancellationToken)
+        // A line of a receipt still waiting for its control will bring the card in (T2-01, K16): its unit and tracking stay.
+        || await db.GoodsReceiptLines.AnyAsync(
+            l => l.ProductId == productId && db.GoodsReceipts.Any(r => r.Id == l.ReceiptId && r.Status == ReceiptStatus.AwaitingControl),
+            cancellationToken);
 
     public async Task<bool> AnyHasFractionalQuantityAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
     {

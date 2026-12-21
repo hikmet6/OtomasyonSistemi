@@ -1,0 +1,72 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+
+namespace Otomasyon.Modules.Inventory.Receiving;
+
+/// <summary>Mal kabul (T2-01): open, the list and the detail, the header, the lines, cancel.</summary>
+internal static class ReceiptEndpoints
+{
+    public static void Map(IEndpointRouteBuilder api)
+    {
+        var view = PermissionPolicy.For(InventoryPermissions.ReceivingView);
+        var perform = PermissionPolicy.For(InventoryPermissions.ReceivingPerform);
+
+        api.MapPost("/receipts", OpenAsync).RequireAuthorization(perform);
+        api.MapGet("/receipts", ListAsync).RequireAuthorization(view);
+        api.MapGet("/receipts/{id:guid}", DetailAsync).RequireAuthorization(view);
+        api.MapPut("/receipts/{id:guid}", ChangeAsync).RequireAuthorization(perform);
+        api.MapPut("/receipts/{id:guid}/lines/{lineId:guid}", SaveLineAsync).RequireAuthorization(perform);
+        api.MapDelete("/receipts/{id:guid}/lines/{lineId:guid}", DeleteLineAsync).RequireAuthorization(perform);
+        // Receiving.View guards the route; who may cancel which receipt (Kabul et: waiting, Onayla: controlled) is the handler's rule.
+        api.MapPost("/receipts/{id:guid}/cancel", CancelAsync).RequireAuthorization(view);
+    }
+
+    private static async Task<IResult> OpenAsync(OpenReceiptRequest request, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem, created) = await receipts.OpenAsync(request, cancellationToken);
+        return problem?.ToHttp() ?? (created ? Results.Created($"/api/receipts/{detail!.Id}", detail) : Results.Ok(detail));
+    }
+
+    private static async Task<IResult> ListAsync(
+        Guid? branchId, string? state, Guid? supplierId, DateOnly? from, DateOnly? to, Guid? productId, string? q, int? skip, int? take,
+        ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (list, problem) = await receipts.ListAsync(branchId, state, supplierId, from, to, productId, q, skip, take, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(list);
+    }
+
+    private static async Task<IResult> DetailAsync(Guid id, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await receipts.DetailAsync(id, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> ChangeAsync(Guid id, ChangeReceiptRequest request, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await receipts.ChangeAsync(id, request, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> SaveLineAsync(
+        Guid id, Guid lineId, SaveReceiptLineRequest request, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await receipts.SaveLineAsync(id, lineId, request, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> DeleteLineAsync(Guid id, Guid lineId, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await receipts.DeleteLineAsync(id, lineId, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    // No body is the default request: a bare POST gets the Turkish answers, not the framework 400.
+    private static async Task<IResult> CancelAsync(Guid id, CancelReceiptRequest? request, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await receipts.CancelAsync(id, request ?? new CancelReceiptRequest(null), cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+}

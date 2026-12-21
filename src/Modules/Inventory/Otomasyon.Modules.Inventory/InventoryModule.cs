@@ -39,6 +39,7 @@ public static class InventoryModule
         services.AddScoped<Operations.ReservationService>();
         services.AddScoped<Counts.CountService>();
         services.AddScoped<Costs.CostService>();
+        services.AddScoped<Receiving.ReceiptService>();
         services.AddScoped<StockPicker>();
         services.AddScoped<IStockPosting, StockPosting>();
         services.AddScoped<IStockPostedHandler, StockLiveHandler>();
@@ -129,6 +130,15 @@ public static class InventoryModule
             "Bir hareketi gerekçeyle ters hareketle geri alır (İşlem erişimi olan lokasyonda)", manager);
         Define(services, InventoryPermissions.StockExport, "Stok Durumu", "Excel'e aktar",
             "Stok Durumu ve Raf İçeriği'ni Excel dosyası olarak indirir", manager);
+        // T2-01, K14: the person in charge (Onayla) is a permission; its starting role is the branch manager.
+        Define(services, InventoryPermissions.ReceivingView, "Mal Kabul", "Görüntüle",
+            "Mal kabul listesini, ayrıntısını ve uyuşmazlıkları görür", [.. StartingRoles.NonAdministrators]);
+        Define(services, InventoryPermissions.ReceivingPerform, "Mal Kabul", "Kabul et",
+            "Mal kabul açar, satırları girer ve sayar, kontrolü tamamlar, kontrol bekleyen mal kabulü iptal eder", managerAndWarehouse);
+        Define(services, InventoryPermissions.ReceivingApprove, "Mal Kabul", "Onayla",
+            "Uyuşmazlık kararlarını verir, iadeyi tedarikçiye verilmiş yazar, kararı geri alır, kontrolü bitmiş mal kabulü iptal eder", manager);
+        Define(services, InventoryPermissions.ReceivingExport, "Mal Kabul", "Excel'e aktar",
+            "Mal kabul ve uyuşmazlık listelerini Excel dosyası olarak indirir", manager);
         services.AddScoped<IImportTemplate, BinImportTemplate>();
         services.AddScoped<IImportTemplate, OpeningStockImportTemplate>();
         services.AddScoped<IExportSource, BinExportSource>();
@@ -159,6 +169,7 @@ public static class InventoryModule
         Operations.MovementReversalEndpoints.Map(api);
         Counts.CountEndpoints.Map(api);
         Costs.CostEndpoints.Map(api);
+        Receiving.ReceiptEndpoints.Map(api);
 
         // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).
         if (api.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())

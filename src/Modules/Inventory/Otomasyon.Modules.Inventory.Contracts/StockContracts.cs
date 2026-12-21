@@ -154,7 +154,10 @@ public sealed record StockedProducts(IReadOnlySet<Guid> Here, IReadOnlySet<Guid>
 /// <summary>Whether a stock card has stock or movements; the catalog asks it before changing a card's units or tracking.</summary>
 public interface IStockUsage
 {
-    /// <summary>True when the card has a balance or ever had a movement (even if every balance is zero now).</summary>
+    /// <summary>
+    /// True when the card has a balance or ever had a movement (even if every balance is zero now), or is on a goods receipt
+    /// still waiting for its control.
+    /// </summary>
     Task<bool> HasStockOrMovementsAsync(Guid productId, CancellationToken cancellationToken = default);
 
     /// <summary>

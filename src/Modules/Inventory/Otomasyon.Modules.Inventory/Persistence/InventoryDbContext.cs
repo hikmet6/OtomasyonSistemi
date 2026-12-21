@@ -63,6 +63,18 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     /// <summary>The count code numbers (<c>SAY-000001</c>).</summary>
     public const string CountCodeSequence = "CountCodes";
 
+    /// <summary>One receipt code per company.</summary>
+    public const string ReceiptCodeIndex = "IX_GoodsReceipts_CompanyId_Code";
+
+    /// <summary>The receipt code numbers (<c>MK-000001</c>).</summary>
+    public const string ReceiptCodeSequence = "ReceiptCodes";
+
+    /// <summary>One line per product, lot and condition in a receipt (T2-01, K3).</summary>
+    public const string ReceiptLineKeyIndex = "IX_GoodsReceiptLines_ReceiptId_ProductId_LotNo_ConditionId";
+
+    /// <summary>One discrepancy per line and kind (K8).</summary>
+    public const string DiscrepancyLineIndex = "IX_GoodsReceiptDiscrepancies_LineId_Type";
+
     public DbSet<Bin> Bins => Set<Bin>();
 
     public DbSet<StorageCondition> StorageConditions => Set<StorageCondition>();
@@ -87,6 +99,12 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<CountResult> CountResults => Set<CountResult>();
 
+    public DbSet<GoodsReceipt> GoodsReceipts => Set<GoodsReceipt>();
+
+    public DbSet<GoodsReceiptLine> GoodsReceiptLines => Set<GoodsReceiptLine>();
+
+    public DbSet<GoodsReceiptDiscrepancy> GoodsReceiptDiscrepancies => Set<GoodsReceiptDiscrepancy>();
+
     /// <summary>The next reservation number (<c>AYR-000001</c>), like the party codes: NEXT VALUE FOR as a plain command.</summary>
     public async Task<string> NextReservationCodeAsync(CancellationToken cancellationToken) =>
         Operations.ReservationRules.CodeFor(await NextValueAsync(ReservationCodeSequence, cancellationToken));
@@ -94,6 +112,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     /// <summary>The next count number (<c>SAY-000001</c>), the same way.</summary>
     public async Task<string> NextCountCodeAsync(CancellationToken cancellationToken) =>
         Counts.CountRules.CodeFor(await NextValueAsync(CountCodeSequence, cancellationToken));
+
+    /// <summary>The next goods receipt number (<c>MK-000001</c>), the same way.</summary>
+    public async Task<string> NextReceiptCodeAsync(CancellationToken cancellationToken) =>
+        Receiving.ReceiptRules.CodeFor(await NextValueAsync(ReceiptCodeSequence, cancellationToken));
 
     private async Task<long> NextValueAsync(string sequence, CancellationToken cancellationToken)
     {
@@ -132,6 +154,61 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
         builder.HasDefaultSchema(Schema);
         builder.HasSequence<long>(ReservationCodeSequence, Schema).StartsAt(1).IncrementsBy(1);
         builder.HasSequence<long>(CountCodeSequence, Schema).StartsAt(1).IncrementsBy(1);
+        builder.HasSequence<long>(ReceiptCodeSequence, Schema).StartsAt(1).IncrementsBy(1);
+
+        builder.Entity<GoodsReceipt>(receipt =>
+        {
+            receipt.HasKey(r => r.Id);
+            receipt.Property(r => r.Id).ValueGeneratedNever();
+            receipt.Property(r => r.Code).HasMaxLength(Receiving.ReceiptRules.CodeLength).IsRequired();
+            receipt.Property(r => r.ExternalNo).HasMaxLength(ReceiptLimits.ExternalNoLength);
+            receipt.Property(r => r.Note).HasMaxLength(ReceiptLimits.NoteLength);
+            receipt.Property(r => r.CancelReason).HasMaxLength(MovementRules.ReasonLength);
+            receipt.Property(r => r.Status).HasConversion<byte>();
+            receipt.Property(r => r.RowVersion).IsRowVersion();
+            receipt.HasIndex(r => new { r.CompanyId, r.Code }).IsUnique().HasDatabaseName(ReceiptCodeIndex);
+            receipt.HasIndex(r => new { r.BranchId, r.Status, r.CreatedAt });
+            receipt.HasIndex(r => new { r.SupplierId, r.ArrivalDate });
+        });
+
+        builder.Entity<GoodsReceiptLine>(line =>
+        {
+            line.HasKey(l => l.Id);
+            line.Property(l => l.Id).ValueGeneratedNever();
+            line.Property(l => l.LotNo).HasMaxLength(MovementRules.LotLength);
+            line.Property(l => l.DocumentQuantity).HasPrecision(18, 3);
+            line.Property(l => l.CountedSound).HasPrecision(18, 3);
+            line.Property(l => l.CountedDamaged).HasPrecision(18, 3);
+            line.Property(l => l.UnitPrice).HasPrecision(18, 4);
+            line.Property(l => l.Currency).HasMaxLength(3).IsFixedLength().IsUnicode(false);
+            line.Property(l => l.Rate).HasPrecision(18, 6);
+            line.Property(l => l.RowVersion).IsRowVersion();
+            line.HasOne<GoodsReceipt>().WithMany().HasForeignKey(l => l.ReceiptId).OnDelete(DeleteBehavior.Restrict);
+            line.HasOne<StorageCondition>().WithMany().HasForeignKey(l => l.ConditionId).OnDelete(DeleteBehavior.Restrict);
+            // NULL lots are equal here (no filter): one line per product and condition without a lot, too.
+            line.HasIndex(l => new { l.ReceiptId, l.ProductId, l.LotNo, l.ConditionId }).IsUnique().HasFilter(null).HasDatabaseName(ReceiptLineKeyIndex);
+            // The open receipts that name a card (IStockUsage) and the in-control quantities.
+            line.HasIndex(l => l.ProductId);
+            line.ToTable(t => t.HasCheckConstraint(
+                "CK_GoodsReceiptLines_Quantities",
+                "[DocumentQuantity] >= 0 AND ([CountedSound] IS NULL OR [CountedSound] >= 0) AND ([CountedDamaged] IS NULL OR [CountedDamaged] >= 0)"));
+        });
+
+        builder.Entity<GoodsReceiptDiscrepancy>(discrepancy =>
+        {
+            discrepancy.HasKey(d => d.Id);
+            discrepancy.Property(d => d.Id).ValueGeneratedNever();
+            discrepancy.Property(d => d.Type).HasConversion<byte>();
+            discrepancy.Property(d => d.Status).HasConversion<byte>();
+            discrepancy.Property(d => d.Quantity).HasPrecision(18, 3);
+            discrepancy.Property(d => d.Note).HasMaxLength(MovementRules.ReasonLength);
+            discrepancy.Property(d => d.RowVersion).IsRowVersion();
+            discrepancy.HasOne<GoodsReceipt>().WithMany().HasForeignKey(d => d.ReceiptId).OnDelete(DeleteBehavior.Restrict);
+            discrepancy.HasOne<GoodsReceiptLine>().WithMany().HasForeignKey(d => d.LineId).OnDelete(DeleteBehavior.Restrict);
+            discrepancy.HasIndex(d => new { d.LineId, d.Type }).IsUnique().HasDatabaseName(DiscrepancyLineIndex);
+            discrepancy.HasIndex(d => new { d.ReceiptId, d.Status });
+            discrepancy.ToTable(t => t.HasCheckConstraint("CK_GoodsReceiptDiscrepancies_Quantity", "[Quantity] > 0"));
+        });
 
         builder.Entity<CountSession>(count =>
         {
