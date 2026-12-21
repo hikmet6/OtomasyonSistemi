@@ -1,0 +1,53 @@
+@inject IPutawayClient Putaway
+
+@* Listeyi kapat (T2-02, K6): with a reason; what is left stays in Gelenler and still counts as Raflanacak. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Kalan @SearchNames.Number(List.Header.Remaining) birim Gelenler'de kalır; yeni bir listeyle raflanabilir.
+        </MudText>
+        <MudTextField T="string" @bind-Value="reason" Label="Gerekçe" Required="true" MaxLength="500" Lines="2" AutoFocus="true"
+                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Error="@(OperationTexts.FieldError(failure, "reason") is not null)" ErrorText="@OperationTexts.FieldError(failure, "reason")" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Listeyi kapat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] shownElsewhere = ["reason"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public PutawayDetail List { get; set; } = null!;
+
+    private string? reason;
+    private ApiResult? failure;
+    private bool busy;
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        failure = null;
+        var result = await Putaway.CloseAsync(List.Header.Id, new ClosePutawayRequest(reason?.Trim()));
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

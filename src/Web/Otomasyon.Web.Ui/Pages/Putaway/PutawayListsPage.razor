@@ -1,0 +1,285 @@
+@page "/raflama"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + PutawayPermissions.View)]
+@inject IPutawayClient Putaway
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Raflama Listeleri (T2-02, K11): the lists of the locations one sees, as Liste (a row per list) or Ayrıntılı Liste (a row
+   per line); filtered by location, state, product and number. The Raflanacak count is stock, not lists (K9). *@
+<PageTitle>Raflama Listeleri</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+        <MudText Typo="Typo.h4">Raflama Listeleri</MudText>
+        <MudSpacer />
+        <ListModeSwitch Detailed="detailed" DetailedChanged="ModeChangedAsync" />
+        <ExcelExportButton Key="@(detailed ? "raflama-satirlari" : "raflama-listeleri")" Permission="@PutawayPermissions.Export" Query="ExportQuery" />
+        @if (auth.User.HasPermission(PutawayPermissions.Perform))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Href="/raflama/yeni">Yeni liste</MudButton>
+        }
+    </MudStack>
+
+    @if (summary is { Waiting: > 0 } waiting)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-2">Gelenler'de raflanacak @waiting.Waiting ürün var.</MudAlert>
+    }
+
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4">
+            <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       AnchorOrigin="Origin.BottomCenter">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+                @foreach (var branch in branches)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="5">
+            <ProductPicker Value="product" ValueChanged="ProductChangedAsync" Placeholder="Ürün: kod, ad ya da barkod" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Liste no" Placeholder="RL-" Clearable="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+        </MudItem>
+    </MudGrid>
+
+    <MudChipSet T="PutawayState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
+                CheckMark="false" Class="mb-2">
+        <MudChip T="PutawayState" Value="PutawayState.Open" Color="Color.Primary" Class="search-facet">Açık</MudChip>
+        <MudChip T="PutawayState" Value="PutawayState.Closed" Class="search-facet">Kapalı</MudChip>
+        <MudChip T="PutawayState" Value="PutawayState.All" Class="search-facet">Tümü</MudChip>
+    </MudChipSet>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+
+    <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+    @if (detailed)
+    {
+        <MudTable Items="lines" Loading="loading" Hover="true" Dense="true" T="PutawayLineRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+                  OnRowClick="args => Open(args.Item!.ListId)" RowClass="search-stock">
+            <HeaderContent>
+                <MudTh>Liste</MudTh>
+                <MudTh>Lokasyon</MudTh>
+                <MudTh>Ürün</MudTh>
+                <MudTh>Muhafaza</MudTh>
+                <MudTh>Önerilen raf</MudTh>
+                <MudTh>Planlanan</MudTh>
+                <MudTh>Raflanan</MudTh>
+                <MudTh>Kalan</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Liste"><b>@context.Code</b>@(context.IsOpen ? string.Empty : " · kapalı")</MudTd>
+                <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+                <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+                <MudTd DataLabel="Muhafaza">@context.ConditionName</MudTd>
+                <MudTd DataLabel="Önerilen raf">@(context.SuggestedBinCode ?? "Raf seçin")</MudTd>
+                <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned)</MudTd>
+                <MudTd DataLabel="Raflanan">@SearchNames.Number(context.Shelved)</MudTd>
+                <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining)</b></MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>Bu süzgece uyan raflama satırı yok.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    }
+    else
+    {
+        <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="PutawayListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+                  OnRowClick="args => Open(args.Item!.Id)" RowClass="search-stock">
+            <HeaderContent>
+                <MudTh>Liste</MudTh>
+                <MudTh>Lokasyon</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh>Satır</MudTh>
+                <MudTh>Planlanan</MudTh>
+                <MudTh>Raflanan</MudTh>
+                <MudTh>Kalan</MudTh>
+                <MudTh>Açılış</MudTh>
+                <MudTh>Not</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Liste"><b>@context.Code</b></MudTd>
+                <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+                <MudTd DataLabel="Durum">@PutawayTexts.State(context.IsOpen, context.CloseKind)</MudTd>
+                <MudTd DataLabel="Satır">@context.LineCount</MudTd>
+                <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned)</MudTd>
+                <MudTd DataLabel="Raflanan">@SearchNames.Number(context.Shelved)</MudTd>
+                <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining)</b></MudTd>
+                <MudTd DataLabel="Açılış">@context.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish) @context.CreatedByName</MudTd>
+                <MudTd DataLabel="Not">@context.Note</MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>Bu süzgece uyan raflama listesi yok.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    }
+    @if (Shown < total)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@Shown / @total)</MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    private const int PageSize = 50;
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private ProductStockForm? product;
+    private string? code;
+    private PutawayState state = PutawayState.Open;
+    private bool detailed;
+    private List<PutawayListItem> items = [];
+    private List<PutawayLineRow> lines = [];
+    private int total;
+    private PutawaySummary? summary;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private bool listChanged;
+    private LiveRefresher? live;
+
+    private int Shown => detailed ? lines.Count : items.Count;
+
+    private void Open(Guid id) => Navigation.NavigateTo($"/raflama/{id}");
+
+    private PutawayListQuery Query(int skip) => new(state, branchId, product?.ProductId, code, skip, PageSize);
+
+    private string? ExportQuery() =>
+        ExcelQuery.Of(("state", state.ToString().ToLowerInvariant()), ("branchId", branchId), ("productId", product?.ProductId), ("q", code));
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A list opened or closed anywhere, and every stock change (a shelving, goods coming into Gelenler; K10).
+        live = new LiveRefresher(Live, [PutawayNumbers.Topic, LiveTopic.Stock], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task ProductChangedAsync(ProductStockForm? value)
+    {
+        product = value;
+        await LoadAsync();
+    }
+
+    private async Task CodeChangedAsync(string? value)
+    {
+        code = value;
+        await LoadAsync();
+    }
+
+    private async Task StateChangedAsync(PutawayState value)
+    {
+        state = value;
+        await LoadAsync();
+    }
+
+    private async Task ModeChangedAsync(bool value)
+    {
+        detailed = value;
+        await LoadAsync();
+    }
+
+    /// <summary>The first page and the count; an answer overtaken by a newer filter is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        listChanged = false;
+        var summaryCall = Putaway.GetSummaryAsync(branchId);
+        if (detailed)
+        {
+            var page = await Putaway.ListLinesAsync(Query(0));
+            if (mine != generation)
+            {
+                return;
+            }
+
+            error = page.Succeeded ? null : page.ErrorText;
+            lines = page.Succeeded ? [.. page.Value!.Items] : [];
+            total = page.Value?.Total ?? 0;
+        }
+        else
+        {
+            var page = await Putaway.ListAsync(Query(0));
+            if (mine != generation)
+            {
+                return;
+            }
+
+            error = page.Succeeded ? null : page.ErrorText;
+            items = page.Succeeded ? [.. page.Value!.Items] : [];
+            total = page.Value?.Total ?? 0;
+        }
+
+        summary = (await summaryCall).Value;
+        loading = false;
+    }
+
+    /// <summary>The live read: the first page again while only it is shown; once "Daha fazla" brought more, Yenile is offered.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (loading)
+        {
+            return;
+        }
+
+        if (Shown > PageSize)
+        {
+            listChanged = true;
+            StateHasChanged();
+            return;
+        }
+
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        loading = true;
+        if (detailed)
+        {
+            var page = await Putaway.ListLinesAsync(Query(lines.Count));
+            if (mine == generation && page.Succeeded)
+            {
+                lines.AddRange(page.Value!.Items);
+                total = page.Value.Total;
+            }
+
+            error = page.Succeeded ? error : page.ErrorText;
+        }
+        else
+        {
+            var page = await Putaway.ListAsync(Query(items.Count));
+            if (mine == generation && page.Succeeded)
+            {
+                items.AddRange(page.Value!.Items);
+                total = page.Value.Total;
+            }
+
+            error = page.Succeeded ? error : page.ErrorText;
+        }
+
+        loading = false;
+    }
+}

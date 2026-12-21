@@ -1,0 +1,388 @@
+@page "/raflama/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + PutawayPermissions.View)]
+@inject IPutawayClient Putaway
+@inject IInventoryClient Inventory
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject LiveUpdates Live
+@inject IJSRuntime JS
+@implements IDisposable
+
+@* A putaway list (T2-02, K4, K11): per line the plan (suggested shelf, planned) apart from what was done (shelf by shelf,
+   who and when). On a phone: read the shelf label, read the product, the quantity (the line's remaining comes ready),
+   Rafla. The suggested shelf is shown but never written without a tap; every confirmation takes a new key. "Yazdır"
+   prints an A4 sheet sorted by the suggested shelf's code; the menus and the scan panel do not reach the paper. *@
+<PageTitle>Raflama @detail?.Header.Code</PageTitle>
+
+@((MarkupString)PrintStyle)
+
+<div class="no-print">
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/raflama" Class="mb-2">Raflama Listeleri</MudButton>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+    @if (detail is null && error is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+</div>
+
+@if (detail is { } shown)
+{
+    var header = shown.Header;
+    <div class="no-print">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+            <MudText Typo="Typo.h4">@header.Code</MudText>
+            <MudChip T="string" Size="Size.Small" Color="@(header.IsOpen ? Color.Success : Color.Default)" Variant="@(header.IsOpen ? Variant.Outlined : Variant.Filled)">
+                @PutawayTexts.State(header.IsOpen, header.CloseKind)
+            </MudChip>
+            <MudSpacer />
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">Yazdır</MudButton>
+            @if (header.IsOpen && CanOperate)
+            {
+                <AuthorizeView Policy="@(PermissionPolicy.Prefix + PutawayPermissions.Perform)">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Close" OnClick="CloseAsync">Listeyi kapat</MudButton>
+                </AuthorizeView>
+            }
+        </MudStack>
+
+        <MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudGrid Spacing="2">
+                <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@header.BranchCode</MudText></MudItem>
+                <MudItem xs="6" sm="4"><MudText Typo="Typo.caption">Açılış</MudText><MudText>@Time(header.CreatedAt) @header.CreatedByName</MudText></MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudText Typo="Typo.caption">Kalan / planlanan</MudText>
+                    <MudText><b>@SearchNames.Number(header.Remaining)</b> / @SearchNames.Number(header.Planned) · raflanan @SearchNames.Number(header.Shelved)</MudText>
+                </MudItem>
+                @if (header.ClosedAt is { } closedAt)
+                {
+                    <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">Kapanış</MudText><MudText>@Time(closedAt) @header.CloseReason</MudText></MudItem>
+                }
+                @if (header.Note is { Length: > 0 } text)
+                {
+                    <MudItem xs="12"><MudText Typo="Typo.caption">Not</MudText><MudText>@text</MudText></MudItem>
+                }
+            </MudGrid>
+        </MudPaper>
+
+        @if (header.IsOpen && CanOperate)
+        {
+            <AuthorizeView Policy="@(PermissionPolicy.Prefix + PutawayPermissions.Perform)">
+                <MudPaper Outlined="true" Class="pa-3 mb-3 putaway-scan">
+                    <MudText Typo="Typo.h6" Class="mb-2">Rafla</MudText>
+                    <BinPicker Value="bin" ValueChanged="BinChosen" BranchId="header.BranchId" BranchCode="@header.BranchCode" Kinds="shelves"
+                               Label="Raf" Placeholder="Raf etiketini okutun ya da kodu yazın" Error="@OperationTexts.FieldError(failure, "toBinId")" />
+                    @if (bin is null && current?.SuggestedBinCode is { } suggested)
+                    {
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Class="mb-2" OnClick="UseSuggestedAsync" Disabled="busy">
+                            Önerilen raf: @suggested · kullan
+                        </MudButton>
+                    }
+                    <ProductPicker @key="productTurn" Value="product" ValueChanged="ProductChosen" BranchId="header.BranchId" Error="@productError" />
+                    @if (candidates.Count > 1)
+                    {
+                        <MudChipSet T="Guid" SelectedValue="current?.Id ?? Guid.Empty" SelectedValueChanged="LineChosen" SelectionMode="SelectionMode.SingleSelection"
+                                    CheckMark="false" Class="mt-1">
+                            @foreach (var line in candidates)
+                            {
+                                <MudChip T="Guid" Value="line.Id">@line.ConditionName · kalan @SearchNames.Number(line.Remaining)</MudChip>
+                            }
+                        </MudChipSet>
+                    }
+                    @if (current is { } chosen)
+                    {
+                        <MudText Typo="Typo.body2" Class="mt-1 mb-1">
+                            Kalan <b>@SearchNames.Number(chosen.Remaining) @chosen.BaseUnitName</b> · önerilen raf <b>@(chosen.SuggestedBinCode ?? "yok")</b>
+                        </MudText>
+                        <QuantityField Form="product" @bind-Quantity="quantity" @bind-UnitId="unitId" Large="true" OnEnter="ShelveAsync"
+                                       Error="@OperationTexts.FieldError(failure, "quantity")" Disabled="busy" />
+                    }
+                    <OperationErrorBand Failure="failure" ShownElsewhere="scanFields" Requested="quantity" Unit="@current?.BaseUnitName" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mt-2" StartIcon="@Icons.Material.Filled.MoveDown"
+                               Disabled="@(busy || bin is null || current is null || quantity is not > 0)" OnClick="ShelveAsync">Rafla</MudButton>
+                </MudPaper>
+            </AuthorizeView>
+        }
+
+        <MudTable Items="shown.Lines" Dense="true" T="PutawayLine" Breakpoint="Breakpoint.Sm" Class="mb-3">
+            <HeaderContent>
+                <MudTh>Ürün</MudTh>
+                <MudTh>Muhafaza</MudTh>
+                <MudTh>Önerilen raf</MudTh>
+                <MudTh>Planlanan</MudTh>
+                <MudTh>Raflanan</MudTh>
+                <MudTh>Kalan</MudTh>
+                <MudTh>Gerçekleşen</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+                <MudTd DataLabel="Muhafaza">@context.ConditionName</MudTd>
+                <MudTd DataLabel="Önerilen raf">
+                    @if (context.SuggestedBinCode is { } suggestedCode)
+                    {
+                        <b>@suggestedCode</b>
+                        @if (!context.SuggestionUsable)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">kullanılamaz</MudChip>
+                        }
+                    }
+                    else
+                    {
+                        <span class="mud-text-secondary">Raf seçin</span>
+                    }
+                    @if (context.Alternatives.Count > 0)
+                    {
+                        <div class="mud-text-secondary">Diğer: @string.Join(", ", context.Alternatives.Select(a => $"{a.Code} ({SearchNames.Number(a.Quantity)})"))</div>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned) @context.BaseUnitName</MudTd>
+                <MudTd DataLabel="Raflanan">@SearchNames.Number(context.Shelved)</MudTd>
+                <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining)</b></MudTd>
+                <MudTd DataLabel="Gerçekleşen">
+                    @foreach (var placement in context.Placements)
+                    {
+                        <div class="@(placement.IsReversal ? "mud-text-secondary" : null)">
+                            @placement.BinCode @SearchNames.Number(placement.Quantity) · @Time(placement.At) @placement.ByName@(placement.IsReversal ? " · geri alındı" : string.Empty)
+                        </div>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    </div>
+
+    @* The A4 sheet: what is left, by the suggested shelf's code; lines with no suggestion last; empty boxes to write in. *@
+    <div class="print-only putaway-print">
+        <h2>Raflama listesi @header.Code · @header.BranchCode</h2>
+        <p>@Time(header.CreatedAt) @header.CreatedByName @(header.Note is { Length: > 0 } n ? $"· {n}" : string.Empty)</p>
+        <table>
+            <thead>
+                <tr><th>Raf</th><th>Ürün</th><th>Muhafaza</th><th>Miktar</th><th>Gerçekleşen raf</th><th>Gerçekleşen adet</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var line in PrintOrder(shown.Lines))
+                {
+                    <tr>
+                        <td><b>@(line.SuggestedBinCode ?? "—")</b></td>
+                        <td>@line.InternalCode<br />@line.Designation</td>
+                        <td>@line.ConditionName</td>
+                        <td>@SearchNames.Number(line.Remaining) @line.BaseUnitName</td>
+                        <td class="putaway-box"></td>
+                        <td class="putaway-box"></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private static readonly IReadOnlyCollection<BinKind> shelves = [BinKind.Shelf];
+
+    private static readonly string[] scanFields = ["toBinId", "quantity"];
+
+    private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+
+    private const string PrintStyle =
+        """
+        <style>
+            .print-only { display: none; }
+            .putaway-print table { width: 100%; border-collapse: collapse; font-size: 11pt; }
+            .putaway-print th, .putaway-print td { border: 0.3mm solid #000; padding: 1.5mm 2mm; text-align: left; vertical-align: top; }
+            .putaway-print .putaway-box { width: 25mm; }
+            @media print {
+                @page { size: A4; margin: 12mm; }
+                .no-print, .mud-appbar, .mud-drawer, .mud-snackbar-provider, #blazor-error-ui { display: none !important; }
+                .mud-main-content { padding: 0 !important; margin: 0 !important; }
+                .print-only { display: block !important; }
+                html, body { background: #fff !important; }
+            }
+        </style>
+        """;
+
+    private PutawayDetail? detail;
+    private string? error;
+    private HashSet<Guid>? operable;
+    private LiveRefresher? live;
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private BinInfo? bin;
+    private ProductStockForm? product;
+    private List<PutawayLine> candidates = [];
+    private PutawayLine? current;
+    private decimal? quantity;
+    private Guid? unitId;
+    private string? productError;
+    private ApiResult? failure;
+    private bool busy;
+    private int productTurn;
+
+    private bool CanOperate => detail is { } shown && operable?.Contains(shown.Header.BranchId) != false;
+
+    private static string Time(DateTimeOffset at) => at.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish);
+
+    /// <summary>The A4 order: by the suggested shelf's sort key, then product code; lines with no suggestion last.</summary>
+    public static IEnumerable<PutawayLine> PrintOrder(IEnumerable<PutawayLine> lines) =>
+        lines.Where(l => l.Remaining > 0)
+            .OrderBy(l => l.SuggestedBinSortKey is null)
+            .ThenBy(l => l.SuggestedBinSortKey, StringComparer.Ordinal)
+            .ThenBy(l => l.InternalCode, StringComparer.Ordinal);
+
+    // This list changed on any device (opened, closed), or stock moved (a shelving, goods sold from Gelenler; K10).
+    protected override void OnInitialized() =>
+        live = new LiveRefresher(Live, [PutawayNumbers.Topic, LiveTopic.Stock], s => s.Wide || s.DocumentId is null || s.DocumentId == Id,
+            () => InvokeAsync(ReloadSilentlyAsync));
+
+    public void Dispose() => live?.Dispose();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var branches = await Inventory.GetBinBranchesAsync();
+        operable = branches.Succeeded ? [.. branches.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Putaway.GetAsync(Id);
+        Show(result.Value);
+        error = result.Succeeded ? null : result.ErrorText;
+    }
+
+    /// <summary>The live read: the list is replaced when the new one is in; what is being typed in the scan panel stays (ADR 0014).</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        var shown = Id;
+        var result = await Putaway.GetAsync(shown);
+        if (result.Succeeded && shown == Id)
+        {
+            Show(result.Value);
+            error = null;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Shows a list as it now stands; the chosen line follows it (its remaining changes), the typed quantity stays.</summary>
+    private void Show(PutawayDetail? value)
+    {
+        detail = value;
+        if (value is null || product is null)
+        {
+            return;
+        }
+
+        candidates = [.. value.Lines.Where(l => l.ProductId == product.ProductId)];
+        current = current is { } chosen ? candidates.FirstOrDefault(l => l.Id == chosen.Id) : null;
+    }
+
+    private void BinChosen(BinInfo? value)
+    {
+        bin = value;
+        failure = null;
+    }
+
+    /// <summary>"Önerilen raf · kullan": the suggestion is written only after this tap, resolved like a typed shelf code.</summary>
+    private async Task UseSuggestedAsync()
+    {
+        if (detail is not { } shown || current?.SuggestedBinCode is not { } code)
+        {
+            return;
+        }
+
+        var (label, problem) = BinInput.Read(code, shown.Header.BranchCode);
+        var found = label is null ? null : await Inventory.ResolveBinAsync(label);
+        if (found is { Succeeded: true, Value: { Kind: BinKind.Shelf, IsActive: true } resolved })
+        {
+            bin = resolved;
+        }
+        else
+        {
+            Snackbar.Add(found?.ErrorText is { Length: > 0 } text ? text : problem ?? "Önerilen raf kullanılamıyor; rafı okutun.", Severity.Warning);
+        }
+    }
+
+    /// <summary>A product read: its line on the list (several conditions: the one with goods left first); not on the list: a plain message.</summary>
+    private void ProductChosen(ProductStockForm? value)
+    {
+        product = value;
+        failure = null;
+        productError = null;
+        unitId = null;
+        candidates = value is null || detail is null ? [] : [.. detail.Lines.Where(l => l.ProductId == value.ProductId)];
+        if (value is not null && candidates.Count == 0)
+        {
+            productError = $"{value.InternalCode} bu listede yok.";
+        }
+
+        Choose(candidates.OrderByDescending(l => l.Remaining > 0).FirstOrDefault());
+    }
+
+    private void LineChosen(Guid lineId) => Choose(candidates.FirstOrDefault(l => l.Id == lineId));
+
+    private void Choose(PutawayLine? line)
+    {
+        current = line;
+        quantity = line is { Remaining: > 0 } ? OperationTexts.Plain(line.Remaining) : null;
+    }
+
+    /// <summary>
+    /// Rafla: one confirmation, one key (a send repeated after a lost answer finds its movement). After it the panel is
+    /// ready for the next product on the same shelf.
+    /// </summary>
+    private async Task ShelveAsync()
+    {
+        if (busy || detail is not { } shown || bin is null || current is not { } line || quantity is not > 0)
+        {
+            return;
+        }
+
+        var request = new ShelveRequest(null, bin.Id, quantity.Value, unitId);
+        busy = true;
+        failure = null;
+        var result = await Putaway.ShelveAsync(shown.Header.Id, line.Id, request with { IdempotencyKey = keys.KeyFor($"{line.Id}|{IdempotencyKeyHolder.Fingerprint(request)}") });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            failure = result;
+            return;
+        }
+
+        keys.Succeeded();
+        var written = result.Value!;
+        Snackbar.Add(
+            $"{line.InternalCode} → {bin.Code}: {SearchNames.Number(written.Operation.Lines.Sum(l => l.Quantity))} {line.BaseUnitName} raflandı"
+            + (written.Operation.AlreadyPosted ? " (bu işlem daha önce kaydedilmişti)." : "."),
+            Severity.Success);
+        product = null;
+        candidates = [];
+        current = null;
+        quantity = null;
+        unitId = null;
+        productTurn++;
+        Show(written.List);
+        if (!written.List.Header.IsOpen)
+        {
+            Snackbar.Add($"Liste {PutawayTexts.State(false, written.List.Header.CloseKind).ToLower(OperationTexts.Turkish)}.", Severity.Info);
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<ClosePutawayDialog>("Listeyi kapat", new DialogParameters { ["List"] = detail }, options);
+        if (await dialog.Result is { Canceled: false, Data: PutawayDetail closed })
+        {
+            Show(closed);
+            Snackbar.Add("Liste kapatıldı; kalan Gelenler'de.", Severity.Success);
+        }
+        else
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("print");
+}

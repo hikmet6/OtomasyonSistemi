@@ -1,0 +1,200 @@
+@page "/raflama/yeni"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + PutawayPermissions.Perform)]
+@inject IPutawayClient Putaway
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+
+@* Yeni raflama listesi (T2-02, K2): what lies in a location's Gelenler (only what a source document brought, with
+   ?kaynakTuru=&kaynakNo=), less what open lists already plan; pick the lines and the quantities, then open. The same form
+   sent twice opens one list (its key is kept until the answer comes). *@
+<PageTitle>Yeni Raflama Listesi</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/raflama" Class="mb-2">Raflama Listeleri</MudButton>
+<MudText Typo="Typo.h4" Class="mb-3">Yeni Raflama Listesi</MudText>
+
+<MudGrid Spacing="2" Class="mb-2">
+    <MudItem xs="12" sm="5">
+        <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" Disabled="busy">
+            @foreach (var branch in branches)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    @if (!source.IsNone)
+    {
+        <MudItem xs="12" sm="7">
+            <MudAlert Severity="Severity.Info" Dense="true">Yalnız kaynak belgenin Gelenler'e getirdiği mal listelenir.</MudAlert>
+        </MudItem>
+    }
+</MudGrid>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (rows.Count == 0 && error is null)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-2">Gelenler'de raflanacak mal yok.</MudAlert>
+}
+else
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+        <MudCheckBox T="bool" Value="AllPicked" ValueChanged="PickAll" Label="Hepsini seç" Disabled="busy" />
+        <MudSpacer />
+        <MudText Typo="Typo.body2">@rows.Count(r => r.Picked) / @rows.Count satır seçili</MudText>
+    </MudStack>
+    @foreach (var row in rows)
+    {
+        var index = rows.IndexOf(row);
+        var item = row.Item;
+        <MudPaper Outlined="true" Class="pa-2 mb-2">
+            <MudGrid Spacing="1" Class="align-center">
+                <MudItem xs="12" sm="6">
+                    <MudCheckBox T="bool" @bind-Value="row.Picked" Disabled="@(busy || item.Available <= 0)">
+                        <b>@item.Designation</b> <span class="mud-text-secondary">@item.InternalCode · @item.ConditionName</span>
+                    </MudCheckBox>
+                    <MudText Typo="Typo.caption" Class="ml-10">
+                        Gelenler'de @SearchNames.Number(item.InIncoming) @item.BaseUnitName
+                        @if (item.InOpenLists > 0)
+                        {
+                            <span> · açık listelerde @SearchNames.Number(item.InOpenLists)</span>
+                        }
+                        · önerilen raf <b>@(item.SuggestedBinCode ?? "Raf seçin")</b>
+                    </MudText>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"Listeye alınacak ({item.BaseUnitName})")" Min="0" Max="item.Available"
+                                     HideSpinButtons="true" Culture="OperationTexts.Turkish" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined"
+                                     Margin="Margin.Dense" Disabled="@(busy || !row.Picked)"
+                                     HelperText="@($"En çok {SearchNames.Number(item.Available)}")"
+                                     Error="@(LineError(index) is not null)" ErrorText="@LineError(index)" />
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+    }
+    <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" Disabled="busy" />
+    <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mt-2" StartIcon="@Icons.Material.Filled.PlaylistAdd"
+               Disabled="@(busy || !rows.Any(r => r.Picked && r.Quantity > 0))" OnClick="OpenAsync">Listeyi aç</MudButton>
+}
+
+@code {
+    private static readonly string[] lineFields = ["quantity", "productId"];
+
+    /// <summary>The source document's kind (<c>4</c> = mal kabul) and id; both or neither.</summary>
+    [SupplyParameterFromQuery(Name = "kaynakTuru")]
+    public int? KaynakTuru { get; set; }
+
+    [SupplyParameterFromQuery(Name = "kaynakNo")]
+    public Guid? KaynakNo { get; set; }
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private DocumentRef source = DocumentRef.None;
+    private List<Row> rows = [];
+    private List<Row> sent = [];
+    private string? note;
+    private string? error;
+    private ApiResult? failure;
+    private bool loading = true;
+    private bool busy;
+
+    private sealed class Row(IncomingItem item)
+    {
+        public IncomingItem Item { get; } = item;
+
+        public bool Picked { get; set; } = item.Available > 0;
+
+        public decimal? Quantity { get; set; } = item.Available > 0 ? OperationTexts.Plain(item.Available) : null;
+    }
+
+    private bool AllPicked => rows.Where(r => r.Item.Available > 0).All(r => r.Picked);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (KaynakTuru is { } kind && KaynakNo is { } id && kind > 0 && id != Guid.Empty)
+        {
+            source = new DocumentRef((DocumentKind)kind, id);
+        }
+
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!.Where(b => b.CanOperate)] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)], allowAll: false);
+        branchId ??= branches.FirstOrDefault()?.BranchId;
+        await LoadAsync();
+    }
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        failure = null;
+        if (branchId is not { } branch)
+        {
+            loading = false;
+            rows = [];
+            error = branches.Count == 0 ? "Raflama yapabileceğiniz bir lokasyon yok." : null;
+            return;
+        }
+
+        loading = true;
+        var result = await Putaway.GetIncomingAsync(branch, source);
+        loading = false;
+        error = result.Succeeded ? null : result.ErrorText;
+        rows = result.Succeeded ? [.. result.Value!.Items.Select(i => new Row(i))] : [];
+    }
+
+    private void PickAll(bool value)
+    {
+        foreach (var row in rows.Where(r => r.Item.Available > 0))
+        {
+            row.Picked = value;
+        }
+    }
+
+    private string? LineError(int index) =>
+        failure is null || !sent.Contains(rows[index])
+            ? null
+            : OperationTexts.LineError(failure, sent.IndexOf(rows[index]), "quantity") ?? OperationTexts.LineError(failure, sent.IndexOf(rows[index]), "productId");
+
+    private int RowOf(int line) => line < sent.Count ? rows.IndexOf(sent[line]) : line;
+
+    private async Task OpenAsync()
+    {
+        if (busy || branchId is not { } branch)
+        {
+            return;
+        }
+
+        sent = [.. rows.Where(r => r.Picked && r.Quantity > 0)];
+        var request = new OpenPutawayRequest(
+            null, branch, source.IsNone ? null : source, string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+            [.. sent.Select(r => new PutawayLineRequest(r.Item.ProductId, r.Item.ConditionId, r.Quantity ?? 0))]);
+        busy = true;
+        failure = null;
+        var result = await Putaway.OpenAsync(request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (result.Succeeded)
+        {
+            keys.Succeeded();
+            Navigation.NavigateTo($"/raflama/{result.Value!.Header.Id}");
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}
