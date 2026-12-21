@@ -7,16 +7,17 @@ namespace Otomasyon.Api.Live;
 /// <summary>
 /// One open live connection (issue 17, K5): for this device, this user and this security stamp only. Its view of what it
 /// may see (<see cref="Access"/>) is replaced as a whole by the broadcaster, which also cuts it through its context.
+/// <see cref="Epoch"/> is the access epoch (<see cref="LiveConnections.Epoch"/>) taken before the view was read: a view read
+/// before the latest access change or sweep is read again at the broadcaster's next turn.
 /// </summary>
-internal sealed class LiveConnection(string id, LiveIdentity identity, HubCallerContext context, LiveAccess access, DateTimeOffset connectedAt, DateTimeOffset expiresAt)
+internal sealed class LiveConnection(
+    string id, LiveIdentity identity, HubCallerContext context, LiveAccess access, DateTimeOffset readAt, DateTimeOffset expiresAt, long epoch)
 {
-    private volatile View view = new(access, connectedAt);
+    private volatile View view = new(access, readAt, epoch);
 
     public string Id { get; } = id;
 
     public LiveIdentity Identity { get; } = identity;
-
-    public DateTimeOffset ConnectedAt { get; } = connectedAt;
 
     /// <summary>When the connection is cut however valid it stays (K6.4).</summary>
     public DateTimeOffset ExpiresAt { get; } = expiresAt;
@@ -26,17 +27,30 @@ internal sealed class LiveConnection(string id, LiveIdentity identity, HubCaller
     /// <summary>When <see cref="Access"/> was read.</summary>
     public DateTimeOffset ReadAt => view.ReadAt;
 
-    public void Update(LiveAccess access, DateTimeOffset readAt) => view = new View(access, readAt);
+    /// <summary>The access epoch the view was read in.</summary>
+    public long Epoch => view.Epoch;
+
+    public void Update(LiveAccess access, DateTimeOffset readAt, long epoch) => view = new View(access, readAt, epoch);
 
     public void Abort() => context.Abort();
 
-    private sealed record View(LiveAccess Access, DateTimeOffset ReadAt);
+    private sealed record View(LiveAccess Access, DateTimeOffset ReadAt, long Epoch);
 }
 
 /// <summary>The open live connections of this server (one process, ADR 0006).</summary>
 internal sealed class LiveConnections
 {
     private readonly ConcurrentDictionary<string, LiveConnection> open = new(StringComparer.Ordinal);
+    private long epoch;
+
+    /// <summary>
+    /// Grows on every access change and sweep (review 17 engine M-1): a hub that read a view while one was handled sees the
+    /// older value, so its connection is read again at the next turn instead of counting as fresh for the cache time.
+    /// </summary>
+    public long Epoch => Interlocked.Read(ref epoch);
+
+    /// <summary>Starts a new access epoch; returns it.</summary>
+    public long Advance() => Interlocked.Increment(ref epoch);
 
     public int Count => open.Count;
 

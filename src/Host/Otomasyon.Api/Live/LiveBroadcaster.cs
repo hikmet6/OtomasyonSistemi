@@ -76,7 +76,7 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var coalescer = new LiveCoalescer(options.CurrentValue);
+        var coalescer = new LiveCoalescer(() => options.CurrentValue);
         var nextSweep = clock.GetUtcNow().AddSeconds(options.CurrentValue.SweepSeconds);
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -90,8 +90,16 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
                 var accessChanged = Take(coalescer, now);
                 if (accessChanged || now >= nextSweep)
                 {
-                    await RefreshAsync(connections.All, now, force: true, stoppingToken);
+                    connections.Advance();
                     nextSweep = now.AddSeconds(options.CurrentValue.SweepSeconds);
+                }
+
+                // Every view read before the latest access change or sweep, also one a hub read while it was handled.
+                var epoch = connections.Epoch;
+                var behind = connections.All.Where(c => c.Epoch < epoch).ToList();
+                if (behind.Count > 0)
+                {
+                    await RefreshAsync(behind, now, epoch, force: true, stoppingToken);
                 }
 
                 foreach (var old in connections.All.Where(c => c.ExpiresAt <= now))
@@ -186,8 +194,9 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
     private async Task SendAsync(LiveSignal signal, CancellationToken stoppingToken)
     {
         var now = clock.GetUtcNow();
+        var epoch = connections.Epoch;
         var open = connections.All;
-        await RefreshAsync(open, now, force: false, stoppingToken);
+        await RefreshAsync(open, now, epoch, force: false, stoppingToken);
 
         // A view that could not be read fresh does not receive (fail closed); it is read again next time.
         var fresh = now.AddSeconds(-options.CurrentValue.AccessCacheSeconds);
@@ -198,9 +207,12 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
 
     private async Task SendOneAsync(LiveConnection connection, LiveSignal signal)
     {
+        // A connection that does not take the message in time is cut like a failing one, so it never holds the loop
+        // (review 17 engine M-3).
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(options.CurrentValue.SendTimeoutSeconds), clock);
         try
         {
-            await hub.Clients.Client(connection.Id).SendAsync(LiveWire.ChangedMethod, signal);
+            await hub.Clients.Client(connection.Id).SendAsync(LiveWire.ChangedMethod, signal, timeout.Token);
         }
         catch (Exception exception)
         {
@@ -213,7 +225,7 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
     /// Reads again the views older than the cache (all of them when <paramref name="force"/>), once per user, device and
     /// stamp, and cuts the connections whose session no longer stands.
     /// </summary>
-    private async Task RefreshAsync(IReadOnlyList<LiveConnection> open, DateTimeOffset now, bool force, CancellationToken stoppingToken)
+    private async Task RefreshAsync(IReadOnlyList<LiveConnection> open, DateTimeOffset now, long epoch, bool force, CancellationToken stoppingToken)
     {
         var stale = now.AddSeconds(-options.CurrentValue.AccessCacheSeconds);
         foreach (var group in open.Where(c => force || c.ReadAt < stale).GroupBy(c => c.Identity))
@@ -234,7 +246,7 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
             {
                 if (view.SignedIn)
                 {
-                    connection.Update(view, now);
+                    connection.Update(view, now, epoch);
                 }
                 else
                 {

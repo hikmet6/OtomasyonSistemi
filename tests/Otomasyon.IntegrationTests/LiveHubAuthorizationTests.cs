@@ -157,14 +157,17 @@ public sealed class LiveHubAuthorizationTests(LiveHubApiFactory factory) : IClas
         await LiveDevices.SetBranchesAsync(admin, user.Id, depo.Id);
         var (browser, _) = await LiveDevices.SignedInOnNewDeviceAsync(factory, admin, "hub.lokasyon");
         await using var listener = await LiveListener.ConnectAsync(factory, browser);
+        await using var everywhere = await LiveListener.ConnectAsync(factory, admin);
         Guid atMagaza = Guid.NewGuid(), atDepo = Guid.NewGuid();
 
+        // One signal at a time: two merged would carry both locations, and K7 sends a merged signal to both (review 17
+        // engine M-5). The administrator sees every location, so the Mağaza signal has gone once it reaches them.
         factory.Publish(new LiveSignal(LiveTopic.Stock, [atMagaza], [], [magaza.Id]));
-        await Task.Delay(200, Ct);
+        await everywhere.WaitForAsync(s => s.TouchesProduct(atMagaza));
+        await listener.AssertNoneAsync(s => s.TouchesProduct(atMagaza));
         factory.Publish(new LiveSignal(LiveTopic.Stock, [atDepo], [], [depo.Id]));
 
         await listener.WaitForAsync(s => s.TouchesProduct(atDepo));
-        Assert.DoesNotContain(listener.Received, s => s.ProductIds.Contains(atMagaza));
         browser.Dispose();
     }
 

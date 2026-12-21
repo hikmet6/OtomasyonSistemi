@@ -49,14 +49,16 @@ internal sealed class DeviceRegistry(
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        if (status != device.Status)
-        {
-            // A new device waiting for approval (or the first one approved at once): the Cihazlar screen and the bell (issue 17).
-            live.Publish(new LiveSignal(LiveTopic.Devices, [], [], [], device.Id));
-        }
 
         // Written again on every sign-in, so the cookie of a device in use never runs out.
         cookie.Issue(device.Id);
+        if (status != device.Status)
+        {
+            // A new device waiting for approval (or the first one approved at once): the Cihazlar screen and the bell (issue 17).
+            // After the cookie, so even a publisher that broke its never-throw promise cannot leave a saved device without
+            // its cookie (review 17 engine M-4).
+            live.Publish(new LiveSignal(LiveTopic.Devices, [], [], [], device.Id));
+        }
         return device;
     }
 }

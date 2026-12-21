@@ -22,8 +22,15 @@ internal sealed partial class LiveHub(
     public override async Task OnConnectedAsync()
     {
         // The Identity module reads the session and the device cookie through the accessor; with long polling the hub
-        // runs outside the request that opened the connection, so the connection's own request is handed over.
-        accessor.HttpContext = Context.GetHttpContext();
+        // runs outside the request that opened the connection, so the connection's own request is handed over. Over
+        // WebSockets the upgrade request is already there and is left alone: the setter would clear it for everything
+        // that runs after in that request (review 17 engine M-2).
+        accessor.HttpContext ??= Context.GetHttpContext();
+
+        // Taken before the read: an access change handled meanwhile leaves this connection behind, and the broadcaster
+        // reads it again at its next turn (review 17 engine M-1).
+        var epoch = connections.Epoch;
+        var readAt = clock.GetUtcNow();
         var identity = await access.IdentifyAsync(Context.ConnectionAborted);
         var view = identity is null ? LiveAccess.SignedOut : await access.ReadAsync(identity, Context.ConnectionAborted);
         if (identity is null || !view.SignedIn)
@@ -33,9 +40,8 @@ internal sealed partial class LiveHub(
             return;
         }
 
-        var now = clock.GetUtcNow();
         connections.Add(new LiveConnection(
-            Context.ConnectionId, identity, Context, view, now, now + TimeSpan.FromHours(options.CurrentValue.MaxConnectionHours)));
+            Context.ConnectionId, identity, Context, view, readAt, readAt + TimeSpan.FromHours(options.CurrentValue.MaxConnectionHours), epoch));
         Opened(logger, Context.ConnectionId, identity.UserId, identity.DeviceId, connections.Count);
         await base.OnConnectedAsync();
     }

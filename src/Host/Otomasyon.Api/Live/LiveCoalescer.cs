@@ -7,11 +7,18 @@ namespace Otomasyon.Api.Live;
 /// signal collects every signal that arrives (ids merge; more than <see cref="LiveWire.MaxIds"/> of a kind make it wide; a
 /// signal without locations makes it a signal for every location; differing documents leave none) and is due at
 /// <c>max(first arrival + CoalesceMs, last send + interval)</c>, the interval being BulkMinIntervalMs while every merged
-/// signal is bulk and MinIntervalMs otherwise. Nothing is dropped: whatever waits goes with the next send. Not thread-safe;
-/// the broadcaster's one loop owns it.
+/// signal is bulk and MinIntervalMs otherwise. Nothing is dropped: whatever waits goes with the next send. The settings are
+/// read at every use, so a changed pace applies without a restart (review 17 engine M-6). Not thread-safe; the
+/// broadcaster's one loop owns it.
 /// </summary>
-internal sealed class LiveCoalescer(LiveOptions options)
+internal sealed class LiveCoalescer(Func<LiveOptions> settings)
 {
+    public LiveCoalescer(LiveOptions options)
+        : this(() => options)
+    {
+    }
+
+
     private readonly Dictionary<LiveTopic, Waiting> waiting = [];
     private readonly Dictionary<LiveTopic, DateTimeOffset> lastSent = [];
 
@@ -44,6 +51,7 @@ internal sealed class LiveCoalescer(LiveOptions options)
 
     private DateTimeOffset DueOf(LiveTopic topic, Waiting entry)
     {
+        var options = settings();
         var due = entry.FirstAt.AddMilliseconds(options.CoalesceMs);
         if (lastSent.TryGetValue(topic, out var sent))
         {

@@ -194,8 +194,8 @@ public sealed class LiveCoalescerTests
         var sent = Run(coalescer, inputs);
 
         Assert.InRange(sent.Count, 1, 16);
-        var named = sent.SelectMany(s => s.ProductIds).ToHashSet();
-        Assert.All(products, id => Assert.True(named.Contains(id) || sent.Any(s => s.Wide), "A card was dropped."));
+        Assert.Contains(sent, s => !s.Signal.Wide);
+        AssertNoneLost(inputs, sent);
         Assert.Null(coalescer.NextDue);
     }
 
@@ -216,19 +216,45 @@ public sealed class LiveCoalescerTests
 
         var sent = Run(coalescer, inputs);
 
-        foreach (var (_, signal, _) in inputs)
+        AssertNoneLost(inputs, sent);
+    }
+
+    [Fact]
+    public void A_changed_pace_applies_without_a_restart()
+    {
+        var options = new LiveOptions();
+        var coalescer = new LiveCoalescer(() => options);
+        coalescer.Add(Stock(Guid.NewGuid()), LivePace.Normal, At(0));
+        Assert.Single(coalescer.Drain(At(0.25)));
+
+        options = new LiveOptions { MinIntervalMs = 5000 };
+        coalescer.Add(Stock(Guid.NewGuid()), LivePace.Normal, At(0.5));
+
+        Assert.Equal(At(5.25), coalescer.NextDue);
+    }
+
+    /// <summary>
+    /// Every id that went in comes out in a signal of its topic sent at or after it went in, named or wide (review 17
+    /// engine M-5): a wide signal sent before the id arrived does not count.
+    /// </summary>
+    private static void AssertNoneLost(
+        List<(DateTimeOffset At, LiveSignal Signal, LivePace Pace)> inputs, List<(DateTimeOffset At, LiveSignal Signal)> sent)
+    {
+        foreach (var (at, signal, _) in inputs)
         {
             foreach (var id in signal.ProductIds)
             {
-                Assert.Contains(sent, s => s.Topic == signal.Topic && (s.Wide || s.ProductIds.Contains(id)));
+                Assert.True(
+                    sent.Any(s => s.At >= at && s.Signal.Topic == signal.Topic && (s.Signal.Wide || s.Signal.ProductIds.Contains(id))),
+                    $"Product {id} of {signal.Topic} at {at:HH:mm:ss.fff} was dropped.");
             }
         }
     }
 
     /// <summary>Feeds the signals at their times and drains whenever something is due, as the broadcaster's loop does.</summary>
-    private static List<LiveSignal> Run(LiveCoalescer coalescer, List<(DateTimeOffset At, LiveSignal Signal, LivePace Pace)> inputs)
+    private static List<(DateTimeOffset At, LiveSignal Signal)> Run(LiveCoalescer coalescer, List<(DateTimeOffset At, LiveSignal Signal, LivePace Pace)> inputs)
     {
-        var sent = new List<LiveSignal>();
+        var sent = new List<(DateTimeOffset At, LiveSignal Signal)>();
         var next = 0;
         while (next < inputs.Count || coalescer.NextDue is not null)
         {
@@ -237,11 +263,11 @@ public sealed class LiveCoalescerTests
             {
                 var (at, signal, pace) = inputs[next++];
                 coalescer.Add(signal, pace, at);
-                sent.AddRange(coalescer.Drain(at));
+                sent.AddRange(coalescer.Drain(at).Select(s => (at, s)));
             }
             else
             {
-                sent.AddRange(coalescer.Drain(due!.Value));
+                sent.AddRange(coalescer.Drain(due!.Value).Select(s => (due.Value, s)));
             }
         }
 

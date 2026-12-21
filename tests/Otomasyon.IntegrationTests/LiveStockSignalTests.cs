@@ -113,7 +113,10 @@ public sealed class LiveStockSignalTests(LiveHubApiFactory factory) : IClassFixt
         var stock = listener.Received.Where(s => s.Topic == LiveTopic.Stock).ToList();
         Assert.InRange(stock.Count, 1, 2);
         Assert.Same(last, stock[^1]);
+        // No card lost: the closing wide signal names the location of every posted card, so each card's screens read again
+        // (review 17 engine M-5; a check on TouchesProduct would pass through the wide signal whatever was posted).
         Assert.Equal(new[] { world.Branch.Id, second.Id, third.Id }.Order(), last.BranchIds.Order());
-        Assert.All(cards, card => Assert.Contains(stock, s => s.TouchesProduct(card.Id)));
+        Assert.All(new[] { world.Branch.Id, second.Id, third.Id }, location => Assert.True(last.TouchesBranch(location)));
+        Assert.All(stock.SkipLast(1), s => Assert.All(s.ProductIds, id => Assert.Contains(id, cards.Select(c => c.Id))));
     }
 }

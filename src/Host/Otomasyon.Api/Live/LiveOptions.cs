@@ -25,4 +25,10 @@ public sealed class LiveOptions
 
     /// <summary>How many signals may wait for the broadcaster; beyond it a topic's signals merge into one wide signal.</summary>
     public int QueueCapacity { get; set; } = 4096;
+
+    /// <summary>
+    /// How long one connection may take to accept a message; a connection that does not (a suspended phone whose socket
+    /// stays open) is cut, so it never holds the others (review 17 engine M-3).
+    /// </summary>
+    public double SendTimeoutSeconds { get; set; } = 5;
 }
