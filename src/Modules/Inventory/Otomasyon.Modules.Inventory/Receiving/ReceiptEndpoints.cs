@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Modules.Inventory.Receiving;
 
@@ -15,19 +16,22 @@ internal static class ReceiptEndpoints
         var perform = PermissionPolicy.For(InventoryPermissions.ReceivingPerform);
         var approve = PermissionPolicy.For(InventoryPermissions.ReceivingApprove);
 
-        api.MapPost("/receipts", OpenAsync).RequireAuthorization(perform);
+        api.MapPost("/receipts", OpenAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Receiving);
         api.MapGet("/receipts", ListAsync).RequireAuthorization(view);
+        api.MapGet("/receipts/lines", LinesAsync).RequireAuthorization(view);
+        api.MapGet("/receipts/discrepancies", DiscrepanciesAsync).RequireAuthorization(view);
+        api.MapGet("/receipts/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/receipts/{id:guid}", DetailAsync).RequireAuthorization(view);
-        api.MapPut("/receipts/{id:guid}", ChangeAsync).RequireAuthorization(perform);
-        api.MapPut("/receipts/{id:guid}/lines/{lineId:guid}", SaveLineAsync).RequireAuthorization(perform);
-        api.MapDelete("/receipts/{id:guid}/lines/{lineId:guid}", DeleteLineAsync).RequireAuthorization(perform);
-        api.MapPost("/receipts/{id:guid}/control", ControlAsync).RequireAuthorization(perform);
-        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/decide", DecideAsync).RequireAuthorization(approve);
-        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/returned", ReturnedAsync).RequireAuthorization(approve);
-        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/withdraw", WithdrawAsync).RequireAuthorization(approve);
-        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/undo", UndoAsync).RequireAuthorization(approve);
+        api.MapPut("/receipts/{id:guid}", ChangeAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Receiving);
+        api.MapPut("/receipts/{id:guid}/lines/{lineId:guid}", SaveLineAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Receiving);
+        api.MapDelete("/receipts/{id:guid}/lines/{lineId:guid}", DeleteLineAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Receiving);
+        api.MapPost("/receipts/{id:guid}/control", ControlAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Receiving);
+        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/decide", DecideAsync).RequireAuthorization(approve).PublishesLive(LiveTopic.Receiving);
+        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/returned", ReturnedAsync).RequireAuthorization(approve).PublishesLive(LiveTopic.Receiving);
+        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/withdraw", WithdrawAsync).RequireAuthorization(approve).PublishesLive(LiveTopic.Receiving);
+        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/undo", UndoAsync).RequireAuthorization(approve).PublishesLive(LiveTopic.Receiving);
         // Receiving.View guards the route; who may cancel which receipt (Kabul et: waiting, Onayla: controlled) is the handler's rule.
-        api.MapPost("/receipts/{id:guid}/cancel", CancelAsync).RequireAuthorization(view);
+        api.MapPost("/receipts/{id:guid}/cancel", CancelAsync).RequireAuthorization(view).PublishesLive(LiveTopic.Receiving);
     }
 
     private static async Task<IResult> OpenAsync(OpenReceiptRequest request, ReceiptService receipts, CancellationToken cancellationToken)
@@ -42,6 +46,28 @@ internal static class ReceiptEndpoints
     {
         var (list, problem) = await receipts.ListAsync(branchId, state, supplierId, from, to, productId, q, skip, take, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(list);
+    }
+
+    private static async Task<IResult> LinesAsync(
+        Guid? branchId, string? state, Guid? supplierId, DateOnly? from, DateOnly? to, Guid? productId, string? q, int? skip, int? take,
+        ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (list, problem) = await receipts.LinesAsync(branchId, state, supplierId, from, to, productId, q, skip, take, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(list);
+    }
+
+    private static async Task<IResult> DiscrepanciesAsync(
+        Guid? branchId, string? state, DiscrepancyType? type, Guid? supplierId, DateOnly? from, DateOnly? to, Guid? productId, int? skip, int? take,
+        ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (list, problem) = await receipts.DiscrepanciesAsync(branchId, state, type, supplierId, from, to, productId, skip, take, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(list);
+    }
+
+    private static async Task<IResult> SummaryAsync(Guid? branchId, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (summary, problem) = await receipts.SummaryAsync(branchId, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(summary);
     }
 
     private static async Task<IResult> DetailAsync(Guid id, ReceiptService receipts, CancellationToken cancellationToken)

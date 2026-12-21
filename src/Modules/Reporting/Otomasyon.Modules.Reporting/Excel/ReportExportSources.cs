@@ -156,7 +156,8 @@ internal sealed class StockStatusExportSource(StockStatusQueries queries, Export
             new ExcelColumn("Raflar", ExcelColumnKind.Number), new ExcelColumn("Gelenler", ExcelColumnKind.Number),
             new ExcelColumn("Satılabilir", ExcelColumnKind.Number), new ExcelColumn("Gidecekler", ExcelColumnKind.Number),
             new ExcelColumn("Ayrılanlar", ExcelColumnKind.Number), new ExcelColumn("Hasarlı", ExcelColumnKind.Number),
-            new ExcelColumn("Yoldaki", ExcelColumnKind.Number), new ExcelColumn("Muhafaza kırılımı", Width: 40)));
+            new ExcelColumn("Yoldaki", ExcelColumnKind.Number), new ExcelColumn("Kontrolde", ExcelColumnKind.Number),
+            new ExcelColumn("Muhafaza kırılımı", Width: 40)));
 
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
         snapshot.ReadAsync(take, async () =>
@@ -167,7 +168,7 @@ internal sealed class StockStatusExportSource(StockStatusQueries queries, Export
             return [.. page.Items.Select(s => (IReadOnlyList<object?>)
             [
                 s.InternalCode, s.Designation, s.BrandName, s.CategoryName, s.BaseUnit, s.BranchCode,
-                s.Shelf, s.Incoming, s.Available, s.Outgoing, s.Reserved, s.Damaged, s.InTransit,
+                s.Shelf, s.Incoming, s.Available, s.Outgoing, s.Reserved, s.Damaged, s.InTransit, s.InControl,
                 string.Join(" · ", s.AvailableByCondition.Select(c => $"{c.Name} {MovementTexts.Number(c.Quantity)}")),
             ])];
         }, cancellationToken);

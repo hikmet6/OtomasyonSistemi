@@ -85,7 +85,10 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
                 g.InTransit,
                 [.. shares[(g.ProductId, g.BranchId)]
                     .OrderBy(s => s.ConditionPriority).ThenBy(s => s.ConditionUnspecified == true).ThenBy(s => s.ConditionName, StringComparer.Ordinal)
-                    .Select(s => new ReportConditionQuantity(s.ConditionId, s.ConditionName ?? string.Empty, s.Quantity))]);
+                    .Select(s => new ReportConditionQuantity(s.ConditionId, s.ConditionName ?? string.Empty, s.Quantity))])
+            {
+                InControl = g.InControl,
+            };
         })], total);
     }
 
@@ -231,24 +234,107 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
             : await Balances(filter, scope).Take(limit + 1).CountAsync(cancellationToken) > limit;
     }
 
-    /// <summary>The Liste's groups: one per card and location, with the area totals; only those with stock to sell when asked.</summary>
+    /// <summary>
+    /// The Liste's groups: one per card and location, with the area totals and Kontrolde (K12); only those with stock to
+    /// sell when asked. The groups come from the balances and the pending receipts, so a card that only waits for its
+    /// control is a row too; a filter only a balance has (bin, area, condition, receipt days, documents) leaves the
+    /// pending receipts out.
+    /// </summary>
     private IQueryable<StatusGroup> Groups(StockFilter filter, ReportScope scope)
     {
-        var groups = Balances(filter, scope)
+        var parts = Balances(filter, scope).Select(b => new StatusPart
+        {
+            ProductId = b.ProductId,
+            BranchId = b.BranchId,
+            InternalCode = b.InternalCode,
+            Shelf = b.BinKind == BinKind.Shelf ? b.Quantity : 0m,
+            Incoming = b.BinKind == BinKind.Incoming ? b.Quantity : 0m,
+            Outgoing = b.BinKind == BinKind.Outgoing ? b.Quantity : 0m,
+            Reserved = b.BinKind == BinKind.Reserved ? b.Quantity : 0m,
+            Damaged = b.BinKind == BinKind.Damaged ? b.Quantity : 0m,
+            InTransit = b.BinKind == BinKind.InTransit ? b.Quantity : 0m,
+            InControl = 0m,
+        });
+        if (!NarrowsBalances(filter))
+        {
+            parts = parts.Concat(Pending(filter, scope).Select(p => new StatusPart
+            {
+                ProductId = p.ProductId,
+                BranchId = p.BranchId,
+                InternalCode = p.InternalCode,
+                Shelf = 0m,
+                Incoming = 0m,
+                Outgoing = 0m,
+                Reserved = 0m,
+                Damaged = 0m,
+                InTransit = 0m,
+                InControl = p.Quantity,
+            }));
+        }
+
+        var groups = parts
             .GroupBy(b => new { b.ProductId, b.BranchId, b.InternalCode })
             .Select(g => new StatusGroup
             {
                 ProductId = g.Key.ProductId,
                 BranchId = g.Key.BranchId,
                 InternalCode = g.Key.InternalCode,
-                Shelf = g.Sum(b => b.BinKind == BinKind.Shelf ? b.Quantity : 0m),
-                Incoming = g.Sum(b => b.BinKind == BinKind.Incoming ? b.Quantity : 0m),
-                Outgoing = g.Sum(b => b.BinKind == BinKind.Outgoing ? b.Quantity : 0m),
-                Reserved = g.Sum(b => b.BinKind == BinKind.Reserved ? b.Quantity : 0m),
-                Damaged = g.Sum(b => b.BinKind == BinKind.Damaged ? b.Quantity : 0m),
-                InTransit = g.Sum(b => b.BinKind == BinKind.InTransit ? b.Quantity : 0m),
+                Shelf = g.Sum(b => b.Shelf),
+                Incoming = g.Sum(b => b.Incoming),
+                Outgoing = g.Sum(b => b.Outgoing),
+                Reserved = g.Sum(b => b.Reserved),
+                Damaged = g.Sum(b => b.Damaged),
+                InTransit = g.Sum(b => b.InTransit),
+                InControl = g.Sum(b => b.InControl),
             });
         return filter.OnlyAvailable ? groups.Where(g => g.Shelf + g.Incoming > 0) : groups;
+    }
+
+    /// <summary>Whether a filter names something only a balance has, which a pending receipt cannot match.</summary>
+    private static bool NarrowsBalances(StockFilter filter) =>
+        filter.BinId is not null || filter.BinKind is not null || filter.Prefix is not null || filter.ConditionId is not null
+        || filter.ReceiptFrom is not null || filter.ReceiptTo is not null || filter.Documentless;
+
+    /// <summary>The pending receipts (K12) the card and location filters keep at the visible locations.</summary>
+    private IQueryable<PendingReceiptRecord> Pending(StockFilter filter, ReportScope scope)
+    {
+        IQueryable<PendingReceiptRecord> query = db.PendingReceipts;
+        if (!scope.All)
+        {
+            var visible = scope.Branches.ToList();
+            query = query.Where(p => visible.Contains(p.BranchId));
+        }
+
+        if (filter.BranchId is { } branchId)
+        {
+            query = query.Where(p => p.BranchId == branchId);
+        }
+
+        if (filter.ProductId is { } productId)
+        {
+            query = query.Where(p => p.ProductId == productId);
+        }
+
+        if (filter.Text is { } text)
+        {
+            var code = text.ToUpperInvariant();
+            var normalized = ReportRules.NormalizeCode(text);
+            query = normalized.Length == 0
+                ? query.Where(p => p.InternalCode!.Contains(code))
+                : query.Where(p => p.InternalCode!.Contains(code) || p.NormalizedDesignation!.Contains(normalized));
+        }
+
+        if (filter.BrandId is { } brandId)
+        {
+            query = query.Where(p => p.BrandId == brandId);
+        }
+
+        if (filter.CategoryId is { } categoryId)
+        {
+            query = query.Where(p => db.CategoryTree.Any(t => t.RootId == categoryId && t.DescendantId == p.CategoryId));
+        }
+
+        return query;
     }
 
     /// <summary>The balances the filters keep at the visible locations.</summary>
@@ -342,16 +428,35 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         return [.. ids.Where(records.ContainsKey).Select(id => records[id])];
     }
 
-    /// <summary>The page's cards as the view names them (code, designation, brand, category, unit).</summary>
-    private async Task<Dictionary<Guid, Card>> CardsAsync(List<Guid> productIds, CancellationToken cancellationToken) =>
-        (await db.StockBalances
+    /// <summary>
+    /// The page's cards as the views name them (code, designation, brand, category, unit): from the balances, and for a
+    /// card that only waits for its control, from the pending receipts.
+    /// </summary>
+    private async Task<Dictionary<Guid, Card>> CardsAsync(List<Guid> productIds, CancellationToken cancellationToken)
+    {
+        var cards = (await db.StockBalances
             .Where(b => productIds.Contains(b.ProductId))
             .Select(b => new { b.ProductId, b.Designation, b.BrandName, b.CategoryName, b.BaseUnitName })
             .Distinct()
             .ToListAsync(cancellationToken))
-        .Select(c => new Card(c.ProductId, c.Designation, c.BrandName, c.CategoryName, c.BaseUnitName))
-        .DistinctBy(c => c.ProductId)
-        .ToDictionary(c => c.ProductId);
+            .Select(c => new Card(c.ProductId, c.Designation, c.BrandName, c.CategoryName, c.BaseUnitName))
+            .DistinctBy(c => c.ProductId)
+            .ToDictionary(c => c.ProductId);
+        var missing = productIds.Where(id => !cards.ContainsKey(id)).ToList();
+        if (missing.Count > 0)
+        {
+            foreach (var c in await db.PendingReceipts
+                .Where(p => missing.Contains(p.ProductId))
+                .Select(p => new { p.ProductId, p.Designation, p.BrandName, p.CategoryName, p.BaseUnitName })
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            {
+                cards.TryAdd(c.ProductId, new Card(c.ProductId, c.Designation, c.BrandName, c.CategoryName, c.BaseUnitName));
+            }
+        }
+
+        return cards;
+    }
 
     /// <summary>
     /// A location's place in location-code order, as an expression the database evaluates (the codes live in another
@@ -396,5 +501,31 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         public decimal Damaged { get; init; }
 
         public decimal InTransit { get; init; }
+
+        public decimal InControl { get; init; }
+    }
+
+    /// <summary>One balance or one pending receipt, as its share of a Liste group.</summary>
+    private sealed class StatusPart
+    {
+        public Guid ProductId { get; init; }
+
+        public Guid BranchId { get; init; }
+
+        public string? InternalCode { get; init; }
+
+        public decimal Shelf { get; init; }
+
+        public decimal Incoming { get; init; }
+
+        public decimal Outgoing { get; init; }
+
+        public decimal Reserved { get; init; }
+
+        public decimal Damaged { get; init; }
+
+        public decimal InTransit { get; init; }
+
+        public decimal InControl { get; init; }
     }
 }

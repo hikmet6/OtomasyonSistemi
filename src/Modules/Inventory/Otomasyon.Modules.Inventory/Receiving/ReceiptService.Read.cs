@@ -23,20 +23,69 @@ internal sealed partial class ReceiptService
         Guid? branchId, string? state, Guid? supplierId, DateOnly? from, DateOnly? to, Guid? productId, string? q, int? skip, int? take,
         CancellationToken cancellationToken)
     {
+        if (CheckPage(skip, take) is { } paging)
+        {
+            return (null, paging);
+        }
+
+        var (query, problem) = await FilterAsync(branchId, state, supplierId, from, to, productId, q, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
+        var total = await query!.CountAsync(cancellationToken);
+        var page = await query!
+            .OrderByDescending(r => r.CreatedAt)
+            .ThenBy(r => r.Code)
+            .Skip(skip ?? 0)
+            .Take(take ?? DefaultTake)
+            .Select(r => new
+            {
+                Receipt = r,
+                Lines = db.GoodsReceiptLines.Count(l => l.ReceiptId == r.Id),
+                Open = db.GoodsReceiptDiscrepancies.Count(d => d.ReceiptId == r.Id && d.Status == DiscrepancyStatus.Open),
+                Returning = db.GoodsReceiptDiscrepancies.Count(d => d.ReceiptId == r.Id && d.Status == DiscrepancyStatus.ReturnPending),
+            })
+            .ToListAsync(cancellationToken);
+        var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
+        var suppliers = await parties.FindManyAsync([.. page.Select(p => p.Receipt.SupplierId).Distinct()], cancellationToken);
+        return (new ReceiptList(
+            [.. page.Select(p => new ReceiptRow(
+                p.Receipt.Id,
+                p.Receipt.Code,
+                p.Receipt.BranchId,
+                codes.GetValueOrDefault(p.Receipt.BranchId, string.Empty),
+                p.Receipt.SupplierId,
+                suppliers.TryGetValue(p.Receipt.SupplierId, out var party) ? party.Name : string.Empty,
+                p.Receipt.ExternalNo,
+                p.Receipt.ArrivalDate,
+                p.Receipt.Status,
+                ReceiptTexts.State(p.Receipt.Status, p.Receipt.ClosedAt, p.Open > 0, p.Returning > 0),
+                p.Lines,
+                p.Open + p.Returning,
+                p.Receipt.CreatedAt,
+                p.Receipt.ClosedAt))],
+            total), null);
+    }
+
+    /// <summary>The paging of a list: no negative skip, 1..<see cref="MaxTake"/> rows.</summary>
+    private static OperationProblem? CheckPage(int? skip, int? take) =>
+        skip < 0 ? OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz.")
+        : take is < 1 or > MaxTake ? OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir.")
+        : null;
+
+    /// <summary>
+    /// The receipts the list's filters keep at the locations the caller may see (403 for a location they may not): open
+    /// ones by default (waiting for their control or not closed yet).
+    /// </summary>
+    private async Task<(IQueryable<GoodsReceipt>? Query, OperationProblem? Problem)> FilterAsync(
+        Guid? branchId, string? state, Guid? supplierId, DateOnly? from, DateOnly? to, Guid? productId, string? q, CancellationToken cancellationToken)
+    {
         var wanted = string.IsNullOrWhiteSpace(state) ? "open" : state.Trim().ToLowerInvariant();
         if (!States.Contains(wanted))
         {
             return (null, OperationProblem.Invalid("state", "Durum open, awaiting, discrepancy, closed, cancelled ya da all olmalı."));
-        }
-
-        if (skip < 0)
-        {
-            return (null, OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz."));
-        }
-
-        if (take is < 1 or > MaxTake)
-        {
-            return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
         }
 
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
@@ -87,39 +136,7 @@ internal sealed partial class ReceiptService
             _ => query,
         };
 
-        var total = await query.CountAsync(cancellationToken);
-        var page = await query
-            .OrderByDescending(r => r.CreatedAt)
-            .ThenBy(r => r.Code)
-            .Skip(skip ?? 0)
-            .Take(take ?? DefaultTake)
-            .Select(r => new
-            {
-                Receipt = r,
-                Lines = db.GoodsReceiptLines.Count(l => l.ReceiptId == r.Id),
-                Open = db.GoodsReceiptDiscrepancies.Count(d => d.ReceiptId == r.Id && d.Status == DiscrepancyStatus.Open),
-                Returning = db.GoodsReceiptDiscrepancies.Count(d => d.ReceiptId == r.Id && d.Status == DiscrepancyStatus.ReturnPending),
-            })
-            .ToListAsync(cancellationToken);
-        var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
-        var suppliers = await parties.FindManyAsync([.. page.Select(p => p.Receipt.SupplierId).Distinct()], cancellationToken);
-        return (new ReceiptList(
-            [.. page.Select(p => new ReceiptRow(
-                p.Receipt.Id,
-                p.Receipt.Code,
-                p.Receipt.BranchId,
-                codes.GetValueOrDefault(p.Receipt.BranchId, string.Empty),
-                p.Receipt.SupplierId,
-                suppliers.TryGetValue(p.Receipt.SupplierId, out var party) ? party.Name : string.Empty,
-                p.Receipt.ExternalNo,
-                p.Receipt.ArrivalDate,
-                p.Receipt.Status,
-                ReceiptTexts.State(p.Receipt.Status, p.Receipt.ClosedAt, p.Open > 0, p.Returning > 0),
-                p.Lines,
-                p.Open + p.Returning,
-                p.Receipt.CreatedAt,
-                p.Receipt.ClosedAt))],
-            total), null);
+        return (query, null);
     }
 
     /// <summary>A receipt at a location the caller may see (403), with its lines and discrepancies; the price only with the cost permission.</summary>

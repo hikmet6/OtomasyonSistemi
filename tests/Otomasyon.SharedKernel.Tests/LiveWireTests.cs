@@ -24,7 +24,8 @@ public sealed class LiveWireTests
         Assert.Equal(4, (int)LiveTopic.Devices);
         Assert.Equal(5, (int)LiveTopic.Catalog);
         Assert.Equal(6, (int)LiveTopic.Access);
-        Assert.Equal(6, Enum.GetValues<LiveTopic>().Length);
+        Assert.Equal(7, (int)LiveTopic.Receiving);
+        Assert.Equal(7, Enum.GetValues<LiveTopic>().Length);
     }
 
     [Fact]

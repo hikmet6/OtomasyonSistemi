@@ -26,7 +26,14 @@ public sealed record StockStatusRow(
     decimal Reserved,
     decimal Damaged,
     decimal InTransit,
-    IReadOnlyList<ReportConditionQuantity> AvailableByCondition);
+    IReadOnlyList<ReportConditionQuantity> AvailableByCondition)
+{
+    /// <summary>
+    /// Kontrolde (T2-01, K12): goods that came on a receipt waiting for its control, counted if counted, else as on the
+    /// document. Not stock: not in <see cref="Available"/>, not in the balances.
+    /// </summary>
+    public decimal InControl { get; init; }
+}
 
 /// <summary>A page of Stok Durumu; the total is exact.</summary>
 public sealed record StockStatusList(IReadOnlyList<StockStatusRow> Items, int Total);

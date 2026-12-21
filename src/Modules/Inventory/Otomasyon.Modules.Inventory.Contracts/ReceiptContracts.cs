@@ -232,6 +232,62 @@ public sealed record ReceiptRow(
 /// <summary>A page of receipts; the total is exact.</summary>
 public sealed record ReceiptList(IReadOnlyList<ReceiptRow> Items, int Total);
 
+/// <summary>Mal Kabul, Ayrıntılı Liste: one line of a receipt with its header (K16). No price: that is the detail's, with the cost permission.</summary>
+public sealed record ReceiptLineRow(
+    Guid ReceiptId,
+    string ReceiptCode,
+    Guid BranchId,
+    string BranchCode,
+    string SupplierName,
+    string? ExternalNo,
+    DateOnly ArrivalDate,
+    string StateText,
+    int LineNo,
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    string? BaseUnit,
+    string? ConditionName,
+    string? LotNo,
+    decimal DocumentQuantity,
+    decimal? CountedSound,
+    decimal? CountedDamaged);
+
+/// <summary>A page of receipt lines; the total is exact.</summary>
+public sealed record ReceiptLineList(IReadOnlyList<ReceiptLineRow> Items, int Total);
+
+/// <summary>Uyuşmazlıklar: one discrepancy with its receipt (K16), the latest receipt first.</summary>
+public sealed record DiscrepancyRow(
+    Guid Id,
+    Guid ReceiptId,
+    string ReceiptCode,
+    Guid BranchId,
+    string BranchCode,
+    Guid SupplierId,
+    string SupplierName,
+    DateOnly ArrivalDate,
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    DiscrepancyType Type,
+    string TypeName,
+    decimal Quantity,
+    DiscrepancyStatus Status,
+    string StatusName,
+    DateTimeOffset? DecidedAt,
+    string? DecidedByName,
+    DateTimeOffset? ReturnedAt,
+    string? Note);
+
+/// <summary>A page of discrepancies; the total is exact.</summary>
+public sealed record DiscrepancyList(IReadOnlyList<DiscrepancyRow> Items, int Total);
+
+/// <summary>
+/// What waits at the locations the caller may see (K15, Bekleyen İşler): receipts waiting for their control, and
+/// discrepancies open or waiting to be returned.
+/// </summary>
+public sealed record ReceiptSummary(int AwaitingControl, int OpenDiscrepancies);
+
 /// <summary>The screen words of a receipt's state (K2), derived from its fields.</summary>
 public static class ReceiptTexts
 {

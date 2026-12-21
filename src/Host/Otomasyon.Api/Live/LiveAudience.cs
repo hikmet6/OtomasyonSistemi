@@ -17,6 +17,7 @@ internal static class LiveAudience
     private static readonly string[] Stock = [InventoryPermissions.StockView, InventoryPermissions.MovementsView];
     private static readonly string[] Reservations = [InventoryPermissions.ReservationsView];
     private static readonly string[] Counts = [InventoryPermissions.CountsView];
+    private static readonly string[] Receiving = [InventoryPermissions.ReceivingView];
     private static readonly string[] Devices = [IdentityPermissions.DevicesView];
     private static readonly string[] Catalog = [CatalogPermissions.ProductsView, CatalogPermissions.EquivalenceView];
 
@@ -26,6 +27,7 @@ internal static class LiveAudience
         LiveTopic.Stock => Stock,
         LiveTopic.Reservations => Reservations,
         LiveTopic.Counts => Counts,
+        LiveTopic.Receiving => Receiving,
         LiveTopic.Devices => Devices,
         LiveTopic.Catalog => Catalog,
         _ => [],

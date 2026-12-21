@@ -28,6 +28,24 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
     private static Func<LiveSignal, bool> Of(LiveTopic topic, Guid document) => s => s.Topic == topic && s.DocumentId == document;
 
     [Fact]
+    public async Task Every_step_of_a_goods_receipt_sends_receiving_with_the_receipt()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        var http = world.Admin;
+
+        var receipt = await http.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        await listener.WaitForAsync(Of(LiveTopic.Receiving, receipt.Id));
+        await listener.WaitForNewAsync(Of(LiveTopic.Receiving, receipt.Id), async () =>
+            receipt = await http.SavedLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(product.Id, 3, 2, 0)));
+        await listener.WaitForNewAsync(Of(LiveTopic.Receiving, receipt.Id), async () => receipt = await http.ControlledAsync(receipt));
+        await listener.WaitForNewAsync(Of(LiveTopic.Receiving, receipt.Id), async () =>
+            await http.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Short), DiscrepancyDecision.Accept));
+        await listener.WaitForAsync(s => s.Topic == LiveTopic.Stock);
+    }
+
+    [Fact]
     public async Task Every_step_of_a_count_sends_counts_with_the_count()
     {
         var (world, admin) = await WorldAsync("A-01", "A-02", "A-03");

@@ -40,6 +40,9 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
         ("stok-durumu", InventoryPermissions.StockExport, InventoryPermissions.StockView),
         ("stok-bakiyeleri", InventoryPermissions.StockExport, InventoryPermissions.StockView),
         ("raf-icerigi", InventoryPermissions.StockExport, InventoryPermissions.StockView),
+        ("mal-kabuller", InventoryPermissions.ReceivingExport, InventoryPermissions.ReceivingView),
+        ("mal-kabul-kalemleri", InventoryPermissions.ReceivingExport, InventoryPermissions.ReceivingView),
+        ("uyusmazliklar", InventoryPermissions.ReceivingExport, InventoryPermissions.ReceivingView),
     ];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

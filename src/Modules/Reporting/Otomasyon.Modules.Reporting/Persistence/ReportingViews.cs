@@ -222,6 +222,36 @@ internal sealed class StockBalanceRecord
     public decimal Quantity { get; set; }
 }
 
+/// <summary>
+/// <c>reporting.PendingReceipts</c> (T2-01, K12): per location and card, what came on receipts waiting for their control
+/// (the counted sound and damaged goods of a counted line, else its document quantity), with the card as the stock
+/// views name it, so the Stok Durumu filters apply. Only above zero.
+/// </summary>
+internal sealed class PendingReceiptRecord
+{
+    public Guid BranchId { get; set; }
+
+    public Guid ProductId { get; set; }
+
+    public string? InternalCode { get; set; }
+
+    public string? Designation { get; set; }
+
+    public string? NormalizedDesignation { get; set; }
+
+    public Guid? BrandId { get; set; }
+
+    public string? BrandName { get; set; }
+
+    public Guid? CategoryId { get; set; }
+
+    public string? CategoryName { get; set; }
+
+    public string? BaseUnitName { get; set; }
+
+    public decimal Quantity { get; set; }
+}
+
 /// <summary><c>reporting.CategoryTree</c>: every category with each of its descendants, itself included.</summary>
 internal sealed class CategoryTreeRecord
 {

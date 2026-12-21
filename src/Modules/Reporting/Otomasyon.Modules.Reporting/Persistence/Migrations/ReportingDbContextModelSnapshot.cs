@@ -259,6 +259,47 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                     b.ToView("Movements", "reporting");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.PendingReceiptRecord", b =>
+                {
+                    b.Property<string>("BaseUnitName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("BrandId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BrandName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CategoryName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Designation")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("InternalCode")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("NormalizedDesignation")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("PendingReceipts", "reporting");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.StockBalanceRecord", b =>
                 {
                     b.Property<Guid?>("BaseUnitId")

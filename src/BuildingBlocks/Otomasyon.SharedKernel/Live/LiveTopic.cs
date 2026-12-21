@@ -23,6 +23,9 @@ public enum LiveTopic
 
     /// <summary>Server only: who may see what changed (users, roles, permissions, devices, locations). Never sent to a client.</summary>
     Access = 6,
+
+    /// <summary>A goods receipt was opened, changed, counted, controlled, decided on or cancelled (T2-01).</summary>
+    Receiving = 7,
 }
 
 /// <summary>How hurried a signal is: a bulk write (the opening import) is sent at most every ten seconds.</summary>

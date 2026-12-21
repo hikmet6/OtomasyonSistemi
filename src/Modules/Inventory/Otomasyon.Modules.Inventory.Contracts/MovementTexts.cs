@@ -76,11 +76,12 @@ public static class MovementTexts
     public static string DocumentLabel(DocumentKind kind, Guid id, string? code) =>
         kind == DocumentKind.None ? string.Empty : $"{DocumentKindName(kind)} · {DocumentCode(kind, id, code)}";
 
-    /// <summary>The screen of the document, for the documents that have one (a reservation, a count).</summary>
+    /// <summary>The screen of the document, for the documents that have one (a reservation, a count, a goods receipt).</summary>
     public static string? DocumentLink(DocumentKind kind, Guid id) => kind switch
     {
         DocumentKind.Reservation => $"/ayrilanlar/{id}",
         DocumentKind.CountSession => $"/sayim/{id}",
+        DocumentKind.GoodsReceipt => $"/mal-kabul/{id}",
         _ => null,
     };
 
