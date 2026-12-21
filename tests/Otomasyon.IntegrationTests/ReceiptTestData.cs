@@ -61,6 +61,27 @@ internal static class ReceiptTestData
         return receipt;
     }
 
+    public static Task<HttpResponseMessage> DecideAsync(this HttpClient client, Guid receiptId, ReceiptDiscrepancyDetail discrepancy, DiscrepancyDecision decision) =>
+        client.PostAsJsonAsync($"/api/receipts/{receiptId}/discrepancies/{discrepancy.Id}/decide", new DecideDiscrepancyRequest(decision, discrepancy.Version), Ct);
+
+    public static async Task<ReceiptDetail> DecidedAsync(this HttpClient client, Guid receiptId, ReceiptDiscrepancyDetail discrepancy, DiscrepancyDecision decision)
+    {
+        using var response = await client.DecideAsync(receiptId, discrepancy, decision);
+        return await ReadAsync(response);
+    }
+
+    /// <summary>"returned", "withdraw" or "undo" on a discrepancy.</summary>
+    public static Task<HttpResponseMessage> StepAsync(this HttpClient client, Guid receiptId, ReceiptDiscrepancyDetail discrepancy, string step, object? body = null) =>
+        client.PostAsJsonAsync($"/api/receipts/{receiptId}/discrepancies/{discrepancy.Id}/{step}", body ?? new DiscrepancyStepRequest(discrepancy.Version), Ct);
+
+    public static async Task<ReceiptDetail> SteppedAsync(this HttpClient client, Guid receiptId, ReceiptDiscrepancyDetail discrepancy, string step, object? body = null)
+    {
+        using var response = await client.StepAsync(receiptId, discrepancy, step, body);
+        return await ReadAsync(response);
+    }
+
+    public static ReceiptDiscrepancyDetail Of(this ReceiptDetail receipt, DiscrepancyType type) => receipt.Discrepancies.Single(d => d.Type == type);
+
     public static Task<HttpResponseMessage> CancelReceiptAsync(this HttpClient client, Guid id, CancelReceiptRequest request) =>
         client.PostAsJsonAsync($"/api/receipts/{id}/cancel", request, Ct);
 

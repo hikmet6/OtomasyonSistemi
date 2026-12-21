@@ -1,0 +1,256 @@
+using System.Net;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Identity.Contracts;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// Discrepancy decisions (T2-01, K8, K9): a shortage is accepted; held goods are released or wait to be returned and leave
+/// the stock the day they are handed over; the receipt closes with its last decision; a decision is undone with a reason;
+/// a controlled receipt is cancelled while its goods are where the control left them. The person in charge only.
+/// </summary>
+public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<(StockWorld World, Guid ProductId, ReceiptDetail Receipt)> ControlledAsync(
+        OtomasyonApiFactory factory, decimal document, decimal sound, decimal damaged)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(bearing.Id, document, sound, damaged));
+        return (world, bearing.Id, await world.Admin.ControlledAsync(receipt));
+    }
+
+    private async Task<int> ReceiptMovementsAsync(Guid receiptId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().StockMovements
+            .CountAsync(m => m.DocumentKind == DocumentKind.GoodsReceipt && m.DocumentId == receiptId, Ct);
+    }
+
+    private static async Task<(decimal Incoming, decimal Held, decimal Damaged)> PlacesAsync(StockWorld world, Guid productId)
+    {
+        var quants = await world.QuantsAsync(productId);
+        return (
+            quants.Where(q => q.BinKind == BinKind.Incoming).Sum(q => q.Quantity),
+            quants.Where(q => q.BinKind == BinKind.Damaged && q.DocumentKind == DocumentKind.GoodsReceipt).Sum(q => q.Quantity),
+            quants.Where(q => q.BinKind == BinKind.Damaged && q.DocumentKind == DocumentKind.None).Sum(q => q.Quantity));
+    }
+
+    [Fact]
+    public async Task A_shortage_is_accepted_without_a_movement_and_the_last_decision_closes_the_receipt()
+    {
+        var (world, _, receipt) = await ControlledAsync(factory, 10, 8, 0);
+        var movements = await ReceiptMovementsAsync(receipt.Id);
+
+        var decided = await world.Admin.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Short), DiscrepancyDecision.Accept);
+        using var returnShort = await world.Admin.DecideAsync(receipt.Id, decided.Of(DiscrepancyType.Short), DiscrepancyDecision.Return);
+
+        var shortage = decided.Of(DiscrepancyType.Short);
+        Assert.Equal((DiscrepancyStatus.Accepted, (Guid?)null), (shortage.Status, shortage.MovementId));
+        Assert.NotNull(shortage.DecidedAt);
+        Assert.Equal(ReceiptTexts.Closed, decided.StateText);
+        Assert.NotNull(decided.ClosedAt);
+        Assert.Equal(movements, await ReceiptMovementsAsync(receipt.Id));
+        Assert.Equal("decision", (await StockOperationTestData.FieldErrorAsync(returnShort)).Field);
+    }
+
+    [Fact]
+    public async Task Accepted_excess_goes_into_Gelenler_and_accepted_damaged_goods_into_Hasarli_without_the_receipt()
+    {
+        var (world, productId, receipt) = await ControlledAsync(factory, 10, 9, 3);
+
+        var excess = await world.Admin.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Excess), DiscrepancyDecision.Accept);
+        Assert.Equal((9m, 3m, 0m), await PlacesAsync(world, productId));
+        Assert.Null(excess.ClosedAt);
+        var damaged = await world.Admin.DecidedAsync(receipt.Id, excess.Of(DiscrepancyType.Damaged), DiscrepancyDecision.Accept);
+
+        Assert.Equal((9m, 0m, 3m), await PlacesAsync(world, productId));
+        var release = await world.MovementAsync(damaged.Of(DiscrepancyType.Damaged).MovementId!.Value);
+        Assert.Equal((MovementKind.ReceiptRelease, DocumentKind.GoodsReceipt, receipt.Id), (release.Kind, release.DocumentKind, release.DocumentId));
+        Assert.Equal(MovementKind.ReceiptRelease, (await world.MovementAsync(excess.Of(DiscrepancyType.Excess).MovementId!.Value)).Kind);
+        Assert.NotNull(damaged.ClosedAt);
+        await world.AssertLedgerMatchesBalancesAsync(productId);
+    }
+
+    [Fact]
+    public async Task Goods_to_return_wait_in_Hasarli_and_leave_the_stock_the_day_they_are_handed_to_the_supplier()
+    {
+        var (world, productId, receipt) = await ControlledAsync(factory, 4, 2, 2);
+
+        var pending = await world.Admin.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Damaged), DiscrepancyDecision.Return);
+        Assert.Equal((2m, 2m, 0m), await PlacesAsync(world, productId));
+        Assert.Equal((DiscrepancyStatus.ReturnPending, ReceiptTexts.ReturnPending, (DateTimeOffset?)null),
+            (pending.Of(DiscrepancyType.Damaged).Status, pending.StateText, pending.ClosedAt));
+        var returned = await world.Admin.SteppedAsync(receipt.Id, pending.Of(DiscrepancyType.Damaged), "returned");
+
+        var record = returned.Of(DiscrepancyType.Damaged);
+        Assert.Equal((2m, 0m, 0m), await PlacesAsync(world, productId));
+        Assert.Equal(DiscrepancyStatus.Returned, record.Status);
+        Assert.NotNull(record.ReturnedAt);
+        var movement = await world.MovementAsync(record.MovementId!.Value);
+        Assert.Equal((MovementKind.SupplierReturn, (Guid?)world.Supplier.Id), (movement.Kind, movement.PartyId));
+        Assert.Equal(ReceiptTexts.Closed, returned.StateText);
+        await world.AssertLedgerMatchesBalancesAsync(productId);
+    }
+
+    [Fact]
+    public async Task A_return_given_up_opens_the_discrepancy_again()
+    {
+        var (world, productId, receipt) = await ControlledAsync(factory, 4, 5, 0);
+        var pending = await world.Admin.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Excess), DiscrepancyDecision.Return);
+
+        var withdrawn = await world.Admin.SteppedAsync(receipt.Id, pending.Of(DiscrepancyType.Excess), "withdraw");
+        using var notPending = await world.Admin.StepAsync(receipt.Id, withdrawn.Of(DiscrepancyType.Excess), "returned");
+
+        Assert.Equal((DiscrepancyStatus.Open, ReceiptTexts.HasDiscrepancy), (withdrawn.Of(DiscrepancyType.Excess).Status, withdrawn.StateText));
+        Assert.Equal(HttpStatusCode.Conflict, notPending.StatusCode);
+        Assert.Equal((4m, 1m, 0m), await PlacesAsync(world, productId));
+    }
+
+    [Fact]
+    public async Task A_decision_sent_twice_writes_one_movement_and_a_stale_one_conflicts()
+    {
+        var (world, productId, receipt) = await ControlledAsync(factory, 4, 6, 0);
+        var movements = await ReceiptMovementsAsync(receipt.Id);
+        var excess = receipt.Of(DiscrepancyType.Excess);
+
+        var answers = await StartLine.RunAsync(8, async _ =>
+        {
+            using var response = await world.Admin.DecideAsync(receipt.Id, excess, DiscrepancyDecision.Accept);
+            return response.StatusCode;
+        });
+        using var other = await world.Admin.DecideAsync(receipt.Id, excess, DiscrepancyDecision.Return);
+
+        Assert.All(answers, a => Assert.True(a is HttpStatusCode.OK or HttpStatusCode.Conflict, a.ToString()));
+        Assert.Contains(HttpStatusCode.OK, answers);
+        Assert.Equal(movements + 1, await ReceiptMovementsAsync(receipt.Id));
+        Assert.Equal((6m, 0m, 0m), await PlacesAsync(world, productId));
+        Assert.Equal(HttpStatusCode.Conflict, other.StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_the_person_in_charge_decides()
+    {
+        var (world, _, receipt) = await ControlledAsync(factory, 4, 3, 0);
+        var clerk = await world.OperatorAsync([InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform]);
+        var looker = await world.OperatorAsync([InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingApprove], BranchAccessLevel.View);
+
+        using var byClerk = await clerk.DecideAsync(receipt.Id, receipt.Of(DiscrepancyType.Short), DiscrepancyDecision.Accept);
+        using var byLooker = await looker.DecideAsync(receipt.Id, receipt.Of(DiscrepancyType.Short), DiscrepancyDecision.Accept);
+        using var unknown = await world.Admin.DecideAsync(receipt.Id, receipt.Of(DiscrepancyType.Short) with { Id = Guid.NewGuid() }, DiscrepancyDecision.Accept);
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.NotFound), (byClerk.StatusCode, byLooker.StatusCode, unknown.StatusCode));
+        Assert.False((await clerk.ReceiptAsync(receipt.Id)).CanApprove);
+    }
+
+    [Fact]
+    public async Task A_decision_is_undone_with_a_reason_its_movement_reversed_and_the_receipt_opens_again()
+    {
+        var (world, productId, receipt) = await ControlledAsync(factory, 4, 5, 1);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        var excess = await world.Admin.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Excess), DiscrepancyDecision.Accept);
+        var pending = await world.Admin.DecidedAsync(receipt.Id, excess.Of(DiscrepancyType.Damaged), DiscrepancyDecision.Return);
+        var returned = await world.Admin.SteppedAsync(receipt.Id, pending.Of(DiscrepancyType.Damaged), "returned");
+        Assert.NotNull(returned.ClosedAt);
+
+        using var noReason = await world.Admin.StepAsync(receipt.Id, returned.Of(DiscrepancyType.Excess), "undo",
+            new UndoDiscrepancyRequest(returned.Of(DiscrepancyType.Excess).Version, null));
+        var undone = await world.Admin.SteppedAsync(receipt.Id, returned.Of(DiscrepancyType.Excess), "undo",
+            new UndoDiscrepancyRequest(returned.Of(DiscrepancyType.Excess).Version, reason.Id));
+        var both = await world.Admin.SteppedAsync(receipt.Id, undone.Of(DiscrepancyType.Damaged), "undo",
+            new UndoDiscrepancyRequest(undone.Of(DiscrepancyType.Damaged).Version, reason.Id));
+
+        Assert.Equal("reasonId", (await StockOperationTestData.FieldErrorAsync(noReason)).Field);
+        Assert.Equal((DiscrepancyStatus.Open, (Guid?)null), (undone.Of(DiscrepancyType.Excess).Status, undone.Of(DiscrepancyType.Excess).MovementId));
+        Assert.Null(undone.ClosedAt);
+        Assert.Equal(DiscrepancyStatus.Open, both.Of(DiscrepancyType.Damaged).Status);
+        Assert.Equal((3m, 3m, 0m), await PlacesAsync(world, productId));
+        await world.AssertLedgerMatchesBalancesAsync(productId);
+    }
+
+    [Fact]
+    public async Task A_release_whose_goods_moved_on_is_not_undone()
+    {
+        var (world, productId, receipt) = await ControlledAsync(factory, 2, 4, 0);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        var released = await world.Admin.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Excess), DiscrepancyDecision.Accept);
+        await world.SellAsync(productId, BinAreas.CodeOf(BinKind.Incoming), 3);
+
+        using var refused = await world.Admin.StepAsync(receipt.Id, released.Of(DiscrepancyType.Excess), "undo",
+            new UndoDiscrepancyRequest(released.Of(DiscrepancyType.Excess).Version, reason.Id));
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(DiscrepancyStatus.Accepted, (await world.Admin.ReceiptAsync(receipt.Id)).Of(DiscrepancyType.Excess).Status);
+        Assert.Equal((1m, 0m, 0m), await PlacesAsync(world, productId));
+    }
+
+    [Fact]
+    public async Task An_accepted_shortage_is_undone_without_a_movement()
+    {
+        var (world, _, receipt) = await ControlledAsync(factory, 4, 3, 0);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        var accepted = await world.Admin.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Short), DiscrepancyDecision.Accept);
+        var movements = await ReceiptMovementsAsync(receipt.Id);
+
+        var undone = await world.Admin.SteppedAsync(receipt.Id, accepted.Of(DiscrepancyType.Short), "undo",
+            new UndoDiscrepancyRequest(accepted.Of(DiscrepancyType.Short).Version, reason.Id));
+
+        Assert.Equal((DiscrepancyStatus.Open, ReceiptTexts.HasDiscrepancy), (undone.Of(DiscrepancyType.Short).Status, undone.StateText));
+        Assert.Equal(movements, await ReceiptMovementsAsync(receipt.Id));
+    }
+
+    [Fact]
+    public async Task A_controlled_receipt_is_cancelled_while_its_goods_are_in_place_and_its_decisions_open()
+    {
+        var (world, productId, receipt) = await ControlledAsync(factory, 4, 4, 1);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        var clerk = await world.OperatorAsync([InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform]);
+        var pending = await world.Admin.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Damaged), DiscrepancyDecision.Return);
+
+        using var byClerk = await clerk.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
+        using var decided = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
+        await world.Admin.SteppedAsync(receipt.Id, pending.Of(DiscrepancyType.Damaged), "withdraw");
+        using var cancelled = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id, "yanlış tedarikçi"));
+        var after = await ReceiptTestData.ReadAsync(cancelled);
+
+        Assert.Equal(HttpStatusCode.Forbidden, byClerk.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, decided.StatusCode);
+        Assert.Equal((ReceiptStatus.Cancelled, ReceiptTexts.Cancelled), (after.Status, after.StateText));
+        Assert.All(after.Discrepancies, d => Assert.Equal(DiscrepancyStatus.Void, d.Status));
+        Assert.Equal(0m, (await world.QuantsAsync(productId)).Sum(q => q.Quantity));
+        await world.AssertLedgerMatchesBalancesAsync(productId);
+    }
+
+    [Fact]
+    public async Task A_controlled_receipt_whose_goods_moved_on_is_not_cancelled()
+    {
+        var (world, productId, receipt) = await ControlledAsync(factory, 4, 4, 0);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        await world.SellAsync(productId, BinAreas.CodeOf(BinKind.Incoming), 1);
+
+        using var refused = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(ReceiptStatus.Controlled, (await world.Admin.ReceiptAsync(receipt.Id)).Status);
+        Assert.Equal(3m, (await world.QuantsAsync(productId)).Sum(q => q.Quantity));
+    }
+
+    [Fact]
+    public async Task A_receipt_where_nothing_came_is_cancelled_without_a_movement()
+    {
+        var (world, _, receipt) = await ControlledAsync(factory, 4, 0, 0);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+
+        using var cancelled = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
+        var after = await ReceiptTestData.ReadAsync(cancelled);
+
+        Assert.Equal(ReceiptStatus.Cancelled, after.Status);
+        Assert.Equal(DiscrepancyStatus.Void, after.Of(DiscrepancyType.Short).Status);
+        Assert.Equal(0, await ReceiptMovementsAsync(receipt.Id));
+    }
+}

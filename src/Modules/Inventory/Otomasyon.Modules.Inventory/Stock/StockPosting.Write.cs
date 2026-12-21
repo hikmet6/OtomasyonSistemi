@@ -72,9 +72,10 @@ internal sealed partial class StockPosting
 
                 // The document step is written first, in this transaction: it stands only with its movement, and a refusal
                 // of its own ends the posting (the transaction is rolled back when it is disposed).
+                var movementId = Guid.CreateVersion7();
                 if (header.NewDocument is { } document)
                 {
-                    if (await document.WriteAsync(db, cancellationToken) is { } refused)
+                    if (await document.RunAsync(db, movementId, cancellationToken) is { } refused)
                     {
                         db.ChangeTracker.Clear();
                         return refused;
@@ -83,7 +84,7 @@ internal sealed partial class StockPosting
                     await db.SaveChangesAsync(cancellationToken);
                 }
 
-                var movement = NewMovement(companyId, context.BranchId, actor, header, lines, batches);
+                var movement = NewMovement(movementId, companyId, context.BranchId, actor, header, lines, batches);
                 db.StockMovements.Add(movement);
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
@@ -399,11 +400,12 @@ internal sealed partial class StockPosting
         new("@q", SqlDbType.Decimal) { Precision = 18, Scale = 3, Value = quantity };
 
     private static StockMovement NewMovement(
-        Guid companyId, Guid branchId, PostingActor actor, MovementHeader header, IReadOnlyList<PlannedLine> lines, Dictionary<string, Guid> batches)
+        Guid movementId, Guid companyId, Guid branchId, PostingActor actor, MovementHeader header, IReadOnlyList<PlannedLine> lines,
+        Dictionary<string, Guid> batches)
     {
         var movement = new StockMovement
         {
-            Id = Guid.CreateVersion7(),
+            Id = movementId,
             CompanyId = companyId,
             Kind = header.Kind,
             Reason = string.IsNullOrWhiteSpace(header.Reason) ? null : header.Reason,

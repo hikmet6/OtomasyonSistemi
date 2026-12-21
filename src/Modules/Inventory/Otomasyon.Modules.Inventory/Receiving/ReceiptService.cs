@@ -128,7 +128,7 @@ internal sealed partial class ReceiptService(
 
     /// <summary>
     /// Cancels a receipt with a reason of the reversal list. One that waits for its control is cancelled with the Kabul et
-    /// permission and writes nothing else; a controlled one is the person in charge's (step 6).
+    /// permission and writes nothing else; a controlled one is the person in charge's (<see cref="CancelControlledAsync"/>).
     /// </summary>
     public async Task<(ReceiptDetail? Value, OperationProblem? Problem)> CancelAsync(Guid id, CancelReceiptRequest request, CancellationToken cancellationToken)
     {
@@ -169,14 +169,6 @@ internal sealed partial class ReceiptService(
                 .SetProperty(r => r.UpdatedBy, user.UserId),
             cancellationToken);
         return cancelled == 0 ? (null, NotAwaiting) : (await DetailOfAsync(id, cancellationToken), null);
-    }
-
-    /// <summary>Cancelling a controlled receipt reverses its control (step 6); until then it is refused.</summary>
-    private Task<(ReceiptDetail? Value, OperationProblem? Problem)> CancelControlledAsync(
-        GoodsReceipt receipt, CancelReceiptRequest request, CancellationToken cancellationToken)
-    {
-        _ = (receipt, request, cancellationToken);
-        return Task.FromResult<(ReceiptDetail?, OperationProblem?)>((null, NotAwaiting));
     }
 
     /// <summary>The reason text of a reversal-list reason and its note ("Yanlış girildi: çift açıldı").</summary>

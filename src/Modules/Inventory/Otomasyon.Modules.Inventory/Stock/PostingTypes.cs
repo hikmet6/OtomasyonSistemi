@@ -39,6 +39,21 @@ internal sealed record PostingRequest(
 /// </summary>
 internal sealed record PostingDocumentHeader(Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>> WriteAsync, string? UniqueIndex = null)
 {
+    /// <summary>
+    /// A step that also records the id of the movement it stands with (T2-01: a discrepancy keeps the movement of its
+    /// decision). The id is fixed before the step runs and is the movement's.
+    /// </summary>
+    public Func<InventoryDbContext, Guid, CancellationToken, Task<PostingFailure?>>? WithMovementAsync { get; init; }
+
+    /// <summary>A step given the id of the movement it stands with.</summary>
+    public static PostingDocumentHeader ForMovement(
+        Func<InventoryDbContext, Guid, CancellationToken, Task<PostingFailure?>> writeAsync, string? uniqueIndex = null) =>
+        new((_, _) => Task.FromResult<PostingFailure?>(null), uniqueIndex) { WithMovementAsync = writeAsync };
+
+    /// <summary>Runs the step for the movement about to be written.</summary>
+    public Task<PostingFailure?> RunAsync(InventoryDbContext db, Guid movementId, CancellationToken cancellationToken) =>
+        WithMovementAsync is { } withMovement ? withMovement(db, movementId, cancellationToken) : WriteAsync(db, cancellationToken);
+
     /// <summary>A step that only adds a document's header (a reservation).</summary>
     public static PostingDocumentHeader Adding(Func<InventoryDbContext, CancellationToken, Task> addAsync, string uniqueIndex) =>
         new(async (db, cancellationToken) =>

@@ -6,13 +6,14 @@ using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Receiving;
 
-/// <summary>Mal kabul (T2-01): open, the list and the detail, the header, the lines, the control, cancel.</summary>
+/// <summary>Mal kabul (T2-01): open, the list and the detail, the header, the lines, the control, the discrepancy decisions, cancel.</summary>
 internal static class ReceiptEndpoints
 {
     public static void Map(IEndpointRouteBuilder api)
     {
         var view = PermissionPolicy.For(InventoryPermissions.ReceivingView);
         var perform = PermissionPolicy.For(InventoryPermissions.ReceivingPerform);
+        var approve = PermissionPolicy.For(InventoryPermissions.ReceivingApprove);
 
         api.MapPost("/receipts", OpenAsync).RequireAuthorization(perform);
         api.MapGet("/receipts", ListAsync).RequireAuthorization(view);
@@ -21,6 +22,10 @@ internal static class ReceiptEndpoints
         api.MapPut("/receipts/{id:guid}/lines/{lineId:guid}", SaveLineAsync).RequireAuthorization(perform);
         api.MapDelete("/receipts/{id:guid}/lines/{lineId:guid}", DeleteLineAsync).RequireAuthorization(perform);
         api.MapPost("/receipts/{id:guid}/control", ControlAsync).RequireAuthorization(perform);
+        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/decide", DecideAsync).RequireAuthorization(approve);
+        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/returned", ReturnedAsync).RequireAuthorization(approve);
+        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/withdraw", WithdrawAsync).RequireAuthorization(approve);
+        api.MapPost("/receipts/{id:guid}/discrepancies/{discrepancyId:guid}/undo", UndoAsync).RequireAuthorization(approve);
         // Receiving.View guards the route; who may cancel which receipt (Kabul et: waiting, Onayla: controlled) is the handler's rule.
         api.MapPost("/receipts/{id:guid}/cancel", CancelAsync).RequireAuthorization(view);
     }
@@ -67,6 +72,34 @@ internal static class ReceiptEndpoints
     private static async Task<IResult> ControlAsync(Guid id, FinishControlRequest? request, ReceiptService receipts, CancellationToken cancellationToken)
     {
         var (detail, problem) = await receipts.FinishControlAsync(id, request ?? new FinishControlRequest(null), cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> DecideAsync(
+        Guid id, Guid discrepancyId, DecideDiscrepancyRequest request, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await receipts.DecideAsync(id, discrepancyId, request, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> ReturnedAsync(
+        Guid id, Guid discrepancyId, DiscrepancyStepRequest request, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await receipts.ReturnedAsync(id, discrepancyId, request, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> WithdrawAsync(
+        Guid id, Guid discrepancyId, DiscrepancyStepRequest request, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await receipts.WithdrawAsync(id, discrepancyId, request, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> UndoAsync(
+        Guid id, Guid discrepancyId, UndoDiscrepancyRequest request, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await receipts.UndoAsync(id, discrepancyId, request, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(detail);
     }
 

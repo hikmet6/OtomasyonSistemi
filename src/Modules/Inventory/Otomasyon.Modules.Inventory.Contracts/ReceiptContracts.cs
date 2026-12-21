@@ -102,6 +102,28 @@ public sealed record SaveReceiptLineRequest(
 /// </summary>
 public sealed record FinishControlRequest(string? Version);
 
+/// <summary>The decision on a discrepancy (K8). Not stored: the discrepancy's status is.</summary>
+public enum DiscrepancyDecision
+{
+    /// <summary>Onayla: a shortage is accepted; held goods are released (excess into Gelenler, damaged goods into Hasarlı without the receipt).</summary>
+    Accept = 1,
+
+    /// <summary>İade edilecek: held goods wait in Hasarlı to be handed to the supplier; no movement yet.</summary>
+    Return = 2,
+}
+
+/// <summary>
+/// Decides a discrepancy for its whole quantity. <see cref="Version"/> is <see cref="ReceiptDiscrepancyDetail.Version"/>: a
+/// discrepancy decided meanwhile is a conflict; the same decision sent again answers with the receipt and writes nothing more.
+/// </summary>
+public sealed record DecideDiscrepancyRequest(DiscrepancyDecision Decision, string? Version, string? Note = null);
+
+/// <summary>A step on a discrepancy that waits for its return: handed to the supplier (Tedarikçiye verildi), or not returned after all (Vazgeç).</summary>
+public sealed record DiscrepancyStepRequest(string? Version, string? Note = null);
+
+/// <summary>Undoes a decision (Kararı geri al) with a reason of the reversal list: its movement is reversed and the discrepancy opens again.</summary>
+public sealed record UndoDiscrepancyRequest(string? Version, Guid? ReasonId, string? Note = null);
+
 /// <summary>Cancels a receipt with a reason of the reversal list (and a note where the reason asks for one).</summary>
 public sealed record CancelReceiptRequest(Guid? ReasonId, string? Note = null);
 

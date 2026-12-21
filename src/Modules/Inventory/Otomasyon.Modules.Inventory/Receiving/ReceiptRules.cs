@@ -44,6 +44,24 @@ internal static class ReceiptRules
 
     public const string ReasonRequiredMessage = "İptal için bir gerekçe seçin.";
 
+    public const string NotControlledMessage = "Mal kabulün kontrolü tamamlanmadı ya da mal kabul iptal edildi.";
+
+    public const string DiscrepancyNotFoundMessage = "Uyuşmazlık bulunamadı.";
+
+    public const string DiscrepancyChangedMessage = "Uyuşmazlık siz bakarken değişti; ekranı yenileyin.";
+
+    public const string DecidedMessage = "Bu uyuşmazlık için karar verilmiş; önce kararı geri alın.";
+
+    public const string ShortReturnMessage = "Eksik mal iade edilmez; eksiği onaylayın.";
+
+    public const string NotReturnPendingMessage = "Bu uyuşmazlık iade beklemiyor.";
+
+    public const string NothingToUndoMessage = "Bu uyuşmazlık için geri alınacak bir karar yok.";
+
+    public const string DecisionsFirstMessage = "Önce uyuşmazlık kararlarını geri alın; sonra mal kabulü iptal edin.";
+
+    public const string NoApproveMessage = "Kontrolü bitmiş mal kabulü yalnız sorumlu (Mal Kabul › Onayla) iptal eder.";
+
     public const string NoLinesMessage = "Kontrol için en az bir satır girin.";
 
     public const string SupplierPassiveMessage = "Tedarikçi pasife alınmış ya da tedarikçi değil; kontrol tamamlanamaz. Tedarikçiyi değiştirin ya da yeniden aktifleştirin.";
