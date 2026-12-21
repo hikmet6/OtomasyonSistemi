@@ -191,6 +191,7 @@ else
     private LiveRefresher? live;
     private int searches;
     private bool listChanged;
+    private bool readAgain;
 
     private bool SizeGiven => bore is not null || outer is not null || width is not null;
 
@@ -362,6 +363,7 @@ else
         running?.Cancel();
         searches++;
         listChanged = false;
+        readAgain = false;
         if (text.Trim().Length == 0 && !SizeGiven && brandId is null)
         {
             (answer, groups, error, busy) = (null, [], null, false);
@@ -382,6 +384,12 @@ else
             answer = result.Value;
             groups = answer is null ? [] : [.. answer.Groups.Select(GroupView.From)];
             busy = false;
+            if (readAgain)
+            {
+                // A signal came while this search was on its way: its read may predate the change (review 17 fix round N-7).
+                readAgain = false;
+                _ = InvokeAsync(ReloadSilentlyAsync);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -408,7 +416,13 @@ else
     /// </summary>
     private async Task ReloadSilentlyAsync()
     {
-        if (answer is null || busy)
+        if (busy)
+        {
+            readAgain = true;
+            return;
+        }
+
+        if (answer is null)
         {
             return;
         }

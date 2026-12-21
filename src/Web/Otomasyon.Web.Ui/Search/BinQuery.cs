@@ -50,19 +50,22 @@ public sealed class BinQuery(
         }
     }
 
-    /// <summary>Opens the bin of a label: its first page. Returns false when a newer load took its place.</summary>
-    public async Task<bool> LoadAsync(string label)
+    /// <summary>
+    /// Opens the bin of a label: its first page. Returns false when a newer load took its place. A signal that came meanwhile
+    /// does not hold the rows back: the screen asks <see cref="TakeReload"/> afterwards (review 17 fix round N-2).
+    /// </summary>
+    public Task<bool> LoadAsync(string label)
     {
         reload.Loading();
         Stale = false;
-        var done = await OpenAsync(label);
-        if (done)
-        {
-            await ReloadIfAskedAsync();
-        }
-
-        return done;
+        return OpenAsync(label);
     }
+
+    /// <summary>
+    /// After a load or "Daha fazla": true, once, when a signal waited for it; the screen then starts <see cref="ReloadAsync"/>
+    /// without making the user wait for it.
+    /// </summary>
+    public bool TakeReload() => reload.Again(Busy);
 
     private async Task<bool> OpenAsync(string label)
     {
@@ -155,11 +158,11 @@ public sealed class BinQuery(
             // Superseded or gone; the next signal reads again.
         }
 
-        await ReloadIfAskedAsync();
+        if (TakeReload())
+        {
+            await ReloadAsync();
+        }
     }
-
-    // A signal waited for a load or "Daha fazla": the read it asked for, now.
-    private Task ReloadIfAskedAsync() => reload.Again(Busy) ? ReloadAsync() : Task.CompletedTask;
 
     /// <summary>The next page of the bin shown; dropped when another bin was opened meanwhile.</summary>
     public async Task MoreAsync()
@@ -195,11 +198,6 @@ public sealed class BinQuery(
         }
         catch (OperationCanceledException)
         {
-        }
-
-        if (mine == generation)
-        {
-            await ReloadIfAskedAsync();
         }
     }
 }

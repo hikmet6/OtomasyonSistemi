@@ -139,6 +139,7 @@
     private bool listChanged;
     private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
+    private bool disposed;
     private string? written;
     private bool mayPickBin;
     private bool mayOpenMovements;
@@ -164,6 +165,12 @@
         branches = visible.Succeeded ? [.. visible.Value!] : [];
         error = visible.Succeeded ? null : visible.ErrorText;
 
+        if (disposed)
+        {
+            // Left during the lookups: neither the address handler nor the first load (review 17 fix round N-6).
+            return;
+        }
+
         Navigation.LocationChanged += AddressChanged;
         await ReadAddressAsync(Navigation.Uri);
         await LoadAsync();
@@ -171,6 +178,7 @@
 
     public void Dispose()
     {
+        disposed = true;
         Navigation.LocationChanged -= AddressChanged;
         live?.Dispose();
     }

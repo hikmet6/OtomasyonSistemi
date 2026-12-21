@@ -238,6 +238,17 @@
         {
             branchId = bin.BranchId;
         }
+
+        ReadIfAsked();
+    }
+
+    // A signal came during the scan or "Daha fazla": its read starts after they show their rows (review 17 fix round N-2).
+    private void ReadIfAsked()
+    {
+        if (query.TakeReload())
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
     }
 
     private async Task ReloadSilentlyAsync()
@@ -248,10 +259,11 @@
 
     private Task RefreshAsync() => shownLabel is { } label ? LoadAsync(label) : Task.CompletedTask;
 
-    private Task MoreAsync()
+    private async Task MoreAsync()
     {
         error = null;
-        return query.MoreAsync();
+        await query.MoreAsync();
+        ReadIfAsked();
     }
 
     private void OpenProduct(BinContentRow row) => Navigation.NavigateTo(SearchNames.SearchUrl(row.InternalCode));

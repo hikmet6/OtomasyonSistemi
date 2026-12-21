@@ -261,6 +261,7 @@ else
     private bool listChanged;
     private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
+    private bool disposed;
     private string? written;
 
     private bool mayPickProduct;
@@ -302,6 +303,12 @@ else
         var people = await Reports.GetMovementUsersAsync();
         users = people.Succeeded ? [.. people.Value!] : [];
 
+        if (disposed)
+        {
+            // Left during the lookups: neither the address handler nor the first load (review 17 fix round N-6).
+            return;
+        }
+
         Navigation.LocationChanged += AddressChanged;
         await ReadAddressAsync(Navigation.Uri);
         await LoadAsync();
@@ -309,6 +316,7 @@ else
 
     public void Dispose()
     {
+        disposed = true;
         Navigation.LocationChanged -= AddressChanged;
         live?.Dispose();
     }

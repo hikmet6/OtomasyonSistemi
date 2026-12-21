@@ -17,14 +17,22 @@ public sealed class BinQueryLiveTests
     private int stock = 1;
     private bool failing;
     private TaskCompletionSource? laterPages;
+    private TaskCompletionSource? firstPage;
+    private int reads;
 
     private BinQuery Query() => new(
         (_, _) => Task.FromResult(ApiResult<BinInfo>.Success(Shelf)),
         async (_, skip, take, _) =>
         {
+            Interlocked.Increment(ref reads);
             if (skip > 0 && laterPages is { } gate)
             {
                 await gate.Task;
+            }
+
+            if (skip == 0 && firstPage is { } first)
+            {
+                await first.Task;
             }
 
             return failing
@@ -86,7 +94,27 @@ public sealed class BinQueryLiveTests
         await query.ReloadAsync();
         laterPages.SetResult();
         await more;
+        Assert.True(query.TakeReload());
+        await query.ReloadAsync();
 
         Assert.Equal((3, true), (query.Rows.Count, query.Stale));
+    }
+
+    [Fact]
+    public async Task A_signal_during_the_scan_does_not_hold_back_its_rows_and_is_read_after()
+    {
+        // The scan answers with its rows first; the screen then starts the read the signal asked for (review 17 fix round
+        // N-2).
+        using var query = Query();
+        firstPage = new TaskCompletionSource();
+        var load = query.LoadAsync("B:DEPO1:AB01");
+
+        await query.ReloadAsync();
+        firstPage.SetResult();
+        Assert.True(await load);
+
+        Assert.Equal((1, 1), (query.Rows.Count, reads));
+        Assert.True(query.TakeReload());
+        Assert.False(query.TakeReload());
     }
 }
