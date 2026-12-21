@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+
 namespace Otomasyon.Api.Live;
 
 /// <summary>
@@ -31,4 +33,46 @@ public sealed class LiveOptions
     /// stays open) is cut, so it never holds the others (review 17 engine M-3).
     /// </summary>
     public double SendTimeoutSeconds { get; set; } = 5;
+
+    /// <summary>
+    /// What is wrong with these settings, one line each naming the setting; empty when they can run. Checked at startup
+    /// (review 17 fix round N-3): a zero send timeout would cut every connection on every send, a zero sweep would read
+    /// every view on every turn.
+    /// </summary>
+    public IReadOnlyList<string> Problems()
+    {
+        List<string> problems = [];
+        void AtLeastZero(string name, double value)
+        {
+            if (value < 0)
+            {
+                problems.Add($"{Section}:{name} must not be negative (it is {value}).");
+            }
+        }
+
+        void AboveZero(string name, double value)
+        {
+            if (value <= 0)
+            {
+                problems.Add($"{Section}:{name} must be greater than zero (it is {value}).");
+            }
+        }
+
+        AtLeastZero(nameof(CoalesceMs), CoalesceMs);
+        AtLeastZero(nameof(MinIntervalMs), MinIntervalMs);
+        AtLeastZero(nameof(BulkMinIntervalMs), BulkMinIntervalMs);
+        AtLeastZero(nameof(AccessCacheSeconds), AccessCacheSeconds);
+        AboveZero(nameof(SweepSeconds), SweepSeconds);
+        AboveZero(nameof(MaxConnectionHours), MaxConnectionHours);
+        AboveZero(nameof(QueueCapacity), QueueCapacity);
+        AboveZero(nameof(SendTimeoutSeconds), SendTimeoutSeconds);
+        return problems;
+    }
+}
+
+/// <summary>Stops the server at startup when the <c>Live</c> settings cannot run, naming each wrong one.</summary>
+internal sealed class LiveOptionsValidation : IValidateOptions<LiveOptions>
+{
+    public ValidateOptionsResult Validate(string? name, LiveOptions options) =>
+        options.Problems() is { Count: > 0 } problems ? ValidateOptionsResult.Fail(problems) : ValidateOptionsResult.Success;
 }

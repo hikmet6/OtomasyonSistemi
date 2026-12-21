@@ -209,9 +209,9 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
     {
         // A connection that does not take the message in time is cut like a failing one, so it never holds the loop
         // (review 17 engine M-3).
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(options.CurrentValue.SendTimeoutSeconds), clock);
         try
         {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(options.CurrentValue.SendTimeoutSeconds), clock);
             await hub.Clients.Client(connection.Id).SendAsync(LiveWire.ChangedMethod, signal, timeout.Token);
         }
         catch (Exception exception)
@@ -239,6 +239,15 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
             catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 ReadFailed(logger, exception, group.Key.UserId);
+
+                // Counted as tried in this epoch with its old view and time: it still receives nothing once that is old (fail
+                // closed), and is tried again at the sweep or a send, not on every turn of a database outage (review 17 fix
+                // round N-8).
+                foreach (var connection in group)
+                {
+                    connection.Update(connection.Access, connection.ReadAt, epoch);
+                }
+
                 continue;
             }
 

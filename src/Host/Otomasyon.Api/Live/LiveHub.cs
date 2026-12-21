@@ -24,8 +24,13 @@ internal sealed partial class LiveHub(
         // The Identity module reads the session and the device cookie through the accessor; with long polling the hub
         // runs outside the request that opened the connection, so the connection's own request is handed over. Over
         // WebSockets the upgrade request is already there and is left alone: the setter would clear it for everything
-        // that runs after in that request (review 17 engine M-2).
-        accessor.HttpContext ??= Context.GetHttpContext();
+        // that runs after in that request (review 17 engine M-2). Anything else that flowed in (under long polling, the
+        // first poll's context, which Kestrel may reuse) is replaced (review 17 fix round N-1).
+        var own = Context.GetHttpContext();
+        if (!ReferenceEquals(accessor.HttpContext, own))
+        {
+            accessor.HttpContext = own;
+        }
 
         // Taken before the read: an access change handled meanwhile leaves this connection behind, and the broadcaster
         // reads it again at its next turn (review 17 engine M-1).

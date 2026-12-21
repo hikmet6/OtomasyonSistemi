@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Api.Live;
@@ -14,7 +15,11 @@ internal static class LiveServices
     /// </summary>
     public static IServiceCollection AddLiveUpdates(this IServiceCollection services, IConfiguration configuration)
     {
-        services.Configure<LiveOptions>(configuration.GetSection(LiveOptions.Section));
+        // Checked at startup: a bad value stops the server with a message naming it (review 17 fix round N-3).
+        services.AddOptions<LiveOptions>()
+            .Bind(configuration.GetSection(LiveOptions.Section))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<LiveOptions>, LiveOptionsValidation>();
         services
             .AddSignalR(options =>
             {

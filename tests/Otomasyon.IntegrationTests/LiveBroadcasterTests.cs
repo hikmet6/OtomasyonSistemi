@@ -85,6 +85,23 @@ public sealed class LiveBroadcasterTests
         Assert.True(world.Connections.Contains(other.Id));
     }
 
+    [Fact]
+    public async Task A_view_that_cannot_be_read_is_tried_again_at_the_sweep_not_on_every_turn()
+    {
+        // A database outage: one failed read (and one warning) per identity until the sweep, not one a second (review 17
+        // fix round N-8). The connection still receives nothing while its view is old (fail closed).
+        var world = new World(new LiveOptions());
+        world.Access.Fails = true;
+        world.Connect("kesik", world.Connections.Epoch - 1);
+        await using (await world.StartAsync())
+        {
+            await WaitUntilAsync(() => world.Access.Reads > 0);
+            await Task.Delay(TimeSpan.FromSeconds(2.5), Ct);
+        }
+
+        Assert.Equal(1, world.Access.Reads);
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan? timeout = null)
     {
         var until = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
@@ -154,6 +171,8 @@ public sealed class LiveBroadcasterTests
 
         public LiveAccess View { get; set; } = SeesStock;
 
+        public bool Fails { get; set; }
+
         public int Reads => Volatile.Read(ref reads);
 
         public Task<LiveIdentity?> IdentifyAsync(CancellationToken cancellationToken) => Task.FromResult<LiveIdentity?>(null);
@@ -161,7 +180,7 @@ public sealed class LiveBroadcasterTests
         public Task<LiveAccess> ReadAsync(LiveIdentity identity, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref reads);
-            return Task.FromResult(View);
+            return Fails ? throw new InvalidOperationException("The database is down.") : Task.FromResult(View);
         }
     }
 

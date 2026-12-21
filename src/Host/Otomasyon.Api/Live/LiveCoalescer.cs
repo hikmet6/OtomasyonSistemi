@@ -13,14 +13,14 @@ namespace Otomasyon.Api.Live;
 /// </summary>
 internal sealed class LiveCoalescer(Func<LiveOptions> settings)
 {
+    private readonly Dictionary<LiveTopic, Waiting> waiting = [];
+    private readonly Dictionary<LiveTopic, DateTimeOffset> lastSent = [];
+
+    /// <summary>Fixed settings (the tests).</summary>
     public LiveCoalescer(LiveOptions options)
         : this(() => options)
     {
     }
-
-
-    private readonly Dictionary<LiveTopic, Waiting> waiting = [];
-    private readonly Dictionary<LiveTopic, DateTimeOffset> lastSent = [];
 
     /// <summary>When the earliest waiting signal is due; null when nothing waits.</summary>
     public DateTimeOffset? NextDue => waiting.Count == 0 ? null : waiting.Min(pair => DueOf(pair.Key, pair.Value));
