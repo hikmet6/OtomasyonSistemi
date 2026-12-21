@@ -98,3 +98,6 @@ GLOSSARY: Sayım, Raf
 - Bitir, Yeniden say ve İptal boş gövdeyi varsayılan istek sayar.
 
 **2026-12-16 — 15'te kapandı.** Sayım farkı Hareket Geçmişi'nden geri alınabilir; `CountResults` değişmez (sonuç onay anının kaydıdır) ve sayımdaki rafa yazan geri alma kilit iletisiyle reddedilir. Sayım hareketleri "Sayım · SAY-…" belgesiyle görünür ve sayım ayrıntısından süzülür; Stok Durumu kilitli rafın miktarını gizlemez (varsayılan 8).
+
+
+**2026-12-21 — 17'de bağlandı:** Sayım başlat/satır/bitir/yeniden say/iptal/onay için `Counts` konusu eklendi (uç noktası süzgeci). Sayımlar (Açık, Onay bekleyen), Sayılmamış raflar, Sayım Farkları ve sayma ekranı abone olur; yazılmakta olan satır kutuları bozulmaz.

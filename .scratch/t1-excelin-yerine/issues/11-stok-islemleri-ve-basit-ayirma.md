@@ -100,3 +100,6 @@ GLOSSARY: Ayırma, Ayrılanlar, Hasarlı, Muhafaza Durumu, Cari
 - 11'in belgesiz Düzeltme girişi pasif kartta reddedilmeye devam eder; istisna yalnız sayım belgesine tanınır.
 
 **2026-12-16 — 15'te kapandı.** Ters hareket ayırma belgesine yazıldığında uç sonda ayırmayı onarır (`ReservationService.RepairDocumentAsync`; kapalı ayırma, mal geri döndüyse yeniden açılır); "Geri al" düğmesi Hareket Geçmişi'nde. Gerekçe tohumu `Reversal` kapsamıyla tamamlandı. Müşteri × Ürün satış raporu T2'de kaldı; Hareket Geçmişi'nin Cari süzgeci hareket düzeyinde yeter.
+
+
+**2026-12-21 — 17'de bağlandı:** Ayrılanlar, ayırma ayrıntısı ve Hızlı İşlem raf listesi canlı yenilenir (`Reservations` konusu: oluşturma, satır ekleme, teslim, iptal, uzatma uç noktası süzgeciyle; teslim ve iptal `Stock` da yollar). Hızlı İşlem'de yalnız satır listesi yenilenir, girilen miktar ve seçim korunur.

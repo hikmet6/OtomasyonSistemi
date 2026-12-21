@@ -137,3 +137,6 @@ GLOSSARY: Hareket, Muhafaza Durumu, Alan
   - T2'ye kopya kurallar eklendi (yukarıda).
 
 **2026-12-17 — 16b'den.** Liste/Ayrıntılı ortak bileşene (`ListModeSwitch`) çıktı (16b); seçim adreste yine yok.
+
+
+**2026-12-21 — 17'de bağlandı:** Hareket Geçmişi, Stok Durumu ve Raf İçeriği `Stock` konusuna abone olur: ilk sayfadaysa sessiz yenilenir (süzgeç, adres, kaydırma korunur), "Daha fazla" sonrası "Liste değişti · Yenile" şeridi çıkar. Geri al aynı sinyali üretir (ayırma altındaki Geri al `Reservations` da yollar).

@@ -258,8 +258,16 @@ Kullanıcının kutucuktaki yıldızla ana sayfaya sabitlediği ekran ya da rapo
 _Avoid_: yer imi, sık kullanılan
 
 **Bekleyen İşler** (Pending work):
-Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, açık ve onay bekleyen sayım, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır.
+Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, açık ve onay bekleyen sayım, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
 _Avoid_: görev listesi, bildirim
+
+**Canlı Güncelleme** (Live update):
+Sunucunun bağlı cihazlara "bir şey değişti" dediği ince **Sinyal**; veri taşımaz, açık ekran yetkili ve lokasyon denetimli uçtan değişen kısmı yeniden okur. Yalnız ilgili izni ve lokasyonu olan kullanıcıya gider; izin alınınca, cihaz iptal edilince ya da kullanıcı pasife alınınca bağlantı kesilir. Bağlantı kopunca üst çubukta soluk bir simge çıkar, dönünce her ekran bir kez tazelenir. Formlar canlı yenilenmez (girdi bozulmasın); liste ikinci sayfaya inildiyse "Liste değişti · Yenile" şeridi çıkar.
+_Avoid_: bildirim, push, anlık veri
+
+**Sinyal / Konu** (Live signal, topic):
+**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. Konu numaraları değişmez; yeni konu yeni numara alır.
+_Avoid_: olay, event (stok yazıldı olayı Inventory içidir)
 
 **Tara** (Scan):
 Kamerayla (ya da elle yazarak) yalnız raf etiketini, ürün barkodunu veya iç kodu okuyan tek düğme: raf etiketi **Raf Sorgula**'yı, ürün kodu **Ürün Ara** ayrıntısını açar. Belge ya da cari kodu okumaz.

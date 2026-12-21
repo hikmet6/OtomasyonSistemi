@@ -306,7 +306,7 @@ Raporlar 7. bölümde. Tüm listelerde filtre ve Excel'e aktarım (yetkiyle) var
   - Müşteri siparişi ve ayırma, tahsis, Gidecekler, teslim, dağıtım listesi, rafa geri al
   - Dönemsel tam sayım ve sayım görevleri
   - Satış miktar raporları ve alım önerisi
-  - Bildirimler ve Bekleyen İşler paneli
+  - Bildirimler ve Bekleyen İşler paneli (zil sayaçları 17'de canlı; saklama ve okundu T2)
 - **Sonraki fazlar:** CRM → Satın Alma → Satış → Faturalama (UBL-TR / eLogo) → Masaüstü uygulaması
 
 ## Alan adı ve sunucu: satın alma ve kurulum
