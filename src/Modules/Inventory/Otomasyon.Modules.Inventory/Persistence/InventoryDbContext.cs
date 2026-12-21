@@ -117,7 +117,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public async Task<string> NextReceiptCodeAsync(CancellationToken cancellationToken) =>
         Receiving.ReceiptRules.CodeFor(await NextValueAsync(ReceiptCodeSequence, cancellationToken));
 
-    private async Task<long> NextValueAsync(string sequence, CancellationToken cancellationToken)
+    internal async Task<long> NextValueAsync(string sequence, CancellationToken cancellationToken)
     {
         await Database.OpenConnectionAsync(cancellationToken);
         try
@@ -209,6 +209,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             discrepancy.HasIndex(d => new { d.ReceiptId, d.Status });
             discrepancy.ToTable(t => t.HasCheckConstraint("CK_GoodsReceiptDiscrepancies_Quantity", "[Quantity] > 0"));
         });
+
+        PutawayModel.Configure(builder);
 
         builder.Entity<CountSession>(count =>
         {
