@@ -259,6 +259,7 @@ else
     private string? error;
     private int generation;
     private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
     private string? written;
 
@@ -283,6 +284,11 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        // A movement at the shown location, of the shown card or on the shown shelf; an open movement or reversal dialog
+        // stays as it is (issue 17, K12). Made before the first await, so leaving during the first load still disposes it
+        // (review 17 platform I-2).
+        live = new LiveRefresher(
+            Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId, productId, binId), () => InvokeAsync(ReloadSilentlyAsync));
         var user = (await AuthState).User;
         viewer = user;
         mayPickProduct = user.HasPermission(CatalogPermissions.ProductsView);
@@ -296,10 +302,6 @@ else
         var people = await Reports.GetMovementUsersAsync();
         users = people.Succeeded ? [.. people.Value!] : [];
 
-        // A movement at the shown location, of the shown card or on the shown shelf; an open movement or reversal dialog
-        // stays as it is (issue 17, K12).
-        live = new LiveRefresher(
-            Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId, productId, binId), () => InvokeAsync(ReloadSilentlyAsync));
         Navigation.LocationChanged += AddressChanged;
         await ReadAddressAsync(Navigation.Uri);
         await LoadAsync();
@@ -486,6 +488,7 @@ else
     {
         var mine = ++generation;
         listChanged = false;
+        reload.Loading();
         loading = true;
         rows = [];
         lines = [];
@@ -496,46 +499,54 @@ else
 
     /// <summary>
     /// The live read (K12): on the first page the movements are read again under the same filters and replace the list when
-    /// they are in, without the loading bar (a failed read keeps them); further down the bar offers Yenile instead.
+    /// they are in, without the loading bar (a failed read keeps them); further down the bar offers Yenile instead. A load or
+    /// "Daha fazla" in flight is never dropped: the read waits for it (review 17 platform I-1).
     /// </summary>
     private async Task ReloadSilentlyAsync()
     {
-        if (Shown > PageSize)
+        switch (reload.Next(loading, Shown))
         {
-            listChanged = true;
-            StateHasChanged();
-            return;
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
         }
 
-        var mine = ++generation;
-        int count;
-        if (detailed)
+        var (mine, shown, wasDetailed) = (generation, Shown, detailed);
+        if (wasDetailed)
         {
             var page = await Reports.GetMovementLinesAsync(Query, 0, PageSize);
-            if (mine != generation || !page.Succeeded)
+            if (page.Succeeded && reload.Applies(mine == generation && detailed == wasDetailed, loading, shown, Shown))
             {
-                return;
+                lines = [.. page.Value!.Items];
+                (total, capped) = (page.Value.Total, page.Value.TotalIsCapped);
+                (error, hasMore) = (null, page.Value.Items.Count == PageSize && (Shown < total || capped));
             }
-
-            lines = [.. page.Value!.Items];
-            (total, capped, count) = (page.Value.Total, page.Value.TotalIsCapped, page.Value.Items.Count);
         }
         else
         {
             var page = await Reports.GetMovementsAsync(Query, 0, PageSize);
-            if (mine != generation || !page.Succeeded)
+            if (page.Succeeded && reload.Applies(mine == generation && detailed == wasDetailed, loading, shown, Shown))
             {
-                return;
+                rows = [.. page.Value!.Items];
+                (total, capped) = (page.Value.Total, page.Value.TotalIsCapped);
+                (error, hasMore) = (null, page.Value.Items.Count == PageSize && (Shown < total || capped));
             }
-
-            rows = [.. page.Value!.Items];
-            (total, capped, count) = (page.Value.Total, page.Value.TotalIsCapped, page.Value.Items.Count);
         }
 
-        loading = false;
-        error = null;
-        hasMore = count == PageSize && (Shown < total || capped);
         StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
     }
 
     private async Task FetchAsync(int mine, int skip)
@@ -579,6 +590,7 @@ else
         loading = false;
         error = failure.Succeeded ? null : failure.ErrorText;
         hasMore = failure.Succeeded && count == PageSize && (Shown < total || capped);
+        ReadAgainIfAsked();
     }
 
     private async Task OpenAsync(Guid id)

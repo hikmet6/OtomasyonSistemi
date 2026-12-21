@@ -121,6 +121,7 @@
     private string? appliedDurum;
     private bool initialized;
     private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
 
     private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
@@ -182,6 +183,7 @@
         var mine = ++generation;
         loading = true;
         listChanged = false;
+        reload.Loading();
         var listCall = Reservations.ListAsync(new ReservationListQuery(state, branchId, customer?.Id, code, 0, PageSize));
         var summaryCall = Reservations.GetSummaryAsync(branchId);
         await Task.WhenAll(listCall, summaryCall);
@@ -196,36 +198,49 @@
         items = page.Succeeded ? [.. page.Value!.Items] : [];
         total = page.Value?.Total ?? 0;
         summary = counts.Value;
+        ReadAgainIfAsked();
     }
 
     /// <summary>
     /// The live read (K12): the first page is read again under the same filters and replaces the list when it is in (a failed
-    /// read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile instead.
+    /// read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile instead. A load or "Daha
+    /// fazla" in flight is never dropped: the read waits for it (review 17 platform I-1).
     /// </summary>
     private async Task ReloadSilentlyAsync()
     {
-        if (items.Count > PageSize)
+        switch (reload.Next(loading, items.Count))
         {
-            listChanged = true;
-            StateHasChanged();
-            return;
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
         }
 
-        var mine = ++generation;
+        var (mine, shown) = (generation, items.Count);
         var listCall = Reservations.ListAsync(new ReservationListQuery(state, branchId, customer?.Id, code, 0, PageSize));
         var summaryCall = Reservations.GetSummaryAsync(branchId);
         await Task.WhenAll(listCall, summaryCall);
-        if (mine != generation || !listCall.Result.Succeeded)
+        if (listCall.Result.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
         {
-            return;
+            error = null;
+            items = [.. listCall.Result.Value!.Items];
+            total = listCall.Result.Value.Total;
+            summary = summaryCall.Result.Value ?? summary;
         }
 
-        loading = false;
-        error = null;
-        items = [.. listCall.Result.Value!.Items];
-        total = listCall.Result.Value.Total;
-        summary = summaryCall.Result.Value ?? summary;
         StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
     }
 
     public void Dispose() => live?.Dispose();
@@ -250,6 +265,8 @@
         {
             error = page.ErrorText;
         }
+
+        ReadAgainIfAsked();
     }
 
     private void Open(ReservationListItem item) => Navigation.NavigateTo($"/ayrilanlar/{item.Id}");

@@ -79,7 +79,7 @@
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">Bu lokasyonda Ayrılanlar alanı kapalı.</MudAlert>
             }
 
-            <LiveStaleBar Visible="listChanged" OnRefresh="RefreshAsync" />
+            <LiveStaleBar Visible="query.Stale" OnRefresh="RefreshAsync" />
             @if (query.Rows.Count == 0 && !query.Busy)
             {
                 <MudText Typo="Typo.body1">Bu rafta stok yok</MudText>
@@ -137,7 +137,6 @@
     private string code = string.Empty;
     private string? shownLabel;
     private BinQuery query = null!;
-    private bool listChanged;
     private LiveRefresher? live;
     private bool loading = true;
     private string? error;
@@ -235,7 +234,6 @@
     private async Task LoadAsync(string label)
     {
         error = null;
-        listChanged = false;
         if (await query.LoadAsync(label) && query.Bin is { } bin && branches.Any(b => b.BranchId == bin.BranchId))
         {
             branchId = bin.BranchId;
@@ -244,7 +242,7 @@
 
     private async Task ReloadSilentlyAsync()
     {
-        listChanged |= !await query.ReloadAsync();
+        await query.ReloadAsync();
         StateHasChanged();
     }
 

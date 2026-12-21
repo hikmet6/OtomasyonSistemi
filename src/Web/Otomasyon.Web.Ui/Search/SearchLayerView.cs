@@ -10,6 +10,8 @@ namespace Otomasyon.Web.Ui.Search;
 /// </summary>
 public sealed class SearchLayerView(SearchLayerResult layer)
 {
+    private readonly int firstPage = layer.Cards.Count;
+
     public SearchLayer Layer { get; } = layer.Layer;
 
     public int Total { get; } = layer.Total;
@@ -27,6 +29,12 @@ public sealed class SearchLayerView(SearchLayerResult layer)
     public int Skip { get; private set; } = layer.Cards.Count;
 
     public bool Loading { get; set; }
+
+    /// <summary>
+    /// The user opened the layer past its first page, or is opening it: a live read must not fold it back, so the screen
+    /// offers Yenile instead (issue 17, K12, review 17 platform I-3).
+    /// </summary>
+    public bool Touched => Loading || Skip > firstPage;
 
     public bool Exhausted { get; private set; }
 

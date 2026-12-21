@@ -16,12 +16,21 @@ public sealed class BinQueryLiveTests
 
     private int stock = 1;
     private bool failing;
+    private TaskCompletionSource? laterPages;
 
     private BinQuery Query() => new(
         (_, _) => Task.FromResult(ApiResult<BinInfo>.Success(Shelf)),
-        (_, skip, take, _) => Task.FromResult(failing
-            ? ApiResult<BinContents>.Failed(["Sunucu yok."])
-            : ApiResult<BinContents>.Success(new BinContents(Shelf, stock, [.. Enumerable.Repeat<BinContentRow>(null!, Math.Max(0, Math.Min(take, stock - skip)))]))),
+        async (_, skip, take, _) =>
+        {
+            if (skip > 0 && laterPages is { } gate)
+            {
+                await gate.Task;
+            }
+
+            return failing
+                ? ApiResult<BinContents>.Failed(["Sunucu yok."])
+                : ApiResult<BinContents>.Success(new BinContents(Shelf, stock, [.. Enumerable.Repeat<BinContentRow>(null!, Math.Max(0, Math.Min(take, stock - skip)))]));
+        },
         PageSize);
 
     [Fact]
@@ -31,7 +40,7 @@ public sealed class BinQueryLiveTests
         await query.LoadAsync("B:DEPO1:AB01");
         stock = 2;
 
-        Assert.True(await query.ReloadAsync());
+        await query.ReloadAsync();
 
         Assert.Equal((2, 2, false, null), (query.Rows.Count, query.Total, query.Busy, query.Error));
     }
@@ -43,7 +52,7 @@ public sealed class BinQueryLiveTests
         await query.LoadAsync("B:DEPO1:AB01");
         failing = true;
 
-        Assert.True(await query.ReloadAsync());
+        await query.ReloadAsync();
 
         Assert.Equal((1, null), (query.Rows.Count, query.Error));
     }
@@ -57,8 +66,27 @@ public sealed class BinQueryLiveTests
         await query.MoreAsync();
         stock = 1;
 
-        Assert.False(await query.ReloadAsync());
+        await query.ReloadAsync();
 
-        Assert.Equal(3, query.Rows.Count);
+        Assert.Equal((3, true), (query.Rows.Count, query.Stale));
+
+        await query.LoadAsync("B:DEPO1:AB01");
+        Assert.False(query.Stale);
+    }
+
+    [Fact]
+    public async Task A_signal_while_daha_fazla_is_in_flight_keeps_both_pages_and_then_offers_yenile()
+    {
+        stock = 3;
+        using var query = Query();
+        await query.LoadAsync("B:DEPO1:AB01");
+        laterPages = new TaskCompletionSource();
+        var more = query.MoreAsync();
+
+        await query.ReloadAsync();
+        laterPages.SetResult();
+        await more;
+
+        Assert.Equal((3, true), (query.Rows.Count, query.Stale));
     }
 }

@@ -116,6 +116,7 @@
     private string? error;
     private int generation;
     private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
 
     [CascadingParameter]
@@ -172,6 +173,7 @@
         var mine = ++generation;
         loading = true;
         listChanged = false;
+        reload.Loading();
         var page = await Counts.GetDifferencesAsync(Query(0));
         if (mine != generation)
         {
@@ -182,6 +184,7 @@
         error = page.Succeeded ? null : page.ErrorText;
         items = page.Succeeded ? [.. page.Value!.Items] : [];
         total = page.Value?.Total ?? 0;
+        ReadAgainIfAsked();
     }
 
     /// <summary>A row opens its count only for a user who may see counts (review 12, platform M4).</summary>
@@ -196,25 +199,36 @@
     /// <summary>The live read (K12): the first page again under the same filters, or the bar once "Daha fazla" brought more.</summary>
     private async Task ReloadSilentlyAsync()
     {
-        if (items.Count > PageSize)
+        switch (reload.Next(loading, items.Count))
         {
-            listChanged = true;
-            StateHasChanged();
-            return;
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
         }
 
-        var mine = ++generation;
+        var (mine, shown) = (generation, items.Count);
         var page = await Counts.GetDifferencesAsync(Query(0));
-        if (mine != generation || !page.Succeeded)
+        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
         {
-            return;
+            error = null;
+            items = [.. page.Value!.Items];
+            total = page.Value.Total;
         }
 
-        loading = false;
-        error = null;
-        items = [.. page.Value!.Items];
-        total = page.Value.Total;
         StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight (review 17 platform I-1).
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
     }
 
     public void Dispose() => live?.Dispose();
@@ -239,5 +253,7 @@
         {
             error = page.ErrorText;
         }
+
+        ReadAgainIfAsked();
     }
 }

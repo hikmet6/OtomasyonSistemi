@@ -89,6 +89,8 @@
     private string? error;
 
     private LiveRefresher? live;
+    private readonly Otomasyon.Web.Ui.Operations.LatestRead read = new();
+    private bool readAgain;
 
     protected override async Task OnInitializedAsync()
     {
@@ -106,27 +108,51 @@
 
     private Task OnRootChangedAsync(Guid? id) { rootId = id; return LoadAsync(); }
 
+    /// <summary>The queue under the filters; a newer load drops the answer of an older one.</summary>
     private async Task LoadAsync()
     {
+        var turn = read.Start();
+        readAgain = false;
         loading = true;
         var result = await Client.GetUndefinedAffixesAsync(rootId, query?.Trim());
-        error = result.Succeeded ? null : result.ErrorText;
-        queue = result.Succeeded ? [.. result.Value!] : [];
         var status = await Client.GetStatusAsync();
-        ambiguousCards = status.Succeeded ? status.Value!.AmbiguousCards : 0;
-        loading = false;
-    }
-
-    /// <summary>The live read: the queue changes when the new one is in, with the same filters; a failed read keeps it.</summary>
-    private async Task ReloadSilentlyAsync()
-    {
-        var result = await Client.GetUndefinedAffixesAsync(rootId, query?.Trim());
-        if (!result.Succeeded)
+        if (!read.IsLatest(turn))
         {
             return;
         }
 
+        error = result.Succeeded ? null : result.ErrorText;
+        queue = result.Succeeded ? [.. result.Value!] : [];
+        ambiguousCards = status.Succeeded ? status.Value!.AmbiguousCards : 0;
+        loading = false;
+        if (readAgain)
+        {
+            readAgain = false;
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
+    }
+
+    /// <summary>
+    /// The live read: the queue changes when the new one is in, with the same filters; a failed read keeps it. It waits for
+    /// a load in flight, and its answer is dropped when the filters changed meanwhile, so an old answer never shows under a
+    /// new search (review 17 platform M-1).
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (loading)
+        {
+            readAgain = true;
+            return;
+        }
+
+        var turn = read.Current;
+        var result = await Client.GetUndefinedAffixesAsync(rootId, query?.Trim());
         var status = await Client.GetStatusAsync();
+        if (!result.Succeeded || !read.IsLatest(turn) || loading)
+        {
+            return;
+        }
+
         error = null;
         queue = [.. result.Value!];
         ambiguousCards = status.Succeeded ? status.Value!.AmbiguousCards : ambiguousCards;

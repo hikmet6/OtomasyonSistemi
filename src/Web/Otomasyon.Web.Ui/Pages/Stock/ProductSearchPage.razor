@@ -113,6 +113,7 @@ else
         }
     }
 
+    <LiveStaleBar Visible="listChanged" OnRefresh="RunAsync" />
     @if (groups.Count == 0 && result.Resolved is null && result.Kind != SearchKind.Empty)
     {
         <MudText Typo="Typo.body1" Class="mt-2">Aramaya uyan kart yok</MudText>
@@ -189,6 +190,7 @@ else
     private bool ready;
     private LiveRefresher? live;
     private int searches;
+    private bool listChanged;
 
     private bool SizeGiven => bore is not null || outer is not null || width is not null;
 
@@ -359,6 +361,7 @@ else
     {
         running?.Cancel();
         searches++;
+        listChanged = false;
         if (text.Trim().Length == 0 && !SizeGiven && brandId is null)
         {
             (answer, groups, error, busy) = (null, [], null, false);
@@ -396,9 +399,12 @@ else
 
     private IEnumerable<Guid> ShownCardIds() => groups.SelectMany(g => g.Layers).SelectMany(l => l.Cards).Select(c => c.Id);
 
+    private bool Touched() => groups.Any(g => g.Layers.Any(l => l.Touched));
+
     /// <summary>
     /// The live read: the same query and filters again, without the busy mark; the results change when the new ones are in
-    /// and the text has not changed meanwhile (a search typed since wins), a failed read keeps them.
+    /// and the text has not changed meanwhile (a search typed since wins), a failed read keeps them. A layer the user opened
+    /// past its first page, or is opening, is never folded back: the bar offers Yenile instead (review 17 platform I-3).
     /// </summary>
     private async Task ReloadSilentlyAsync()
     {
@@ -407,10 +413,24 @@ else
             return;
         }
 
+        if (Touched())
+        {
+            listChanged = true;
+            StateHasChanged();
+            return;
+        }
+
         var turn = searches;
         var result = await Search.SearchAsync(Query());
         if (!result.Succeeded || result.Value is null || busy || turn != searches)
         {
+            return;
+        }
+
+        if (Touched())
+        {
+            listChanged = true;
+            StateHasChanged();
             return;
         }
 

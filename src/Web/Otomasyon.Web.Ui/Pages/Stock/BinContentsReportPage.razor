@@ -137,6 +137,7 @@
     private string? error;
     private int generation;
     private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
     private string? written;
     private bool mayPickBin;
@@ -153,6 +154,9 @@
 
     protected override async Task OnInitializedAsync()
     {
+        // A movement at the shown location or on the shown shelf (issue 17, K12). Made before the first await, so leaving
+        // during the first load still disposes it (review 17 platform I-2).
+        live = new LiveRefresher(Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId, binId: binId), () => InvokeAsync(ReloadSilentlyAsync));
         viewer = (await AuthState).User;
         mayPickBin = viewer.HasPermission(InventoryPermissions.BinsView);
         mayOpenMovements = viewer.HasPermission(InventoryPermissions.MovementsView);
@@ -160,8 +164,6 @@
         branches = visible.Succeeded ? [.. visible.Value!] : [];
         error = visible.Succeeded ? null : visible.ErrorText;
 
-        // A movement at the shown location or on the shown shelf (issue 17, K12).
-        live = new LiveRefresher(Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId, binId: binId), () => InvokeAsync(ReloadSilentlyAsync));
         Navigation.LocationChanged += AddressChanged;
         await ReadAddressAsync(Navigation.Uri);
         await LoadAsync();
@@ -254,6 +256,7 @@
     {
         var mine = ++generation;
         listChanged = false;
+        reload.Loading();
         items = [];
         total = 0;
         if (branchId is null)
@@ -269,7 +272,8 @@
 
     /// <summary>
     /// The live read (K12): on the first page the balances are read again under the same filters and replace the list when
-    /// they are in, without the loading bar (a failed read keeps them); further down the bar offers Yenile instead.
+    /// they are in, without the loading bar (a failed read keeps them); further down the bar offers Yenile instead. A load or
+    /// "Daha fazla" in flight is never dropped: the read waits for it (review 17 platform I-1).
     /// </summary>
     private async Task ReloadSilentlyAsync()
     {
@@ -278,25 +282,36 @@
             return;
         }
 
-        if (items.Count > PageSize)
+        switch (reload.Next(loading, items.Count))
         {
-            listChanged = true;
-            StateHasChanged();
-            return;
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
         }
 
-        var mine = ++generation;
+        var (mine, shown) = (generation, items.Count);
         var page = await Reports.GetBinContentsAsync(Query, 0, PageSize);
-        if (mine != generation || !page.Succeeded)
+        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
         {
-            return;
+            error = null;
+            items = [.. page.Value!.Items];
+            total = page.Value.Total;
         }
 
-        loading = false;
-        error = null;
-        items = [.. page.Value!.Items];
-        total = page.Value.Total;
         StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
     }
 
     private async Task FetchAsync(int mine, int skip)
@@ -315,5 +330,7 @@
             items.AddRange(page.Value!.Items);
             total = page.Value.Total;
         }
+
+        ReadAgainIfAsked();
     }
 }

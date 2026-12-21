@@ -1,5 +1,6 @@
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Web.Ui.Search;
 
@@ -15,6 +16,7 @@ public sealed class BinQuery(
 {
     public const string TimedOut = "Sunucu yanıt vermedi; yeniden deneyin.";
 
+    private readonly LiveListReload reload = new(pageSize);
     private CancellationTokenSource? running;
     private int generation;
 
@@ -29,6 +31,9 @@ public sealed class BinQuery(
     public string? Error { get; private set; }
 
     public bool HasMore => Bin is not null && Rows.Count < Total;
+
+    /// <summary>The shelf changed while more than a page was shown: the screen offers Yenile (issue 17, K12).</summary>
+    public bool Stale { get; private set; }
 
     /// <summary>
     /// The page is gone (review 08 fix round R7): the call in flight is cancelled and its answer dropped like that of a
@@ -47,6 +52,19 @@ public sealed class BinQuery(
 
     /// <summary>Opens the bin of a label: its first page. Returns false when a newer load took its place.</summary>
     public async Task<bool> LoadAsync(string label)
+    {
+        reload.Loading();
+        Stale = false;
+        var done = await OpenAsync(label);
+        if (done)
+        {
+            await ReloadIfAskedAsync();
+        }
+
+        return done;
+    }
+
+    private async Task<bool> OpenAsync(string label)
     {
         if (running is { } previous)
         {
@@ -101,25 +119,31 @@ public sealed class BinQuery(
 
     /// <summary>
     /// The live read (issue 17, K12): the shown bin's first page again, replacing the rows when it is in, without the busy
-    /// mark; a failed read keeps them. False when more than a page is shown: the screen offers Yenile instead.
+    /// mark; a failed read keeps them. A load or "Daha fazla" in flight is never dropped: the read waits for it, and one
+    /// overtaken by it does not fold the rows back (review 17 platform I-1). With more than a page shown, <see cref="Stale"/>
+    /// is set: the screen offers Yenile instead.
     /// </summary>
-    public async Task<bool> ReloadAsync()
+    public async Task ReloadAsync()
     {
         if (Bin is not { } bin || running is not { } source)
         {
-            return true;
+            return;
         }
 
-        if (Rows.Count > pageSize)
+        switch (reload.Next(Busy, Rows.Count))
         {
-            return false;
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                Stale = true;
+                return;
         }
 
-        var mine = generation;
+        var (mine, shown) = (generation, Rows.Count);
         try
         {
             var page = await contents(bin.Id, 0, pageSize, source.Token);
-            if (mine == generation && Bin?.Id == bin.Id && page.Succeeded)
+            if (page.Succeeded && reload.Applies(mine == generation && Bin?.Id == bin.Id, Busy, shown, Rows.Count))
             {
                 Rows = [.. page.Value!.Rows];
                 Total = page.Value.Total;
@@ -131,8 +155,11 @@ public sealed class BinQuery(
             // Superseded or gone; the next signal reads again.
         }
 
-        return true;
+        await ReloadIfAskedAsync();
     }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now.
+    private Task ReloadIfAskedAsync() => reload.Again(Busy) ? ReloadAsync() : Task.CompletedTask;
 
     /// <summary>The next page of the bin shown; dropped when another bin was opened meanwhile.</summary>
     public async Task MoreAsync()
@@ -168,6 +195,11 @@ public sealed class BinQuery(
         }
         catch (OperationCanceledException)
         {
+        }
+
+        if (mine == generation)
+        {
+            await ReloadIfAskedAsync();
         }
     }
 }

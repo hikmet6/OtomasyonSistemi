@@ -154,6 +154,7 @@
     private bool initialized;
     private bool canApprove;
     private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
 
     /// <summary>The chosen location when the user may operate there: counts start only at one.</summary>
@@ -238,6 +239,7 @@
     private async Task LoadAsync()
     {
         listChanged = false;
+        reload.Loading();
         var mine = ++generation;
         if (tab == CountTab.Uncounted)
         {
@@ -263,18 +265,26 @@
         total = page.Value?.Total ?? 0;
         summary = counts.Value;
         starter.LocksEntry = summary?.LocksEntry ?? true;
+        ReadAgainIfAsked();
     }
 
     /// <summary>
     /// The live read (K12): the first page and the counts are read again under the same tab and location and replace what is
     /// shown when they are in (a failed read keeps it); once "Daha fazla" brought more, the bar offers Yenile instead.
-    /// Sayılmamış raflar reads its own list.
+    /// Sayılmamış raflar reads its own list. A load or "Daha fazla" in flight is never dropped: the read waits for it (review
+    /// 17 platform I-1).
     /// </summary>
     private async Task ReloadSilentlyAsync()
     {
-        var mine = ++generation;
+        var step = tab == CountTab.Uncounted ? LiveReloadStep.ShowBar : reload.Next(loading, items.Count);
+        if (step == LiveReloadStep.Later)
+        {
+            return;
+        }
+
+        var mine = generation;
         var summaryCall = Counts.GetSummaryAsync(branchId);
-        if (tab == CountTab.Uncounted || items.Count > PageSize)
+        if (step == LiveReloadStep.ShowBar)
         {
             var counted = await summaryCall;
             if (mine == generation && counted.Succeeded)
@@ -287,20 +297,29 @@
             return;
         }
 
+        var shown = items.Count;
         var listCall = Counts.ListAsync(new CountListQuery(State, branchId, null, 0, PageSize));
         await Task.WhenAll(listCall, summaryCall);
-        if (mine != generation || !listCall.Result.Succeeded)
+        if (listCall.Result.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
         {
-            return;
+            error = null;
+            items = [.. listCall.Result.Value!.Items];
+            total = listCall.Result.Value.Total;
+            summary = summaryCall.Result.Value ?? summary;
+            starter.LocksEntry = summary?.LocksEntry ?? true;
         }
 
-        loading = false;
-        error = null;
-        items = [.. listCall.Result.Value!.Items];
-        total = listCall.Result.Value.Total;
-        summary = summaryCall.Result.Value ?? summary;
-        starter.LocksEntry = summary?.LocksEntry ?? true;
         StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
     }
 
     public void Dispose() => live?.Dispose();
@@ -325,6 +344,8 @@
         {
             error = page.ErrorText;
         }
+
+        ReadAgainIfAsked();
     }
 
     private async Task StartAsync()

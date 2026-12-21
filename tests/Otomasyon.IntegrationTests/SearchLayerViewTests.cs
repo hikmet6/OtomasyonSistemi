@@ -34,6 +34,23 @@ public sealed class SearchLayerViewTests
     }
 
     [Fact]
+    public void A_layer_the_user_opened_further_or_is_opening_counts_as_touched()
+    {
+        // A live read replaces only untouched layers; the others get the Yenile bar (review 17 platform I-3).
+        var view = View(shown: 2, total: 2142, kept: 1000);
+        Assert.False(view.Touched);
+
+        view.Loading = true;
+        Assert.True(view.Touched);
+        view.Loading = false;
+        view.Take(ApiResult<SearchResponse>.Failed(["Sunucuya ulaşılamadı."]));
+        Assert.False(view.Touched);
+
+        Assert.Null(view.Take(Page([Card(8)])));
+        Assert.True(view.Touched);
+    }
+
+    [Fact]
     public void A_page_that_fails_keeps_the_button_and_says_why()
     {
         var view = View(shown: 30, total: 2142, kept: 1000);

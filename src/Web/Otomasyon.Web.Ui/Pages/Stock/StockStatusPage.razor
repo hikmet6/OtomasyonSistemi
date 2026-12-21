@@ -237,6 +237,7 @@ else
     private string? error;
     private int generation;
     private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
     private string? written;
 
@@ -263,6 +264,10 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        // A movement at the shown location, of the shown card or on the shown shelf (issue 17, K12). Made before the first
+        // await, so leaving during the first load still disposes it (review 17 platform I-2).
+        live = new LiveRefresher(
+            Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId, productId, detailed ? binId : null), () => InvokeAsync(ReloadSilentlyAsync));
         var user = (await AuthState).User;
         viewer = user;
         mayOpenMovements = user.HasPermission(InventoryPermissions.MovementsView);
@@ -283,9 +288,6 @@ else
         var conditionList = await Inventory.GetStorageConditionsAsync();
         conditions = conditionList.Succeeded ? conditionList.Value!.ToDictionary(c => c.Id) : [];
 
-        // A movement at the shown location, of the shown card or on the shown shelf (issue 17, K12).
-        live = new LiveRefresher(
-            Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId, productId, detailed ? binId : null), () => InvokeAsync(ReloadSilentlyAsync));
         Navigation.LocationChanged += AddressChanged;
         await ReadAddressAsync(Navigation.Uri);
         await LoadAsync();
@@ -458,6 +460,7 @@ else
     {
         var mine = ++generation;
         listChanged = false;
+        reload.Loading();
         rows = [];
         balances = [];
         total = 0;
@@ -468,44 +471,54 @@ else
 
     /// <summary>
     /// The live read (K12): on the first page the rows are read again under the same filters and replace the list when they
-    /// are in, without the loading bar (a failed read keeps them); further down the bar offers Yenile instead.
+    /// are in, without the loading bar (a failed read keeps them); further down the bar offers Yenile instead. A load or
+    /// "Daha fazla" in flight is never dropped: the read waits for it (review 17 platform I-1).
     /// </summary>
     private async Task ReloadSilentlyAsync()
     {
-        if (Shown > PageSize)
+        switch (reload.Next(loading, Shown))
         {
-            listChanged = true;
-            StateHasChanged();
-            return;
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
         }
 
-        var mine = ++generation;
-        if (detailed)
+        var (mine, shown, wasDetailed) = (generation, Shown, detailed);
+        if (wasDetailed)
         {
             var page = await Reports.GetStockBalancesAsync(Query, 0, PageSize);
-            if (mine != generation || !page.Succeeded)
+            if (page.Succeeded && reload.Applies(mine == generation && detailed == wasDetailed, loading, shown, Shown))
             {
-                return;
+                balances = [.. page.Value!.Items];
+                total = page.Value.Total;
+                error = null;
             }
-
-            balances = [.. page.Value!.Items];
-            total = page.Value.Total;
         }
         else
         {
             var page = await Reports.GetStockStatusAsync(Query, 0, PageSize);
-            if (mine != generation || !page.Succeeded)
+            if (page.Succeeded && reload.Applies(mine == generation && detailed == wasDetailed, loading, shown, Shown))
             {
-                return;
+                rows = [.. page.Value!.Items];
+                total = page.Value.Total;
+                error = null;
             }
-
-            rows = [.. page.Value!.Items];
-            total = page.Value.Total;
         }
 
-        loading = false;
-        error = null;
         StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
     }
 
     private async Task FetchAsync(int mine, int skip)
@@ -545,5 +558,6 @@ else
 
         loading = false;
         error = failure.Succeeded ? null : failure.ErrorText;
+        ReadAgainIfAsked();
     }
 }
