@@ -7,6 +7,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.SharedKernel;
+using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -33,6 +34,7 @@ internal static class MovementReversalEndpoints
         IStockPosting posting,
         ReservationService reservations,
         ICurrentUser user,
+        HttpContext http,
         CancellationToken cancellationToken)
     {
         if (request.ReasonId is not { } reasonId)
@@ -80,6 +82,10 @@ internal static class MovementReversalEndpoints
         if (document.DocumentKind == DocumentKind.Reservation)
         {
             await reservations.RepairDocumentAsync(document.DocumentId, cancellationToken);
+
+            // The repair may reopen or close the reservation and changes its totals: its screens read it again (issue 17,
+            // review 17 engine I-1). The stock part went out with the posting.
+            LiveFilters.Publish(http, new LiveSignal(LiveTopic.Reservations, [], [], [], document.DocumentId));
         }
 
         return Results.Ok(new ReverseMovementResult(posted.MovementId));

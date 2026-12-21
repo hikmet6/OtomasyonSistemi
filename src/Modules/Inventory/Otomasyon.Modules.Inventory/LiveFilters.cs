@@ -36,7 +36,8 @@ internal static partial class LiveFilters
             _ => null,
         };
 
-    private static void Publish(HttpContext http, LiveSignal signal)
+    /// <summary>Publishes a signal of an endpoint that wrote something a filter cannot see; never throws.</summary>
+    public static void Publish(HttpContext http, LiveSignal signal)
     {
         try
         {

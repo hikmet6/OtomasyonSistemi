@@ -104,6 +104,28 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task Undoing_a_delivery_under_a_reservation_sends_reservations_with_the_reservation()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "A-01", 5);
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Reservation.Header.Id;
+        using (var deliver = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey()), Ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, deliver.StatusCode);
+        }
+
+        var delivered = (await world.Admin.MovementsAsync($"?documentKind=Reservation&documentId={id}&kind=Deliver")).Items.Single();
+        var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        // Geri al reopens the reservation: its list, its detail and the bell read it again (review 17 engine I-1).
+        await listener.WaitForNewAsync(Of(LiveTopic.Reservations, id), () => Ok(world.Admin.PostAsJsonAsync(
+            $"/api/stock/movements/{delivered.Id}/reverse", new ReverseMovementRequest(wrong.Id, null), Ct)));
+    }
+
+    [Fact]
     public async Task Refused_answers_and_reads_send_nothing()
     {
         var (world, admin) = await WorldAsync("A-01");
