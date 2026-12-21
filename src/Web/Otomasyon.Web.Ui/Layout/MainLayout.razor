@@ -126,9 +126,11 @@
         canScan = ScanReading.CanScan(user.HasPermission);
         if (user.Identity?.IsAuthenticated == true)
         {
-            // Live updates for this user (issue 17, K9): a second call for the same user changes nothing.
-            await Live.StartAsync(user.Identity.Name ?? string.Empty);
+            // Live updates for this user (issue 17, K9): a second call for the same user changes nothing. Started alongside
+            // the shell, so the location and Bekleyen İşler do not wait for the live script to load (review 17 platform M-9).
+            var live = Live.StartAsync(user.Identity.Name ?? string.Empty);
             await Shell.StartAsync(user);
+            await live;
         }
         else
         {

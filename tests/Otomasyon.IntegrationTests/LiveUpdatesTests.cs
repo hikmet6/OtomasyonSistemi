@@ -103,8 +103,30 @@ public sealed class LiveUpdatesTests
     }
 
     [Fact]
-    public async Task Coming_back_to_the_foreground_and_reconnecting_refresh_once_together()
+    public async Task Coming_back_to_the_foreground_just_after_a_reconnect_refreshes_once()
     {
+        var clock = new ManualTimeProvider();
+        var (transport, live) = Started(clock);
+        var heard = 0;
+        using var subscription = live.Subscribe([LiveTopic.Counts], _ => Count(ref heard));
+        await live.StartAsync("ayse");
+        transport.Become(LiveConnectionState.Connected);
+        transport.Become(LiveConnectionState.Reconnecting);
+
+        transport.Become(LiveConnectionState.Connected);
+        clock.Advance(TimeSpan.FromMilliseconds(400));
+        transport.Resume();
+        Assert.Equal(1, heard);
+
+        clock.Advance(LiveUpdates.MergeWindow);
+        transport.Resume();
+        Assert.Equal(2, heard);
+    }
+
+    [Fact]
+    public async Task A_reconnect_refreshes_even_just_after_a_refresh_so_nothing_between_them_is_missed()
+    {
+        // A read made while the hub was still down can miss what was posted before it came back (review 17 platform I-4).
         var clock = new ManualTimeProvider();
         var (transport, live) = Started(clock);
         var heard = 0;
@@ -116,11 +138,12 @@ public sealed class LiveUpdatesTests
         transport.Resume();
         clock.Advance(TimeSpan.FromMilliseconds(400));
         transport.Become(LiveConnectionState.Connected);
-        Assert.Equal(1, heard);
-
-        clock.Advance(LiveUpdates.MergeWindow);
-        transport.Resume();
         Assert.Equal(2, heard);
+
+        transport.Become(LiveConnectionState.Reconnecting);
+        clock.Advance(TimeSpan.FromMilliseconds(400));
+        transport.Become(LiveConnectionState.Connected);
+        Assert.Equal(3, heard);
     }
 
     [Fact]

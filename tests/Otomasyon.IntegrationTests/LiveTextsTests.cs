@@ -32,6 +32,17 @@ public sealed class LiveTextsTests
     }
 
     [Fact]
+    public void A_mark_drawn_mid_cut_waits_only_for_what_is_left_and_one_already_due_or_up_waits_for_nothing()
+    {
+        // A LiveStatus made again three seconds into a cut (the phone search closed) shows five seconds later (review 17
+        // platform M-4).
+        Assert.Equal(TimeSpan.FromSeconds(5), LiveTexts.UntilShown(LiveConnectionState.Reconnecting, Since, Since.AddSeconds(3)));
+        Assert.Equal(TimeSpan.FromSeconds(8), LiveTexts.UntilShown(LiveConnectionState.Disconnected, Since, Since));
+        Assert.Null(LiveTexts.UntilShown(LiveConnectionState.Reconnecting, Since, Since.AddSeconds(8)));
+        Assert.Null(LiveTexts.UntilShown(LiveConnectionState.Connected, Since, Since));
+    }
+
+    [Fact]
     public void The_stale_list_bar_reads_liste_degisti_and_yenile()
     {
         Assert.Equal("Liste değişti", LiveTexts.ListChanged);

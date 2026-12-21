@@ -2,36 +2,50 @@
 @inject LiveUpdates Live
 
 @* The live connection's mark (issue 17, K15): nothing while it is up or on a host without one; a faint cloud after eight
-   seconds without it, so the start and a short drop do not flicker. The words are in the title (the phone shows the icon). *@
+   seconds without it, so the start and a short drop do not flicker. The words are in the title and the label (the phone
+   shows the icon); the span carries them because the icon's svg is hidden from screen readers (review 17 platform M-3). *@
 @if (Live.IsAvailable && LiveTexts.ShowsSince(Live.State, Live.StateSince, DateTimeOffset.UtcNow) && LiveTexts.StatusText(Live.State) is { } text)
 {
-    <MudIcon Icon="@Icons.Material.Filled.CloudOff" Color="Color.Inherit" Class="live-status" Style="opacity: 0.6" title="@text" aria-label="@text" role="img" />
+    <span class="live-status" role="img" aria-label="@text" title="@text" style="display: inline-flex; opacity: 0.6">
+        <MudIcon Icon="@Icons.Material.Filled.CloudOff" Color="Color.Inherit" Title="@text" />
+    </span>
 }
 
 @code {
     private CancellationTokenSource? waiting;
 
-    protected override void OnInitialized() => Live.StateChanged += Changed;
+    protected override void OnInitialized()
+    {
+        Live.StateChanged += Changed;
+
+        // Made again in the middle of a cut (the phone's search closed): it shows when the cut has lasted long enough.
+        Arm();
+    }
 
     private void Changed()
+    {
+        _ = InvokeAsync(StateHasChanged);
+        Arm();
+    }
+
+    private void Arm()
     {
         waiting?.Cancel();
         waiting?.Dispose();
         waiting = null;
-        _ = InvokeAsync(StateHasChanged);
-        if (Live.State != LiveConnectionState.Connected)
+        if (LiveTexts.UntilShown(Live.State, Live.StateSince, DateTimeOffset.UtcNow) is { } left)
         {
             var mine = waiting = new CancellationTokenSource();
-            _ = RedrawLaterAsync(mine.Token);
+            _ = RedrawLaterAsync(left + TimeSpan.FromMilliseconds(100), mine.Token);
         }
     }
 
     // Drawn again once the cut has lasted long enough to show.
-    private async Task RedrawLaterAsync(CancellationToken cancellationToken)
+    private async Task RedrawLaterAsync(TimeSpan delay, CancellationToken cancellationToken)
     {
         try
         {
-            await Task.Delay(LiveTexts.ShowAfter + TimeSpan.FromMilliseconds(100), cancellationToken);
+            await Task.Delay(delay, cancellationToken);
             await InvokeAsync(StateHasChanged);
         }
         catch (OperationCanceledException)

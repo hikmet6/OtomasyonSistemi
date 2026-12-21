@@ -5,13 +5,15 @@ namespace Otomasyon.Web.Ui.Live;
 /// <summary>
 /// The screens' side of live updates (issue 17, K9, K10): started for the signed-in user by the layout, it hands each
 /// signal to the subscribers of its topic. Missed signals are not replayed: after a reconnect, or when the app comes back
-/// to the foreground, every subscribed topic gets one wide signal ("read again"); the two arriving together count once.
+/// to the foreground, every subscribed topic gets one wide signal ("read again"). A reconnect always does, since a read
+/// made before the hub was back can miss what came in meanwhile; a return to the foreground just after a refresh adds none
+/// (review 17 platform I-4).
 /// <see cref="LiveTopic.Access"/> is the server's own business and never reaches a screen. One subscriber's failure does
 /// not keep the signal from the others.
 /// </summary>
 public sealed class LiveUpdates : IDisposable
 {
-    /// <summary>A reconnect and a return to the foreground this close together refresh once.</summary>
+    /// <summary>A return to the foreground this soon after a refresh adds none.</summary>
     public static readonly TimeSpan MergeWindow = TimeSpan.FromSeconds(2);
 
     private readonly ILiveTransport transport;
@@ -108,7 +110,7 @@ public sealed class LiveUpdates : IDisposable
         {
             if (connectedOnce)
             {
-                RefreshAll();
+                RefreshAll(always: true);
             }
 
             connectedOnce = true;
@@ -117,13 +119,13 @@ public sealed class LiveUpdates : IDisposable
         StateChanged?.Invoke();
     }
 
-    private void OnResumed() => RefreshAll();
+    private void OnResumed() => RefreshAll(always: false);
 
     /// <summary>One wide signal per subscribed topic: what was missed while cut is read again (no replay).</summary>
-    private void RefreshAll()
+    private void RefreshAll(bool always)
     {
         var now = clock.GetUtcNow();
-        if (refreshedAt is { } last && now - last < MergeWindow)
+        if (!always && refreshedAt is { } last && now - last < MergeWindow)
         {
             return;
         }

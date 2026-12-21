@@ -14,7 +14,8 @@ namespace Otomasyon.Web.Client;
 /// same cookies and the same session handling as every API call (<see cref="SessionExpiryHandler"/>: a 401 signs out, a
 /// 403 asks the profile endpoint). It retries for ever (0, 2, 5, 10, 30 s, then every 30 s; a server restart can take
 /// minutes) until the server refuses the session: then it stops until the next sign-in. Back in the foreground
-/// (<c>wwwroot/js/live.js</c>) it reconnects at once if it is down and tells the screens to read again.
+/// (<c>wwwroot/js/live.js</c>) it reconnects at once if it is down; the screens read again when it is connected again, not
+/// before (a read made while the hub was still down could miss what came in meanwhile; review 17 platform I-4).
 /// </summary>
 internal sealed class SignalRLiveTransport(IServiceProvider services, NavigationManager navigation, IJSRuntime js) : ILiveTransport, IAsyncDisposable
 {
@@ -33,7 +34,12 @@ internal sealed class SignalRLiveTransport(IServiceProvider services, Navigation
 
     public event Action? StateChanged;
 
-    public event Action? Resumed;
+    /// <summary>Never raised: coming back always goes through a reconnect, whose <see cref="StateChanged"/> refreshes.</summary>
+    public event Action? Resumed
+    {
+        add { }
+        remove { }
+    }
 
     public LiveConnectionState State { get; private set; } = LiveConnectionState.Disconnected;
 
@@ -191,7 +197,7 @@ internal sealed class SignalRLiveTransport(IServiceProvider services, Navigation
     /// <summary>
     /// Back in the foreground: a connection that is down tries at once; one that looks up after a long time hidden may be
     /// dead without knowing it (a phone drops it in the background), so it is closed and started again. Either way the
-    /// screens read again once.
+    /// screens read again once it is connected (<see cref="LiveUpdates"/> refreshes on every reconnect).
     /// </summary>
     private async Task OnVisibleAsync(double hiddenMilliseconds)
     {
@@ -216,12 +222,6 @@ internal sealed class SignalRLiveTransport(IServiceProvider services, Navigation
                 // Closed already.
             }
         }
-        else
-        {
-            return;
-        }
-
-        Resumed?.Invoke();
     }
 
     private async Task WatchAsync()
@@ -240,6 +240,10 @@ internal sealed class SignalRLiveTransport(IServiceProvider services, Navigation
 
     private async Task UnwatchAsync()
     {
+        // Let go of the callback before the await: a Start right after this Stop makes a new one, which this must not
+        // dispose (review 17 platform M-2).
+        var watched = visibility;
+        visibility = null;
         if (module is not null)
         {
             try
@@ -252,8 +256,7 @@ internal sealed class SignalRLiveTransport(IServiceProvider services, Navigation
             }
         }
 
-        visibility?.Dispose();
-        visibility = null;
+        watched?.Dispose();
     }
 
     private void Changed(HubConnection hub, LiveConnectionState state)

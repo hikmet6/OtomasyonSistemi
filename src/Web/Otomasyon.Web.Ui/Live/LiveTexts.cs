@@ -21,4 +21,11 @@ public static class LiveTexts
     /// <summary>Whether the cut mark shows: not connected for <see cref="ShowAfter"/> or longer.</summary>
     public static bool ShowsSince(LiveConnectionState state, DateTimeOffset since, DateTimeOffset now) =>
         state != LiveConnectionState.Connected && now - since >= ShowAfter;
+
+    /// <summary>
+    /// How long until the cut mark shows: null when it already shows or the connection is up. A mark drawn in the middle
+    /// of a cut waits only for what is left (review 17 platform M-4).
+    /// </summary>
+    public static TimeSpan? UntilShown(LiveConnectionState state, DateTimeOffset since, DateTimeOffset now) =>
+        state == LiveConnectionState.Connected || now - since >= ShowAfter ? null : ShowAfter - (now - since);
 }
