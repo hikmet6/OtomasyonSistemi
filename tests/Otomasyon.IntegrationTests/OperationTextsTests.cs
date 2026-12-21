@@ -141,4 +141,11 @@ public sealed class OperationTextsTests
             "Açık · 2 adet ; Açık · 1 adet",
             OperationTexts.MoveSummary(picked, _ => null, lookups, _ => "adet"));
     }
+
+    [Theory]
+    [InlineData("Koli", "Alış fiyatı (1 Koli)")]
+    [InlineData("Adet", "Alış fiyatı (1 Adet)")]
+    [InlineData("", "Alış fiyatı")]
+    public void The_purchase_price_box_names_the_unit_it_is_for(string unit, string label) =>
+        Assert.Equal(label, OperationTexts.PurchasePriceLabel(unit));
 }

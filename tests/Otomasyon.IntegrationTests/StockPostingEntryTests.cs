@@ -303,4 +303,29 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
 
         Assert.Equal("lines[0].supplierId", outcome.Failure!.Field);
     }
+
+    [Fact]
+    public async Task A_cost_entered_per_box_is_kept_per_base_unit_on_the_batch()
+    {
+        var world = await WorldAsync();
+        var box = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Koli"));
+        var product = await world.BearingAsync(units: [new ProductUnit(box.Id, 12)]);
+        var date = new DateOnly(2026, 9, 2);
+        var target = new StockTarget(world.Bin("A-01").Id);
+
+        var boxes = await world.PostedAsync(new PostingRequest(MovementKind.Receipt,
+            [new PostingLine(product.Id, 2, box.Id, To: target, Batch: world.Bought(date), Price: new LinePrice(120m))]));
+        var pieces = await world.PostedAsync(new PostingRequest(MovementKind.Receipt,
+            [new PostingLine(product.Id, 5, To: target, Batch: world.Bought(date), Price: new LinePrice(10m))]));
+        var thirds = await world.PostedAsync(new PostingRequest(MovementKind.Receipt,
+            [new PostingLine(product.Id, 1, box.Id, To: target, Batch: world.Bought(date), Price: new LinePrice(100m))]));
+
+        // K11: the batch holds base units, so its cost is per piece; the line keeps the price as entered (per box).
+        var batch = await world.BatchAsync(boxes.Lines[0].BatchId);
+        Assert.Equal(10m, batch.UnitCost);
+        Assert.Equal(120m, Assert.Single((await world.MovementAsync(boxes.MovementId)).Lines).UnitPrice);
+        Assert.Equal(boxes.Lines[0].BatchId, pieces.Lines[0].BatchId);
+        Assert.Equal(8.3333m, (await world.BatchAsync(thirds.Lines[0].BatchId)).UnitCost);
+        Assert.Equal(29m, Assert.Single(await world.QuantsAsync(product.Id), q => q.BatchId == batch.Id).Quantity);
+    }
 }

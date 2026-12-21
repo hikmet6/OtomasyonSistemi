@@ -60,8 +60,8 @@ internal static class MovementRules
         kind is MovementKind.Receipt or MovementKind.OpeningBalance or MovementKind.Sale or MovementKind.InternalUse or MovementKind.Deliver;
 
     /// <summary>Whether the price of the kind is a purchase cost (otherwise it is a sale price).</summary>
-    /// <remarks>Copied for the reports as <see cref="MovementTexts.PriceIsPurchase"/>; change both together (review 15, N-4).</remarks>
-    public static bool PriceIsCost(MovementKind kind) => kind is MovementKind.Receipt or MovementKind.OpeningBalance;
+    /// <remarks>The one rule is <see cref="MovementTexts.PriceIsPurchase"/>, which the reports read too (T2-01, K13).</remarks>
+    public static bool PriceIsCost(MovementKind kind) => MovementTexts.PriceIsPurchase(kind);
 
     /// <summary>The areas whose balances are tied to a document (a reservation, an order, a transfer).</summary>
     public static bool HoldsDocuments(BinKind kind) => DocumentAreas.Contains(kind);

@@ -235,6 +235,13 @@ public sealed class MovementRulesTests
         Assert.Equal([BinKind.Reserved], MovementRules.AutoSourceKinds(MovementKind.Unreserve, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
     }
 
+    [Fact]
+    public void The_engine_takes_the_purchase_price_rule_from_the_reports_one_list()
+    {
+        // K13: one rule (MovementTexts.PriceIsPurchase); the engine's cost rule is that rule for every kind.
+        Assert.All(Enum.GetValues<MovementKind>(), kind => Assert.Equal(MovementTexts.PriceIsPurchase(kind), MovementRules.PriceIsCost(kind)));
+    }
+
     private static PostingLine In(decimal quantity) => new(Product, quantity, To: new StockTarget(Bin));
 
     private static PostingLine Out(decimal quantity) => new(Product, quantity, From: new StockSource(BinId: Bin));

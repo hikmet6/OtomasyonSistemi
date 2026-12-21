@@ -129,8 +129,8 @@ public static class MovementTexts
 
     /// <summary>Whether a line's price is what was paid for the goods (an entry, an opening): the purchase price (K2).</summary>
     /// <remarks>
-    /// A copy of the engine's internal <c>MovementRules.PriceIsCost</c>: a new kind whose price is a cost (T2's goods
-    /// receipt) must be added to both, or the reports hide its price (review 15, N-4 / F-3).
+    /// The one list (T2-01, K13): the engine's <c>MovementRules.PriceIsCost</c> reads it, so a kind whose price is a cost is
+    /// added here only. The price of a purchase line is per entered unit; the batch keeps its cost per base unit.
     /// </remarks>
     public static bool PriceIsPurchase(MovementKind kind) => kind is MovementKind.Receipt or MovementKind.OpeningBalance;
 

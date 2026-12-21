@@ -31,6 +31,9 @@ public static partial class OperationTexts
     /// <summary>A price with two decimals (125,00).</summary>
     public static string Price(decimal price) => price.ToString("N2", Turkish);
 
+    /// <summary>The purchase price box names the unit the price is for: "Alış fiyatı (1 Koli)" (T2-01, K11).</summary>
+    public static string PurchasePriceLabel(string unitName) => string.IsNullOrWhiteSpace(unitName) ? "Alış fiyatı" : $"Alış fiyatı (1 {unitName})";
+
     /// <summary>The currency as people write it in Turkey.</summary>
     public static string CurrencySymbol(string currency) => currency switch
     {

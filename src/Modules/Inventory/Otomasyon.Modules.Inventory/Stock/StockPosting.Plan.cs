@@ -79,7 +79,8 @@ internal sealed partial class StockPosting
             if (MovementRules.CreatesStock(kind, line.Line))
             {
                 var batch = line.Line.Batch ?? new NewBatch();
-                var cost = MovementRules.PriceIsCost(kind) ? line.Price : null;
+                // The batch holds base units, so its cost is per base unit (T2-01, K11); the line keeps the price as entered.
+                var cost = MovementRules.PriceIsCost(kind) ? BaseUnitCost(line.Price, line.Factor) : null;
                 var date = batch.ReceiptDate ?? Today();
                 var lot = BatchFingerprint.NormalizeLot(batch.LotNo);
                 var fingerprint = BatchFingerprint.Compute(
@@ -147,4 +148,11 @@ internal sealed partial class StockPosting
 
         return planned;
     }
+
+    /// <summary>
+    /// The cost of one base unit: the price of the entered unit divided by its factor (a box of 12 at 120 is 10 a piece),
+    /// to four decimals, as the batch stores it.
+    /// </summary>
+    private static KeptPrice? BaseUnitCost(KeptPrice? price, decimal factor) =>
+        price is null || factor == 1m ? price : price with { UnitPrice = Math.Round(price.UnitPrice / factor, 4, MidpointRounding.AwayFromZero) };
 }
