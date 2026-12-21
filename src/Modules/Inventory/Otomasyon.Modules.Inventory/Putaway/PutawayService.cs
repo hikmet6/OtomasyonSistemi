@@ -34,6 +34,7 @@ internal sealed record PutawayOutcome<T>(T? Value, OperationProblem? Problem, bo
 internal sealed partial class PutawayService(
     InventoryDbContext db,
     PutawayQueries queries,
+    IStockPosting stock,
     IProductCatalog catalog,
     IBranchDirectory branches,
     ICompanyDirectory company,

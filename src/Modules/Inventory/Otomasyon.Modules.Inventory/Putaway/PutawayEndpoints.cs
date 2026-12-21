@@ -20,6 +20,7 @@ internal static class PutawayEndpoints
         api.MapGet("/putaway/lines", LinesAsync).RequireAuthorization(view);
         api.MapGet("/putaway/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/putaway/{id:guid}", DetailAsync).RequireAuthorization(view);
+        api.MapPost("/putaway/{id:guid}/lines/{lineId:guid}/shelve", ShelveAsync).RequireAuthorization(perform);
         api.MapPost("/putaway/{id:guid}/close", CloseAsync).RequireAuthorization(perform).PublishesLive(PutawayNumbers.Topic);
     }
 
@@ -58,6 +59,10 @@ internal static class PutawayEndpoints
         var (detail, problem) = await putaway.DetailAsync(id, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(detail);
     }
+
+    private static async Task<IResult> ShelveAsync(
+        Guid id, Guid lineId, ShelveRequest request, PutawayService putaway, CancellationToken cancellationToken) =>
+        (await putaway.ShelveAsync(id, lineId, request, cancellationToken)).ToHttp(r => r.List.Header.Id);
 
     private static async Task<IResult> CloseAsync(Guid id, ClosePutawayRequest request, PutawayService putaway, CancellationToken cancellationToken) =>
         (await putaway.CloseAsync(id, request, cancellationToken)).ToHttp(d => d.Header.Id);

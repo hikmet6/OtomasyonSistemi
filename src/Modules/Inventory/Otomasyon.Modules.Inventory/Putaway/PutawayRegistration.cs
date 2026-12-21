@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 
@@ -11,6 +12,8 @@ internal static class PutawayRegistration
     {
         services.AddScoped<PutawayQueries>();
         services.AddScoped<PutawayService>();
+        services.AddScoped<IExportSource, PutawayListExportSource>();
+        services.AddScoped<IExportSource, PutawayLineExportSource>();
 
         Define(services, PutawayPermissions.View, "Görüntüle",
             "Raflama listelerini, ayrıntısını ve Raflanacak sayısını erişebildiği lokasyonlarda görür", [.. StartingRoles.NonAdministrators]);
