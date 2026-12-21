@@ -22,6 +22,7 @@ public sealed class LiveUpdates : IDisposable
     private readonly List<Subscription> subscriptions = [];
     private string? userKey;
     private bool connectedOnce;
+    private bool retried;
     private DateTimeOffset? refreshedAt;
 
     public LiveUpdates(ILiveTransport transport, TimeProvider? clock = null)
@@ -56,6 +57,7 @@ public sealed class LiveUpdates : IDisposable
         Stop();
         this.userKey = userKey;
         connectedOnce = false;
+        retried = false;
         refreshedAt = null;
         return transport.StartAsync();
     }
@@ -106,9 +108,16 @@ public sealed class LiveUpdates : IDisposable
     private void OnStateChanged()
     {
         StateSince = clock.GetUtcNow();
+        if (State == LiveConnectionState.Reconnecting)
+        {
+            retried = true;
+        }
+
         if (State == LiveConnectionState.Connected)
         {
-            if (connectedOnce)
+            // The first connect refreshes too when it needed retries: the screens read while the server was away (review 17
+            // fix round N-4).
+            if (connectedOnce || retried)
             {
                 RefreshAll(always: true);
             }

@@ -3,11 +3,12 @@
 
 @* The live connection's mark (issue 17, K15): nothing while it is up or on a host without one; a faint cloud after eight
    seconds without it, so the start and a short drop do not flicker. The words are in the title and the label (the phone
-   shows the icon); the span carries them because the icon's svg is hidden from screen readers (review 17 platform M-3). *@
+   shows the icon); the span alone carries them and the icon's svg is hidden, so a screen reader reads the words once
+   (review 17 platform M-3, browser check B-1). *@
 @if (Live.IsAvailable && LiveTexts.ShowsSince(Live.State, Live.StateSince, DateTimeOffset.UtcNow) && LiveTexts.StatusText(Live.State) is { } text)
 {
     <span class="live-status" role="img" aria-label="@text" title="@text" style="display: inline-flex; opacity: 0.6">
-        <MudIcon Icon="@Icons.Material.Filled.CloudOff" Color="Color.Inherit" Title="@text" />
+        <MudIcon Icon="@Icons.Material.Filled.CloudOff" Color="Color.Inherit" aria-hidden="true" />
     </span>
 }
 

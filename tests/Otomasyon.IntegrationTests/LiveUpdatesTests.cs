@@ -80,6 +80,23 @@ public sealed class LiveUpdatesTests
     }
 
     [Fact]
+    public async Task A_first_connect_that_needed_retries_refreshes_once()
+    {
+        // The screens read while the server was still away; what came in before the connection is read again (review 17
+        // fix round N-4, the same rule as a reconnect).
+        var (transport, live) = Started();
+        var heard = 0;
+        using var subscription = live.Subscribe([LiveTopic.Counts], _ => Count(ref heard));
+        await live.StartAsync("ayse");
+
+        transport.Become(LiveConnectionState.Connecting);
+        transport.Become(LiveConnectionState.Reconnecting);
+        transport.Become(LiveConnectionState.Connected);
+
+        Assert.Equal(1, heard);
+    }
+
+    [Fact]
     public async Task A_reconnect_refreshes_each_subscribed_topic_once_and_the_first_connect_does_not()
     {
         var (transport, live) = Started();
