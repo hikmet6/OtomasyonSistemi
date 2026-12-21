@@ -1,0 +1,22 @@
+# 08 – Başka lokasyondan karşılama ve depodan getir
+
+Status: needs-triage
+Blocked by: 04, 06
+
+## Kapsam
+
+- Sipariş kalemi başka lokasyondan karşılanır: bağlı transfer, mal teslim lokasyonunun Gidecekler alanına girer.
+- Tezgahta "Depodan getir": müşteri zorunlu (tanınmayan için "Perakende" carisi); satışa bağlı acil sipariş ve depo toplama listesi → Yoldaki → mağazada tek adımda "Teslim Et".
+- Stok ekranlarındaki "sonraki sürümde" yazısının yerini bu düğmeler alır.
+
+## Kabul ölçütleri
+
+- Depodan getirilen mal mağazada raflanmadan teslim edilir ve satış bir kez yazılır.
+- Bağlı transferdeki mal başka müşteriye verilemez.
+- Müşteri vazgeçerse mal kaybolmaz (rafa geri alınacaklara düşer).
+
+## Kararlar
+
+2026-12-22, ayrıntı `../sorular.md`.
+
+- S19: "Depodan getir"de müşteri zorunlu; tanınmayan için "Perakende" carisi.

@@ -1,0 +1,27 @@
+# 12 – Satış hızı ve alım önerisi
+
+Status: needs-triage
+Blocked by: 06, 11
+
+## Kapsam
+
+- 30/90/365 günlük satış hızı. Geçmiş satış aktarımı yok.
+- Alım Önerisi = aylık ortalama satış × hedef ay − eldeki stok (Çelişki 6); hedef ay kategori bazında; talep eşdeğer ürünlerde toplanır (Çelişki 7).
+- Öneri son 90 güne bakar; toplam ihtiyaç bir kez gösterilir, markalar altında satışlarıyla listelenir.
+- Excel'e aktarım.
+
+## Kabul ölçütleri
+
+- Örnek veriyle öneri elle hesapla aynı çıkar.
+- Yoldaki mal yeniden alınacak gibi önerilmez.
+- Ekran satış hızı ve önerinin kaç günlük veriye dayandığını yazar; geçmiş seçilen dönemden kısaysa bunu belirtir.
+
+## Kararlar
+
+2026-12-22, ayrıntı `../sorular.md`.
+
+- S24 (sahip): eski satış aktarılmaz; düzenli satış kaydı yok, geçmiş sıfırdan birikir.
+- S25: son 90 gün; toplam ihtiyaç bir kez gösterilir, markalar altında satışlarıyla listelenir.
+- Çelişki 6: eldeki = bütün lokasyonların satılabiliri + Yoldaki; Hasarlı, Ayrılanlar, Gidecekler sayılmaz.
+- Çelişki 7: talep, aynı eşdeğerlik anahtarı ya da aynı elle grupta toplanır; koşullu eşdeğerler katılmaz.
+- Sonuç (S24): canlıya geçişten sonraki ilk aylarda satış hızı ve alım önerisi zayıf olur; ekran kaç günlük veriye dayandığını yazar.

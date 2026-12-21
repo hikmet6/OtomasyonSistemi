@@ -1,0 +1,30 @@
+# 06 – Transfer ve sevk fişi
+
+Status: needs-triage
+Blocked by: 02, 04
+
+## Kapsam
+
+- Transfer belgesi: Hazırlanıyor → Yolda → Teslim alındı (kısmi olabilir); kaynak lokasyonda toplama listesi.
+- Yoldaki'ye geçiş, hedefte "Teslim al" → Gelenler → raflama.
+- Gelenler'den "Depoya gönder"; toplanan her transfer malı araç kalkana kadar Gidecekler'de transfere bağlı bekler, "Araç çıktı" ile yola geçer.
+- Yoldaki mal teslim alınana kadar gönderen lokasyonun sayılır; belgeyi iki taraf da görür.
+- Teslim almada fark uyuşmazlık açar. Eksik miktar yolda görünmeye devam eder; sorumlu karar verir: bulundu, gönderende kalmış (rafa döner) ya da kayıp (stoktan düşer). Sevk fişi çıktısı.
+- T1-15 devri: hareket iki lokasyona dokunur; raporlarda taraf başına lokasyon ve iki taraflı görünürlük. "Bir işlem tek lokasyon" kuralının yeni hali için ADR (Çelişki 8).
+
+## Kabul ölçütleri
+
+- Parti (giriş tarihi, tedarikçi, maliyet) lokasyon değişirken korunur.
+- Yoldaki mal satılabilir sayılmaz; iki lokasyonun toplamı transfer boyunca tutar.
+- Yalnız bir lokasyona erişimi olan kullanıcı kendi tarafını görür, öteki tarafın fazlasını görmez.
+- Eksik teslim alınan mal sorumlu karar verene kadar Yoldaki'de görünür; üç karardan her biri izli bir kayıt bırakır.
+- Raporlarda Yoldaki mal gönderen lokasyonda sayılır.
+
+## Kararlar
+
+2026-12-22, ayrıntı `../sorular.md`.
+
+- S15 (sahip): Yoldaki mal teslim alınana kadar gönderenindir; belgeyi iki taraf görür.
+- S16 (sahip): eksik mal yolda görünür; sorumlu karar verir: bulundu / gönderende kalmış / kayıp.
+- S17: her transfer Gidecekler'den geçer, "Araç çıktı" ile yola girer (Çelişki 4).
+- Çelişki 8: lokasyonlar arası hareket ADR ile çözülür.

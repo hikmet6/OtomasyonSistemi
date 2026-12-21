@@ -1,7 +1,7 @@
 # 18 – Canlıya geçiş
 
 Status: ready-for-human
-Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17
+Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17 ve T2'nin bütün işleri (`.scratch/t2-is-akislari/` 01–13)
 
 ## Kapsam
 
@@ -69,3 +69,5 @@ ADR 0006
 - **iPhone ana ekran uygulaması.** Ayrı cihazdır (ADR 0004). Arka plana alıp dönünce bağlantının yenilendiği ve tek tazeleme yapıldığı denetlenir (iOS arka planda WebSocket'i öldürür; istemci 30 sn'den uzun gizli kalındıysa yeniden bağlanır).
 - **`Live` ayarları.** Üretim `appsettings` dosyasında `Live` bölümü gözden geçirilir (varsayılanlar: `CoalesceMs` 250, `MinIntervalMs` 1000, `BulkMinIntervalMs` 10000, `AccessCacheSeconds` 10, `SweepSeconds` 30, `MaxConnectionHours` 12, `SendTimeoutSeconds` 5, `QueueCapacity` 4096). Hatalı değer sunucuyu açılışta durdurur; yanlış yazı hemen görülür.
 - **Canlı kabul.** F-1 (negotiate 200, WebSocket 101, konsol temiz), F-3 (iki cihazda çıkış), F-7 (kısıtlı izinli ikinci kullanıcı), F-10 (servis yeniden başlatma: gösterge çıkar, dönünce bir tazeleme) canlıda yeniden koşulur. Sunucu günlüğündeki "Live connection … opened" ve "Live Stock sent to N of M open connections" satırları işletim denetimidir.
+
+**2026-12-21 — sahip kararı: canlıya geçiş T2 sonrasına ertelendi; 18, T2 bitince yapılır.** İş T1-18 numarasıyla kalır ve T2'nin son adımıdır (T2 klasöründe kopyası açılmadı). VPS, o canlıya geçişten yaklaşık 2 hafta önce satın alınır. O gün ayrıca: açılış Excel'i güncel haliyle yeniden alınır; o anda açık olan ayırma, sipariş ve yoldaki mal açılıştan sonra belge olarak girilir; yukarıdaki devir notları T2'nin eklediği ekran, göç ve ayarlarla birlikte gözden geçirilir.

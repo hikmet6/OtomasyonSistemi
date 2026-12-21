@@ -1,0 +1,23 @@
+# 11 – Satış miktar raporları ve diğer raporlar
+
+Status: needs-triage
+Blocked by: 01, 04, 05, T1-15
+
+## Kapsam
+
+- Müşteri × Ürün, Ürün × Müşteri, Eşdeğer Grup Satışı (dönem süzgeçli); `reporting.MovementLines` üzerinde `Sale` + `Deliver`, ters hareket eksi.
+- Fiyat girilmişse tutar kolonları (para birimi başına) ve fiyatsız satır sayısı (`Inventory.Price.View`).
+- Planın kalan raporları: Hareketsiz Stok, Açık/Eski Muhafazalı Ürünler, Süresi Dolan Ayırmalar (Çelişki 9).
+
+## Kabul ölçütleri
+
+- Geri alınan satış toplamlardan düşer.
+- Transfer, fire, iç kullanım ve sayım farkı satış sayılmaz.
+- Lokasyon erişimi ve fiyat izni ekranda ve Excel'de uygulanır.
+
+## Kararlar
+
+2026-12-22, ayrıntı `../sorular.md`.
+
+- S23: yalnız satış ve teslim; iç kullanım, fire ve transfer girmez.
+- Çelişki 9: Hareketsiz Stok, Açık/Eski Muhafazalı, Süresi Dolan Ayırmalar bu iştedir.

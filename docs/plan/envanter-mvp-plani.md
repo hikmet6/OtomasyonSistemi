@@ -298,7 +298,7 @@ Raporlar 7. bölümde. Tüm listelerde filtre ve Excel'e aktarım (yetkiyle) var
   - Raf sayımı (döngüsel, kör, onaylı): açılış stoğunu doğrulamak için
   - Hareket Geçmişi ve Stok Durumu
   - SignalR
-  - **Canlıya geçiş:** VPS satın alma (kullanıcı), kurulum betiği, DNS, HTTPS, gece yedeği, açılış aktarımı; Excel bırakılır
+  - **Canlıya geçiş:** VPS satın alma (kullanıcı), kurulum betiği, DNS, HTTPS, gece yedeği, açılış aktarımı; Excel bırakılır. **2026-12-21 sahip kararı: canlıya geçiş T2 sonrasına ertelendi; önce T2 yapılır (`.scratch/t2-is-akislari/`), canlıya geçiş (T1 iş 18) en sonda.**
 - **T2 – İş akışları**
   - Mal kabul, uyuşmazlık, raflama listesi
   - Toplama listeleri (düzenlenebilir, bulunamadı → sayım görevi); tezgah satışında depodan getir
@@ -314,7 +314,7 @@ Raporlar 7. bölümde. Tüm listelerde filtre ve Excel'e aktarım (yetkiyle) var
 Fiyatlar hosting.com.tr'den alındı (Kasım 2026). KDV'nin dahil olup olmadığı sayfada yazmıyor.
 
 1. **Alan adı (şimdi; kullanıcı satın alır):** Domain Sorgulama'da `<firma>.com.tr` aranır, 1 yıllık sepete eklenir, kayıt sahibi olarak firma unvanı ve vergi no girilir. İlk yıl $1,99, yenileme $12,99/yıl. Belge gerekmez; WHOIS gizliliği ve DNS yönetimi ücretsiz. TRABİS, boş görünen bazı adları yine de reddedebilir.
-2. **VPS (T1 canlıya geçmeden yaklaşık 2 hafta önce; kullanıcı satın alır):** VPS Medium, **Ubuntu 24.04**, Türkiye (İstanbul). 24 ay peşin $7,99/ay (toplam 9.779,76 ₺) ya da aylık $11,99. Windows lisansı, kontrol paneli ve ek uygulama seçilmez; KDV sepette kontrol edilir. Ek yedek paketi gerekmez. Geliştirme süresince iPhone testleri geçici HTTPS tüneliyle yapıldığından VPS'e erken ödeme yapılmaz.
+2. **VPS (T2 sonrasındaki canlıya geçişten yaklaşık 2 hafta önce; kullanıcı satın alır; 2026-12-21 kararı):** VPS Medium, **Ubuntu 24.04**, Türkiye (İstanbul). 24 ay peşin $7,99/ay (toplam 9.779,76 ₺) ya da aylık $11,99. Windows lisansı, kontrol paneli ve ek uygulama seçilmez; KDV sepette kontrol edilir. Ek yedek paketi gerekmez. Geliştirme süresince iPhone testleri geçici HTTPS tüneliyle yapıldığından VPS'e erken ödeme yapılmaz.
 3. **DNS:** `stok` adlı A kaydı VPS'in IP adresine yönlendirilir.
 4. **Kurulum** (`deploy/server-setup.sh`, kullanıcı SSH ile bağlanıp çalıştırır):
    - .NET 10 ASP.NET Core çalışma zamanı ve uygulamanın systemd servisi (yalnızca localhost'ta dinler)

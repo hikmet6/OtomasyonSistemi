@@ -36,6 +36,8 @@ Kaynaklar: onaylı plan `docs/plan/envanter-mvp-plani.md`, terimler `GLOSSARY.md
 - Altı kullanıcı kendi rolleri, kanalları ve kayıtlı cihazlarıyla çalışır.
 - Mimari, birim ve LocalDB entegrasyon testlerinin hepsi yeşildir.
 
+> **2026-12-21 (sahip kararı):** canlıya geçiş T2 sonrasına ertelendi. Canlıda açılış, T2 bittikten sonraki canlıya geçişte (iş 18) yapılır; öbür ölçütler T1 için geçerliliğini korur.
+
 ## Kapsam dışı (T2 ve sonrası)
 
 Mal kabul belgesi, uyuşmazlık ve raflama listesi; toplama listeleri ve depodan getir; transfer ve ikmal; Sipariş türü müşteri siparişi, Gidecekler ve dağıtım listesi; dönemsel tam sayım ve sayım görevleri; satış miktar raporları ve alım önerisi; Bekleyen İşler paneli.
