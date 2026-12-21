@@ -1,3 +1,4 @@
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.IntegrationTests;
@@ -35,5 +36,39 @@ public sealed class LiveTextsTests
     {
         Assert.Equal("Liste değişti", LiveTexts.ListChanged);
         Assert.Equal("Yenile", LiveTexts.Refresh);
+        Assert.Equal("Seçili satır başka bir cihazda değişti; kayıt yine sunucuda doğrulanır.", LiveTexts.RowChanged);
+    }
+}
+
+/// <summary>Whether a signal concerns a screen's filters (issue 17, K12). Pure.</summary>
+public sealed class LiveMatchTests
+{
+    private static readonly Guid Depo = Guid.NewGuid();
+    private static readonly Guid Magaza = Guid.NewGuid();
+    private static readonly Guid Product = Guid.NewGuid();
+    private static readonly Guid Shelf = Guid.NewGuid();
+
+    [Fact]
+    public void A_signal_concerns_the_screen_whose_location_product_and_shelf_it_names()
+    {
+        var signal = new LiveSignal(LiveTopic.Stock, [Product], [Shelf], [Depo]);
+
+        Assert.True(LiveMatch.Concerns(signal));
+        Assert.True(LiveMatch.Concerns(signal, Depo, Product, Shelf));
+        Assert.False(LiveMatch.Concerns(signal, Magaza));
+        Assert.False(LiveMatch.Concerns(signal, productId: Guid.NewGuid()));
+        Assert.False(LiveMatch.Concerns(signal, binId: Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void A_signal_without_a_location_concerns_every_location_and_a_wide_one_every_product_of_its_locations()
+    {
+        Assert.True(LiveMatch.Concerns(new LiveSignal(LiveTopic.Catalog, [Product], [], []), Magaza, Product));
+        var wide = new LiveSignal(LiveTopic.Stock, [], [], [Depo], Wide: true);
+        Assert.True(LiveMatch.Concerns(wide, Depo, Guid.NewGuid(), Guid.NewGuid()));
+        Assert.False(LiveMatch.Concerns(wide, Magaza));
+        Assert.True(LiveMatch.TouchesAny(wide, []));
+        Assert.True(LiveMatch.TouchesAny(new LiveSignal(LiveTopic.Stock, [Product], [], []), [Guid.NewGuid(), Product]));
+        Assert.False(LiveMatch.TouchesAny(new LiveSignal(LiveTopic.Stock, [Product], [], []), [Guid.NewGuid()]));
     }
 }

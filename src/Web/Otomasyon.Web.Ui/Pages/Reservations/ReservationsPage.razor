@@ -4,6 +4,8 @@
 @inject IInventoryClient Inventory
 @inject LocationPreference Location
 @inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
 
 <PageTitle>Ayrılanlar</PageTitle>
 
@@ -58,6 +60,7 @@
         <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
     }
 
+    <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
     <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="ReservationListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
               OnRowClick="args => Open(args.Item!)" RowClassFunc="@((r, _) => r.IsExpired ? "op-expired-row search-stock" : "search-stock")">
         <HeaderContent>
@@ -117,11 +120,15 @@
     private int generation;
     private string? appliedDurum;
     private bool initialized;
+    private bool listChanged;
+    private LiveRefresher? live;
 
     private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
 
     protected override async Task OnInitializedAsync()
     {
+        // A reservation opened, delivered, cancelled or extended anywhere (issue 17, K12).
+        live = new LiveRefresher(Live, [LiveTopic.Reservations], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
         state = ReservationStates.FromAddress(Durum) ?? ReservationState.Open;
         appliedDurum = Durum;
         var list = await Inventory.GetBinBranchesAsync();
@@ -174,6 +181,7 @@
     {
         var mine = ++generation;
         loading = true;
+        listChanged = false;
         var listCall = Reservations.ListAsync(new ReservationListQuery(state, branchId, customer?.Id, code, 0, PageSize));
         var summaryCall = Reservations.GetSummaryAsync(branchId);
         await Task.WhenAll(listCall, summaryCall);
@@ -189,6 +197,38 @@
         total = page.Value?.Total ?? 0;
         summary = counts.Value;
     }
+
+    /// <summary>
+    /// The live read (K12): the first page is read again under the same filters and replaces the list when it is in (a failed
+    /// read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile instead.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (items.Count > PageSize)
+        {
+            listChanged = true;
+            StateHasChanged();
+            return;
+        }
+
+        var mine = ++generation;
+        var listCall = Reservations.ListAsync(new ReservationListQuery(state, branchId, customer?.Id, code, 0, PageSize));
+        var summaryCall = Reservations.GetSummaryAsync(branchId);
+        await Task.WhenAll(listCall, summaryCall);
+        if (mine != generation || !listCall.Result.Succeeded)
+        {
+            return;
+        }
+
+        loading = false;
+        error = null;
+        items = [.. listCall.Result.Value!.Items];
+        total = listCall.Result.Value.Total;
+        summary = summaryCall.Result.Value ?? summary;
+        StateHasChanged();
+    }
+
+    public void Dispose() => live?.Dispose();
 
     private async Task MoreAsync()
     {

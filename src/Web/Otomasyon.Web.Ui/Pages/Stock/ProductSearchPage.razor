@@ -9,6 +9,7 @@
 @inject NavigationManager Navigation
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject LiveUpdates Live
 
 <PageTitle>Ürün Ara</PageTitle>
 
@@ -186,6 +187,8 @@ else
     private List<GroupView> groups = [];
     private CancellationTokenSource? running;
     private bool ready;
+    private LiveRefresher? live;
+    private int searches;
 
     private bool SizeGiven => bore is not null || outer is not null || width is not null;
 
@@ -200,6 +203,9 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        // Stock or a card of the results changed, or the catalog changed wide: the same search again, quietly (issue 17, K12).
+        live = new LiveRefresher(
+            Live, [LiveTopic.Stock, LiveTopic.Catalog], s => answer is not null && LiveMatch.TouchesAny(s, ShownCardIds()), () => InvokeAsync(ReloadSilentlyAsync));
         // The locations come with the stock permission, not the bins one; Raf Sorgula links only with the bins one (review
         // 08 platform M1). The lookups run at once (M6).
         var user = (await AuthState).User;
@@ -352,6 +358,7 @@ else
     private async Task RunAsync()
     {
         running?.Cancel();
+        searches++;
         if (text.Trim().Length == 0 && !SizeGiven && brandId is null)
         {
             (answer, groups, error, busy) = (null, [], null, false);
@@ -385,6 +392,32 @@ else
                 mine.Dispose();
             }
         }
+    }
+
+    private IEnumerable<Guid> ShownCardIds() => groups.SelectMany(g => g.Layers).SelectMany(l => l.Cards).Select(c => c.Id);
+
+    /// <summary>
+    /// The live read: the same query and filters again, without the busy mark; the results change when the new ones are in
+    /// and the text has not changed meanwhile (a search typed since wins), a failed read keeps them.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (answer is null || busy)
+        {
+            return;
+        }
+
+        var turn = searches;
+        var result = await Search.SearchAsync(Query());
+        if (!result.Succeeded || result.Value is null || busy || turn != searches)
+        {
+            return;
+        }
+
+        answer = result.Value;
+        groups = [.. answer.Groups.Select(GroupView.From)];
+        error = null;
+        StateHasChanged();
     }
 
     private async Task MoreAsync(GroupView group, SearchLayerView layer)
@@ -427,6 +460,7 @@ else
 
     public void Dispose()
     {
+        live?.Dispose();
         running?.Cancel();
         running?.Dispose();
     }

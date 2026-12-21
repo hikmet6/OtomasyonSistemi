@@ -4,6 +4,8 @@
 @inject IOrganizationClient Organization
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject LiveUpdates Live
+@implements IDisposable
 
 <PageTitle>Cihazlar</PageTitle>
 
@@ -126,21 +128,50 @@
     private bool loading = true;
     private string? error;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    private LiveRefresher? live;
+
+    protected override Task OnInitializedAsync()
+    {
+        // A device waiting, approved or revoked anywhere shows here without Yenile (issue 17, K12).
+        live = new LiveRefresher(Live, [LiveTopic.Devices], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+        return LoadAsync();
+    }
+
+    public void Dispose() => live?.Dispose();
 
     private async Task LoadAsync()
     {
         loading = true;
+        await ReadAsync(silent: false);
+        loading = false;
+    }
+
+    /// <summary>The live read: the lists change when the new ones are in; a failed read keeps them.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        await ReadAsync(silent: true);
+        StateHasChanged();
+    }
+
+    private async Task ReadAsync(bool silent)
+    {
         // Only to show names; without the right to view locations the column falls back to a plain mark.
         var branchResult = await Organization.GetBranchesAsync();
-        branchNames = branchResult.Succeeded ? branchResult.Value!.ToDictionary(b => b.Id, b => b.Name) : [];
+        if (branchResult.Succeeded || !silent)
+        {
+            branchNames = branchResult.Succeeded ? branchResult.Value!.ToDictionary(b => b.Id, b => b.Name) : [];
+        }
 
         var result = await Client.GetDevicesAsync();
+        if (silent && !result.Succeeded)
+        {
+            return;
+        }
+
         error = result.Succeeded ? null : result.ErrorText;
         var devices = result.Succeeded ? result.Value! : [];
         pending = [.. devices.Where(d => d.Status == DeviceStatus.Pending)];
         registered = [.. devices.Where(d => d.Status != DeviceStatus.Pending)];
-        loading = false;
     }
 
     private async Task ApproveAsync(RegisteredDeviceSummary device)

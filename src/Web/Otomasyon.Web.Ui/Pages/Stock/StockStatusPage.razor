@@ -8,6 +8,7 @@
 @inject IStockOperationsClient Operations
 @inject LocationPreference Location
 @inject NavigationManager Navigation
+@inject LiveUpdates Live
 
 @* Stok Durumu (issue 15): Liste is a card at a location with the special areas as columns (the same numbers as Ürün
    Ara, K6); Ayrıntılı Liste is every balance: shelf, receipt date, lot, condition, document. A row opens the card's
@@ -113,6 +114,8 @@
 {
     <MudText Typo="Typo.body2" Class="mb-1">@ReportTexts.Total(total, false) @(detailed ? "bakiye" : "satır")</MudText>
 }
+
+<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
 
 @if (!detailed)
 {
@@ -233,6 +236,8 @@ else
     private bool loading = true;
     private string? error;
     private int generation;
+    private bool listChanged;
+    private LiveRefresher? live;
     private string? written;
 
     private bool mayPickProduct;
@@ -278,12 +283,19 @@ else
         var conditionList = await Inventory.GetStorageConditionsAsync();
         conditions = conditionList.Succeeded ? conditionList.Value!.ToDictionary(c => c.Id) : [];
 
+        // A movement at the shown location, of the shown card or on the shown shelf (issue 17, K12).
+        live = new LiveRefresher(
+            Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId, productId, detailed ? binId : null), () => InvokeAsync(ReloadSilentlyAsync));
         Navigation.LocationChanged += AddressChanged;
         await ReadAddressAsync(Navigation.Uri);
         await LoadAsync();
     }
 
-    public void Dispose() => Navigation.LocationChanged -= AddressChanged;
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= AddressChanged;
+        live?.Dispose();
+    }
 
     private void AddressChanged(object? sender, LocationChangedEventArgs args)
     {
@@ -445,6 +457,7 @@ else
     private async Task LoadAsync()
     {
         var mine = ++generation;
+        listChanged = false;
         rows = [];
         balances = [];
         total = 0;
@@ -452,6 +465,48 @@ else
     }
 
     private Task MoreAsync() => FetchAsync(generation, Shown);
+
+    /// <summary>
+    /// The live read (K12): on the first page the rows are read again under the same filters and replace the list when they
+    /// are in, without the loading bar (a failed read keeps them); further down the bar offers Yenile instead.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (Shown > PageSize)
+        {
+            listChanged = true;
+            StateHasChanged();
+            return;
+        }
+
+        var mine = ++generation;
+        if (detailed)
+        {
+            var page = await Reports.GetStockBalancesAsync(Query, 0, PageSize);
+            if (mine != generation || !page.Succeeded)
+            {
+                return;
+            }
+
+            balances = [.. page.Value!.Items];
+            total = page.Value.Total;
+        }
+        else
+        {
+            var page = await Reports.GetStockStatusAsync(Query, 0, PageSize);
+            if (mine != generation || !page.Succeeded)
+            {
+                return;
+            }
+
+            rows = [.. page.Value!.Items];
+            total = page.Value.Total;
+        }
+
+        loading = false;
+        error = null;
+        StateHasChanged();
+    }
 
     private async Task FetchAsync(int mine, int skip)
     {

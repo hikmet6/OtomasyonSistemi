@@ -6,6 +6,7 @@
 @inject IInventoryClient Inventory
 @inject LocationPreference Location
 @inject NavigationManager Navigation
+@inject LiveUpdates Live
 
 @* Raf İçeriği (issue 15): one location's shelves and areas in shelf order, each with what is on it. A shelf, a shelf
    letter (A: A01, A-01, not AB01) or an area narrows it. A shelf in a count still shows its goods (issue 12's rule). *@
@@ -74,6 +75,8 @@
     }
 }
 
+<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+
 @foreach (var group in ReportTexts.Groups(items))
 {
     <MudPaper Outlined="true" Class="pa-2 mb-2">
@@ -133,6 +136,8 @@
     private bool loading = true;
     private string? error;
     private int generation;
+    private bool listChanged;
+    private LiveRefresher? live;
     private string? written;
     private bool mayPickBin;
     private bool mayOpenMovements;
@@ -155,12 +160,18 @@
         branches = visible.Succeeded ? [.. visible.Value!] : [];
         error = visible.Succeeded ? null : visible.ErrorText;
 
+        // A movement at the shown location or on the shown shelf (issue 17, K12).
+        live = new LiveRefresher(Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId, binId: binId), () => InvokeAsync(ReloadSilentlyAsync));
         Navigation.LocationChanged += AddressChanged;
         await ReadAddressAsync(Navigation.Uri);
         await LoadAsync();
     }
 
-    public void Dispose() => Navigation.LocationChanged -= AddressChanged;
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= AddressChanged;
+        live?.Dispose();
+    }
 
     private void AddressChanged(object? sender, LocationChangedEventArgs args)
     {
@@ -242,6 +253,7 @@
     private async Task LoadAsync()
     {
         var mine = ++generation;
+        listChanged = false;
         items = [];
         total = 0;
         if (branchId is null)
@@ -254,6 +266,38 @@
     }
 
     private Task MoreAsync() => FetchAsync(generation, items.Count);
+
+    /// <summary>
+    /// The live read (K12): on the first page the balances are read again under the same filters and replace the list when
+    /// they are in, without the loading bar (a failed read keeps them); further down the bar offers Yenile instead.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (branchId is null)
+        {
+            return;
+        }
+
+        if (items.Count > PageSize)
+        {
+            listChanged = true;
+            StateHasChanged();
+            return;
+        }
+
+        var mine = ++generation;
+        var page = await Reports.GetBinContentsAsync(Query, 0, PageSize);
+        if (mine != generation || !page.Succeeded)
+        {
+            return;
+        }
+
+        loading = false;
+        error = null;
+        items = [.. page.Value!.Items];
+        total = page.Value.Total;
+        StateHasChanged();
+    }
 
     private async Task FetchAsync(int mine, int skip)
     {

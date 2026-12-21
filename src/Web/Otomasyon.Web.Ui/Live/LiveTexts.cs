@@ -13,6 +13,9 @@ public static class LiveTexts
     /// <summary>A cut shows only after this long, so the start and a short drop do not flicker.</summary>
     public static readonly TimeSpan ShowAfter = TimeSpan.FromSeconds(8);
 
+    /// <summary>Hızlı İşlem: the chosen row changed or went away on another device while the user was on it.</summary>
+    public const string RowChanged = "Seçili satır başka bir cihazda değişti; kayıt yine sunucuda doğrulanır.";
+
     public static string? StatusText(LiveConnectionState state) => state == LiveConnectionState.Connected ? null : Cut;
 
     /// <summary>Whether the cut mark shows: not connected for <see cref="ShowAfter"/> or longer.</summary>

@@ -5,6 +5,8 @@
 @inject IReservationsClient Reservations
 @inject IStockClient Stock
 @inject LocationPreference Location
+@inject LiveUpdates Live
+@implements IDisposable
 
 <PageTitle>Hızlı İşlem</PageTitle>
 
@@ -70,6 +72,10 @@ else
             else
             {
                 <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="ClearProduct">Başka ürün seç</MudButton>
+                @if (chosenRowChanged)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Warning">@LiveTexts.RowChanged</MudText>
+                }
             }
 
             @if (line.Product is { } product)
@@ -165,6 +171,8 @@ else
     private BinInfo? bin;
     private List<BinContentRow> rows = [];
     private BinContentRow? chosenRow;
+    private bool chosenRowChanged;
+    private LiveRefresher? live;
     private readonly LatestRead rowRead = new();
     private OperationLineModel line = new();
     private QuickAction? chosenAction;
@@ -208,6 +216,8 @@ else
     protected override async Task OnInitializedAsync()
     {
         session = new OperationSession(Inventory, Operations, Location);
+        // A movement on the shown shelf: only its rows are read again (issue 17, K12).
+        live = new LiveRefresher(Live, [LiveTopic.Stock], s => bin is { } shown && s.TouchesBin(shown.Id), () => InvokeAsync(ReloadRowsSilentlyAsync));
         var user = (await AuthState).User;
         actions = [.. Enum.GetValues<QuickAction>().Where(a => user.HasPermission(PermissionOf(a)))];
         await session.LoadAsync();
@@ -288,6 +298,39 @@ else
         binError = page.Succeeded ? null : page.ErrorText;
     }
 
+    /// <summary>
+    /// The live read (K12): only the shelf's rows change; the quantity typed, the chosen row, the line and the chosen action
+    /// stay. A chosen row whose quantity changed or that went away gets a note (the save is still checked by the server).
+    /// </summary>
+    private async Task ReloadRowsSilentlyAsync()
+    {
+        if (bin is not { } shown)
+        {
+            return;
+        }
+
+        var page = await Stock.GetBinContentsAsync(shown.Id, 0, Take);
+        if (!page.Succeeded || bin?.Id != shown.Id)
+        {
+            return;
+        }
+
+        rows = [.. page.Value!.Rows.Where(r => r.Document.IsNone)];
+        if (chosenRow is { } chosen)
+        {
+            var now = rows.FirstOrDefault(r => r.ProductId == chosen.ProductId && r.BatchId == chosen.BatchId && r.ConditionId == chosen.ConditionId);
+            if (now != chosen)
+            {
+                chosenRowChanged = true;
+                chosenRow = now ?? chosen;
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    public void Dispose() => live?.Dispose();
+
     private void ResetBin()
     {
         bin = null;
@@ -303,6 +346,7 @@ else
     {
         var asked = rowRead.Start();
         chosenRow = row;
+        chosenRowChanged = false;
         line = new OperationLineModel();
         var form = await Operations.GetFormAsync(row.ProductId);
         if (!rowRead.IsLatest(asked))
@@ -326,6 +370,7 @@ else
     {
         rowRead.Start();
         chosenRow = null;
+        chosenRowChanged = false;
         line = new OperationLineModel { Product = form, FromBin = bin };
     }
 
@@ -333,6 +378,7 @@ else
     {
         rowRead.Start();
         chosenRow = null;
+        chosenRowChanged = false;
         line = new OperationLineModel();
         chosenAction = null;
         failure = null;

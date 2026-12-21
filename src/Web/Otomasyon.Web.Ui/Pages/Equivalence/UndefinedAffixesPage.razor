@@ -4,6 +4,8 @@
 @inject ICatalogClient Catalog
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject LiveUpdates Live
+@implements IDisposable
 
 <PageTitle>Tanımsız Ekler</PageTitle>
 
@@ -86,8 +88,12 @@
     private bool loading = true;
     private string? error;
 
+    private LiveRefresher? live;
+
     protected override async Task OnInitializedAsync()
     {
+        // A card saved or a definition added anywhere changes the queue (issue 17, K12).
+        live = new LiveRefresher(Live, [LiveTopic.Catalog], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
         var categoryResult = await Catalog.GetCategoriesAsync();
         var brandResult = await Catalog.GetBrandsAsync();
         categories = categoryResult.Succeeded ? [.. categoryResult.Value!] : [];
@@ -110,6 +116,24 @@
         ambiguousCards = status.Succeeded ? status.Value!.AmbiguousCards : 0;
         loading = false;
     }
+
+    /// <summary>The live read: the queue changes when the new one is in, with the same filters; a failed read keeps it.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        var result = await Client.GetUndefinedAffixesAsync(rootId, query?.Trim());
+        if (!result.Succeeded)
+        {
+            return;
+        }
+
+        var status = await Client.GetStatusAsync();
+        error = null;
+        queue = [.. result.Value!];
+        ambiguousCards = status.Succeeded ? status.Value!.AmbiguousCards : ambiguousCards;
+        StateHasChanged();
+    }
+
+    public void Dispose() => live?.Dispose();
 
     private async Task AddAsync(UndefinedAffix affix)
     {

@@ -1,0 +1,17 @@
+@* "Liste değişti · Yenile" (issue 17, K12): over a list that changed below its first page, where a silent reload would move
+   the rows under the user. A click reads the list again. *@
+@if (Visible)
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2 live-stale" NoIcon="true">
+        <span>@LiveTexts.ListChanged ·</span>
+        <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" OnClick="OnRefresh">@LiveTexts.Refresh</MudButton>
+    </MudAlert>
+}
+
+@code {
+    [Parameter]
+    public bool Visible { get; set; }
+
+    [Parameter]
+    public EventCallback OnRefresh { get; set; }
+}

@@ -9,6 +9,7 @@
 @inject NavigationManager Navigation
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject LiveUpdates Live
 
 @* Hareket Geçmişi (issue 15): who, when, with which document, from where to where. Liste is a row per movement,
    Ayrıntılı Liste a row per line; the filters live in the address, so a link ("Hareketleri gör") or a reload opens the
@@ -102,6 +103,8 @@
 {
     <MudText Typo="Typo.body2" Class="mb-1">@ReportTexts.Total(total, capped) @(detailed ? "kalem" : "hareket")</MudText>
 }
+
+<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
 
 @if (!detailed)
 {
@@ -255,6 +258,8 @@ else
     private bool loading = true;
     private string? error;
     private int generation;
+    private bool listChanged;
+    private LiveRefresher? live;
     private string? written;
 
     private bool mayPickProduct;
@@ -291,12 +296,20 @@ else
         var people = await Reports.GetMovementUsersAsync();
         users = people.Succeeded ? [.. people.Value!] : [];
 
+        // A movement at the shown location, of the shown card or on the shown shelf; an open movement or reversal dialog
+        // stays as it is (issue 17, K12).
+        live = new LiveRefresher(
+            Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId, productId, binId), () => InvokeAsync(ReloadSilentlyAsync));
         Navigation.LocationChanged += AddressChanged;
         await ReadAddressAsync(Navigation.Uri);
         await LoadAsync();
     }
 
-    public void Dispose() => Navigation.LocationChanged -= AddressChanged;
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= AddressChanged;
+        live?.Dispose();
+    }
 
     /// <summary>A link to this page from this page (the menu, "Hareketleri gör") re-reads the filters.</summary>
     private void AddressChanged(object? sender, LocationChangedEventArgs args)
@@ -472,6 +485,7 @@ else
     private async Task LoadAsync()
     {
         var mine = ++generation;
+        listChanged = false;
         loading = true;
         rows = [];
         lines = [];
@@ -479,6 +493,50 @@ else
     }
 
     private Task MoreAsync() => FetchAsync(generation, Shown);
+
+    /// <summary>
+    /// The live read (K12): on the first page the movements are read again under the same filters and replace the list when
+    /// they are in, without the loading bar (a failed read keeps them); further down the bar offers Yenile instead.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (Shown > PageSize)
+        {
+            listChanged = true;
+            StateHasChanged();
+            return;
+        }
+
+        var mine = ++generation;
+        int count;
+        if (detailed)
+        {
+            var page = await Reports.GetMovementLinesAsync(Query, 0, PageSize);
+            if (mine != generation || !page.Succeeded)
+            {
+                return;
+            }
+
+            lines = [.. page.Value!.Items];
+            (total, capped, count) = (page.Value.Total, page.Value.TotalIsCapped, page.Value.Items.Count);
+        }
+        else
+        {
+            var page = await Reports.GetMovementsAsync(Query, 0, PageSize);
+            if (mine != generation || !page.Succeeded)
+            {
+                return;
+            }
+
+            rows = [.. page.Value!.Items];
+            (total, capped, count) = (page.Value.Total, page.Value.TotalIsCapped, page.Value.Items.Count);
+        }
+
+        loading = false;
+        error = null;
+        hasMore = count == PageSize && (Shown < total || capped);
+        StateHasChanged();
+    }
 
     private async Task FetchAsync(int mine, int skip)
     {

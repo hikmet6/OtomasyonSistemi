@@ -1,4 +1,6 @@
 @inject ICountsClient Counts
+@inject LiveUpdates Live
+@implements IDisposable
 
 @* Sayılmamış raflar (issue 12): the shelves of a location in walking order (AA2 before AA10) that were never counted or not
    for a while, with the progress over the stocked shelves; a tap opens the start question. Quantities are not shown. *@
@@ -69,6 +71,13 @@ else
     private string? error;
     private Guid? shownFor;
     private readonly LatestRead read = new();
+    private LiveRefresher? live;
+
+    // A count opened or finished on any device moves a shelf in or out of the list (issue 17, K12).
+    protected override void OnInitialized() =>
+        live = new LiveRefresher(Live, [LiveTopic.Counts], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+
+    public void Dispose() => live?.Dispose();
 
     protected override async Task OnParametersSetAsync()
     {
@@ -110,6 +119,25 @@ else
         loading = false;
         list = result.Value;
         error = result.Succeeded ? null : result.ErrorText;
+    }
+
+    /// <summary>The live read: the same filters; the list changes when the new one is in, a failed read keeps it.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (BranchId is not { } branch)
+        {
+            return;
+        }
+
+        var mine = read.Start();
+        var result = await Counts.GetUncountedAsync(new UncountedQuery(branch, olderThan, includeEmpty));
+        if (read.IsLatest(mine) && result.Succeeded)
+        {
+            loading = false;
+            list = result.Value;
+            error = null;
+            StateHasChanged();
+        }
     }
 
     private async Task StartAsync(UncountedBin shelf)

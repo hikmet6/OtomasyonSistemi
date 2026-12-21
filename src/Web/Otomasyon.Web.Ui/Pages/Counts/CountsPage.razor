@@ -5,6 +5,8 @@
 @inject IDialogService Dialogs
 @inject LocationPreference Location
 @inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
 
 <PageTitle>Raf Sayımı</PageTitle>
 
@@ -76,6 +78,7 @@
     }
     else
     {
+    <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
     <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="CountListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
               OnRowClick="args => Open(args.Item!)" RowClassFunc="@((r, _) => r.IsStale ? "op-expired-row search-stock" : "search-stock")">
         <HeaderContent>
@@ -150,6 +153,8 @@
     private string? appliedSekme;
     private bool initialized;
     private bool canApprove;
+    private bool listChanged;
+    private LiveRefresher? live;
 
     /// <summary>The chosen location when the user may operate there: counts start only at one.</summary>
     private BinBranchSummary? Operable => branches.FirstOrDefault(b => b.BranchId == branchId && b.CanOperate);
@@ -157,6 +162,8 @@
     protected override async Task OnInitializedAsync()
     {
         starter = new CountStarter(Counts, Dialogs);
+        // A count started, counted, sent, approved, returned or cancelled on any device (issue 17, K12).
+        live = new LiveRefresher(Live, [LiveTopic.Counts], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
         canApprove = (await AuthState).User.HasPermission(InventoryPermissions.CountsApprove);
         tab = TabOf(Sekme);
         appliedSekme = Sekme;
@@ -230,6 +237,7 @@
     /// <summary>The first page and the counts; an answer overtaken by a newer filter is dropped.</summary>
     private async Task LoadAsync()
     {
+        listChanged = false;
         var mine = ++generation;
         if (tab == CountTab.Uncounted)
         {
@@ -256,6 +264,46 @@
         summary = counts.Value;
         starter.LocksEntry = summary?.LocksEntry ?? true;
     }
+
+    /// <summary>
+    /// The live read (K12): the first page and the counts are read again under the same tab and location and replace what is
+    /// shown when they are in (a failed read keeps it); once "Daha fazla" brought more, the bar offers Yenile instead.
+    /// Sayılmamış raflar reads its own list.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        var mine = ++generation;
+        var summaryCall = Counts.GetSummaryAsync(branchId);
+        if (tab == CountTab.Uncounted || items.Count > PageSize)
+        {
+            var counted = await summaryCall;
+            if (mine == generation && counted.Succeeded)
+            {
+                summary = counted.Value;
+                listChanged = tab != CountTab.Uncounted;
+                StateHasChanged();
+            }
+
+            return;
+        }
+
+        var listCall = Counts.ListAsync(new CountListQuery(State, branchId, null, 0, PageSize));
+        await Task.WhenAll(listCall, summaryCall);
+        if (mine != generation || !listCall.Result.Succeeded)
+        {
+            return;
+        }
+
+        loading = false;
+        error = null;
+        items = [.. listCall.Result.Value!.Items];
+        total = listCall.Result.Value.Total;
+        summary = summaryCall.Result.Value ?? summary;
+        starter.LocksEntry = summary?.LocksEntry ?? true;
+        StateHasChanged();
+    }
+
+    public void Dispose() => live?.Dispose();
 
     private async Task MoreAsync()
     {

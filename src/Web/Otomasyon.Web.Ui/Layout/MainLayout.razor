@@ -3,6 +3,7 @@
 @inject NavigationManager Navigation
 @inject ShellLocation Shell
 @inject PendingWork Pending
+@inject LiveUpdates Live
 @inject IDialogService Dialogs
 @implements IDisposable
 
@@ -52,6 +53,7 @@
                         <MudIconButton Icon="@Icons.Material.Filled.Search" Color="Color.Inherit" aria-label="Ara" OnClick="() => searchOpen = true" />
                     }
                     <LocationPicker Compact="narrow" />
+                    <LiveStatus />
                     <NotificationBell />
                     <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" aria-label="Kullanıcı menüsü">
                         <ActivatorContent Context="menu">
@@ -115,22 +117,27 @@
 
     private void Redraw() => _ = InvokeAsync(StateHasChanged);
 
-    /// <summary>Starts the top bar's location and Bekleyen İşler for the signed-in user; forgets them on sign-out.</summary>
+    /// <summary>
+    /// Starts the top bar's location, Bekleyen İşler and the live connection for the signed-in user; forgets them on sign-out.
+    /// </summary>
     protected override async Task OnParametersSetAsync()
     {
         var user = (await AuthState).User;
         canScan = ScanReading.CanScan(user.HasPermission);
         if (user.Identity?.IsAuthenticated == true)
         {
+            // Live updates for this user (issue 17, K9): a second call for the same user changes nothing.
+            await Live.StartAsync(user.Identity.Name ?? string.Empty);
             await Shell.StartAsync(user);
         }
         else
         {
+            Live.Stop();
             Shell.Stop();
         }
     }
 
-    /// <summary>Bekleyen İşler is read again on navigation when its last read is older than a minute (17 pushes it live).</summary>
+    /// <summary>Bekleyen İşler is read again on navigation when its last read is older than a minute (the safety net under 17's live reads).</summary>
     private void Navigated(object? sender, LocationChangedEventArgs args)
     {
         if (searchOpen)

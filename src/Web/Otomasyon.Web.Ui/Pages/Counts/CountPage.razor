@@ -5,6 +5,8 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
 
 <PageTitle>Sayım @detail?.Header.Code</PageTitle>
 
@@ -181,6 +183,10 @@
     protected override async Task OnInitializedAsync()
     {
         starter = new CountStarter(Counts, Dialogs);
+        // This count changed on another device (a line, sent, approved, returned, cancelled): the sheet merges the answer
+        // by turn and line id, so the boxes being typed in stay as they are (issue 17, K12).
+        live = new LiveRefresher(
+            Live, [LiveTopic.Counts], s => s.Wide || s.DocumentId is null || s.DocumentId == Id, () => InvokeAsync(ReloadSilentlyAsync));
         var user = (await AuthState).User;
         mayPerform = user.HasPermission(InventoryPermissions.CountsPerform);
         mayApprove = user.HasPermission(InventoryPermissions.CountsApprove);
@@ -205,6 +211,26 @@
             sheet.Clear();
             NewEntry();
             await LoadAsync();
+        }
+    }
+
+    private LiveRefresher? live;
+
+    public void Dispose() => live?.Dispose();
+
+    /// <summary>The live read: like <see cref="LoadAsync"/>, but a failed read keeps the screen without an error.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (loaded != Id)
+        {
+            return;
+        }
+
+        var turn = sheet.Begin();
+        if ((await Counts.GetAsync(Id)).Value is { } value)
+        {
+            Show(value, turn);
+            StateHasChanged();
         }
     }
 

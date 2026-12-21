@@ -1,0 +1,49 @@
+@implements IDisposable
+@inject LiveUpdates Live
+
+@* The live connection's mark (issue 17, K15): nothing while it is up or on a host without one; a faint cloud after eight
+   seconds without it, so the start and a short drop do not flicker. The words are in the title (the phone shows the icon). *@
+@if (Live.IsAvailable && LiveTexts.ShowsSince(Live.State, Live.StateSince, DateTimeOffset.UtcNow) && LiveTexts.StatusText(Live.State) is { } text)
+{
+    <MudIcon Icon="@Icons.Material.Filled.CloudOff" Color="Color.Inherit" Class="live-status" Style="opacity: 0.6" title="@text" aria-label="@text" role="img" />
+}
+
+@code {
+    private CancellationTokenSource? waiting;
+
+    protected override void OnInitialized() => Live.StateChanged += Changed;
+
+    private void Changed()
+    {
+        waiting?.Cancel();
+        waiting?.Dispose();
+        waiting = null;
+        _ = InvokeAsync(StateHasChanged);
+        if (Live.State != LiveConnectionState.Connected)
+        {
+            var mine = waiting = new CancellationTokenSource();
+            _ = RedrawLaterAsync(mine.Token);
+        }
+    }
+
+    // Drawn again once the cut has lasted long enough to show.
+    private async Task RedrawLaterAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(LiveTexts.ShowAfter + TimeSpan.FromMilliseconds(100), cancellationToken);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException)
+        {
+            // The state changed again first.
+        }
+    }
+
+    public void Dispose()
+    {
+        Live.StateChanged -= Changed;
+        waiting?.Cancel();
+        waiting?.Dispose();
+    }
+}

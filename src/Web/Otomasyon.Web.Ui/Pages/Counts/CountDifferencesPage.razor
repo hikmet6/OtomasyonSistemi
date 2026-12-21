@@ -4,6 +4,8 @@
 @inject IInventoryClient Inventory
 @inject LocationPreference Location
 @inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
 
 @* Sayım Farkları (issue 12): what approved counts changed, the latest first; no price or cost. *@
 <PageTitle>Sayım Farkları</PageTitle>
@@ -57,6 +59,7 @@
     <MudText Typo="Typo.body2" Class="mb-1">@total satır · gösterilenler: @CountTexts.Totals(items)</MudText>
 }
 
+<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
 <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="CountDifferenceRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
           OnRowClick="args => Open(args.Item!)" RowClass="@(mayOpen ? "search-stock" : string.Empty)">
     <HeaderContent>
@@ -112,12 +115,16 @@
     private bool loading = true;
     private string? error;
     private int generation;
+    private bool listChanged;
+    private LiveRefresher? live;
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     protected override async Task OnInitializedAsync()
     {
+        // An approved count writes new differences (issue 17, K12).
+        live = new LiveRefresher(Live, [LiveTopic.Counts], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
         mayOpen = (await AuthState).User.HasPermission(InventoryPermissions.CountsView);
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
@@ -164,6 +171,7 @@
     {
         var mine = ++generation;
         loading = true;
+        listChanged = false;
         var page = await Counts.GetDifferencesAsync(Query(0));
         if (mine != generation)
         {
@@ -184,6 +192,32 @@
             Navigation.NavigateTo($"/sayim/{row.SessionId}");
         }
     }
+
+    /// <summary>The live read (K12): the first page again under the same filters, or the bar once "Daha fazla" brought more.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (items.Count > PageSize)
+        {
+            listChanged = true;
+            StateHasChanged();
+            return;
+        }
+
+        var mine = ++generation;
+        var page = await Counts.GetDifferencesAsync(Query(0));
+        if (mine != generation || !page.Succeeded)
+        {
+            return;
+        }
+
+        loading = false;
+        error = null;
+        items = [.. page.Value!.Items];
+        total = page.Value.Total;
+        StateHasChanged();
+    }
+
+    public void Dispose() => live?.Dispose();
 
     private async Task MoreAsync()
     {

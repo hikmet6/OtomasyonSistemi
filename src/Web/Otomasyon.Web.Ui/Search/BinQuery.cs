@@ -99,6 +99,41 @@ public sealed class BinQuery(
         }
     }
 
+    /// <summary>
+    /// The live read (issue 17, K12): the shown bin's first page again, replacing the rows when it is in, without the busy
+    /// mark; a failed read keeps them. False when more than a page is shown: the screen offers Yenile instead.
+    /// </summary>
+    public async Task<bool> ReloadAsync()
+    {
+        if (Bin is not { } bin || running is not { } source)
+        {
+            return true;
+        }
+
+        if (Rows.Count > pageSize)
+        {
+            return false;
+        }
+
+        var mine = generation;
+        try
+        {
+            var page = await contents(bin.Id, 0, pageSize, source.Token);
+            if (mine == generation && Bin?.Id == bin.Id && page.Succeeded)
+            {
+                Rows = [.. page.Value!.Rows];
+                Total = page.Value.Total;
+                Error = null;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded or gone; the next signal reads again.
+        }
+
+        return true;
+    }
+
     /// <summary>The next page of the bin shown; dropped when another bin was opened meanwhile.</summary>
     public async Task MoreAsync()
     {

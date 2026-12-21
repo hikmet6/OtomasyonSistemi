@@ -6,6 +6,7 @@
 @inject ICatalogClient Catalog
 @inject LocationPreference Location
 @inject NavigationManager Navigation
+@inject LiveUpdates Live
 
 <PageTitle>Raf Sorgula</PageTitle>
 
@@ -78,6 +79,7 @@
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">Bu lokasyonda Ayrılanlar alanı kapalı.</MudAlert>
             }
 
+            <LiveStaleBar Visible="listChanged" OnRefresh="RefreshAsync" />
             @if (query.Rows.Count == 0 && !query.Busy)
             {
                 <MudText Typo="Typo.body1">Bu rafta stok yok</MudText>
@@ -135,6 +137,8 @@
     private string code = string.Empty;
     private string? shownLabel;
     private BinQuery query = null!;
+    private bool listChanged;
+    private LiveRefresher? live;
     private bool loading = true;
     private string? error;
 
@@ -142,6 +146,9 @@
     {
         query = new BinQuery(
             (label, ct) => Inventory.ResolveBinAsync(label, ct), (id, skip, take, ct) => Stock.GetBinContentsAsync(id, skip, take, ct), PageSize);
+
+        // A movement on the shown shelf (issue 17, K12).
+        live = new LiveRefresher(Live, [LiveTopic.Stock], s => query.Bin is { } shown && s.TouchesBin(shown.Id), () => InvokeAsync(ReloadSilentlyAsync));
 
         // The three lookups at once (review 08 platform M6).
         var branchCall = Inventory.GetBinBranchesAsync();
@@ -228,11 +235,20 @@
     private async Task LoadAsync(string label)
     {
         error = null;
+        listChanged = false;
         if (await query.LoadAsync(label) && query.Bin is { } bin && branches.Any(b => b.BranchId == bin.BranchId))
         {
             branchId = bin.BranchId;
         }
     }
+
+    private async Task ReloadSilentlyAsync()
+    {
+        listChanged |= !await query.ReloadAsync();
+        StateHasChanged();
+    }
+
+    private Task RefreshAsync() => shownLabel is { } label ? LoadAsync(label) : Task.CompletedTask;
 
     private Task MoreAsync()
     {
@@ -251,5 +267,9 @@
     }
 
     /// <summary>Leaving the page cancels a scan still running (review 08 fix round R7).</summary>
-    public void Dispose() => query?.Dispose();
+    public void Dispose()
+    {
+        live?.Dispose();
+        query?.Dispose();
+    }
 }

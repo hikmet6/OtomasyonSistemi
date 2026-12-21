@@ -4,6 +4,8 @@
 @inject IInventoryClient Inventory
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject LiveUpdates Live
+@implements IDisposable
 
 <PageTitle>Ayırma @detail?.Header.Code</PageTitle>
 
@@ -124,6 +126,14 @@
 
     private bool CanOperate => detail is { } shown && operable?.Contains(shown.Header.BranchId) != false;
 
+    private LiveRefresher? live;
+
+    // This reservation changed (delivered, cancelled, extended, added to) on any device, or a reconnect asks to read again.
+    protected override void OnInitialized() =>
+        live = new LiveRefresher(Live, [LiveTopic.Reservations], s => s.Wide || s.DocumentId is null || s.DocumentId == Id, () => InvokeAsync(ReloadSilentlyAsync));
+
+    public void Dispose() => live?.Dispose();
+
     protected override async Task OnParametersSetAsync()
     {
         var branches = await Inventory.GetBinBranchesAsync();
@@ -136,6 +146,19 @@
         var result = await Reservations.GetAsync(Id);
         detail = result.Value;
         error = result.Succeeded ? null : result.ErrorText;
+    }
+
+    /// <summary>The live read: the reservation is replaced when the new one is in; a failed read keeps what is shown.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        var shown = Id;
+        var result = await Reservations.GetAsync(shown);
+        if (result.Succeeded && shown == Id)
+        {
+            detail = result.Value;
+            error = null;
+            StateHasChanged();
+        }
     }
 
     private Task DeliverAsync() => ShowAsync<DeliverReservationDialog>("Teslim et", "Teslim edildi");

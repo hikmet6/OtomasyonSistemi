@@ -1,5 +1,7 @@
 @inject ISearchClient Search
 @inject IStockClient Stock
+@inject LiveUpdates Live
+@implements IDisposable
 
 @* The detail of a search row, loaded only when opened: the stock per location (Satılabilir with its Gelenler share and
    condition split, then only the areas above zero; never Kontrolde), every balance with a link to Raf Sorgula, and the
@@ -143,9 +145,13 @@
     private ProductSummary? product;
     private string? stockError;
     private string? productError;
+    private LiveRefresher? live;
 
     protected override async Task OnInitializedAsync()
     {
+        // This card's stock or the card itself changed on another device (issue 17, K12).
+        live = new LiveRefresher(
+            Live, [LiveTopic.Stock, LiveTopic.Catalog], s => s.TouchesProduct(Card.Id), () => InvokeAsync(ReloadSilentlyAsync));
         var productTask = Search.GetProductAsync(Card.Id);
         if (StockVisible)
         {
@@ -158,6 +164,27 @@
         product = found.Value;
         productError = found.Succeeded ? null : found.ErrorText;
     }
+
+    /// <summary>The live read: stock and card again; each replaces what is shown when it is in, a failed read keeps it.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        var productTask = Search.GetProductAsync(Card.Id);
+        if (StockVisible && (await Stock.GetProductStockAsync(Card.Id)) is { Succeeded: true } stock)
+        {
+            detail = stock.Value;
+            stockError = null;
+        }
+
+        if (await productTask is { Succeeded: true } found)
+        {
+            product = found.Value;
+            productError = null;
+        }
+
+        StateHasChanged();
+    }
+
+    public void Dispose() => live?.Dispose();
 
     private IEnumerable<BranchStockLevels> Ordered(IEnumerable<BranchStockLevels> levels) =>
         levels.OrderBy(l => l.BranchId == BranchId ? 0 : 1).ThenBy(l => Lookups.BranchCode(l.BranchId), StringComparer.Ordinal);
