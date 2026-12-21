@@ -221,6 +221,29 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
     }
 
     [Fact]
+    public async Task A_lot_change_without_the_cost_permission_keeps_one_price_per_product_and_lot()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var clerk = await world.OperatorAsync([InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform]);
+        var (first, second, third) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await world.Admin.SavedLineAsync(receipt.Id, first, ReceiptTestData.Line(bearing.Id, 5, lot: "A", price: 10m));
+        await world.Admin.SavedLineAsync(receipt.Id, second, ReceiptTestData.Line(bearing.Id, 2, conditionId: world.Open, lot: "B", price: 12m));
+        var read = await world.Admin.SavedLineAsync(receipt.Id, third, ReceiptTestData.Line(bearing.Id, 1, conditionId: world.Open, lot: "C"));
+
+        using var moved = await clerk.SaveLineAsync(receipt.Id, second,
+            ReceiptTestData.Line(bearing.Id, 2, conditionId: world.Open, lot: "A") with { Version = read.Lines[1].Version });
+        var unpriced = await clerk.SavedLineAsync(receipt.Id, third,
+            ReceiptTestData.Line(bearing.Id, 1, conditionId: world.Open, lot: "A") with { Version = read.Lines[2].Version });
+        var admin = await world.Admin.ReceiptAsync(receipt.Id);
+
+        Assert.Equal(("lotNo", ReceiptRules.OnePriceMessage), await StockOperationTestData.FieldErrorAsync(moved));
+        Assert.Equal("B", unpriced.Lines[1].LotNo);
+        Assert.Equal([("A", 10m), ("B", 12m), ("A", 10m)], admin.Lines.Select(l => (l.LotNo!, l.UnitPrice!.Value)));
+    }
+
+    [Fact]
     public async Task A_price_needs_the_cost_permission_and_stays_when_someone_without_it_changes_the_line()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

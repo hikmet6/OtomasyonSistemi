@@ -45,6 +45,27 @@ public sealed class ReceiptControlTests(OtomasyonApiFactory factory) : IClassFix
     }
 
     [Fact]
+    public async Task Two_prices_on_one_product_and_lot_refuse_the_control()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.ReceiptWithAsync(world,
+            ReceiptTestData.Line(bearing.Id, 5, 5, 0, price: 10m), ReceiptTestData.Line(bearing.Id, 2, 2, 0, conditionId: world.Open, price: 10m));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            // Only a race could leave this behind: the line saves keep one price per product and lot.
+            var second = receipt.Lines[1].LineId;
+            await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().GoodsReceiptLines.Where(l => l.Id == second)
+                .ExecuteUpdateAsync(set => set.SetProperty(l => l.UnitPrice, 12m), Ct);
+        }
+
+        using var refused = await world.Admin.ControlAsync(receipt);
+
+        Assert.Equal(("lines[1].unitPrice", ReceiptRules.OnePriceMessage), await StockOperationTestData.FieldErrorAsync(refused));
+        Assert.Empty(await world.QuantsAsync(bearing.Id));
+    }
+
+    [Fact]
     public async Task Goods_as_on_the_document_go_into_Gelenler_at_its_price_and_the_receipt_closes()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
