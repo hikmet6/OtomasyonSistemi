@@ -83,16 +83,32 @@ internal static class ReceiptEndpoints
     }
 
     private static async Task<IResult> SaveLineAsync(
-        Guid id, Guid lineId, SaveReceiptLineRequest request, ReceiptService receipts, CancellationToken cancellationToken)
+        Guid id, Guid lineId, SaveReceiptLineRequest request, ReceiptService receipts, HttpContext http, CancellationToken cancellationToken)
     {
         var (detail, problem) = await receipts.SaveLineAsync(id, lineId, request, cancellationToken);
-        return problem?.ToHttp() ?? Results.Ok(detail);
+        if (problem is not null)
+        {
+            return problem.ToHttp();
+        }
+
+        PublishKontrolde(http, detail!, [request.ProductId]);
+        return Results.Ok(detail);
     }
 
-    private static async Task<IResult> DeleteLineAsync(Guid id, Guid lineId, ReceiptService receipts, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteLineAsync(Guid id, Guid lineId, ReceiptService receipts, HttpContext http, CancellationToken cancellationToken)
     {
-        var (detail, problem) = await receipts.DeleteLineAsync(id, lineId, cancellationToken);
-        return problem?.ToHttp() ?? Results.Ok(detail);
+        var (detail, problem, productId) = await receipts.DeleteLineAsync(id, lineId, cancellationToken);
+        if (problem is not null)
+        {
+            return problem.ToHttp();
+        }
+
+        if (productId is { } removed)
+        {
+            PublishKontrolde(http, detail!, [removed]);
+        }
+
+        return Results.Ok(detail);
     }
 
     private static async Task<IResult> ControlAsync(Guid id, FinishControlRequest? request, ReceiptService receipts, CancellationToken cancellationToken)
@@ -130,9 +146,33 @@ internal static class ReceiptEndpoints
     }
 
     // No body is the default request: a bare POST gets the Turkish answers, not the framework 400.
-    private static async Task<IResult> CancelAsync(Guid id, CancelReceiptRequest? request, ReceiptService receipts, CancellationToken cancellationToken)
+    private static async Task<IResult> CancelAsync(
+        Guid id, CancelReceiptRequest? request, ReceiptService receipts, HttpContext http, CancellationToken cancellationToken)
     {
         var (detail, problem) = await receipts.CancelAsync(id, request ?? new CancelReceiptRequest(null), cancellationToken);
-        return problem?.ToHttp() ?? Results.Ok(detail);
+        if (problem is not null)
+        {
+            return problem.ToHttp();
+        }
+
+        // A controlled receipt's reversal sends Stock from the engine; one waiting for its control leaves Kontrolde here.
+        if (detail!.ControlMovementId is null)
+        {
+            PublishKontrolde(http, detail, [.. detail.Lines.Select(l => l.ProductId).Distinct()]);
+        }
+
+        return Results.Ok(detail);
+    }
+
+    /// <summary>
+    /// The lines of a receipt waiting for its control are Kontrolde on Stok Durumu (K15, ADR 0014): writing them posts no
+    /// stock, so the engine sends nothing; the card and the location are sent here on the Stock topic.
+    /// </summary>
+    private static void PublishKontrolde(HttpContext http, ReceiptDetail receipt, IReadOnlyList<Guid> productIds)
+    {
+        if (productIds.Count > 0)
+        {
+            LiveFilters.Publish(http, new LiveSignal(LiveTopic.Stock, productIds, [], [receipt.BranchId]));
+        }
     }
 }

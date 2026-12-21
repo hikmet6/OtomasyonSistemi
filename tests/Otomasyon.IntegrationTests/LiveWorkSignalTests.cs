@@ -46,6 +46,32 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task Writing_the_lines_of_a_receipt_waiting_for_its_control_sends_stock_for_Kontrolde()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        var http = world.Admin;
+        var receipt = await http.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var lineId = Guid.NewGuid();
+        Func<LiveSignal, bool> kontrolde = s => s.Topic == LiveTopic.Stock && s.ProductIds.Contains(product.Id) && s.BranchIds.Contains(world.Branch.Id);
+
+        await listener.WaitForNewAsync(kontrolde, async () => receipt = await http.SavedLineAsync(receipt.Id, lineId, ReceiptTestData.Line(product.Id, 3)));
+        await listener.WaitForNewAsync(kontrolde, async () =>
+        {
+            using var deleted = await http.DeleteAsync($"/api/receipts/{receipt.Id}/lines/{lineId}", Ct);
+            Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+        });
+        await http.SavedLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(product.Id, 2));
+        await listener.WaitForNewAsync(kontrolde, async () =>
+        {
+            using var cancelled = await http.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
+            Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        });
+    }
+
+    [Fact]
     public async Task Every_step_of_a_count_sends_counts_with_the_count()
     {
         var (world, admin) = await WorldAsync("A-01", "A-02", "A-03");

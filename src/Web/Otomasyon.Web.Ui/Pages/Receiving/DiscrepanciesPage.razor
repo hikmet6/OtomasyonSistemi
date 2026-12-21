@@ -66,6 +66,8 @@
     <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
 }
 
+<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+
 <MudTable Items="rows" Loading="loading" Hover="true" Dense="true" T="DiscrepancyRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
           OnRowClick="args => Open(args.Item!.ReceiptId)" RowClass="search-stock">
     <HeaderContent>
@@ -125,6 +127,8 @@
     private string? error;
     private int generation;
     private LiveRefresher? live;
+    private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
 
     private static DateOnly? Day(DateTime? value) => value is { } date ? DateOnly.FromDateTime(date) : null;
 
@@ -194,39 +198,70 @@
     {
         var mine = ++generation;
         loading = true;
+        listChanged = false;
+        reload.Loading();
         var page = await Receipts.GetDiscrepanciesAsync(Query(0));
         if (mine != generation)
         {
             return;
         }
 
+        loading = false;
         error = page.Succeeded ? null : page.ErrorText;
         rows = page.Succeeded ? [.. page.Value!.Items] : [];
         total = page.Value?.Total ?? 0;
-        loading = false;
+        ReadAgainIfAsked();
     }
 
+    /// <summary>
+    /// The live read (K15, ADR 0014): the first page again under the same filters, quietly; past the first page the
+    /// "Liste değişti · Yenile" bar instead. A load or "Daha fazla" in flight is never dropped: the read waits for it.
+    /// </summary>
     private async Task ReloadSilentlyAsync()
     {
-        if (loading || rows.Count > PageSize)
+        switch (reload.Next(loading, rows.Count))
         {
-            return;
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
         }
 
-        await LoadAsync();
+        var (mine, shown) = (generation, rows.Count);
+        var page = await Receipts.GetDiscrepanciesAsync(Query(0));
+        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, rows.Count))
+        {
+            error = null;
+            rows = [.. page.Value!.Items];
+            total = page.Value.Total;
+        }
+
         StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
     }
 
     private async Task MoreAsync()
     {
-        loading = true;
         var mine = generation;
+        loading = true;
         var page = await Receipts.GetDiscrepanciesAsync(Query(rows.Count));
         if (mine != generation)
         {
             return;
         }
 
+        loading = false;
         error = page.Succeeded ? null : page.ErrorText;
         if (page.Succeeded)
         {
@@ -234,6 +269,6 @@
             total = page.Value.Total;
         }
 
-        loading = false;
+        ReadAgainIfAsked();
     }
 }

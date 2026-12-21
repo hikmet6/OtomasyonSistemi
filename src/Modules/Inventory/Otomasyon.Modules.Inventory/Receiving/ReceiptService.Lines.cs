@@ -183,27 +183,33 @@ internal sealed partial class ReceiptService
         return (await DetailOfAsync(id, cancellationToken), null);
     }
 
-    /// <summary>Removes a line while the receipt waits for its control; a line already gone is answered the same.</summary>
-    public async Task<(ReceiptDetail? Value, OperationProblem? Problem)> DeleteLineAsync(Guid id, Guid lineId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Removes a line while the receipt waits for its control; a line already gone is answered the same. Also answers the
+    /// removed line's card, whose Kontrolde changes (K15).
+    /// </summary>
+    public async Task<(ReceiptDetail? Value, OperationProblem? Problem, Guid? ProductId)> DeleteLineAsync(Guid id, Guid lineId, CancellationToken cancellationToken)
     {
         var (receipt, problem) = await OperableAsync(id, cancellationToken);
         if (problem is not null)
         {
-            return (null, problem);
+            return (null, problem, null);
         }
+
+        Guid? productId;
 
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
             if (!await HoldAwaitingAsync(receipt!.Id, cancellationToken))
             {
-                return (null, NotAwaiting);
+                return (null, NotAwaiting, null);
             }
 
+            productId = await db.GoodsReceiptLines.Where(l => l.Id == lineId && l.ReceiptId == id).Select(l => (Guid?)l.ProductId).FirstOrDefaultAsync(cancellationToken);
             await db.GoodsReceiptLines.Where(l => l.Id == lineId && l.ReceiptId == id).ExecuteDeleteAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
 
-        return (await DetailOfAsync(id, cancellationToken), null);
+        return (await DetailOfAsync(id, cancellationToken), null, productId);
     }
 
     /// <summary>The card (exists, active, not serial-tracked), the quantities in base units, the lot, the condition and the price.</summary>
