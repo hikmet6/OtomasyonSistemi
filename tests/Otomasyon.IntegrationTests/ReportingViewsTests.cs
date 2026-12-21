@@ -160,6 +160,25 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
     }
 
     [Fact]
+    public async Task The_movement_lines_view_corrects_the_price_of_exactly_the_purchase_kinds()
+    {
+        // The view keeps its own copy of MovementTexts.PriceIsPurchase (K13, review T2-01 engine M-4): a new purchase kind
+        // must reach the SQL too.
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        var definition = await db.Database
+            .SqlQueryRaw<string>("SELECT OBJECT_DEFINITION(OBJECT_ID('reporting.MovementLines')) AS [Value]")
+            .SingleAsync(Ct);
+        var purchase = Enum.GetValues<MovementKind>().Where(MovementTexts.PriceIsPurchase).Select(k => (int)k).Order().ToList();
+
+        var lists = System.Text.RegularExpressions.Regex.Matches(definition, @"m\.\[Kind\] IN \(([0-9, ]+)\)");
+
+        Assert.Equal(3, lists.Count);
+        Assert.All(lists, list => Assert.Equal(purchase, list.Groups[1].Value.Split(',').Select(k => int.Parse(k.Trim(), System.Globalization.CultureInfo.InvariantCulture)).Order()));
+    }
+
+    [Fact]
     public async Task The_user_filter_of_the_movements_has_its_index()
     {
         using var client = factory.CreateClient();

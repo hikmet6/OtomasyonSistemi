@@ -300,6 +300,23 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
     }
 
     [Fact]
+    public async Task The_same_line_sent_again_leaves_the_receipt_version_so_a_control_read_before_still_goes_through()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var lineId = Guid.NewGuid();
+        var line = ReceiptTestData.Line(bearing.Id, 3, 3, 0);
+        var read = await world.Admin.SavedLineAsync(receipt.Id, lineId, line);
+
+        var again = await world.Admin.SavedLineAsync(receipt.Id, lineId, line with { Version = read.Lines[0].Version });
+        var controlled = await world.Admin.ControlledAsync(read);
+
+        Assert.Equal(read.Version, again.Version);
+        Assert.Equal(ReceiptStatus.Controlled, controlled.Status);
+    }
+
+    [Fact]
     public async Task Seeing_a_receipt_is_not_enough_to_cancel_it_before_its_control()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

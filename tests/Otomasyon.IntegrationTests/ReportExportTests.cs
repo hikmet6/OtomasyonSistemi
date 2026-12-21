@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
@@ -74,6 +75,28 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal(["20", string.Empty], Column(lines, "Satış fiyatı").Select(Normalized));
         Assert.Equal(["12.5"], Column(balances, "Alış maliyeti").Select(Normalized));
         Assert.Equal(["8"], Column(plainBalances, "Miktar"));
+    }
+
+    [Fact]
+    public async Task A_corrected_batch_price_reaches_the_files()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        var receipt = await world.PostedAsync(new PostingRequest(MovementKind.Receipt,
+            [new PostingLine(grease.Id, 10, To: new StockTarget(world.Bin("AA01").Id), Batch: world.Bought(), Price: new LinePrice(12.5m))]));
+        using (var corrected = await world.Admin.PostAsJsonAsync(
+            $"/api/stock/batches/{receipt.Lines[0].BatchId}/cost", new SetBatchCostRequest(11m, Sequence: 0), Ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, corrected.StatusCode);
+        }
+
+        var query = $"productId={grease.Id}";
+        var (lines, _) = await FileAsync(world.Admin, "hareket-satirlari", query);
+        var (balances, _) = await FileAsync(world.Admin, "stok-bakiyeleri", query);
+
+        Assert.Equal(["11"], Column(lines, "Alış fiyatı").Select(Normalized));
+        Assert.Equal(["11"], Column(lines, "Parti maliyeti").Select(Normalized));
+        Assert.Equal(["11"], Column(balances, "Alış maliyeti").Select(Normalized));
     }
 
     [Fact]

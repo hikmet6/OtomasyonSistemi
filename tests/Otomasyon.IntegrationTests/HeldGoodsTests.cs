@@ -62,6 +62,18 @@ public sealed class HeldGoodsTests(OtomasyonApiFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task A_count_never_reaches_held_goods()
+    {
+        // Counts take shelves only (issue 12): Hasarlı, where held goods wait, is not counted (review T2-01 engine M-8).
+        var (world, productId, _) = await HeldAsync(factory);
+
+        using var refused = await world.Admin.StartCountAsync(world.Area(BinKind.Damaged).Id);
+
+        Assert.Equal(("binId", Otomasyon.Modules.Inventory.Counts.CountRules.ShelvesOnlyMessage), await StockOperationTestData.FieldErrorAsync(refused));
+        Assert.Equal(5m, (await world.QuantsAsync(productId)).Single().Quantity);
+    }
+
+    [Fact]
     public async Task The_plain_damaged_goods_of_the_same_card_stay_usable_and_held_goods_are_not_for_sale()
     {
         var (world, productId, _) = await HeldAsync(factory);

@@ -163,7 +163,8 @@ internal sealed partial class ReceiptService
             }
 
             // The line's price fills the lot's other lines that have none: one batch price per product and lot.
-            if (price is { } written && others.Any(o => o.LotNo == line!.LotNo && o.UnitPrice is null))
+            var fills = price is not null && others.Any(o => o.LotNo == line!.LotNo && o.UnitPrice is null);
+            if (fills && price is { } written)
             {
                 await db.GoodsReceiptLines
                     .Where(l => l.ReceiptId == id && l.Id != lineId && l.ProductId == line!.ProductId && l.LotNo == line.LotNo && l.UnitPrice == null)
@@ -177,7 +178,12 @@ internal sealed partial class ReceiptService
                         cancellationToken);
             }
 
-            await transaction.CommitAsync(cancellationToken);
+            // The same line sent again changes nothing: the receipt's version stays, so another device's control still goes
+            // through (review T2-01 engine M-6); leaving the transaction uncommitted rolls the hold back.
+            if (stored is null || !Same(stored, line!, price) || fills)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
 
         return (await DetailOfAsync(id, cancellationToken), null);

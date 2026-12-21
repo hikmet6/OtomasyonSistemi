@@ -113,6 +113,30 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task Two_people_deciding_two_discrepancies_of_one_receipt_at_once_both_go_through()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        for (var round = 0; round < 6; round++)
+        {
+            var receipt = await world.Admin.ControlledAsync(await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(bearing.Id, 4, 2, 1)));
+            var (shortage, damaged) = (receipt.Of(DiscrepancyType.Short), receipt.Of(DiscrepancyType.Damaged));
+
+            var answers = await StartLine.RunAsync(2, async i =>
+            {
+                using var response = i == 0
+                    ? await world.Admin.DecideAsync(receipt.Id, shortage, DiscrepancyDecision.Accept)
+                    : await world.Admin.DecideAsync(receipt.Id, damaged, DiscrepancyDecision.Return);
+                return response.StatusCode;
+            });
+
+            Assert.All(answers, a => Assert.Equal(HttpStatusCode.OK, a));
+            var after = await world.Admin.ReceiptAsync(receipt.Id);
+            Assert.Equal([DiscrepancyStatus.Accepted, DiscrepancyStatus.ReturnPending], after.Discrepancies.Select(d => d.Status));
+        }
+    }
+
+    [Fact]
     public async Task A_decision_sent_twice_writes_one_movement_and_a_stale_one_conflicts()
     {
         var (world, productId, receipt) = await ControlledAsync(factory, 4, 6, 0);

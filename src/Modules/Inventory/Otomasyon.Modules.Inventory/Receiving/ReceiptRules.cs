@@ -114,6 +114,26 @@ internal static class ReceiptRules
         return !allowsFraction && decimal.Truncate(quantity) != quantity ? StockQuantityRules.WholeMessage : null;
     }
 
+    /// <summary>
+    /// A posting line's field (<c>lines[3].quantity</c>) in receipt rows: <paramref name="receiptLineOf"/> gives the receipt
+    /// row of each posting line. A field that names no posting line stays as it is; one past them becomes <c>lines</c>.
+    /// </summary>
+    public static string? ReceiptLineField(string? field, IReadOnlyList<int> receiptLineOf)
+    {
+        if (field is null || !field.StartsWith("lines[", StringComparison.Ordinal))
+        {
+            return field;
+        }
+
+        var close = field.IndexOf(']', StringComparison.Ordinal);
+        if (close < 0 || !int.TryParse(field.AsSpan(6, close - 6), NumberStyles.None, CultureInfo.InvariantCulture, out var posting))
+        {
+            return field;
+        }
+
+        return posting < receiptLineOf.Count ? $"lines[{receiptLineOf[posting]}]{field[(close + 1)..]}" : "lines";
+    }
+
     /// <summary>The row version as the client carries it.</summary>
     public static string Version(byte[] rowVersion) => Convert.ToBase64String(rowVersion);
 

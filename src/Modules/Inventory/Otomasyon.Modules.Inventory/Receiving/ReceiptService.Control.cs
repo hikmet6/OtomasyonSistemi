@@ -117,20 +117,26 @@ internal sealed partial class ReceiptService
             return null;
         }
 
+        // One receipt line can become two posting lines (Gelenler and Hasarlı) or none: the receipt line of each, for the
+        // engine's refusals (review T2-01 engine M-2).
         var postingLines = new List<PostingLine>();
-        foreach (var (line, split) in splits)
+        var receiptLineOf = new List<int>();
+        for (var index = 0; index < splits.Count; index++)
         {
+            var (line, split) = splits[index];
             var batch = new NewBatch(receipt.ArrivalDate, line.LotNo, receipt.SupplierId, document);
             var price = line.UnitPrice is { } unitPrice ? new LinePrice(unitPrice, line.Currency, line.Rate) : null;
             if (split.Incoming > 0)
             {
                 postingLines.Add(new PostingLine(line.ProductId, split.Incoming, To: new StockTarget(areas[BinKind.Incoming], line.ConditionId), Batch: batch, Price: price));
+                receiptLineOf.Add(index);
             }
 
             if (split.Held > 0)
             {
                 postingLines.Add(new PostingLine(
                     line.ProductId, split.Held, To: new StockTarget(areas[BinKind.Damaged], line.ConditionId, document), Batch: batch, Price: price));
+                receiptLineOf.Add(index);
             }
         }
 
@@ -154,7 +160,9 @@ internal sealed partial class ReceiptService
                 return (await DetailOfAsync(id, cancellationToken), null);
             }
 
-            return (null, failure is { Code: PostingFailureCode.Conflict, Field: "version" } ? Stale : StockOperations.FromFailure(failure));
+            return (null, failure is { Code: PostingFailureCode.Conflict, Field: "version" }
+                ? Stale
+                : StockOperations.FromFailure(failure with { Field = ReceiptRules.ReceiptLineField(failure.Field, receiptLineOf) }));
         }
 
         return (await DetailOfAsync(id, cancellationToken), null);

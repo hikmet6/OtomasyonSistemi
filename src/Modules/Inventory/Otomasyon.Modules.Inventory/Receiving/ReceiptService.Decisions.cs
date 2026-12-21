@@ -57,6 +57,11 @@ internal sealed partial class ReceiptService
         var now = clock.GetUtcNow();
         async Task<PostingFailure?> DecideStepAsync(InventoryDbContext context, Guid? movementId, CancellationToken token)
         {
+            if (await HoldControlledAsync(context, id, now, token) is { } gone)
+            {
+                return gone;
+            }
+
             var decided = await context.GoodsReceiptDiscrepancies
                 .Where(d => d.Id == discrepancyId && d.Status == DiscrepancyStatus.Open && d.RowVersion == version)
                 .ExecuteUpdateAsync(
@@ -131,6 +136,11 @@ internal sealed partial class ReceiptService
                 Note: note,
                 NewDocument: PostingDocumentHeader.ForMovement(async (context, movementId, token) =>
                 {
+                    if (await HoldControlledAsync(context, id, now, token) is { } gone)
+                    {
+                        return gone;
+                    }
+
                     var returned = await context.GoodsReceiptDiscrepancies
                         .Where(d => d.Id == discrepancyId && d.Status == DiscrepancyStatus.ReturnPending && d.RowVersion == version)
                         .ExecuteUpdateAsync(
@@ -177,9 +187,7 @@ internal sealed partial class ReceiptService
         }
 
         return await StepWithoutMovementAsync(id, discrepancyId, DiscrepancyStatus.Open, async (context, token) =>
-            await Reopen(context, discrepancyId, DiscrepancyStatus.ReturnPending, version!, token) == 0
-                ? new PostingFailure(PostingFailureCode.Conflict, ReceiptRules.DiscrepancyChangedMessage, Field: "version")
-                : null,
+            ReopenFailure(await Reopen(context, id, discrepancyId, DiscrepancyStatus.ReturnPending, version!, clock.GetUtcNow(), token)),
             cancellationToken);
     }
 
@@ -218,9 +226,7 @@ internal sealed partial class ReceiptService
 
         var current = discrepancy.Status;
         async Task<PostingFailure?> UndoStepAsync(InventoryDbContext context, CancellationToken token) =>
-            await Reopen(context, discrepancyId, current, version!, token) == 0
-                ? new PostingFailure(PostingFailureCode.Conflict, ReceiptRules.DiscrepancyChangedMessage, Field: "version")
-                : null;
+            ReopenFailure(await Reopen(context, id, discrepancyId, current, version!, clock.GetUtcNow(), token));
 
         if (discrepancy.MovementId is not { } movementId)
         {
@@ -416,10 +422,18 @@ internal sealed partial class ReceiptService
         _ => StockOperations.FromFailure(failure),
     };
 
-    /// <summary>Opens a discrepancy again from <paramref name="from"/> (its decision and return forgotten) and the receipt with it.</summary>
-    private static async Task<int> Reopen(InventoryDbContext context, Guid discrepancyId, DiscrepancyStatus from, byte[] version, CancellationToken token)
+    /// <summary>
+    /// Opens a discrepancy again from <paramref name="from"/> (its decision and return forgotten) and the receipt with it;
+    /// 1 when it did, 0 when the discrepancy changed, -1 when the receipt is no longer controlled.
+    /// </summary>
+    private static async Task<int> Reopen(
+        InventoryDbContext context, Guid receiptId, Guid discrepancyId, DiscrepancyStatus from, byte[] version, DateTimeOffset now, CancellationToken token)
     {
-        var receiptId = await context.GoodsReceiptDiscrepancies.Where(d => d.Id == discrepancyId).Select(d => d.ReceiptId).SingleAsync(token);
+        if (await HoldControlledAsync(context, receiptId, now, token) is not null)
+        {
+            return -1;
+        }
+
         var opened = await context.GoodsReceiptDiscrepancies
             .Where(d => d.Id == discrepancyId && d.Status == from && d.RowVersion == version)
             .ExecuteUpdateAsync(
@@ -440,6 +454,24 @@ internal sealed partial class ReceiptService
 
         return opened;
     }
+
+    private static PostingFailure? ReopenFailure(int reopened) => reopened switch
+    {
+        1 => null,
+        -1 => new PostingFailure(PostingFailureCode.Conflict, ReceiptRules.NotControlledMessage, Field: "receipt"),
+        _ => new PostingFailure(PostingFailureCode.Conflict, ReceiptRules.DiscrepancyChangedMessage, Field: "version"),
+    };
+
+    /// <summary>
+    /// The first write of every discrepancy step (review T2-01 engine M-1): the receipt row, still controlled, so steps on one
+    /// receipt queue up behind each other instead of locking two discrepancies crosswise and deadlocking; a cancel takes
+    /// the same row first too.
+    /// </summary>
+    private static async Task<PostingFailure?> HoldControlledAsync(InventoryDbContext context, Guid id, DateTimeOffset now, CancellationToken token) =>
+        await context.GoodsReceipts.Where(r => r.Id == id && r.Status == ReceiptStatus.Controlled)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.UpdatedAt, now), token) == 0
+            ? new PostingFailure(PostingFailureCode.Conflict, ReceiptRules.NotControlledMessage, Field: "receipt")
+            : null;
 
     /// <summary>Closes the receipt when no discrepancy is open or waiting to be returned (K2).</summary>
     private static Task<int> CloseIfSettledAsync(InventoryDbContext context, Guid id, DateTimeOffset now, CancellationToken token) =>
