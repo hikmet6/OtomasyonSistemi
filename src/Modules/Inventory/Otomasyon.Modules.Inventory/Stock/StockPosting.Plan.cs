@@ -101,7 +101,8 @@ internal sealed partial class StockPosting
                 binId,
                 source.BatchId,
                 source.ConditionId,
-                ExcludeBinId: target is not null && kind != MovementKind.ConditionChange ? target.BinId : null,
+                // A release within Hasarlı takes from the receipt's balance of the target bin itself: the document keeps them apart.
+                ExcludeBinId: target is not null && kind is not (MovementKind.ConditionChange or MovementKind.ReceiptRelease) ? target.BinId : null,
                 SkipCountLocked: binId is null);
             var candidates = (await picker.CandidatesAsync(filter, cancellationToken))
                 .Select(c => c with { Quantity = c.Quantity - used.GetValueOrDefault(c.QuantId) })

@@ -1,8 +1,8 @@
 namespace Otomasyon.Modules.Inventory.Contracts;
 
 /// <summary>
-/// What a stock movement (Hareket) does. The numbers are stored in the ledger; never renumber them. T2 kinds (transfer,
-/// goods receipt, picking) are added when they come.
+/// What a stock movement (Hareket) does. The numbers are stored in the ledger; never renumber them. The other T2 kinds
+/// (transfer, picking) are added when they come.
 /// </summary>
 public enum MovementKind
 {
@@ -50,6 +50,18 @@ public enum MovementKind
 
     /// <summary>Ters hareket: undoes another movement line by line.</summary>
     Reversal = 15,
+
+    /// <summary>
+    /// Mal kabul (T2-01): the finished control of a goods receipt. Sound goods go into Gelenler; damaged goods and the
+    /// excess are held in Hasarlı under the receipt until a decision.
+    /// </summary>
+    GoodsReceipt = 16,
+
+    /// <summary>Mal kabul kararı (T2-01): held goods leave their receipt, into Gelenler or into Hasarlı without a document.</summary>
+    ReceiptRelease = 17,
+
+    /// <summary>Tedarikçiye iade (T2-01): held goods are handed back to the supplier.</summary>
+    SupplierReturn = 18,
 }
 
 /// <summary>

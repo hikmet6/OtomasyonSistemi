@@ -68,8 +68,8 @@ public sealed class MovementRulesTests
     [InlineData(BinKind.InTransit)]
     public void The_document_areas_need_a_document(BinKind kind)
     {
-        Assert.NotNull(MovementRules.CheckDocument(kind, DocumentRef.None));
-        Assert.Null(MovementRules.CheckDocument(kind, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+        Assert.NotNull(MovementRules.CheckDocument(MovementKind.Move, kind, DocumentRef.None));
+        Assert.Null(MovementRules.CheckDocument(MovementKind.Move, kind, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
     }
 
     [Theory]
@@ -78,8 +78,8 @@ public sealed class MovementRulesTests
     [InlineData(BinKind.Damaged)]
     public void Shelves_and_the_other_areas_take_no_document(BinKind kind)
     {
-        Assert.Null(MovementRules.CheckDocument(kind, DocumentRef.None));
-        Assert.NotNull(MovementRules.CheckDocument(kind, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+        Assert.Null(MovementRules.CheckDocument(MovementKind.Move, kind, DocumentRef.None));
+        Assert.NotNull(MovementRules.CheckDocument(MovementKind.Move, kind, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
     }
 
     [Theory]
@@ -233,6 +233,99 @@ public sealed class MovementRulesTests
         Assert.Equal([BinKind.Damaged], MovementRules.AutoSourceKinds(MovementKind.RestoreFromDamaged, DocumentRef.None));
         Assert.Equal([BinKind.Reserved], MovementRules.AutoSourceKinds(MovementKind.Deliver, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
         Assert.Equal([BinKind.Reserved], MovementRules.AutoSourceKinds(MovementKind.Unreserve, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+    }
+
+    [Theory]
+    [InlineData(MovementKind.GoodsReceipt, null, BinKind.Incoming)]
+    [InlineData(MovementKind.GoodsReceipt, null, BinKind.Damaged)]
+    [InlineData(MovementKind.ReceiptRelease, BinKind.Damaged, BinKind.Incoming)]
+    [InlineData(MovementKind.ReceiptRelease, BinKind.Damaged, BinKind.Damaged)]
+    [InlineData(MovementKind.SupplierReturn, BinKind.Damaged, null)]
+    public void The_goods_receipt_kinds_have_their_places(MovementKind kind, BinKind? from, BinKind? to) =>
+        Assert.Null(MovementRules.CheckPlaces(kind, from, to, sameBin: from == to));
+
+    [Theory]
+    [InlineData(MovementKind.GoodsReceipt, null, BinKind.Shelf)]
+    [InlineData(MovementKind.GoodsReceipt, null, BinKind.Reserved)]
+    [InlineData(MovementKind.ReceiptRelease, BinKind.Incoming, BinKind.Shelf)]
+    [InlineData(MovementKind.ReceiptRelease, BinKind.Damaged, BinKind.Shelf)]
+    [InlineData(MovementKind.SupplierReturn, BinKind.Shelf, null)]
+    [InlineData(MovementKind.SupplierReturn, BinKind.Incoming, null)]
+    public void The_goods_receipt_kinds_refuse_other_places(MovementKind kind, BinKind? from, BinKind? to) =>
+        Assert.NotNull(MovementRules.CheckPlaces(kind, from, to, sameBin: false));
+
+    [Fact]
+    public void Only_the_goods_receipt_kinds_tie_goods_in_Hasarli_to_their_receipt()
+    {
+        var receipt = new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid());
+
+        Assert.Null(MovementRules.CheckDocument(MovementKind.GoodsReceipt, BinKind.Damaged, receipt));
+        Assert.NotNull(MovementRules.CheckDocument(MovementKind.GoodsReceipt, BinKind.Damaged, DocumentRef.None));
+        Assert.NotNull(MovementRules.CheckDocument(MovementKind.GoodsReceipt, BinKind.Incoming, receipt));
+        Assert.Null(MovementRules.CheckDocument(MovementKind.ReceiptRelease, BinKind.Damaged, receipt));
+        Assert.Null(MovementRules.CheckDocument(MovementKind.SupplierReturn, BinKind.Damaged, receipt));
+        Assert.NotNull(MovementRules.CheckDocument(MovementKind.ReceiptRelease, BinKind.Incoming, receipt));
+        Assert.NotNull(MovementRules.CheckDocument(MovementKind.GoodsReceipt, BinKind.Damaged, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+        foreach (var other in new[] { MovementKind.Waste, MovementKind.RestoreFromDamaged, MovementKind.ConditionChange, MovementKind.MarkDamaged })
+        {
+            Assert.NotNull(MovementRules.CheckDocument(other, BinKind.Damaged, receipt));
+        }
+    }
+
+    [Fact]
+    public void Held_goods_are_picked_only_by_the_receipt_kinds_that_name_the_receipt()
+    {
+        var receipt = new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid());
+
+        Assert.Equal([BinKind.Damaged], MovementRules.AutoSourceKinds(MovementKind.ReceiptRelease, receipt));
+        Assert.Equal([BinKind.Damaged], MovementRules.AutoSourceKinds(MovementKind.SupplierReturn, receipt));
+        Assert.Empty(MovementRules.AutoSourceKinds(MovementKind.Waste, receipt));
+        Assert.Empty(MovementRules.AutoSourceKinds(MovementKind.RestoreFromDamaged, receipt));
+    }
+
+    [Fact]
+    public void A_goods_receipt_brings_stock_at_a_cost_and_its_decisions_take_no_price()
+    {
+        Assert.True(MovementRules.CreatesStock(MovementKind.GoodsReceipt, In(1)));
+        Assert.True(MovementRules.PriceIsCost(MovementKind.GoodsReceipt));
+        Assert.True(MovementRules.TakesPrice(MovementKind.GoodsReceipt));
+        Assert.False(MovementRules.TakesPrice(MovementKind.ReceiptRelease));
+        Assert.False(MovementRules.TakesPrice(MovementKind.SupplierReturn));
+        Assert.False(MovementRules.CreatesStock(MovementKind.ReceiptRelease, Move(1)));
+    }
+
+    [Theory]
+    [InlineData(MovementKind.GoodsReceipt)]
+    [InlineData(MovementKind.ReceiptRelease)]
+    [InlineData(MovementKind.SupplierReturn)]
+    public void The_goods_receipt_kinds_name_their_receipt(MovementKind kind)
+    {
+        var receipt = new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid());
+        var held = new StockSource(BinId: Bin, Document: receipt);
+        var line = kind == MovementKind.GoodsReceipt ? In(1) with { Batch = new NewBatch(SupplierId: Guid.NewGuid()) }
+            : kind == MovementKind.ReceiptRelease ? Move(1) with { From = held } : Out(1) with { From = held };
+
+        Assert.Equal("document", MovementRules.CheckShape(new PostingRequest(kind, [line]))!.Field);
+        Assert.Equal("document", MovementRules.CheckShape(new PostingRequest(kind, [line], Document: new DocumentRef(DocumentKind.Reservation, receipt.Id)))!.Field);
+        Assert.Null(MovementRules.CheckShape(new PostingRequest(kind, [line], Document: receipt)));
+    }
+
+    [Fact]
+    public void A_decision_takes_the_goods_held_under_its_own_receipt_and_releases_them_without_it()
+    {
+        var receipt = new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid());
+        var other = new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid());
+        var release = Move(1) with { From = new StockSource(BinId: Bin, Document: receipt) };
+
+        Assert.Equal("lines[0].from", MovementRules.CheckShape(new PostingRequest(MovementKind.ReceiptRelease, [Move(1)], Document: receipt))!.Field);
+        Assert.Equal("lines[0].from", MovementRules.CheckShape(new PostingRequest(MovementKind.SupplierReturn,
+            [Out(1) with { From = new StockSource(BinId: Bin, Document: other) }], Document: receipt))!.Field);
+        Assert.Equal("lines[0].to", MovementRules.CheckShape(new PostingRequest(MovementKind.ReceiptRelease,
+            [release with { To = new StockTarget(Guid.NewGuid(), Document: receipt) }], Document: receipt))!.Field);
+        Assert.Equal("lines[0].to", MovementRules.CheckShape(new PostingRequest(MovementKind.GoodsReceipt,
+            [In(1) with { To = new StockTarget(Bin, Document: other) }], Document: receipt))!.Field);
+        Assert.Null(MovementRules.CheckShape(new PostingRequest(MovementKind.GoodsReceipt,
+            [In(1) with { To = new StockTarget(Bin, Document: receipt) }], Document: receipt)));
     }
 
     [Fact]

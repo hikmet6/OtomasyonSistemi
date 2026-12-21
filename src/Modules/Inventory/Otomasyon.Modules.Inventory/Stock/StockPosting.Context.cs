@@ -122,7 +122,7 @@ internal sealed partial class StockPosting
             }
 
             // S3: a purchase is always traced to its supplier; opening balances and count surpluses have none by nature.
-            if (kind == MovementKind.Receipt && line.Batch?.SupplierId is null)
+            if (kind is MovementKind.Receipt or MovementKind.GoodsReceipt && line.Batch?.SupplierId is null)
             {
                 return PostingFailure.Invalid(Field("supplierId"), SupplierRequiredMessage, i);
             }
@@ -179,17 +179,17 @@ internal sealed partial class StockPosting
                 return PostingFailure.Invalid(Field(to is not null && !MovementRules.TargetKinds(kind).Contains(to.Kind) ? "to" : "from"), placeProblem, i);
             }
 
-            if (from is not null && MovementRules.CheckDocument(from.Kind, line.From!.Document) is { } fromDocument)
+            if (from is not null && MovementRules.CheckDocument(kind, from.Kind, line.From!.Document) is { } fromDocument)
             {
                 return PostingFailure.Invalid(Field("from"), fromDocument, i);
             }
 
             if (line.From is { BinId: null } && !line.From.Document.IsNone && MovementRules.AutoSourceKinds(kind, line.From.Document).Count == 0)
             {
-                return PostingFailure.Invalid(Field("from"), "Raflardaki, Gelenler'deki ve Hasarlı'daki mal bir belgeye bağlanmaz.", i);
+                return PostingFailure.Invalid(Field("from"), MovementRules.UntiedMessage, i);
             }
 
-            if (to is not null && MovementRules.CheckDocument(to.Kind, line.To!.Document) is { } toDocument)
+            if (to is not null && MovementRules.CheckDocument(kind, to.Kind, line.To!.Document) is { } toDocument)
             {
                 return PostingFailure.Invalid(Field("to"), toDocument, i);
             }

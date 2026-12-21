@@ -17,11 +17,13 @@ namespace Otomasyon.Modules.Inventory.Operations;
 /// movement is there (404), not a reversal and not reversed yet (400), the user has İşlem access at its location (403),
 /// the goods are still where the movement left them and no shelf of it is being counted (409). No key: the reversal's
 /// unique index makes a second send "already reversed". A reversal under a reservation repairs the
-/// reservation's open or closed state.
+/// reservation's open or closed state. A goods receipt movement is refused (400): its receipt undoes it.
 /// </summary>
 internal static class MovementReversalEndpoints
 {
     public const string ReasonRequiredMessage = "Geri almak için bir gerekçe seçin.";
+
+    public const string ReceiptMessage = "Mal kabul hareketi belge ekranından geri alınır.";
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/stock/movements/{id:guid}/reverse", ReverseAsync)
@@ -40,6 +42,12 @@ internal static class MovementReversalEndpoints
         if (request.ReasonId is not { } reasonId)
         {
             return OperationProblem.Invalid("reasonId", ReasonRequiredMessage).ToHttp();
+        }
+
+        // A goods receipt keeps its discrepancies and state in step with its movements: they are undone from its screen (T2-01, K9).
+        if (await db.StockMovements.AsNoTracking().AnyAsync(m => m.Id == id && m.DocumentKind == DocumentKind.GoodsReceipt, cancellationToken))
+        {
+            return OperationProblem.Invalid("movementId", ReceiptMessage).ToHttp();
         }
 
         var reason = await db.StockReasons.AsNoTracking()

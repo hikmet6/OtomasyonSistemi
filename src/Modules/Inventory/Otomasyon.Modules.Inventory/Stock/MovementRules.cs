@@ -33,6 +33,7 @@ internal static class MovementRules
         MovementKind.Unreserve => [BinKind.Reserved],
         MovementKind.Deliver => [BinKind.Shelf, BinKind.Incoming, BinKind.Reserved],
         MovementKind.CountAdjustment => [BinKind.Shelf],
+        MovementKind.ReceiptRelease or MovementKind.SupplierReturn => [BinKind.Damaged],
         _ => [],
     };
 
@@ -45,6 +46,7 @@ internal static class MovementRules
         MovementKind.ConditionChange => [BinKind.Shelf, BinKind.Incoming, BinKind.Damaged],
         MovementKind.MarkDamaged => [BinKind.Damaged],
         MovementKind.Reserve => [BinKind.Reserved],
+        MovementKind.GoodsReceipt or MovementKind.ReceiptRelease => [BinKind.Incoming, BinKind.Damaged],
         _ => [],
     };
 
@@ -53,11 +55,13 @@ internal static class MovementRules
 
     /// <summary>Whether the line makes stock out of nothing: an entry, an opening balance or a count surplus.</summary>
     public static bool CreatesStock(MovementKind kind, PostingLine line) =>
-        kind is MovementKind.Receipt or MovementKind.OpeningBalance || (kind == MovementKind.CountAdjustment && line.To is not null && line.From is null);
+        kind is MovementKind.Receipt or MovementKind.OpeningBalance or MovementKind.GoodsReceipt
+        || (kind == MovementKind.CountAdjustment && line.To is not null && line.From is null);
 
     /// <summary>Whether a line of the kind may carry a price: the cost of an entry or the sale price of a sale.</summary>
     public static bool TakesPrice(MovementKind kind) =>
-        kind is MovementKind.Receipt or MovementKind.OpeningBalance or MovementKind.Sale or MovementKind.InternalUse or MovementKind.Deliver;
+        kind is MovementKind.Receipt or MovementKind.OpeningBalance or MovementKind.GoodsReceipt or MovementKind.Sale or MovementKind.InternalUse
+            or MovementKind.Deliver;
 
     /// <summary>Whether the price of the kind is a purchase cost (otherwise it is a sale price).</summary>
     /// <remarks>The one rule is <see cref="MovementTexts.PriceIsPurchase"/>, which the reports read too (T2-01, K13).</remarks>
@@ -66,16 +70,29 @@ internal static class MovementRules
     /// <summary>The areas whose balances are tied to a document (a reservation, an order, a transfer).</summary>
     public static bool HoldsDocuments(BinKind kind) => DocumentAreas.Contains(kind);
 
+    /// <summary>The goods receipt kinds (T2-01): each names its receipt, and only they touch the goods held under it.</summary>
+    public static bool IsReceiptKind(MovementKind kind) =>
+        kind is MovementKind.GoodsReceipt or MovementKind.ReceiptRelease or MovementKind.SupplierReturn;
+
+    /// <summary>
+    /// Whether a balance in this kind of bin may carry the document for this kind: goods held in Hasarlı under a goods
+    /// receipt (T2-01, K7) are written, released and returned by the receipt kinds only, and undone by a reversal.
+    /// </summary>
+    public static bool HoldsReceiptGoods(MovementKind kind, BinKind bin, DocumentRef document) =>
+        bin == BinKind.Damaged && document.Kind == DocumentKind.GoodsReceipt && document.Id != Guid.Empty
+        && (IsReceiptKind(kind) || kind == MovementKind.Reversal);
+
     /// <summary>
     /// Where the smart pick looks when the source names no bin: shelves and Gelenler; the other areas only when the kind
-    /// takes nothing else (back from Hasarlı) or the source names a document (out of Ayrılanlar).
+    /// takes nothing else (back from Hasarlı) or the source names a document (out of Ayrılanlar, or the goods a receipt
+    /// holds in Hasarlı).
     /// </summary>
     public static IReadOnlyList<BinKind> AutoSourceKinds(MovementKind kind, DocumentRef document)
     {
         var sources = SourceKinds(kind);
         if (!document.IsNone)
         {
-            return [.. sources.Where(HoldsDocuments)];
+            return [.. sources.Where(k => HoldsDocuments(k) || HoldsReceiptGoods(kind, k, document))];
         }
 
         var regular = sources.Where(ShelfOrIncoming.Contains).ToList();
@@ -120,12 +137,41 @@ internal static class MovementRules
             return PostingFailure.Invalid("document", "Açılış stoğu bir açılış aktarımına bağlı olmalı.");
         }
 
+        if (IsReceiptKind(request.Kind) && (request.Document.Kind != DocumentKind.GoodsReceipt || request.Document.Id == Guid.Empty))
+        {
+            return PostingFailure.Invalid("document", "Mal kabul hareketi bir mal kabul belgesine bağlı olmalı.");
+        }
+
         for (var i = 0; i < request.Lines.Count; i++)
         {
             if (CheckLine(request.Kind, request.Lines[i], i) is { } failure)
             {
                 return failure;
             }
+
+            if (IsReceiptKind(request.Kind) && CheckReceiptLine(request.Kind, request.Document, request.Lines[i], i) is { } receiptFailure)
+            {
+                return receiptFailure;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The goods a receipt kind touches (K7, K8): the control holds goods under its own receipt only; a decision takes the
+    /// goods held under its receipt and releases them without a document.
+    /// </summary>
+    private static PostingFailure? CheckReceiptLine(MovementKind kind, DocumentRef receipt, PostingLine line, int index)
+    {
+        if (line.To is { } target && !target.Document.IsNone && (kind != MovementKind.GoodsReceipt || target.Document != receipt))
+        {
+            return PostingFailure.Invalid(PostingFailure.LineField(index, "to"), "Mal yalnız kendi mal kabul belgesinde tutulur.", index);
+        }
+
+        if (line.From is { } source && source.Document != receipt)
+        {
+            return PostingFailure.Invalid(PostingFailure.LineField(index, "from"), "Karar, mal kabul belgesinde tutulan maldan verilir.", index);
         }
 
         return null;
@@ -149,17 +195,32 @@ internal static class MovementRules
             return sameBin ? null : "Muhafaza değişikliği aynı raf ya da alanda yapılır.";
         }
 
+        // A decision on damaged goods moves them within Hasarlı, from their receipt to no document (K8); the shape rules
+        // make sure the source names the receipt and the target none.
+        if (kind == MovementKind.ReceiptRelease && from == BinKind.Damaged && to == BinKind.Damaged)
+        {
+            return null;
+        }
+
         return from is not null && to is not null && sameBin ? "Kaynak ve hedef aynı raf olamaz." : null;
     }
 
-    /// <summary>Whether a balance in this kind of bin may (or must) carry this document.</summary>
-    public static string? CheckDocument(BinKind kind, DocumentRef document) =>
+    /// <summary>
+    /// Whether a balance in this kind of bin may (or must) carry this document when <paramref name="movement"/> writes it:
+    /// the document areas need one; Hasarlı takes a goods receipt for the receipt kinds (<see cref="HoldsReceiptGoods"/>);
+    /// the rest take none.
+    /// </summary>
+    public static string? CheckDocument(MovementKind movement, BinKind kind, DocumentRef document) =>
         HoldsDocuments(kind) switch
         {
             true when document.IsNone || document.Id == Guid.Empty => $"{AreaName(kind)} alanındaki mal bir belgeye bağlı olmalı.",
-            false when !document.IsNone => "Raflardaki, Gelenler'deki ve Hasarlı'daki mal bir belgeye bağlanmaz.",
+            false when movement == MovementKind.GoodsReceipt && kind == BinKind.Damaged && !HoldsReceiptGoods(movement, kind, document) =>
+                "Mal kabulde Hasarlı'ya alınan mal, karar verilene kadar mal kabul belgesine bağlı kalır.",
+            false when !document.IsNone && !HoldsReceiptGoods(movement, kind, document) => UntiedMessage,
             _ => null,
         };
+
+    public const string UntiedMessage = "Raflardaki, Gelenler'deki ve Hasarlı'daki mal bir belgeye bağlanmaz.";
 
     /// <summary>The kind's name as the screens and reports say it (one list, <see cref="MovementTexts"/>).</summary>
     public static string KindName(MovementKind kind) => System.Enum.IsDefined(kind) ? MovementTexts.KindName(kind) : "Hareket";

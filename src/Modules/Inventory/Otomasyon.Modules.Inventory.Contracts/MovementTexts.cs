@@ -34,6 +34,9 @@ public static class MovementTexts
         MovementKind.Deliver => "Teslim",
         MovementKind.CountAdjustment => "Sayım farkı",
         MovementKind.Reversal => "Ters hareket",
+        MovementKind.GoodsReceipt => "Mal kabul",
+        MovementKind.ReceiptRelease => "Mal kabul kararı",
+        MovementKind.SupplierReturn => "Tedarikçiye iade",
         _ => kind.ToString(),
     };
 
@@ -132,7 +135,7 @@ public static class MovementTexts
     /// The one list (T2-01, K13): the engine's <c>MovementRules.PriceIsCost</c> reads it, so a kind whose price is a cost is
     /// added here only. The price of a purchase line is per entered unit; the batch keeps its cost per base unit.
     /// </remarks>
-    public static bool PriceIsPurchase(MovementKind kind) => kind is MovementKind.Receipt or MovementKind.OpeningBalance;
+    public static bool PriceIsPurchase(MovementKind kind) => kind is MovementKind.Receipt or MovementKind.OpeningBalance or MovementKind.GoodsReceipt;
 
     /// <summary>Whether a line's price is what the goods were sold for (a sale, an internal use, a delivery): the sale price (K2).</summary>
     public static bool PriceIsSale(MovementKind kind) => kind is MovementKind.Sale or MovementKind.InternalUse or MovementKind.Deliver;

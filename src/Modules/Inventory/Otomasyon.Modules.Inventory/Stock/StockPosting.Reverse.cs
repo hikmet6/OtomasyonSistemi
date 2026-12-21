@@ -14,9 +14,10 @@ internal sealed partial class StockPosting
     /// Posts the reverse of a movement: every line with its source and target swapped, the same batch, condition and
     /// document, so the balances return to where they were. The same rules hold (no balance below zero, no goods into an
     /// inactive bin, none out of a counted one); when the goods have moved on since, nothing is written and the worker
-    /// corrects that first. The original lines stay as they are.
+    /// corrects that first. The original lines stay as they are. A document step runs in the same transaction.
     /// </summary>
-    public async Task<PostingOutcome> ReverseAsync(Guid movementId, string? reason, PostingActor actor, CancellationToken cancellationToken = default)
+    public async Task<PostingOutcome> ReverseAsync(
+        Guid movementId, string? reason, PostingActor actor, CancellationToken cancellationToken = default, PostingDocumentHeader? document = null)
     {
         if (string.IsNullOrWhiteSpace(reason))
         {
@@ -71,7 +72,7 @@ internal sealed partial class StockPosting
             BranchId = branchId, Bins = bins, Conditions = [], Lines = [], Kind = MovementKind.Reversal,
         };
         var header = new MovementHeader(
-            MovementKind.Reversal, reason.Trim(), null, original.PartyId, new DocumentRef(original.DocumentKind, original.DocumentId), null, null, movementId);
+            MovementKind.Reversal, reason.Trim(), null, original.PartyId, new DocumentRef(original.DocumentKind, original.DocumentId), null, null, movementId, document);
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
 
         var outcome = await WriteAsync(

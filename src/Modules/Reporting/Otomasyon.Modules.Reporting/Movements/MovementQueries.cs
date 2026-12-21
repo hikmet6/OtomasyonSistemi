@@ -122,7 +122,7 @@ internal sealed class MovementQueries(
         var (skip, take) = query.Page();
         var found = await db.Movements
             .Where(m => m.MovementId == id)
-            .Select(m => new { m.BranchId, m.Kind, m.ReversedByMovementId, m.LineCount })
+            .Select(m => new { m.BranchId, m.Kind, m.DocumentKind, m.ReversedByMovementId, m.LineCount })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new ReportRefusedException(StatusCodes.Status404NotFound, NotFoundMessage, "id");
         var scope = await access.ScopeAsync(null, cancellationToken);
@@ -137,7 +137,9 @@ internal sealed class MovementQueries(
             .Skip(skip)
             .Take(take)
             .ToListAsync(cancellationToken);
+        // A goods receipt movement is undone from its receipt, which keeps the document in step (T2-01, K9).
         var canReverse = found.Kind != MovementKind.Reversal
+            && found.DocumentKind != DocumentKind.GoodsReceipt
             && found.ReversedByMovementId is null
             && found.BranchId is { } branch
             && await permissions.HasAsync(InventoryPermissions.MovementsReverse, cancellationToken)

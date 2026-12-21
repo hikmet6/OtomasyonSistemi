@@ -133,8 +133,12 @@ internal interface IStockPosting
 {
     Task<PostingOutcome> PostAsync(PostingRequest request, PostingActor actor, CancellationToken cancellationToken = default);
 
-    /// <summary>Posts the reverse of a movement, line by line; a movement is reversed once, a reversal never.</summary>
-    Task<PostingOutcome> ReverseAsync(Guid movementId, string? reason, PostingActor actor, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Posts the reverse of a movement, line by line; a movement is reversed once, a reversal never. <paramref name="document"/>
+    /// is the document step written in the same transaction (a goods receipt cancelled or a decision undone, T2-01 K9).
+    /// </summary>
+    Task<PostingOutcome> ReverseAsync(
+        Guid movementId, string? reason, PostingActor actor, CancellationToken cancellationToken = default, PostingDocumentHeader? document = null);
 }
 
 /// <summary>What happened, for the hooks run after a posting commits (17: live updates).</summary>
