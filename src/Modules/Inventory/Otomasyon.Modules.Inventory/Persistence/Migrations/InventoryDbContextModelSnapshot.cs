@@ -25,6 +25,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
             modelBuilder.HasSequence("CountCodes", "inventory");
 
+            modelBuilder.HasSequence("PutawayCodes", "inventory");
+
             modelBuilder.HasSequence("ReceiptCodes", "inventory");
 
             modelBuilder.HasSequence("ReservationCodes", "inventory");
@@ -95,6 +97,10 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasDatabaseName("IX_Batches_ProductId_Fingerprint");
 
                     b.HasIndex("ProductId", "ReceiptDate");
+
+                    b.HasIndex("SourceDocumentKind", "SourceDocumentId")
+                        .HasDatabaseName("IX_Batches_SourceDocument")
+                        .HasFilter("[SourceDocumentKind] <> 0");
 
                     b.ToTable("Batches", "inventory", t =>
                         {
@@ -618,6 +624,119 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.PutawayList", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte?>("CloseKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<string>("CloseReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("SourceDocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("SourceDocumentKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId", "ClosedAt");
+
+                    b.HasIndex("CompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("IX_PutawayLists_CompanyId_Code");
+
+                    b.HasIndex("SourceDocumentKind", "SourceDocumentId")
+                        .HasFilter("[SourceDocumentKind] <> 0");
+
+                    b.ToTable("PutawayLists", "inventory");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.PutawayListLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ConditionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ListId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("PlannedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("SuggestedBinId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConditionId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("SuggestedBinId");
+
+                    b.HasIndex("ListId", "ProductId", "ConditionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_PutawayListLines_ListId_ProductId_ConditionId");
+
+                    b.ToTable("PutawayListLines", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_PutawayListLines_Quantity", "[PlannedQuantity] > 0");
+                        });
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.Reservation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1120,6 +1239,26 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasForeignKey("ReceiptId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.PutawayListLine", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.StorageCondition", null)
+                        .WithMany()
+                        .HasForeignKey("ConditionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.PutawayList", null)
+                        .WithMany()
+                        .HasForeignKey("ListId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Bin", null)
+                        .WithMany()
+                        .HasForeignKey("SuggestedBinId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.StockMovementLine", b =>
