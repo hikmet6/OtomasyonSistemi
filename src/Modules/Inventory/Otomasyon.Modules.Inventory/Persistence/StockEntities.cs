@@ -88,6 +88,40 @@ internal sealed class Batch : IAuditable
 }
 
 /// <summary>
+/// A write of a batch's purchase price after it came in (Fiyat düzeltmesi, T2-01 K10, owner ruling S2). The batch and the
+/// ledger never change (ADR 0007); the price that stands is the correction with the highest <see cref="Sequence"/>, else
+/// <see cref="Batch.UnitCost"/>. Per base unit, like the batch. Only added: never changed or deleted.
+/// </summary>
+internal sealed class BatchCostCorrection
+{
+    public Guid Id { get; set; }
+
+    public Guid CompanyId { get; set; }
+
+    public Guid BatchId { get; set; }
+
+    /// <summary>1 for the first write of the batch, then one more each time; unique per batch.</summary>
+    public int Sequence { get; set; }
+
+    public decimal UnitCost { get; set; }
+
+    public string Currency { get; set; } = "TRY";
+
+    public decimal? Rate { get; set; }
+
+    /// <summary>The price this write replaced; empty when the batch had none.</summary>
+    public decimal? PreviousUnitCost { get; set; }
+
+    public string? PreviousCurrency { get; set; }
+
+    public decimal? PreviousRate { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid? CreatedBy { get; set; }
+}
+
+/// <summary>
 /// A balance (Bakiye): how much of a product's batch, in one storage condition (and tied to one document in the
 /// document areas), lies in a bin. Written only by the stock posting with single conditional statements (ADR 0007); a
 /// balance that reaches zero stays as a row.

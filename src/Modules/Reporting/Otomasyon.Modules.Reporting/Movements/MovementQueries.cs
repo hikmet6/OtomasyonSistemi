@@ -473,6 +473,7 @@ internal sealed class MovementQueries(
                 l.ReversedByMovementId)
             {
                 BrandName = card is null ? null : brands.GetValueOrDefault(card.BrandId),
+                BatchId = l.BatchId,
                 PurchasePrice = priced && seesCost && MovementTexts.PriceIsPurchase(l.Kind) ? Price(l.UnitPrice, l.PriceCurrency, l.PriceRate) : null,
                 SalePrice = priced && seesPrice && MovementTexts.PriceIsSale(l.Kind) ? Price(l.UnitPrice, l.PriceCurrency, l.PriceRate) : null,
                 UnitCost = priced && seesCost ? Price(l.BatchUnitCost, l.BatchCostCurrency, l.BatchCostRate) : null,

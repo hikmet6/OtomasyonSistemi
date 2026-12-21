@@ -67,6 +67,17 @@ public sealed class BatchFingerprintTests
     public void Another_product_is_another_batch() =>
         Assert.NotEqual(Of(), BatchFingerprint.Compute(Guid.NewGuid(), Date, null, Supplier, DocumentRef.None, null, null, null));
 
+    [Fact]
+    public void The_next_generation_after_a_price_correction_is_another_batch_and_stays_the_same()
+    {
+        var first = Of(cost: 10m);
+
+        Assert.Equal(first, BatchFingerprint.Generation(first, 1));
+        Assert.NotEqual(first, BatchFingerprint.Generation(first, 2));
+        Assert.NotEqual(BatchFingerprint.Generation(first, 2), BatchFingerprint.Generation(first, 3));
+        Assert.Equal(BatchFingerprint.Generation(first, 2), BatchFingerprint.Generation(Of(cost: 10m), 2));
+    }
+
     private static byte[] Of(
         DateOnly? date = null, string? lot = null, Guid? supplier = null, bool noSupplier = false, DocumentRef document = default, decimal? cost = null,
         string? currency = null, decimal? rate = null) =>

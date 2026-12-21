@@ -29,6 +29,14 @@ internal static class BatchFingerprint
         return SHA256.HashData(Encoding.UTF8.GetBytes(text));
     }
 
+    /// <summary>
+    /// The fingerprint of the next batch of the same goods (2, 3, …) once the batch of <paramref name="fingerprint"/> has had
+    /// its price corrected (T2-01, K11): new goods entered at the old price must not disappear under the correction.
+    /// Generation 1 is the fingerprint itself.
+    /// </summary>
+    public static byte[] Generation(byte[] fingerprint, int generation) =>
+        generation <= 1 ? fingerprint : SHA256.HashData(Encoding.UTF8.GetBytes(Convert.ToHexString(fingerprint) + "#" + generation.ToString(CultureInfo.InvariantCulture)));
+
     /// <summary>A lot number as stored: trimmed, in invariant capitals; null when blank.</summary>
     public static string? NormalizeLot(string? lotNo) => string.IsNullOrWhiteSpace(lotNo) ? null : lotNo.Trim().ToUpperInvariant();
 

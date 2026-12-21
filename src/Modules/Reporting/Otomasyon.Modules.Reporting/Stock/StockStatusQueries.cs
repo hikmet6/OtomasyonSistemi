@@ -143,6 +143,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
             b.Quantity)
         {
             BrandName = b.BrandName,
+            BatchId = b.BatchId,
             UnitCost = seesCost && b.UnitCost is { } cost
                 ? new ReportPrice(cost, string.IsNullOrEmpty(b.CostCurrency) ? DefaultCurrency : b.CostCurrency, b.CostRate)
                 : null,

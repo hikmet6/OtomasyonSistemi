@@ -40,6 +40,11 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public const string BatchesTrigger = "TR_Batches_Immutable";
 
+    public const string CostCorrectionsTrigger = "TR_BatchCostCorrections_Immutable";
+
+    /// <summary>One correction per batch and sequence: two writes from the same price, one of them conflicts (T2-01, K10).</summary>
+    public const string CostCorrectionSequenceIndex = "IX_BatchCostCorrections_BatchId_Sequence";
+
     /// <summary>One reason name per company and scope.</summary>
     public const string ReasonNameIndex = "IX_StockReasons_CompanyId_Scope_SearchKey";
 
@@ -63,6 +68,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<StorageCondition> StorageConditions => Set<StorageCondition>();
 
     public DbSet<Batch> Batches => Set<Batch>();
+
+    public DbSet<BatchCostCorrection> BatchCostCorrections => Set<BatchCostCorrection>();
 
     public DbSet<StockQuant> StockQuants => Set<StockQuant>();
 
@@ -231,6 +238,25 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             batch.ToTable(t => t.HasTrigger(BatchesTrigger));
         });
 
+        builder.Entity<BatchCostCorrection>(correction =>
+        {
+            correction.HasKey(c => c.Id);
+            correction.Property(c => c.Id).ValueGeneratedNever();
+            correction.Property(c => c.UnitCost).HasPrecision(18, 4);
+            correction.Property(c => c.Currency).HasMaxLength(3).IsFixedLength().IsUnicode(false).IsRequired();
+            correction.Property(c => c.Rate).HasPrecision(18, 6);
+            correction.Property(c => c.PreviousUnitCost).HasPrecision(18, 4);
+            correction.Property(c => c.PreviousCurrency).HasMaxLength(3).IsFixedLength().IsUnicode(false);
+            correction.Property(c => c.PreviousRate).HasPrecision(18, 6);
+            correction.HasOne<Batch>().WithMany().HasForeignKey(c => c.BatchId).OnDelete(DeleteBehavior.Restrict);
+            correction.HasIndex(c => new { c.BatchId, c.Sequence }).IsUnique().HasDatabaseName(CostCorrectionSequenceIndex);
+            correction.ToTable(t =>
+            {
+                t.HasTrigger(CostCorrectionsTrigger);
+                t.HasCheckConstraint("CK_BatchCostCorrections_Values", "[Sequence] > 0 AND [UnitCost] >= 0");
+            });
+        });
+
         builder.Entity<StockQuant>(quant =>
         {
             quant.HasKey(q => q.Id);
@@ -327,6 +353,11 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             if (entry.Entity is Batch && entry.State is EntityState.Modified or EntityState.Deleted)
             {
                 throw new InvalidOperationException("A batch cannot be changed or deleted; its supplier, date and cost are the trace.");
+            }
+
+            if (entry.Entity is BatchCostCorrection && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new InvalidOperationException("A cost correction cannot be changed or deleted; write a new one instead.");
             }
         }
     }

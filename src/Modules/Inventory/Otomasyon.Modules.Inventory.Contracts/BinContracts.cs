@@ -163,6 +163,12 @@ public static class InventoryPermissions
     /// <summary>The purchase cost of batches and entry lines; without it a cost sent with an entry is ignored.</summary>
     public const string CostView = "Inventory.Cost.View";
 
+    /// <summary>
+    /// T2-01, K10 (owner ruling S2): changes a batch's purchase price that was already written; no starting role, so the
+    /// administrator only. Filling an empty price once needs only <see cref="CostView"/>.
+    /// </summary>
+    public const string CostChange = "Inventory.Cost.Change";
+
     /// <summary>The sale price (list price and line price); the same key the catalog checks for the list price.</summary>
     public const string PriceView = "Inventory.Price.View";
 

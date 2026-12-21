@@ -191,7 +191,9 @@ internal sealed partial class StockPosting
 
     /// <summary>
     /// Finds the batch of every new-stock line by its fingerprint, opening the missing ones (in fingerprint order). A batch
-    /// opened by a concurrent posting meanwhile is read back instead.
+    /// opened by a concurrent posting meanwhile is read back instead. A batch whose price was corrected takes no more goods
+    /// (T2-01, K11): the line goes to the next generation of the fingerprint, found or opened the same way. The answer maps
+    /// each plan's own key to its batch.
     /// </summary>
     private async Task<Dictionary<string, Guid>> EnsureBatchesAsync(
         Guid companyId, PostingActor actor, IReadOnlyList<PlannedLine> lines, CancellationToken cancellationToken)
@@ -206,47 +208,66 @@ internal sealed partial class StockPosting
         var productIds = plans.Select(p => p.ProductId).Distinct().ToList();
         for (var round = 0; ; round++)
         {
+            var existing = new Dictionary<string, (Guid Id, bool Corrected)>(StringComparer.Ordinal);
             foreach (var chunk in productIds.Chunk(1000))
             {
-                var existing = await db.Batches.AsNoTracking()
+                var batches = await db.Batches.AsNoTracking()
                     .Where(b => chunk.Contains(b.ProductId))
-                    .Select(b => new { b.Id, b.Fingerprint })
+                    .Select(b => new { b.Id, b.Fingerprint, Corrected = db.BatchCostCorrections.Any(c => c.BatchId == b.Id) })
                     .ToListAsync(cancellationToken);
-                foreach (var batch in existing)
+                foreach (var batch in batches)
                 {
-                    found[Convert.ToHexString(batch.Fingerprint)] = batch.Id;
+                    existing[Convert.ToHexString(batch.Fingerprint)] = (batch.Id, batch.Corrected);
                 }
             }
 
-            var missing = plans.Where(p => !found.ContainsKey(p.Key)).ToList();
+            var missing = new List<(NewBatchPlan Plan, byte[] Fingerprint)>();
+            foreach (var plan in plans)
+            {
+                var fingerprint = plan.Fingerprint;
+                for (var generation = 2; existing.TryGetValue(Convert.ToHexString(fingerprint), out var corrected) && corrected.Corrected; generation++)
+                {
+                    fingerprint = BatchFingerprint.Generation(plan.Fingerprint, generation);
+                }
+
+                if (existing.TryGetValue(Convert.ToHexString(fingerprint), out var match))
+                {
+                    found[plan.Key] = match.Id;
+                }
+                else
+                {
+                    missing.Add((plan, fingerprint));
+                }
+            }
+
             if (missing.Count == 0)
             {
                 return found;
             }
 
-            var created = missing.Select(p => new Batch
+            var created = missing.OrderBy(m => Convert.ToHexString(m.Fingerprint), StringComparer.Ordinal).Select(m => (m.Plan, Batch: new Batch
             {
                 Id = Guid.CreateVersion7(),
                 CompanyId = companyId,
-                ProductId = p.ProductId,
-                ReceiptDate = p.ReceiptDate,
-                LotNo = p.LotNo,
-                SupplierId = p.SupplierId,
-                SourceDocumentKind = p.Source.Kind,
-                SourceDocumentId = p.Source.Id,
-                UnitCost = p.Cost?.UnitPrice,
-                CostCurrency = p.Cost?.Currency,
-                CostRate = p.Cost?.Rate,
-                Fingerprint = p.Fingerprint,
+                ProductId = m.Plan.ProductId,
+                ReceiptDate = m.Plan.ReceiptDate,
+                LotNo = m.Plan.LotNo,
+                SupplierId = m.Plan.SupplierId,
+                SourceDocumentKind = m.Plan.Source.Kind,
+                SourceDocumentId = m.Plan.Source.Id,
+                UnitCost = m.Plan.Cost?.UnitPrice,
+                CostCurrency = m.Plan.Cost?.Currency,
+                CostRate = m.Plan.Cost?.Rate,
+                Fingerprint = m.Fingerprint,
                 CreatedBy = actor.UserId,
-            }).ToList();
-            db.Batches.AddRange(created);
+            })).ToList();
+            db.Batches.AddRange(created.Select(c => c.Batch));
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
-                foreach (var batch in created)
+                foreach (var (plan, batch) in created)
                 {
-                    found[Convert.ToHexString(batch.Fingerprint)] = batch.Id;
+                    found[plan.Key] = batch.Id;
                     db.Entry(batch).State = EntityState.Detached;
                 }
 
@@ -254,7 +275,7 @@ internal sealed partial class StockPosting
             }
             catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, InventoryDbContext.BatchFingerprintIndex))
             {
-                foreach (var batch in created)
+                foreach (var (_, batch) in created)
                 {
                     db.Entry(batch).State = EntityState.Detached;
                 }

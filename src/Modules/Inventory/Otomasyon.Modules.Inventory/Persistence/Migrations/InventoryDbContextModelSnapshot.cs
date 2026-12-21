@@ -18,7 +18,7 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("inventory")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -97,6 +97,71 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.ToTable("Batches", "inventory", t =>
                         {
                             t.HasTrigger("TR_Batches_Immutable");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.BatchCostCorrection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .IsUnicode(false)
+                        .HasColumnType("char(3)")
+                        .IsFixedLength();
+
+                    b.Property<string>("PreviousCurrency")
+                        .HasMaxLength(3)
+                        .IsUnicode(false)
+                        .HasColumnType("char(3)")
+                        .IsFixedLength();
+
+                    b.Property<decimal?>("PreviousRate")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<decimal?>("PreviousUnitCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal?>("Rate")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("UnitCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_BatchCostCorrections_BatchId_Sequence");
+
+                    b.ToTable("BatchCostCorrections", "inventory", t =>
+                        {
+                            t.HasTrigger("TR_BatchCostCorrections_Immutable");
+
+                            t.HasCheckConstraint("CK_BatchCostCorrections_Values", "[Sequence] > 0 AND [UnitCost] >= 0");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
@@ -752,6 +817,15 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_StorageConditions_Priority", "[Priority] BETWEEN 1 AND 99");
                         });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.BatchCostCorrection", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Batch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CountLine", b =>

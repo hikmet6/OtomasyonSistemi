@@ -38,6 +38,7 @@ public static class InventoryModule
         services.AddScoped<Operations.StockOperations>();
         services.AddScoped<Operations.ReservationService>();
         services.AddScoped<Counts.CountService>();
+        services.AddScoped<Costs.CostService>();
         services.AddScoped<StockPicker>();
         services.AddScoped<IStockPosting, StockPosting>();
         services.AddScoped<IStockPostedHandler, StockLiveHandler>();
@@ -71,6 +72,10 @@ public static class InventoryModule
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.CostView, "Stok", "Alış Maliyeti", "Görüntüle",
             "Partilerin ve giriş satırlarının alış fiyatını görür ve girer; izin yoksa girilen maliyet yok sayılır"));
+        // T2-01, K10 (owner ruling S2): an empty price is filled once with Cost.View; changing a written one is this, administrator only.
+        services.AddSingleton(new PermissionDefinition(
+            InventoryPermissions.CostChange, "Stok", "Alış Maliyeti", "Değiştir",
+            "Girilmiş bir partinin alış fiyatını değiştirir (her değişiklik kim, ne zaman ve eski değerle saklanır)"));
 
         // Issue 11: one permission per operation (ADR 0004), on every channel at first; Roller narrows them per channel.
         string[] manager = [StartingRoles.BranchManager];
@@ -153,6 +158,7 @@ public static class InventoryModule
         Operations.ReservationEndpoints.Map(api);
         Operations.MovementReversalEndpoints.Map(api);
         Counts.CountEndpoints.Map(api);
+        Costs.CostEndpoints.Map(api);
 
         // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).
         if (api.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())

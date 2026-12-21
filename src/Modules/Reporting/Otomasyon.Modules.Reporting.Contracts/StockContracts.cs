@@ -57,6 +57,9 @@ public sealed record StockBalanceRow(
     string? DocumentLink,
     decimal Quantity)
 {
+    /// <summary>The balance's batch: the price dialog of Stok Durumu writes its purchase price (T2-01, K10).</summary>
+    public Guid BatchId { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReportPrice? UnitCost { get; init; }
 
