@@ -79,7 +79,14 @@
                     <MudTd DataLabel="Lot">@(context.LotNo ?? MovementTexts.None)</MudTd>
                     @if (costs)
                     {
-                        <MudTd DataLabel="Alış fiyatı">@ReportTexts.Price(context.PurchasePrice)</MudTd>
+                        <MudTd DataLabel="Alış fiyatı">
+                            @ReportTexts.Price(context.PurchasePrice)
+                            @if (context.BatchId != Guid.Empty)
+                            {
+                                @* Fiyat düzeltmesi (T2-01, K10): the line's batch price and its history. *@
+                                <MudIconButton Icon="@Icons.Material.Filled.PriceChange" Size="Size.Small" aria-label="Parti fiyatı" OnClick="() => CostAsync(context)" />
+                            }
+                        </MudTd>
                     }
                     @if (prices)
                     {
@@ -165,6 +172,18 @@
         else
         {
             error = result.ErrorText;
+        }
+    }
+
+    /// <summary>Opens the line's batch price (T2-01, K10); a written price reads the movement again.</summary>
+    private async Task CostAsync(MovementLineRow line)
+    {
+        var dialog = await Dialogs.ShowAsync<BatchCostDialog>($"Alış fiyatı · {line.InternalCode}",
+            new DialogParameters { ["BatchId"] = line.BatchId, ["BaseUnit"] = line.BaseUnit },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync(detail!.Header.Id);
         }
     }
 

@@ -155,6 +155,9 @@ public sealed record ReceiptLineDetail(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? Rate { get; init; }
+
+    /// <summary>The batch the control opened for this line (its price is corrected there, K10); empty before the control.</summary>
+    public Guid? BatchId { get; init; }
 }
 
 /// <summary>A discrepancy of a controlled receipt (K8): what, how much, where it stands, who decided and returned it.</summary>

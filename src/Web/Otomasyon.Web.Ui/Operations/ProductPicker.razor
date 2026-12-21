@@ -85,6 +85,10 @@ else
     [Parameter]
     public Guid? BranchId { get; set; }
 
+    /// <summary>The text typed or scanned while no card is chosen (a receipt line offers it to "Yeni kart", T2-01).</summary>
+    [Parameter]
+    public EventCallback<string> TextChanged { get; set; }
+
     [Parameter]
     public string Placeholder { get; set; } = "Ürün: kod, ad ya da barkod";
 
@@ -104,6 +108,7 @@ else
     private async Task SearchAsync(string value)
     {
         text = value;
+        await TextChanged.InvokeAsync(value);
         message = null;
         if (value.Trim().Length < 2)
         {
@@ -137,6 +142,7 @@ else
     private async Task EnterAsync(string value)
     {
         text = value;
+        await TextChanged.InvokeAsync(value);
         if (value.Trim().Length == 0)
         {
             return;

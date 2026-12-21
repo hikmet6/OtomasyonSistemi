@@ -82,14 +82,19 @@ else
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@session.Lookups.ConditionName(row.ConditionId)</MudChip>
                         <MudText Typo="Typo.caption">Giriş @OperationTexts.Date(row.ReceiptDate)</MudText>
                         <MudText Typo="Typo.body2"><b>@SearchNames.Number(row.Quantity)</b></MudText>
+                        @if (row.Document.Kind == DocumentKind.GoodsReceipt)
+                        {
+                            @* Held under a goods receipt until its discrepancy is decided (T2-01, K7): decided on the receipt's page. *@
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Href="@($"/mal-kabul/{row.Document.Id}")">@(row.DocumentCode ?? "Mal kabul") · karar bekliyor</MudChip>
+                        }
                     </MudStack>
                 </div>
                 <div class="search-row-side">
-                    @if (canWaste)
+                    @if (canWaste && row.Document.Kind != DocumentKind.GoodsReceipt)
                     {
                         <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" Class="op-action ma-1" OnClick="() => OpenAsync(row, AreaAction.Waste)">Fire yaz</MudButton>
                     }
-                    @if (canRestore)
+                    @if (canRestore && row.Document.Kind != DocumentKind.GoodsReceipt)
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Class="op-action ma-1" OnClick="() => OpenAsync(row, AreaAction.Restore)">Rafa geri al</MudButton>
                     }

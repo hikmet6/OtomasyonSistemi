@@ -1,0 +1,92 @@
+@inject IReceiptsClient Receipts
+
+@* Yeni mal kabul (T2-01, K1): the location, the supplier, the arrival day (today when left empty) and the supplier's
+   document number. Nothing moves yet: the lines are counted on the receipt's page and the stock is posted by the control. *@
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudSelect T="Guid?" @bind-Value="branchId" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter"
+                           Error="@(Field("branchId") is not null)" ErrorText="@Field("branchId")">
+                    @foreach (var branch in Branches)
+                    {
+                        <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12">
+                <PartyPicker Role="@PartyRoles.Supplier" Label="Tedarikçi" @bind-Value="supplier" Error="@Field("supplierId")" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="arrival" Label="Geliş tarihi" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                               HelperText="Boş bırakılırsa bugün" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               Error="@(Field("arrivalDate") is not null)" ErrorText="@Field("arrivalDate")" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string" @bind-Value="externalNo" Label="İrsaliye / fatura no" MaxLength="ReceiptLimits.ExternalNoLength"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("externalNo") is not null)" ErrorText="@Field("externalNo")" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField T="string" @bind-Value="note" Label="Not" Lines="2" MaxLength="ReceiptLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Error="@(Field("note") is not null)" ErrorText="@Field("note")" />
+            </MudItem>
+        </MudGrid>
+        @if (failure is not null && failure.Fields.Count == 0)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@failure.ErrorText</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || branchId is null || supplier is null)" OnClick="SendAsync">Mal kabulü aç</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The locations the user may operate at.</summary>
+    [Parameter]
+    public IReadOnlyList<BinBranchSummary> Branches { get; set; } = [];
+
+    [Parameter]
+    public Guid? BranchId { get; set; }
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private Guid? branchId;
+    private PartyListItem? supplier;
+    private DateTime? arrival;
+    private string? externalNo;
+    private string? note;
+    private ApiResult? failure;
+    private bool busy;
+
+    private string? Field(string name) => OperationTexts.FieldError(failure, name);
+
+    protected override void OnInitialized() => branchId = BranchId;
+
+    private async Task SendAsync()
+    {
+        if (busy || branchId is not { } branch)
+        {
+            return;
+        }
+
+        busy = true;
+        failure = null;
+        var body = new OpenReceiptRequest(null, branch, supplier?.Id, arrival is { } day ? DateOnly.FromDateTime(day) : null,
+            string.IsNullOrWhiteSpace(externalNo) ? null : externalNo.Trim(), string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        var result = await Receipts.OpenAsync(body with { IdempotencyKey = keys.KeyFor(body) });
+        busy = false;
+        if (result.Succeeded)
+        {
+            keys.Succeeded();
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

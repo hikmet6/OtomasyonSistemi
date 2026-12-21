@@ -1,0 +1,10 @@
+@* A receipt's state as a coloured chip (T2-01): the same words the API gives (ReceiptTexts). *@
+<MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@ReceiptPageTexts.StateColor(Status, Text)">@Text</MudChip>
+
+@code {
+    [Parameter, EditorRequired]
+    public ReceiptStatus Status { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = string.Empty;
+}

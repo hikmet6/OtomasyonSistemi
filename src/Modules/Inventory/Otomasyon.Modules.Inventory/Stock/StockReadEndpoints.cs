@@ -62,6 +62,9 @@ internal static class StockReadEndpoints
             where q.BinId == binId && q.Quantity > 0
             select new { q.ProductId, q.BatchId, b.ReceiptDate, q.ConditionId, q.Quantity, q.DocumentKind, q.DocumentId })
             .ToListAsync(cancellationToken);
+        var receiptIds = balances.Where(b => b.DocumentKind == DocumentKind.GoodsReceipt).Select(b => b.DocumentId).Distinct().ToList();
+        var receiptCodes = receiptIds.Count == 0 ? [] : await db.GoodsReceipts.AsNoTracking()
+            .Where(r => receiptIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Code, cancellationToken);
         var products = await catalog.FindManyAsync([.. balances.Select(b => b.ProductId).Distinct()], cancellationToken);
         var rows = balances
             .Where(b => products.ContainsKey(b.ProductId))
@@ -70,7 +73,10 @@ internal static class StockReadEndpoints
                 var product = products[b.ProductId];
                 return new BinContentRow(
                     b.ProductId, product.InternalCode, product.Designation, product.BaseUnitId, b.BatchId, b.ReceiptDate, b.ConditionId, b.Quantity,
-                    new DocumentRef(b.DocumentKind, b.DocumentId));
+                    new DocumentRef(b.DocumentKind, b.DocumentId))
+                {
+                    DocumentCode = b.DocumentKind == DocumentKind.GoodsReceipt ? receiptCodes.GetValueOrDefault(b.DocumentId) : null,
+                };
             })
             .OrderBy(r => r.InternalCode, StringComparer.Ordinal).ThenBy(r => r.ReceiptDate).ThenBy(r => r.BatchId)
             .ToList();

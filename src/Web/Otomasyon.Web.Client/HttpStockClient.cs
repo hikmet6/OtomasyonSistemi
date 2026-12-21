@@ -16,4 +16,10 @@ internal sealed class HttpStockClient(HttpClient http) : IStockClient
 
     public Task<ApiResult<BinContents>> GetBinContentsAsync(Guid binId, int skip, int take, CancellationToken cancellationToken = default) =>
         api.GetAsync<BinContents>($"api/stock/bins/{binId}/contents?skip={skip}&take={take}", cancellationToken);
+
+    public Task<ApiResult<BatchCostDetail>> GetBatchCostAsync(Guid batchId) =>
+        api.GetAsync<BatchCostDetail>($"api/stock/batches/{batchId}/cost", notFound: "Parti bulunamadı.");
+
+    public Task<ApiResult<BatchCostDetail>> SetBatchCostAsync(Guid batchId, SetBatchCostRequest request) =>
+        api.SendAsync<BatchCostDetail>(HttpMethod.Post, $"api/stock/batches/{batchId}/cost", request);
 }

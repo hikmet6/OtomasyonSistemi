@@ -1,0 +1,329 @@
+@page "/mal-kabul"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReceivingView)]
+@inject IReceiptsClient Receipts
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject IDialogService Dialogs
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Gelenler & Mal Kabul (T2-01, K16): the receipts at the locations the user may see, open ones first; Liste a row per
+   receipt, Ayrıntılı Liste a row per line. "Yeni mal kabul" for Kabul et; the stock moves only when the control is
+   finished on the receipt's page. *@
+<PageTitle>Gelenler &amp; Mal Kabul</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+        <MudText Typo="Typo.h4">Gelenler &amp; Mal Kabul</MudText>
+        <MudSpacer />
+        <ListModeSwitch Detailed="detailed" DetailedChanged="ModeChangedAsync" />
+        <ExcelExportButton Key="@(detailed ? "mal-kabul-kalemleri" : "mal-kabuller")" Permission="@InventoryPermissions.ReceivingExport" Query="ExportQuery" />
+        @if (auth.User.HasPermission(InventoryPermissions.ReceivingPerform))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenNewAsync">Yeni mal kabul</MudButton>
+        }
+    </MudStack>
+
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4" md="3">
+            <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       AnchorOrigin="Origin.BottomCenter">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+                @foreach (var branch in branches)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="8" md="3">
+            <PartyPicker Role="@PartyRoles.Supplier" Label="Tedarikçi" IncludeInactive="true" Value="supplier" ValueChanged="SupplierChangedAsync" />
+        </MudItem>
+        <MudItem xs="6" sm="3" md="2">
+            <MudDatePicker Date="from" DateChanged="FromChangedAsync" Label="Geliş (başlangıç)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
+                           Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="6" sm="3" md="2">
+            <MudDatePicker Date="to" DateChanged="ToChangedAsync" Label="Geliş (bitiş)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
+                           Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="12" sm="6" md="2">
+            <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="Belge no" Placeholder="MK- ya da fatura no" Clearable="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+        </MudItem>
+        <MudItem xs="12" sm="6" md="4">
+            <ProductPicker Value="product" ValueChanged="ProductChangedAsync" Placeholder="Ürün (isteğe bağlı)" />
+        </MudItem>
+    </MudGrid>
+
+    <MudChipSet T="ReceiptState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
+                CheckMark="false" Class="mb-2">
+        <MudChip T="ReceiptState" Value="ReceiptState.Open" Color="Color.Primary" Class="search-facet">Açık</MudChip>
+        <MudChip T="ReceiptState" Value="ReceiptState.Awaiting" Color="Color.Warning" Class="search-facet">Kontrol bekleyen@(summary is { } s1 ? $" ({s1.AwaitingControl})" : string.Empty)</MudChip>
+        <MudChip T="ReceiptState" Value="ReceiptState.Discrepancy" Color="Color.Error" Class="search-facet">Uyuşmazlıklı</MudChip>
+        <MudChip T="ReceiptState" Value="ReceiptState.Closed" Class="search-facet">Kapanan</MudChip>
+        <MudChip T="ReceiptState" Value="ReceiptState.Cancelled" Class="search-facet">İptal</MudChip>
+        <MudChip T="ReceiptState" Value="ReceiptState.All" Class="search-facet">Tümü</MudChip>
+    </MudChipSet>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+
+    @if (!detailed)
+    {
+        <MudTable Items="rows" Loading="loading" Hover="true" Dense="true" T="ReceiptRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+                  OnRowClick="args => Open(args.Item!.Id)" RowClass="search-stock">
+            <HeaderContent>
+                <MudTh>Kod</MudTh>
+                <MudTh>Tedarikçi</MudTh>
+                <MudTh>Belge no</MudTh>
+                <MudTh>Lokasyon</MudTh>
+                <MudTh>Geliş</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh>Satır</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Kod"><b>@context.Code</b></MudTd>
+                <MudTd DataLabel="Tedarikçi">@context.SupplierName</MudTd>
+                <MudTd DataLabel="Belge no">@(context.ExternalNo ?? MovementTexts.None)</MudTd>
+                <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+                <MudTd DataLabel="Geliş">@OperationTexts.Date(context.ArrivalDate)</MudTd>
+                <MudTd DataLabel="Durum"><ReceiptStateChip Status="context.Status" Text="@context.StateText" /></MudTd>
+                <MudTd DataLabel="Satır">@context.LineCount@(context.OpenDiscrepancies > 0 ? $" · {context.OpenDiscrepancies} uyuşmazlık" : string.Empty)</MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>Bu süzgece uyan mal kabul yok.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    }
+    else
+    {
+        <MudTable Items="lines" Loading="loading" Hover="true" Dense="true" T="ReceiptLineRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+                  OnRowClick="args => Open(args.Item!.ReceiptId)" RowClass="search-stock">
+            <HeaderContent>
+                <MudTh>Kod</MudTh>
+                <MudTh>Tedarikçi</MudTh>
+                <MudTh>Geliş</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh>Ürün</MudTh>
+                <MudTh>Muhafaza / lot</MudTh>
+                <MudTh>Belge</MudTh>
+                <MudTh>Sağlam</MudTh>
+                <MudTh>Hasarlı</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Kod"><b>@context.ReceiptCode</b> <span class="mud-text-secondary">@context.LineNo. satır</span></MudTd>
+                <MudTd DataLabel="Tedarikçi">@context.SupplierName</MudTd>
+                <MudTd DataLabel="Geliş">@OperationTexts.Date(context.ArrivalDate)</MudTd>
+                <MudTd DataLabel="Durum">@context.StateText</MudTd>
+                <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+                <MudTd DataLabel="Muhafaza / lot">@(context.ConditionName ?? MovementTexts.None)@(context.LotNo is { Length: > 0 } lot ? " · " + lot : string.Empty)</MudTd>
+                <MudTd DataLabel="Belge">@SearchNames.Number(context.DocumentQuantity) @context.BaseUnit</MudTd>
+                <MudTd DataLabel="Sağlam">@(context.CountedSound is { } sound ? SearchNames.Number(sound) : ReceiptPageTexts.NotCounted)</MudTd>
+                <MudTd DataLabel="Hasarlı">@(context.CountedDamaged is { } damaged ? SearchNames.Number(damaged) : ReceiptPageTexts.NotCounted)</MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>Bu süzgece uyan satır yok.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    }
+    @if (Shown < total)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@Shown / @total)</MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    /// <summary>The state to open at (<c>?durum=kontrol-bekleyen</c>, from Bekleyen İşler); an unknown name is ignored.</summary>
+    [SupplyParameterFromQuery(Name = "durum")]
+    public string? Durum { get; set; }
+
+    private const int PageSize = 50;
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private PartyListItem? supplier;
+    private DateTime? from;
+    private DateTime? to;
+    private string? text;
+    private ProductStockForm? product;
+    private ReceiptState state = ReceiptState.Open;
+    private bool detailed;
+    private List<ReceiptRow> rows = [];
+    private List<ReceiptLineRow> lines = [];
+    private int total;
+    private ReceiptSummary? summary;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private string? appliedDurum;
+    private bool initialized;
+    private LiveRefresher? live;
+
+    private int Shown => detailed ? lines.Count : rows.Count;
+
+    private ReceiptListQuery Query(int skip) => new(
+        state, branchId, supplier?.Id, Day(from), Day(to), product?.ProductId, text, skip, PageSize);
+
+    private static DateOnly? Day(DateTime? value) => value is { } date ? DateOnly.FromDateTime(date) : null;
+
+    /// <summary>The list's current filters for "Excel'e aktar".</summary>
+    private string? ExportQuery() => ExcelQuery.Of(
+        ("state", ReceiptStates.ApiName(state)), ("branchId", branchId), ("supplierId", supplier?.Id), ("from", Day(from)), ("to", Day(to)),
+        ("productId", product?.ProductId), ("q", text));
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A receipt opened, counted, controlled, decided on or cancelled anywhere (K15).
+        live = new LiveRefresher(Live, [LiveTopic.Receiving], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+        state = ReceiptStates.FromAddress(Durum) ?? ReceiptState.Open;
+        appliedDurum = Durum;
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+        initialized = true;
+    }
+
+    /// <summary>A link to another state while the page is open (Bekleyen İşler) switches the list to it.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (initialized && Durum != appliedDurum)
+        {
+            appliedDurum = Durum;
+            state = ReceiptStates.FromAddress(Durum) ?? ReceiptState.Open;
+            await LoadAsync();
+        }
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task SupplierChangedAsync(PartyListItem? value)
+    {
+        supplier = value;
+        await LoadAsync();
+    }
+
+    private async Task FromChangedAsync(DateTime? value)
+    {
+        from = value;
+        await LoadAsync();
+    }
+
+    private async Task ToChangedAsync(DateTime? value)
+    {
+        to = value;
+        await LoadAsync();
+    }
+
+    private async Task TextChangedAsync(string? value)
+    {
+        text = value;
+        await LoadAsync();
+    }
+
+    private async Task ProductChangedAsync(ProductStockForm? value)
+    {
+        product = value;
+        await LoadAsync();
+    }
+
+    private async Task ModeChangedAsync(bool value)
+    {
+        detailed = value;
+        await LoadAsync();
+    }
+
+    private async Task StateChangedAsync(ReceiptState value)
+    {
+        state = value;
+        appliedDurum = ReceiptStates.AddressName(value);
+        Navigation.NavigateTo($"/mal-kabul?durum={appliedDurum}", replace: true);
+        await LoadAsync();
+    }
+
+    /// <summary>The first page and the counts; an answer overtaken by a newer filter is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        var summaryCall = Receipts.GetSummaryAsync(branchId);
+        await ReadPageAsync(0, mine, replace: true);
+        var counts = await summaryCall;
+        if (mine == generation)
+        {
+            summary = counts.Value ?? summary;
+        }
+    }
+
+    private async Task ReadPageAsync(int skip, int mine, bool replace)
+    {
+        if (detailed)
+        {
+            var page = await Receipts.ListLinesAsync(Query(skip));
+            if (mine != generation)
+            {
+                return;
+            }
+
+            error = page.Succeeded ? null : page.ErrorText;
+            lines = page.Succeeded ? [.. replace ? [] : lines, .. page.Value!.Items] : replace ? [] : lines;
+            total = page.Value?.Total ?? total;
+        }
+        else
+        {
+            var page = await Receipts.ListAsync(Query(skip));
+            if (mine != generation)
+            {
+                return;
+            }
+
+            error = page.Succeeded ? null : page.ErrorText;
+            rows = page.Succeeded ? [.. replace ? [] : rows, .. page.Value!.Items] : replace ? [] : rows;
+            total = page.Value?.Total ?? total;
+        }
+
+        loading = false;
+    }
+
+    /// <summary>The live read: the first page again under the same filters, unless more pages are shown (they stay as they are).</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        if (loading || Shown > PageSize)
+        {
+            return;
+        }
+
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task MoreAsync()
+    {
+        loading = true;
+        await ReadPageAsync(Shown, generation, replace: false);
+    }
+
+    private void Open(Guid id) => Navigation.NavigateTo($"/mal-kabul/{id}");
+
+    private async Task OpenNewAsync()
+    {
+        var operable = branches.Where(b => b.CanOperate).ToList();
+        var dialog = await Dialogs.ShowAsync<OpenReceiptDialog>("Yeni mal kabul",
+            new DialogParameters { ["Branches"] = operable, ["BranchId"] = branchId is { } chosen && operable.Any(b => b.BranchId == chosen) ? chosen : operable.FirstOrDefault()?.BranchId },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false, Data: ReceiptDetail opened })
+        {
+            Open(opened.Id);
+        }
+    }
+}

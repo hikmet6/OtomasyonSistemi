@@ -17,4 +17,10 @@ public interface IStockClient
 
     /// <summary>A page of what a bin or area holds, by internal code and then receipt date.</summary>
     Task<ApiResult<BinContents>> GetBinContentsAsync(Guid binId, int skip, int take, CancellationToken cancellationToken = default);
+
+    /// <summary>A batch's purchase price as it stands, with its corrections (T2-01, K10); <c>Inventory.Cost.View</c>.</summary>
+    Task<ApiResult<BatchCostDetail>> GetBatchCostAsync(Guid batchId);
+
+    /// <summary>Fills or corrects a batch's purchase price per base unit; the batch and the ledger stay as they are.</summary>
+    Task<ApiResult<BatchCostDetail>> SetBatchCostAsync(Guid batchId, SetBatchCostRequest request);
 }

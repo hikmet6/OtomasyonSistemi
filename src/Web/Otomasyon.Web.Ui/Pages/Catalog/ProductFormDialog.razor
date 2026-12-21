@@ -318,6 +318,10 @@
     [Parameter]
     public bool CanSeeEquivalence { get; set; }
 
+    /// <summary>For a new card: the text searched or scanned where it was missing, offered as the full code (T2-01).</summary>
+    [Parameter]
+    public string? SuggestedDesignation { get; set; }
+
     /// <summary>Whether the user holds the party details or manage permission, so the supplier search also matches tax numbers.</summary>
     [Parameter]
     public bool CanSeePartyDetails { get; set; }
@@ -400,6 +404,11 @@
             altCodes.AddRange(product.AltCodes.Select(a => new AltRow { Code = a.Code, Kind = a.Kind }));
             unitRows.AddRange(product.Units.Select(u => new UnitRow { UnitId = u.UnitId, Factor = u.Factor }));
             levelRows.AddRange(product.LocationLevels.Select(l => new LevelRow { BranchId = l.BranchId, Min = l.Min, Max = l.Max }));
+        }
+        else if (!string.IsNullOrWhiteSpace(SuggestedDesignation))
+        {
+            // A card opened from a receipt line (T2-01): what was searched or scanned is offered as the full code.
+            designation = SuggestedDesignation.Trim().ToUpperInvariant();
         }
 
         await LoadBaseCodesAsync();
@@ -596,14 +605,15 @@
             [.. levelRows.Where(r => r.BranchId is not null).Select(r => new LocationLevel(r.BranchId!.Value, r.Min, r.Max))],
             Product?.RowVersion);
 
-        ApiResult result = Product is null
+        var result = Product is null
             ? await Client.CreateProductAsync(request)
             : await Client.UpdateProductAsync(Product.Id, request);
         busy = false;
 
         if (result.Succeeded)
         {
-            MudDialog.Close(DialogResult.Ok(true));
+            // The saved card: a receipt line picks a card it just created (T2-01); the card list only reads again.
+            MudDialog.Close(DialogResult.Ok(result.Value!));
         }
         else
         {

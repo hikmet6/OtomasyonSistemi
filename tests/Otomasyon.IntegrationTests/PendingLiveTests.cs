@@ -20,7 +20,7 @@ public sealed class PendingLiveTests
     private static readonly string[] Everything =
     [
         InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove,
-        IdentityPermissions.DevicesView, CatalogPermissions.EquivalenceView,
+        IdentityPermissions.DevicesView, CatalogPermissions.EquivalenceView, InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform,
     ];
 
     private readonly ManualTimeProvider clock = new();
@@ -37,7 +37,8 @@ public sealed class PendingLiveTests
             Fake.Of<IReservationsClient>((_, _) => Answer("reservations", ApiResult<ReservationSummary>.Success(new(1, 1)))),
             Fake.Of<ICountsClient>((_, _) => Answer("counts", ApiResult<CountSummary>.Success(new(1, 1, 0)))),
             Fake.Of<IIdentityAdminClient>((_, _) => Answer("devices", ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success([]))),
-            Fake.Of<IEquivalenceClient>((_, _) => Answer("affixes", ApiResult<IReadOnlyList<UndefinedAffix>>.Success([]))));
+            Fake.Of<IEquivalenceClient>((_, _) => Answer("affixes", ApiResult<IReadOnlyList<UndefinedAffix>>.Success([]))),
+            Fake.Of<IReceiptsClient>((_, _) => Answer("receipts", ApiResult<ReceiptSummary>.Success(new(1, 1)))));
         pendingLive = new PendingLive(live, pending, clock);
     }
 
@@ -63,10 +64,10 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(1));
         await pending.Idle();
 
-        Assert.Equal(["affixes", "counts", "devices", "reservations"], endpoints.Order());
+        Assert.Equal(["affixes", "counts", "devices", "receipts", "reservations"], endpoints.Order());
         clock.Advance(TimeSpan.FromSeconds(5));
         await pending.Idle();
-        Assert.Equal(4, endpoints.Count);
+        Assert.Equal(5, endpoints.Count);
     }
 
     [Fact]
@@ -107,7 +108,7 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(1));
         await pending.Idle();
 
-        Assert.Equal(4, endpoints.Count);
+        Assert.Equal(5, endpoints.Count);
     }
 
     [Fact]
@@ -134,7 +135,7 @@ public sealed class PendingLiveTests
         pendingLive.Detach();
         pendingLive.Detach();
 
-        Assert.Equal([LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog], PendingLive.Topics);
+        Assert.Equal([LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog, LiveTopic.Receiving], PendingLive.Topics);
     }
 
     private async Task<object> Answer(string endpoint, object result)

@@ -1,0 +1,267 @@
+@inject IReceiptsClient Receipts
+@inject IStockOperationsClient Operations
+@inject ICatalogClient Catalog
+@inject IDialogService Dialogs
+
+@* A receipt line (T2-01, K3..K5): the product, what the supplier's document says, and what was counted, sound and
+   damaged, in the card's base unit. The storage condition and the lot only where the card keeps them; the purchase price
+   only for whoever may see it (Inventory.Price.View is not enough: Inventory.Cost.View, K10). Saved while the receipt
+   waits for its control; the stock moves only when the control is finished. *@
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                @if (Line is null)
+                {
+                    <ProductPicker Value="product" ValueChanged="ProductChanged" TextChanged="t => searched = t" BranchId="Receipt.BranchId" AutoFocus="true" Error="@Field("productId")" />
+                    @if (product is null && mayCreateCards)
+                    {
+                        @* K14: the card missing from the catalogue is opened here by whoever manages cards; the others ask the administrator. *@
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.AddCircleOutline" Class="mt-1" Disabled="busy" OnClick="NewCardAsync">Yeni kart</MudButton>
+                    }
+                }
+                else
+                {
+                    <MudText><b>@Line.Designation</b> <span class="mud-text-secondary">@Line.InternalCode</span></MudText>
+                }
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudNumericField T="decimal?" @bind-Value="documentQuantity" Label="@($"Belgedeki miktar{UnitSuffix}")" Min="0" HideSpinButtons="true"
+                                 Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                                 Error="@(Field("documentQuantity") is not null)" ErrorText="@Field("documentQuantity")" />
+            </MudItem>
+            <MudItem xs="6" sm="4">
+                <MudNumericField T="decimal?" @bind-Value="countedSound" Label="Sayılan sağlam" Min="0" HideSpinButtons="true" Clearable="true"
+                                 Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                                 Error="@(Field("countedSound") is not null)" ErrorText="@Field("countedSound")" />
+            </MudItem>
+            <MudItem xs="6" sm="4">
+                <MudNumericField T="decimal?" @bind-Value="countedDamaged" Label="Sayılan hasarlı" Min="0" HideSpinButtons="true" Clearable="true"
+                                 Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                                 Error="@(Field("countedDamaged") is not null)" ErrorText="@Field("countedDamaged")" />
+            </MudItem>
+            @if (form is { TracksStorageCondition: true })
+            {
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid?" @bind-Value="conditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter"
+                               Error="@(Field("conditionId") is not null)" ErrorText="@Field("conditionId")">
+                        @foreach (var condition in Conditions.Where(c => c.IsActive || c.Id == conditionId))
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            }
+            @if (form is { AllowsLotNumber: true })
+            {
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" @bind-Value="lotNo" Label="Lot no" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Error="@(Field("lotNo") is not null)" ErrorText="@Field("lotNo")" />
+                </MudItem>
+            }
+            @if (Receipt.ShowsPrice)
+            {
+                <MudItem xs="12" sm="5">
+                    <MudNumericField T="decimal?" @bind-Value="unitPrice" Label="@OperationTexts.PurchasePriceLabel(form?.BaseUnitName ?? Line?.BaseUnit ?? string.Empty)"
+                                     Min="0" HideSpinButtons="true" Clearable="true" Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     HelperText="Boş bırakılabilir; sonra parti fiyatından girilir" Error="@(Field("unitPrice") is not null)" ErrorText="@Field("unitPrice")" />
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+                        @foreach (var currencyCode in OperationTexts.Currencies)
+                        {
+                            <MudSelectItem T="string" Value="@currencyCode">@currencyCode</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                @if (currency != "TRY")
+                {
+                    <MudItem xs="6" sm="4">
+                        <MudNumericField T="decimal?" @bind-Value="rate" Label="Kur" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")" />
+                    </MudItem>
+                }
+            }
+        </MudGrid>
+        @if (Difference is { } difference)
+        {
+            <MudText Typo="Typo.caption" Class="mt-2 d-block">@difference</MudText>
+        }
+        @if (failure is not null && OtherErrors.Count > 0)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@string.Join(" ", OtherErrors)</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || ProductId is null || documentQuantity is null)" OnClick="SendAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ReceiptDetail Receipt { get; set; } = null!;
+
+    /// <summary>The line to change; empty for a new one.</summary>
+    [Parameter]
+    public ReceiptLineDetail? Line { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<StorageConditionInfo> Conditions { get; set; } = [];
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private static readonly string[] fields = ["productId", "documentQuantity", "countedSound", "countedDamaged", "conditionId", "lotNo", "unitPrice", "rate"];
+
+    private readonly Guid newLineId = Guid.CreateVersion7();
+    private ProductStockForm? product;
+    private ProductStockForm? form;
+    private decimal? documentQuantity;
+    private decimal? countedSound;
+    private decimal? countedDamaged;
+    private Guid? conditionId;
+    private string? lotNo;
+    private decimal? unitPrice;
+    private string currency = "TRY";
+    private decimal? rate;
+    private ApiResult? failure;
+    private bool busy;
+    private bool mayCreateCards;
+    private bool mayCreatePrices;
+    private string? searched;
+
+    private Guid? ProductId => Line?.ProductId ?? product?.ProductId;
+
+    private string UnitSuffix => (form?.BaseUnitName ?? Line?.BaseUnit) is { Length: > 0 } unit ? $" ({unit})" : string.Empty;
+
+    private string? Field(string name) => OperationTexts.FieldError(failure, name);
+
+    private List<string> OtherErrors => failure is null ? [] : failure.Fields.Count == 0
+        ? [failure.ErrorText]
+        : [.. failure.Fields.Where(f => !fields.Contains(f.Key)).SelectMany(f => f.Value)];
+
+    /// <summary>What the control will make of these counts: a short, an excess or a damaged part (K6).</summary>
+    private string? Difference
+    {
+        get
+        {
+            if (documentQuantity is not { } expected || countedSound is not { } sound || countedDamaged is not { } damaged)
+            {
+                return null;
+            }
+
+            var parts = new List<string>();
+            var counted = sound + damaged;
+            if (counted < expected)
+            {
+                parts.Add($"{SearchNames.Number(expected - counted)} eksik");
+            }
+            else if (counted > expected)
+            {
+                parts.Add($"{SearchNames.Number(counted - expected)} fazla");
+            }
+
+            if (damaged > 0)
+            {
+                parts.Add($"{SearchNames.Number(damaged)} hasarlı");
+            }
+
+            return parts.Count == 0 ? "Belgeyle aynı: uyuşmazlık yok." : $"Kontrolde uyuşmazlık açılır: {string.Join(", ", parts)}.";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        mayCreateCards = user.HasPermission(CatalogPermissions.ProductsManage);
+        mayCreatePrices = user.HasPermission(CatalogPermissions.PriceView);
+        if (Line is { } line)
+        {
+            documentQuantity = line.DocumentQuantity;
+            countedSound = line.CountedSound;
+            countedDamaged = line.CountedDamaged;
+            conditionId = line.ConditionId;
+            lotNo = line.LotNo;
+            unitPrice = line.UnitPrice;
+            currency = line.Currency ?? "TRY";
+            rate = line.Rate;
+            var read = await Operations.GetFormAsync(line.ProductId);
+            form = read.Value;
+        }
+    }
+
+    private void ProductChanged(ProductStockForm? value)
+    {
+        product = value;
+        form = value;
+        conditionId = value is { TracksStorageCondition: true } ? Conditions.FirstOrDefault(c => c.IsDefault)?.Id : null;
+        if (value is not { AllowsLotNumber: true })
+        {
+            lotNo = null;
+        }
+    }
+
+    /// <summary>Opens the card form with what was searched as its full code; the saved card is chosen for this line.</summary>
+    private async Task NewCardAsync()
+    {
+        busy = true;
+        var categories = Catalog.GetCategoriesAsync();
+        var brands = Catalog.GetBrandsAsync();
+        var units = Catalog.GetUnitsAsync();
+        await Task.WhenAll(categories, brands, units);
+        busy = false;
+        var dialog = await Dialogs.ShowAsync<Otomasyon.Web.Ui.Pages.Catalog.ProductFormDialog>("Yeni kart", new DialogParameters
+        {
+            ["Categories"] = categories.Result.Value ?? [],
+            ["Brands"] = brands.Result.Value ?? [],
+            ["Units"] = units.Result.Value ?? [],
+            ["CanSeePrice"] = mayCreatePrices,
+            ["SuggestedDesignation"] = searched,
+        }, new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: ProductSummary created })
+        {
+            var read = await Operations.GetFormAsync(created.Id);
+            if (read.Succeeded)
+            {
+                ProductChanged(read.Value);
+            }
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        if (busy || ProductId is not { } productId || documentQuantity is not { } expected)
+        {
+            return;
+        }
+
+        busy = true;
+        failure = null;
+        var priced = Receipt.ShowsPrice && unitPrice is not null;
+        var request = new SaveReceiptLineRequest(
+            productId,
+            expected,
+            form is { TracksStorageCondition: true } ? conditionId : null,
+            string.IsNullOrWhiteSpace(lotNo) ? null : lotNo.Trim(),
+            countedSound,
+            countedDamaged,
+            priced ? unitPrice : null,
+            priced ? currency : null,
+            priced && currency != "TRY" ? rate : null,
+            Line?.Version);
+        var result = await Receipts.SaveLineAsync(Receipt.Id, Line?.LineId ?? newLineId, request);
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

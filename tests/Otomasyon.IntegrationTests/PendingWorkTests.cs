@@ -44,6 +44,8 @@ public sealed class PendingWorkTests
         { "sayim-bayat", [InventoryPermissions.CountsView], "counts" },
         { "cihaz-onay", [IdentityPermissions.DevicesView], "devices" },
         { "tanimsiz-ek", [CatalogPermissions.EquivalenceView], "affixes" },
+        { "mal-kabul-kontrol", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform], "receipts" },
+        { "uyusmazlik-acik", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingApprove], "receipts" },
     };
 
     [Theory]
@@ -64,6 +66,21 @@ public sealed class PendingWorkTests
             await without.UseAsync(p => p != left && permissions.Contains(p), Depo);
             Assert.DoesNotContain(without.Rows, r => r.Source.Key == key);
         }
+    }
+
+    [Fact]
+    public async Task The_receipt_rows_share_one_summary_for_the_chosen_location()
+    {
+        var world = new World { Receipts = new(AwaitingControl: 2, OpenDiscrepancies: 3) };
+        var pending = world.Pending();
+        string[] granted = [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform, InventoryPermissions.ReceivingApprove];
+
+        await pending.UseAsync(granted.Contains, Depo);
+
+        Assert.Equal(["receipts"], world.Endpoints);
+        Assert.Equal([("mal-kabul-kontrol", 2, PendingRoutes.AwaitingReceipts), ("uyusmazlik-acik", 3, PendingRoutes.Discrepancies)],
+            pending.Rows.Select(r => (r.Source.Key, r.Count, r.Source.Route)));
+        Assert.Equal(5, pending.Total);
     }
 
     [Fact]
@@ -363,6 +380,8 @@ public sealed class PendingWorkTests
 
         public Func<Guid?, CountSummary>? CountsFor { get; set; }
 
+        public ReceiptSummary Receipts { get; set; } = new(1, 1);
+
         public int PendingDevices { get; set; }
 
         public int UndefinedAffixes { get; set; }
@@ -391,7 +410,7 @@ public sealed class PendingWorkTests
 
         public PendingWork Pending() =>
             new(Fake.Of<IReservationsClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
-                Fake.Of<IEquivalenceClient>(Affixes));
+                Fake.Of<IEquivalenceClient>(Affixes), Fake.Of<IReceiptsClient>(Receipt));
 
         private async Task<object> Reservation(string method, object?[] args)
         {
@@ -444,6 +463,15 @@ public sealed class PendingWorkTests
                 Device(DeviceStatus.Revoked),
             ];
             return ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success(devices);
+        }
+
+        private async Task<object> Receipt(string method, object?[] args)
+        {
+            Assert.Equal(nameof(IReceiptsClient.GetSummaryAsync), method);
+            Endpoints.Add("receipts");
+            Calls++;
+            await Task.Yield();
+            return ApiResult<ReceiptSummary>.Success(Receipts);
         }
 
         private async Task<object> Affixes(string method, object?[] args)

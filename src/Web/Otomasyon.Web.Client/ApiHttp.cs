@@ -113,6 +113,26 @@ internal sealed class ApiHttp(HttpClient http)
         }
     }
 
+    /// <summary>A DELETE answered with what remains (a document without the deleted line).</summary>
+    public async Task<ApiResult<T>> DeleteAsync<T>(string url)
+    {
+        try
+        {
+            using var response = await http.DeleteAsync(url);
+            if (!response.IsSuccessStatusCode)
+            {
+                return ApiResult<T>.Failed(await FailureAsync(response));
+            }
+
+            var value = await response.Content.ReadFromJsonAsync<T>();
+            return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
+        }
+        catch (Exception exception) when (IsConnectionLost(exception))
+        {
+            return ApiResult<T>.Failed(NoAnswer);
+        }
+    }
+
     /// <summary>A file the API answers with (GET, or POST of <paramref name="content"/>): its name from Content-Disposition and its bytes.</summary>
     public async Task<ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>> FileAsync(string url, HttpContent? content = null, string fallbackName = "dosya.xlsx")
     {

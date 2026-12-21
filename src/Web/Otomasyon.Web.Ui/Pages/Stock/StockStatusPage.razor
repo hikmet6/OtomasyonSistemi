@@ -9,6 +9,7 @@
 @inject LocationPreference Location
 @inject NavigationManager Navigation
 @inject LiveUpdates Live
+@inject IDialogService Dialogs
 
 @* Stok Durumu (issue 15): Liste is a card at a location with the special areas as columns (the same numbers as Ürün
    Ara, K6); Ayrıntılı Liste is every balance: shelf, receipt date, lot, condition, document. A row opens the card's
@@ -131,6 +132,7 @@
             <MudTh>Ayrılanlar</MudTh>
             <MudTh>Hasarlı</MudTh>
             <MudTh>Yoldaki</MudTh>
+            <MudTh>Kontrolde</MudTh>
             <MudTh>Muhafaza</MudTh>
         </HeaderContent>
         <RowTemplate>
@@ -143,6 +145,7 @@
             <MudTd DataLabel="Ayrılanlar">@SearchNames.Number(context.Reserved)</MudTd>
             <MudTd DataLabel="Hasarlı">@SearchNames.Number(context.Damaged)</MudTd>
             <MudTd DataLabel="Yoldaki">@SearchNames.Number(context.InTransit)</MudTd>
+            <MudTd DataLabel="Kontrolde">@SearchNames.Number(context.InControl)</MudTd>
             <MudTd DataLabel="Muhafaza">
                 @foreach (var share in context.AvailableByCondition)
                 {
@@ -191,7 +194,10 @@ else
             <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>
             @if (costs)
             {
-                <MudTd DataLabel="Alış maliyeti">@ReportTexts.Price(context.UnitCost)</MudTd>
+                <MudTd DataLabel="Alış maliyeti">
+                    @* Fiyat düzeltmesi (T2-01, K10): the batch's price and its history; the dialog says who may write. *@
+                    <span @onclick:stopPropagation="true"><MudLink Typo="Typo.body2" OnClick="() => CostAsync(context)">@(context.UnitCost is null ? "fiyat gir" : ReportTexts.Price(context.UnitCost))</MudLink></span>
+                </MudTd>
             }
         </RowTemplate>
         <NoRecordsContent>
@@ -368,6 +374,18 @@ else
         if (mayOpenMovements)
         {
             Navigation.NavigateTo(ReportTexts.MovementAddress(new MovementQuery(BranchId: branch, ProductId: card)));
+        }
+    }
+
+    /// <summary>Opens the batch's price (T2-01, K10); a written price reads the list again.</summary>
+    private async Task CostAsync(StockBalanceRow row)
+    {
+        var dialog = await Dialogs.ShowAsync<BatchCostDialog>($"Alış fiyatı · {row.InternalCode}",
+            new DialogParameters { ["BatchId"] = row.BatchId, ["BaseUnit"] = row.BaseUnit },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
         }
     }
 

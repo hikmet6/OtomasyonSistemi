@@ -69,6 +69,10 @@ public static class ScreenCatalog
         new("muhafaza-degistir", "Muhafaza Değiştir", "/muhafaza-degistir", Icons.Material.Filled.Inventory, ScreenGroup.DepoIslemleri,
             ScreenKind.Screen, CanChangeCondition),
         new("hasarli", "Hasarlı / Bozuk", "/hasarli", Icons.Material.Filled.BrokenImage, ScreenGroup.DepoIslemleri, ScreenKind.Screen, CanDamaged),
+        new("mal-kabul", "Gelenler & Mal Kabul", "/mal-kabul", Icons.Material.Filled.MoveToInbox, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
+            has => has(InventoryPermissions.ReceivingView)),
+        new("uyusmazliklar", "Uyuşmazlıklar", "/uyusmazliklar", Icons.Material.Filled.ReportProblem, ScreenGroup.DepoIslemleri, ScreenKind.Report,
+            has => has(InventoryPermissions.ReceivingView)),
 
         // Müşteri
         new("ayrilanlar", "Ayrılanlar", "/ayrilanlar", Icons.Material.Filled.BookmarkAdded, ScreenGroup.Musteri, ScreenKind.Screen,

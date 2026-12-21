@@ -1,0 +1,58 @@
+@inject IStockOperationsClient Operations
+
+@* A reversal reason and a note (T2-01): cancelling a receipt and taking a decision back both ask for one from the
+   reversal list ("Yanlış girildi"). The page sends the request; this dialog returns the choice. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">@Explanation</MudText>
+        <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+            @foreach (var reason in reasons)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField T="string" @bind-Value="note" Label="@(Chosen?.RequiresNote == true ? "Açıklama (bu gerekçede zorunlu)" : "Açıklama")"
+                      MaxLength="@NoteRoom" Counter="@NoteRoom" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+        @if (loadError is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@loadError</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="@(!Ready)" OnClick="Choose">@Action</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>What will happen, in a sentence.</summary>
+    [Parameter]
+    public string Explanation { get; set; } = string.Empty;
+
+    /// <summary>The button's words ("Mal kabulü iptal et", "Kararı geri al").</summary>
+    [Parameter]
+    public string Action { get; set; } = "Onayla";
+
+    private List<StockReasonInfo> reasons = [];
+    private Guid? reasonId;
+    private string? note;
+    private string? loadError;
+
+    private StockReasonInfo? Chosen => reasons.FirstOrDefault(r => r.Id == reasonId);
+
+    private int NoteRoom => MovementLimits.NoteRoom(Chosen?.Name);
+
+    private bool Ready => Chosen is { } chosen && (!chosen.RequiresNote || !string.IsNullOrWhiteSpace(note)) && MovementLimits.NoteFits(chosen.Name, note);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var list = await Operations.GetReasonsAsync(StockReasonScope.Reversal);
+        reasons = list.Succeeded ? [.. list.Value!.Where(r => r.IsActive).OrderBy(r => r.SortOrder)] : [];
+        loadError = list.Succeeded ? null : list.ErrorText;
+    }
+
+    private void Choose() => MudDialog.Close(DialogResult.Ok(new ReasonChoice(reasonId!.Value, string.IsNullOrWhiteSpace(note) ? null : note.Trim())));
+}

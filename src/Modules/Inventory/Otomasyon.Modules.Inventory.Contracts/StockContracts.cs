@@ -177,9 +177,13 @@ public sealed record BinContentRow(
     DateOnly ReceiptDate,
     Guid ConditionId,
     decimal Quantity,
-    DocumentRef Document);
+    DocumentRef Document)
+{
+    /// <summary>The code of a goods receipt the goods are held under (T2-01, K7: "MK-000001 · karar bekliyor"); empty otherwise.</summary>
+    public string? DocumentCode { get; init; }
+}
 
-/// <summary>A location whose stock the caller may see (<c>GET /api/stock/branches</c>): what Ürün Ara names locations by.</summary>
+/// <summary>A location whose stock the caller may see) (<c>GET /api/stock/branches</c>): what Ürün Ara names locations by.</summary>
 public sealed record StockBranchSummary(Guid BranchId, string Code, string Name);
 
 /// <summary>A page of what a bin or area holds, ordered by internal code and then receipt date; no cost or price.</summary>

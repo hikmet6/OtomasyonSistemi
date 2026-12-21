@@ -104,6 +104,23 @@ public sealed class ReceiptControlTests(OtomasyonApiFactory factory) : IClassFix
     }
 
     [Fact]
+    public async Task Hasarli_names_the_receipt_the_goods_wait_under_and_the_line_names_its_batch()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(bearing.Id, 10, 9, 3));
+        Assert.Null(Assert.Single(receipt.Lines).BatchId);
+
+        var controlled = await world.Admin.ControlledAsync(receipt);
+
+        var held = Assert.Single(await world.QuantsAsync(bearing.Id), q => q.BinKind == BinKind.Damaged);
+        Assert.Equal(held.BatchId, Assert.Single(controlled.Lines).BatchId);
+        var contents = (await world.Admin.GetFromJsonAsync<BinContents>($"/api/stock/bins/{held.BinId}/contents", Ct))!;
+        var row = Assert.Single(contents.Rows);
+        Assert.Equal((DocumentKind.GoodsReceipt, receipt.Id, receipt.Code), (row.Document.Kind, row.Document.Id, row.DocumentCode));
+    }
+
+    [Fact]
     public async Task Nothing_came_writes_no_movement_and_opens_the_shortage()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

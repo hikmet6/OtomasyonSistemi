@@ -1,0 +1,372 @@
+@page "/mal-kabul/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReceivingView)]
+@inject IReceiptsClient Receipts
+@inject IInventoryClient Inventory
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* A goods receipt (T2-01): its header, its lines with what the document says and what was counted, "Kontrolü tamamla"
+   (the stock moves only then: sound goods into Gelenler, the rest held until decided), and the discrepancies the control
+   opened, each decided here. The buttons follow what the API says the user may do (CanPerform, CanApprove). *@
+<PageTitle>Mal kabul @detail?.Code</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/mal-kabul" Class="mb-2">Gelenler &amp; Mal Kabul</MudButton>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (detail is null && error is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (detail is { } shown)
+{
+    var awaiting = shown.Status == ReceiptStatus.AwaitingControl;
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+        <MudText Typo="Typo.h4">@shown.Code</MudText>
+        <ReceiptStateChip Status="shown.Status" Text="@shown.StateText" />
+        <MudSpacer />
+        @if (shown.ControlMovementId is not null)
+        {
+            <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.MovementsView)">
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.History" Href="@ReportTexts.DocumentMovements(DocumentKind.GoodsReceipt, shown.Code)">Hareketleri gör</MudButton>
+            </AuthorizeView>
+        }
+    </MudStack>
+
+    <MudPaper Outlined="true" Class="pa-3 mb-3">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Tedarikçi</MudText><MudText>@shown.SupplierName</MudText></MudItem>
+            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@shown.BranchCode</MudText></MudItem>
+            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Geliş</MudText><MudText>@OperationTexts.Date(shown.ArrivalDate)</MudText></MudItem>
+            <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">İrsaliye / fatura no</MudText><MudText>@(shown.ExternalNo ?? MovementTexts.None)</MudText></MudItem>
+            <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Açan</MudText><MudText>@(shown.CreatedByName ?? MovementTexts.None) · @CountTexts.Moment(shown.CreatedAt)</MudText></MudItem>
+            @if (shown.ControlledAt is { } controlled)
+            {
+                <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Kontrol eden</MudText><MudText>@(shown.ControlledByName ?? MovementTexts.None) · @CountTexts.Moment(controlled)</MudText></MudItem>
+            }
+            @if (shown.CancelledAt is { } cancelled)
+            {
+                <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">İptal eden</MudText><MudText>@(shown.CancelledByName ?? MovementTexts.None) · @CountTexts.Moment(cancelled)</MudText></MudItem>
+                <MudItem xs="12"><MudText Typo="Typo.caption">İptal gerekçesi</MudText><MudText>@(shown.CancelReason ?? MovementTexts.None)</MudText></MudItem>
+            }
+            @if (shown.Note is { Length: > 0 } text)
+            {
+                <MudItem xs="12"><MudText Typo="Typo.caption">Not</MudText><MudText>@text</MudText></MudItem>
+            }
+        </MudGrid>
+    </MudPaper>
+
+    @if (awaiting && shown.CanPerform)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+            Malı sayın ve her satıra sağlam ve hasarlı miktarı girin. "Kontrolü tamamla" stoku işler: sağlam mal Gelenler'e geçer,
+            fazla ve hasarlı kısım karar verilene kadar bekler.
+        </MudAlert>
+    }
+
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+        <MudText Typo="Typo.h6">Satırlar</MudText>
+        <MudSpacer />
+        @if (awaiting && shown.CanPerform && shown.Lines.Count < ReceiptLimits.MaxLines)
+        {
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" Class="op-action" Disabled="busy" OnClick="() => LineAsync(null)">Satır ekle</MudButton>
+        }
+    </MudStack>
+    <MudTable Items="shown.Lines" Dense="true" T="ReceiptLineDetail" Breakpoint="Breakpoint.Sm" Class="mb-3">
+        <HeaderContent>
+            <MudTh>#</MudTh>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Muhafaza / lot</MudTh>
+            <MudTh>Belge</MudTh>
+            <MudTh>Sağlam</MudTh>
+            <MudTh>Hasarlı</MudTh>
+            @if (shown.ShowsPrice)
+            {
+                <MudTh>Alış fiyatı</MudTh>
+            }
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="#">@context.LineNo</MudTd>
+            <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+            <MudTd DataLabel="Muhafaza / lot">@(context.ConditionName ?? MovementTexts.None)@(context.LotNo is { Length: > 0 } lot ? " · " + lot : string.Empty)</MudTd>
+            <MudTd DataLabel="Belge">@SearchNames.Number(context.DocumentQuantity) @context.BaseUnit</MudTd>
+            <MudTd DataLabel="Sağlam">@Counted(context.CountedSound)</MudTd>
+            <MudTd DataLabel="Hasarlı">@Counted(context.CountedDamaged)</MudTd>
+            @if (shown.ShowsPrice)
+            {
+                <MudTd DataLabel="Alış fiyatı">
+                    @(context.UnitPrice is { } price ? $"{OperationTexts.Price(price)} {context.Currency}" : MovementTexts.None)
+                    @if (!awaiting && context.BatchId is { } batch)
+                    {
+                        @* Fiyat düzeltmesi (K10): after the control the price lives on the batch. *@
+                        <MudIconButton Icon="@Icons.Material.Filled.PriceChange" Size="Size.Small" aria-label="Parti fiyatı" OnClick="() => CostAsync(batch, context)" />
+                    }
+                </MudTd>
+            }
+            <MudTd>
+                @if (awaiting && shown.CanPerform)
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Satırı düzenle" Disabled="busy" OnClick="() => LineAsync(context)" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" aria-label="Satırı sil" Disabled="busy" OnClick="() => DeleteLineAsync(context)" />
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Henüz satır yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+
+    @if (shown.Discrepancies.Count > 0)
+    {
+        <MudText Typo="Typo.h6" Class="mb-1">Uyuşmazlıklar</MudText>
+        <MudTable Items="shown.Discrepancies" Dense="true" T="ReceiptDiscrepancyDetail" Breakpoint="Breakpoint.Sm" Class="mb-3">
+            <HeaderContent>
+                <MudTh>Ürün</MudTh>
+                <MudTh>Tür</MudTh>
+                <MudTh>Miktar</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh>Karar</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+                <MudTd DataLabel="Tür">@ReceiptTexts.TypeName(context.Type)</MudTd>
+                <MudTd DataLabel="Miktar">@SearchNames.Number(context.Quantity)</MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@ReceiptPageTexts.DiscrepancyColor(context.Status)">@ReceiptTexts.StatusName(context.Status)</MudChip>
+                </MudTd>
+                <MudTd DataLabel="Karar">
+                    @if (context.DecidedAt is { } decided)
+                    {
+                        <span>@(context.DecidedByName ?? MovementTexts.None) · @CountTexts.Moment(decided)</span>
+                    }
+                    @if (context.ReturnedAt is { } returned)
+                    {
+                        <br /><span class="mud-text-secondary">Verildi: @(context.ReturnedByName ?? MovementTexts.None) · @CountTexts.Moment(returned)</span>
+                    }
+                    @if (context.Note is { Length: > 0 } note)
+                    {
+                        <br /><span class="mud-text-secondary">@note</span>
+                    }
+                </MudTd>
+                <MudTd>
+                    @if (shown.CanApprove && shown.Status == ReceiptStatus.Controlled)
+                    {
+                        @switch (context.Status)
+                        {
+                            case DiscrepancyStatus.Open:
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="busy" OnClick="() => DecideAsync(context)">Karar ver</MudButton>
+                                break;
+                            case DiscrepancyStatus.ReturnPending:
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="busy" OnClick="() => ReturnedAsync(context)">Tedarikçiye verildi</MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="busy" OnClick="() => WithdrawAsync(context)">Vazgeç</MudButton>
+                                break;
+                            case DiscrepancyStatus.Accepted:
+                            case DiscrepancyStatus.Returned:
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Disabled="busy" OnClick="() => UndoAsync(context)">Kararı geri al</MudButton>
+                                break;
+                        }
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+
+    @if (failure is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@string.Join(" ", failure.Errors.Concat(failure.Fields.Values.SelectMany(v => v)).Distinct())</MudAlert>
+    }
+
+    <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
+        @if (awaiting && shown.CanPerform)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.FactCheck"
+                       Disabled="@(busy || shown.Lines.Count == 0)" OnClick="ControlAsync">Kontrolü tamamla</MudButton>
+        }
+        @if (CanCancel(shown))
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Cancel" Disabled="busy" OnClick="CancelAsync">Mal kabulü iptal et</MudButton>
+        }
+    </MudStack>
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+
+    private ReceiptDetail? detail;
+    private IReadOnlyList<StorageConditionInfo> conditions = [];
+    private string? error;
+    private ApiResult? failure;
+    private bool busy;
+    private LiveRefresher? live;
+
+    private static string Counted(decimal? value) => value is { } counted ? SearchNames.Number(counted) : ReceiptPageTexts.NotCounted;
+
+    /// <summary>
+    /// Waiting for its control: whoever may count. Controlled and still open: whoever may approve, only while every
+    /// discrepancy is undecided (the API says why otherwise).
+    /// </summary>
+    private static bool CanCancel(ReceiptDetail shown) => shown.Status switch
+    {
+        ReceiptStatus.AwaitingControl => shown.CanPerform,
+        ReceiptStatus.Controlled => shown.CanApprove && shown.ClosedAt is null && shown.Discrepancies.All(d => d.Status == DiscrepancyStatus.Open),
+        _ => false,
+    };
+
+    // This receipt changed on any device (counted, controlled, decided, cancelled), or a reconnect asks to read again.
+    protected override void OnInitialized() =>
+        live = new LiveRefresher(Live, [LiveTopic.Receiving], s => s.Wide || s.DocumentId is null || s.DocumentId == Id, () => InvokeAsync(ReloadSilentlyAsync));
+
+    public void Dispose() => live?.Dispose();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var list = await Inventory.GetStorageConditionsAsync();
+        conditions = list.Succeeded ? list.Value! : [];
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Receipts.GetAsync(Id);
+        detail = result.Value;
+        error = result.Succeeded ? null : result.ErrorText;
+    }
+
+    private async Task ReloadSilentlyAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        var shown = Id;
+        var result = await Receipts.GetAsync(shown);
+        if (result.Succeeded && shown == Id)
+        {
+            detail = result.Value;
+            error = null;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Runs one write; the answer replaces the receipt. A refusal reads it again (someone may have changed it meanwhile).</summary>
+    private async Task RunAsync(Func<Task<ApiResult<ReceiptDetail>>> write, string done)
+    {
+        busy = true;
+        failure = null;
+        var result = await write();
+        busy = false;
+        if (result.Succeeded)
+        {
+            detail = result.Value;
+            Snackbar.Add(done, Severity.Success);
+        }
+        else
+        {
+            failure = result;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LineAsync(ReceiptLineDetail? line)
+    {
+        var dialog = await Dialogs.ShowAsync<ReceiptLineDialog>(line is null ? "Satır ekle" : $"{line.LineNo}. satır",
+            new DialogParameters { ["Receipt"] = detail, ["Line"] = line, ["Conditions"] = conditions },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false, Data: ReceiptDetail saved })
+        {
+            detail = saved;
+            failure = null;
+        }
+    }
+
+    private async Task DeleteLineAsync(ReceiptLineDetail line)
+    {
+        var sure = await Dialogs.ShowMessageBoxAsync("Satırı sil", $"{line.LineNo}. satır ({line.InternalCode}) silinsin mi?", yesText: "Sil", cancelText: "Vazgeç");
+        if (sure == true)
+        {
+            await RunAsync(() => Receipts.DeleteLineAsync(Id, line.LineId), "Satır silindi.");
+        }
+    }
+
+    private async Task ControlAsync()
+    {
+        var sure = await Dialogs.ShowMessageBoxAsync("Kontrolü tamamla",
+            "Stok işlenecek: sağlam mal Gelenler'e geçer, fazla ve hasarlı kısım karar bekler. Kontrol tamamlandıktan sonra satırlar değiştirilemez.",
+            yesText: "Kontrolü tamamla", cancelText: "Vazgeç");
+        if (sure == true)
+        {
+            await RunAsync(() => Receipts.ControlAsync(Id, new FinishControlRequest(detail!.Version)), "Kontrol tamamlandı; stok işlendi.");
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        var explanation = detail!.Status == ReceiptStatus.AwaitingControl
+            ? "Mal kabul iptal edilir; stok hiç işlenmediği için bir şey değişmez."
+            : "Kontrolün işlediği stok ters hareketle geri alınır ve mal kabul iptal edilir.";
+        var dialog = await Dialogs.ShowAsync<ReceiptReasonDialog>("Mal kabulü iptal et",
+            new DialogParameters { ["Explanation"] = explanation, ["Action"] = "İptal et" }, options);
+        if (await dialog.Result is { Canceled: false, Data: ReasonChoice choice })
+        {
+            await RunAsync(() => Receipts.CancelAsync(Id, new CancelReceiptRequest(choice.ReasonId, choice.Note)), "Mal kabul iptal edildi.");
+        }
+    }
+
+    private async Task DecideAsync(ReceiptDiscrepancyDetail discrepancy)
+    {
+        var dialog = await Dialogs.ShowAsync<DecisionDialog>("Karar ver", new DialogParameters { ["Discrepancy"] = discrepancy }, options);
+        if (await dialog.Result is { Canceled: false, Data: DecisionChoice choice })
+        {
+            await RunAsync(() => Receipts.DecideAsync(Id, discrepancy.Id, new DecideDiscrepancyRequest(choice.Decision, discrepancy.Version, choice.Note)),
+                choice.Decision == DiscrepancyDecision.Accept ? "Onaylandı." : "İade edilecek olarak işaretlendi.");
+        }
+    }
+
+    private async Task ReturnedAsync(ReceiptDiscrepancyDetail discrepancy)
+    {
+        var sure = await Dialogs.ShowMessageBoxAsync("Tedarikçiye verildi",
+            $"{SearchNames.Number(discrepancy.Quantity)} {discrepancy.InternalCode} tedarikçiye verildi olarak işlenip stoktan düşülsün mü?",
+            yesText: "Verildi", cancelText: "Vazgeç");
+        if (sure == true)
+        {
+            await RunAsync(() => Receipts.ReturnedAsync(Id, discrepancy.Id, new DiscrepancyStepRequest(discrepancy.Version)), "Tedarikçiye verildi.");
+        }
+    }
+
+    private Task WithdrawAsync(ReceiptDiscrepancyDetail discrepancy) =>
+        RunAsync(() => Receipts.WithdrawAsync(Id, discrepancy.Id, new DiscrepancyStepRequest(discrepancy.Version)), "İade kararından vazgeçildi; karar yeniden bekleniyor.");
+
+    private async Task UndoAsync(ReceiptDiscrepancyDetail discrepancy)
+    {
+        var explanation = discrepancy.MovementId is null
+            ? "Karar geri alınır ve uyuşmazlık yeniden karar bekler."
+            : "Kararın işlediği stok ters hareketle geri alınır ve uyuşmazlık yeniden karar bekler.";
+        var dialog = await Dialogs.ShowAsync<ReceiptReasonDialog>("Kararı geri al",
+            new DialogParameters { ["Explanation"] = explanation, ["Action"] = "Kararı geri al" }, options);
+        if (await dialog.Result is { Canceled: false, Data: ReasonChoice choice })
+        {
+            await RunAsync(() => Receipts.UndoAsync(Id, discrepancy.Id, new UndoDiscrepancyRequest(discrepancy.Version, choice.ReasonId, choice.Note)), "Karar geri alındı.");
+        }
+    }
+
+    private async Task CostAsync(Guid batchId, ReceiptLineDetail line)
+    {
+        var dialog = await Dialogs.ShowAsync<BatchCostDialog>($"Alış fiyatı · {line.InternalCode}",
+            new DialogParameters { ["BatchId"] = batchId, ["BaseUnit"] = line.BaseUnit }, options);
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+}

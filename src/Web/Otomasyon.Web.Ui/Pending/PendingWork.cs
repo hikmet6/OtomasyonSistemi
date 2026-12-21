@@ -55,12 +55,13 @@ public static class PendingTexts
 /// may see needs it. <see cref="BranchId"/> is the top bar's location; null asks every location the user can see.
 /// </summary>
 public sealed class PendingReads(IReservationsClient reservations, ICountsClient counts, IIdentityAdminClient identity,
-    IEquivalenceClient equivalence, Guid? branchId)
+    IEquivalenceClient equivalence, IReceiptsClient receipts, Guid? branchId)
 {
     private Task<ApiResult<ReservationSummary>>? reservationSummary;
     private Task<ApiResult<CountSummary>>? countSummary;
     private Task<ApiResult<IReadOnlyList<RegisteredDeviceSummary>>>? devices;
     private Task<ApiResult<IReadOnlyList<UndefinedAffix>>>? affixes;
+    private Task<ApiResult<ReceiptSummary>>? receiptSummary;
 
     public Guid? BranchId => branchId;
 
@@ -71,6 +72,8 @@ public sealed class PendingReads(IReservationsClient reservations, ICountsClient
     public Task<ApiResult<IReadOnlyList<RegisteredDeviceSummary>>> Devices() => devices ??= identity.GetDevicesAsync();
 
     public Task<ApiResult<IReadOnlyList<UndefinedAffix>>> UndefinedAffixes() => affixes ??= equivalence.GetUndefinedAffixesAsync();
+
+    public Task<ApiResult<ReceiptSummary>> ReceiptSummary() => receiptSummary ??= receipts.GetSummaryAsync(branchId);
 }
 
 /// <summary>
@@ -90,13 +93,16 @@ public sealed class PendingWork
     private readonly ICountsClient counts;
     private readonly IIdentityAdminClient identity;
     private readonly IEquivalenceClient equivalence;
+    private readonly IReceiptsClient receipts;
     private readonly LatestRead latest = new();
     private Func<string, bool>? has;
     private Task? running;
     private Guid? runningBranch;
 
-    public PendingWork(IReservationsClient reservations, ICountsClient counts, IIdentityAdminClient identity, IEquivalenceClient equivalence)
+    public PendingWork(
+        IReservationsClient reservations, ICountsClient counts, IIdentityAdminClient identity, IEquivalenceClient equivalence, IReceiptsClient receipts)
     {
+        this.receipts = receipts;
         this.reservations = reservations;
         this.counts = counts;
         this.identity = identity;
@@ -111,6 +117,10 @@ public sealed class PendingWork
                 s.LocksEntry ? PendingTexts.LocksShelves : null))),
         new("ayirma-suresi-dolan", "Süresi dolan ayırma", [InventoryPermissions.ReservationsView], PendingRoutes.ExpiredReservations,
             false, async reads => Map(await reads.ReservationSummary(), s => new PendingCount(s.Expired))),
+        new("mal-kabul-kontrol", "Kontrol bekleyen mal kabul", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform],
+            PendingRoutes.AwaitingReceipts, false, async reads => Map(await reads.ReceiptSummary(), s => new PendingCount(s.AwaitingControl))),
+        new("uyusmazlik-acik", "Açık uyuşmazlık", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingApprove],
+            PendingRoutes.Discrepancies, false, async reads => Map(await reads.ReceiptSummary(), s => new PendingCount(s.OpenDiscrepancies))),
         new("sayim-acik", "Açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(Math.Max(0, s.Open - s.PendingApproval)))),
         new("sayim-bayat", "24 saati geçen açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
@@ -211,7 +221,7 @@ public sealed class PendingWork
 
     private async Task ReadAsync(int turn, Guid? branchId, Func<string, bool> permissions)
     {
-        var reads = new PendingReads(reservations, counts, identity, equivalence, branchId);
+        var reads = new PendingReads(reservations, counts, identity, equivalence, receipts, branchId);
         var visible = Sources.Where(source => source.Permissions.All(permissions)).ToList();
         var answers = await Task.WhenAll(visible.Select(source => FetchAsync(source, reads)));
         if (!latest.IsLatest(turn))
@@ -273,6 +283,10 @@ public static class PendingRoutes
     public const string CountApproval = "/sayim?sekme=onay";
 
     public const string Counts = "/sayim";
+
+    public const string AwaitingReceipts = "/mal-kabul?durum=kontrol-bekleyen";
+
+    public const string Discrepancies = "/uyusmazliklar";
 
     public const string Devices = "/cihazlar";
 

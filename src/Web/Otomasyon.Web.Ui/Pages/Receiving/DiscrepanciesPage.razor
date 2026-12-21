@@ -1,0 +1,239 @@
+@page "/uyusmazliklar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReceivingView)]
+@inject IReceiptsClient Receipts
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Uyuşmazlıklar (T2-01, K14): the shorts, excesses and damaged parts the controls found, undecided ones first by
+   default; a row opens its receipt, where it is decided. The date is the receipt's arrival day. *@
+<PageTitle>Uyuşmazlıklar</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+    <MudText Typo="Typo.h4">Uyuşmazlıklar</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="uyusmazliklar" Permission="@InventoryPermissions.ReceivingExport" Query="ExportQuery" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+            @foreach (var branch in branches)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="4" md="2">
+        <MudSelect T="DiscrepancyType?" Value="type" ValueChanged="TypeChangedAsync" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter">
+            <MudSelectItem T="DiscrepancyType?" Value="@((DiscrepancyType?)null)">Tümü</MudSelectItem>
+            @foreach (var kind in Enum.GetValues<DiscrepancyType>())
+            {
+                <MudSelectItem T="DiscrepancyType?" Value="@((DiscrepancyType?)kind)">@ReceiptTexts.TypeName(kind)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="4" md="3">
+        <PartyPicker Role="@PartyRoles.Supplier" Label="Tedarikçi" IncludeInactive="true" Value="supplier" ValueChanged="SupplierChangedAsync" />
+    </MudItem>
+    <MudItem xs="6" sm="3" md="2">
+        <MudDatePicker Date="from" DateChanged="FromChangedAsync" Label="Geliş (başlangıç)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
+                       Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    <MudItem xs="6" sm="3" md="2">
+        <MudDatePicker Date="to" DateChanged="ToChangedAsync" Label="Geliş (bitiş)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
+                       Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    <MudItem xs="12" sm="6" md="4">
+        <ProductPicker Value="product" ValueChanged="ProductChangedAsync" Placeholder="Ürün (isteğe bağlı)" />
+    </MudItem>
+</MudGrid>
+
+<MudChipSet T="DiscrepancyState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
+            CheckMark="false" Class="mb-2">
+    <MudChip T="DiscrepancyState" Value="DiscrepancyState.Open" Color="Color.Error" Class="search-facet">Açık</MudChip>
+    <MudChip T="DiscrepancyState" Value="DiscrepancyState.Decided" Color="Color.Success" Class="search-facet">Karara bağlanan</MudChip>
+    <MudChip T="DiscrepancyState" Value="DiscrepancyState.All" Class="search-facet">Tümü</MudChip>
+</MudChipSet>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+
+<MudTable Items="rows" Loading="loading" Hover="true" Dense="true" T="DiscrepancyRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+          OnRowClick="args => Open(args.Item!.ReceiptId)" RowClass="search-stock">
+    <HeaderContent>
+        <MudTh>Mal kabul</MudTh>
+        <MudTh>Tedarikçi</MudTh>
+        <MudTh>Geliş</MudTh>
+        <MudTh>Ürün</MudTh>
+        <MudTh>Tür</MudTh>
+        <MudTh>Miktar</MudTh>
+        <MudTh>Durum</MudTh>
+        <MudTh>Karar</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Mal kabul"><b>@context.ReceiptCode</b> <span class="mud-text-secondary">@context.BranchCode</span></MudTd>
+        <MudTd DataLabel="Tedarikçi">@context.SupplierName</MudTd>
+        <MudTd DataLabel="Geliş">@OperationTexts.Date(context.ArrivalDate)</MudTd>
+        <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+        <MudTd DataLabel="Tür">@context.TypeName</MudTd>
+        <MudTd DataLabel="Miktar">@SearchNames.Number(context.Quantity)</MudTd>
+        <MudTd DataLabel="Durum">
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@ReceiptPageTexts.DiscrepancyColor(context.Status)">@context.StatusName</MudChip>
+        </MudTd>
+        <MudTd DataLabel="Karar">
+            @if (context.DecidedAt is { } decided)
+            {
+                <span>@(context.DecidedByName ?? MovementTexts.None) · @CountTexts.Moment(decided)</span>
+            }
+            @if (context.Note is { Length: > 0 } note)
+            {
+                <br /><span class="mud-text-secondary">@note</span>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>Bu süzgece uyan uyuşmazlık yok.</MudText>
+    </NoRecordsContent>
+</MudTable>
+@if (rows.Count < total)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@rows.Count / @total)</MudButton>
+}
+
+@code {
+    private const int PageSize = 50;
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private DiscrepancyType? type;
+    private PartyListItem? supplier;
+    private DateTime? from;
+    private DateTime? to;
+    private ProductStockForm? product;
+    private DiscrepancyState state = DiscrepancyState.Open;
+    private List<DiscrepancyRow> rows = [];
+    private int total;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private LiveRefresher? live;
+
+    private static DateOnly? Day(DateTime? value) => value is { } date ? DateOnly.FromDateTime(date) : null;
+
+    private DiscrepancyQuery Query(int skip) => new(state, branchId, type, supplier?.Id, Day(from), Day(to), product?.ProductId, skip, PageSize);
+
+    private string? ExportQuery() => ExcelQuery.Of(
+        ("state", state.ToString().ToLowerInvariant()), ("branchId", branchId), ("type", type), ("supplierId", supplier?.Id),
+        ("from", Day(from)), ("to", Day(to)), ("productId", product?.ProductId));
+
+    protected override async Task OnInitializedAsync()
+    {
+        live = new LiveRefresher(Live, [LiveTopic.Receiving], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    private void Open(Guid receiptId) => Navigation.NavigateTo($"/mal-kabul/{receiptId}");
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task TypeChangedAsync(DiscrepancyType? value)
+    {
+        type = value;
+        await LoadAsync();
+    }
+
+    private async Task SupplierChangedAsync(PartyListItem? value)
+    {
+        supplier = value;
+        await LoadAsync();
+    }
+
+    private async Task FromChangedAsync(DateTime? value)
+    {
+        from = value;
+        await LoadAsync();
+    }
+
+    private async Task ToChangedAsync(DateTime? value)
+    {
+        to = value;
+        await LoadAsync();
+    }
+
+    private async Task ProductChangedAsync(ProductStockForm? value)
+    {
+        product = value;
+        await LoadAsync();
+    }
+
+    private async Task StateChangedAsync(DiscrepancyState value)
+    {
+        state = value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        var page = await Receipts.GetDiscrepanciesAsync(Query(0));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        error = page.Succeeded ? null : page.ErrorText;
+        rows = page.Succeeded ? [.. page.Value!.Items] : [];
+        total = page.Value?.Total ?? 0;
+        loading = false;
+    }
+
+    private async Task ReloadSilentlyAsync()
+    {
+        if (loading || rows.Count > PageSize)
+        {
+            return;
+        }
+
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task MoreAsync()
+    {
+        loading = true;
+        var mine = generation;
+        var page = await Receipts.GetDiscrepanciesAsync(Query(rows.Count));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        error = page.Succeeded ? null : page.ErrorText;
+        if (page.Succeeded)
+        {
+            rows.AddRange(page.Value!.Items);
+            total = page.Value.Total;
+        }
+
+        loading = false;
+    }
+}

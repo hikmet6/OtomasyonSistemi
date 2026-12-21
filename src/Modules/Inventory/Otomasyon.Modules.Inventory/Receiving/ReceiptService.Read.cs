@@ -169,6 +169,10 @@ internal sealed partial class ReceiptService
         var canPerform = operate && await operations.MayAsync(InventoryPermissions.ReceivingPerform);
         var canApprove = operate && await operations.MayAsync(InventoryPermissions.ReceivingApprove);
         var byLine = lines.ToDictionary(l => l.Id);
+        var batches = receipt.Status == ReceiptStatus.AwaitingControl ? [] : await db.Batches.AsNoTracking()
+            .Where(b => b.SourceDocumentKind == DocumentKind.GoodsReceipt && b.SourceDocumentId == id)
+            .Select(b => new { b.Id, b.ProductId, b.LotNo })
+            .ToListAsync(cancellationToken);
         var controlMovement = await db.StockMovements.AsNoTracking()
             .Where(m => m.Kind == MovementKind.GoodsReceipt && m.DocumentKind == DocumentKind.GoodsReceipt && m.DocumentId == id)
             .Select(m => (Guid?)m.Id)
@@ -224,6 +228,7 @@ internal sealed partial class ReceiptService
                     UnitPrice = showsPrice ? l.UnitPrice : null,
                     Currency = showsPrice ? l.Currency : null,
                     Rate = showsPrice ? l.Rate : null,
+                    BatchId = batches.FirstOrDefault(b => b.ProductId == l.ProductId && b.LotNo == l.LotNo)?.Id,
                 };
             })],
             [.. discrepancies

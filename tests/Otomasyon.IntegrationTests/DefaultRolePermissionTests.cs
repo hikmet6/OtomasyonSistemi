@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Identity;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 
@@ -52,6 +53,23 @@ public sealed class DefaultRolePermissionTests(OtomasyonApiFactory factory) : IC
         var role = await RoleAsync(admin, roleName);
 
         Assert.Equal(granted, role.Permissions.Any(g => g.Key == PartiesPermissions.PartiesDetails && g.Channels == Channels.All));
+    }
+
+    [Theory]
+    [InlineData(StartingRoles.BranchManager, true, true, true)]
+    [InlineData(StartingRoles.Warehouse, true, false, false)]
+    [InlineData(StartingRoles.Sales, false, false, false)]
+    public async Task Goods_receipt_reaches_every_role_to_see_the_warehouse_to_count_and_the_branch_manager_to_decide(
+        string roleName, bool performs, bool approves, bool exports)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        var role = await RoleAsync(admin, roleName);
+
+        Assert.Contains(role.Permissions, g => g.Key == InventoryPermissions.ReceivingView);
+        Assert.Equal(performs, role.Permissions.Any(g => g.Key == InventoryPermissions.ReceivingPerform));
+        Assert.Equal(approves, role.Permissions.Any(g => g.Key == InventoryPermissions.ReceivingApprove));
+        Assert.Equal(exports, role.Permissions.Any(g => g.Key == InventoryPermissions.ReceivingExport));
     }
 
     [Fact]

@@ -88,6 +88,8 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         ("raf-tasi", [InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.StockMoveCorrect]),
         ("muhafaza-degistir", [InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.StockConditionChange]),
         ("hasarli", [InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.DamagedRestore]),
+        ("mal-kabul", [InventoryPermissions.ReceivingView]),
+        ("uyusmazliklar", [InventoryPermissions.ReceivingView]),
         ("ayrilanlar", [InventoryPermissions.ReservationsView]),
         ("cari-kartlar", [PartiesPermissions.PartiesView]),
         ("ek-kod-sozlugu", [CatalogPermissions.EquivalenceView]),
@@ -174,10 +176,10 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
     }
 
     [Fact]
-    public void The_reports_are_the_four_of_issue_15_and_12()
+    public void The_reports_are_those_of_issue_15_and_12_and_the_discrepancies_of_t2_01()
     {
         Assert.Equal(
-            ["hareketler", "raf-icerigi", "sayim-farklar", "stok-durumu"],
+            ["hareketler", "raf-icerigi", "sayim-farklar", "stok-durumu", "uyusmazliklar"],
             ScreenCatalog.All.Where(e => e.Kind == ScreenKind.Report).Select(e => e.Key).Order(StringComparer.Ordinal));
     }
 

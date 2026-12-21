@@ -1,0 +1,36 @@
+@* Karar ver (T2-01, K8): "Onayla" keeps what came (an excess or damaged part moves into stock, a short one is closed),
+   "İade edilecek" sends it back to the supplier (not for a short: nothing came to give back). A note goes with either. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body1" Class="mb-1"><b>@Discrepancy.Designation</b> <span class="mud-text-secondary">@Discrepancy.InternalCode</span></MudText>
+        <MudText Typo="Typo.body2" Class="mb-3">@ReceiptTexts.TypeName(Discrepancy.Type): <b>@SearchNames.Number(Discrepancy.Quantity)</b></MudText>
+        <MudRadioGroup T="DiscrepancyDecision" @bind-Value="decision">
+            <MudRadio T="DiscrepancyDecision" Value="DiscrepancyDecision.Accept" Color="Color.Primary">Onayla</MudRadio>
+            @if (Discrepancy.Type != DiscrepancyType.Short)
+            {
+                <MudRadio T="DiscrepancyDecision" Value="DiscrepancyDecision.Return" Color="Color.Primary">İade edilecek</MudRadio>
+            }
+        </MudRadioGroup>
+        <MudText Typo="Typo.caption" Class="d-block mt-1 mb-2">
+            @(decision == DiscrepancyDecision.Accept ? ReceiptPageTexts.AcceptEffect(Discrepancy.Type) : ReceiptPageTexts.ReturnEffect)
+        </MudText>
+        <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="MovementLimits.ReasonLength" Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Choose">Kararı kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ReceiptDiscrepancyDetail Discrepancy { get; set; } = null!;
+
+    private DiscrepancyDecision decision = DiscrepancyDecision.Accept;
+    private string? note;
+
+    private void Choose() => MudDialog.Close(DialogResult.Ok(new DecisionChoice(decision, string.IsNullOrWhiteSpace(note) ? null : note.Trim())));
+}

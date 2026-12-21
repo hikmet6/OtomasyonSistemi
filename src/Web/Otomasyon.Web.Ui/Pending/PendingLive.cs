@@ -13,7 +13,7 @@ public sealed class PendingLive(LiveUpdates live, PendingWork pending, TimeProvi
 {
     private LiveRefresher? refresher;
 
-    public static IReadOnlyList<LiveTopic> Topics { get; } = [LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog];
+    public static IReadOnlyList<LiveTopic> Topics { get; } = [LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog, LiveTopic.Receiving];
 
     public void Attach() => refresher ??= new LiveRefresher(live, Topics, _ => true, pending.RefreshAsync, clock);
 
