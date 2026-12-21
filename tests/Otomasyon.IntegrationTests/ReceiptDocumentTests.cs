@@ -298,4 +298,18 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
         Assert.Equal(HttpStatusCode.Conflict, lateLine.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
     }
+
+    [Fact]
+    public async Task Seeing_a_receipt_is_not_enough_to_cancel_it_before_its_control()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        var viewer = await world.OperatorAsync([InventoryPermissions.ReceivingView]);
+
+        using var refused = await viewer.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
+
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal(ReceiptStatus.AwaitingControl, (await world.Admin.ReceiptAsync(receipt.Id)).Status);
+    }
 }

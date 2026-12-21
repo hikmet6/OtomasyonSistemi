@@ -41,6 +41,26 @@ public sealed class BatchCostTests(OtomasyonApiFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task The_receipt_page_shows_the_batch_price_that_stands_after_the_control()
+    {
+        var world = await WorldAsync();
+        var product = await world.BearingAsync();
+        var receipt = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(product.Id, 4, 4, 0));
+        var controlled = await world.Admin.ControlledAsync(receipt);
+        var batchId = Assert.Single(controlled.Lines).BatchId!.Value;
+        var clerk = await world.OperatorAsync([InventoryPermissions.ReceivingView]);
+
+        await WrittenAsync(world.Admin, batchId, 12.5m, 0);
+        await WrittenAsync(world.Admin, batchId, 13m, 1, "USD", 34m);
+        var shown = Assert.Single((await world.Admin.ReceiptAsync(receipt.Id)).Lines);
+        var hidden = Assert.Single((await clerk.ReceiptAsync(receipt.Id)).Lines);
+
+        Assert.Null(controlled.Lines[0].UnitPrice);
+        Assert.Equal((13m, "USD", 34m), (shown.UnitPrice!.Value, shown.Currency, shown.Rate!.Value));
+        Assert.Equal((null, null, null), (hidden.UnitPrice, hidden.Currency, hidden.Rate));
+    }
+
+    [Fact]
     public async Task An_empty_price_is_filled_once_and_then_only_the_administrator_changes_it()
     {
         var world = await WorldAsync();

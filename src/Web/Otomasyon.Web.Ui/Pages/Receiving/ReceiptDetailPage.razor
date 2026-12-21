@@ -212,13 +212,13 @@
     private static string Counted(decimal? value) => value is { } counted ? SearchNames.Number(counted) : ReceiptPageTexts.NotCounted;
 
     /// <summary>
-    /// Waiting for its control: whoever may count. Controlled and still open: whoever may approve, only while every
+    /// Waiting for its control: whoever may count. Controlled (closed at once when nothing differed, too): whoever may approve, while every
     /// discrepancy is undecided (the API says why otherwise).
     /// </summary>
     private static bool CanCancel(ReceiptDetail shown) => shown.Status switch
     {
         ReceiptStatus.AwaitingControl => shown.CanPerform,
-        ReceiptStatus.Controlled => shown.CanApprove && shown.ClosedAt is null && shown.Discrepancies.All(d => d.Status == DiscrepancyStatus.Open),
+        ReceiptStatus.Controlled => shown.CanApprove && shown.Discrepancies.All(d => d.Status == DiscrepancyStatus.Open),
         _ => false,
     };
 

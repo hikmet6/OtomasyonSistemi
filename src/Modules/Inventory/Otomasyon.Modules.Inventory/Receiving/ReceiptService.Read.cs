@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Costs;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 
@@ -171,8 +172,25 @@ internal sealed partial class ReceiptService
         var byLine = lines.ToDictionary(l => l.Id);
         var batches = receipt.Status == ReceiptStatus.AwaitingControl ? [] : await db.Batches.AsNoTracking()
             .Where(b => b.SourceDocumentKind == DocumentKind.GoodsReceipt && b.SourceDocumentId == id)
-            .Select(b => new { b.Id, b.ProductId, b.LotNo })
+            .Select(b => new { b.Id, b.ProductId, b.LotNo, b.UnitCost, b.CostCurrency, b.CostRate })
             .ToListAsync(cancellationToken);
+
+        // After the control the price lives on the batch (K10): the page shows the one that stands, corrections included.
+        var costs = new Dictionary<Guid, BatchCostRules.Cost>();
+        if (showsPrice && batches.Count > 0)
+        {
+            var batchIds = batches.Select(b => b.Id).ToList();
+            var corrections = await db.BatchCostCorrections.AsNoTracking()
+                .Where(c => batchIds.Contains(c.BatchId))
+                .Select(c => new { c.BatchId, Cost = new BatchCostRules.Cost(c.UnitCost, c.Currency, c.Rate, c.Sequence) })
+                .ToListAsync(cancellationToken);
+            foreach (var batch in batches)
+            {
+                costs[batch.Id] = BatchCostRules.Current(
+                    batch.UnitCost, batch.CostCurrency, batch.CostRate, [.. corrections.Where(c => c.BatchId == batch.Id).Select(c => c.Cost)]);
+            }
+        }
+
         var controlMovement = await db.StockMovements.AsNoTracking()
             .Where(m => m.Kind == MovementKind.GoodsReceipt && m.DocumentKind == DocumentKind.GoodsReceipt && m.DocumentId == id)
             .Select(m => (Guid?)m.Id)
@@ -209,6 +227,8 @@ internal sealed partial class ReceiptService
             [.. lines.Select(l =>
             {
                 var product = products.GetValueOrDefault(l.ProductId);
+                var batchId = batches.FirstOrDefault(b => b.ProductId == l.ProductId && b.LotNo == l.LotNo)?.Id;
+                var current = batchId is { } batch && costs.TryGetValue(batch, out var cost) ? cost : null;
                 return new ReceiptLineDetail(
                     l.Id,
                     l.LineNo,
@@ -225,10 +245,10 @@ internal sealed partial class ReceiptService
                     l.CountedDamaged,
                     ReceiptRules.Version(l.RowVersion))
                 {
-                    UnitPrice = showsPrice ? l.UnitPrice : null,
-                    Currency = showsPrice ? l.Currency : null,
-                    Rate = showsPrice ? l.Rate : null,
-                    BatchId = batches.FirstOrDefault(b => b.ProductId == l.ProductId && b.LotNo == l.LotNo)?.Id,
+                    UnitPrice = !showsPrice ? null : current is null ? l.UnitPrice : current.UnitCost,
+                    Currency = !showsPrice ? null : current is null ? l.Currency : current.UnitCost is null ? null : current.Currency ?? CurrencyRules.Default,
+                    Rate = !showsPrice ? null : current is null ? l.Rate : current.Rate,
+                    BatchId = batchId,
                 };
             })],
             [.. discrepancies

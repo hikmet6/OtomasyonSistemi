@@ -227,6 +227,21 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task A_closed_receipt_without_discrepancies_is_cancelled_and_its_goods_leave_Gelenler()
+    {
+        var (world, productId, receipt) = await ControlledAsync(factory, 4, 4, 0);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        Assert.Equal((ReceiptTexts.Closed, 4m), (receipt.StateText, (await world.QuantsAsync(productId)).Sum(q => q.Quantity)));
+
+        using var cancelled = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id, "yanlış kart"));
+        var after = await ReceiptTestData.ReadAsync(cancelled);
+
+        Assert.Equal((ReceiptStatus.Cancelled, ReceiptTexts.Cancelled), (after.Status, after.StateText));
+        Assert.Equal(0m, (await world.QuantsAsync(productId)).Sum(q => q.Quantity));
+        await world.AssertLedgerMatchesBalancesAsync(productId);
+    }
+
+    [Fact]
     public async Task A_controlled_receipt_whose_goods_moved_on_is_not_cancelled()
     {
         var (world, productId, receipt) = await ControlledAsync(factory, 4, 4, 0);
