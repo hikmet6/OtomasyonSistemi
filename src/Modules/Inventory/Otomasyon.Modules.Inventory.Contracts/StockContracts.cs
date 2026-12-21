@@ -77,6 +77,9 @@ public enum DocumentKind
     GoodsReceipt = 4,
     CountSession = 5,
     OpeningImport = 6,
+
+    /// <summary>A putaway list (T2-02): the shelving movements from Gelenler carry it, under its RL- code.</summary>
+    PutawayList = 7,
 }
 
 /// <summary>

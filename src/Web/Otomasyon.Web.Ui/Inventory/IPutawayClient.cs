@@ -50,6 +50,12 @@ public static class PutawayTexts
             _ => "Kapalı",
         };
 
+    /// <summary>The badge of a goods receipt whose goods left Gelenler (K7).</summary>
+    public const string Shelved = "Raflandı";
+
+    /// <summary>The button of a goods receipt whose goods wait in Gelenler (K7).</summary>
+    public const string NewForReceipt = "Raflama listesi oluştur";
+
     /// <summary>The address of a new list for a source document (<c>/raflama/yeni?kaynakTuru=4&amp;kaynakNo=…</c>).</summary>
     public static string NewFor(DocumentRef source) => $"/raflama/yeni?kaynakTuru={(int)source.Kind}&kaynakNo={source.Id}";
 }

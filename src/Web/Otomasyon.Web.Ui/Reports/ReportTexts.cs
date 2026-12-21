@@ -62,14 +62,16 @@ public static class ReportTexts
     }
 
     /// <summary>
-    /// A document's link when the user may open its screen (Ayrılanlar needs Reservations.View, Sayım Counts.View); null
-    /// otherwise, so the code shows as plain text instead of leading to "yetkiniz yok" (review 15, platform M3).
+    /// A document's link when the user may open its screen (Ayrılanlar needs Reservations.View, Sayım Counts.View, Raflama
+    /// Putaway.View); null otherwise, so the code shows as plain text instead of leading to "yetkiniz yok" (review 15,
+    /// platform M3).
     /// </summary>
     public static string? OpenableLink(string? link, ClaimsPrincipal user) => link switch
     {
         null => null,
         _ when link.StartsWith("/ayrilanlar/", StringComparison.Ordinal) => user.HasPermission(InventoryPermissions.ReservationsView) ? link : null,
         _ when link.StartsWith("/sayim/", StringComparison.Ordinal) => user.HasPermission(InventoryPermissions.CountsView) ? link : null,
+        _ when link.StartsWith("/raflama/", StringComparison.Ordinal) => user.HasPermission(PutawayPermissions.View) ? link : null,
         _ => link,
     };
 

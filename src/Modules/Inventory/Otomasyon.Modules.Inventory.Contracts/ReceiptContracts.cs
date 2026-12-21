@@ -216,6 +216,9 @@ public sealed record ReceiptDetail(
 {
     /// <summary>The GoodsReceipt movement the control wrote; empty before it, and when nothing came.</summary>
     public Guid? ControlMovementId { get; init; }
+
+    /// <summary>Raflandı (T2-02 K7), derived from what Gelenler still holds of the receipt's batches; never stored.</summary>
+    public ShelvingState Shelving { get; init; }
 }
 
 /// <summary>A receipt in the list.</summary>
@@ -233,7 +236,11 @@ public sealed record ReceiptRow(
     int LineCount,
     int OpenDiscrepancies,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? ClosedAt);
+    DateTimeOffset? ClosedAt)
+{
+    /// <summary>Raflandı (T2-02 K7), as on the detail.</summary>
+    public ShelvingState Shelving { get; init; }
+}
 
 /// <summary>A page of receipts; the total is exact.</summary>
 public sealed record ReceiptList(IReadOnlyList<ReceiptRow> Items, int Total);

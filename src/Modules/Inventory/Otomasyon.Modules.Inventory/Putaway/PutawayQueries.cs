@@ -82,7 +82,7 @@ internal sealed class PutawayQueries(InventoryDbContext db)
         var rows = await (
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
-            where m.DocumentKind == PutawayNumbers.Document && listIds.Contains(m.DocumentId)
+            where m.DocumentKind == DocumentKind.PutawayList && listIds.Contains(m.DocumentId)
                 && (m.Kind == MovementKind.Move || m.Kind == MovementKind.Reversal)
             orderby m.CreatedAt, l.LineNo
             select new { m.DocumentId, m.Id, m.Kind, m.CreatedAt, m.CreatedBy, l.ProductId, l.FromConditionId, l.ToConditionId, l.FromBinId, l.ToBinId, l.Quantity })

@@ -369,7 +369,7 @@ internal sealed partial class PutawayService
         var candidates = await scope
             .Where(l => l.ClosedAt == null
                 || (l.CloseKind == PutawayCloseKind.Completed
-                    && (includeClosed || db.StockMovements.Any(m => m.DocumentKind == PutawayNumbers.Document && m.DocumentId == l.Id
+                    && (includeClosed || db.StockMovements.Any(m => m.DocumentKind == DocumentKind.PutawayList && m.DocumentId == l.Id
                         && m.Kind == MovementKind.Reversal && m.CreatedAt > l.ClosedAt))))
             .Select(l => new { l.Id, l.BranchId, l.SourceDocumentKind, l.SourceDocumentId, l.CloseKind })
             .ToListAsync(cancellationToken);

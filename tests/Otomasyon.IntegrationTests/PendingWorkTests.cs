@@ -46,6 +46,7 @@ public sealed class PendingWorkTests
         { "tanimsiz-ek", [CatalogPermissions.EquivalenceView], "affixes" },
         { "mal-kabul-kontrol", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform], "receipts" },
         { "uyusmazlik-acik", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingApprove], "receipts" },
+        { "raflanacak", [PutawayPermissions.View, PutawayPermissions.Perform], "putaway" },
     };
 
     [Theory]
@@ -81,6 +82,20 @@ public sealed class PendingWorkTests
         Assert.Equal([("mal-kabul-kontrol", 2, PendingRoutes.AwaitingReceipts), ("uyusmazlik-acik", 3, PendingRoutes.Discrepancies)],
             pending.Rows.Select(r => (r.Source.Key, r.Count, r.Source.Route)));
         Assert.Equal(5, pending.Total);
+    }
+
+    [Fact]
+    public async Task Raflanacak_counts_the_products_in_Gelenler_of_the_chosen_location_and_opens_the_putaway_lists()
+    {
+        var world = new World { WaitingToShelve = 4 };
+        var pending = world.Pending();
+        string[] granted = [PutawayPermissions.View, PutawayPermissions.Perform];
+
+        await pending.UseAsync(granted.Contains, Depo);
+
+        Assert.Equal([(Guid?)Depo], world.PutawayBranches);
+        Assert.Equal([("raflanacak", 4, PendingRoutes.Putaway)], pending.Rows.Select(r => (r.Source.Key, r.Count, r.Source.Route)));
+        Assert.Equal("/raflama", PendingRoutes.Putaway);
     }
 
     [Fact]
@@ -382,6 +397,10 @@ public sealed class PendingWorkTests
 
         public ReceiptSummary Receipts { get; set; } = new(1, 1);
 
+        public int WaitingToShelve { get; set; } = 1;
+
+        public List<Guid?> PutawayBranches { get; } = [];
+
         public int PendingDevices { get; set; }
 
         public int UndefinedAffixes { get; set; }
@@ -410,7 +429,7 @@ public sealed class PendingWorkTests
 
         public PendingWork Pending() =>
             new(Fake.Of<IReservationsClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
-                Fake.Of<IEquivalenceClient>(Affixes), Fake.Of<IReceiptsClient>(Receipt));
+                Fake.Of<IEquivalenceClient>(Affixes), Fake.Of<IReceiptsClient>(Receipt), Fake.Of<IPutawayClient>(Putaway));
 
         private async Task<object> Reservation(string method, object?[] args)
         {
@@ -463,6 +482,16 @@ public sealed class PendingWorkTests
                 Device(DeviceStatus.Revoked),
             ];
             return ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success(devices);
+        }
+
+        private async Task<object> Putaway(string method, object?[] args)
+        {
+            Assert.Equal(nameof(IPutawayClient.GetSummaryAsync), method);
+            Endpoints.Add("putaway");
+            PutawayBranches.Add((Guid?)args[0]);
+            Calls++;
+            await Task.Yield();
+            return ApiResult<PutawaySummary>.Success(new(WaitingToShelve));
         }
 
         private async Task<object> Receipt(string method, object?[] args)

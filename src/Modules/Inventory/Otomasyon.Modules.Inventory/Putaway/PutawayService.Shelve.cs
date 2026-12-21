@@ -133,7 +133,7 @@ internal sealed partial class PutawayService
             MovementKind.Move,
             lines,
             request.IdempotencyKey,
-            Document: new DocumentRef(PutawayNumbers.Document, id),
+            Document: new DocumentRef(DocumentKind.PutawayList, id),
             NewDocument: new PostingDocumentHeader((context, ct) => HoldToPlanAsync(context, id, line, request.ToBinId, quantity, ct)));
         var outcome = await stock.PostAsync(posting, new PostingActor(userId), cancellationToken);
         if (outcome.Posted is not { } posted)
@@ -228,7 +228,7 @@ internal sealed partial class PutawayService
         }
 
         var written = await db.StockMovementLines.AsNoTracking().Where(l => l.MovementId == keyed.Id).OrderBy(l => l.LineNo).ToListAsync(cancellationToken);
-        var same = keyed.Kind == MovementKind.Move && keyed.DocumentKind == PutawayNumbers.Document && keyed.DocumentId == id
+        var same = keyed.Kind == MovementKind.Move && keyed.DocumentKind == DocumentKind.PutawayList && keyed.DocumentId == id
             && written.All(l => l.ProductId == line.ProductId && l.ToBinId == request.ToBinId && l.FromConditionId == line.ConditionId)
             && written.Sum(l => l.Quantity) == quantity;
         if (!same)

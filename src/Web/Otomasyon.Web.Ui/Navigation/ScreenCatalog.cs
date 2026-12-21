@@ -71,6 +71,8 @@ public static class ScreenCatalog
         new("hasarli", "Hasarlı / Bozuk", "/hasarli", Icons.Material.Filled.BrokenImage, ScreenGroup.DepoIslemleri, ScreenKind.Screen, CanDamaged),
         new("mal-kabul", "Gelenler & Mal Kabul", "/mal-kabul", Icons.Material.Filled.MoveToInbox, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
             has => has(InventoryPermissions.ReceivingView)),
+        new("raflama-listeleri", "Raflama Listeleri", "/raflama", Icons.Material.Filled.AllInbox, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
+            has => has(PutawayPermissions.View)),
         new("uyusmazliklar", "Uyuşmazlıklar", "/uyusmazliklar", Icons.Material.Filled.ReportProblem, ScreenGroup.DepoIslemleri, ScreenKind.Report,
             has => has(InventoryPermissions.ReceivingView)),
 

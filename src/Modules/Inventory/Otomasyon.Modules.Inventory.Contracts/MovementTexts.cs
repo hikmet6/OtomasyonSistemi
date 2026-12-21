@@ -48,6 +48,7 @@ public static class MovementTexts
         DocumentKind.GoodsReceipt => "Mal kabul",
         DocumentKind.CountSession => "Sayım",
         DocumentKind.OpeningImport => "Açılış aktarımı",
+        DocumentKind.PutawayList => "Raflama",
         _ => string.Empty,
     };
 
@@ -76,12 +77,13 @@ public static class MovementTexts
     public static string DocumentLabel(DocumentKind kind, Guid id, string? code) =>
         kind == DocumentKind.None ? string.Empty : $"{DocumentKindName(kind)} · {DocumentCode(kind, id, code)}";
 
-    /// <summary>The screen of the document, for the documents that have one (a reservation, a count, a goods receipt).</summary>
+    /// <summary>The screen of the document, for the documents that have one (a reservation, a count, a goods receipt, a putaway list).</summary>
     public static string? DocumentLink(DocumentKind kind, Guid id) => kind switch
     {
         DocumentKind.Reservation => $"/ayrilanlar/{id}",
         DocumentKind.CountSession => $"/sayim/{id}",
         DocumentKind.GoodsReceipt => $"/mal-kabul/{id}",
+        DocumentKind.PutawayList => $"/raflama/{id}",
         _ => null,
     };
 

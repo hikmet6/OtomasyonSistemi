@@ -26,6 +26,9 @@ public enum LiveTopic
 
     /// <summary>A goods receipt was opened, changed, counted, controlled, decided on or cancelled (T2-01).</summary>
     Receiving = 7,
+
+    /// <summary>A putaway list was opened or closed (T2-02); a shelving sends Stock.</summary>
+    Putaway = 8,
 }
 
 /// <summary>How hurried a signal is: a bulk write (the opening import) is sent at most every ten seconds.</summary>

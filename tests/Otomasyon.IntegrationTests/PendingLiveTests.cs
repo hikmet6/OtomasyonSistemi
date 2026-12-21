@@ -11,9 +11,10 @@ using Otomasyon.Web.Ui.Pending;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// Bekleyen İşler on live signals (issue 17, K11): a shower of reservation, count, device and catalog signals becomes one
-/// read, stock signals read nothing, nothing is read after sign-out, a reconnect reads once, and a source the user may not
-/// see is still never asked. Pure, with fake clients and a hand-moved clock.
+/// Bekleyen İşler on live signals (issue 17, K11): a shower of reservation, count, device, catalog, receiving, putaway and
+/// stock signals becomes one read (stock since T2-02: Raflanacak counts Gelenler), nothing is read after sign-out, a
+/// reconnect reads once, and a source the user may not see is still never asked. Pure, with fake clients and a hand-moved
+/// clock.
 /// </summary>
 public sealed class PendingLiveTests
 {
@@ -21,6 +22,7 @@ public sealed class PendingLiveTests
     [
         InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove,
         IdentityPermissions.DevicesView, CatalogPermissions.EquivalenceView, InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform,
+        PutawayPermissions.View, PutawayPermissions.Perform,
     ];
 
     private readonly ManualTimeProvider clock = new();
@@ -38,7 +40,8 @@ public sealed class PendingLiveTests
             Fake.Of<ICountsClient>((_, _) => Answer("counts", ApiResult<CountSummary>.Success(new(1, 1, 0)))),
             Fake.Of<IIdentityAdminClient>((_, _) => Answer("devices", ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success([]))),
             Fake.Of<IEquivalenceClient>((_, _) => Answer("affixes", ApiResult<IReadOnlyList<UndefinedAffix>>.Success([]))),
-            Fake.Of<IReceiptsClient>((_, _) => Answer("receipts", ApiResult<ReceiptSummary>.Success(new(1, 1)))));
+            Fake.Of<IReceiptsClient>((_, _) => Answer("receipts", ApiResult<ReceiptSummary>.Success(new(1, 1)))),
+            Fake.Of<IPutawayClient>((_, _) => Answer("putaway", ApiResult<PutawaySummary>.Success(new(1)))));
         pendingLive = new PendingLive(live, pending, clock);
     }
 
@@ -64,14 +67,14 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(1));
         await pending.Idle();
 
-        Assert.Equal(["affixes", "counts", "devices", "receipts", "reservations"], endpoints.Order());
+        Assert.Equal(["affixes", "counts", "devices", "putaway", "receipts", "reservations"], endpoints.Order());
         clock.Advance(TimeSpan.FromSeconds(5));
         await pending.Idle();
-        Assert.Equal(5, endpoints.Count);
+        Assert.Equal(6, endpoints.Count);
     }
 
     [Fact]
-    public async Task A_stock_signal_reads_nothing()
+    public async Task A_stock_signal_reads_once_since_raflanacak_counts_stock()
     {
         await UsedAsync(Everything.Contains);
 
@@ -79,7 +82,7 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(3));
         await pending.Idle();
 
-        Assert.Empty(endpoints);
+        Assert.Equal(["affixes", "counts", "devices", "putaway", "receipts", "reservations"], endpoints.Order());
     }
 
     [Fact]
@@ -108,7 +111,7 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(1));
         await pending.Idle();
 
-        Assert.Equal(5, endpoints.Count);
+        Assert.Equal(6, endpoints.Count);
     }
 
     [Fact]
@@ -135,7 +138,9 @@ public sealed class PendingLiveTests
         pendingLive.Detach();
         pendingLive.Detach();
 
-        Assert.Equal([LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog, LiveTopic.Receiving], PendingLive.Topics);
+        Assert.Equal(
+            [LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog, LiveTopic.Receiving, LiveTopic.Putaway, LiveTopic.Stock],
+            PendingLive.Topics);
     }
 
     private async Task<object> Answer(string endpoint, object result)

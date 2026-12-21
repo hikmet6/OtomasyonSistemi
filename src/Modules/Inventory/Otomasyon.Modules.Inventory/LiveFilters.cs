@@ -34,6 +34,7 @@ internal static partial class LiveFilters
             IValueHttpResult { Value: ReservationOperationResult opened } => opened.Reservation.Header.Id,
             IValueHttpResult { Value: CountDetail started } => started.Header.Id,
             IValueHttpResult { Value: ReceiptDetail opened } => opened.Id,
+            IValueHttpResult { Value: PutawayDetail list } => list.Header.Id,
             _ => null,
         };
 

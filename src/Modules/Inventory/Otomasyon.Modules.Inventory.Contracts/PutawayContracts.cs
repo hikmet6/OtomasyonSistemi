@@ -31,19 +31,6 @@ public enum ShelvingState
     Shelved = 2,
 }
 
-/// <summary>
-/// The numbers T2-02 takes for its document and its live topic. Until the shared enums gain their members (step 6) the
-/// code names them only here; the values are stored (the ledger's document kind) and sent (the topic), never renumbered.
-/// </summary>
-public static class PutawayNumbers
-{
-    /// <summary>The document kind of a putaway list (the shelving movements carry it as their document).</summary>
-    public const DocumentKind Document = (DocumentKind)7;
-
-    /// <summary>The live topic of the putaway lists (opened, closed).</summary>
-    public const Otomasyon.SharedKernel.Live.LiveTopic Topic = (Otomasyon.SharedKernel.Live.LiveTopic)8;
-}
-
 /// <summary>Permission keys of the putaway lists (Stok › Raflama).</summary>
 public static class PutawayPermissions
 {

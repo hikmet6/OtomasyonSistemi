@@ -39,6 +39,9 @@
                 @PutawayTexts.State(header.IsOpen, header.CloseKind)
             </MudChip>
             <MudSpacer />
+            <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.MovementsView)">
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.History" Href="@ReportTexts.DocumentMovements(DocumentKind.PutawayList, header.Code)">Hareketleri gör</MudButton>
+            </AuthorizeView>
             <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">Yazdır</MudButton>
             @if (header.IsOpen && CanOperate)
             {
@@ -234,7 +237,7 @@
 
     // This list changed on any device (opened, closed), or stock moved (a shelving, goods sold from Gelenler; K10).
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [PutawayNumbers.Topic, LiveTopic.Stock], s => s.Wide || s.DocumentId is null || s.DocumentId == Id,
+        live = new LiveRefresher(Live, [LiveTopic.Putaway, LiveTopic.Stock], s => s.Wide || s.DocumentId is null || s.DocumentId == Id,
             () => InvokeAsync(ReloadSilentlyAsync));
 
     public void Dispose() => live?.Dispose();

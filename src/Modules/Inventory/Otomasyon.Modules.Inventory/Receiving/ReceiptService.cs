@@ -28,6 +28,7 @@ internal sealed partial class ReceiptService(
     BinAccess access,
     ICurrentUser user,
     StockOperations operations,
+    Putaway.PutawayQueries putaway,
     TimeProvider clock)
 {
     private const string PrimaryKey = "PK_GoodsReceipts";

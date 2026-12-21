@@ -29,7 +29,18 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
         <MudText Typo="Typo.h4">@shown.Code</MudText>
         <ReceiptStateChip Status="shown.Status" Text="@shown.StateText" />
+        @if (shown.Shelving == ShelvingState.Shelved)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">@PutawayTexts.Shelved</MudChip>
+        }
         <MudSpacer />
+        @if (shown.Shelving == ShelvingState.Waiting)
+        {
+            <AuthorizeView Policy="@(PermissionPolicy.Prefix + PutawayPermissions.Perform)">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlaylistAdd"
+                           Href="@PutawayTexts.NewFor(new DocumentRef(DocumentKind.GoodsReceipt, shown.Id))">@PutawayTexts.NewForReceipt</MudButton>
+            </AuthorizeView>
+        }
         @if (shown.ControlMovementId is not null)
         {
             <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.MovementsView)">

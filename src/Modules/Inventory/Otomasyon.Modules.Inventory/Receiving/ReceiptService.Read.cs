@@ -51,6 +51,7 @@ internal sealed partial class ReceiptService
             .ToListAsync(cancellationToken);
         var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
         var suppliers = await parties.FindManyAsync([.. page.Select(p => p.Receipt.SupplierId).Distinct()], cancellationToken);
+        var shelving = await putaway.ShelvingStateAsync([.. page.Select(p => new DocumentRef(DocumentKind.GoodsReceipt, p.Receipt.Id))], cancellationToken);
         return (new ReceiptList(
             [.. page.Select(p => new ReceiptRow(
                 p.Receipt.Id,
@@ -66,7 +67,10 @@ internal sealed partial class ReceiptService
                 p.Lines,
                 p.Open + p.Returning,
                 p.Receipt.CreatedAt,
-                p.Receipt.ClosedAt))],
+                p.Receipt.ClosedAt)
+            {
+                Shelving = shelving[new DocumentRef(DocumentKind.GoodsReceipt, p.Receipt.Id)],
+            })],
             total), null);
     }
 
@@ -191,10 +195,12 @@ internal sealed partial class ReceiptService
             }
         }
 
+        var source = new DocumentRef(DocumentKind.GoodsReceipt, id);
         var controlMovement = await db.StockMovements.AsNoTracking()
             .Where(m => m.Kind == MovementKind.GoodsReceipt && m.DocumentKind == DocumentKind.GoodsReceipt && m.DocumentId == id)
             .Select(m => (Guid?)m.Id)
             .FirstOrDefaultAsync(cancellationToken);
+        var shelving = await putaway.ShelvingStateAsync([source], cancellationToken);
 
         return new ReceiptDetail(
             receipt.Id,
@@ -276,6 +282,7 @@ internal sealed partial class ReceiptService
                 })])
         {
             ControlMovementId = controlMovement,
+            Shelving = shelving[source],
         };
     }
 }

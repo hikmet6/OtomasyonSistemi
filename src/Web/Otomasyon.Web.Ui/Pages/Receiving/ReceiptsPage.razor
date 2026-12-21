@@ -92,7 +92,13 @@
                 <MudTd DataLabel="Belge no">@(context.ExternalNo ?? MovementTexts.None)</MudTd>
                 <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
                 <MudTd DataLabel="Geliş">@OperationTexts.Date(context.ArrivalDate)</MudTd>
-                <MudTd DataLabel="Durum"><ReceiptStateChip Status="context.Status" Text="@context.StateText" /></MudTd>
+                <MudTd DataLabel="Durum">
+                    <ReceiptStateChip Status="context.Status" Text="@context.StateText" />
+                    @if (context.Shelving == ShelvingState.Shelved)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">@PutawayTexts.Shelved</MudChip>
+                    }
+                </MudTd>
                 <MudTd DataLabel="Satır">@context.LineCount@(context.OpenDiscrepancies > 0 ? $" · {context.OpenDiscrepancies} uyuşmazlık" : string.Empty)</MudTd>
             </RowTemplate>
             <NoRecordsContent>

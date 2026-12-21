@@ -160,6 +160,20 @@ public sealed class MovementTextsTests
     }
 
     [Fact]
+    public void A_putaway_list_is_document_seven_named_raflama_and_links_to_its_screen_for_whoever_sees_the_lists()
+    {
+        static System.Security.Claims.ClaimsPrincipal With(params string[] permissions) =>
+            new(new System.Security.Claims.ClaimsIdentity(permissions.Select(p => new System.Security.Claims.Claim(Otomasyon.Web.Ui.Auth.UserClaims.Permission, p)), "Test"));
+        var link = MovementTexts.DocumentLink(DocumentKind.PutawayList, Id);
+
+        Assert.Equal(7, (int)DocumentKind.PutawayList);
+        Assert.Equal("Raflama · RL-000001", MovementTexts.DocumentLabel(DocumentKind.PutawayList, Id, "RL-000001"));
+        Assert.Equal($"/raflama/{Id}", link);
+        Assert.Equal(link, ReportTexts.OpenableLink(link, With(PutawayPermissions.View)));
+        Assert.Null(ReportTexts.OpenableLink(link, With(InventoryPermissions.MovementsView)));
+    }
+
+    [Fact]
     public void A_document_links_only_for_a_user_who_may_open_its_screen()
     {
         static System.Security.Claims.ClaimsPrincipal With(params string[] permissions) =>

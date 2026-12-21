@@ -102,7 +102,7 @@ internal sealed partial class PutawayService(
         }
 
         var source = request.SourceDocument ?? DocumentRef.None;
-        if (!source.IsNone && (source.Kind == DocumentKind.None || source.Id == Guid.Empty || source.Kind == PutawayNumbers.Document))
+        if (!source.IsNone && (source.Kind == DocumentKind.None || source.Id == Guid.Empty || source.Kind == DocumentKind.PutawayList))
         {
             return OperationProblem.Invalid("sourceDocument", SourceMessage);
         }

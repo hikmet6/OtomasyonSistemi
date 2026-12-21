@@ -158,7 +158,7 @@
     protected override async Task OnInitializedAsync()
     {
         // A list opened or closed anywhere, and every stock change (a shelving, goods coming into Gelenler; K10).
-        live = new LiveRefresher(Live, [PutawayNumbers.Topic, LiveTopic.Stock], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Putaway, LiveTopic.Stock], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);

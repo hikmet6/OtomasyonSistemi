@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Modules.Inventory.Putaway;
 
@@ -15,13 +16,13 @@ internal static class PutawayEndpoints
         var perform = PermissionPolicy.For(PutawayPermissions.Perform);
 
         api.MapGet("/putaway/incoming", IncomingAsync).RequireAuthorization(view);
-        api.MapPost("/putaway", OpenAsync).RequireAuthorization(perform).PublishesLive(PutawayNumbers.Topic);
+        api.MapPost("/putaway", OpenAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Putaway);
         api.MapGet("/putaway", ListAsync).RequireAuthorization(view);
         api.MapGet("/putaway/lines", LinesAsync).RequireAuthorization(view);
         api.MapGet("/putaway/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/putaway/{id:guid}", DetailAsync).RequireAuthorization(view);
         api.MapPost("/putaway/{id:guid}/lines/{lineId:guid}/shelve", ShelveAsync).RequireAuthorization(perform);
-        api.MapPost("/putaway/{id:guid}/close", CloseAsync).RequireAuthorization(perform).PublishesLive(PutawayNumbers.Topic);
+        api.MapPost("/putaway/{id:guid}/close", CloseAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Putaway);
     }
 
     private static async Task<IResult> IncomingAsync(

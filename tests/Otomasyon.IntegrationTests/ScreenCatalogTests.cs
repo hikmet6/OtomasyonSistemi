@@ -90,6 +90,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         ("hasarli", [InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.DamagedRestore]),
         ("mal-kabul", [InventoryPermissions.ReceivingView]),
         ("uyusmazliklar", [InventoryPermissions.ReceivingView]),
+        ("raflama-listeleri", [PutawayPermissions.View]),
         ("ayrilanlar", [InventoryPermissions.ReservationsView]),
         ("cari-kartlar", [PartiesPermissions.PartiesView]),
         ("ek-kod-sozlugu", [CatalogPermissions.EquivalenceView]),
@@ -254,7 +255,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
 
     /// <summary>Every permission key the contracts define (the constants of the *Permissions classes).</summary>
     private static IEnumerable<string> AllPermissionKeys() =>
-        new[] { typeof(IdentityPermissions), typeof(CatalogPermissions), typeof(InventoryPermissions), typeof(OrganizationPermissions), typeof(PartiesPermissions) }
+        new[] { typeof(IdentityPermissions), typeof(CatalogPermissions), typeof(InventoryPermissions), typeof(PutawayPermissions), typeof(OrganizationPermissions), typeof(PartiesPermissions) }
             .SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.Static))
             .Where(field => field.IsLiteral && field.FieldType == typeof(string))
             .Select(field => (string)field.GetRawConstantValue()!);

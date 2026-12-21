@@ -33,7 +33,7 @@ public sealed class PutawayShelveTests(OtomasyonApiFactory factory) : IClassFixt
         var result = await world.Admin.ShelvedAsync(list.Header.Id, line.Id, world.Bin("AA01").Id, 4);
 
         var movement = await world.MovementAsync(result.Operation.MovementId);
-        Assert.Equal((MovementKind.Move, PutawayNumbers.Document, list.Header.Id), (movement.Kind, movement.DocumentKind, movement.DocumentId));
+        Assert.Equal((MovementKind.Move, DocumentKind.PutawayList, list.Header.Id), (movement.Kind, movement.DocumentKind, movement.DocumentId));
         var written = Assert.Single(movement.Lines);
         Assert.Equal((world.Incoming(), world.Bin("AA01").Id, batch, world.Boxed, world.Boxed, 4m),
             (written.FromBinId!.Value, written.ToBinId!.Value, written.BatchId, written.FromConditionId!.Value, written.ToConditionId!.Value, written.Quantity));
