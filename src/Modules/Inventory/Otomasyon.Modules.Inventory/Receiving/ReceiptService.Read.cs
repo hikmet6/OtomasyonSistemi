@@ -152,6 +152,10 @@ internal sealed partial class ReceiptService
         var canPerform = operate && await operations.MayAsync(InventoryPermissions.ReceivingPerform);
         var canApprove = operate && await operations.MayAsync(InventoryPermissions.ReceivingApprove);
         var byLine = lines.ToDictionary(l => l.Id);
+        var controlMovement = await db.StockMovements.AsNoTracking()
+            .Where(m => m.Kind == MovementKind.GoodsReceipt && m.DocumentKind == DocumentKind.GoodsReceipt && m.DocumentId == id)
+            .Select(m => (Guid?)m.Id)
+            .FirstOrDefaultAsync(cancellationToken);
 
         return new ReceiptDetail(
             receipt.Id,
@@ -227,6 +231,9 @@ internal sealed partial class ReceiptService
                         d.Note,
                         d.MovementId,
                         ReceiptRules.Version(d.RowVersion));
-                })]);
+                })])
+        {
+            ControlMovementId = controlMovement,
+        };
     }
 }

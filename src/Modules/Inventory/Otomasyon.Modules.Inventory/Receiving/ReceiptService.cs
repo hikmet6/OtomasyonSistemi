@@ -19,6 +19,7 @@ namespace Otomasyon.Modules.Inventory.Receiving;
 /// </summary>
 internal sealed partial class ReceiptService(
     InventoryDbContext db,
+    IStockPosting posting,
     IProductCatalog catalog,
     IPartyDirectory parties,
     IBranchDirectory branches,

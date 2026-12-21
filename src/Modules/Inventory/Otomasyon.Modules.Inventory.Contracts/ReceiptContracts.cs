@@ -96,6 +96,12 @@ public sealed record SaveReceiptLineRequest(
     decimal? Rate = null,
     string? Version = null);
 
+/// <summary>
+/// Finishes the control (K5) of the receipt as read: <see cref="Version"/> is <see cref="ReceiptDetail.Version"/>; a line
+/// changed since is a conflict. Sent again it answers with the controlled receipt and writes nothing more.
+/// </summary>
+public sealed record FinishControlRequest(string? Version);
+
 /// <summary>Cancels a receipt with a reason of the reversal list (and a note where the reason asks for one).</summary>
 public sealed record CancelReceiptRequest(Guid? ReasonId, string? Note = null);
 
@@ -178,7 +184,11 @@ public sealed record ReceiptDetail(
     bool CanApprove,
     bool ShowsPrice,
     IReadOnlyList<ReceiptLineDetail> Lines,
-    IReadOnlyList<ReceiptDiscrepancyDetail> Discrepancies);
+    IReadOnlyList<ReceiptDiscrepancyDetail> Discrepancies)
+{
+    /// <summary>The GoodsReceipt movement the control wrote; empty before it, and when nothing came.</summary>
+    public Guid? ControlMovementId { get; init; }
+}
 
 /// <summary>A receipt in the list.</summary>
 public sealed record ReceiptRow(

@@ -44,7 +44,17 @@ internal static class ReceiptRules
 
     public const string ReasonRequiredMessage = "İptal için bir gerekçe seçin.";
 
+    public const string NoLinesMessage = "Kontrol için en az bir satır girin.";
+
+    public const string SupplierPassiveMessage = "Tedarikçi pasife alınmış ya da tedarikçi değil; kontrol tamamlanamaz. Tedarikçiyi değiştirin ya da yeniden aktifleştirin.";
+
+    public const string StaleMessage = "Mal kabul siz bakarken değişti; ekranı yenileyip yeniden deneyin.";
+
     public static readonly string LinesFullMessage = $"Bir mal kabulde en çok {ReceiptLimits.MaxLines} satır olur.";
+
+    /// <summary>"3. satır sayılmadı: sağlam ve hasarlı miktarını girin (yoksa 0)."</summary>
+    public static string NotCountedMessage(int lineNo) =>
+        string.Create(CultureInfo.InvariantCulture, $"{lineNo}. satır sayılmadı: sağlam ve hasarlı miktarını girin (yoksa 0).");
 
     /// <summary>"Bu ürün bu lot ve muhafazayla 3. satırda var."</summary>
     public static string DuplicateLineMessage(int lineNo) =>

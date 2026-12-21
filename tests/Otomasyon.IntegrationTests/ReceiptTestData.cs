@@ -40,6 +40,27 @@ internal static class ReceiptTestData
         return await ReadAsync(response);
     }
 
+    public static Task<HttpResponseMessage> ControlAsync(this HttpClient client, ReceiptDetail receipt) =>
+        client.PostAsJsonAsync($"/api/receipts/{receipt.Id}/control", new FinishControlRequest(receipt.Version), Ct);
+
+    public static async Task<ReceiptDetail> ControlledAsync(this HttpClient client, ReceiptDetail receipt)
+    {
+        using var response = await client.ControlAsync(receipt);
+        return await ReadAsync(response);
+    }
+
+    /// <summary>A receipt with these lines, entered as read and ready for its control.</summary>
+    public static async Task<ReceiptDetail> ReceiptWithAsync(this HttpClient client, StockWorld world, params SaveReceiptLineRequest[] lines)
+    {
+        var receipt = await client.OpenedReceiptAsync(Open(world));
+        foreach (var line in lines)
+        {
+            receipt = await client.SavedLineAsync(receipt.Id, Guid.NewGuid(), line);
+        }
+
+        return receipt;
+    }
+
     public static Task<HttpResponseMessage> CancelReceiptAsync(this HttpClient client, Guid id, CancelReceiptRequest request) =>
         client.PostAsJsonAsync($"/api/receipts/{id}/cancel", request, Ct);
 

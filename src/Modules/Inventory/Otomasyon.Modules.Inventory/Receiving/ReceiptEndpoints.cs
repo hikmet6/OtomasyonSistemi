@@ -6,7 +6,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Receiving;
 
-/// <summary>Mal kabul (T2-01): open, the list and the detail, the header, the lines, cancel.</summary>
+/// <summary>Mal kabul (T2-01): open, the list and the detail, the header, the lines, the control, cancel.</summary>
 internal static class ReceiptEndpoints
 {
     public static void Map(IEndpointRouteBuilder api)
@@ -20,6 +20,7 @@ internal static class ReceiptEndpoints
         api.MapPut("/receipts/{id:guid}", ChangeAsync).RequireAuthorization(perform);
         api.MapPut("/receipts/{id:guid}/lines/{lineId:guid}", SaveLineAsync).RequireAuthorization(perform);
         api.MapDelete("/receipts/{id:guid}/lines/{lineId:guid}", DeleteLineAsync).RequireAuthorization(perform);
+        api.MapPost("/receipts/{id:guid}/control", ControlAsync).RequireAuthorization(perform);
         // Receiving.View guards the route; who may cancel which receipt (Kabul et: waiting, Onayla: controlled) is the handler's rule.
         api.MapPost("/receipts/{id:guid}/cancel", CancelAsync).RequireAuthorization(view);
     }
@@ -60,6 +61,12 @@ internal static class ReceiptEndpoints
     private static async Task<IResult> DeleteLineAsync(Guid id, Guid lineId, ReceiptService receipts, CancellationToken cancellationToken)
     {
         var (detail, problem) = await receipts.DeleteLineAsync(id, lineId, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> ControlAsync(Guid id, FinishControlRequest? request, ReceiptService receipts, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await receipts.FinishControlAsync(id, request ?? new FinishControlRequest(null), cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(detail);
     }
 
