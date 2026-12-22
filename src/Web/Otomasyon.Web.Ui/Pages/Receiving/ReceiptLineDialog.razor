@@ -19,6 +19,10 @@
                         @* K14: the card missing from the catalogue is opened here by whoever manages cards; the others ask the administrator. *@
                         <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.AddCircleOutline" Class="mt-1" Disabled="busy" OnClick="NewCardAsync">Yeni kart</MudButton>
                     }
+                    @if (cardError is not null)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-1">@cardError</MudAlert>
+                    }
                 }
                 else
                 {
@@ -132,6 +136,9 @@
     private bool busy;
     private bool mayCreateCards;
     private bool mayCreatePrices;
+    private bool maySeeEquivalence;
+    private bool maySeePartyDetails;
+    private string? cardError;
     private string? searched;
 
     private Guid? ProductId => Line?.ProductId ?? product?.ProductId;
@@ -179,6 +186,8 @@
         var user = (await AuthState).User;
         mayCreateCards = user.HasPermission(CatalogPermissions.ProductsManage);
         mayCreatePrices = user.HasPermission(CatalogPermissions.PriceView);
+        maySeeEquivalence = user.HasPermission(CatalogPermissions.EquivalenceView);
+        maySeePartyDetails = user.HasPermission(PartiesPermissions.PartiesDetails) || user.HasPermission(PartiesPermissions.PartiesManage);
         if (Line is { } line)
         {
             documentQuantity = line.DocumentQuantity;
@@ -209,17 +218,27 @@
     private async Task NewCardAsync()
     {
         busy = true;
+        cardError = null;
         var categories = Catalog.GetCategoriesAsync();
         var brands = Catalog.GetBrandsAsync();
         var units = Catalog.GetUnitsAsync();
         await Task.WhenAll(categories, brands, units);
         busy = false;
+        ApiResult[] reads = [categories.Result, brands.Result, units.Result];
+        if (reads.FirstOrDefault(r => !r.Succeeded) is { } failed)
+        {
+            cardError = $"Yeni kart açılamadı: {failed.ErrorText}";
+            return;
+        }
+
         var dialog = await Dialogs.ShowAsync<Otomasyon.Web.Ui.Pages.Catalog.ProductFormDialog>("Yeni kart", new DialogParameters
         {
             ["Categories"] = categories.Result.Value ?? [],
             ["Brands"] = brands.Result.Value ?? [],
             ["Units"] = units.Result.Value ?? [],
             ["CanSeePrice"] = mayCreatePrices,
+            ["CanSeeEquivalence"] = maySeeEquivalence,
+            ["CanSeePartyDetails"] = maySeePartyDetails,
             ["SuggestedDesignation"] = searched,
         }, new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });
         if (await dialog.Result is { Canceled: false, Data: ProductSummary created })
@@ -228,6 +247,10 @@
             if (read.Succeeded)
             {
                 ProductChanged(read.Value);
+            }
+            else
+            {
+                cardError = $"Kart açıldı ({created.InternalCode}) ama okunamadı: {read.ErrorText}";
             }
         }
     }

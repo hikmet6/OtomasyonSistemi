@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Receiving;
@@ -41,6 +42,25 @@ public sealed class ReceiptControlTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal(("lines", ReceiptRules.NoLinesMessage), await StockOperationTestData.FieldErrorAsync(none));
         Assert.Equal(("lines[1].countedDamaged", ReceiptRules.NotCountedMessage(2)), await StockOperationTestData.FieldErrorAsync(uncounted));
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        Assert.Empty(await world.QuantsAsync(bearing.Id));
+    }
+
+    [Fact]
+    public async Task An_engine_refusal_at_the_control_names_the_receipt_line()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var (bearing, passive) = (await world.BearingAsync(), await world.BearingAsync());
+        // The first line becomes two posting lines (Gelenler and Hasarlı), so the second line is the third one posted.
+        var receipt = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(bearing.Id, 5, 4, 1), ReceiptTestData.Line(passive.Id, 2, 2, 0));
+        using (var made = await world.Admin.PutAsJsonAsync($"/api/products/{passive.Id}", new SaveProductRequest(
+            passive.CategoryId, null, passive.BrandId, passive.Designation, passive.Name, passive.UnitId, IsActive: false, RowVersion: passive.RowVersion), Ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, made.StatusCode);
+        }
+
+        using var refused = await world.Admin.ControlAsync(receipt);
+
+        Assert.StartsWith("lines[1]", (await StockOperationTestData.FieldErrorAsync(refused)).Field, StringComparison.Ordinal);
         Assert.Empty(await world.QuantsAsync(bearing.Id));
     }
 

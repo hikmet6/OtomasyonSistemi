@@ -19,7 +19,7 @@
         <MudSpacer />
         <ListModeSwitch Detailed="detailed" DetailedChanged="ModeChangedAsync" />
         <ExcelExportButton Key="@(detailed ? "mal-kabul-kalemleri" : "mal-kabuller")" Permission="@InventoryPermissions.ReceivingExport" Query="ExportQuery" />
-        @if (auth.User.HasPermission(InventoryPermissions.ReceivingPerform))
+        @if (auth.User.HasPermission(InventoryPermissions.ReceivingPerform) && branches.Any(b => b.CanOperate))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenNewAsync">Yeni mal kabul</MudButton>
         }

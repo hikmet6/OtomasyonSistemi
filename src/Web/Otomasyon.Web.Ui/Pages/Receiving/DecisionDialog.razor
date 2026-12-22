@@ -5,7 +5,7 @@
         <MudText Typo="Typo.body1" Class="mb-1"><b>@Discrepancy.Designation</b> <span class="mud-text-secondary">@Discrepancy.InternalCode</span></MudText>
         <MudText Typo="Typo.body2" Class="mb-3">@ReceiptTexts.TypeName(Discrepancy.Type): <b>@SearchNames.Number(Discrepancy.Quantity)</b></MudText>
         <MudRadioGroup T="DiscrepancyDecision" @bind-Value="decision">
-            <MudRadio T="DiscrepancyDecision" Value="DiscrepancyDecision.Accept" Color="Color.Primary">Onayla</MudRadio>
+            <MudRadio T="DiscrepancyDecision" Value="DiscrepancyDecision.Accept" Color="Color.Primary">@(Discrepancy.Type == DiscrepancyType.Excess ? "Onayla, stoğa al" : "Onayla")</MudRadio>
             @if (Discrepancy.Type != DiscrepancyType.Short)
             {
                 <MudRadio T="DiscrepancyDecision" Value="DiscrepancyDecision.Return" Color="Color.Primary">İade edilecek</MudRadio>

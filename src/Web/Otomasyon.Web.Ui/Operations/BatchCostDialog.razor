@@ -69,7 +69,9 @@
             else
             {
                 <MudText Typo="Typo.caption" Class="d-block">
-                    @(shown.UnitCost is null ? "Bu partinin fiyatını girme yetkiniz yok." : "Girilmiş fiyatı yalnız Yönetici (Maliyet › Değiştir) düzeltir.")
+                    @(shown.UnitCost is not null && !mayChange
+                        ? "Girilmiş fiyatı yalnız Yönetici (Alış Maliyeti › Değiştir) düzeltir."
+                        : "Bu partinin girdiği lokasyonda işlem yetkiniz yok; fiyatı yazamazsınız.")
                 </MudText>
             }
 
@@ -99,6 +101,9 @@
     [Parameter]
     public string? BaseUnit { get; set; }
 
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
     private BatchCostDetail? detail;
     private string? loadError;
     private decimal? unitCost;
@@ -106,17 +111,22 @@
     private decimal? rate;
     private ApiResult? failure;
     private bool busy;
+    private bool mayChange;
 
     private string? Field(string name) => OperationTexts.FieldError(failure, name);
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        mayChange = (await AuthState).User.HasPermission(InventoryPermissions.CostChange);
+        await LoadAsync(keepTyped: false);
+    }
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(bool keepTyped)
     {
         var result = await Stock.GetBatchCostAsync(BatchId);
         detail = result.Value;
         loadError = result.Succeeded ? null : result.ErrorText;
-        if (detail is { } shown)
+        if (!keepTyped && detail is { } shown)
         {
             unitCost = shown.UnitCost;
             currency = shown.Currency ?? "TRY";
@@ -144,8 +154,8 @@
             failure = result;
             if (result.Errors.Count > 0 && result.Fields.Count == 0)
             {
-                // Someone wrote the price meanwhile (409): show the price that stands now.
-                await LoadAsync();
+                // Someone wrote the price meanwhile (409): show the price that stands now above, and leave what was typed in the boxes.
+                await LoadAsync(keepTyped: true);
             }
         }
     }

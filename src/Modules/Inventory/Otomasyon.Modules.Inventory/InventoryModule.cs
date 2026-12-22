@@ -76,7 +76,7 @@ public static class InventoryModule
         // T2-01, K10 (owner ruling S2): an empty price is filled once with Cost.View; changing a written one is this, administrator only.
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.CostChange, "Stok", "Alış Maliyeti", "Değiştir",
-            "Girilmiş bir partinin alış fiyatını değiştirir (her değişiklik kim, ne zaman ve eski değerle saklanır)"));
+            "Girilmiş bir partinin alış fiyatını değiştirir (her değişiklik kim, ne zaman ve eski değerle saklanır); Görüntüle izni de gerekir"));
 
         // Issue 11: one permission per operation (ADR 0004), on every channel at first; Roller narrows them per channel.
         string[] manager = [StartingRoles.BranchManager];

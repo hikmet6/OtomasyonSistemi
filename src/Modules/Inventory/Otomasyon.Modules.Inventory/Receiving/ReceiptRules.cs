@@ -44,6 +44,8 @@ internal static class ReceiptRules
 
     public const string ReasonRequiredMessage = "İptal için bir gerekçe seçin.";
 
+    public const string UndoReasonRequiredMessage = "Kararı geri almak için bir gerekçe seçin.";
+
     public const string NotControlledMessage = "Mal kabulün kontrolü tamamlanmadı ya da mal kabul iptal edildi.";
 
     public const string DiscrepancyNotFoundMessage = "Uyuşmazlık bulunamadı.";

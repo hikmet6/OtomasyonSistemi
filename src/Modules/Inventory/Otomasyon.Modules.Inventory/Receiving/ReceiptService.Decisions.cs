@@ -218,7 +218,8 @@ internal sealed partial class ReceiptService
             return (null, invalid);
         }
 
-        var (reason, badReason) = await ReasonAsync(new CancelReceiptRequest(request.ReasonId, request.Note), cancellationToken);
+        var (reason, badReason) = await ReasonAsync(
+            new CancelReceiptRequest(request.ReasonId, request.Note), ReceiptRules.UndoReasonRequiredMessage, cancellationToken);
         if (badReason is not null)
         {
             return (null, badReason);
@@ -255,7 +256,7 @@ internal sealed partial class ReceiptService
             return (null, new OperationProblem(StatusCodes.Status403Forbidden, ReceiptRules.NoApproveMessage));
         }
 
-        var (reason, invalid) = await ReasonAsync(request, cancellationToken);
+        var (reason, invalid) = await ReasonAsync(request, ReceiptRules.ReasonRequiredMessage, cancellationToken);
         if (invalid is not null)
         {
             return (null, invalid);

@@ -146,10 +146,12 @@ public sealed class ReceiptMovementTests(OtomasyonApiFactory factory) : IClassFi
         var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
 
         using var response = await world.Admin.PostAsJsonAsync($"/api/stock/movements/{posted.MovementId}/reverse", new ReverseMovementRequest(reason.Id, null), Ct);
+        using var noReason = await world.Admin.PostAsJsonAsync($"/api/stock/movements/{posted.MovementId}/reverse", new ReverseMovementRequest(null, null), Ct);
         var detail = await world.Admin.MovementAsync(posted.MovementId);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains(MovementReversalEndpoints.ReceiptMessage, await response.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Contains(MovementReversalEndpoints.ReceiptMessage, await noReason.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
         Assert.False(detail.CanReverse);
         Assert.Equal(4m, (await world.QuantsAsync(product.Id)).Sum(q => q.Quantity));
     }

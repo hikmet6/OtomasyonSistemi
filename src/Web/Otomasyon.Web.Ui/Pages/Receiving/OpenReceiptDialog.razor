@@ -19,6 +19,7 @@
             </MudItem>
             <MudItem xs="12" sm="6">
                 <MudDatePicker @bind-Date="arrival" Label="Geliş tarihi" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                               MaxDate="ReservationDates.Picker(ReservationDates.Today(DateTimeOffset.UtcNow))"
                                HelperText="Boş bırakılırsa bugün" Variant="Variant.Outlined" Margin="Margin.Dense"
                                Error="@(Field("arrivalDate") is not null)" ErrorText="@Field("arrivalDate")" />
             </MudItem>

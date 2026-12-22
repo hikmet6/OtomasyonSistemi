@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Receiving;
 using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.IntegrationTests;
@@ -137,6 +138,38 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task A_decision_waits_for_the_receipt_before_it_touches_its_discrepancy()
+    {
+        // The order that keeps two steps on one receipt from deadlocking (review T2-01 engine M-1), shown without a race:
+        // another step holds the receipt; the decision queues up behind it and holds no discrepancy meanwhile.
+        var (world, _, receipt) = await ControlledAsync(factory, 4, 2, 1);
+        var shortage = receipt.Of(DiscrepancyType.Short);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        Task<HttpResponseMessage> deciding;
+        await using (var other = await db.Database.BeginTransactionAsync(Ct))
+        {
+            // An update lock lets the decision's reads through and stops its first write on the receipt.
+            await db.Database.SqlQuery<Guid>($"SELECT Id AS [Value] FROM inventory.GoodsReceipts WITH (UPDLOCK, ROWLOCK) WHERE Id = {receipt.Id}").ToListAsync(Ct);
+            deciding = world.Admin.DecideAsync(receipt.Id, shortage, DiscrepancyDecision.Accept);
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID").SingleAsync(Ct) == 0)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "The decision never reached the receipt row.");
+                await Task.Delay(50, Ct);
+            }
+
+            var free = await db.Database.SqlQuery<Guid>(
+                $"SELECT Id AS [Value] FROM inventory.GoodsReceiptDiscrepancies WITH (UPDLOCK, READPAST) WHERE Id = {shortage.Id}").ToListAsync(Ct);
+            Assert.Equal([shortage.Id], free);
+            await other.RollbackAsync(Ct);
+        }
+
+        using var decided = await deciding;
+        Assert.Equal(HttpStatusCode.OK, decided.StatusCode);
+    }
+
+    [Fact]
     public async Task A_decision_sent_twice_writes_one_movement_and_a_stale_one_conflicts()
     {
         var (world, productId, receipt) = await ControlledAsync(factory, 4, 6, 0);
@@ -189,7 +222,7 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
         var both = await world.Admin.SteppedAsync(receipt.Id, undone.Of(DiscrepancyType.Damaged), "undo",
             new UndoDiscrepancyRequest(undone.Of(DiscrepancyType.Damaged).Version, reason.Id));
 
-        Assert.Equal("reasonId", (await StockOperationTestData.FieldErrorAsync(noReason)).Field);
+        Assert.Equal(("reasonId", ReceiptRules.UndoReasonRequiredMessage), await StockOperationTestData.FieldErrorAsync(noReason));
         Assert.Equal((DiscrepancyStatus.Open, (Guid?)null), (undone.Of(DiscrepancyType.Excess).Status, undone.Of(DiscrepancyType.Excess).MovementId));
         Assert.Null(undone.ClosedAt);
         Assert.Equal(DiscrepancyStatus.Open, both.Of(DiscrepancyType.Damaged).Status);

@@ -85,7 +85,7 @@ else
                         @if (row.Document.Kind == DocumentKind.GoodsReceipt)
                         {
                             @* Held under a goods receipt until its discrepancy is decided (T2-01, K7): decided on the receipt's page. *@
-                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Href="@($"/mal-kabul/{row.Document.Id}")">@(row.DocumentCode ?? "Mal kabul") · karar bekliyor</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Href="@(canSeeReceipts ? $"/mal-kabul/{row.Document.Id}" : null)">@(row.DocumentCode ?? "Mal kabul") · karar bekliyor</MudChip>
                         }
                     </MudStack>
                 </div>
@@ -173,6 +173,7 @@ else
     private bool canMark;
     private bool canWaste;
     private bool canRestore;
+    private bool canSeeReceipts;
     private OperationLineModel mark = new();
     private Guid? markReasonId;
     private string? markNote;
@@ -218,6 +219,7 @@ else
         canMark = user.HasPermission(InventoryPermissions.DamagedMark);
         canWaste = user.HasPermission(InventoryPermissions.StockExitWaste);
         canRestore = user.HasPermission(InventoryPermissions.DamagedRestore);
+        canSeeReceipts = user.HasPermission(InventoryPermissions.ReceivingView);
         await session.LoadAsync();
         damageReasons = canMark ? await session.ReasonsAsync(StockReasonScope.Damage) : [];
         wasteReasons = canWaste ? await session.ReasonsAsync(StockReasonScope.Waste) : [];

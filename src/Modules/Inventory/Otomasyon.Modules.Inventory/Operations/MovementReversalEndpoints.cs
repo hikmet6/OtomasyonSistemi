@@ -39,15 +39,15 @@ internal static class MovementReversalEndpoints
         HttpContext http,
         CancellationToken cancellationToken)
     {
-        if (request.ReasonId is not { } reasonId)
-        {
-            return OperationProblem.Invalid("reasonId", ReasonRequiredMessage).ToHttp();
-        }
-
         // A goods receipt keeps its discrepancies and state in step with its movements: they are undone from its screen (T2-01, K9).
         if (await db.StockMovements.AsNoTracking().AnyAsync(m => m.Id == id && m.DocumentKind == DocumentKind.GoodsReceipt, cancellationToken))
         {
             return OperationProblem.Invalid("movementId", ReceiptMessage).ToHttp();
+        }
+
+        if (request.ReasonId is not { } reasonId)
+        {
+            return OperationProblem.Invalid("reasonId", ReasonRequiredMessage).ToHttp();
         }
 
         var reason = await db.StockReasons.AsNoTracking()

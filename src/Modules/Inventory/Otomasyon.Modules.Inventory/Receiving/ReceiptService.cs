@@ -153,7 +153,7 @@ internal sealed partial class ReceiptService(
             return (null, new OperationProblem(StatusCodes.Status403Forbidden, ReceiptRules.NoOperateMessage));
         }
 
-        var (reason, invalid) = await ReasonAsync(request, cancellationToken);
+        var (reason, invalid) = await ReasonAsync(request, ReceiptRules.ReasonRequiredMessage, cancellationToken);
         if (invalid is not null)
         {
             return (null, invalid);
@@ -172,11 +172,12 @@ internal sealed partial class ReceiptService(
     }
 
     /// <summary>The reason text of a reversal-list reason and its note ("Yanlış girildi: çift açıldı").</summary>
-    private async Task<(string? Text, OperationProblem? Problem)> ReasonAsync(CancelReceiptRequest request, CancellationToken cancellationToken)
+    private async Task<(string? Text, OperationProblem? Problem)> ReasonAsync(
+        CancelReceiptRequest request, string requiredMessage, CancellationToken cancellationToken)
     {
         if (request.ReasonId is not { } reasonId)
         {
-            return (null, OperationProblem.Invalid("reasonId", ReceiptRules.ReasonRequiredMessage));
+            return (null, OperationProblem.Invalid("reasonId", requiredMessage));
         }
 
         var reason = await db.StockReasons.AsNoTracking()
