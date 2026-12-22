@@ -35,7 +35,7 @@
                     <MudText Typo="Typo.caption">Belge</MudText>
                     @if (ReportTexts.OpenableLink(header.DocumentLink, viewer) is { } link)
                     {
-                        <MudLink Href="@link">@header.Document</MudLink>
+                        <MudText><MudLink Href="@link">@header.Document</MudLink></MudText>
                     }
                     else
                     {

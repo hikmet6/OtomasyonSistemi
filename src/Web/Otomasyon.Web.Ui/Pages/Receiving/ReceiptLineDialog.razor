@@ -41,6 +41,7 @@
             </MudItem>
             <MudItem xs="6" sm="4">
                 <MudNumericField T="decimal?" @bind-Value="countedDamaged" Label="Sayılan hasarlı" Min="0" HideSpinButtons="true" Clearable="true"
+                                 HelperText="@(countedSound is null ? null : "Boş bırakılırsa 0")"
                                  Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
                                  Error="@(Field("countedDamaged") is not null)" ErrorText="@Field("countedDamaged")" />
             </MudItem>
@@ -91,7 +92,7 @@
         {
             <MudText Typo="Typo.caption" Class="mt-2 d-block">@difference</MudText>
         }
-        @if (failure is not null && OtherErrors.Count > 0)
+        @if (OtherErrors.Count > 0)
         {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@string.Join(" ", OtherErrors)</MudAlert>
         }
@@ -147,16 +148,17 @@
 
     private string? Field(string name) => OperationTexts.FieldError(failure, name);
 
-    private List<string> OtherErrors => failure is null ? [] : failure.Fields.Count == 0
-        ? [failure.ErrorText]
-        : [.. failure.Fields.Where(f => !fields.Contains(f.Key)).SelectMany(f => f.Value)];
+    private IReadOnlyList<string> OtherErrors => OperationTexts.OtherErrors(failure, fields);
+
+    /// <summary>The damaged count as it is saved: 0 when only the sound goods were typed.</summary>
+    private decimal? Damaged => ReceiptCounts.Damaged(countedSound, countedDamaged);
 
     /// <summary>What the control will make of these counts: a short, an excess or a damaged part (K6).</summary>
     private string? Difference
     {
         get
         {
-            if (documentQuantity is not { } expected || countedSound is not { } sound || countedDamaged is not { } damaged)
+            if (documentQuantity is not { } expected || countedSound is not { } sound || Damaged is not { } damaged)
             {
                 return null;
             }
@@ -271,7 +273,7 @@
             form is { TracksStorageCondition: true } ? conditionId : null,
             string.IsNullOrWhiteSpace(lotNo) ? null : lotNo.Trim(),
             countedSound,
-            countedDamaged,
+            Damaged,
             priced ? unitPrice : null,
             priced ? currency : null,
             priced && currency != "TRY" ? rate : null,
