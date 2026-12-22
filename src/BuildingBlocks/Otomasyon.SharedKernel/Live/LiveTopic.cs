@@ -27,7 +27,7 @@ public enum LiveTopic
     /// <summary>A goods receipt was opened, changed, counted, controlled, decided on or cancelled (T2-01).</summary>
     Receiving = 7,
 
-    /// <summary>A putaway list was opened, shelved from or closed (T2-02); a shelving sends Stock as well.</summary>
+    /// <summary>A putaway list was opened, shelved from or closed, or a shelving undone (T2-02); a shelving and its undoing send Stock as well.</summary>
     Putaway = 8,
 }
 

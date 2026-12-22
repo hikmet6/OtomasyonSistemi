@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Putaway;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.SharedKernel;
 using Otomasyon.SharedKernel.Live;
@@ -17,7 +18,7 @@ namespace Otomasyon.Modules.Inventory.Operations;
 /// movement is there (404), not a reversal and not reversed yet (400), the user has İşlem access at its location (403),
 /// the goods are still where the movement left them and no shelf of it is being counted (409). No key: the reversal's
 /// unique index makes a second send "already reversed". A reversal under a reservation repairs the
-/// reservation's open or closed state. A goods receipt movement is refused (400): its receipt undoes it.
+/// reservation's open or closed state, and one of a shelving its putaway list's. A goods receipt movement is refused (400): its receipt undoes it.
 /// </summary>
 internal static class MovementReversalEndpoints
 {
@@ -35,6 +36,7 @@ internal static class MovementReversalEndpoints
         InventoryDbContext db,
         IStockPosting posting,
         ReservationService reservations,
+        PutawayService putaway,
         ICurrentUser user,
         HttpContext http,
         CancellationToken cancellationToken)
@@ -94,6 +96,13 @@ internal static class MovementReversalEndpoints
             // The repair may reopen or close the reservation and changes its totals: its screens read it again (issue 17,
             // review 17 engine I-1). The stock part went out with the posting.
             LiveFilters.Publish(http, new LiveSignal(LiveTopic.Reservations, [], [], [], document.DocumentId));
+        }
+        else if (document.DocumentKind == DocumentKind.PutawayList)
+        {
+            await putaway.RepairListAsync(document.DocumentId, cancellationToken);
+
+            // A completed list may be open again, and its receipt is no longer "Raflandı" on the list of receipts (T2-02, K7).
+            LiveFilters.Publish(http, new LiveSignal(LiveTopic.Putaway, [], [], [], document.DocumentId));
         }
 
         return Results.Ok(new ReverseMovementResult(posted.MovementId));

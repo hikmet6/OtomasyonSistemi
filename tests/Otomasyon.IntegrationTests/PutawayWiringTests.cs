@@ -109,4 +109,33 @@ public sealed class PutawayLiveTests(LiveHubApiFactory factory) : IClassFixture<
 
         await listener.WaitForNewAsync(Ours, () => world.Admin.ShelvedAsync(list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id, 1));
     }
+
+    [Fact]
+    public async Task Undoing_a_shelving_opens_its_completed_list_at_once_and_sends_putaway()
+    {
+        var admin = await factory.AdministratorAsync();
+        var world = await StockWorld.CreateAsync(factory, admin.Http, true, "AA01");
+        var bearing = await world.BearingAsync();
+        await world.ReceiveIntoIncomingAsync(bearing.Id, 2, world.Boxed);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        var list = await world.Admin.OpenedAsync(PutawayTestData.Open(world));
+        bool Ours(LiveSignal s) => s.Topic == LiveTopic.Putaway && s.DocumentId == list.Header.Id;
+        await listener.WaitForAsync(Ours);
+        ShelveResult? shelved = null;
+        await listener.WaitForNewAsync(Ours, async () =>
+            shelved = await world.Admin.ShelvedAsync(list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id, 2));
+        Assert.Equal(PutawayCloseKind.Completed, Assert.Single(await world.RowsAsync()).CloseKind);
+        var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+
+        await listener.WaitForNewAsync(Ours, async () =>
+        {
+            using var undone = await world.Admin.PostAsJsonAsync(
+                $"/api/stock/movements/{shelved!.Operation.MovementId}/reverse", new ReverseMovementRequest(wrong.Id, null), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, undone.StatusCode);
+        });
+
+        // Read from the table: no screen asked for the list in between.
+        var row = Assert.Single(await world.RowsAsync());
+        Assert.Equal(((DateTimeOffset?)null, (PutawayCloseKind?)null), (row.ClosedAt, row.CloseKind));
+    }
 }
