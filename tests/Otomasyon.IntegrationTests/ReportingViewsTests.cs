@@ -48,7 +48,7 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
-        var ids = new[] { receipt.MovementId, sale.MovementId, move.MovementId, reservation.Operation.MovementId, approval!.MovementId!.Value, opening.MovementId,
+        var ids = new[] { receipt.MovementId, sale.MovementId, move.MovementId, reservation.Operation!.MovementId, approval!.MovementId!.Value, opening.MovementId,
             reversal.Posted!.MovementId };
         var movements = await db.Movements.Where(m => ids.Contains(m.MovementId)).ToDictionaryAsync(m => m.MovementId, Ct);
         var lines = await db.MovementLines.Where(l => ids.Contains(l.MovementId)).ToListAsync(Ct);
@@ -56,7 +56,7 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal(7, movements.Count);
         Assert.All(movements.Values, m => Assert.Equal(world.Branch.Id, m.BranchId));
         Assert.Equal((MovementKind.Sale, customer.Id, 1), (movements[sale.MovementId].Kind, movements[sale.MovementId].PartyId, movements[sale.MovementId].LineCount));
-        var reserved = movements[reservation.Operation.MovementId];
+        var reserved = movements[reservation.Operation!.MovementId];
         Assert.Equal((DocumentKind.CustomerOrder, reservation.Order.Header.Code), (reserved.DocumentKind, reserved.DocumentCode));
         var counted = movements[approval.MovementId.Value];
         Assert.Equal((MovementKind.CountAdjustment, DocumentKind.CountSession, count.Header.Code), (counted.Kind, counted.DocumentKind, counted.DocumentCode));
@@ -74,7 +74,7 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal(("AA01", (string?)null, 20m, world.Branch.Id), (sold.FromBinCode, sold.ToBinCode, sold.UnitPrice, sold.BranchId));
         var moved = lines.Single(l => l.MovementId == move.MovementId);
         Assert.Equal(("AA01", "AA02", 3m), (moved.FromBinCode, moved.ToBinCode, moved.Quantity));
-        var put = lines.Single(l => l.MovementId == reservation.Operation.MovementId);
+        var put = lines.Single(l => l.MovementId == reservation.Operation!.MovementId);
         Assert.Equal((BinKind.Reserved, DocumentKind.CustomerOrder, reservation.Order.Header.Code), (put.ToBinKind, put.ToDocumentKind, put.ToDocumentCode));
         var back = lines.Single(l => l.MovementId == reversal.Posted.MovementId);
         Assert.Equal(("AA01", (string?)null, MovementKind.Reversal, "Yanlış girildi", (decimal?)null),

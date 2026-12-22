@@ -48,6 +48,21 @@ internal sealed partial class StockPosting
     }
 
     /// <summary>
+    /// Reads what is allocated again after the document step of a posting under an order: a cancellation or a smaller
+    /// quantity frees goods in that step, and the check must hold the movement against what is left.
+    /// </summary>
+    private async Task RefreshAsync(HeldAllocations held, MovementHeader header, PostingContext context, CancellationToken cancellationToken)
+    {
+        if (CustomerOrderService.IsOrder(header.Document.Kind) && held.Allocated.Count > 0)
+        {
+            foreach (var (productId, allocated) in await AllocationStore.ReadAsync(db, context.BranchId, held.Allocated.Keys, cancellationToken))
+            {
+                held.Allocated[productId] = allocated;
+            }
+        }
+    }
+
+    /// <summary>
     /// What the plan takes from shelves and Gelenler together, and the rows of a product it lowers that were not locked:
     /// whatever a kind is thought to do, no movement that lowers a product escapes the check.
     /// </summary>

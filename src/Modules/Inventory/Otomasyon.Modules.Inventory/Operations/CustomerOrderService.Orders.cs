@@ -1,0 +1,575 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
+
+namespace Otomasyon.Modules.Inventory.Operations;
+
+/// <summary>Opening an order (Sipariş, T2-03) and adding products to it, and what every operation without a movement shares.</summary>
+internal sealed partial class CustomerOrderService
+{
+    public const string ChangedMessage = "Sipariş değişti, yenileyin.";
+
+    public const string VersionRequiredMessage = "Siparişin okunan sürümü gerekli.";
+
+    public const string OrderClosedMessage = "Bu sipariş kapandı.";
+
+    public const string OrdersOnlyMessage = "Bu işlem yalnız siparişte yapılır; ayırmayı önce siparişe dönüştürün.";
+
+    public const string NoShelfMessage = "Siparişte raf, parti ya da muhafaza seçilmez; mal toplanırken seçilir.";
+
+    public const string DeliveryOnReservationMessage = "Teslim tarihi yalnız siparişte olur; ayırmanın son günü vardır.";
+
+    /// <summary>A line of an order's form with its card: the quantity in base units, the unit and quantity as entered, the price kept.</summary>
+    private sealed record WantedLine(int Index, ProductInfo Product, decimal Quantity, Guid? UnitId, decimal? Entered, LinePrice? Price);
+
+    /// <summary>The price agreed for a reservation's product, per the unit of the line it came with.</summary>
+    private sealed record AgreedPrice(Guid ProductId, Guid? UnitId, LinePrice Price);
+
+    /// <summary>An operation found the order with a product it had not locked; the attempt starts over with it.</summary>
+    private sealed class OrderMoved : Exception;
+
+    /// <summary>
+    /// Opens an order: nothing moves; what is free is allocated to its lines and the rest waits, however little there is
+    /// (K11, K12). Id, key and history as for every order form.
+    /// </summary>
+    private async Task<OrderOutcome> CreateOrderAsync(CreateOrderRequest request, string? note, CancellationToken cancellationToken)
+    {
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        var id = ReservationRules.IdFor(companyId, request.IdempotencyKey!);
+        var hash = OrderRequestHash.Compute("create", id,
+            [request.BranchId, request.PartyId, request.Priority, request.DeliveryDate, note, request.ExpiresAt, .. HashOf(request.Lines)]);
+        if (await ReplayAsync(companyId, request.IdempotencyKey!, id, hash, cancellationToken) is { } replay)
+        {
+            return replay;
+        }
+
+        if (request.ExpiresAt is not null)
+        {
+            return OperationProblem.Invalid("expiresAt", ReservationRules.NoExpiryMessage);
+        }
+
+        if (OrderRules.CheckDeliveryDate(request.DeliveryDate, IstanbulDate.Today(clock)) is { } wrongDay)
+        {
+            return OperationProblem.Invalid("deliveryDate", wrongDay);
+        }
+
+        if (request.BranchId == Guid.Empty)
+        {
+            return OperationProblem.Invalid("branchId", OperationRules.LocationRequiredMessage);
+        }
+
+        if (await branches.FindAsync(request.BranchId, cancellationToken) is null)
+        {
+            return OperationProblem.Invalid("branchId", "Lokasyon bulunamadı.");
+        }
+
+        if (!await access.CanOperateAsync(request.BranchId, cancellationToken))
+        {
+            return new OperationProblem(StatusCodes.Status403Forbidden, NoChangeMessage);
+        }
+
+        if (await CheckCustomerAsync(request.PartyId, cancellationToken) is { } wrongParty)
+        {
+            return wrongParty;
+        }
+
+        var (wanted, problem) = await ResolveLinesAsync(request.Lines, cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        string? code = null;
+        var form = new OrderForm(user.UserId ?? Guid.Empty, clock.GetUtcNow(), request.IdempotencyKey!, hash);
+        var refused = await WriteAsync(
+            request.BranchId,
+            _ => Task.FromResult<IEnumerable<Guid>>(wanted!.Select(w => w.Product.Id)),
+            async (_, ct) =>
+            {
+                code ??= await db.NextOrderCodeAsync(ct);
+                var order = new CustomerOrder
+                {
+                    Id = id,
+                    CompanyId = companyId,
+                    Code = code,
+                    Type = CustomerOrderType.Order,
+                    DocumentKind = DocumentKind.CustomerOrder,
+                    Priority = request.Priority,
+                    BranchId = request.BranchId,
+                    PartyId = request.PartyId,
+                    DeliveryDate = request.DeliveryDate,
+                    Note = note,
+                };
+                var work = await OrderWork.LoadAsync(db, order, form, wanted!.Select(w => w.Product.Id), isNew: true, ct);
+                work.Record(OrderEventKind.Created);
+                foreach (var line in wanted!)
+                {
+                    Add(work, line);
+                    work.Allocate(line.Product.Id);
+                }
+
+                if (PassiveWaits(work, wanted!) is { } passive)
+                {
+                    return passive;
+                }
+
+                await work.SaveAsync(settle: true, ct);
+                return null;
+            },
+            cancellationToken);
+        return refused is null
+            ? await AnsweredAsync(id, null, created: true, cancellationToken)
+            : await ReplayAsync(companyId, request.IdempotencyKey!, id, hash, cancellationToken) ?? refused;
+    }
+
+    /// <summary>Adds products to an open order: a product already there wants that much more; what is free is allocated.</summary>
+    private async Task<OrderOutcome> AddToOrderAsync(Guid id, AddOrderLinesRequest request, CancellationToken cancellationToken)
+    {
+        // The form was filled for a reservation that is an order by now, or for an order read long ago: read it again.
+        if (request.Version is not { Length: > 0 } && !await IsEventKeyAsync(request.IdempotencyKey, cancellationToken))
+        {
+            return new OperationProblem(StatusCodes.Status409Conflict, ChangedMessage, "version");
+        }
+
+        return await ChangeAsync(id, "add", request.IdempotencyKey, request.Version, HashOf(request.Lines), ordersOnly: true, async (order, form) =>
+        {
+            if (await CheckCustomerAsync(order.PartyId, cancellationToken) is { } wrongParty)
+            {
+                return wrongParty;
+            }
+
+            var (wanted, problem) = await ResolveLinesAsync(request.Lines, cancellationToken);
+            return problem ?? await WriteAsync(order, form, request.Version!, wanted!.Select(w => w.Product.Id), work =>
+            {
+                foreach (var line in wanted!)
+                {
+                    var before = work.Lines.GetValueOrDefault(line.Product.Id)?.Quantity;
+                    Add(work, line);
+                    work.Record(before is null ? OrderEventKind.LinesAdded : OrderEventKind.QuantityChanged, line.Product.Id, before, work.Lines[line.Product.Id].Quantity);
+                    work.Allocate(line.Product.Id);
+                }
+
+                return work.Lines.Count > OrderLimits.MaxLines
+                    ? OperationProblem.Invalid("lines", TooManyLinesMessage)
+                    : PassiveWaits(work, wanted!);
+            }, cancellationToken);
+        }, cancellationToken);
+    }
+
+    private static readonly string TooManyLinesMessage = $"Bir siparişte en çok {OrderLimits.MaxLines} ürün olabilir.";
+
+    /// <summary>Puts a form's line on the order: more of a product it has, or a new line; a price written replaces the old one (K3).</summary>
+    private static void Add(OrderWork work, WantedLine wanted)
+    {
+        var line = work.LineOf(wanted.Product.Id);
+        var sameUnit = line.Quantity is null || line.EnteredUnitId == wanted.UnitId;
+        line.EnteredQuantity = sameUnit && wanted.Entered is { } entered ? (line.Quantity is null ? 0m : line.EnteredQuantity ?? 0m) + entered : null;
+        // The unit stays the one its price is for, unless a new price comes with another unit.
+        if (wanted.Price is not null || line.UnitPrice is null)
+        {
+            line.EnteredUnitId = wanted.UnitId;
+        }
+
+        line.Quantity = (line.Quantity ?? 0m) + wanted.Quantity;
+        SetPrice(line, wanted.Price);
+    }
+
+    private static void SetPrice(CustomerOrderLine line, LinePrice? price)
+    {
+        if (price is not null)
+        {
+            (line.UnitPrice, line.Currency, line.Rate) = (price.UnitPrice, price.Currency, price.Rate);
+        }
+    }
+
+    /// <summary>A passive card takes no new stock, so nothing of it may be left waiting (K12): only what is there can be ordered.</summary>
+    private static OperationProblem? PassiveWaits(OrderWork work, IReadOnlyList<WantedLine> wanted)
+    {
+        foreach (var line in wanted)
+        {
+            if (!line.Product.IsActive && work.Waiting(line.Product.Id) is > 0 and var waiting)
+            {
+                var most = Math.Max(0m, line.Quantity - waiting);
+                return new OperationProblem(
+                    StatusCodes.Status400BadRequest, $"Pasif karta yeni mal gelmez: en çok {Amount(most)} istenebilir.", $"lines[{line.Index}].quantity", most);
+            }
+        }
+
+        return null;
+    }
+
+    private static string Amount(decimal quantity) => quantity.ToString("0.###", Turkish);
+
+    /// <summary>
+    /// The lines of an order's form with their cards, one per product (a product named twice adds up, the last price
+    /// stands): the card exists and is not serial-tracked, the unit is one of its units, the quantity suits it.
+    /// </summary>
+    private async Task<(List<WantedLine>? Lines, OperationProblem? Problem)> ResolveLinesAsync(
+        IReadOnlyList<OperationLine>? lines, CancellationToken cancellationToken)
+    {
+        if (lines is not { Count: > 0 })
+        {
+            return (null, OperationProblem.Invalid("lines", "En az bir satır girin."));
+        }
+
+        if (lines.Count > OrderLimits.MaxLines)
+        {
+            return (null, OperationProblem.Invalid("lines", TooManyLinesMessage));
+        }
+
+        if (lines.Any(l => l is null))
+        {
+            return (null, OperationProblem.Invalid("lines", "Boş satır gönderilemez."));
+        }
+
+        var mayPrice = lines.Any(l => l.UnitPrice is not null) && await operations.MayAsync(InventoryPermissions.PriceView);
+        var products = await catalog.FindManyAsync([.. lines.Select(l => l.ProductId).Distinct()], cancellationToken);
+        var factors = lines.Any(l => l.UnitId is not null)
+            ? await catalog.GetUnitFactorsAsync([.. lines.Where(l => l.UnitId is not null).Select(l => l.ProductId).Distinct()], cancellationToken)
+            : new Dictionary<Guid, IReadOnlyDictionary<Guid, decimal>>();
+        var wanted = new List<WantedLine>(lines.Count);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            (List<WantedLine>?, OperationProblem?) Wrong(string field, string message) => (null, OperationProblem.Invalid($"lines[{i}].{field}", message));
+
+            if (line.ProductId == Guid.Empty)
+            {
+                return Wrong("productId", "Ürünü seçin.");
+            }
+
+            if (!products.TryGetValue(line.ProductId, out var product))
+            {
+                return Wrong("productId", "Stok kartı bulunamadı.");
+            }
+
+            if (product.TrackingType == TrackingType.Serial)
+            {
+                return Wrong("productId", StockPosting.SerialMessage);
+            }
+
+            if (line.FromBinId is not null || line.ToBinId is not null || line.FromBatchId is not null || line.FromConditionId is not null || line.ToConditionId is not null)
+            {
+                return Wrong("fromBinId", NoShelfMessage);
+            }
+
+            if (StockQuantityRules.Check(line.Quantity) is { } wrongQuantity)
+            {
+                return Wrong("quantity", wrongQuantity);
+            }
+
+            var unitId = line.UnitId == product.BaseUnitId ? null : line.UnitId;
+            var factor = 1m;
+            if (unitId is { } unit && !(factors.TryGetValue(product.Id, out var units) && units.TryGetValue(unit, out factor)))
+            {
+                return Wrong("unitId", "Bu ürün bu birimi kullanmıyor.");
+            }
+
+            var (quantity, wrongBase) = StockQuantityRules.ToBase(line.Quantity, factor, product.BaseUnitAllowsFraction);
+            if (wrongBase is not null)
+            {
+                return Wrong("quantity", wrongBase);
+            }
+
+            LinePrice? price = null;
+            if (mayPrice && line.UnitPrice is { } unitPrice)
+            {
+                if (CurrencyRules.Check(unitPrice, line.Currency, line.Rate) is { } wrongPrice)
+                {
+                    return Wrong(wrongPrice.Field, wrongPrice.Message);
+                }
+
+                price = new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate);
+            }
+
+            wanted.Add(new WantedLine(i, product, quantity, unitId, unitId is null ? null : line.Quantity, price));
+        }
+
+        return ([.. wanted.GroupBy(w => w.Product.Id).Select(Merged)], null);
+    }
+
+    private static WantedLine Merged(IGrouping<Guid, WantedLine> same)
+    {
+        var last = same.LastOrDefault(w => w.Price is not null) ?? same.Last();
+        return same.Count() == 1
+            ? last
+            : last with
+            {
+                Index = same.First().Index,
+                Quantity = same.Sum(w => w.Quantity),
+                Entered = same.All(w => w.UnitId == last.UnitId) ? same.Sum(w => w.Entered) : null,
+            };
+    }
+
+    private async Task<OperationProblem?> CheckCustomerAsync(Guid partyId, CancellationToken cancellationToken) =>
+        partyId == Guid.Empty ? OperationProblem.Invalid("partyId", OperationRules.CustomerRequiredMessage)
+        : await parties.FindAsync(partyId, cancellationToken) is not { } party ? OperationProblem.Invalid("partyId", "Cari bulunamadı.")
+        : !party.IsCustomer ? OperationProblem.Invalid("partyId", StockOperations.NotCustomerMessage)
+        : !party.IsActive ? OperationProblem.Invalid("partyId", "Pasif bir cari seçilemez.")
+        : null;
+
+    /// <summary>
+    /// Takes the prices off a reservation's lines: they are kept with the document, not on the Reserve movement. Dropped
+    /// without a word for a user who may not record prices, like everywhere.
+    /// </summary>
+    private async Task<(IReadOnlyList<OperationLine> Lines, List<AgreedPrice> Prices, OperationProblem? Problem)> TakePricesAsync(IReadOnlyList<OperationLine>? lines)
+    {
+        if (lines is null || lines.All(l => l is null || (l.UnitPrice is null && l.Currency is null && l.Rate is null)))
+        {
+            return (lines!, [], null);
+        }
+
+        var prices = new List<AgreedPrice>();
+        if (await operations.MayAsync(InventoryPermissions.PriceView))
+        {
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (lines[i] is not { UnitPrice: { } unitPrice } line)
+                {
+                    continue;
+                }
+
+                if (CurrencyRules.Check(unitPrice, line.Currency, line.Rate) is { } wrong)
+                {
+                    return (lines, prices, OperationProblem.Invalid($"lines[{i}].{wrong.Field}", wrong.Message));
+                }
+
+                prices.Add(new AgreedPrice(line.ProductId, line.UnitId, new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate)));
+            }
+        }
+
+        return ([.. lines.Select(l => l is null ? null! : l with { UnitPrice = null, Currency = null, Rate = null })], prices, null);
+    }
+
+    /// <summary>What prices add to a reservation form's body under its key; nothing without any, so every hash of before stays (K16).</summary>
+    private static string? PriceFingerprint(List<AgreedPrice> prices) => prices.Count == 0
+        ? null
+        : "prices:" + string.Join(';', prices.Select(p => string.Create(
+            CultureInfo.InvariantCulture, $"{p.ProductId:N},{p.UnitId:N},{p.Price.UnitPrice:0.####},{p.Price.Currency},{p.Price.Rate:0.######}")));
+
+    /// <summary>Keeps the agreed prices of a reservation: a line without a quantity (its quantities are the ledger's, K3).</summary>
+    private static async Task KeepPricesAsync(InventoryDbContext db, Guid orderId, List<AgreedPrice> prices, CancellationToken cancellationToken)
+    {
+        if (prices.Count == 0)
+        {
+            return;
+        }
+
+        var lines = await db.OrderLines.Where(l => l.OrderId == orderId).ToDictionaryAsync(l => l.ProductId, cancellationToken);
+        foreach (var price in prices)
+        {
+            if (!lines.TryGetValue(price.ProductId, out var line))
+            {
+                line = new CustomerOrderLine
+                {
+                    Id = Guid.CreateVersion7(), OrderId = orderId, ProductId = price.ProductId, LineNo = lines.Values.Select(l => l.LineNo).DefaultIfEmpty(0).Max() + 1,
+                };
+                lines.Add(price.ProductId, line);
+                db.OrderLines.Add(line);
+            }
+
+            line.EnteredQuantity = line.EnteredUnitId == price.UnitId ? line.EnteredQuantity : null;
+            line.EnteredUnitId = price.UnitId;
+            SetPrice(line, price.Price);
+        }
+    }
+
+    private static IEnumerable<object?> HashOf(IReadOnlyList<OperationLine>? lines) =>
+        (lines ?? []).SelectMany(l => l is null
+            ? new object?[] { null }
+            : [l.ProductId, l.Quantity, l.UnitId, l.FromBinId, l.ToBinId, l.UnitPrice, l.Currency, l.Rate]);
+
+    private static OperationProblem? CheckKey(string? key) =>
+        string.IsNullOrWhiteSpace(key) ? OperationProblem.Invalid("idempotencyKey", ReservationRules.KeyRequiredMessage)
+        : key.Length > MovementRules.KeyLength ? OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.")
+        : null;
+
+    private async Task<bool> IsEventKeyAsync(string? key, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return false;
+        }
+
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        return await db.OrderEvents.AnyAsync(e => e.CompanyId == companyId && e.IdempotencyKey == key, cancellationToken);
+    }
+
+    /// <summary>
+    /// The answer of a form whose key wrote already (K16): the same body on the same order gets the order as it stands, to
+    /// a caller who may change it; anything else under the key is a conflict. Null when the key is new.
+    /// </summary>
+    private async Task<OrderOutcome?> ReplayAsync(Guid companyId, string key, Guid orderId, byte[] hash, CancellationToken cancellationToken)
+    {
+        var entry = await db.OrderEvents.AsNoTracking()
+            .Where(e => e.CompanyId == companyId && e.IdempotencyKey == key)
+            .Select(e => new { e.OrderId, e.RequestHash })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (entry is null)
+        {
+            return await operations.FindKeyedAsync(key, cancellationToken) is null ? (OrderOutcome?)null : KeyReused();
+        }
+
+        if (entry.OrderId != orderId || entry.RequestHash is null || !entry.RequestHash.AsSpan().SequenceEqual(hash))
+        {
+            return KeyReused();
+        }
+
+        var branchId = await db.CustomerOrders.Where(o => o.Id == orderId).Select(o => o.BranchId).SingleAsync(cancellationToken);
+        return await access.CanOperateAsync(branchId, cancellationToken)
+            ? await AnsweredAsync(orderId, null, created: false, cancellationToken, replayed: true)
+            : new OperationProblem(StatusCodes.Status403Forbidden, NoChangeMessage);
+    }
+
+    private static OperationProblem KeyReused() => new(StatusCodes.Status409Conflict, StockPosting.KeyReusedMessage, "idempotencyKey");
+
+    /// <summary>
+    /// What every change of an existing order shares (K16): the key and its replay; the order there, visible (404, 403), open
+    /// (400) and changeable by the caller (403); and the version the form read still the current one (409).
+    /// <paramref name="write"/> then writes under the locks, and the answer is the order as it stands.
+    /// </summary>
+    private async Task<OrderOutcome> ChangeAsync(
+        Guid id, string operation, string? key, byte[]? version, IEnumerable<object?> body, bool ordersOnly,
+        Func<CustomerOrder, OrderForm, Task<OperationProblem?>> write, CancellationToken cancellationToken)
+    {
+        if (CheckKey(key) is { } wrongKey)
+        {
+            return wrongKey;
+        }
+
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        var hash = OrderRequestHash.Compute(operation, id, body);
+        if (await ReplayAsync(companyId, key!, id, hash, cancellationToken) is { } replay)
+        {
+            return replay;
+        }
+
+        // A concurrent send of the same form may win at any point below, and then the order has moved on from the version
+        // both read: before any refusal its result is looked for.
+        var refused = await TryAsync();
+        return refused is null ? await AnsweredAsync(id, null, created: false, cancellationToken)
+            : await ReplayAsync(companyId, key!, id, hash, cancellationToken) is { } winner ? winner
+            : refused;
+
+        async Task<OperationProblem?> TryAsync()
+        {
+            var (order, problem) = await OpenAsync(id, cancellationToken);
+            if (problem is not null)
+            {
+                return problem;
+            }
+
+            if (!await access.CanOperateAsync(order!.BranchId, cancellationToken))
+            {
+                return new OperationProblem(StatusCodes.Status403Forbidden, NoChangeMessage);
+            }
+
+            if (version is not { Length: > 0 })
+            {
+                return OperationProblem.Invalid("version", VersionRequiredMessage);
+            }
+
+            if (!order.RowVersion.AsSpan().SequenceEqual(version))
+            {
+                return Changed();
+            }
+
+            if (ordersOnly && order.Type != CustomerOrderType.Order)
+            {
+                return OperationProblem.Invalid("reservation", OrdersOnlyMessage);
+            }
+
+            return await write(order, new OrderForm(user.UserId ?? Guid.Empty, clock.GetUtcNow(), key!, hash));
+        }
+    }
+
+    private static OperationProblem Changed() => new(StatusCodes.Status409Conflict, ChangedMessage, "version");
+
+    /// <summary>
+    /// Changes an existing order without a movement: its products and <paramref name="more"/> locked, then its header at the
+    /// version the form read, then <paramref name="change"/>, all in one transaction.
+    /// </summary>
+    private Task<OperationProblem?> WriteAsync(
+        CustomerOrder order, OrderForm form, byte[] version, IEnumerable<Guid> more, Func<OrderWork, OperationProblem?> change, CancellationToken cancellationToken) =>
+        WriteAsync(
+            order.BranchId,
+            async ct => (await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id).Select(l => l.ProductId).ToListAsync(ct)).Union(more),
+            async (locked, ct) =>
+            {
+                if (await AllocationStore.LockOrderAsync(db, order.Id, ct) is not { } current || !current.RowVersion.AsSpan().SequenceEqual(version))
+                {
+                    return Changed();
+                }
+
+                var work = await OrderWork.LoadAsync(db, current, form, more, isNew: false, ct);
+                if (work.Lines.Keys.Any(id => !locked.Contains(id)))
+                {
+                    throw new OrderMoved();
+                }
+
+                if (change(work) is { } refused)
+                {
+                    return refused;
+                }
+
+                await work.SaveAsync(settle: true, ct);
+                return null;
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// One transaction of an order operation without a movement, in the lock order of every posting (K9): the allocation
+    /// rows of <paramref name="products"/>, then whatever <paramref name="write"/> locks. A deadlock or an order that moved
+    /// meanwhile starts it over, with the posting engine's limit.
+    /// </summary>
+    private async Task<OperationProblem?> WriteAsync(
+        Guid branchId, Func<CancellationToken, Task<IEnumerable<Guid>>> products,
+        Func<HashSet<Guid>, CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
+        {
+            db.ChangeTracker.Clear();
+            await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
+            {
+                try
+                {
+                    var locked = await AllocationStore.LockAsync(db, branchId, await products(cancellationToken), cancellationToken);
+                    if (await write([.. locked.Keys], cancellationToken) is { } refused)
+                    {
+                        db.ChangeTracker.Clear();
+                        return refused;
+                    }
+
+                    await transaction.CommitAsync(cancellationToken);
+                    db.ChangeTracker.Clear();
+                    return null;
+                }
+                catch (OrderMoved)
+                {
+                }
+                catch (DbUpdateException exception) when (
+                    ApiProblems.IsUniqueViolation(exception, OrderModel.EventKeyIndex) || ApiProblems.IsUniqueViolation(exception, OrderModel.PrimaryKey))
+                {
+                    // The same form, sent twice at once: the other one won.
+                    db.ChangeTracker.Clear();
+                    return Busy();
+                }
+                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
+                {
+                }
+            }
+
+            db.ChangeTracker.Clear();
+            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * attempt), cancellationToken);
+        }
+
+        return Busy();
+    }
+
+    private static OperationProblem Busy() => new(StatusCodes.Status409Conflict, StockPosting.BusyMessage);
+}

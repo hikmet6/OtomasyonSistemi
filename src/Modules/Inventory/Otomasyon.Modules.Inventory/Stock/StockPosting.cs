@@ -196,7 +196,7 @@ internal sealed partial class StockPosting(
     private static PostedLine ToPosted(StockMovementLine line, int requestIndex) =>
         new(line.LineNo, requestIndex, line.ProductId, line.Quantity, line.FromBinId, line.ToBinId, line.BatchId, line.FromConditionId, line.ToConditionId);
 
-    private static bool IsDeadlock(Exception exception)
+    internal static bool IsDeadlock(Exception exception)
     {
         for (var current = exception; current is not null; current = current.InnerException)
         {

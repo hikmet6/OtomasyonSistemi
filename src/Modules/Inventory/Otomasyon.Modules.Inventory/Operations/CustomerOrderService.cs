@@ -1,11 +1,14 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -22,7 +25,8 @@ internal sealed record OrderOutcome(OrderOperationResult? Result, OperationProbl
 }
 
 /// <summary>
-/// Ayırma (issue 11, ADR 0009): a thin document over the ledger. Opening one posts its Reserve movement, and the engine
+/// The customer order (Müşteri Siparişi, T2-03) in its two types. Sipariş is in the parts <c>.Orders</c>, <c>.Allocate</c> and
+/// <c>.Change</c>. Ayırma (issue 11, ADR 0009) is a thin document over the ledger. Opening one posts its Reserve movement, and the engine
 /// writes the header in the same transaction; the header's id comes from the form's key, so the same form sent again finds
 /// the same document and the engine answers with the first posting. A posting that fails leaves no document behind.
 /// </summary>
@@ -34,6 +38,8 @@ internal sealed partial class CustomerOrderService(
     IBranchDirectory branches,
     ICompanyDirectory company,
     BinAccess access,
+    IUserDirectory users,
+    ICurrentUser user,
     TimeProvider clock)
 {
     /// <summary>
@@ -44,20 +50,40 @@ internal sealed partial class CustomerOrderService(
     /// </summary>
     public async Task<OrderOutcome> CreateAsync(CreateOrderRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        if (CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
-            return OperationProblem.Invalid("idempotencyKey", ReservationRules.KeyRequiredMessage);
+            return wrongKey;
         }
 
-        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
+        if (!Enum.IsDefined(request.Type))
         {
-            return OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.");
+            return OperationProblem.Invalid("type", "Belge türü Ayırma ya da Sipariş olmalı.");
+        }
+
+        if (!Enum.IsDefined(request.Priority))
+        {
+            return OperationProblem.Invalid("priority", PriorityMessage);
         }
 
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
         if (note?.Length > ReservationRules.NoteLength)
         {
             return OperationProblem.Invalid("note", $"Not en çok {ReservationRules.NoteLength} karakter olabilir.");
+        }
+
+        if (request.Type == CustomerOrderType.Order)
+        {
+            return await CreateOrderAsync(request, note, cancellationToken);
+        }
+
+        if (request.DeliveryDate is not null)
+        {
+            return OperationProblem.Invalid("deliveryDate", DeliveryOnReservationMessage);
+        }
+
+        if (await IsEventKeyAsync(request.IdempotencyKey, cancellationToken))
+        {
+            return KeyReused();
         }
 
         // A form sent again under its key is answered from what it wrote, whatever changed since (review 11, M2).
@@ -71,15 +97,21 @@ internal sealed partial class CustomerOrderService(
             return OperationProblem.Invalid("expiresAt", wrong);
         }
 
+        var (formLines, prices, wrongPrice) = await TakePricesAsync(request.Lines);
+        if (wrongPrice is not null)
+        {
+            return wrongPrice;
+        }
+
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
-        var id = ReservationRules.IdFor(companyId, request.IdempotencyKey);
+        var id = ReservationRules.IdFor(companyId, request.IdempotencyKey!);
         // Every new document is of the kind CustomerOrder (T2-03, K2); a form that opened one before then is sent again under
         // the kind it was written with, since the kind is part of the form's body under its key.
         var existing = await db.CustomerOrders.AsNoTracking().Where(o => o.Id == id).Select(o => (DocumentKind?)o.DocumentKind).SingleOrDefaultAsync(cancellationToken);
         var document = new DocumentRef(existing ?? DocumentKind.CustomerOrder, id);
         var form = new StockOperationRequest(
             request.IdempotencyKey,
-            request.Lines,
+            formLines,
             request.BranchId == Guid.Empty ? null : request.BranchId,
             request.PartyId == Guid.Empty ? null : request.PartyId,
             Note: note,
@@ -111,16 +143,19 @@ internal sealed partial class CustomerOrderService(
                     Code = code,
                     Type = CustomerOrderType.Reservation,
                     DocumentKind = DocumentKind.CustomerOrder,
+                    Priority = request.Priority,
                     BranchId = branchId,
                     PartyId = form.PartyId!.Value,
                     ExpiresAt = expiresAt,
                     Note = note,
                 });
+                context.OrderEvents.Add(OrderHistory.Entry(companyId, id, OrderEventKind.Created, user.UserId, clock.GetUtcNow()));
+                await KeepPricesAsync(context, id, prices, ct);
             },
             OrderModel.PrimaryKey);
         var posting = prepared.Value with
         {
-            Request = prepared.Value.Request with { Fingerprint = ExpiryFingerprint(request.ExpiresAt), NewDocument = header },
+            Request = prepared.Value.Request with { Fingerprint = ReservationFingerprint(request, prices), NewDocument = header },
         };
 
         var outcome = await operations.PostAsync(posting, cancellationToken);
@@ -129,11 +164,19 @@ internal sealed partial class CustomerOrderService(
             : await AnsweredAsync(id, outcome.Result!, created: !outcome.Result!.AlreadyPosted, cancellationToken);
     }
 
-    /// <summary>The last day as the form sent it (none: the default week) is part of the form's body under its key.</summary>
-    private static string ExpiryFingerprint(DateOnly? expiresAt) =>
-        "expiresAt:" + (expiresAt?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "default");
+    /// <summary>
+    /// What of a reservation's form its movement does not keep: the last day as the form sent it (none: the default week)
+    /// and, when they were given, the priority and the prices; a form without them hashes as it always did (K16).
+    /// </summary>
+    private static string ReservationFingerprint(CreateOrderRequest request, List<AgreedPrice> prices) =>
+        "expiresAt:" + (request.ExpiresAt?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "default")
+        + (request.Priority == OrderPriority.Normal ? null : "|priority:" + (int)request.Priority)
+        + (PriceFingerprint(prices) is { } priced ? "|" + priced : null);
 
-    /// <summary>Adds products to an open reservation: another Reserve movement under the same document.</summary>
+    /// <summary>
+    /// Adds products to an open document: to a reservation another Reserve movement under it, with the prices agreed; to an
+    /// order more to want (<see cref="AddToOrderAsync"/>).
+    /// </summary>
     public async Task<OrderOutcome> AddLinesAsync(Guid id, AddOrderLinesRequest request, CancellationToken cancellationToken)
     {
         // Products added before under this key are answered from that movement, even after the reservation closed (M2).
@@ -145,6 +188,11 @@ internal sealed partial class CustomerOrderService(
             return new OperationProblem(StatusCodes.Status409Conflict, Stock.StockPosting.KeyReusedMessage, "idempotencyKey");
         }
 
+        if (keyed is null && await db.CustomerOrders.AnyAsync(o => o.Id == id && o.Type == CustomerOrderType.Order, cancellationToken))
+        {
+            return await AddToOrderAsync(id, request, cancellationToken);
+        }
+
         var replaying = keyed is not null;
         var (reservation, problem) = await OpenAsync(id, cancellationToken, mustBeOpen: !replaying);
         if (problem is not null)
@@ -152,7 +200,13 @@ internal sealed partial class CustomerOrderService(
             return problem;
         }
 
-        var form = new StockOperationRequest(request.IdempotencyKey, request.Lines, reservation!.BranchId, reservation.PartyId, OverrideAllocation: request.OverrideAllocation);
+        var (formLines, prices, wrongPrice) = await TakePricesAsync(request.Lines);
+        if (wrongPrice is not null)
+        {
+            return wrongPrice;
+        }
+
+        var form = new StockOperationRequest(request.IdempotencyKey, formLines, reservation!.BranchId, reservation.PartyId, OverrideAllocation: request.OverrideAllocation);
         var prepared = await operations.PrepareAsync(
             OperationRules.For(StockOperation.Reserve), form, reservation.Document, cancellationToken, replaying);
         if (prepared.Problem is { } invalid)
@@ -160,7 +214,20 @@ internal sealed partial class CustomerOrderService(
             return invalid;
         }
 
-        var outcome = await operations.PostAsync(prepared.Value!, cancellationToken);
+        var posting = prepared.Value!;
+        if (prices.Count > 0)
+        {
+            // The header is locked first, so two forms never open the same product's line at once.
+            var step = new PostingDocumentHeader(async (context, ct) =>
+            {
+                await AllocationStore.LockOrderAsync(context, id, ct);
+                await KeepPricesAsync(context, id, prices, ct);
+                return null;
+            });
+            posting = posting with { Request = posting.Request with { Fingerprint = PriceFingerprint(prices), NewDocument = step } };
+        }
+
+        var outcome = await operations.PostAsync(posting, cancellationToken);
         return outcome.Problem is { } failure ? failure : await AnsweredAsync(id, outcome.Result!, created: false, cancellationToken);
     }
 
@@ -176,7 +243,7 @@ internal sealed partial class CustomerOrderService(
         var reservation = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
         if (reservation is null)
         {
-            return (null, new OperationProblem(StatusCodes.Status404NotFound, "Ayırma bulunamadı."));
+            return (null, new OperationProblem(StatusCodes.Status404NotFound, NotFoundMessage));
         }
 
         if (!await access.CanViewAsync(reservation.BranchId, cancellationToken))
@@ -185,13 +252,14 @@ internal sealed partial class CustomerOrderService(
         }
 
         reservation = await RepairedAsync(id, cancellationToken);
-        return reservation!.ClosedAt is null || !mustBeOpen ? (reservation, null) : (null, OperationProblem.Invalid("reservation", ReservationRules.ClosedMessage));
+        return reservation!.ClosedAt is null || !mustBeOpen ? (reservation, null) : (null, OperationProblem.Invalid("reservation", reservation.Type == CustomerOrderType.Order ? OrderClosedMessage : ReservationRules.ClosedMessage));
     }
 
-    private async Task<OrderOutcome> AnsweredAsync(Guid id, StockOperationResult operation, bool created, CancellationToken cancellationToken)
+    private async Task<OrderOutcome> AnsweredAsync(
+        Guid id, StockOperationResult? operation, bool created, CancellationToken cancellationToken, bool replayed = false)
     {
         var reservation = (await RepairedAsync(id, cancellationToken))!;
         var detail = await ReadDetailAsync(reservation, cancellationToken);
-        return new OrderOutcome(new OrderOperationResult(detail, operation), null, created);
+        return new OrderOutcome(new OrderOperationResult(detail, operation) { Replayed = replayed || operation is { AlreadyPosted: true } }, null, created);
     }
 }

@@ -32,7 +32,7 @@ public sealed class ReservationDeliverTests(OtomasyonApiFactory factory) : IClas
             new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(productId, 2, 130)], "Kapıda teslim"));
         var result = await StockOperationTestData.ReservationResultAsync(response);
 
-        var movement = await world.MovementAsync(result.Operation.MovementId);
+        var movement = await world.MovementAsync(result.Operation!.MovementId);
         Assert.Equal((MovementKind.Deliver, (Guid?)customerId, DocumentKind.CustomerOrder, id, "Kapıda teslim"),
             (movement.Kind, movement.PartyId, movement.DocumentKind, movement.DocumentId, movement.Note));
         Assert.Equal((decimal?)130m, movement.Lines.Single().UnitPrice);
@@ -60,7 +60,7 @@ public sealed class ReservationDeliverTests(OtomasyonApiFactory factory) : IClas
 
         Assert.False(done.Order.Header.IsOpen);
         Assert.Equal((3m, 0m), (done.Order.Lines[0].Delivered, done.Order.Lines[0].Remaining));
-        Assert.Equal((done.Operation.MovementId, true), (repeated.Operation.MovementId, repeated.Operation.AlreadyPosted));
+        Assert.Equal((done.Operation!.MovementId, true), (repeated.Operation!.MovementId, repeated.Operation!.AlreadyPosted));
         Assert.Equal(("reservation", ReservationRules.ClosedMessage), await StockOperationTestData.FieldErrorAsync(late));
         Assert.Equal(7m, await world.QuantityAsync(productId, "AA01"));
         Assert.Equal(0m, await world.QuantityAsync(productId, BinAreas.ReservedCode));
@@ -96,6 +96,6 @@ public sealed class ReservationDeliverTests(OtomasyonApiFactory factory) : IClas
         var result = await StockOperationTestData.ReservationResultAsync(response);
 
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-        Assert.Null((await world.MovementAsync(result.Operation.MovementId)).Lines.Single().UnitPrice);
+        Assert.Null((await world.MovementAsync(result.Operation!.MovementId)).Lines.Single().UnitPrice);
     }
 }

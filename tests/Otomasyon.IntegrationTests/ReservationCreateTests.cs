@@ -49,13 +49,13 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal((7m, 3m), (level.Available, level.Reserved));
         var reserved = Assert.Single(stock.Rows, r => r.BinKind == BinKind.Reserved);
         Assert.Equal(new DocumentRef(DocumentKind.CustomerOrder, header.Id), reserved.Document);
-        var movement = await world.MovementAsync(result.Operation.MovementId);
+        var movement = await world.MovementAsync(result.Operation!.MovementId);
         Assert.Equal((MovementKind.Reserve, (Guid?)customer.Id, "Cuma gelecek"), (movement.Kind, movement.PartyId, movement.Note));
         await world.AssertLedgerMatchesBalancesAsync(product.Id);
     }
 
     [Fact]
-    public async Task A_reservation_needs_a_customer_a_key_a_day_not_gone_no_price_and_an_open_Ayrilanlar()
+    public async Task A_reservation_needs_a_customer_a_key_a_day_not_gone_a_sound_price_and_an_open_Ayrilanlar()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
         var closed = await StockWorld.CreateAsync(factory, false, "BB01");
@@ -68,7 +68,7 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         using var noCustomer = await world.Admin.ReserveAsync(request with { PartyId = Guid.Empty });
         using var noKey = await world.Admin.ReserveAsync(request with { IdempotencyKey = null });
         using var past = await world.Admin.ReserveAsync(request with { IdempotencyKey = StockOperationTestData.NewKey(), ExpiresAt = Today.AddDays(-1) });
-        using var price = await world.Admin.ReserveAsync(request with { IdempotencyKey = StockOperationTestData.NewKey(), Lines = [new OperationLine(product.Id, 1, UnitPrice: 5)] });
+        using var price = await world.Admin.ReserveAsync(request with { IdempotencyKey = StockOperationTestData.NewKey(), Lines = [new OperationLine(product.Id, 1, UnitPrice: -5)] });
         using var area = await world.Admin.ReserveAsync(StockOperationTestData.Reservation(closed, customer.Id, new OperationLine(product.Id, 1)));
 
         Assert.Equal(("partyId", OperationRules.CustomerRequiredMessage), await StockOperationTestData.FieldErrorAsync(noCustomer));
@@ -137,9 +137,9 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         var again = await StockOperationTestData.ReservationResultAsync(againResponse);
 
         Assert.Equal(HttpStatusCode.OK, againResponse.StatusCode);
-        Assert.True(again.Operation.AlreadyPosted);
-        Assert.Equal((first.Order.Header.Id, first.Order.Header.Code, first.Operation.MovementId),
-            (again.Order.Header.Id, again.Order.Header.Code, again.Operation.MovementId));
+        Assert.True(again.Operation!.AlreadyPosted);
+        Assert.Equal((first.Order.Header.Id, first.Order.Header.Code, first.Operation!.MovementId),
+            (again.Order.Header.Id, again.Order.Header.Code, again.Operation!.MovementId));
         Assert.Single(await RowsAsync(customer.Id));
         Assert.Equal(8m, await world.QuantityAsync(product.Id, "AA01"));
 
@@ -164,7 +164,7 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
 
         Assert.Equal(16, many.Select(r => r.Order.Header.Code).Distinct().Count());
         Assert.Equal(16, (await RowsAsync(customer.Id)).Count);
-        Assert.Single(repeated.Select(r => r.Operation.MovementId).Distinct());
+        Assert.Single(repeated.Select(r => r.Operation!.MovementId).Distinct());
         Assert.Single(await RowsAsync(twin.Id));
         Assert.Equal(83m, await world.QuantityAsync(product.Id, "AA01"));
         await world.AssertLedgerMatchesBalancesAsync(product.Id);
@@ -186,7 +186,7 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
             $"/api/orders/{id}/lines", new AddOrderLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(second.Id, 2)]), Ct);
         var added = await StockOperationTestData.ReservationResultAsync(addResponse);
         Assert.Equal(2, added.Order.Header.ProductCount);
-        Assert.Equal(added.Operation.MovementId, (await world.MovementAsync(added.Operation.MovementId)).Id);
+        Assert.Equal(added.Operation!.MovementId, (await world.MovementAsync(added.Operation!.MovementId)).Id);
 
         var document = new DocumentRef(DocumentKind.CustomerOrder, id);
         foreach (var product in new[] { first.Id, second.Id })

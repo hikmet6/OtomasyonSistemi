@@ -109,27 +109,43 @@ public sealed record LastSalePrice(decimal UnitPrice, string Currency, decimal? 
 public sealed record LastSalePriceResult(LastSalePrice? Price);
 
 /// <summary>
-/// Opens a reservation (Ayırma): the goods of the lines go from shelves or Gelenler into Ayrılanlar, tied to the new
-/// document. The key is required (the document's id is made from it). No price: it is written at delivery.
-/// <see cref="ExpiresAt"/> empty means today + 7 days.
+/// Opens a customer order. A reservation (Ayırma, the default <see cref="Type"/>): the goods of the lines go from shelves or
+/// Gelenler into Ayrılanlar, tied to the new document; <see cref="ExpiresAt"/> empty means today + 7 days. An order
+/// (Sipariş, T2-03): nothing moves, what is free is allocated to it and the rest waits; it has a <see cref="DeliveryDate"/>
+/// or none, and no last day. The key is required (the document's id is made from it). A line's price is the one agreed,
+/// kept with the document for a user who may see prices; the sale price is written at delivery.
 /// </summary>
 public sealed record CreateOrderRequest(
     string? IdempotencyKey, Guid BranchId, Guid PartyId, DateOnly? ExpiresAt, string? Note, IReadOnlyList<OperationLine> Lines,
-    bool OverrideAllocation = false);
+    bool OverrideAllocation = false)
+{
+    public CustomerOrderType Type { get; init; } = CustomerOrderType.Reservation;
 
-/// <summary>Adds products to an open reservation.</summary>
-public sealed record AddOrderLinesRequest(string? IdempotencyKey, IReadOnlyList<OperationLine> Lines, bool OverrideAllocation = false);
+    public OrderPriority Priority { get; init; } = OrderPriority.Normal;
+
+    /// <summary>The day the customer wants the goods; an order only.</summary>
+    public DateOnly? DeliveryDate { get; init; }
+}
+
+/// <summary>
+/// Adds products to an open reservation (their goods move into Ayrılanlar) or order (what is free is allocated). A product
+/// already there wants that much more. An order needs its <see cref="Version"/> as the form read it.
+/// </summary>
+public sealed record AddOrderLinesRequest(string? IdempotencyKey, IReadOnlyList<OperationLine> Lines, bool OverrideAllocation = false)
+{
+    public byte[]? Version { get; init; }
+}
 
 /// <summary>How much of a product to deliver (base units), with the sale price when the user may record it.</summary>
 public sealed record DeliverLine(Guid ProductId, decimal Quantity, decimal? UnitPrice = null, string? Currency = null, decimal? Rate = null);
 
-/// <summary>Delivers a reservation: <see cref="Lines"/> null delivers everything that is left.</summary>
+/// <summary>Delivers the goods in Ayrılanlar: <see cref="Lines"/> null delivers everything that is left.</summary>
 public sealed record DeliverOrderRequest(string? IdempotencyKey, IReadOnlyList<DeliverLine>? Lines = null, string? Note = null);
 
 /// <summary>How much of a product goes back to a shelf (base units); <see cref="ToBinId"/> empty means the suggested shelf.</summary>
 public sealed record ReturnLine(Guid ProductId, decimal Quantity, Guid? ToBinId = null);
 
-/// <summary>Cancels a reservation and takes its goods back: <see cref="Lines"/> null takes back everything left, to the suggested shelves.</summary>
+/// <summary>Takes goods in Ayrılanlar back to shelves (they are allocated to an order again): <see cref="Lines"/> null takes back everything left, to the suggested shelves.</summary>
 public sealed record ReturnOrderRequest(string? IdempotencyKey, IReadOnlyList<ReturnLine>? Lines = null, string? Note = null);
 
 /// <summary>Moves a reservation's last day forward (never back).</summary>
@@ -137,7 +153,8 @@ public sealed record ExtendOrderRequest(DateOnly ExpiresAt, string? Note = null)
 
 /// <summary>
 /// A customer order in a list. A reservation is open while goods are left in it and expired after its last day (it never
-/// ends by itself); <see cref="DocumentKind"/> is the kind the ledger names it by.
+/// ends by itself); an order until it is delivered in full or cancelled (T2-03). <see cref="DocumentKind"/> is the kind the
+/// ledger names it by.
 /// </summary>
 public sealed record OrderListItem(
     Guid Id,
@@ -154,13 +171,39 @@ public sealed record OrderListItem(
     bool IsExpired,
     bool IsOpen,
     int ProductCount,
-    string? Note);
+    string? Note)
+{
+    public OrderPriority Priority { get; init; } = OrderPriority.Normal;
+
+    public DateOnly? DeliveryDate { get; init; }
+
+    /// <summary>An open order past its delivery date ("Teslim tarihi geçti").</summary>
+    public bool IsOverdue { get; init; }
+
+    /// <summary>How many products of an open order wait for goods.</summary>
+    public int WaitingCount { get; init; }
+
+    /// <summary>How many of the waiting products have free goods at the location ("Mal geldi").</summary>
+    public int ArrivedCount { get; init; }
+
+    public DateTimeOffset? CancelledAt { get; init; }
+
+    public string? CancelReason { get; init; }
+
+    /// <summary>When a reservation was turned into this order.</summary>
+    public DateTimeOffset? ConvertedAt { get; init; }
+
+    /// <summary>Changes with every write; a form sends back the one it read.</summary>
+    public byte[] Version { get; init; } = [];
+}
 
 public sealed record OrderList(int Total, IReadOnlyList<OrderListItem> Items);
 
 /// <summary>
-/// A product of a reservation, in base units: what was reserved, delivered and taken back, read from the ledger, and
-/// what is left (the balance in Ayrılanlar). The suggested shelf is where the goods were last taken from.
+/// A product of a customer order, in base units: what was reserved, delivered and taken back, read from the ledger, and
+/// what is left (<see cref="Remaining"/>, the balance in Ayrılanlar). An order (T2-03) also has what it wants
+/// (<see cref="Quantity"/>), what is allocated to it on the shelves and what waits. The suggested shelf is where the goods
+/// were last taken from.
 /// </summary>
 public sealed record OrderLine(
     Guid ProductId,
@@ -173,18 +216,54 @@ public sealed record OrderLine(
     decimal Returned,
     decimal Remaining,
     Guid? SuggestedReturnBinId,
-    string? SuggestedReturnBinCode);
+    string? SuggestedReturnBinCode)
+{
+    /// <summary>What the order wants; null on a reservation.</summary>
+    public decimal? Quantity { get; init; }
 
-public sealed record OrderDetail(OrderListItem Header, IReadOnlyList<OrderLine> Lines);
+    /// <summary>What is set aside for it of the goods on shelves and in Gelenler (Tahsisli).</summary>
+    public decimal Allocated { get; init; }
+
+    /// <summary>What it still wants and nobody has set aside (Bekleyen).</summary>
+    public decimal Waiting { get; init; }
+
+    /// <summary>What nobody has allocated of the product at the location, so what "Tahsis et" can take.</summary>
+    public decimal Free { get; init; }
+
+    /// <summary>The price agreed, per <see cref="PriceUnitName"/>; only for a user who may see prices.</summary>
+    public decimal? UnitPrice { get; init; }
+
+    public string? Currency { get; init; }
+
+    public decimal? Rate { get; init; }
+
+    /// <summary>The unit the price is for, when it is not the base unit.</summary>
+    public Guid? PriceUnitId { get; init; }
+
+    public string? PriceUnitName { get; init; }
+
+    /// <summary>How many base units one <see cref="PriceUnitName"/> is; 1 for the base unit.</summary>
+    public decimal PriceUnitFactor { get; init; } = 1m;
+}
+
+public sealed record OrderDetail(OrderListItem Header, IReadOnlyList<OrderLine> Lines)
+{
+    /// <summary>What happened to the document besides its stock movements, the newest first; empty for reservations opened before T2-03.</summary>
+    public IReadOnlyList<OrderHistoryEntry> History { get; init; } = [];
+}
 
 /// <summary>How many reservations are open, and how many of them are past their last day (issue 16's Bekleyen İşler).</summary>
 public sealed record OrderSummary(int Open, int Expired);
 
 /// <summary>
-/// What a reservation operation (open, add, deliver, cancel) wrote, and the reservation as it now stands, so a screen
-/// shows it without asking again. <see cref="StockOperationResult.AlreadyPosted"/> says the same form was sent before.
+/// What an operation on a customer order wrote, and the document as it now stands, so a screen shows it without asking
+/// again. <see cref="Operation"/> is its stock movement; null when nothing moved. <see cref="Replayed"/> says the same
+/// form was sent before.
 /// </summary>
-public sealed record OrderOperationResult(OrderDetail Order, StockOperationResult Operation);
+public sealed record OrderOperationResult(OrderDetail Order, StockOperationResult? Operation)
+{
+    public bool Replayed { get; init; }
+}
 
 /// <summary>
 /// How long a reservation may run (issue 11; defaults changeable later): it opens for <see cref="DefaultDays"/> unless the

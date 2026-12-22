@@ -103,7 +103,7 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         Assert.True(reopened.Header.IsOpen);
         Assert.Equal((4m, 0m, 4m), (reopened.Lines[0].Reserved, reopened.Lines[0].Delivered, reopened.Lines[0].Remaining));
 
-        Assert.True((await world.ReverseAsync(opened.Operation.MovementId, "Yanlış ayırma")).Succeeded);
+        Assert.True((await world.ReverseAsync(opened.Operation!.MovementId, "Yanlış ayırma")).Succeeded);
         var undone = await world.Admin.ReservationAsync(id);
         Assert.False(undone.Header.IsOpen);
         Assert.Equal((0m, 0m, 0m), (undone.Lines[0].Reserved, undone.Lines[0].Delivered, undone.Lines[0].Remaining));

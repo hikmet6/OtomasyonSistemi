@@ -31,5 +31,5 @@ internal sealed class HttpOrdersClient(HttpClient http) : IOrdersClient
         api.GetAsync<OrderSummary>(branchId is { } branch ? $"api/orders/summary?branchId={branch}" : "api/orders/summary");
 
     public Task<ApiResult<OrderDetail>> GetAsync(Guid id) =>
-        api.GetAsync<OrderDetail>($"api/orders/{id}", notFound: "Ayırma bulunamadı.");
+        api.GetAsync<OrderDetail>($"api/orders/{id}", notFound: "Sipariş ya da ayırma bulunamadı.");
 }

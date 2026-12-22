@@ -56,3 +56,44 @@ public static class OrderLimits
 
 /// <summary>An order that has goods of a product allocated: in the 409 of an operation that would have taken them (its <c>orders</c>).</summary>
 public sealed record AllocatedOrder(Guid Id, string Code, decimal Quantity);
+
+/// <summary>What an order should want of a product from now on, in base units (the whole quantity, not the difference).</summary>
+public sealed record OrderQuantity(Guid ProductId, decimal Quantity);
+
+/// <summary>
+/// Changes the quantities of an order (Sipariş). Less than what is delivered and lies in Ayrılanlar needs
+/// <see cref="Returns"/>: those goods go back to shelves in the same operation. <see cref="Version"/> is the
+/// order's as the form read it; an order changed since answers 409.
+/// </summary>
+public sealed record ChangeOrderQuantitiesRequest(
+    string? IdempotencyKey, byte[]? Version, IReadOnlyList<OrderQuantity> Lines, IReadOnlyList<ReturnLine>? Returns = null);
+
+/// <summary>Turns an open reservation into an order: the code, the goods in Ayrılanlar and the history stay (T2-03, K13).</summary>
+public sealed record ConvertOrderRequest(string? IdempotencyKey, byte[]? Version, DateOnly? DeliveryDate = null);
+
+/// <summary>"Tahsis et": allocates what is free to the waiting products of an order, or only to <see cref="ProductIds"/>.</summary>
+public sealed record AllocateOrderRequest(string? IdempotencyKey, byte[]? Version, IReadOnlyList<Guid>? ProductIds = null);
+
+/// <summary>The shelf a product goes back to; without one it goes to the suggested shelf.</summary>
+public sealed record OrderReturnShelf(Guid ProductId, Guid ToBinId);
+
+/// <summary>Cancels an order: its allocation is freed and what lies in Ayrılanlar goes back to shelves in the same operation.</summary>
+public sealed record CancelOrderRequest(
+    string? IdempotencyKey, byte[]? Version, string? Reason = null, IReadOnlyList<OrderReturnShelf>? Shelves = null);
+
+/// <summary>Changes the header: the priority, the delivery date (an order only) and the note, all as they should be.</summary>
+public sealed record UpdateOrderRequest(
+    string? IdempotencyKey, byte[]? Version, OrderPriority Priority, DateOnly? DeliveryDate, string? Note);
+
+/// <summary>An entry of an order's history: what happened to which product, from how much to how much, and who did it.</summary>
+public sealed record OrderHistoryEntry(
+    OrderEventKind Kind,
+    DateTimeOffset At,
+    string? UserName,
+    Guid? ProductId,
+    string? InternalCode,
+    string? Designation,
+    decimal? Previous,
+    decimal? Quantity,
+    Guid? MovementId,
+    string? Note);

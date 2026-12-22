@@ -53,14 +53,15 @@ public sealed class OrderMigrationTests(OtomasyonApiFactory factory) : IClassFix
             (await db.OrderLines.CountAsync(Ct), await db.ProductAllocations.CountAsync(a => a.Quantity > 0, Ct), await db.OrderEvents.CountAsync(Ct))));
 
         var after = await world.Admin.ReservationAsync(open);
-        Assert.Equal(before.Header, after.Header);
+        // A row version is new after a migration wrote the row; it says nothing about the document.
+        Assert.Equal(before.Header with { Version = [] }, after.Header with { Version = [] });
         Assert.Equal(before.Lines, after.Lines);
 
         // The form that opened it, sent again: the same document and movement, not a second one.
         using (var again = await world.Admin.ReserveAsync(openForm))
         {
             var answer = await StockOperationTestData.ReservationResultAsync(again);
-            Assert.Equal((HttpStatusCode.OK, open, true), (again.StatusCode, answer.Order.Header.Id, answer.Operation.AlreadyPosted));
+            Assert.Equal((HttpStatusCode.OK, open, true), (again.StatusCode, answer.Order.Header.Id, answer.Operation!.AlreadyPosted));
         }
 
         // Delivered, taken back and extended as before, under the kind it was written with.
@@ -68,7 +69,7 @@ public sealed class OrderMigrationTests(OtomasyonApiFactory factory) : IClassFix
             $"/api/orders/{open}/deliver", new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 1)]), Ct))
         {
             var answer = await StockOperationTestData.ReservationResultAsync(deliver);
-            var movement = await world.MovementAsync(answer.Operation.MovementId);
+            var movement = await world.MovementAsync(answer.Operation!.MovementId);
             Assert.Equal((DocumentKind.Reservation, open), (movement.DocumentKind, movement.DocumentId));
         }
 

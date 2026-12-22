@@ -71,7 +71,7 @@ public sealed class OperationRetryTests(OtomasyonApiFactory factory) : IClassFix
         using var deliverAgain = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver", deliver, Ct);
 
         await AssertAgainAsync(saleAgain, sold.MovementId);
-        await AssertAgainAsync(reservationAgain, opened.Operation.MovementId);
+        await AssertAgainAsync(reservationAgain, opened.Operation!.MovementId);
         await AssertAgainAsync(deliverAgain, deliveredId);
         Assert.Equal(6m, await world.QuantityAsync(product.Id, "AA01"));
         await world.AssertLedgerMatchesBalancesAsync(product.Id);
@@ -98,7 +98,7 @@ public sealed class OperationRetryTests(OtomasyonApiFactory factory) : IClassFix
         Assert.False((await world.Admin.ReservationAsync(id)).Header.IsOpen);
         using var again = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/lines", add, Ct);
 
-        await AssertAgainAsync(again, added.Operation.MovementId);
+        await AssertAgainAsync(again, added.Operation!.MovementId);
         Assert.Equal(4m, await world.QuantityAsync(second.Id, "AA01"));
     }
 
@@ -118,14 +118,14 @@ public sealed class OperationRetryTests(OtomasyonApiFactory factory) : IClassFix
         var delivered = await OpenAsync(4);
         var deliverAll = StockOperationTestData.NewKey();
         using var deliverFirst = await SendAsync(delivered, "deliver", deliverAll);
-        var deliverMovement = (await StockOperationTestData.ReservationResultAsync(deliverFirst)).Operation.MovementId;
+        var deliverMovement = (await StockOperationTestData.ReservationResultAsync(deliverFirst)).Operation!.MovementId;
         using var deliverOnCancel = await SendAsync(delivered, "cancel", deliverAll);
         using var deliverAgain = await SendAsync(delivered, "deliver", deliverAll);
 
         var cancelled = await OpenAsync(3);
         var cancelAll = StockOperationTestData.NewKey();
         using var cancelFirst = await SendAsync(cancelled, "cancel", cancelAll);
-        var cancelMovement = (await StockOperationTestData.ReservationResultAsync(cancelFirst)).Operation.MovementId;
+        var cancelMovement = (await StockOperationTestData.ReservationResultAsync(cancelFirst)).Operation!.MovementId;
         using var cancelOnDeliver = await SendAsync(cancelled, "deliver", cancelAll);
         using var cancelAgain = await SendAsync(cancelled, "cancel", cancelAll);
 

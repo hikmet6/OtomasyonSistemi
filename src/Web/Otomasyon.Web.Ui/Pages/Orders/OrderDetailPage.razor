@@ -178,7 +178,7 @@
         if (await dialog.Result is { Canceled: false, Data: OrderOperationResult result })
         {
             detail = result.Order;
-            Snackbar.Add(result.Operation.AlreadyPosted ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", Severity.Success);
+            Snackbar.Add(result.Replayed ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", Severity.Success);
         }
         else
         {

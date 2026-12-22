@@ -28,7 +28,7 @@ public sealed class MovementHistoryTests(OtomasyonApiFactory factory) : IClassFi
 
         var list = await world.Admin.MovementsAsync($"?branchId={world.Branch.Id}");
 
-        Assert.Equal([reservation.Operation.MovementId, sale.MovementId, receipt.MovementId], list.Items.Select(r => r.Id));
+        Assert.Equal([reservation.Operation!.MovementId, sale.MovementId, receipt.MovementId], list.Items.Select(r => r.Id));
         Assert.Equal((3, false), (list.Total, list.TotalIsCapped));
         var sold = list.Items[1];
         Assert.Equal(("Satış", "Test Yönetici", customer.Code, customer.Title, world.Branch.Code, 1, string.Empty),

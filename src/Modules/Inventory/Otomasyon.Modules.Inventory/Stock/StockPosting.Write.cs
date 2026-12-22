@@ -87,6 +87,7 @@ internal sealed partial class StockPosting
                     }
 
                     await db.SaveChangesAsync(cancellationToken);
+                    await RefreshAsync(held, header, context, cancellationToken);
                 }
 
                 var movement = NewMovement(movementId, companyId, context.BranchId, actor, header, lines, batches);

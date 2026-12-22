@@ -12,13 +12,15 @@ internal sealed partial class CustomerOrderService
 
     public const string NoReturnShelfMessage = "Geri alınacak rafı seçin.";
 
+    public const string NothingHeldMessage = "Bu siparişin Ayrılanlar'da malı yok.";
+
     /// <summary>What a form of "all that is left" (no lines) adds to its body under its key, so it differs from one of named lines.</summary>
     private const string WholeRestFingerprint = "lines:rest";
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
     /// <summary>
-    /// Teslim et: goods out of the reservation's Ayrılanlar balance to its customer (a Deliver under the document, the
+    /// Teslim et: goods out of the document's Ayrılanlar balance to its customer (a Deliver under the document, the
     /// customer on the movement); <see cref="DeliverOrderRequest.Lines"/> null delivers all that is left. The
     /// reservation closes when nothing is left. An expired reservation is delivered like any other.
     /// </summary>
@@ -72,27 +74,39 @@ internal sealed partial class CustomerOrderService
         }
 
         // A form sent again goes back to the shelves it chose the first time, not to today's suggestion.
-        var suggested = detail!.Lines.ToDictionary(l => l.ProductId, l => l.SuggestedReturnBinId);
-        var chosen = replaying ? Rebuilt(stored!).ToDictionary(l => l.ProductId, l => l.ToBinId) : [];
+        var (lines, noShelf) = ReturnLines(wanted, detail!, replaying ? Rebuilt(stored!).ToDictionary(l => l.ProductId, l => l.ToBinId) : []);
+        if (noShelf is not null)
+        {
+            return noShelf;
+        }
+
+        var form = new StockOperationRequest(request.IdempotencyKey, lines!, reservation!.BranchId, Note: request.Note);
+        return await PostAsync(reservation, StockOperation.Unreserve, form, request.Lines is null, replaying, cancellationToken);
+    }
+
+    /// <summary>The lines of a return with their shelves: the one named, the one chosen before, or the suggested one.</summary>
+    private static (List<OperationLine>? Lines, OperationProblem? Problem) ReturnLines(
+        IReadOnlyList<ReturnLine> wanted, OrderDetail detail, Dictionary<Guid, Guid?> chosen)
+    {
+        var suggested = detail.Lines.ToDictionary(l => l.ProductId, l => l.SuggestedReturnBinId);
         var lines = new List<OperationLine>(wanted.Count);
         for (var i = 0; i < wanted.Count; i++)
         {
             if (wanted[i] is null)
             {
-                return OperationProblem.Invalid("lines", "Boş satır gönderilemez.");
+                return (null, OperationProblem.Invalid("lines", "Boş satır gönderilemez."));
             }
 
             var target = wanted[i].ToBinId ?? chosen.GetValueOrDefault(wanted[i].ProductId) ?? suggested.GetValueOrDefault(wanted[i].ProductId);
             if (target is null)
             {
-                return OperationProblem.Invalid($"lines[{i}].toBinId", NoReturnShelfMessage);
+                return (null, OperationProblem.Invalid($"lines[{i}].toBinId", NoReturnShelfMessage));
             }
 
             lines.Add(new OperationLine(wanted[i].ProductId, wanted[i].Quantity, ToBinId: target));
         }
 
-        var form = new StockOperationRequest(request.IdempotencyKey, lines, reservation!.BranchId, Note: request.Note);
-        return await PostAsync(reservation, StockOperation.Unreserve, form, request.Lines is null, replaying, cancellationToken);
+        return (lines, null);
     }
 
     /// <summary>
@@ -110,7 +124,7 @@ internal sealed partial class CustomerOrderService
 
         if (!await access.CanOperateAsync(reservation!.BranchId, cancellationToken))
         {
-            return (null, new OperationProblem(StatusCodes.Status403Forbidden, "Bu lokasyonda ayırma değiştirme yetkiniz yok."));
+            return (null, new OperationProblem(StatusCodes.Status403Forbidden, NoChangeMessage));
         }
 
         if (reservation.ExpiresAt is not { } last)
@@ -132,7 +146,17 @@ internal sealed partial class CustomerOrderService
         var row = await db.CustomerOrders.SingleAsync(r => r.Id == id, cancellationToken);
         row.ExpiresAt = request.ExpiresAt;
         row.Note = note ?? row.Note;
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Changed meanwhile, turned into an order for one: what the form showed is gone.
+            db.ChangeTracker.Clear();
+            return (null, Changed());
+        }
+
         db.ChangeTracker.Clear();
         return (await ReadDetailAsync((await RepairedAsync(id, cancellationToken))!, cancellationToken), null);
     }
@@ -141,16 +165,17 @@ internal sealed partial class CustomerOrderService
     /// Every line names a product of the reservation and asks no more than is left of it (400, with what is left); the
     /// reservation has something left at all.
     /// </summary>
-    private static OperationProblem? CheckLeft(OrderDetail detail, IReadOnlyList<(Guid ProductId, decimal Quantity)> wanted)
+    private static OperationProblem? CheckLeft(OrderDetail detail, IReadOnlyList<(Guid ProductId, decimal Quantity)> wanted, string field = "lines")
     {
+        var isOrder = detail.Header.Type == CustomerOrderType.Order;
         if (detail.Lines.All(l => l.Remaining <= 0))
         {
-            return OperationProblem.Invalid("reservation", ReservationRules.NothingLeftMessage);
+            return OperationProblem.Invalid("reservation", isOrder ? NothingHeldMessage : ReservationRules.NothingLeftMessage);
         }
 
         if (wanted.Count == 0)
         {
-            return OperationProblem.Invalid("lines", "En az bir satır girin.");
+            return OperationProblem.Invalid(field, "En az bir satır girin.");
         }
 
         var left = detail.Lines.ToDictionary(l => l.ProductId, l => l.Remaining);
@@ -160,7 +185,7 @@ internal sealed partial class CustomerOrderService
             var (productId, quantity) = wanted[i];
             if (!left.TryGetValue(productId, out var remaining))
             {
-                return OperationProblem.Invalid($"lines[{i}].productId", NotInReservationMessage);
+                return OperationProblem.Invalid($"{field}[{i}].productId", isOrder ? NotInOrderMessage : NotInReservationMessage);
             }
 
             asked[productId] = asked.GetValueOrDefault(productId) + quantity;
@@ -168,8 +193,8 @@ internal sealed partial class CustomerOrderService
             {
                 return new OperationProblem(
                     StatusCodes.Status400BadRequest,
-                    $"Bu ayırmada {remaining.ToString("0.###", Turkish)} kaldı, {asked[productId].ToString("0.###", Turkish)} istendi.",
-                    $"lines[{i}].quantity",
+                    $"{(isOrder ? "Ayrılanlar'da bu üründen" : "Bu ayırmada")} {remaining.ToString("0.###", Turkish)} kaldı, {asked[productId].ToString("0.###", Turkish)} istendi.",
+                    $"{field}[{i}].quantity",
                     remaining);
             }
         }

@@ -50,7 +50,7 @@ public sealed class MovementLineTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal(($"AA01 · {at} · Kutulu", $"AA02 · {at} · Kutulu"), Places(await LineAsync(move.MovementId)));
         Assert.Equal(($"AA02 · {at} · Kutulu", $"AA02 · {at} · Açık"), Places(await LineAsync(change.MovementId)));
         Assert.Equal(($"AA01 · {at} · Kutulu", $"Hasarlı · {at} · Kutulu"), Places(await LineAsync(damaged.MovementId)));
-        Assert.Equal(($"AA01 · {at} · Kutulu", $"Ayrılanlar {code} · {at} · Kutulu"), Places(await LineAsync(reservation.Operation.MovementId)));
+        Assert.Equal(($"AA01 · {at} · Kutulu", $"Ayrılanlar {code} · {at} · Kutulu"), Places(await LineAsync(reservation.Operation!.MovementId)));
         Assert.Equal(($"Ayrılanlar {code} · {at} · Kutulu", "—"), Places(delivered));
         Assert.Equal(($"AA02 · {at} · Kutulu", "—"), Places(await LineAsync(approval!.MovementId!.Value)));
         Assert.Equal(("—", $"AA01 · {at} · Kutulu"), Places(await LineAsync(reversal.MovementId)));

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.Modules.Inventory.Operations;
@@ -10,24 +11,27 @@ internal sealed partial class CustomerOrderService
 
     public const int MaxTake = 200;
 
-    public const string NoAccessMessage = "Bu lokasyonun ayırmalarına erişiminiz yok.";
+    public const string NoAccessMessage = "Bu lokasyonun siparişlerine erişiminiz yok.";
 
-    private static readonly string[] States = ["open", "expired", "closed", "all"];
+    public const string NoChangeMessage = "Bu lokasyonda sipariş değiştirme yetkiniz yok.";
 
-    /// <summary>What was reserved, delivered and taken back of a product, in base units.</summary>
-    private readonly record struct LineTotals(decimal Reserved, decimal Delivered, decimal Returned);
+    public const string NotFoundMessage = "Sipariş ya da ayırma bulunamadı.";
+
+    private static readonly string[] States = ["open", "expired", "overdue", "arrived", "closed", "all"];
 
     /// <summary>
-    /// A page of the reservations at the locations the caller may see: open ones by default, the expired first, then by
-    /// last day and code. A constant number of queries whatever the page holds.
+    /// A page of the orders and reservations at the locations the caller may see: open ones by default, the ones past their
+    /// day first, then the urgent, then by day and code. <paramref name="state"/> "overdue" lists the open orders past
+    /// their delivery date, "arrived" those that wait for goods which are there (K17). A constant number of queries whatever
+    /// the page holds.
     /// </summary>
     public async Task<(OrderList? Value, OperationProblem? Problem)> ListAsync(
-        Guid? branchId, Guid? partyId, string? state, string? q, int? skip, int? take, CancellationToken cancellationToken)
+        Guid? branchId, Guid? partyId, string? state, string? q, int? skip, int? take, CancellationToken cancellationToken, CustomerOrderType? type = null)
     {
         var wanted = string.IsNullOrWhiteSpace(state) ? "open" : state.Trim().ToLowerInvariant();
         if (!States.Contains(wanted))
         {
-            return (null, OperationProblem.Invalid("state", "Durum open, expired, closed ya da all olmalı."));
+            return (null, OperationProblem.Invalid("state", "Durum open, expired, overdue, arrived, closed ya da all olmalı."));
         }
 
         if (skip < 0)
@@ -58,6 +62,11 @@ internal sealed partial class CustomerOrderService
             query = query.Where(r => r.PartyId == party);
         }
 
+        if (type is { } kind)
+        {
+            query = query.Where(r => r.Type == kind);
+        }
+
         if (!string.IsNullOrWhiteSpace(q))
         {
             var code = q.Trim().ToUpperInvariant();
@@ -67,18 +76,24 @@ internal sealed partial class CustomerOrderService
         // Open rows are closed when empty across the whole filter, so the Açık list and its count are right; a closed row
         // whose goods came back (a reversal, issue 15) opens again when it is read: on its page here or in its detail.
         await CloseEmptyAsync(query, cancellationToken);
+        var arrived = wanted == "arrived"
+            ? (await OrderWaiting.ReadAsync(db, query, arrivedOnly: true, cancellationToken)).Select(w => w.OrderId).Distinct().ToList()
+            : [];
         query = wanted switch
         {
             "open" => query.Where(r => r.ClosedAt == null),
             "expired" => query.Where(r => r.ClosedAt == null && r.ExpiresAt < today),
+            "overdue" => query.Where(r => r.Type == CustomerOrderType.Order && r.ClosedAt == null && r.DeliveryDate < today),
+            "arrived" => query.Where(r => arrived.Contains(r.Id)),
             "closed" => query.Where(r => r.ClosedAt != null),
             _ => query,
         };
 
         var total = await query.CountAsync(cancellationToken);
         var page = await query
-            .OrderBy(r => r.ClosedAt == null && r.ExpiresAt < today ? 0 : 1)
-            .ThenBy(r => r.ExpiresAt)
+            .OrderBy(r => r.ClosedAt == null && (r.ExpiresAt < today || r.DeliveryDate < today) ? 0 : 1)
+            .ThenBy(r => r.ClosedAt == null && r.Priority == OrderPriority.Urgent ? 0 : 1)
+            .ThenBy(r => r.ExpiresAt ?? r.DeliveryDate ?? DateOnly.MaxValue)
             .ThenBy(r => r.Code)
             .Skip(skip ?? 0)
             .Take(take ?? DefaultTake)
@@ -100,7 +115,7 @@ internal sealed partial class CustomerOrderService
         var reservation = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
         if (reservation is null)
         {
-            return (null, new OperationProblem(404, "Ayırma bulunamadı."));
+            return (null, new OperationProblem(404, NotFoundMessage));
         }
 
         if (!await access.CanViewAsync(reservation.BranchId, cancellationToken))
@@ -137,107 +152,159 @@ internal sealed partial class CustomerOrderService
         return (new OrderSummary(counts?.Open ?? 0, counts?.Expired ?? 0), null);
     }
 
-    /// <summary>The detail of a reservation whose state was repaired, read from the ledger and the balance.</summary>
-    private async Task<OrderDetail> ReadDetailAsync(CustomerOrder reservation, CancellationToken cancellationToken)
+    /// <summary>The detail of a document whose state was repaired, read from the ledger, the balances and its own tables.</summary>
+    private async Task<OrderDetail> ReadDetailAsync(CustomerOrder order, CancellationToken cancellationToken)
     {
-        var today = IstanbulDate.Today(clock);
-        var header = (await HeadersAsync([reservation], today, cancellationToken))[0];
-        var document = reservation.Id;
+        var header = (await HeadersAsync([order], IstanbulDate.Today(clock), cancellationToken))[0];
+        var goods = await OrderGoods.ReadAsync(db, order.Id, cancellationToken);
+        var rows = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id).ToDictionaryAsync(l => l.ProductId, cancellationToken);
+        var events = await db.OrderEvents.AsNoTracking().Where(e => e.OrderId == order.Id)
+            .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id).ToListAsync(cancellationToken);
+        var suggestions = await SuggestedShelvesAsync(order, cancellationToken);
 
-        var ledger = await (
-            from l in db.StockMovementLines.AsNoTracking()
-            join m in db.StockMovements on l.MovementId equals m.Id
-            where (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder) && m.DocumentId == document
-            select new { MovementId = m.Id, m.Kind, m.ReversesMovementId, m.CreatedAt, l.LineNo, l.ProductId, l.Quantity, l.FromBinId })
-            .ToListAsync(cancellationToken);
-        // The kind stays a literal in every balance predicate of a document: the filtered index (DocumentStockIndex) is
-        // matched only to a constant, so a captured variable would silently pass it by (review 11 fix round, R6).
-        var remaining = await db.StockQuants.AsNoTracking()
-            .Where(q => (q.DocumentKind == DocumentKind.Reservation || q.DocumentKind == DocumentKind.CustomerOrder) && q.DocumentId == document && q.Quantity > 0)
-            .GroupBy(q => q.ProductId)
-            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(q => q.Quantity) })
-            .ToDictionaryAsync(g => g.ProductId, g => g.Quantity, cancellationToken);
+        // A product taken off an order before anything of it moved is no longer on it; the history still names it.
+        var isOrder = order.Type == CustomerOrderType.Order;
+        var productIds = goods.Keys.Union(rows.Values.Where(r => !isOrder || r.Quantity > 0).Select(r => r.ProductId)).ToList();
+        var stock = isOrder ? await AllocationStore.StockAsync(db, order.BranchId, productIds, cancellationToken) : [];
+        var allocated = isOrder ? await AllocationStore.ReadAsync(db, order.BranchId, productIds, cancellationToken) : [];
 
-        // A reversal counts as the signed opposite of the movement it reverses, so the three totals stay true (issue 15).
-        var kinds = ledger.GroupBy(x => x.MovementId).ToDictionary(g => g.Key, g => g.First().Kind);
-        var totals = new Dictionary<Guid, LineTotals>();
-        foreach (var line in ledger)
-        {
-            var (kind, sign) = line.Kind == MovementKind.Reversal && line.ReversesMovementId is { } original && kinds.TryGetValue(original, out var reversed)
-                ? (reversed, -1m)
-                : (line.Kind, 1m);
-            var current = totals.GetValueOrDefault(line.ProductId);
-            totals[line.ProductId] = kind switch
-            {
-                MovementKind.Reserve => current with { Reserved = current.Reserved + (sign * line.Quantity) },
-                MovementKind.Deliver => current with { Delivered = current.Delivered + (sign * line.Quantity) },
-                MovementKind.Unreserve => current with { Returned = current.Returned + (sign * line.Quantity) },
-                _ => current,
-            };
-        }
+        var products = await catalog.FindManyAsync([.. productIds.Union(events.Select(e => e.ProductId).OfType<Guid>())], cancellationToken);
+        var pricesVisible = rows.Values.Any(r => r.UnitPrice is not null) && await operations.MayAsync(InventoryPermissions.PriceView);
+        var priceUnits = pricesVisible ? rows.Values.Where(r => r.UnitPrice is not null && r.EnteredUnitId is not null).ToList() : [];
+        var factors = priceUnits.Count == 0
+            ? new Dictionary<Guid, IReadOnlyDictionary<Guid, decimal>>()
+            : await catalog.GetUnitFactorsAsync([.. priceUnits.Select(r => r.ProductId)], cancellationToken);
+        var unitNames = await catalog.GetUnitNamesAsync(
+            [.. products.Values.Select(p => p.BaseUnitId).Concat(priceUnits.Select(r => r.EnteredUnitId!.Value)).Distinct()], cancellationToken);
 
-        // The suggested shelf to take goods back to is where they were last taken from, a reserve that was reversed left
-        // out (review 11, N6); Gelenler when it is gone, inactive or held by a count (issue 12: the engine would refuse it).
-        var reversedIds = ledger.Where(x => x.Kind == MovementKind.Reversal).Select(x => x.ReversesMovementId).OfType<Guid>().ToHashSet();
-        var lastSource = ledger
-            .Where(x => x.Kind == MovementKind.Reserve && x.FromBinId is not null && !reversedIds.Contains(x.MovementId))
-            .GroupBy(x => x.ProductId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.LineNo).First().FromBinId!.Value);
-        var binIds = lastSource.Values.Distinct().ToList();
-        var bins = await db.Bins.AsNoTracking()
-            .Where(b => binIds.Contains(b.Id) || (b.BranchId == reservation.BranchId && b.Kind == BinKind.Incoming))
-            .Select(b => new { b.Id, b.Code, b.Kind, b.IsActive, b.BranchId, b.CountLockId })
-            .ToListAsync(cancellationToken);
-        var incoming = bins.FirstOrDefault(b => b.Kind == BinKind.Incoming && b.BranchId == reservation.BranchId);
-
-        var productIds = totals.Keys.Union(remaining.Keys).ToList();
-        var products = await catalog.FindManyAsync(productIds, cancellationToken);
-        var unitNames = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
         var lines = productIds
             .Where(products.ContainsKey)
             .Select(productId =>
             {
                 var product = products[productId];
-                var total = totals.GetValueOrDefault(productId);
-                var source = lastSource.TryGetValue(productId, out var binId) ? bins.FirstOrDefault(b => b.Id == binId && b.IsActive && b.CountLockId == null) : null;
-                var suggested = source ?? incoming;
-                return new OrderLine(
+                var there = goods.GetValueOrDefault(productId);
+                var row = rows.GetValueOrDefault(productId);
+                var suggested = suggestions.Shelf(productId);
+                var baseUnit = unitNames.GetValueOrDefault(product.BaseUnitId) ?? string.Empty;
+                var line = new OrderLine(
                     productId,
                     product.InternalCode,
                     product.Designation,
                     product.BaseUnitId,
-                    unitNames.GetValueOrDefault(product.BaseUnitId) ?? string.Empty,
-                    total.Reserved,
-                    total.Delivered,
-                    total.Returned,
-                    remaining.GetValueOrDefault(productId),
+                    baseUnit,
+                    there.Reserved,
+                    there.Delivered,
+                    there.Returned,
+                    there.Held,
                     suggested?.Id,
                     suggested?.Code);
+                if (isOrder)
+                {
+                    line = line with
+                    {
+                        Quantity = row?.Quantity ?? 0m,
+                        Allocated = row?.AllocatedQuantity ?? 0m,
+                        Waiting = order.CancelledAt is null ? OrderRules.Waiting(row?.Quantity, there.Delivered, there.Held, row?.AllocatedQuantity ?? 0m) : 0m,
+                        Free = OrderRules.Free(stock[productId], allocated[productId]),
+                    };
+                }
+
+                return pricesVisible && row?.UnitPrice is { } price
+                    ? line with
+                    {
+                        UnitPrice = price,
+                        Currency = row.Currency,
+                        Rate = row.Rate,
+                        PriceUnitId = row.EnteredUnitId,
+                        PriceUnitName = row.EnteredUnitId is { } unitId ? unitNames.GetValueOrDefault(unitId) : baseUnit,
+                        PriceUnitFactor = row.EnteredUnitId is { } unit && factors.GetValueOrDefault(productId) is { } units ? units.GetValueOrDefault(unit, 1m) : 1m,
+                    }
+                    : line;
             })
             .OrderBy(l => l.InternalCode, StringComparer.Ordinal)
             .ToList();
-        return new OrderDetail(header, lines);
+
+        var names = await users.FindManyAsync([.. events.Select(e => e.CreatedBy).OfType<Guid>().Distinct()], cancellationToken);
+        return new OrderDetail(header, lines)
+        {
+            History = [.. events.Select(e =>
+            {
+                var product = e.ProductId is { } productId ? products.GetValueOrDefault(productId) : null;
+                return new OrderHistoryEntry(
+                    e.Kind, e.CreatedAt, e.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null,
+                    e.ProductId, product?.InternalCode, product?.Designation, e.PreviousQuantity, e.Quantity, e.MovementId, e.Note);
+            })],
+        };
     }
 
-    /// <summary>The list rows of these reservations (their state repaired already); a fixed number of queries for any count.</summary>
-    private async Task<List<OrderListItem>> HeadersAsync(IReadOnlyList<CustomerOrder> reservations, DateOnly today, CancellationToken cancellationToken)
+    /// <summary>Where goods of an order go back to by default.</summary>
+    private sealed record ShelfSuggestions(Dictionary<Guid, Guid> Sources, Dictionary<Guid, SuggestedShelf> Shelves, SuggestedShelf? Incoming)
     {
-        if (reservations.Count == 0)
+        public SuggestedShelf? Shelf(Guid productId) => Sources.TryGetValue(productId, out var binId) && Shelves.TryGetValue(binId, out var shelf) ? shelf : Incoming;
+    }
+
+    private sealed record SuggestedShelf(Guid Id, string Code);
+
+    /// <summary>
+    /// The suggested shelf to take goods back to is where they were last taken from, a reserve that was reversed left out
+    /// (review 11, N6); Gelenler when it is gone, inactive or held by a count (issue 12: the engine would refuse it).
+    /// </summary>
+    private async Task<ShelfSuggestions> SuggestedShelvesAsync(CustomerOrder order, CancellationToken cancellationToken)
+    {
+        var taken = await (
+            from l in db.StockMovementLines.AsNoTracking()
+            join m in db.StockMovements on l.MovementId equals m.Id
+            where (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder) && m.DocumentId == order.Id
+                && m.Kind == MovementKind.Reserve && l.FromBinId != null && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)
+            select new { m.CreatedAt, l.LineNo, l.ProductId, l.FromBinId })
+            .ToListAsync(cancellationToken);
+        var sources = taken.GroupBy(x => x.ProductId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.LineNo).First().FromBinId!.Value);
+        var binIds = sources.Values.Distinct().ToList();
+        var bins = await db.Bins.AsNoTracking()
+            .Where(b => binIds.Contains(b.Id) || (b.BranchId == order.BranchId && b.Kind == BinKind.Incoming))
+            .Select(b => new { b.Id, b.Code, b.Kind, b.IsActive, b.BranchId, b.CountLockId })
+            .ToListAsync(cancellationToken);
+        var incoming = bins.FirstOrDefault(b => b.Kind == BinKind.Incoming && b.BranchId == order.BranchId);
+        return new ShelfSuggestions(
+            sources,
+            bins.Where(b => b.IsActive && b.CountLockId == null).ToDictionary(b => b.Id, b => new SuggestedShelf(b.Id, b.Code)),
+            incoming is null ? null : new SuggestedShelf(incoming.Id, incoming.Code));
+    }
+
+    /// <summary>The list rows of these documents (their state repaired already); a fixed number of queries for any count.</summary>
+    private async Task<List<OrderListItem>> HeadersAsync(IReadOnlyList<CustomerOrder> orders, DateOnly today, CancellationToken cancellationToken)
+    {
+        if (orders.Count == 0)
         {
             return [];
         }
 
-        var ids = reservations.Select(r => r.Id).ToList();
-        var productCounts = await (
+        // A reservation's products are the ledger's, an order's its lines'.
+        var ids = orders.Where(r => r.Type == CustomerOrderType.Reservation).Select(r => r.Id).ToList();
+        var productCounts = ids.Count == 0 ? [] : await (
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
             where (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder) && ids.Contains(m.DocumentId) && m.Kind == MovementKind.Reserve
             group l.ProductId by m.DocumentId into g
             select new { DocumentId = g.Key, Count = g.Distinct().Count() })
             .ToDictionaryAsync(g => g.DocumentId, g => g.Count, cancellationToken);
-        var partyNames = await parties.FindManyAsync([.. reservations.Select(r => r.PartyId).Distinct()], cancellationToken);
+        var orderIds = orders.Where(r => r.Type == CustomerOrderType.Order).Select(r => r.Id).ToList();
+        ILookup<Guid, WaitingProduct> waiting = Array.Empty<WaitingProduct>().ToLookup(w => w.OrderId);
+        if (orderIds.Count > 0)
+        {
+            foreach (var count in await db.OrderLines.AsNoTracking().Where(l => orderIds.Contains(l.OrderId) && l.Quantity > 0)
+                .GroupBy(l => l.OrderId).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken))
+            {
+                productCounts[count.Key] = count.Count;
+            }
+
+            waiting = (await OrderWaiting.ReadAsync(db, db.CustomerOrders.Where(o => orderIds.Contains(o.Id)), arrivedOnly: false, cancellationToken)).ToLookup(w => w.OrderId);
+        }
+
+        var partyNames = await parties.FindManyAsync([.. orders.Select(r => r.PartyId).Distinct()], cancellationToken);
         var branchCodes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
-        return [.. reservations.Select(r =>
+        return [.. orders.Select(r =>
         {
             var isOpen = r.ClosedAt is null;
             var party = partyNames.GetValueOrDefault(r.PartyId);
@@ -256,7 +323,18 @@ internal sealed partial class CustomerOrderService
                 isOpen && r.ExpiresAt is { } last && ReservationRules.IsExpired(last, today),
                 isOpen,
                 productCounts.GetValueOrDefault(r.Id),
-                r.Note);
+                r.Note)
+            {
+                Priority = r.Priority,
+                DeliveryDate = r.DeliveryDate,
+                IsOverdue = isOpen && r.Type == CustomerOrderType.Order && OrderRules.IsOverdue(r.DeliveryDate, today),
+                WaitingCount = waiting[r.Id].Count(),
+                ArrivedCount = waiting[r.Id].Count(w => w.HasArrived),
+                CancelledAt = r.CancelledAt,
+                CancelReason = r.CancelReason,
+                ConvertedAt = r.ConvertedAt,
+                Version = r.RowVersion,
+            };
         })];
     }
 

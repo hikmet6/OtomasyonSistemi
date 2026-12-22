@@ -31,7 +31,7 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
             new ReturnOrderRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1, world.Bin("AA02").Id)]));
         await StockOperationTestData.ReservationResultAsync(elsewhere);
 
-        var back = Assert.Single(partResult.Operation.Lines);
+        var back = Assert.Single(partResult.Operation!.Lines);
         Assert.Equal(((Guid?)world.Bin("AA01").Id, received.Lines[0].BatchId, (Guid?)world.Open), (back.ToBinId, back.BatchId, back.ToConditionId));
         Assert.Equal((2m, 6m), (await world.QuantityAsync(product.Id, "AA01"), await world.QuantityAsync(product.Id, "AA02")));
         var detail = await world.Admin.ReservationAsync(id);
@@ -56,7 +56,7 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         var result = await StockOperationTestData.ReservationResultAsync(cancelled);
 
         Assert.Equal(BinAreas.IncomingCode, detail.Lines[0].SuggestedReturnBinCode);
-        Assert.Equal((Guid?)world.Area(BinKind.Incoming).Id, Assert.Single(result.Operation.Lines).ToBinId);
+        Assert.Equal((Guid?)world.Area(BinKind.Incoming).Id, Assert.Single(result.Operation!.Lines).ToBinId);
         Assert.Equal(3m, await world.QuantityAsync(product.Id, "AA01"));
     }
 
@@ -78,7 +78,7 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         Assert.False(result.Order.Header.IsOpen);
         Assert.All(result.Order.Lines, l => Assert.Equal(0m, l.Remaining));
         Assert.Equal((5m, 5m), (await world.QuantityAsync(first.Id, "AA01"), await world.QuantityAsync(second.Id, "AA01")));
-        Assert.Equal(MovementKind.Unreserve, (await world.MovementAsync(result.Operation.MovementId)).Kind);
+        Assert.Equal(MovementKind.Unreserve, (await world.MovementAsync(result.Operation!.MovementId)).Kind);
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         using var away = await ReturnAsync(world.Admin, id,
             new ReturnOrderRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1, other.Bin("BB01").Id)]));
 
-        var back = Assert.Single((await StockOperationTestData.ReservationResultAsync(named)).Operation.Lines);
+        var back = Assert.Single((await StockOperationTestData.ReservationResultAsync(named)).Operation!.Lines);
         Assert.Equal(((Guid?)world.Bin("AA02").Id, received.Lines[0].BatchId, (Guid?)world.Open), (back.ToBinId, back.BatchId, back.ToConditionId));
         Assert.Equal(("lines[0].toBinId", Otomasyon.Modules.Inventory.Stock.MovementRules.CrossBranchMessage), await StockOperationTestData.FieldErrorAsync(away));
         Assert.Equal((1m, 2m, 2m), ((await world.Admin.ReservationAsync(id)).Lines[0].Remaining,
@@ -119,7 +119,7 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         var added = await StockOperationTestData.ReservationResultAsync(addResponse);
         Assert.Equal("AA02", added.Order.Lines[0].SuggestedReturnBinCode);
 
-        Assert.True((await world.ReverseAsync(added.Operation.MovementId, "Yanlış raftan")).Succeeded);
+        Assert.True((await world.ReverseAsync(added.Operation!.MovementId, "Yanlış raftan")).Succeeded);
 
         Assert.Equal("AA01", (await world.Admin.ReservationAsync(id)).Lines[0].SuggestedReturnBinCode);
     }

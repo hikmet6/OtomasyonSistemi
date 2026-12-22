@@ -4,8 +4,9 @@ using Otomasyon.Modules.Inventory.Contracts;
 namespace Otomasyon.Modules.Inventory.Tests.Operations;
 
 /// <summary>
-/// Issue 11, acceptance 3: no answer of a stock operation or a reservation carries a price or a cost, at any depth, so a
-/// user without the price or cost permission never receives one. The last sale price is its own read behind Price.View.
+/// Issue 11, acceptance 3: no answer of a stock operation carries a price or a cost, at any depth, so a user without the
+/// price or cost permission never receives one. The last sale price is its own read behind Price.View. The one exception is
+/// the price agreed on an order line (T2-03, K3): empty without Price.View, which OrderPermissionTests checks over the API.
 /// </summary>
 public sealed class OperationAnswerContractTests
 {
@@ -15,13 +16,19 @@ public sealed class OperationAnswerContractTests
         typeof(OrderSummary), typeof(PickSuggestionInfo), typeof(ProductStockForm), typeof(StockReasonInfo),
     ];
 
+    private static readonly string[] AgreedPrice =
+    [
+        "OrderLine.UnitPrice", "OrderLine.Currency", "OrderLine.PriceUnitId", "OrderLine.PriceUnitName", "OrderLine.PriceUnitFactor",
+    ];
+
     [Theory]
     [MemberData(nameof(Answers))]
     public void An_answer_has_no_price_or_cost_member(Type answer)
     {
         var found = Members(answer, []).Where(name => name.Contains("Price", StringComparison.OrdinalIgnoreCase)
             || name.Contains("Cost", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("Currency", StringComparison.OrdinalIgnoreCase)).ToList();
+            || name.Contains("Currency", StringComparison.OrdinalIgnoreCase))
+            .Except(AgreedPrice).ToList();
 
         Assert.Empty(found);
     }

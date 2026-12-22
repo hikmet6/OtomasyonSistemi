@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -88,6 +89,41 @@ internal static class OrderTestData
 
     public static Task<Guid> WriteOrderAsync(this StockWorld world, Guid productId, decimal quantity, decimal allocated) =>
         world.WriteOrderAsync(OrderPriority.Normal, null, (productId, quantity, allocated));
+
+    public static DateOnly Today => IstanbulDate.Today(TimeProvider.System);
+
+    /// <summary>A form for an order at the world's location.</summary>
+    public static CreateOrderRequest Order(StockWorld world, Guid customerId, params OperationLine[] lines) =>
+        StockOperationTestData.Reservation(world, customerId, lines) with { Type = CustomerOrderType.Order };
+
+    /// <summary>Opens an order of these products for a new customer.</summary>
+    public static async Task<OrderDetail> OrderedAsync(this StockWorld world, params (Guid ProductId, decimal Quantity)[] lines)
+    {
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        return (await world.Admin.ReservedAsync(Order(world, customer.Id, [.. lines.Select(l => new OperationLine(l.ProductId, l.Quantity))]))).Order;
+    }
+
+    /// <summary>Sends one of an order's operations: "quantities", "convert", "allocate", "cancel", "return", "deliver", "lines".</summary>
+    public static Task<HttpResponseMessage> OrderActionAsync(this HttpClient client, Guid id, string action, object request) =>
+        client.PostAsJsonAsync($"/api/orders/{id}/{action}", request, Ct);
+
+    /// <summary>The order after one of its operations; fails the test unless it was written.</summary>
+    public static async Task<OrderOperationResult> ActedAsync(this HttpClient client, Guid id, string action, object request)
+    {
+        using var response = await client.OrderActionAsync(id, action, request);
+        return await StockOperationTestData.ReservationResultAsync(response);
+    }
+
+    /// <summary>What the only line of the order, or the one of the product, has: wanted, delivered, held, allocated, waiting, free.</summary>
+    public static (decimal? Quantity, decimal Delivered, decimal Held, decimal Allocated, decimal Waiting, decimal Free) State(this OrderDetail order, Guid? productId = null)
+    {
+        var line = order.Lines.Single(l => productId is null || l.ProductId == productId);
+        return (line.Quantity, line.Delivered, line.Remaining, line.Allocated, line.Waiting, line.Free);
+    }
+
+    /// <summary>Moves an order's delivery date behind the API, which takes no day that is gone.</summary>
+    public static Task<int> MoveDeliveryAsync(this StockWorld world, Guid id, DateOnly day) =>
+        world.InventoryAsync(db => db.CustomerOrders.Where(o => o.Id == id).ExecuteUpdateAsync(set => set.SetProperty(o => o.DeliveryDate, day), Ct));
 
     public static Task<CustomerOrder> OrderRowAsync(this StockWorld world, Guid id) =>
         world.InventoryAsync(db => db.CustomerOrders.AsNoTracking().SingleAsync(o => o.Id == id, Ct));

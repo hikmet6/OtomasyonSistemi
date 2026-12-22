@@ -392,7 +392,7 @@ else
                 return;
             }
 
-            Saved(result.Value!.Operation);
+            Saved(result.Value!.Operation!);
             reservationId = result.Value.Order.Header.Id;
             summary = $"{result.Value.Order.Header.Code} · {summary}";
             return;

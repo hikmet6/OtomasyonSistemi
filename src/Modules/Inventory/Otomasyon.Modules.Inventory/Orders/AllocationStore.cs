@@ -85,6 +85,23 @@ internal static class AllocationStore
         return stock;
     }
 
+    /// <summary>What is allocated of the products at the location, as this transaction sees it; a product without a row is at zero.</summary>
+    public static async Task<Dictionary<Guid, decimal>> ReadAsync(
+        InventoryDbContext db, Guid branchId, IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken)
+    {
+        var allocated = productIds.Distinct().ToDictionary(id => id, _ => 0m);
+        foreach (var chunk in allocated.Keys.ToArray().Chunk(1000))
+        {
+            foreach (var row in await db.ProductAllocations.AsNoTracking()
+                .Where(a => a.BranchId == branchId && chunk.Contains(a.ProductId)).ToListAsync(cancellationToken))
+            {
+                allocated[row.ProductId] = row.Quantity;
+            }
+        }
+
+        return allocated;
+    }
+
     /// <summary>Changes a product's total; its row is locked by this transaction, and the check constraint keeps it from going below zero.</summary>
     public static async Task AddAsync(InventoryDbContext db, Guid branchId, Guid productId, decimal change, CancellationToken cancellationToken)
     {
