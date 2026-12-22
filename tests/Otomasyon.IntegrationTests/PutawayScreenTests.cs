@@ -37,6 +37,31 @@ public sealed class PutawayScreenTests
     }
 
     [Fact]
+    public void A_receipt_reads_again_for_itself_and_once_it_has_goods_to_shelve_for_their_stock()
+    {
+        var id = Guid.NewGuid();
+        var line = new ReceiptLineDetail(Guid.NewGuid(), 1, Product, "RLM-1", "6205", "Adet", false, null, null, null, 5, 5, 0, "1");
+        var receipt = new ReceiptDetail(
+            id, "MK-000001", Branch, "DEPO", Guid.NewGuid(), "Tedarikçi", null, new DateOnly(2026, 12, 1), null, ReceiptStatus.Controlled, "Kontrol edildi",
+            null, null, null, null, null, null, DateTimeOffset.UnixEpoch, null, "1", false, false, false, [line], [])
+        { Shelving = ShelvingState.Waiting };
+
+        Assert.True(PutawayScreen.ReceiptConcerns(new LiveSignal(LiveTopic.Receiving, [], [], [], id), id, receipt));
+        Assert.True(PutawayScreen.ReceiptConcerns(LiveSignal.Everything(LiveTopic.Receiving), id, receipt));
+        Assert.False(PutawayScreen.ReceiptConcerns(new LiveSignal(LiveTopic.Receiving, [], [], [], Guid.NewGuid()), id, receipt));
+
+        // A shelving of its goods, and one taken back once it was all shelved.
+        Assert.True(PutawayScreen.ReceiptConcerns(Stock(Product, Branch), id, receipt));
+        Assert.True(PutawayScreen.ReceiptConcerns(Stock(Product, Branch), id, receipt with { Shelving = ShelvingState.Shelved }));
+        Assert.False(PutawayScreen.ReceiptConcerns(Stock(Guid.NewGuid(), Branch), id, receipt));
+        Assert.False(PutawayScreen.ReceiptConcerns(Stock(Product, Guid.NewGuid()), id, receipt));
+
+        // Before the control stock says nothing about it, and its forms may be open.
+        Assert.False(PutawayScreen.ReceiptConcerns(Stock(Product, Branch), id, receipt with { Shelving = ShelvingState.NothingToShelve }));
+        Assert.False(PutawayScreen.ReceiptConcerns(Stock(Product, Branch), id, null));
+    }
+
+    [Fact]
     public void The_receipt_s_link_carries_its_location_and_the_form_starts_there()
     {
         var (receipt, elsewhere) = (Guid.NewGuid(), Guid.NewGuid());

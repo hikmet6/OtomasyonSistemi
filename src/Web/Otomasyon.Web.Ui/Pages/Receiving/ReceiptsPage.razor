@@ -186,8 +186,9 @@
 
     protected override async Task OnInitializedAsync()
     {
-        // A receipt opened, counted, controlled, decided on or cancelled anywhere (K15).
-        live = new LiveRefresher(Live, [LiveTopic.Receiving], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+        // A receipt opened, counted, controlled, decided on or cancelled anywhere (K15), and for the "Raflandı" chip, which
+        // only the list of receipts shows, a putaway list shelved from. Not Stock: every sale would read the list again.
+        live = new LiveRefresher(Live, [LiveTopic.Receiving, LiveTopic.Putaway], s => s.Topic == LiveTopic.Receiving || !detailed, () => InvokeAsync(ReloadSilentlyAsync));
         state = ReceiptStates.FromAddress(Durum) ?? ReceiptState.Open;
         appliedDurum = Durum;
         var list = await Inventory.GetBinBranchesAsync();

@@ -18,6 +18,17 @@ public static class PutawayScreen
                 || (LiveMatch.Concerns(signal, shown.Header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId)));
 
     /// <summary>
+    /// Whether a live signal concerns an open receipt's screen: a receiving signal names the receipt; stock of its products at
+    /// its location counts once it had goods to shelve, for "Raflandı" and the new-list button (a shelving, its reversal, a
+    /// sale from Gelenler). Before the control stock says nothing about the receipt.
+    /// </summary>
+    public static bool ReceiptConcerns(LiveSignal signal, Guid receiptId, ReceiptDetail? shown) =>
+        signal.Topic == LiveTopic.Receiving
+            ? signal.Wide || signal.DocumentId is null || signal.DocumentId == receiptId
+            : shown is { Shelving: not ShelvingState.NothingToShelve }
+                && LiveMatch.Concerns(signal, shown.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId));
+
+    /// <summary>
     /// Where the new-list form starts: the location the link names, when one may operate there (else a plain refusal, not
     /// another location's Gelenler); without one, the remembered location, then the first.
     /// </summary>

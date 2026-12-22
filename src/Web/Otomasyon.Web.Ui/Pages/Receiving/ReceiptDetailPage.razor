@@ -242,9 +242,10 @@
         _ => false,
     };
 
-    // This receipt changed on any device (counted, controlled, decided, cancelled), or a reconnect asks to read again.
+    // This receipt changed on any device (counted, controlled, decided, cancelled), its goods were shelved or left Gelenler
+    // ("Raflandı", T2-02 K7), or a reconnect asks to read again.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Receiving], s => s.Wide || s.DocumentId is null || s.DocumentId == Id, () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Receiving, LiveTopic.Stock], s => PutawayScreen.ReceiptConcerns(s, Id, detail), () => InvokeAsync(ReloadSilentlyAsync));
 
     public void Dispose() => live?.Dispose();
 
