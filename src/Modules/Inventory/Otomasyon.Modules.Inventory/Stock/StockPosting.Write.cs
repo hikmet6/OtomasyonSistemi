@@ -23,9 +23,10 @@ internal sealed partial class StockPosting
     }
 
     /// <summary>
-    /// Writes a movement in one transaction, attempt by attempt: plan (resolve sources), share-lock the bins and re-check
-    /// them, find or open batches, change the balances in key order, add the movement and its lines, commit, then run the
-    /// hooks. When an exit finds less than planned, <paramref name="shortfall"/> says what to answer; when it gives null,
+    /// Writes a movement in one transaction, attempt by attempt: lock the allocation rows of the products it may
+    /// lower (<paramref name="products"/>), plan (resolve sources), share-lock the bins and re-check them, find or open
+    /// batches, change the balances in key order, add the movement and its lines, hold them against what is allocated to
+    /// orders (T2-03), commit, then run the hooks. When an exit finds less than planned, <paramref name="shortfall"/> says what to answer; when it gives null,
     /// the attempt starts over. A deadlock is retried at most <see cref="MaxAttempts"/> times in all; stock that moved
     /// meanwhile is retried up to <see cref="MaxMovedAttempts"/> times, since each such retry means another posting
     /// committed (racers aiming at the same first balance pick again while stock is left instead of answering "busy").
@@ -36,6 +37,7 @@ internal sealed partial class StockPosting
         MovementHeader header,
         PostingContext context,
         Func<CancellationToken, Task<PlanResult>> plan,
+        (IReadOnlyCollection<Guid> Takes, IReadOnlyCollection<Guid> Moves) products,
         CancellationToken cancellationToken,
         Func<PlannedLine, decimal, PostingFailure?>? shortfall = null)
     {
@@ -47,6 +49,8 @@ internal sealed partial class StockPosting
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
             try
             {
+                // The allocation rows come first in the one lock order (T2-03, K9), before the plan reads the stock.
+                var held = await LockAllocationsAsync(header, context, products.Takes, products.Moves, cancellationToken);
                 var planned = await plan(cancellationToken);
                 if (planned.Failure is { } planFailure)
                 {
@@ -59,6 +63,7 @@ internal sealed partial class StockPosting
                     await probe.AfterPlanAsync(cancellationToken);
                 }
 
+                await MeasureAsync(held, context, lines, cancellationToken);
                 if (await CheckLockedBinsAsync(context, lines, cancellationToken) is { } binFailure)
                 {
                     return binFailure;
@@ -87,9 +92,15 @@ internal sealed partial class StockPosting
                 var movement = NewMovement(movementId, companyId, context.BranchId, actor, header, lines, batches);
                 db.StockMovements.Add(movement);
                 await db.SaveChangesAsync(cancellationToken);
+                if (await AllocateAsync(held, movement, context, header, actor, lines, cancellationToken) is { } allocated)
+                {
+                    db.ChangeTracker.Clear();
+                    return allocated;
+                }
+
                 await transaction.CommitAsync(cancellationToken);
 
-                await NotifyAsync(movement, context, cancellationToken);
+                await NotifyAsync(movement, context, held.Changed, cancellationToken);
                 return new PostedMovement(
                     movement.Id, AlreadyPosted: false, [.. movement.Lines.Select((l, i) => ToPosted(l, lines[i].RequestIndex))]);
             }
@@ -453,14 +464,15 @@ internal sealed partial class StockPosting
     /// Runs the after-commit hooks (17: live updates). The movement is committed by now, so a hook that fails or is
     /// cancelled (the caller went away) is logged and the posting is still answered as done.
     /// </summary>
-    private async Task NotifyAsync(StockMovement movement, PostingContext context, CancellationToken cancellationToken)
+    private async Task NotifyAsync(StockMovement movement, PostingContext context, bool allocationsChanged, CancellationToken cancellationToken)
     {
         var posted = new StockPostedEvent(
             movement.Id,
             [.. movement.Lines.Select(l => l.ProductId).Distinct()],
             [.. movement.Lines.SelectMany(l => new[] { l.FromBinId, l.ToBinId }).OfType<Guid>().Distinct()],
             [context.BranchId],
-            movement.Kind);
+            movement.Kind,
+            allocationsChanged);
         foreach (var handler in handlers)
         {
             try

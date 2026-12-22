@@ -19,6 +19,9 @@ namespace Otomasyon.Modules.Inventory.Operations;
 /// </summary>
 internal sealed record OperationProblem(int Status, string Message, string? Field = null, decimal? Available = null)
 {
+    /// <summary>The orders that hold the goods, when the operation would have taken goods allocated to them (T2-03, K10).</summary>
+    public IReadOnlyList<AllocatedOrder>? Orders { get; init; }
+
     public static OperationProblem Invalid(string field, string message) => new(StatusCodes.Status400BadRequest, message, field);
 
     public static OperationProblem Invalid((string Field, string Message) problem) => Invalid(problem.Field, problem.Message);
@@ -35,7 +38,9 @@ internal sealed record OperationProblem(int Status, string Message, string? Fiel
             statusCode: Status,
             title: Message,
             detail: Message,
-            extensions: new Dictionary<string, object?> { ["field"] = Field, ["available"] = Available }),
+            extensions: Orders is null
+                ? new Dictionary<string, object?> { ["field"] = Field, ["available"] = Available }
+                : new Dictionary<string, object?> { ["field"] = Field, ["available"] = Available, ["orders"] = Orders }),
     };
 }
 
@@ -255,8 +260,10 @@ internal sealed partial class StockOperations(
             request.Note,
             // The reason counts by its id: its text is what the key recorded on a replay (R1), so another reason under the
             // key still differs.
-            Fingerprint: request.ReasonId is { } chosen ? "reason:" + chosen.ToString("N") : null);
-        return (new PreparedOperation(postingRequest, new PostingActor(user.UserId ?? Guid.Empty, mayRecordPrice, mayRecordCost), branch.Id), null);
+            Fingerprint: request.ReasonId is { } chosen ? "reason:" + chosen.ToString("N") : null,
+            OverrideAllocation: request.OverrideAllocation);
+        var mayOverride = request.OverrideAllocation && await MayAsync(InventoryPermissions.AllocationOverride);
+        return (new PreparedOperation(postingRequest, new PostingActor(user.UserId ?? Guid.Empty, mayRecordPrice, mayRecordCost, mayOverride), branch.Id), null);
     }
 
     /// <summary>
@@ -341,7 +348,7 @@ internal sealed partial class StockOperations(
             PostingFailureCode.NotFound when field is not null => OperationProblem.Invalid(field, failure.Message),
             PostingFailureCode.NotFound => new OperationProblem(StatusCodes.Status404NotFound, failure.Message),
             PostingFailureCode.Forbidden => new OperationProblem(StatusCodes.Status403Forbidden, failure.Message),
-            _ => new OperationProblem(StatusCodes.Status409Conflict, failure.Message, field, failure.Available),
+            _ => new OperationProblem(StatusCodes.Status409Conflict, failure.Message, field, failure.Available) { Orders = failure.Orders },
         };
     }
 

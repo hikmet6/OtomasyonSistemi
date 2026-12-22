@@ -6,9 +6,9 @@ namespace Otomasyon.Modules.Inventory.Stock;
 /// <summary>
 /// Who posts and what the calling endpoint lets them record. The function permission (may this user sell?) is the
 /// endpoint's check; the flags say whether a price or cost sent with the lines is kept (without the permission it is
-/// ignored, like the catalog's list price).
+/// ignored, like the catalog's list price) and whether they may take goods allocated to orders (T2-03, K10).
 /// </summary>
-internal sealed record PostingActor(Guid UserId, bool MayRecordPrice = false, bool MayRecordCost = false);
+internal sealed record PostingActor(Guid UserId, bool MayRecordPrice = false, bool MayRecordCost = false, bool MayOverrideAllocation = false);
 
 /// <summary>
 /// One stock operation: a kind and its lines, posted in one transaction (ADR 0003, 0007). <see cref="IdempotencyKey"/>
@@ -16,7 +16,8 @@ internal sealed record PostingActor(Guid UserId, bool MayRecordPrice = false, bo
 /// what else the form said that the movement does not keep (a reservation's last day, "all that is left"); it counts
 /// in the body's hash only. <see cref="NewDocument"/> is the document step written in the same transaction: the header
 /// of a document the posting opens (a reservation), or the closing of the document whose difference it writes (a count).
-/// It is not part of the body's hash.
+/// It is not part of the body's hash. Nor is <see cref="OverrideAllocation"/>: the user, told that the goods are allocated to orders,
+/// sends the same form again and takes them (T2-03, K10).
 /// </summary>
 internal sealed record PostingRequest(
     MovementKind Kind,
@@ -27,7 +28,8 @@ internal sealed record PostingRequest(
     DocumentRef Document = default,
     string? Note = null,
     string? Fingerprint = null,
-    PostingDocumentHeader? NewDocument = null);
+    PostingDocumentHeader? NewDocument = null,
+    bool OverrideAllocation = false);
 
 /// <summary>
 /// A document step of a posting (ADR 0009, generalized in issue 12 / ADR 0010): it runs in the posting's own transaction
@@ -102,6 +104,9 @@ internal enum PostingFailureCode
     Forbidden = 3,
     InsufficientStock = 4,
     Conflict = 5,
+
+    /// <summary>The goods are there but allocated to orders (T2-03, K10).</summary>
+    Allocated = 6,
 }
 
 /// <summary>
@@ -111,6 +116,9 @@ internal enum PostingFailureCode
 internal sealed record PostingFailure(
     PostingFailureCode Code, string Message, int? LineIndex = null, string? Field = null, decimal? Available = null)
 {
+    /// <summary>The orders that hold the goods, when they are allocated.</summary>
+    public IReadOnlyList<AllocatedOrder>? Orders { get; init; }
+
     public static PostingFailure Invalid(string field, string message, int? line = null) => new(PostingFailureCode.Invalid, message, line, field);
 
     public static PostingFailure NotFound(string field, string message, int? line = null) => new(PostingFailureCode.NotFound, message, line, field);
@@ -156,9 +164,13 @@ internal interface IStockPosting
         Guid movementId, string? reason, PostingActor actor, CancellationToken cancellationToken = default, PostingDocumentHeader? document = null);
 }
 
-/// <summary>What happened, for the hooks run after a posting commits (17: live updates).</summary>
+/// <summary>
+/// What happened, for the hooks run after a posting commits (17: live updates). <see cref="AllocationsChanged"/>: it also
+/// changed what orders have allocated or their state (T2-03, K19).
+/// </summary>
 internal sealed record StockPostedEvent(
-    Guid MovementId, IReadOnlyList<Guid> ProductIds, IReadOnlyList<Guid> BinIds, IReadOnlyList<Guid> BranchIds, MovementKind Kind);
+    Guid MovementId, IReadOnlyList<Guid> ProductIds, IReadOnlyList<Guid> BinIds, IReadOnlyList<Guid> BranchIds, MovementKind Kind,
+    bool AllocationsChanged = false);
 
 /// <summary>Runs after a posting commits; a failure is logged and the posting stays done.</summary>
 internal interface IStockPostedHandler

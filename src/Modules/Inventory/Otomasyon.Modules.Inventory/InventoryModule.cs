@@ -98,14 +98,16 @@ public static class InventoryModule
             "Raftaki malın muhafaza durumunu değiştirir (kutudan açığa…)", managerAndWarehouse);
         Define(services, InventoryPermissions.DamagedMark, "Hasarlı", "Hasarlıya al", "Malı Hasarlı alanına alır", managerAndWarehouse);
         Define(services, InventoryPermissions.DamagedRestore, "Hasarlı", "Rafa geri al", "Hasarlı alanındaki malı rafa geri alır", manager);
-        Define(services, InventoryPermissions.ReservationsView, "Ayırma", "Görüntüle", "Ayrılanlar listesini ve ayırmaların ayrıntısını görür",
+        Define(services, InventoryPermissions.ReservationsView, "Müşteri Siparişi", "Görüntüle", "Sipariş ve ayırma listesini, belgelerin ayrıntısını ve geçmişini görür",
             [.. StartingRoles.NonAdministrators]);
-        Define(services, InventoryPermissions.ReservationsCreate, "Ayırma", "Ayır / ürün ekle",
-            "Müşteri için ayırma açar ve açık ayırmaya ürün ekler", managerAndSales);
-        Define(services, InventoryPermissions.ReservationsDeliver, "Ayırma", "Teslim et", "Ayrılan malı müşteriye teslim eder (satış)", managerAndSales);
-        Define(services, InventoryPermissions.ReservationsCancel, "Ayırma", "İptal et ve rafa geri al",
-            "Ayırmayı iptal edip malı rafa geri alır", [StartingRoles.BranchManager, StartingRoles.Sales, StartingRoles.Warehouse]);
-        Define(services, InventoryPermissions.ReservationsExtend, "Ayırma", "Süre uzat", "Ayırmanın son gününü ileri alır", manager);
+        Define(services, InventoryPermissions.ReservationsCreate, "Müşteri Siparişi", "Aç / düzenle",
+            "Müşteri için sipariş ya da ayırma açar, ürün ekler, miktar artırır, ayırmayı siparişe dönüştürür ve gelen malı siparişe tahsis eder", managerAndSales);
+        Define(services, InventoryPermissions.ReservationsDeliver, "Müşteri Siparişi", "Teslim et", "Ayrılan malı müşteriye teslim eder (satış)", managerAndSales);
+        Define(services, InventoryPermissions.ReservationsCancel, "Müşteri Siparişi", "İptal et / rafa geri al",
+            "Siparişi iptal eder, miktarını azaltır ve ayrılan malı rafa geri alır", [StartingRoles.BranchManager, StartingRoles.Sales, StartingRoles.Warehouse]);
+        Define(services, InventoryPermissions.ReservationsExtend, "Müşteri Siparişi", "Süre uzat", "Ayırmanın son gününü ileri alır", manager);
+        Define(services, InventoryPermissions.AllocationOverride, "Tahsis", "Aşma",
+            "Satış, iç kullanım ve ayırmada siparişlere tahsisli malı kullanır; siparişin tahsisi azalır, eksik kalan bekler", manager);
         Define(services, InventoryPermissions.ReasonsManage, "Gerekçeler", "Yönet", "Stok işlemlerinin gerekçe listelerini düzenler", manager);
 
         // Issue 12: the counter counts blind; the approver sees the system's quantity and writes the difference.

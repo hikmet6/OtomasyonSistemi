@@ -62,6 +62,12 @@ internal sealed partial class StockPosting(
             return replay;
         }
 
+        // Not part of the body's hash, and asked only of a form that writes: a replay has its answer already.
+        if (request.OverrideAllocation && !actor.MayOverrideAllocation)
+        {
+            return new PostingFailure(PostingFailureCode.Forbidden, OverrideMessage);
+        }
+
         var context = await ReadContextAsync(request, actor, cancellationToken);
         if (context.Failure is { } failure)
         {
@@ -69,8 +75,12 @@ internal sealed partial class StockPosting(
         }
 
         var movement = new MovementHeader(
-            request.Kind, request.Reason?.Trim(), request.Note?.Trim(), request.PartyId, request.Document, request.IdempotencyKey, hash, null, request.NewDocument);
-        var outcome = await WriteAsync(companyId, actor, movement, context.Context!, ct => PlanPostingAsync(request, context.Context!, ct), cancellationToken);
+            request.Kind, request.Reason?.Trim(), request.Note?.Trim(), request.PartyId, request.Document, request.IdempotencyKey, hash, null, request.NewDocument,
+            request.OverrideAllocation);
+        var moves = request.Lines.Select(l => l.ProductId).Distinct().ToList();
+        var outcome = await WriteAsync(
+            companyId, actor, movement, context.Context!, ct => PlanPostingAsync(request, context.Context!, ct),
+            (MovementRules.MayLowerAvailable(request.Kind) ? moves : [], moves), cancellationToken);
 
         // A concurrent send of the same key may have won meanwhile: this one then waited on its rows and found the stock
         // gone, or found the key taken. The winner's commit came first, so its result is there to answer with.

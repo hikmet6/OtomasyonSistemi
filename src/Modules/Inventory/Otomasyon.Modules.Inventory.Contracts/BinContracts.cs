@@ -204,6 +204,9 @@ public static class InventoryPermissions
 
     public const string ReservationsExtend = "Inventory.Reservations.Extend";
 
+    /// <summary>Stok › Tahsis › Aşma: take goods allocated to customer orders in a sale, an internal use or a reservation (T2-03, S9).</summary>
+    public const string AllocationOverride = "Inventory.Allocation.Override";
+
     public const string ReasonsManage = "Inventory.Reasons.Manage";
 
     /// <summary>Raf Sayımı › Görüntüle: the count list, the uncounted shelves and a count's blind detail.</summary>

@@ -24,7 +24,8 @@ public sealed record OperationLine(
 /// <summary>
 /// A stock operation form: one <see cref="IdempotencyKey"/> per form (a new one when the body changes and after success),
 /// its lines, and the header fields the operation asks for: the location (when no line names a bin), the customer
-/// (<see cref="PartyId"/>), the supplier of a purchase, the reason and a note.
+/// (<see cref="PartyId"/>), the supplier of a purchase, the reason and a note. <see cref="OverrideAllocation"/>
+/// takes goods allocated to orders all the same (T2-03); it needs <see cref="InventoryPermissions.AllocationOverride"/>.
 /// </summary>
 public sealed record StockOperationRequest(
     string? IdempotencyKey,
@@ -33,7 +34,8 @@ public sealed record StockOperationRequest(
     Guid? PartyId = null,
     Guid? SupplierId = null,
     Guid? ReasonId = null,
-    string? Note = null);
+    string? Note = null,
+    bool OverrideAllocation = false);
 
 /// <summary>One ledger line as written, in base units; a request line may become several (the smart pick splits it). No price.</summary>
 public sealed record OperationResultLine(
@@ -112,10 +114,11 @@ public sealed record LastSalePriceResult(LastSalePrice? Price);
 /// <see cref="ExpiresAt"/> empty means today + 7 days.
 /// </summary>
 public sealed record CreateOrderRequest(
-    string? IdempotencyKey, Guid BranchId, Guid PartyId, DateOnly? ExpiresAt, string? Note, IReadOnlyList<OperationLine> Lines);
+    string? IdempotencyKey, Guid BranchId, Guid PartyId, DateOnly? ExpiresAt, string? Note, IReadOnlyList<OperationLine> Lines,
+    bool OverrideAllocation = false);
 
 /// <summary>Adds products to an open reservation.</summary>
-public sealed record AddOrderLinesRequest(string? IdempotencyKey, IReadOnlyList<OperationLine> Lines);
+public sealed record AddOrderLinesRequest(string? IdempotencyKey, IReadOnlyList<OperationLine> Lines, bool OverrideAllocation = false);
 
 /// <summary>How much of a product to deliver (base units), with the sale price when the user may record it.</summary>
 public sealed record DeliverLine(Guid ProductId, decimal Quantity, decimal? UnitPrice = null, string? Currency = null, decimal? Rate = null);

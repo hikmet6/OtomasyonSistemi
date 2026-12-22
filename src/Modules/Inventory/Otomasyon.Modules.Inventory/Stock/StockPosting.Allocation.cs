@@ -1,0 +1,313 @@
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Orders;
+using Otomasyon.Modules.Inventory.Persistence;
+
+namespace Otomasyon.Modules.Inventory.Stock;
+
+/// <summary>
+/// The allocation step of a posting (T2-03, K9, K10). At every commit what is allocated of a product at a location is at
+/// most its Raf + Gelenler: a movement that would leave less is refused, or cuts the orders' allocation, by its kind.
+/// </summary>
+internal sealed partial class StockPosting
+{
+    public const string OverrideMessage = "Tahsisli malı kullanma yetkiniz yok.";
+
+    /// <summary>The allocation rows this attempt holds, with what is allocated of each product as the step changes it.</summary>
+    private sealed class HeldAllocations(Dictionary<Guid, decimal> allocated)
+    {
+        public Dictionary<Guid, decimal> Allocated { get; } = allocated;
+
+        /// <summary>Whether an order's allocation or waiting changed, so the order screens must read again.</summary>
+        public bool Changed { get; set; }
+
+        /// <summary>What the movement takes of each product out of Raf + Gelenler (what it puts back is negative).</summary>
+        public Dictionary<Guid, decimal> Taken { get; } = [];
+
+        /// <summary>The bins of the movement that count as available: shelves and Gelenler.</summary>
+        public HashSet<Guid> Available { get; } = [];
+    }
+
+    /// <summary>
+    /// Locks the allocation rows before the posting plans, so it plans on the stock it will find (K9): the products it may
+    /// take from shelves or Gelenler and, for a movement under a customer order, those of the movement and of the order.
+    /// </summary>
+    private async Task<HeldAllocations> LockAllocationsAsync(
+        MovementHeader header, PostingContext context, IReadOnlyCollection<Guid> takes, IReadOnlyCollection<Guid> moves, CancellationToken cancellationToken)
+    {
+        IEnumerable<Guid> products = takes;
+        if (CustomerOrderService.IsOrder(header.Document.Kind))
+        {
+            var orderId = header.Document.Id;
+            products = products.Concat(moves)
+                .Concat(await db.OrderLines.AsNoTracking().Where(l => l.OrderId == orderId && l.Quantity != null).Select(l => l.ProductId).ToListAsync(cancellationToken));
+        }
+
+        return new HeldAllocations(await AllocationStore.LockAsync(db, context.BranchId, products, cancellationToken));
+    }
+
+    /// <summary>
+    /// What the plan takes from shelves and Gelenler together, and the rows of a product it lowers that were not locked:
+    /// whatever a kind is thought to do, no movement that lowers a product escapes the check.
+    /// </summary>
+    private async Task MeasureAsync(HeldAllocations held, PostingContext context, IReadOnlyList<PlannedLine> lines, CancellationToken cancellationToken)
+    {
+        var kinds = context.Bins.ToDictionary(b => b.Key, b => b.Value.Kind);
+        var unknown = lines.Select(l => l.From?.BinId).OfType<Guid>().Where(id => !kinds.ContainsKey(id)).Distinct().ToArray();
+        foreach (var chunk in unknown.Chunk(1000))
+        {
+            foreach (var bin in await db.Bins.AsNoTracking().Where(b => chunk.Contains(b.Id)).Select(b => new { b.Id, b.Kind }).ToListAsync(cancellationToken))
+            {
+                kinds[bin.Id] = bin.Kind;
+            }
+        }
+
+        held.Available.UnionWith(kinds.Where(k => k.Value is BinKind.Shelf or BinKind.Incoming).Select(k => k.Key));
+        bool IsAvailable(Guid? binId) => binId is { } id && held.Available.Contains(id);
+        foreach (var line in lines)
+        {
+            var net = (IsAvailable(line.From?.BinId) ? line.Quantity : 0m) - (IsAvailable(line.To?.BinId) ? line.Quantity : 0m);
+            if (net != 0)
+            {
+                held.Taken[line.ProductId] = held.Taken.GetValueOrDefault(line.ProductId) + net;
+            }
+        }
+
+        var missed = held.Taken.Where(t => t.Value > 0 && !held.Allocated.ContainsKey(t.Key)).Select(t => t.Key).ToList();
+        if (missed.Count > 0)
+        {
+            foreach (var (productId, allocated) in await AllocationStore.LockAsync(db, context.BranchId, missed, cancellationToken))
+            {
+                held.Allocated[productId] = allocated;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Runs after the movement is added and before it is committed: brings the order the movement is under into step with
+    /// it, then holds every product it lowered against what is allocated. A refusal rolls the posting back.
+    /// </summary>
+    private async Task<PostingFailure?> AllocateAsync(
+        HeldAllocations held, StockMovement movement, PostingContext context, MovementHeader header, PostingActor actor,
+        IReadOnlyList<PlannedLine> lines, CancellationToken cancellationToken)
+    {
+        await SettleOrderAsync(held, movement, context, actor, cancellationToken);
+
+        // Only an allocated product can be short; with none, a posting reads nothing more.
+        var watched = held.Allocated.Where(a => a.Value > 0).Select(a => a.Key).ToList();
+        if (watched.Count > 0)
+        {
+            var stock = await AllocationStore.StockAsync(db, context.BranchId, watched, cancellationToken);
+            var trims = header.OverrideAllocation || MovementRules.PolicyFor(movement.Kind) == AllocationPolicy.Trim;
+            var cuts = new List<(Guid ProductId, AllocationCut Cut)>();
+            foreach (var productId in watched.Order())
+            {
+                var shortage = held.Allocated[productId] - stock[productId];
+                if (shortage <= 0)
+                {
+                    continue;
+                }
+
+                var shares = await SharesAsync(context.BranchId, productId, cancellationToken);
+                if (!trims && held.Taken.GetValueOrDefault(productId) > 0)
+                {
+                    return Allocated(held, lines, productId, shortage, shares);
+                }
+
+                cuts.AddRange(AllocationTrim.Cut(shares, shortage).Select(cut => (productId, cut)));
+            }
+
+            await TrimAsync(held, cuts, movement, context, actor, cancellationToken);
+        }
+
+        if (db.ChangeTracker.HasChanges())
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return null;
+    }
+
+    private static PostingFailure Allocated(
+        HeldAllocations held, IReadOnlyList<PlannedLine> lines, Guid productId, decimal shortage, IReadOnlyList<AllocationShare> shares)
+    {
+        var free = Math.Max(0m, held.Taken.GetValueOrDefault(productId) - shortage);
+        var index = lines.First(l => l.ProductId == productId && l.From is not null).RequestIndex;
+        return new PostingFailure(
+            PostingFailureCode.Allocated,
+            $"Bu üründen {Amount(held.Allocated[productId])} siparişlere tahsisli: en çok {Amount(free)} kullanılabilir.",
+            index,
+            PostingFailure.LineField(index, "quantity"),
+            free)
+        {
+            Orders = [.. shares.OrderBy(s => s.Code, StringComparer.Ordinal).Select(s => new AllocatedOrder(s.OrderId, s.Code, s.Allocated))],
+        };
+    }
+
+    /// <summary>The open orders that have goods of the product allocated at the location.</summary>
+    private Task<List<AllocationShare>> SharesAsync(Guid branchId, Guid productId, CancellationToken cancellationToken) =>
+        (from l in db.OrderLines.AsNoTracking()
+         join o in db.CustomerOrders on l.OrderId equals o.Id
+         where l.ProductId == productId && l.Quantity != null && l.AllocatedQuantity > 0 && o.BranchId == branchId
+         select new AllocationShare(o.Id, o.Code, o.Priority, o.DeliveryDate, o.CreatedAt, l.AllocatedQuantity))
+        .ToListAsync(cancellationToken);
+
+    /// <summary>Cuts the shares down: the headers first, in id order (their version moves on, so an open form is told), then the lines, the totals and the history.</summary>
+    private async Task TrimAsync(
+        HeldAllocations held, List<(Guid ProductId, AllocationCut Cut)> cuts, StockMovement movement, PostingContext context, PostingActor actor,
+        CancellationToken cancellationToken)
+    {
+        if (cuts.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var orderId in cuts.Select(c => c.Cut.Share.OrderId).Distinct().Order())
+        {
+            await TouchAsync(orderId, actor, cancellationToken);
+        }
+
+        foreach (var (productId, cut) in cuts)
+        {
+            await SetAllocatedAsync(held, context.BranchId, cut.Share.OrderId, productId, cut.Share.Allocated, cut.Left, actor, cancellationToken);
+            db.OrderEvents.Add(OrderHistory.Entry(
+                movement.CompanyId, cut.Share.OrderId, OrderEventKind.AllocationTrimmed, actor.UserId, clock.GetUtcNow(),
+                productId, cut.Share.Allocated, cut.Left, movement.Id));
+        }
+    }
+
+    /// <summary>
+    /// Brings a Sipariş into step with a movement under it (K10.1, K14, K15): goods back on the shelves are allocated to it
+    /// again, goods it took from them use its allocation up, goods that came back to a cancelled order open it again, and it
+    /// is open or closed by <see cref="OrderClosure"/>. A reservation has nothing to settle: its state is its balance.
+    /// </summary>
+    private async Task SettleOrderAsync(
+        HeldAllocations held, StockMovement movement, PostingContext context, PostingActor actor, CancellationToken cancellationToken)
+    {
+        if (!CustomerOrderService.IsOrder(movement.DocumentKind)
+            || await AllocationStore.LockOrderAsync(db, movement.DocumentId, cancellationToken) is not { Type: CustomerOrderType.Order } order)
+        {
+            return;
+        }
+
+        var returned = new Dictionary<Guid, decimal>();
+        var taken = new Dictionary<Guid, decimal>();
+        var goodsCame = false;
+        foreach (var line in movement.Lines)
+        {
+            if (line.FromBinId is { } from && held.Available.Contains(from))
+            {
+                taken[line.ProductId] = taken.GetValueOrDefault(line.ProductId) + line.Quantity;
+            }
+            else if (line.FromDocumentId == order.Id && line.ToBinId is { } to && held.Available.Contains(to))
+            {
+                returned[line.ProductId] = returned.GetValueOrDefault(line.ProductId) + line.Quantity;
+            }
+
+            goodsCame |= line.ToDocumentId == order.Id;
+        }
+
+        var goods = await OrderGoods.ReadAsync(db, order.Id, cancellationToken);
+        var rows = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id).ToDictionaryAsync(l => l.ProductId, cancellationToken);
+        var now = clock.GetUtcNow();
+        var reopened = order.CancelledAt is not null && goodsCame && goods.Values.Any(g => g.Held > 0);
+        var cancelled = order.CancelledAt is not null && !reopened;
+        if (reopened)
+        {
+            db.OrderEvents.Add(OrderHistory.Entry(movement.CompanyId, order.Id, OrderEventKind.Reopened, actor.UserId, now, movementId: movement.Id));
+        }
+
+        var closure = new List<ClosureLine>(rows.Count);
+        var nextLine = rows.Values.Select(l => l.LineNo).DefaultIfEmpty(0).Max();
+        foreach (var productId in rows.Keys.Union(goods.Keys).Order())
+        {
+            var row = rows.GetValueOrDefault(productId);
+            var (delivered, there) = (goods.GetValueOrDefault(productId).Delivered, goods.GetValueOrDefault(productId).Held);
+            var quantity = row?.Quantity ?? 0m;
+            if (delivered + there > quantity)
+            {
+                // Goods an undone return brought back after the quantity was lowered, or to a product the order no longer had:
+                // the order wants at least what it holds.
+                (var before, quantity) = (row?.Quantity, delivered + there);
+                await RaiseAsync(order.Id, row, productId, quantity, ++nextLine, actor, now, cancellationToken);
+                db.OrderEvents.Add(OrderHistory.Entry(
+                    movement.CompanyId, order.Id, OrderEventKind.QuantityChanged, actor.UserId, now, productId, before, quantity, movement.Id));
+                held.Changed = true;
+            }
+
+            var current = row?.AllocatedQuantity ?? 0m;
+            var settled = OrderRules.Settle(
+                current, returned.GetValueOrDefault(productId), taken.GetValueOrDefault(productId), quantity, delivered, there, cancelled);
+            if (settled != current)
+            {
+                await SetAllocatedAsync(held, order.BranchId, order.Id, productId, current, settled, actor, cancellationToken);
+                if (settled > current)
+                {
+                    db.OrderEvents.Add(OrderHistory.Entry(
+                        movement.CompanyId, order.Id, OrderEventKind.Allocated, actor.UserId, now, productId, current, settled, movement.Id));
+                }
+            }
+
+            if (row?.Quantity is not null || quantity > 0)
+            {
+                closure.Add(new ClosureLine(quantity, delivered, there));
+            }
+        }
+
+        var closedAt = OrderClosure.IsClosed(cancelled, closure) ? order.ClosedAt ?? now : (DateTimeOffset?)null;
+        var user = (Guid?)actor.UserId;
+        await db.CustomerOrders.Where(o => o.Id == order.Id).ExecuteUpdateAsync(
+            set => set
+                .SetProperty(o => o.ClosedAt, closedAt)
+                .SetProperty(o => o.CancelledAt, o => reopened ? (DateTimeOffset?)null : o.CancelledAt)
+                .SetProperty(o => o.CancelledBy, o => reopened ? (Guid?)null : o.CancelledBy)
+                .SetProperty(o => o.CancelReason, o => reopened ? null : o.CancelReason)
+                .SetProperty(o => o.UpdatedAt, now)
+                .SetProperty(o => o.UpdatedBy, user),
+            cancellationToken);
+        held.Changed = true;
+    }
+
+    private async Task RaiseAsync(
+        Guid orderId, CustomerOrderLine? row, Guid productId, decimal quantity, int lineNo, PostingActor actor, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (row is null)
+        {
+            db.OrderLines.Add(new CustomerOrderLine { Id = Guid.CreateVersion7(), OrderId = orderId, LineNo = lineNo, ProductId = productId, Quantity = quantity });
+            await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        var user = (Guid?)actor.UserId;
+        await db.OrderLines.Where(l => l.Id == row.Id).ExecuteUpdateAsync(
+            set => set.SetProperty(l => l.Quantity, quantity).SetProperty(l => l.UpdatedAt, now).SetProperty(l => l.UpdatedBy, user), cancellationToken);
+    }
+
+    /// <summary>Writes a line's allocation and the product's total together. The product's row must be held; when it is not, the attempt starts over.</summary>
+    private async Task SetAllocatedAsync(
+        HeldAllocations held, Guid branchId, Guid orderId, Guid productId, decimal current, decimal wanted, PostingActor actor, CancellationToken cancellationToken)
+    {
+        if (!held.Allocated.TryGetValue(productId, out var total))
+        {
+            // The order gained the product between the lock and the header's: the next attempt locks it too.
+            throw new RetryAttempt();
+        }
+
+        var now = clock.GetUtcNow();
+        var user = (Guid?)actor.UserId;
+        await db.OrderLines.Where(l => l.OrderId == orderId && l.ProductId == productId).ExecuteUpdateAsync(
+            set => set.SetProperty(l => l.AllocatedQuantity, wanted).SetProperty(l => l.UpdatedAt, now).SetProperty(l => l.UpdatedBy, user), cancellationToken);
+        await AllocationStore.AddAsync(db, branchId, productId, wanted - current, cancellationToken);
+        held.Allocated[productId] = total + wanted - current;
+        held.Changed = true;
+    }
+
+    private Task TouchAsync(Guid orderId, PostingActor actor, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        var user = (Guid?)actor.UserId;
+        return db.CustomerOrders.Where(o => o.Id == orderId).ExecuteUpdateAsync(
+            set => set.SetProperty(o => o.UpdatedAt, now).SetProperty(o => o.UpdatedBy, user), cancellationToken);
+    }
+}

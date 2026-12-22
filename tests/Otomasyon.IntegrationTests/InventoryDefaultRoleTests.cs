@@ -97,10 +97,17 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         { InventoryPermissions.CountsDifferences, [StartingRoles.BranchManager] },
     };
 
+    /// <summary>T2-03, S9: taking goods allocated to orders is the branch manager's alone.</summary>
+    public static TheoryData<string, string[]> OrderRoles => new()
+    {
+        { InventoryPermissions.AllocationOverride, [StartingRoles.BranchManager] },
+    };
+
     [Theory]
     [MemberData(nameof(OperationRoles))]
     [MemberData(nameof(CountRoles))]
     [MemberData(nameof(ReportRoles))]
+    [MemberData(nameof(OrderRoles))]
     public async Task Each_operation_permission_reaches_exactly_its_starting_roles_on_every_channel(string key, string[] roles)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

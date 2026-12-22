@@ -82,7 +82,8 @@ internal sealed partial class CustomerOrderService(
             request.Lines,
             request.BranchId == Guid.Empty ? null : request.BranchId,
             request.PartyId == Guid.Empty ? null : request.PartyId,
-            Note: note);
+            Note: note,
+            OverrideAllocation: request.OverrideAllocation);
         var prepared = await operations.PrepareAsync(OperationRules.For(StockOperation.Reserve), form, document, cancellationToken, replaying);
         if (prepared.Problem is { } problem)
         {
@@ -151,7 +152,7 @@ internal sealed partial class CustomerOrderService(
             return problem;
         }
 
-        var form = new StockOperationRequest(request.IdempotencyKey, request.Lines, reservation!.BranchId, reservation.PartyId);
+        var form = new StockOperationRequest(request.IdempotencyKey, request.Lines, reservation!.BranchId, reservation.PartyId, OverrideAllocation: request.OverrideAllocation);
         var prepared = await operations.PrepareAsync(
             OperationRules.For(StockOperation.Reserve), form, reservation.Document, cancellationToken, replaying);
         if (prepared.Problem is { } invalid)

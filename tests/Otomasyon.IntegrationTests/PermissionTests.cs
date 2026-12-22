@@ -155,7 +155,7 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
              InventoryPermissions.StockMoveCorrect, InventoryPermissions.StockConditionChange, InventoryPermissions.DamagedMark,
              InventoryPermissions.DamagedRestore, InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate,
              InventoryPermissions.ReservationsDeliver, InventoryPermissions.ReservationsCancel, InventoryPermissions.ReservationsExtend,
-             InventoryPermissions.ReasonsManage, InventoryPermissions.CountsView, InventoryPermissions.CountsPerform,
+             InventoryPermissions.ReasonsManage, InventoryPermissions.AllocationOverride, InventoryPermissions.CountsView, InventoryPermissions.CountsPerform,
              InventoryPermissions.CountsApprove, InventoryPermissions.CountsDifferences,
              InventoryPermissions.BinsImport, InventoryPermissions.BinsExport, InventoryPermissions.OpeningStockImport,
              InventoryPermissions.MovementsView, InventoryPermissions.MovementsExport, InventoryPermissions.MovementsReverse,

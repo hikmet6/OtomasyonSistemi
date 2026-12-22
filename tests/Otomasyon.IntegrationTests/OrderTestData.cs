@@ -50,4 +50,81 @@ internal static class OrderTestData
             Assert.Null(outcome.Problem);
             return id;
         });
+
+    /// <summary>
+    /// Writes an open Sipariş straight into the tables: what each product wants and what it has allocated, the location's
+    /// totals with it (the engine tests come before the order operations). Returns its id.
+    /// </summary>
+    public static Task<Guid> WriteOrderAsync(
+        this StockWorld world, OrderPriority priority, DateOnly? delivery, params (Guid ProductId, decimal Quantity, decimal Allocated)[] lines) =>
+        world.InventoryAsync(async db =>
+        {
+            var companyId = await db.Bins.Where(b => b.BranchId == world.Branch.Id).Select(b => b.CompanyId).FirstAsync(Ct);
+            var order = new CustomerOrder
+            {
+                Id = Guid.CreateVersion7(), CompanyId = companyId, Code = await db.NextOrderCodeAsync(Ct), Type = CustomerOrderType.Order,
+                DocumentKind = DocumentKind.CustomerOrder, Priority = priority, BranchId = world.Branch.Id, PartyId = Guid.NewGuid(), DeliveryDate = delivery,
+            };
+            db.CustomerOrders.Add(order);
+            foreach (var (line, i) in lines.Select((l, i) => (l, i)))
+            {
+                db.OrderLines.Add(new CustomerOrderLine
+                {
+                    Id = Guid.CreateVersion7(), OrderId = order.Id, LineNo = i + 1, ProductId = line.ProductId, Quantity = line.Quantity, AllocatedQuantity = line.Allocated,
+                });
+                if (await db.ProductAllocations.FindAsync([line.ProductId, world.Branch.Id], Ct) is { } total)
+                {
+                    total.Quantity += line.Allocated;
+                }
+                else
+                {
+                    db.ProductAllocations.Add(new ProductAllocation { ProductId = line.ProductId, BranchId = world.Branch.Id, Quantity = line.Allocated });
+                }
+            }
+
+            await db.SaveChangesAsync(Ct);
+            return order.Id;
+        });
+
+    public static Task<Guid> WriteOrderAsync(this StockWorld world, Guid productId, decimal quantity, decimal allocated) =>
+        world.WriteOrderAsync(OrderPriority.Normal, null, (productId, quantity, allocated));
+
+    public static Task<CustomerOrder> OrderRowAsync(this StockWorld world, Guid id) =>
+        world.InventoryAsync(db => db.CustomerOrders.AsNoTracking().SingleAsync(o => o.Id == id, Ct));
+
+    public static Task<CustomerOrderLine> OrderLineAsync(this StockWorld world, Guid id, Guid productId) =>
+        world.InventoryAsync(db => db.OrderLines.AsNoTracking().SingleAsync(l => l.OrderId == id && l.ProductId == productId, Ct));
+
+    /// <summary>What the order has allocated of the product.</summary>
+    public static async Task<decimal> AllocatedAsync(this StockWorld world, Guid id, Guid productId) =>
+        (await world.OrderLineAsync(id, productId)).AllocatedQuantity;
+
+    /// <summary>The order's history, the oldest first.</summary>
+    public static Task<List<CustomerOrderEvent>> EventsAsync(this StockWorld world, Guid id) =>
+        world.InventoryAsync(db => db.OrderEvents.AsNoTracking().Where(e => e.OrderId == id).OrderBy(e => e.CreatedAt).ThenBy(e => e.Id).ToListAsync(Ct));
+
+    /// <summary>
+    /// The invariants of every commit (K4, K7) for the products at the world's location: the total is the sum of the lines,
+    /// it is no more than Raf + Gelenler, and no balance is below zero. Returns Satılabilir of each product.
+    /// </summary>
+    public static async Task<decimal[]> AssertAllocationsAsync(this StockWorld world, params Guid[] productIds)
+    {
+        var free = new decimal[productIds.Length];
+        for (var i = 0; i < productIds.Length; i++)
+        {
+            var id = productIds[i];
+            var (total, lines, quants) = await world.InventoryAsync(async db => (
+                await db.ProductAllocations.Where(a => a.ProductId == id && a.BranchId == world.Branch.Id).Select(a => a.Quantity).SingleOrDefaultAsync(Ct),
+                await (from l in db.OrderLines join o in db.CustomerOrders on l.OrderId equals o.Id where l.ProductId == id && o.BranchId == world.Branch.Id select l.AllocatedQuantity).SumAsync(Ct),
+                await db.StockQuants.AsNoTracking().Where(q => q.ProductId == id && q.BranchId == world.Branch.Id).ToListAsync(Ct)));
+            var stock = quants.Where(q => q.BinKind is BinKind.Shelf or BinKind.Incoming).Sum(q => q.Quantity);
+            Assert.Equal(lines, total);
+            Assert.True(total <= stock, $"{total} allocated of {stock}");
+            Assert.All(quants, q => Assert.True(q.Quantity >= 0));
+            await world.AssertLedgerMatchesBalancesAsync(id);
+            free[i] = stock - total;
+        }
+
+        return free;
+    }
 }

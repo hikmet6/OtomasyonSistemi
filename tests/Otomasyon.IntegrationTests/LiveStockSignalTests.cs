@@ -47,6 +47,24 @@ public sealed class LiveStockSignalTests(LiveHubApiFactory factory) : IClassFixt
     }
 
     [Fact]
+    public async Task A_posting_that_cuts_an_allocation_tells_the_order_screens_and_another_does_not()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var (held, free) = (await world.BearingAsync(), await world.BearingAsync());
+        await world.ReceiveAsync(held.Id, "A-01", 2);
+        await world.ReceiveAsync(free.Id, "A-01", 2);
+        await world.WriteOrderAsync(held.Id, 2, 2);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        await world.PostedAsync(new PostingRequest(MovementKind.Waste, [StockWorld.Out(held.Id, 1, world.Bin("A-01").Id)], Reason: "Kırık"));
+        var signal = await listener.WaitForAsync(s => s.Topic == LiveTopic.Reservations);
+        await world.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(free.Id, 1, world.Bin("A-01").Id)]));
+
+        Assert.Equal((held.Id, world.Branch.Id), (Assert.Single(signal.ProductIds), Assert.Single(signal.BranchIds)));
+        await listener.AssertNoneAsync(s => s.Topic == LiveTopic.Reservations && s.TouchesProduct(free.Id));
+    }
+
+    [Fact]
     public async Task A_reversal_sends_its_own_signal()
     {
         var (world, admin) = await WorldAsync("A-01");

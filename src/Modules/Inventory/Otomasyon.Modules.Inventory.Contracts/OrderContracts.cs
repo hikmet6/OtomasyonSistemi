@@ -53,3 +53,6 @@ public static class OrderLimits
 
     public const int NoteLength = 500;
 }
+
+/// <summary>An order that has goods of a product allocated: in the 409 of an operation that would have taken them (its <c>orders</c>).</summary>
+public sealed record AllocatedOrder(Guid Id, string Code, decimal Quantity);
