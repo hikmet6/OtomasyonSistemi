@@ -289,6 +289,7 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
         using var cancelled = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id, "çift açıldı"));
         var after = await ReceiptTestData.ReadAsync(cancelled);
         using var lateLine = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 1));
+        using var lateHeader = await world.Admin.PutAsJsonAsync($"/api/receipts/{receipt.Id}", new ChangeReceiptRequest(supplier.Id, yesterday, "F-10", null), Ct);
         using var again = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
 
         Assert.Equal((supplier.Id, yesterday, "F-9", "not"), (header.SupplierId, header.ArrivalDate, header.ExternalNo, header.Note));
@@ -296,6 +297,7 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
         Assert.Equal((ReceiptStatus.Cancelled, ReceiptTexts.Cancelled, "Yanlış girildi: çift açıldı"), (after.Status, after.StateText, after.CancelReason));
         Assert.NotNull(after.CancelledAt);
         Assert.Equal(HttpStatusCode.Conflict, lateLine.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, lateHeader.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
     }
 
@@ -314,6 +316,21 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
 
         Assert.Equal(read.Version, again.Version);
         Assert.Equal(ReceiptStatus.Controlled, controlled.Status);
+    }
+
+    [Fact]
+    public async Task A_saved_line_keeps_its_product()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var (bearing, other) = (await world.BearingAsync(), await world.BearingAsync());
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var lineId = Guid.NewGuid();
+        var read = await world.Admin.SavedLineAsync(receipt.Id, lineId, ReceiptTestData.Line(bearing.Id, 3));
+
+        using var refused = await world.Admin.SaveLineAsync(receipt.Id, lineId, ReceiptTestData.Line(other.Id, 3) with { Version = read.Lines[0].Version });
+
+        Assert.Equal(("productId", ReceiptRules.LineProductMessage), await StockOperationTestData.FieldErrorAsync(refused));
+        Assert.Equal(bearing.Id, Assert.Single((await world.Admin.ReceiptAsync(receipt.Id)).Lines).ProductId);
     }
 
     [Fact]

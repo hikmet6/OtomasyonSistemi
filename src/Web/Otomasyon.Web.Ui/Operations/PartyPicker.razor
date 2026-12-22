@@ -3,7 +3,7 @@
 @* The party box of the stock forms (issue 11): the customer list or the supplier list opens after three characters;
    passive cards are not offered. *@
 <MudAutocomplete T="PartyListItem" Value="Value" ValueChanged="ValueChanged" Label="@Label" Clearable="true" Disabled="Disabled"
-                 SearchFunc="SearchAsync" ToStringFunc="@(p => p is null ? string.Empty : $"{p.Title} ({p.Code})")"
+                 SearchFunc="SearchAsync" ToStringFunc="@(p => p is null ? string.Empty : p.Code.Length == 0 ? p.Title : $"{p.Title} ({p.Code})")"
                  MinCharacters="PartySearch.MinLength" DebounceInterval="250" Strict="false"
                  HelperText="@Helper" Error="@(Error is not null)" ErrorText="@Error"
                  Variant="Variant.Outlined" Margin="Margin.Dense" />

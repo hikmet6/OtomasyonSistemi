@@ -1,0 +1,82 @@
+@inject IReceiptsClient Receipts
+
+@* Bilgileri düzenle (T2-01, K1): the supplier, the arrival day, the supplier's document number and the note of a receipt that
+   still waits for its control. The location never changes: a receipt opened at the wrong one is cancelled. *@
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <PartyPicker Role="@PartyRoles.Supplier" Label="Tedarikçi" @bind-Value="supplier" Error="@Field("supplierId")" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="arrival" Label="Geliş tarihi" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
+                               MaxDate="ReservationDates.Picker(ReservationDates.Today(DateTimeOffset.UtcNow))" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               Error="@(Field("arrivalDate") is not null)" ErrorText="@Field("arrivalDate")" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string" @bind-Value="externalNo" Label="İrsaliye / fatura no" MaxLength="ReceiptLimits.ExternalNoLength"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("externalNo") is not null)" ErrorText="@Field("externalNo")" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField T="string" @bind-Value="note" Label="Not" Lines="2" MaxLength="ReceiptLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Error="@(Field("note") is not null)" ErrorText="@Field("note")" />
+            </MudItem>
+        </MudGrid>
+        @if (failure is not null && failure.Fields.Count == 0)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@failure.ErrorText</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || supplier is null || arrival is null)" OnClick="SendAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ReceiptDetail Receipt { get; set; } = null!;
+
+    private PartyListItem? supplier;
+    private DateTime? arrival;
+    private string? externalNo;
+    private string? note;
+    private ApiResult? failure;
+    private bool busy;
+
+    private string? Field(string name) => OperationTexts.FieldError(failure, name);
+
+    protected override void OnInitialized()
+    {
+        // The receipt carries the supplier's name only; the picker shows it without a code until another one is chosen.
+        supplier = new PartyListItem(Receipt.SupplierId, string.Empty, Receipt.SupplierName, PartyKind.Company, IsCustomer: false, IsSupplier: true, IsActive: true);
+        arrival = ReservationDates.Picker(Receipt.ArrivalDate);
+        externalNo = Receipt.ExternalNo;
+        note = Receipt.Note;
+    }
+
+    private async Task SendAsync()
+    {
+        if (busy || supplier is not { } chosen || arrival is not { } day)
+        {
+            return;
+        }
+
+        busy = true;
+        failure = null;
+        var result = await Receipts.ChangeAsync(Receipt.Id, new ChangeReceiptRequest(chosen.Id, DateOnly.FromDateTime(day),
+            string.IsNullOrWhiteSpace(externalNo) ? null : externalNo.Trim(), string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

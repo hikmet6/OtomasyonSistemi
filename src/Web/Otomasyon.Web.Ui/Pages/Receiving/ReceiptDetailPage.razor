@@ -39,6 +39,12 @@
     </MudStack>
 
     <MudPaper Outlined="true" Class="pa-3 mb-3">
+        @if (awaiting && shown.CanPerform)
+        {
+            <MudStack Row="true" Justify="Justify.FlexEnd">
+                <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Edit" Disabled="busy" OnClick="HeaderAsync">Bilgileri düzenle</MudButton>
+            </MudStack>
+        }
         <MudGrid Spacing="2">
             <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Tedarikçi</MudText><MudText>@shown.SupplierName</MudText></MudItem>
             <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@shown.BranchCode</MudText></MudItem>
@@ -278,6 +284,17 @@
         }
     }
 
+    private async Task HeaderAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<ReceiptHeaderDialog>("Bilgileri düzenle", new DialogParameters { ["Receipt"] = detail }, options);
+        if (await dialog.Result is { Canceled: false, Data: ReceiptDetail saved })
+        {
+            detail = saved;
+            failure = null;
+            Snackbar.Add("Mal kabul bilgileri kaydedildi.", Severity.Success);
+        }
+    }
+
     private async Task LineAsync(ReceiptLineDetail? line)
     {
         var dialog = await Dialogs.ShowAsync<ReceiptLineDialog>(line is null ? "Satır ekle" : $"{line.LineNo}. satır",
@@ -301,13 +318,25 @@
 
     private async Task ControlAsync()
     {
+        if (busy)
+        {
+            return;
+        }
+
+        // Set before the box, so a double click opens one box only.
+        busy = true;
         var sure = await Dialogs.ShowMessageBoxAsync("Kontrolü tamamla",
             "Stok işlenecek: sağlam mal Gelenler'e geçer, fazla ve hasarlı kısım karar bekler. Kontrol tamamlandıktan sonra satırlar değiştirilemez.",
             yesText: "Kontrolü tamamla", cancelText: "Vazgeç");
         if (sure == true)
         {
             await RunAsync(() => Receipts.ControlAsync(Id, new FinishControlRequest(detail!.Version)), "Kontrol tamamlandı; stok işlendi.");
+            return;
         }
+
+        // A live change that came while the box was open was held back by busy.
+        busy = false;
+        await ReloadSilentlyAsync();
     }
 
     private async Task CancelAsync()
