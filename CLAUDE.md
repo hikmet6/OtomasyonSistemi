@@ -3,7 +3,7 @@
 Stock management for a business that supplies bearings, belts, chains, grease and seals. UI text is Turkish, code is English; domain terms and their code names are in `GLOSSARY.md`.
 
 - Plan (approved): `docs/plan/envanter-mvp-plani.md` — read before designing a feature.
-- Current work: `.scratch/t1-excelin-yerine/` (spec + numbered issues).
+- Current work: `.scratch/t2-is-akislari/` (spec + numbered issues). T1's go-live (`.scratch/t1-excelin-yerine/`, issue 18) comes after T2.
 
 ## Build and test
 

@@ -28,3 +28,10 @@ Blocked by: 02, 04
 - S16 (sahip): eksik mal yolda görünür; sorumlu karar verir: bulundu / gönderende kalmış / kayıp.
 - S17: her transfer Gidecekler'den geçer, "Araç çıktı" ile yola girer (Çelişki 4).
 - Çelişki 8: lokasyonlar arası hareket ADR ile çözülür.
+
+## Comments
+
+**2026-12-22 — 01'den devir.**
+- "Depoya gönder" Gelenler'deki maldan yapılır; **Tutulan mal** (Hasarlı'da mal kabule bağlı) transfer edilemez.
+- Parti lokasyon değiştirirken korunur; maliyet partinin geçerli maliyetidir (ADR 0015).
+- Fiyat düzeltmesinde lokasyon erişimi, partiyi `FromBinId` boş satırlarla stoğa sokan hareketlerin lokasyonlarından hesaplanır (bir çıkışın ters hareketi de sayılır). Transfer iki lokasyona dokunduğunda bu kural yeniden gözden geçirilir.

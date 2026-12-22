@@ -23,3 +23,9 @@ Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 - S27: yalnız eylem isteyen olaylar: acil sipariş, gelen transfer, mal kabul uyuşmazlığı, onay bekleyen sayım.
 - S8 (sahip): "bekleyen ürün geldi" uyarısı da eylem isteyen olaydır (03).
 - Çelişki 10: T2'de yalnız kalan kaynaklar ve bildirim saklama.
+
+## Comments
+
+**2026-12-22 — 01'den devir.**
+- "Mal kabul uyuşmazlığı" bildirimi (S27) mal kabulün `Receiving` olayından (kontrol tamamlanınca açılan uyuşmazlık) üretilir; canlı konu `LiveTopic.Receiving = 7`.
+- "Kontrol bekleyen mal kabul" ve "Açık uyuşmazlık" Bekleyen İşler kaynakları 01'de eklendi (`GET /api/receipts/summary`); burada yalnız denetlenir.

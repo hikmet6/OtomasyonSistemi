@@ -53,7 +53,7 @@ _Avoid_: muadil, alternatif
 Genelde yerine kullanılabilen ama kullanım koşuluna dikkat isteyen **Stok Kartı** (ör. temassız keçeli `2RSL` ile `2RS`).
 
 **Eşdeğer Grubu** (Equivalence group):
-**Ek Kod** mantığı olmayan ürünler (gres, kaplin…) için yöneticinin elle kurduğu, içindeki **Stok Kartı**'ları **Eşdeğer** sayılan grup.
+**Ek Kod** mantığı olmayan ürünler (gres, kaplin…) için yöneticinin elle kurduğu, içindeki **Stok Kartı**'ları **Eşdeğer** sayılan grup. Raporlarda ve talep toplamada "eşdeğer grup" denince aynı **Eşdeğerlik Anahtarı**'na ya da aynı elle gruba giren kartlar kastedilir; **Koşullu Eşdeğer**ler katılmaz.
 _Avoid_: muadil grubu
 
 **Eşdeğerlik Anahtarı** (Equivalence key):
@@ -111,11 +111,18 @@ _Avoid_: bekleme alanı
 **Ayırma**'ların durduğu **Alan**.
 
 **Hasarlı** (Damaged):
-Satılamayan malın, fire, iade ya da rafa dönüş kararı verilene kadar durduğu **Alan**.
+Satılamayan malın, fire, iade ya da rafa dönüş kararı verilene kadar durduğu **Alan**. **Tutulan mal** da burada, mal kabulüne bağlı durur.
 _Avoid_: bozuk alanı
 
 **Yoldaki** (In transit):
 **Lokasyon**lar arasında araçta olan malı gösteren sanal **Alan**.
+
+**Tutulan mal** (Held goods):
+Bir **Mal Kabul**'de karar bekleyen mal (hasarlı, sağlam fazla, iade edilecek): **Hasarlı**'da o mal kabule bağlı durur. Satılamaz, ayrılamaz, raflanamaz; fire, rafa dönüş, muhafaza değişikliği ve Raf Taşı onu göremez ("MK-000001 · karar bekliyor"). Yalnız **Uyuşmazlık** kararı ya da mal kabulün iptali çıkarır.
+_Avoid_: karantina, bloke stok
+
+**Kontrolde** (In control):
+Kontrolü tamamlanmamış **Mal Kabul** satırlarındaki miktar: sayılmışsa sağlam + hasarlı, sayılmamışsa belgedeki miktar. Stok değildir ve **Satılabilir Stok**'a katılmaz; **Bakiye**'den değil açık belgelerden hesaplanır.
 
 **Tedarikte** (On order):
 Satın alınmış ama henüz gelmemiş miktar; bir **Alan** değildir ve stok sayılmaz.
@@ -125,8 +132,12 @@ Malın ambalaj ve koruma hali (Kutulu, Açık, Poşetli…); stok kaydının par
 _Avoid_: ambalaj, paketleme
 
 **Parti** (Batch):
-Aynı girişle gelen ve aynı **Giriş Tarihi**'ni, tedarikçiyi, kaynak belgeyi, alış fiyatını ve varsa **Lot Numarası**'nı taşıyan stok miktarı; farklı tedarikçiden gelen mal hiçbir zaman aynı **Parti**'ye girmez, böylece satılan mal tedarikçisine kadar izlenir. Alış girişinde tedarikçi zorunludur (açılış stoğu ve sayım fazlasında yoktur); **Parti** açıldıktan sonra değiştirilemez.
+Aynı girişle gelen ve aynı **Giriş Tarihi**'ni, tedarikçiyi, kaynak belgeyi, alış fiyatını ve varsa **Lot Numarası**'nı taşıyan stok miktarı; alış maliyeti temel birim başınadır ve sonradan yalnız **Fiyat Düzeltmesi**yle değişir (geçerli maliyet: son düzeltme, yoksa girişte yazılan); farklı tedarikçiden gelen mal hiçbir zaman aynı **Parti**'ye girmez, böylece satılan mal tedarikçisine kadar izlenir. Alış girişinde tedarikçi zorunludur (açılış stoğu ve sayım fazlasında yoktur); **Parti** açıldıktan sonra değiştirilemez.
 _Avoid_: lot
+
+**Fiyat Düzeltmesi** (Cost correction):
+Bir **Parti**'nin alış fiyatını sonradan yazan, yalnız eklenen kayıt: yeni ve eski değer, kim, ne zaman. Boş fiyat maliyet görme izniyle bir kez doldurulur; yazılmış fiyatı yalnız değiştirme izni olan (başlangıçta yalnız Yönetici) değiştirir. **Parti** ve **Hareket** güncellenmez; raporlar geçerli maliyeti gösterir.
+_Avoid_: fiyat güncelleme
 
 **Giriş Tarihi** (Receipt date):
 Malın işletmeye kabul edildiği tarih; ilk giren ilk çıkar (FIFO) bu tarihe göre uygulanır. Açılış stoğu dosyasında hücresi boş satırlara **Açılış Tarihi** yazılır.
@@ -145,17 +156,17 @@ Stoğu değiştiren ve sonradan değiştirilemeyen kayıt; hata ancak ters **Har
 Üreticinin malın üzerine yazdığı parti numarası; rulmanda girişte isteğe bağlı yazılır, zorunlu değildir. **Parti** ile karıştırılmaz.
 
 **Bakiye** (Stock balance):
-Bir **Stok Kartı**'nın bir **Raf** ya da **Alan**'da, bir **Parti** ve **Muhafaza Durumu**'nda (belge alanlarında bir belgeye bağlı) duran miktarı; temel birimdedir ve hiçbir zaman eksiye düşmez.
+Bir **Stok Kartı**'nın bir **Raf** ya da **Alan**'da, bir **Parti** ve **Muhafaza Durumu**'nda (belge alanlarında, ve **Tutulan mal** için **Hasarlı**'da, bir belgeye bağlı) duran miktarı; temel birimdedir ve hiçbir zaman eksiye düşmez.
 
 **Ters Hareket** (Reversal):
-Yanlış bir **Hareket**'i geri alan, kaynağı ve hedefi yer değiştirmiş **Hareket**; bir **Hareket** yalnızca bir kez ters çevrilir. Hareket Geçmişi'ndeki "Geri al" düğmesiyle yazılır (`MovementKind.Reversal`, tür adı "Ters hareket"); ters hareketin tersi alınmaz.
+Yanlış bir **Hareket**'i geri alan, kaynağı ve hedefi yer değiştirmiş **Hareket**; bir **Hareket** yalnızca bir kez ters çevrilir. Hareket Geçmişi'ndeki "Geri al" düğmesiyle yazılır (`MovementKind.Reversal`, tür adı "Ters hareket"); ters hareketin tersi alınmaz. **Mal Kabul** hareketleri buradan geri alınmaz; belge ekranından geri alınır.
 
 **Gerekçe** (Reason):
 Fire, Raf Düzelt, Hasarlıya al ve düzeltme girişi gibi işlemlerde seçilen neden; işleme göre ayrı listelerden seçilir ve Tanımlar › Gerekçeler'den düzenlenir. **Hareket**'e gerekçenin adı (varsa notuyla: "Diğer: kırık kutu") yazılır; gerekçeyi sonradan değiştirmek ya da pasife almak eski kayıtları değiştirmez.
 _Avoid_: sebep, açıklama
 
 **Ters hareket gerekçesi** (Reversal reason, kapsam `StockReasonScope.Reversal`):
-**Geri al**'da seçilen gerekçe: "Yanlış girildi", "Mükerrer kayıt" ya da açıklaması zorunlu "Diğer".
+**Geri al**'da, **Mal Kabul** iptalinde ve uyuşmazlık kararını geri almada seçilen gerekçe: "Yanlış girildi", "Mükerrer kayıt" ya da açıklaması zorunlu "Diğer".
 
 **Sayım Kilidi** (Count lock):
 **Sayım** başlayınca **Raf**a konan, onay ya da iptale kadar (Onay bekliyorken de) süren kilit: kilitli raftan mal çıkamaz, rafa mal konamaz (ayar: `Inventory:CountLock:BlocksEntry`, varsayılan açık); raf pasife alınamaz ve silinemez. Yalnız sayımın kendi farkı kilitten geçer; onayda fark yazılırken kilit aynı anda kalkar (ADR 0010).
@@ -170,10 +181,11 @@ _Avoid_: müşteri kartı, tedarikçi kartı
 Bir **Cari**'nin VKN/TCKN, vergi dairesi, telefon, e-posta ve adresi; KVKK kapsamında kişisel veri olduğu için yalnızca ayrı bir **İzin**le görülür ve aranır.
 
 **Mal Kabul** (Goods receipt):
-Tedarikçiden gelen malın sayılıp kontrol edildiği ve **Gelenler** üzerinden stoğa alındığı belge.
+Tedarikçiden bir **Lokasyon**'a gelen malın sayılıp kontrol edildiği belge; koduyla (`MK-000001`) anılır. Satırlar temel birimdedir. Kontrol tamamlanınca sağlam mal **Gelenler**'e, hasarlı ve fazla mal **Hasarlı**'ya (**Tutulan mal**) girer; öncesinde stok değişmez. **Giriş Tarihi** malın geldiği gündür. Durumlar: "Geldi – kontrol bekliyor", "Kontrol tamamlandı", "İptal edildi"; kontrolü bitmiş belge "Uyuşmazlık var", "İade bekliyor" ya da "Kapandı" diye görünür. Kapanış ayrı bir durum değildir: açık ya da iade bekleyen **Uyuşmazlık** kalmayınca belge kapanır. Belge silinmez, gerekçeyle iptal edilir.
+_Avoid_: mal girişi fişi, irsaliye
 
 **Uyuşmazlık** (Discrepancy):
-Belgedeki miktarla sayılan miktar arasındaki eksik, fazla ya da hasarlı fark.
+Belgedeki miktarla sayılan miktar arasındaki eksik, fazla ya da hasarlı fark; kontrol tamamlanınca açılır ve kararı miktarın tamamı için verilir. Dört durumu vardır: Karar bekliyor, İade edilecek, Onaylandı, Tedarikçiye verildi (mal kabul iptal edilince kayıt Geçersiz olur). Eksik onaylanır; fazla onaylanınca **Gelenler**'e, hasarlı onaylanınca belgesiz **Hasarlı**'ya geçer; iade edilecek mal tedarikçiye verildiği gün stoktan düşer. Kararı **sorumlu** verir: bu bir kişi alanı değil **Mal Kabul › Onayla** iznidir (başlangıçta Şube Sorumlusu).
 
 **Raflama Listesi** (Putaway list):
 **Gelenler**'deki malın hangi **Raf**lara konacağını öneren, çalışanın gerçekleşeni girdiği liste.
@@ -221,13 +233,13 @@ Toplamada "bulunamadı" gibi bir durumdan sonra bir **Raf**ın sayılması için
 **Hareket**'lerin ürün, raf, lokasyon, belge, kullanıcı, cari, tür ve tarihe göre süzülen listesi (`/hareketler`); her satır kim, ne zaman, hangi belgeyle, nereden nereye sorusunu yanıtlar. **Liste** hareket başına, **Ayrıntılı Liste** kalem başına bir satırdır; "Geri al" buradan yapılır.
 
 **Stok Durumu** (Stock status):
-**Bakiye**'lerin lokasyon, raf, parti ve **Muhafaza Durumu** kırılımıyla raporu (`/stok-durumu`). **Liste** ürün × lokasyondur ve Raflar, Gelenler, Satılabilir, Gidecekler, Ayrılanlar, Hasarlı, Yoldaki kolonlarını taşır; **Ayrıntılı Liste** bakiye başınadır. Yalnız pozitif bakiye görünür.
+**Bakiye**'lerin lokasyon, raf, parti ve **Muhafaza Durumu** kırılımıyla raporu (`/stok-durumu`). **Liste** ürün × lokasyondur ve Raflar, Gelenler, Satılabilir, Gidecekler, Ayrılanlar, Hasarlı, Yoldaki ve **Kontrolde** kolonlarını taşır; **Ayrıntılı Liste** bakiye başınadır. Yalnız pozitif bakiye görünür; **Liste**, stoğu olmayan ama **Kontrolde** miktarı olan ürünü de gösterir.
 
 **Raf İçeriği** (Bin contents):
 Bir **Lokasyon**'un **Raf**larının ve her rafta ne olduğunun raporu (`/raf-icerigi`); raf, raf harfi ya da **Alan** türüyle daraltılır.
 
 **Rapor Görünümü** (Reporting view):
-Raporların okuduğu, `reporting` şemasındaki salt okunur veritabanı view'i (`Movements`, `MovementLines`, `Documents`, `StockBalances`, `CategoryTree`); diğer modüllerin tablolarını yalnız okur (ADR 0013).
+Raporların okuduğu, `reporting` şemasındaki salt okunur veritabanı view'i (`Movements`, `MovementLines`, `Documents`, `StockBalances`, `PendingReceipts`, `CategoryTree`); diğer modüllerin tablolarını yalnız okur (ADR 0013).
 
 ## Veri aktarımı
 
@@ -258,7 +270,7 @@ Kullanıcının kutucuktaki yıldızla ana sayfaya sabitlediği ekran ya da rapo
 _Avoid_: yer imi, sık kullanılan
 
 **Bekleyen İşler** (Pending work):
-Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, açık ve onay bekleyen sayım, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
+Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, açık ve onay bekleyen sayım, kontrol bekleyen mal kabul, açık uyuşmazlık, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
 _Avoid_: görev listesi, bildirim
 
 **Canlı Güncelleme** (Live update):
@@ -266,7 +278,7 @@ Sunucunun bağlı cihazlara "bir şey değişti" dediği ince **Sinyal**; veri t
 _Avoid_: bildirim, push, anlık veri
 
 **Sinyal / Konu** (Live signal, topic):
-**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. Konu numaraları değişmez; yeni konu yeni numara alır.
+**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. Konu numaraları değişmez; yeni konu yeni numara alır.
 _Avoid_: olay, event (stok yazıldı olayı Inventory içidir)
 
 **Tara** (Scan):

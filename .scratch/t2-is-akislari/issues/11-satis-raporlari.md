@@ -21,3 +21,10 @@ Blocked by: 01, 04, 05, T1-15
 
 - S23: yalnız satış ve teslim; iç kullanım, fire ve transfer girmez.
 - Çelişki 9: Hareketsiz Stok, Açık/Eski Muhafazalı, Süresi Dolan Ayırmalar bu iştedir.
+
+## Comments
+
+**2026-12-22 — 01'den devir.**
+- Tutar ve maliyet raporları geçerli maliyeti `reporting` view'lerinden okur (`MovementLines`, `StockBalances`); `Batches.UnitCost` doğrudan okunmaz. Maliyet temel birim başınadır (ADR 0015).
+- `SupplierReturn` (tedarikçiye iade) satış sayılmaz; `GoodsReceipt` ve `ReceiptRelease` de satış değildir.
+- Uyuşmazlıklar raporu 01'de yapıldı.

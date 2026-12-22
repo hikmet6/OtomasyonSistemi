@@ -6,7 +6,7 @@ Mal girişi, sipariş, toplama, transfer ve sayım işleri sistemde belgeyle yü
 
 2026-12-21 sahip kararı: canlıya geçiş T2 sonrasına ertelendi.
 
-Kaynaklar: onaylı plan `docs/plan/envanter-mvp-plani.md` (§5, §6, §7, Ekranlar, Teslimat planı), terimler `GLOSSARY.md`, kararlar `docs/adr/0001`–`0014`, T1 issue'larındaki T2 devirleri. Sahip soruları ve bulunan çelişkiler: `sorular.md`.
+Kaynaklar: onaylı plan `docs/plan/envanter-mvp-plani.md` (§5, §6, §7, Ekranlar, Teslimat planı), terimler `GLOSSARY.md`, kararlar `docs/adr/0001`–`0015`, T1 issue'larındaki T2 devirleri. Sahip soruları ve bulunan çelişkiler: `sorular.md`.
 
 ## Sahip kararları (2026-12-22)
 

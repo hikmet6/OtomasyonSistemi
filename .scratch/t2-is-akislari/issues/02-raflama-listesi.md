@@ -21,3 +21,12 @@ Blocked by: 01
 2026-12-22, ayrıntı `../sorular.md`.
 
 - S6: kısmi raflama olur, kalan Gelenler'de listede açık durur.
+
+## Comments
+
+**2026-12-22 — 01'den devir.**
+- Raflama listesinin girdisi: "Kontrol tamamlandı" durumundaki mal kabullerin **Gelenler**'deki malı (partinin kaynak belgesi mal kabuldür). Onaylanan fazla mal sonradan Gelenler'e `ReceiptRelease` ile, aynı partide ve belgeye bağlı olmadan gelir. **Tutulan mal** Hasarlı'dadır ve raflanamaz.
+- "Raflandı" mal kabulde ayrı bir alandır (`ShelvedAt`); durum (`Status`) ve kapanış (`ClosedAt`) değişmez. 01 bu alanı eklemedi. Farksız belge raflanmadan kapanır.
+- Bekleyen İşler'e "raflanacak" sayacı bu iştedir; "Depoya gönder" 06'da bağlanır.
+- Raflanmış belge iptal edilemez: mal Gelenler'den çıkınca kontrol hareketinin tersi motorca "yetersiz stok" ile reddedilir.
+- `Batches` üzerinde kaynak belge indeksi 01'de yok (inceleme engine M-5); mal kabul ayrıntısı partileri bu alandan okur. İndeks bu işin göçüyle gelir.
