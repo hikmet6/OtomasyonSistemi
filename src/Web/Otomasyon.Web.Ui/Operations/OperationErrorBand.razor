@@ -1,4 +1,6 @@
-@* The messages of a refused stock form that the form shows under no box, and the band of a refusal for lack of stock (issue 11). *@
+@* The messages of a refused stock form that the form shows under no box, and the band of a refusal for lack of stock (issue 11).
+   Goods allocated to orders name those orders; who may go past the allocation is asked before the form does it (T2-03). *@
+@inject IDialogService Dialogs
 @if (Failure is { Succeeded: false } failure)
 {
     @if (failure.Available is { } available && Requested is { } requested)
@@ -9,9 +11,44 @@
     {
         <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@message</MudAlert>
     }
+    @if (failure.Orders.Count > 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+            <div class="d-flex flex-wrap align-center" style="gap: 8px">
+                <span>
+                    Tahsisli siparişler:
+                    @foreach (var order in failure.Orders)
+                    {
+                        @if (seesOrders)
+                        {
+                            <MudLink Href="@($"/siparisler/{order.Id}")" Target="_blank" Class="mr-2">@order.Code (@SearchNames.Number(order.Quantity))</MudLink>
+                        }
+                        else
+                        {
+                            <span class="mr-2">@order.Code (@SearchNames.Number(order.Quantity))</span>
+                        }
+                    }
+                </span>
+                @if (mayOverride && OnOverride.HasDelegate)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" OnClick="() => OverrideAsync(failure)">Tahsisi aşarak devam et</MudButton>
+                }
+            </div>
+        </MudAlert>
+    }
 }
 
 @code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthState { get; set; }
+
+    /// <summary>Sends the form again past the allocation; without it the band only names the orders.</summary>
+    [Parameter]
+    public EventCallback OnOverride { get; set; }
+
+    private bool mayOverride;
+    private bool seesOrders;
+
     [Parameter]
     public ApiResult? Failure { get; set; }
 
@@ -40,4 +77,24 @@
     /// <summary>The row the user sees for the index of a sent line, when a form sends only its filled rows (R7).</summary>
     [Parameter]
     public Func<int, int>? RowOf { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is not null)
+        {
+            var user = (await AuthState).User;
+            mayOverride = user.HasPermission(InventoryPermissions.AllocationOverride);
+            seesOrders = user.HasPermission(InventoryPermissions.ReservationsView);
+        }
+    }
+
+    private async Task OverrideAsync(ApiResult refusal)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Tahsisi aşarak devam et", OperationTexts.OverrideQuestion(refusal), yesText: "Tahsisi aş", cancelText: "Vazgeç");
+        if (confirmed == true)
+        {
+            await OnOverride.InvokeAsync();
+        }
+    }
 }

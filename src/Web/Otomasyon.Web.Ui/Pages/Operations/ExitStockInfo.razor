@@ -1,12 +1,13 @@
-@* What a chosen product has at the form's location (issue 11, Stok Çıkış): Satılabilir with its condition split, or "Bu
+@* What a chosen product has at the form's location (issue 11, Stok Çıkış): Satılabilir with what is allocated to orders
+   (T2-03) and the condition split of the goods themselves, or "Bu
    lokasyonda stok yok" and the other locations that hold it (a move between locations is a Transfer, T2). *@
 @if (Line.Product is { } product && Line.Levels is { } levels && Session.Branch is { } branch)
 {
     var here = levels.Branches.FirstOrDefault(b => b.BranchId == branch.BranchId);
-    @if (here is { Available: > 0 })
+    @if (here is { Available: > 0 } or { Allocated: > 0 })
     {
         <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mt-1">
-            <MudText Typo="Typo.caption">Satılabilir: <b>@SearchNames.AvailableText(here.Available, here.Incoming, product.BaseUnitName)</b></MudText>
+            <MudText Typo="Typo.caption">Satılabilir: <b>@SearchNames.AvailableText(here.Available, here.Allocated, here.Incoming, product.BaseUnitName)</b></MudText>
             @foreach (var share in here.AvailableByCondition.Where(c => c.Quantity > 0))
             {
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@Session.Lookups.ConditionColor(share.ConditionId)">@share.Name @SearchNames.Number(share.Quantity)</MudChip>

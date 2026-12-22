@@ -46,10 +46,14 @@
                 {
                     <MudPaper Outlined="true" Class="pa-2 mb-2">
                         <MudText Typo="Typo.subtitle2">@Lookups.BranchName(level.BranchId)</MudText>
-                        <MudText Typo="Typo.body2">Satılabilir <b>@SearchNames.AvailableText(level.Available, level.Incoming, Card.UnitSymbol)</b></MudText>
+                        <MudText Typo="Typo.body2">Satılabilir <b>@SearchNames.AvailableText(level.Available, level.Allocated, level.Incoming, Card.UnitSymbol)</b></MudText>
                         @if (level.AvailableByCondition.Count > 0)
                         {
-                            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                                @if (level.Allocated > 0)
+                                {
+                                    <MudText Typo="Typo.caption">Elde @SearchNames.Number(level.Available + level.Allocated):</MudText>
+                                }
                                 @foreach (var share in level.AvailableByCondition)
                                 {
                                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@Lookups.ConditionColor(share.ConditionId)">@share.Name @SearchNames.Number(share.Quantity)</MudChip>

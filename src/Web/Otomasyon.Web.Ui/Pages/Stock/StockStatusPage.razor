@@ -128,6 +128,7 @@
             <MudTh>Raflar</MudTh>
             <MudTh>Gelenler</MudTh>
             <MudTh>Satılabilir</MudTh>
+            <MudTh>Tahsisli</MudTh>
             <MudTh>Gidecekler</MudTh>
             <MudTh>Ayrılanlar</MudTh>
             <MudTh>Hasarlı</MudTh>
@@ -141,6 +142,7 @@
             <MudTd DataLabel="Raflar">@SearchNames.Number(context.Shelf)</MudTd>
             <MudTd DataLabel="Gelenler">@SearchNames.Number(context.Incoming)</MudTd>
             <MudTd DataLabel="Satılabilir"><b>@(context.Available is { } available ? SearchNames.Number(available) : "—")</b> @context.BaseUnit</MudTd>
+            <MudTd DataLabel="Tahsisli">@(context.Allocated is { } allocated ? SearchNames.Number(allocated) : "—")</MudTd>
             <MudTd DataLabel="Gidecekler">@SearchNames.Number(context.Outgoing)</MudTd>
             <MudTd DataLabel="Ayrılanlar">@SearchNames.Number(context.Reserved)</MudTd>
             <MudTd DataLabel="Hasarlı">@SearchNames.Number(context.Damaged)</MudTd>

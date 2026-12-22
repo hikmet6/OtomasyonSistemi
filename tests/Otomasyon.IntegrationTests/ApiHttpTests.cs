@@ -40,6 +40,18 @@ public sealed class ApiHttpTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
     }
 
+    [Fact]
+    public async Task A_refusal_because_of_orders_names_them()
+    {
+        const string body = """{"status":409,"detail":"tahsisli","field":"lines[0].quantity","available":2,"orders":[{"id":"6f9619ff-8b86-d011-b42d-00c04fc964ff","code":"MS-000001","quantity":5}]}""";
+        var api = Create(new HttpClient(new Answering(HttpStatusCode.Conflict, body)) { BaseAddress = new Uri("http://localhost/") });
+
+        var result = await CallAsync(api, "SendAsync", [typeof(string)], HttpMethod.Post, "stock/sale", new { });
+
+        Assert.Equal((2m, "tahsisli"), (result.Available, result.ErrorText));
+        Assert.Equal(("MS-000001", 5m), (Assert.Single(result.Orders).Code, result.Orders[0].Quantity));
+    }
+
     private static object Create(HttpClient http) => Activator.CreateInstance(ApiHttp, http)!;
 
     private static async Task<ApiResult> CallAsync(object api, string name, Type[] typeArguments, params object?[] arguments)
@@ -54,6 +66,12 @@ public sealed class ApiHttpTests
         var task = (Task)method.Invoke(api, arguments)!;
         await task;
         return (ApiResult)task.GetType().GetProperty("Result")!.GetValue(task)!;
+    }
+
+    private sealed class Answering(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
     }
 
     private sealed class Waiting : HttpMessageHandler

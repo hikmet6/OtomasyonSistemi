@@ -130,8 +130,8 @@ else
                         <BinPicker @bind-Value="line.ToBin" BranchId="shelf.BranchId" BranchCode="@session.Lookups.BranchCode(shelf.BranchId)" Label="Hedef raf"
                                    Error="@OperationTexts.LineError(failure, 0, "toBinId")" />
                     }
-                    <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" LineFields="lineFields" />
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true" Class="op-save" Disabled="busy" OnClick="SaveAsync">
+                    <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" LineFields="lineFields" OnOverride="() => SaveAsync(true)" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true" Class="op-save" Disabled="busy" OnClick="() => SaveAsync(false)">
                         @(busy ? "Kaydediliyor…" : $"{NameOf(act)} · kaydet")
                     </MudButton>
                 }
@@ -163,6 +163,7 @@ else
 
     private OperationSession session = null!;
     private readonly IdempotencyKeyHolder keys = new();
+    private readonly AllocationOverride past = new();
     private List<QuickAction> actions = [];
     private IReadOnlyList<StockReasonInfo> wasteReasons = [];
     private string binText = string.Empty;
@@ -401,7 +402,7 @@ else
         return Task.CompletedTask;
     }
 
-    private async Task SaveAsync()
+    private async Task SaveAsync(bool pastAllocation)
     {
         if (busy || chosenAction is not { } action || bin is null || line.Product is not { } product)
         {
@@ -417,9 +418,11 @@ else
         if (action == QuickAction.Reserve)
         {
             var request = new CreateOrderRequest(null, bin.BranchId, customer?.Id ?? Guid.Empty, null, null, [source]);
+            request = request with { OverrideAllocation = past.For(request, pastAllocation) };
             var result = await Orders.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
             written = result.Value?.Operation;
             failure = result.Succeeded ? null : result;
+            past.Refused(request with { OverrideAllocation = false }, result);
         }
         else
         {
@@ -436,9 +439,11 @@ else
                 PartyId: action == QuickAction.Sale ? customer?.Id : null,
                 ReasonId: action == QuickAction.Waste ? reasonId : null,
                 Note: action == QuickAction.Waste && !string.IsNullOrWhiteSpace(note) ? note.Trim() : null);
+            request = request with { OverrideAllocation = past.For(request, pastAllocation) };
             var result = await Operations.PostAsync(kind, request with { IdempotencyKey = keys.KeyFor(request) });
             written = result.Value;
             failure = result.Succeeded ? null : result;
+            past.Refused(request with { OverrideAllocation = false }, result);
         }
 
         busy = false;
@@ -449,6 +454,7 @@ else
 
         // Back to the shelf: what it now holds, ready for the next product.
         keys.Succeeded();
+        past.Succeeded();
         saved = $"{NameOf(action)} · {product.Designation} · {OperationTexts.Summary(written, session.BinCode, session.Lookups, _ => line.BaseUnitName)}";
         ClearProduct();
         reasonId = null;

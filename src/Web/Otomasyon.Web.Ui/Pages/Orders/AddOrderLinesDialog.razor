@@ -36,11 +36,11 @@
             </MudPaper>
         }
         <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="() => lines.Add(new OperationLineModel())">Satır ekle</MudButton>
-        <OperationErrorBand Failure="failure" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" LineFields="lineFields" NumberLines="true" />
+        <OperationErrorBand Failure="failure" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" LineFields="lineFields" NumberLines="true" OnOverride="() => SendAsync(true)" />
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">@(IsOrder ? "Ekle" : "Ayır")</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="() => SendAsync(false)">@(IsOrder ? "Ekle" : "Ayır")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -58,6 +58,7 @@
     public OrderDetail Order { get; set; } = null!;
 
     private readonly IdempotencyKeyHolder keys = new();
+    private readonly AllocationOverride past = new();
     private readonly List<OperationLineModel> lines = [new()];
     private ApiResult? failure;
     private bool busy;
@@ -69,7 +70,7 @@
 
     protected override async Task OnInitializedAsync() => canPrice = (await AuthState).User.HasPermission(InventoryPermissions.PriceView);
 
-    private async Task SendAsync()
+    private async Task SendAsync(bool pastAllocation)
     {
         if (busy)
         {
@@ -77,6 +78,7 @@
         }
 
         var request = new AddOrderLinesRequest(null, [.. lines.Select(l => l.ToOrderLine(canPrice))]) { Version = IsOrder ? Order.Header.Version : null };
+        request = request with { OverrideAllocation = past.For(request, pastAllocation) };
         busy = true;
         failure = null;
         var result = await Orders.AddLinesAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
@@ -88,6 +90,7 @@
         else
         {
             failure = result;
+            past.Refused(request with { OverrideAllocation = false }, result);
         }
     }
 }

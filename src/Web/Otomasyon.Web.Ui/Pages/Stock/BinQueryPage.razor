@@ -96,9 +96,13 @@
                         <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@lookups.ConditionColor(row.ConditionId)">@lookups.ConditionName(row.ConditionId)</MudChip>
                             <MudText Typo="Typo.caption">Giriş @row.ReceiptDate.ToString("dd.MM.yyyy")</MudText>
-                            @if (SearchNames.DocumentText(row.Document) is { Length: > 0 } document)
+                            @if (SearchNames.DocumentText(row.Document, row.DocumentCode) is { Length: > 0 } document)
                             {
                                 <MudText Typo="Typo.caption">· @document</MudText>
+                            }
+                            @if (row.AllocatedAtBranch > 0)
+                            {
+                                <MudText Typo="Typo.caption">· bu lokasyonda @SearchNames.Number(row.AllocatedAtBranch) tahsisli</MudText>
                             }
                         </MudStack>
                     </div>

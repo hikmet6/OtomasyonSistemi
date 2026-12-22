@@ -57,6 +57,10 @@ else
                     {
                         <div class="search-row-side">
                             <MudText Typo="Typo.body2">@SearchNames.Number(stock) @card.UnitSymbol</MudText>
+                            @if (AllocatedAt(card) is > 0 and var allocated)
+                            {
+                                <MudText Typo="Typo.caption">tahsisli @SearchNames.Number(allocated)</MudText>
+                            }
                         </div>
                     }
                 </MudPaper>
@@ -104,6 +108,8 @@ else
 
     private decimal? StockAt(SearchCard card) =>
         card.Stock?.Branches.FirstOrDefault(b => b.BranchId == BranchId) is { } level ? level.Available : BranchId is null ? null : 0m;
+
+    private decimal AllocatedAt(SearchCard card) => card.Stock?.Branches.FirstOrDefault(b => b.BranchId == BranchId)?.Allocated ?? 0m;
 
     private async Task SearchAsync(string value)
     {

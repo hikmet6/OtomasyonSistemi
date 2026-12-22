@@ -141,11 +141,11 @@ else
             </MudPaper>
         }
 
-        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" LineFields="lineFields" NumberLines="true" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" LineFields="lineFields" NumberLines="true" OnOverride="() => SaveAsync(true)" />
 
         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLine" Disabled="busy">Satır ekle</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(busy || session.Branch is null || (tab == ExitTab.Reserve && !ReserveOpen))" Class="op-save">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => SaveAsync(false))" Disabled="@(busy || session.Branch is null || (tab == ExitTab.Reserve && !ReserveOpen))" Class="op-save">
                 @(busy ? "Kaydediliyor…" : SaveText)
             </MudButton>
         </MudStack>
@@ -169,6 +169,7 @@ else
 
     private OperationSession session = null!;
     private readonly IdempotencyKeyHolder keys = new();
+    private readonly AllocationOverride past = new();
     private List<ExitTab> tabs = [];
     private ExitTab tab;
     private bool canPrice;
@@ -369,7 +370,7 @@ else
         reservationId = null;
     }
 
-    private async Task SaveAsync()
+    private async Task SaveAsync(bool pastAllocation)
     {
         if (busy || session.Branch is not { } branch)
         {
@@ -384,10 +385,12 @@ else
             var request = new CreateOrderRequest(
                 null, branch.BranchId, customer?.Id ?? Guid.Empty, expiresAt is { } day ? DateOnly.FromDateTime(day) : null, trimmed,
                 [.. lines.Select(l => l.ToOrderLine(canPrice))]);
+            request = request with { OverrideAllocation = past.For(request, pastAllocation) };
             var result = await Orders.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
             busy = false;
             if (!result.Succeeded)
             {
+                past.Refused(request with { OverrideAllocation = false }, result);
                 await FailedAsync(result);
                 return;
             }
@@ -406,10 +409,12 @@ else
             PartyId: tab == ExitTab.Sale ? customer?.Id : null,
             ReasonId: tab == ExitTab.Waste ? reasonId : null,
             Note: trimmed);
+        operation = operation with { OverrideAllocation = past.For(operation, pastAllocation) };
         var written = await Operations.PostAsync(kind, operation with { IdempotencyKey = keys.KeyFor(operation) });
         busy = false;
         if (!written.Succeeded)
         {
+            past.Refused(operation with { OverrideAllocation = false }, written);
             await FailedAsync(written);
             return;
         }
@@ -420,6 +425,7 @@ else
     private void Saved(StockOperationResult result)
     {
         keys.Succeeded();
+        past.Succeeded();
         saved = result;
         summary = OperationTexts.Summary(result, session.BinCode, session.Lookups, UnitOf);
         searchText = lines.FirstOrDefault(l => l.Product is not null)?.Product!.InternalCode;

@@ -1,7 +1,9 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -87,5 +89,47 @@ public sealed class OrderScreenTests
             new[] { open, open with { IsOverdue = true }, open with { IsExpired = true }, open with { IsOpen = false }, open with { IsOpen = false, CancelledAt = DateTimeOffset.UnixEpoch } }
                 .Select(OrderTexts.State));
         Assert.Equal("Teslim tarihi geçti · 2 gün", OrderScreen.OverdueFor(new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 22)));
+    }
+
+    [Fact]
+    public void Available_stock_says_what_is_allocated_and_what_stands_in_Gelenler_apart()
+    {
+        Assert.Equal("7 adet", SearchNames.AvailableText(7, 0, 0, "adet"));
+        Assert.Equal("0 adet · tahsisli 5", SearchNames.AvailableText(0, 5, 0, "adet"));
+        Assert.Equal("7 adet · tahsisli 5 · Gelenler'de 3", SearchNames.AvailableText(7, 5, 3, "adet"));
+        Assert.Equal("Ayırma", SearchNames.DocumentText(new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+        Assert.Equal("Müşteri siparişi · MS-000001", SearchNames.DocumentText(new DocumentRef(DocumentKind.CustomerOrder, Guid.NewGuid()), "MS-000001"));
+        Assert.Empty(SearchNames.DocumentText(DocumentRef.None, "MS-000001"));
+    }
+
+    [Fact]
+    public void Going_past_the_allocation_is_only_for_the_very_form_that_was_refused_and_a_lost_answer_keeps_it()
+    {
+        var refusal = new ApiResult { Errors = ["tahsisli"], Orders = [new AllocatedOrder(Guid.NewGuid(), "MS-000001", 5)] };
+        var lost = new ApiResult { Errors = ["bağlantı"], NoAnswer = true };
+        var (form, changed) = (Sale(3), Sale(4));
+        var past = new AllocationOverride();
+
+        Assert.False(past.For(form, pressed: false));
+        Assert.False(past.For(form, pressed: true)); // nothing was refused yet
+        past.Refused(form, refusal);
+        Assert.False(past.For(changed, pressed: true)); // the orders confirmed were another form's
+        Assert.True(past.For(form, pressed: true));
+
+        // The answer was lost: "Kaydet" sends the same body under the same key, not a second sale.
+        past.Refused(form, lost);
+        Assert.True(past.For(form, pressed: false));
+
+        past.Refused(form, new ApiResult { Errors = ["yetki"], Forbidden = true });
+        Assert.False(past.For(form, pressed: false));
+
+        past.Refused(form, refusal);
+        Assert.True(past.For(form, pressed: true));
+        past.Succeeded();
+        Assert.False(past.For(form, pressed: false));
+
+        Assert.Contains("MS-000001 (5)", OperationTexts.OverrideQuestion(refusal));
+
+        static StockOperationRequest Sale(decimal quantity) => new(null, [new OperationLine(Guid.Empty, quantity)], Guid.Empty);
     }
 }

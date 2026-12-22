@@ -1,3 +1,5 @@
+using Otomasyon.Modules.Inventory.Contracts;
+
 namespace Otomasyon.Web.Ui.Identity;
 
 /// <summary>The outcome of a call that returns nothing: it worked, or the API explained why not in Turkish.</summary>
@@ -20,6 +22,12 @@ public class ApiResult
     public decimal? Available { get; init; }
 
     /// <summary>
+    /// The open orders that hold the goods, when the API refused because they are allocated (the <c>orders</c> of its
+    /// answer, T2-03).
+    /// </summary>
+    public IReadOnlyList<AllocatedOrder> Orders { get; init; } = [];
+
+    /// <summary>
     /// No answer came (the connection failed or the call timed out), so the server may still have done the work, or be
     /// doing it. A page whose resend could do the work twice reads this.
     /// </summary>
@@ -40,7 +48,7 @@ public class ApiResult
     public static ApiResult Failed(IEnumerable<string> errors) => new() { Errors = [.. errors] };
 
     public static ApiResult Failed(ApiResult failure) =>
-        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, NoAnswer = failure.NoAnswer, Forbidden = failure.Forbidden };
+        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, Orders = failure.Orders, NoAnswer = failure.NoAnswer, Forbidden = failure.Forbidden };
 }
 
 /// <summary>The outcome of a call that returns a value; <see cref="Value"/> is set when it worked.</summary>
@@ -53,5 +61,5 @@ public sealed class ApiResult<T> : ApiResult
     public static new ApiResult<T> Failed(IEnumerable<string> errors) => new() { Errors = [.. errors] };
 
     public static new ApiResult<T> Failed(ApiResult failure) =>
-        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, NoAnswer = failure.NoAnswer, Forbidden = failure.Forbidden };
+        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, Orders = failure.Orders, NoAnswer = failure.NoAnswer, Forbidden = failure.Forbidden };
 }

@@ -99,6 +99,11 @@ public static partial class OperationTexts
     public static string Shortage(ApiResult result, decimal available, decimal requested, string unit) =>
         FieldError(result, $"lines[{ShortLine(result)}].quantity") ?? Insufficient(available, requested, unit);
 
+    /// <summary>What going past the allocation does, asked before it is done (T2-03): which orders may lose goods.</summary>
+    public static string OverrideQuestion(ApiResult refusal) =>
+        $"Bu mal şu siparişlere tahsisli: {string.Join(", ", refusal.Orders.Select(o => $"{o.Code} ({SearchNames.Number(o.Quantity)})"))}. "
+        + "Devam ederseniz tahsisleri azalır ve o kadar ürün yeniden beklemeye geçer. Bu değişiklik siparişin geçmişine yazılır.";
+
     /// <summary>The first message of a header field (<c>partyId</c>), to show under its box.</summary>
     public static string? FieldError(ApiResult? result, string field) =>
         result?.Fields.TryGetValue(field, out var messages) == true && messages.Count > 0 ? messages[0] : null;

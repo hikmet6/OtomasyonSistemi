@@ -25,7 +25,7 @@
                     <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@Lookups.ConditionName(row.ConditionId)</MudChip>
                         <MudText Typo="Typo.caption">Giriş @OperationTexts.Date(row.ReceiptDate)</MudText>
-                        @if (SearchNames.DocumentText(row.Document) is { Length: > 0 } document)
+                        @if (SearchNames.DocumentText(row.Document, row.DocumentCode) is { Length: > 0 } document)
                         {
                             <MudText Typo="Typo.caption">· @document</MudText>
                         }

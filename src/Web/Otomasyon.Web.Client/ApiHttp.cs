@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Client;
@@ -192,15 +193,20 @@ internal sealed class ApiHttp(HttpClient http)
 
     /// <summary>
     /// The API's Turkish messages when it sent them, otherwise a message for the status; with the fields they belong to
-    /// and the <c>available</c> quantity of a refusal for lack of stock.
+    /// and the <c>available</c> quantity of a refusal for lack of stock, with the <c>orders</c> that hold it (T2-03).
     /// </summary>
     private static async Task<ApiResult> FailureAsync(HttpResponseMessage response)
     {
         var failure = await ReadFailureAsync(response);
         return response.StatusCode == HttpStatusCode.Forbidden
-            ? new ApiResult { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, Forbidden = true }
+            ? new ApiResult { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, Orders = failure.Orders, Forbidden = true }
             : failure;
     }
+
+    private static IReadOnlyList<AllocatedOrder> OrdersOf(JsonElement root) =>
+        root.TryGetProperty("orders", out var orders) && orders.ValueKind == JsonValueKind.Array
+            ? orders.Deserialize<List<AllocatedOrder>>(JsonSerializerOptions.Web) ?? []
+            : [];
 
     private static async Task<ApiResult> ReadFailureAsync(HttpResponseMessage response)
     {
@@ -233,7 +239,7 @@ internal sealed class ApiHttp(HttpClient http)
                 var fields = root.TryGetProperty("field", out var field) && field.ValueKind == JsonValueKind.String && field.GetString() is { Length: > 0 } name
                     ? new Dictionary<string, IReadOnlyList<string>> { [name] = [text] }
                     : new Dictionary<string, IReadOnlyList<string>>();
-                return new ApiResult { Errors = [text], Fields = fields, Available = available };
+                return new ApiResult { Errors = [text], Fields = fields, Available = available, Orders = OrdersOf(root) };
             }
         }
 

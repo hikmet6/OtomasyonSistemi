@@ -113,38 +113,19 @@ public static class SearchNames
         _ => "metin",
     };
 
-    /// <summary>"12" or, with some of it still in Gelenler, "12 (3'ü Gelenler'de)".</summary>
-    public static string AvailableText(decimal available, decimal incoming, string unit)
+    /// <summary>
+    /// "7 adet · tahsisli 5 · Gelenler'de 3": what is free (Satılabilir), what is set aside for orders and what stands in
+    /// Gelenler. The last two are said apart, since what is in Gelenler may itself be allocated (T2-03).
+    /// </summary>
+    public static string AvailableText(decimal available, decimal allocated, decimal incoming, string unit)
     {
         var text = $"{Number(available)} {unit}".TrimEnd();
-        return incoming > 0 ? $"{text} ({PartOf(incoming)} Gelenler'de)" : text;
+        text = allocated > 0 ? $"{text} · tahsisli {Number(allocated)}" : text;
+        return incoming > 0 ? $"{text} · Gelenler'de {Number(incoming)}" : text;
     }
 
     /// <summary>A quantity without trailing zeros, in Turkish (2,5).</summary>
     public static string Number(decimal value) => value.ToString("0.###", CultureInfo.GetCultureInfo("tr-TR"));
-
-    /// <summary>
-    /// "3'ü", "6'sı", "10'u": the number with the Turkish possessive ending of how it is read out. A fraction is read
-    /// "2,5'i" by its last digit like a whole number.
-    /// </summary>
-    public static string PartOf(decimal value)
-    {
-        var text = Number(value);
-        var digits = text.Replace(",", string.Empty, StringComparison.Ordinal).Replace(".", string.Empty, StringComparison.Ordinal);
-        if (!long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var whole) || whole == 0)
-        {
-            return text;
-        }
-
-        string[] ones = ["", "'i", "'si", "'ü", "'ü", "'i", "'sı", "'si", "'i", "'u"];
-        string[] tens = ["", "'u", "'si", "'u", "'ı", "'si", "'ı", "'i", "'i", "'ı"];
-        var ending = whole % 10 != 0 ? ones[whole % 10]
-            : whole % 100 != 0 ? tens[whole / 10 % 10]
-            : whole % 1000 != 0 ? "'ü"
-            : whole % 1_000_000 != 0 ? "'i"
-            : "'u";
-        return text + ending;
-    }
 
     /// <summary>
     /// The color band of a storage condition, from its priority (consumed first = warm): 1–3 warm, 4–5 blue, 6 and up
@@ -177,10 +158,10 @@ public static class SearchNames
         }
     }
 
-    /// <summary>The text of a document a balance is tied to (Ayrılanlar: "Rezervasyon").</summary>
+    /// <summary>The text of a document a balance is tied to (Ayrılanlar: "Ayırma" or "Müşteri siparişi").</summary>
     public static string DocumentText(DocumentRef document) => document.Kind switch
     {
-        DocumentKind.Reservation => "Rezervasyon",
+        DocumentKind.Reservation => "Ayırma",
         DocumentKind.CustomerOrder => "Müşteri siparişi",
         DocumentKind.Transfer => "Transfer",
         DocumentKind.GoodsReceipt => "Mal kabul",
@@ -188,4 +169,8 @@ public static class SearchNames
         DocumentKind.OpeningImport => "Açılış",
         _ => string.Empty,
     };
+
+    /// <summary>The same with the document's code when the screen has it: "Müşteri siparişi · MS-000001".</summary>
+    public static string DocumentText(DocumentRef document, string? code) =>
+        DocumentText(document) is { Length: > 0 } text && code is { Length: > 0 } ? $"{text} · {code}" : DocumentText(document);
 }
