@@ -100,6 +100,32 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task The_orders_file_has_both_types_with_priority_delivery_date_and_what_waits()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 3);
+        var reservation = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)))).Order.Header;
+        var day = OrderTestData.Today.AddDays(40);
+        var order = (await world.Admin.ReservedAsync(OrderTestData.Order(world, customer.Id, new OperationLine(product.Id, 5)) with
+        {
+            Priority = OrderPriority.Urgent, DeliveryDate = day,
+        })).Order.Header;
+
+        var (all, _) = await FileAsync(world.Admin, "siparisler", $"branchId={world.Branch.Id}");
+        var (orders, _) = await FileAsync(world.Admin, "siparisler", $"branchId={world.Branch.Id}&type=Order");
+
+        Assert.Equal([order.Code, reservation.Code], Column(all, "Belge no"));
+        Assert.Equal(["Sipariş", "Ayırma"], Column(all, "Tür"));
+        Assert.Equal(["Acil", "Normal"], Column(all, "Öncelik"));
+        Assert.Equal([day.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture), string.Empty], Column(all, "Teslim tarihi"));
+        Assert.Equal(["Açık", "Açık"], Column(all, "Durum"));
+        Assert.Equal(["1", "0"], Column(all, "Bekleyen ürün"));
+        Assert.Equal([order.Code], Column(orders, "Belge no"));
+    }
+
+    [Fact]
     public async Task The_stock_files_are_the_screens_lists()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A01", "A-01", "AB01");

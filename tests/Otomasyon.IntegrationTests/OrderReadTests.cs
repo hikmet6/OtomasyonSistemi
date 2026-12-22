@@ -100,4 +100,46 @@ public sealed class OrderReadTests(OtomasyonApiFactory factory) : IClassFixture<
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
         Assert.DoesNotContain(id, (await elsewhere.GetFromJsonAsync<OrderList>("/api/orders?state=all", Ct))!.Items.Select(o => o.Id));
     }
+
+    [Fact]
+    public async Task The_summary_counts_each_order_once_and_a_reservation_only_by_its_last_day()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var (a, b, there) = (await world.BearingAsync(), await world.BearingAsync(), await world.BearingAsync());
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(there.Id, "A-01", 5);
+        var both = (await world.OrderedAsync((a.Id, 2), (b.Id, 2))).Header.Id;
+        await world.OrderedAsync((there.Id, 1));
+        await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(there.Id, 1)));
+        Task<OrderSummary?> SummaryAsync() => world.Admin.GetFromJsonAsync<OrderSummary>($"/api/orders/summary?branchId={world.Branch.Id}", Ct);
+
+        Assert.Equal(new OrderSummary(3, 0, 0, 0), await SummaryAsync());
+        await world.ReceiveAsync(a.Id, "A-01", 1);
+        await world.ReceiveAsync(b.Id, BinAreas.IncomingCode, 1);
+        await world.MoveDeliveryAsync(both, OrderTestData.Today.AddDays(-1));
+
+        Assert.Equal(new OrderSummary(3, 0, 1, 1), await SummaryAsync());
+        await world.Admin.ActedAsync(both, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), (await world.Admin.ReservationAsync(both)).Header.Version));
+        Assert.Equal(new OrderSummary(2, 0, 0, 0), await SummaryAsync());
+    }
+
+    [Fact]
+    public async Task A_receipt_names_the_open_orders_that_wait_for_its_products_to_whoever_sees_orders()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var (wanted, other) = (await world.BearingAsync(), await world.BearingAsync());
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        var normal = await world.OrderedAsync((wanted.Id, 2));
+        var urgent = (await world.Admin.ReservedAsync(OrderTestData.Order(world, customer.Id, new OperationLine(wanted.Id, 1)) with { Priority = OrderPriority.Urgent })).Order;
+        await world.OrderedAsync((other.Id, 1));
+        var receiver = await world.OperatorAsync([InventoryPermissions.ReceivingView]);
+
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        receipt = await world.Admin.SavedLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(wanted.Id, 5));
+        var plain = await receiver.ReceiptAsync(receipt.Id);
+        Assert.Equal([(urgent.Header.Code, OrderPriority.Urgent), (normal.Header.Code, OrderPriority.Normal)], receipt.WaitingOrders.Select(w => (w.Code, w.Priority)));
+        Assert.Empty(plain.WaitingOrders);
+        await world.Admin.ActedAsync(urgent.Header.Id, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), urgent.Header.Version));
+        Assert.Equal([normal.Header.Id], (await world.Admin.ReceiptAsync(receipt.Id)).WaitingOrders.Select(w => w.Id));
+    }
 }

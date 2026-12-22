@@ -123,6 +123,10 @@ public sealed class PendingWork
                 s.LocksEntry ? PendingTexts.LocksShelves : null))),
         new("ayirma-suresi-dolan", "Süresi dolan ayırma", [InventoryPermissions.ReservationsView], PendingRoutes.ExpiredReservations,
             false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.Expired))),
+        new("siparis-teslim-gecikti", "Teslim tarihi geçen sipariş", [InventoryPermissions.ReservationsView], PendingRoutes.OverdueOrders,
+            false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.DeliveryOverdue))),
+        new("siparis-mal-geldi", "Bekleyen ürünü gelen sipariş", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate],
+            PendingRoutes.ArrivedOrders, false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.ArrivedWaiting))),
         new("mal-kabul-kontrol", "Kontrol bekleyen mal kabul", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform],
             PendingRoutes.AwaitingReceipts, false, async reads => Map(await reads.ReceiptSummary(), s => new PendingCount(s.AwaitingControl))),
         new("uyusmazlik-acik", "Açık uyuşmazlık", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingApprove],
@@ -287,6 +291,10 @@ public sealed class PendingWork
 public static class PendingRoutes
 {
     public const string ExpiredReservations = "/siparisler?durum=suresi-dolan";
+
+    public const string OverdueOrders = "/siparisler?durum=teslim-gecikti";
+
+    public const string ArrivedOrders = "/siparisler?durum=mal-geldi";
 
     public const string CountApproval = "/sayim?sekme=onay";
 

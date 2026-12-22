@@ -126,7 +126,7 @@ internal sealed partial class CustomerOrderService
         return (await ReadDetailAsync((await RepairedAsync(id, cancellationToken))!, cancellationToken), null);
     }
 
-    /// <summary>How many reservations are open at the locations the caller may see, and how many of them are past their last day.</summary>
+    /// <summary>The counts of Bekleyen İşler (K17) at the locations the caller may see: open documents, and those of them that need someone.</summary>
     public async Task<(OrderSummary? Value, OperationProblem? Problem)> SummaryAsync(Guid? branchId, CancellationToken cancellationToken)
     {
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
@@ -147,9 +147,15 @@ internal sealed partial class CustomerOrderService
         await CloseEmptyAsync(open, cancellationToken);
         var counts = await open
             .GroupBy(r => 1)
-            .Select(g => new { Open = g.Count(), Expired = g.Count(r => r.ExpiresAt < today) })
+            .Select(g => new
+            {
+                Open = g.Count(),
+                Expired = g.Count(r => r.Type == CustomerOrderType.Reservation && r.ExpiresAt < today),
+                Overdue = g.Count(r => r.Type == CustomerOrderType.Order && r.DeliveryDate < today),
+            })
             .SingleOrDefaultAsync(cancellationToken);
-        return (new OrderSummary(counts?.Open ?? 0, counts?.Expired ?? 0), null);
+        var arrived = counts is null ? [] : await OrderWaiting.ReadAsync(db, open, arrivedOnly: true, cancellationToken);
+        return (new OrderSummary(counts?.Open ?? 0, counts?.Expired ?? 0, counts?.Overdue ?? 0, arrived.Select(w => w.OrderId).Distinct().Count()), null);
     }
 
     /// <summary>The detail of a document whose state was repaired, read from the ledger, the balances and its own tables.</summary>

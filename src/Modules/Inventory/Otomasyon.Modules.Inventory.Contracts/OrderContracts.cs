@@ -97,3 +97,29 @@ public sealed record OrderHistoryEntry(
     decimal? Quantity,
     Guid? MovementId,
     string? Note);
+
+/// <summary>The screen words of customer orders, shared by the lists and Excel.</summary>
+public static class OrderTexts
+{
+    public const string Open = "Açık";
+
+    public const string Expired = "Süresi geçti";
+
+    public const string Overdue = "Teslim tarihi geçti";
+
+    public const string Closed = "Kapandı";
+
+    public const string Cancelled = "İptal edildi";
+
+    public static string TypeName(CustomerOrderType type) => type == CustomerOrderType.Reservation ? "Ayırma" : "Sipariş";
+
+    public static string PriorityName(OrderPriority priority) => priority == OrderPriority.Urgent ? "Acil" : "Normal";
+
+    /// <summary>Where a document stands: cancelled, closed, past its last day or its delivery date, or open.</summary>
+    public static string State(OrderListItem order) =>
+        order.CancelledAt is not null ? Cancelled
+        : !order.IsOpen ? Closed
+        : order.IsExpired ? Expired
+        : order.IsOverdue ? Overdue
+        : Open;
+}

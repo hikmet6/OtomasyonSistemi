@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -19,28 +18,28 @@ internal static class CustomerOrderEndpoints
         var view = PermissionPolicy.For(InventoryPermissions.ReservationsView);
         var create = PermissionPolicy.For(InventoryPermissions.ReservationsCreate);
 
-        api.MapPost("/orders", CreateAsync).RequireAuthorization(create).PublishesLive(LiveTopic.Reservations);
-        api.MapPost("/orders/{id:guid}/lines", AddLinesAsync).RequireAuthorization(create).PublishesLive(LiveTopic.Reservations);
-        api.MapPut("/orders/{id:guid}", UpdateAsync).RequireAuthorization(create).PublishesLive(LiveTopic.Reservations);
-        api.MapPost("/orders/{id:guid}/convert", ConvertAsync).RequireAuthorization(create).PublishesLive(LiveTopic.Reservations);
-        api.MapPost("/orders/{id:guid}/allocate", AllocateAsync).RequireAuthorization(create).PublishesLive(LiveTopic.Reservations);
+        api.MapPost("/orders", CreateAsync).RequireAuthorization(create).PublishesOrder();
+        api.MapPost("/orders/{id:guid}/lines", AddLinesAsync).RequireAuthorization(create).PublishesOrder();
+        api.MapPut("/orders/{id:guid}", UpdateAsync).RequireAuthorization(create).PublishesOrder(changesAllocation: false);
+        api.MapPost("/orders/{id:guid}/convert", ConvertAsync).RequireAuthorization(create).PublishesOrder();
+        api.MapPost("/orders/{id:guid}/allocate", AllocateAsync).RequireAuthorization(create).PublishesOrder();
         // More needs Create, less needs Cancel (K18): the service asks, line by line.
-        api.MapPost("/orders/{id:guid}/quantities", ChangeQuantitiesAsync).RequireAuthorization(view).PublishesLive(LiveTopic.Reservations);
+        api.MapPost("/orders/{id:guid}/quantities", ChangeQuantitiesAsync).RequireAuthorization(view).PublishesOrder();
         api.MapPost("/orders/{id:guid}/cancel", CancelAsync)
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsCancel))
-            .PublishesLive(LiveTopic.Reservations);
+            .PublishesOrder();
         api.MapGet("/orders", ListAsync).RequireAuthorization(view);
         api.MapGet("/orders/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/orders/{id:guid}", DetailAsync).RequireAuthorization(view);
         api.MapPost("/orders/{id:guid}/deliver", DeliverAsync)
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsDeliver))
-            .PublishesLive(LiveTopic.Reservations);
+            .PublishesOrder();
         api.MapPost("/orders/{id:guid}/return", ReturnAsync)
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsCancel))
-            .PublishesLive(LiveTopic.Reservations);
+            .PublishesOrder();
         api.MapPost("/orders/{id:guid}/extend", ExtendAsync)
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsExtend))
-            .PublishesLive(LiveTopic.Reservations);
+            .PublishesOrder(changesAllocation: false);
     }
 
     private static async Task<IResult> CreateAsync(CreateOrderRequest request, CustomerOrderService orders, CancellationToken cancellationToken) =>

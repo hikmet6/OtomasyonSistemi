@@ -8,7 +8,7 @@ using Otomasyon.SharedKernel.Live;
 namespace Otomasyon.Modules.Inventory;
 
 /// <summary>
-/// Live signals of the count and reservation endpoints (issue 17, K3, K14): after a successful (2xx) answer only, so a
+/// Live signals of the count, receipt and putaway endpoints (issue 17, K3, K14): after a successful (2xx) answer only, so a
 /// refused or failed request sends nothing; the document is the route's id, or the one the answer opened. A replay
 /// answered again also signals, which is harmless (the screen reads the same data). Publishing never throws.
 /// </summary>
@@ -27,11 +27,37 @@ internal static partial class LiveFilters
             return result;
         });
 
+    /// <summary>
+    /// Live signals of the order endpoints (T2-03, K19): the orders topic with the document, its products and its location,
+    /// and Stock too when the write may have changed what is allocated, since Satılabilir moves without a movement.
+    /// </summary>
+    public static TBuilder PublishesOrder<TBuilder>(this TBuilder builder, bool changesAllocation = true)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.AddEndpointFilter(async (context, next) =>
+        {
+            var result = await next(context);
+            var order = result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: var value }
+                ? value as OrderDetail ?? (value as OrderOperationResult)?.Order
+                : null;
+            if (order is not null)
+            {
+                Guid[] products = [.. order.Lines.Select(l => l.ProductId)];
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Reservations, products, [], [order.Header.BranchId], order.Header.Id));
+
+                // The engine sent Stock for the goods a movement touched; a reservation changes nothing else.
+                if (changesAllocation && order.Header.Type == CustomerOrderType.Order)
+                {
+                    Publish(context.HttpContext, new LiveSignal(LiveTopic.Stock, products, [], [order.Header.BranchId]));
+                }
+            }
+
+            return result;
+        });
+
     private static Guid? DocumentOf(HttpContext http, object? result) =>
         http.Request.RouteValues.TryGetValue("id", out var id) && Guid.TryParse(id?.ToString(), out var routed) ? routed
         : result switch
         {
-            IValueHttpResult { Value: OrderOperationResult opened } => opened.Order.Header.Id,
             IValueHttpResult { Value: CountDetail started } => started.Header.Id,
             IValueHttpResult { Value: ReceiptDetail opened } => opened.Id,
             IValueHttpResult { Value: PutawayDetail list } => list.Header.Id,

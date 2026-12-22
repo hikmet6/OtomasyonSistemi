@@ -40,6 +40,8 @@ public sealed class PendingWorkTests
     {
         { "sayim-onay", [InventoryPermissions.CountsView, InventoryPermissions.CountsApprove], "counts" },
         { "ayirma-suresi-dolan", [InventoryPermissions.ReservationsView], "reservations" },
+        { "siparis-teslim-gecikti", [InventoryPermissions.ReservationsView], "reservations" },
+        { "siparis-mal-geldi", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate], "reservations" },
         { "sayim-acik", [InventoryPermissions.CountsView], "counts" },
         { "sayim-bayat", [InventoryPermissions.CountsView], "counts" },
         { "cihaz-onay", [IdentityPermissions.DevicesView], "devices" },
@@ -55,7 +57,7 @@ public sealed class PendingWorkTests
     {
         Assert.Equal(permissions.Order(), PendingWork.Sources.Single(s => s.Key == key).Permissions.Order());
 
-        var world = new World { Reservations = new(1, 1), Counts = new(2, 1, 1), PendingDevices = 1, UndefinedAffixes = 1 };
+        var world = new World { Reservations = new(1, 1, 1, 1), Counts = new(2, 1, 1), PendingDevices = 1, UndefinedAffixes = 1 };
         var pending = world.Pending();
         await pending.UseAsync(permissions.Contains, Depo);
 
@@ -67,6 +69,26 @@ public sealed class PendingWorkTests
             await without.UseAsync(p => p != left && permissions.Contains(p), Depo);
             Assert.DoesNotContain(without.Rows, r => r.Source.Key == key);
         }
+    }
+
+    [Fact]
+    public async Task The_orders_that_need_someone_have_their_own_rows_and_open_the_list_filtered()
+    {
+        var world = new World { Reservations = new(Open: 9, Expired: 1, DeliveryOverdue: 2, ArrivedWaiting: 3) };
+        var pending = world.Pending();
+        string[] granted = [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate];
+
+        await pending.UseAsync(granted.Contains, Depo);
+
+        Assert.Equal(["reservations"], world.Endpoints);
+        Assert.Equal(
+            [
+                ("Süresi dolan ayırma", 1, "/siparisler?durum=suresi-dolan"),
+                ("Teslim tarihi geçen sipariş", 2, "/siparisler?durum=teslim-gecikti"),
+                ("Bekleyen ürünü gelen sipariş", 3, "/siparisler?durum=mal-geldi"),
+            ],
+            pending.Rows.Select(r => (r.Source.Title, r.Count, r.Source.Route)));
+        Assert.Equal(6, pending.Total);
     }
 
     [Fact]

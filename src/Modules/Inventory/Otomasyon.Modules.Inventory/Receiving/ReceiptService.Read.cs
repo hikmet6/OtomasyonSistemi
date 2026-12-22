@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Costs;
 using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.Modules.Inventory.Receiving;
@@ -201,6 +202,9 @@ internal sealed partial class ReceiptService
             .Select(m => (Guid?)m.Id)
             .FirstOrDefaultAsync(cancellationToken);
         var shelving = await putaway.ShelvingStateAsync([source], cancellationToken);
+        var waitingOrders = receipt.Status != ReceiptStatus.Cancelled && await operations.MayAsync(InventoryPermissions.ReservationsView)
+            ? await WaitingOrdersAsync(receipt.BranchId, [.. lines.Select(l => l.ProductId).Distinct()], cancellationToken)
+            : [];
 
         return new ReceiptDetail(
             receipt.Id,
@@ -283,6 +287,19 @@ internal sealed partial class ReceiptService
         {
             ControlMovementId = controlMovement,
             Shelving = shelving[source],
+            WaitingOrders = waitingOrders,
         };
+    }
+
+    /// <summary>The open orders at the location that wait for one of these products: the urgent first, then by delivery date.</summary>
+    private async Task<IReadOnlyList<ReceiptWaitingOrder>> WaitingOrdersAsync(Guid branchId, IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken)
+    {
+        var waiting = (await OrderWaiting.ReadAsync(db, db.CustomerOrders.Where(o => o.BranchId == branchId), arrivedOnly: false, cancellationToken, productIds))
+            .Select(w => w.OrderId).Distinct().ToList();
+        return waiting.Count == 0 ? [] : await db.CustomerOrders.AsNoTracking()
+            .Where(o => waiting.Contains(o.Id))
+            .OrderBy(o => o.Priority == OrderPriority.Urgent ? 0 : 1).ThenBy(o => o.DeliveryDate ?? DateOnly.MaxValue).ThenBy(o => o.Code)
+            .Select(o => new ReceiptWaitingOrder(o.Id, o.Code, o.Priority))
+            .ToListAsync(cancellationToken);
     }
 }

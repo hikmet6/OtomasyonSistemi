@@ -252,8 +252,11 @@ public sealed record OrderDetail(OrderListItem Header, IReadOnlyList<OrderLine> 
     public IReadOnlyList<OrderHistoryEntry> History { get; init; } = [];
 }
 
-/// <summary>How many reservations are open, and how many of them are past their last day (issue 16's Bekleyen İşler).</summary>
-public sealed record OrderSummary(int Open, int Expired);
+/// <summary>
+/// Bekleyen İşler of the orders and reservations (issue 16, T2-03 K17): how many are open, the reservations past their last
+/// day, the orders past their delivery date, and the orders that wait for goods which are there. Each counts documents.
+/// </summary>
+public sealed record OrderSummary(int Open, int Expired, int DeliveryOverdue = 0, int ArrivedWaiting = 0);
 
 /// <summary>
 /// What an operation on a customer order wrote, and the document as it now stands, so a screen shows it without asking

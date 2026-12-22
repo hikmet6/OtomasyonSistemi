@@ -163,6 +163,42 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task What_changes_an_allocation_sends_the_order_and_stock_with_its_products_and_location()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 5);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        var http = world.Admin;
+        static string Key() => StockOperationTestData.NewKey();
+        Func<LiveSignal, bool> stock = s => s.Topic == LiveTopic.Stock && s.TouchesProduct(product.Id) && s.TouchesBranch(world.Branch.Id);
+
+        var order = await world.OrderedAsync((product.Id, 8));
+        var id = order.Header.Id;
+        Func<LiveSignal, bool> orders = s => Of(LiveTopic.Reservations, id)(s) && s.TouchesProduct(product.Id) && s.TouchesBranch(world.Branch.Id);
+        async Task BothAsync(string action, Func<byte[], object> request) => await listener.WaitForNewAsync(stock, () => listener.WaitForNewAsync(orders, async () =>
+            order = (await http.ActedAsync(id, action, request(order.Header.Version))).Order));
+
+        // Nothing moved in any of these, and still Satılabilir did.
+        await listener.WaitForAsync(orders);
+        await listener.WaitForAsync(stock);
+        await BothAsync("quantities", v => new ChangeOrderQuantitiesRequest(Key(), v, [new OrderQuantity(product.Id, 7)]));
+        await world.ReceiveAsync(product.Id, "A-01", 1);
+        await BothAsync("allocate", v => new AllocateOrderRequest(Key(), v));
+        await BothAsync("lines", v => new AddOrderLinesRequest(Key(), [new OperationLine(product.Id, 1)]) { Version = v });
+        await BothAsync("cancel", v => new CancelOrderRequest(Key(), v));
+
+        // The header says nothing about stock.
+        var other = await world.OrderedAsync((product.Id, 1));
+        await Task.Delay(LiveListener.Quiet, Ct);
+        var before = listener.Received.Count(stock);
+        await listener.WaitForNewAsync(Of(LiveTopic.Reservations, other.Header.Id), () => Ok(http.PutAsJsonAsync(
+            $"/api/orders/{other.Header.Id}", new UpdateOrderRequest(Key(), other.Header.Version, OrderPriority.Urgent, null, null), Ct)));
+        await Task.Delay(LiveListener.Quiet, Ct);
+        Assert.Equal(before, listener.Received.Count(stock));
+    }
+
+    [Fact]
     public async Task Undoing_a_delivery_under_a_reservation_sends_reservations_with_the_reservation()
     {
         var (world, admin) = await WorldAsync("A-01");

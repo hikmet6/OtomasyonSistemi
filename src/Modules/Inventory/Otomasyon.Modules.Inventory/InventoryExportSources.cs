@@ -149,7 +149,7 @@ internal sealed class OrderExportSource(CustomerOrderService orders) : IExportSo
 {
     public string Key => "siparisler";
 
-    public string Title => "Ayırmalar";
+    public string Title => "Siparişler ve ayırmalar";
 
     public string ExportPermission => InventoryPermissions.BinsExport;
 
@@ -160,20 +160,21 @@ internal sealed class OrderExportSource(CustomerOrderService orders) : IExportSo
     public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ExportColumn>>(
         [
-            new ExcelColumn("Ayırma no", ExcelColumnKind.Code), new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code),
+            new ExcelColumn("Belge no", ExcelColumnKind.Code), new ExcelColumn("Tür"), new ExcelColumn("Öncelik"), new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code),
             new ExcelColumn("Cari kodu", ExcelColumnKind.Code), new ExcelColumn("Cari"), new ExcelColumn("Tarih", ExcelColumnKind.Date),
-            new ExcelColumn("Son gün", ExcelColumnKind.Date), new ExcelColumn("Durum"), new ExcelColumn("Ürün sayısı", ExcelColumnKind.Integer),
-            new ExcelColumn("Not"),
+            new ExcelColumn("Son gün", ExcelColumnKind.Date), new ExcelColumn("Teslim tarihi", ExcelColumnKind.Date), new ExcelColumn("Durum"),
+            new ExcelColumn("Ürün sayısı", ExcelColumnKind.Integer), new ExcelColumn("Bekleyen ürün", ExcelColumnKind.Integer), new ExcelColumn("Not"),
         ]);
 
     public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
         var list = InventoryExport.Checked(await orders.ListAsync(
-            context.Id("branchId"), context.Id("partyId"), context.Text("state"), context.Text("q"), skip, take, cancellationToken));
+            context.Id("branchId"), context.Id("partyId"), context.Text("state"), context.Text("q"), skip, take, cancellationToken,
+            Enum.TryParse<CustomerOrderType>(context.Text("type"), ignoreCase: true, out var type) ? type : null));
         return [.. list.Items.Select(r => (IReadOnlyList<object?>)
         [
-            r.Code, r.BranchCode, r.PartyCode, r.PartyName, r.CreatedAt, r.ExpiresAt,
-            r.IsOpen ? (r.IsExpired ? "Süresi geçti" : "Açık") : "Kapandı", r.ProductCount, r.Note,
+            r.Code, OrderTexts.TypeName(r.Type), OrderTexts.PriorityName(r.Priority), r.BranchCode, r.PartyCode, r.PartyName, r.CreatedAt, r.ExpiresAt, r.DeliveryDate,
+            OrderTexts.State(r), r.ProductCount, r.WaitingCount, r.Note,
         ])];
     }
 }

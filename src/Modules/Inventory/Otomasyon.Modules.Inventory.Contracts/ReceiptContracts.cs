@@ -219,7 +219,13 @@ public sealed record ReceiptDetail(
 
     /// <summary>Raflandı (T2-02 K7), derived from what Gelenler still holds of the receipt's batches; never stored.</summary>
     public ShelvingState Shelving { get; init; }
+
+    /// <summary>The open orders at the location that wait for a product of this receipt (T2-03, K17); only for a reader who may see orders.</summary>
+    public IReadOnlyList<ReceiptWaitingOrder> WaitingOrders { get; init; } = [];
 }
+
+/// <summary>An order waiting for goods of a receipt.</summary>
+public sealed record ReceiptWaitingOrder(Guid Id, string Code, OrderPriority Priority);
 
 /// <summary>A receipt in the list.</summary>
 public sealed record ReceiptRow(
