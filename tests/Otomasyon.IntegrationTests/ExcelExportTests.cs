@@ -30,7 +30,7 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
         ("cariler", PartiesPermissions.PartiesExport, PartiesPermissions.PartiesView),
         ("lokasyonlar", InventoryPermissions.BinsExport, OrganizationPermissions.BranchesView),
         ("raflar", InventoryPermissions.BinsExport, InventoryPermissions.BinsView),
-        ("ayirmalar", InventoryPermissions.BinsExport, InventoryPermissions.ReservationsView),
+        ("siparisler", InventoryPermissions.BinsExport, InventoryPermissions.ReservationsView),
         ("sayimlar", InventoryPermissions.BinsExport, InventoryPermissions.CountsView),
         ("sayim-farklari", InventoryPermissions.BinsExport, InventoryPermissions.CountsDifferences),
         ("muhafaza-durumlari", InventoryPermissions.BinsExport, InventoryPermissions.StockView),

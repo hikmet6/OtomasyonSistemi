@@ -4,7 +4,7 @@ using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
-internal sealed partial class ReservationService
+internal sealed partial class CustomerOrderService
 {
     public const int DefaultTake = 50;
 
@@ -21,7 +21,7 @@ internal sealed partial class ReservationService
     /// A page of the reservations at the locations the caller may see: open ones by default, the expired first, then by
     /// last day and code. A constant number of queries whatever the page holds.
     /// </summary>
-    public async Task<(ReservationList? Value, OperationProblem? Problem)> ListAsync(
+    public async Task<(OrderList? Value, OperationProblem? Problem)> ListAsync(
         Guid? branchId, Guid? partyId, string? state, string? q, int? skip, int? take, CancellationToken cancellationToken)
     {
         var wanted = string.IsNullOrWhiteSpace(state) ? "open" : state.Trim().ToLowerInvariant();
@@ -47,7 +47,7 @@ internal sealed partial class ReservationService
         }
 
         var today = IstanbulDate.Today(clock);
-        var query = db.Reservations.AsNoTracking().Where(r => visible.Contains(r.BranchId));
+        var query = db.CustomerOrders.AsNoTracking().Where(r => visible.Contains(r.BranchId));
         if (branchId is { } branch)
         {
             query = query.Where(r => r.BranchId == branch);
@@ -84,20 +84,20 @@ internal sealed partial class ReservationService
             .Take(take ?? DefaultTake)
             .ToListAsync(cancellationToken);
         var ids = page.Select(r => r.Id).ToList();
-        if (ids.Count > 0 && await RepairAsync(db.Reservations.Where(r => ids.Contains(r.Id)), cancellationToken) > 0)
+        if (ids.Count > 0 && await RepairAsync(db.CustomerOrders.Where(r => ids.Contains(r.Id)), cancellationToken) > 0)
         {
-            var repaired = await db.Reservations.AsNoTracking().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, cancellationToken);
+            var repaired = await db.CustomerOrders.AsNoTracking().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, cancellationToken);
             page = [.. ids.Select(id => repaired[id])];
         }
 
         var items = await HeadersAsync(page, today, cancellationToken);
-        return (new ReservationList(total, items), null);
+        return (new OrderList(total, items), null);
     }
 
     /// <summary>A reservation with its products, read from the ledger; 403 at a location the caller may not see.</summary>
-    public async Task<(ReservationDetail? Value, OperationProblem? Problem)> DetailAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<(OrderDetail? Value, OperationProblem? Problem)> DetailAsync(Guid id, CancellationToken cancellationToken)
     {
-        var reservation = await db.Reservations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
+        var reservation = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
         if (reservation is null)
         {
             return (null, new OperationProblem(404, "Ayırma bulunamadı."));
@@ -112,7 +112,7 @@ internal sealed partial class ReservationService
     }
 
     /// <summary>How many reservations are open at the locations the caller may see, and how many of them are past their last day.</summary>
-    public async Task<(ReservationSummary? Value, OperationProblem? Problem)> SummaryAsync(Guid? branchId, CancellationToken cancellationToken)
+    public async Task<(OrderSummary? Value, OperationProblem? Problem)> SummaryAsync(Guid? branchId, CancellationToken cancellationToken)
     {
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
         if (branchId is { } only && !visible.Contains(only))
@@ -121,7 +121,7 @@ internal sealed partial class ReservationService
         }
 
         var today = IstanbulDate.Today(clock);
-        var open = db.Reservations.AsNoTracking().Where(r => r.ClosedAt == null && visible.Contains(r.BranchId));
+        var open = db.CustomerOrders.AsNoTracking().Where(r => r.ClosedAt == null && visible.Contains(r.BranchId));
         if (branchId is { } branch)
         {
             open = open.Where(r => r.BranchId == branch);
@@ -134,11 +134,11 @@ internal sealed partial class ReservationService
             .GroupBy(r => 1)
             .Select(g => new { Open = g.Count(), Expired = g.Count(r => r.ExpiresAt < today) })
             .SingleOrDefaultAsync(cancellationToken);
-        return (new ReservationSummary(counts?.Open ?? 0, counts?.Expired ?? 0), null);
+        return (new OrderSummary(counts?.Open ?? 0, counts?.Expired ?? 0), null);
     }
 
     /// <summary>The detail of a reservation whose state was repaired, read from the ledger and the balance.</summary>
-    private async Task<ReservationDetail> ReadDetailAsync(Reservation reservation, CancellationToken cancellationToken)
+    private async Task<OrderDetail> ReadDetailAsync(CustomerOrder reservation, CancellationToken cancellationToken)
     {
         var today = IstanbulDate.Today(clock);
         var header = (await HeadersAsync([reservation], today, cancellationToken))[0];
@@ -201,7 +201,7 @@ internal sealed partial class ReservationService
                 var total = totals.GetValueOrDefault(productId);
                 var source = lastSource.TryGetValue(productId, out var binId) ? bins.FirstOrDefault(b => b.Id == binId && b.IsActive && b.CountLockId == null) : null;
                 var suggested = source ?? incoming;
-                return new ReservationLine(
+                return new OrderLine(
                     productId,
                     product.InternalCode,
                     product.Designation,
@@ -216,11 +216,11 @@ internal sealed partial class ReservationService
             })
             .OrderBy(l => l.InternalCode, StringComparer.Ordinal)
             .ToList();
-        return new ReservationDetail(header, lines);
+        return new OrderDetail(header, lines);
     }
 
     /// <summary>The list rows of these reservations (their state repaired already); a fixed number of queries for any count.</summary>
-    private async Task<List<ReservationListItem>> HeadersAsync(IReadOnlyList<Reservation> reservations, DateOnly today, CancellationToken cancellationToken)
+    private async Task<List<OrderListItem>> HeadersAsync(IReadOnlyList<CustomerOrder> reservations, DateOnly today, CancellationToken cancellationToken)
     {
         if (reservations.Count == 0)
         {
@@ -241,7 +241,7 @@ internal sealed partial class ReservationService
         {
             var isOpen = r.ClosedAt is null;
             var party = partyNames.GetValueOrDefault(r.PartyId);
-            return new ReservationListItem(
+            return new OrderListItem(
                 r.Id,
                 r.Code,
                 r.BranchId,
@@ -265,7 +265,7 @@ internal sealed partial class ReservationService
     /// nothing and stays open. Two statements, whatever the scope holds; the change is the system's, so it names no user.
     /// Returns how many rows changed.
     /// </summary>
-    private async Task<int> RepairAsync(IQueryable<Reservation> scope, CancellationToken cancellationToken)
+    private async Task<int> RepairAsync(IQueryable<CustomerOrder> scope, CancellationToken cancellationToken)
     {
         var closed = await CloseEmptyAsync(scope, cancellationToken);
         var now = clock.GetUtcNow();
@@ -284,7 +284,7 @@ internal sealed partial class ReservationService
     /// grow with history (review 11, M4).
     /// Keep <c>DocumentKind.Reservation</c> and <c>Quantity > 0</c> literal here: the filtered index matches constants only.
     /// </summary>
-    private async Task<int> CloseEmptyAsync(IQueryable<Reservation> scope, CancellationToken cancellationToken)
+    private async Task<int> CloseEmptyAsync(IQueryable<CustomerOrder> scope, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         return await scope
@@ -301,12 +301,12 @@ internal sealed partial class ReservationService
     /// (Geri al, issue 15: a reversed delivery brings goods back and reopens it).
     /// </summary>
     internal Task<int> RepairDocumentAsync(Guid id, CancellationToken cancellationToken) =>
-        RepairAsync(db.Reservations.Where(r => r.Id == id), cancellationToken);
+        RepairAsync(db.CustomerOrders.Where(r => r.Id == id), cancellationToken);
 
     /// <summary>The reservation as it stands after its state is repaired; null when it does not exist.</summary>
-    private async Task<Reservation?> RepairedAsync(Guid id, CancellationToken cancellationToken)
+    private async Task<CustomerOrder?> RepairedAsync(Guid id, CancellationToken cancellationToken)
     {
-        await RepairAsync(db.Reservations.Where(r => r.Id == id), cancellationToken);
-        return await db.Reservations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
+        await RepairAsync(db.CustomerOrders.Where(r => r.Id == id), cancellationToken);
+        return await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
     }
 }

@@ -37,7 +37,7 @@ public static class InventoryModule
         services.AddScoped<Operations.StockReasonSeeder>();
         services.AddScoped<Operations.StockReasonWriter>();
         services.AddScoped<Operations.StockOperations>();
-        services.AddScoped<Operations.ReservationService>();
+        services.AddScoped<Operations.CustomerOrderService>();
         services.AddScoped<Counts.CountService>();
         services.AddScoped<Costs.CostService>();
         services.AddScoped<Receiving.ReceiptService>();
@@ -145,7 +145,7 @@ public static class InventoryModule
         services.AddScoped<IImportTemplate, OpeningStockImportTemplate>();
         services.AddScoped<IExportSource, BinExportSource>();
         services.AddScoped<IExportSource, BranchExportSource>();
-        services.AddScoped<IExportSource, ReservationExportSource>();
+        services.AddScoped<IExportSource, OrderExportSource>();
         services.AddScoped<IExportSource, CountExportSource>();
         services.AddScoped<IExportSource, CountDifferenceExportSource>();
         services.AddScoped<IExportSource, StorageConditionExportSource>();
@@ -170,7 +170,7 @@ public static class InventoryModule
         Operations.StockReasonEndpoints.Map(api);
         Operations.StockOperationEndpoints.Map(api);
         Operations.StockOperationReadEndpoints.Map(api);
-        Operations.ReservationEndpoints.Map(api);
+        Operations.CustomerOrderEndpoints.Map(api);
         Operations.MovementReversalEndpoints.Map(api);
         Counts.CountEndpoints.Map(api);
         Costs.CostEndpoints.Map(api);

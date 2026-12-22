@@ -34,12 +34,12 @@ public sealed class MovementLineTests(OtomasyonApiFactory factory) : IClassFixtu
         var reservation = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(
             world, customer.Id, new OperationLine(bearing.Id, 2, FromBinId: world.Bin("AA01").Id)));
         using var deliver = await world.Admin.PostAsJsonAsync(
-            $"/api/reservations/{reservation.Reservation.Header.Id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey()), Ct);
+            $"/api/orders/{reservation.Order.Header.Id}/deliver", new DeliverOrderRequest(StockOperationTestData.NewKey()), Ct);
         Assert.Equal(HttpStatusCode.OK, deliver.StatusCode);
         var (_, approval) = await world.CountedAndApprovedAsync("AA02",
             CountTestData.Pile(bearing.Id, 2, world.Boxed), CountTestData.Pile(bearing.Id, 1, world.Open));
         var reversal = (await world.ReverseAsync(sale.MovementId, "Yanlış girildi")).Posted!;
-        var code = reservation.Reservation.Header.Code;
+        var code = reservation.Order.Header.Code;
 
         async Task<MovementLineRow> LineAsync(Guid movementId) => Assert.Single((await world.Admin.MovementAsync(movementId)).Lines);
 

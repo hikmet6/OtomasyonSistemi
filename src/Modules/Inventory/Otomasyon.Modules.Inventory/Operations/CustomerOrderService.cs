@@ -10,14 +10,14 @@ using Otomasyon.Modules.Parties.Contracts;
 namespace Otomasyon.Modules.Inventory.Operations;
 
 /// <summary>What a reservation operation answers: the operation and the reservation after it, or why nothing was written.</summary>
-internal sealed record ReservationOutcome(ReservationOperationResult? Result, OperationProblem? Problem, bool Created = false)
+internal sealed record OrderOutcome(OrderOperationResult? Result, OperationProblem? Problem, bool Created = false)
 {
-    public static implicit operator ReservationOutcome(OperationProblem problem) => new(null, problem);
+    public static implicit operator OrderOutcome(OperationProblem problem) => new(null, problem);
 
     public IResult ToHttp() => Problem is { } problem
         ? problem.ToHttp()
         : Created
-            ? Results.Created($"/api/reservations/{Result!.Reservation.Header.Id}", Result)
+            ? Results.Created($"/api/orders/{Result!.Order.Header.Id}", Result)
             : Results.Ok(Result);
 }
 
@@ -26,7 +26,7 @@ internal sealed record ReservationOutcome(ReservationOperationResult? Result, Op
 /// writes the header in the same transaction; the header's id comes from the form's key, so the same form sent again finds
 /// the same document and the engine answers with the first posting. A posting that fails leaves no document behind.
 /// </summary>
-internal sealed partial class ReservationService(
+internal sealed partial class CustomerOrderService(
     InventoryDbContext db,
     StockOperations operations,
     IProductCatalog catalog,
@@ -44,7 +44,7 @@ internal sealed partial class ReservationService(
     /// the header with its code in the same transaction, so a refused, cancelled or failed posting leaves no header; (4) a
     /// second send of the key (or a concurrent one, caught by the primary key) gets the first posting's answer.
     /// </summary>
-    public async Task<ReservationOutcome> CreateAsync(CreateReservationRequest request, CancellationToken cancellationToken)
+    public async Task<OrderOutcome> CreateAsync(CreateOrderRequest request, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
         {
@@ -102,7 +102,7 @@ internal sealed partial class ReservationService(
             async (context, ct) =>
             {
                 code ??= await context.NextReservationCodeAsync(ct);
-                context.Reservations.Add(new Reservation
+                context.CustomerOrders.Add(new CustomerOrder
                 {
                     Id = id,
                     CompanyId = companyId,
@@ -130,7 +130,7 @@ internal sealed partial class ReservationService(
         "expiresAt:" + (expiresAt?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "default");
 
     /// <summary>Adds products to an open reservation: another Reserve movement under the same document.</summary>
-    public async Task<ReservationOutcome> AddLinesAsync(Guid id, AddReservationLinesRequest request, CancellationToken cancellationToken)
+    public async Task<OrderOutcome> AddLinesAsync(Guid id, AddOrderLinesRequest request, CancellationToken cancellationToken)
     {
         // Products added before under this key are answered from that movement, even after the reservation closed (M2).
         var keyed = await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken);
@@ -164,9 +164,9 @@ internal sealed partial class ReservationService(
     /// The reservation to change: it exists (404), the caller sees its location (403; the posting checks İşlem), and,
     /// with its state repaired against the balance, it is still open (400) unless <paramref name="mustBeOpen"/> is false.
     /// </summary>
-    private async Task<(Reservation? Value, OperationProblem? Problem)> OpenAsync(Guid id, CancellationToken cancellationToken, bool mustBeOpen = true)
+    private async Task<(CustomerOrder? Value, OperationProblem? Problem)> OpenAsync(Guid id, CancellationToken cancellationToken, bool mustBeOpen = true)
     {
-        var reservation = await db.Reservations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
+        var reservation = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
         if (reservation is null)
         {
             return (null, new OperationProblem(StatusCodes.Status404NotFound, "Ayırma bulunamadı."));
@@ -181,10 +181,10 @@ internal sealed partial class ReservationService(
         return reservation!.ClosedAt is null || !mustBeOpen ? (reservation, null) : (null, OperationProblem.Invalid("reservation", ReservationRules.ClosedMessage));
     }
 
-    private async Task<ReservationOutcome> AnsweredAsync(Guid id, StockOperationResult operation, bool created, CancellationToken cancellationToken)
+    private async Task<OrderOutcome> AnsweredAsync(Guid id, StockOperationResult operation, bool created, CancellationToken cancellationToken)
     {
         var reservation = (await RepairedAsync(id, cancellationToken))!;
         var detail = await ReadDetailAsync(reservation, cancellationToken);
-        return new ReservationOutcome(new ReservationOperationResult(detail, operation), null, created);
+        return new OrderOutcome(new OrderOperationResult(detail, operation), null, created);
     }
 }

@@ -1,0 +1,35 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+
+namespace Otomasyon.Web.Client;
+
+/// <summary>The reservation API over the browser's HTTP stack.</summary>
+internal sealed class HttpOrdersClient(HttpClient http) : IOrdersClient
+{
+    private readonly ApiHttp api = new(http);
+
+    public Task<ApiResult<OrderOperationResult>> CreateAsync(CreateOrderRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Post, "api/orders", request);
+
+    public Task<ApiResult<OrderOperationResult>> AddLinesAsync(Guid id, AddOrderLinesRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/lines", request);
+
+    public Task<ApiResult<OrderOperationResult>> DeliverAsync(Guid id, DeliverOrderRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/deliver", request);
+
+    public Task<ApiResult<OrderOperationResult>> ReturnAsync(Guid id, ReturnOrderRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/return", request);
+
+    public Task<ApiResult<OrderDetail>> ExtendAsync(Guid id, ExtendOrderRequest request) =>
+        api.SendAsync<OrderDetail>(HttpMethod.Post, $"api/orders/{id}/extend", request);
+
+    public Task<ApiResult<OrderList>> ListAsync(OrderListQuery query, CancellationToken cancellationToken = default) =>
+        api.GetAsync<OrderList>($"api/orders?{query.ToQueryString()}", cancellationToken);
+
+    public Task<ApiResult<OrderSummary>> GetSummaryAsync(Guid? branchId) =>
+        api.GetAsync<OrderSummary>(branchId is { } branch ? $"api/orders/summary?branchId={branch}" : "api/orders/summary");
+
+    public Task<ApiResult<OrderDetail>> GetAsync(Guid id) =>
+        api.GetAsync<OrderDetail>($"api/orders/{id}", notFound: "Ayırma bulunamadı.");
+}

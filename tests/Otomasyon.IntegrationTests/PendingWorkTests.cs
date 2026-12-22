@@ -130,7 +130,7 @@ public sealed class PendingWorkTests
             [("sayim-onay", 1), ("ayirma-suresi-dolan", 2), ("sayim-acik", 2), ("sayim-bayat", 1), ("cihaz-onay", 2), ("tanimsiz-ek", 7)],
             pending.Rows.Select(r => (r.Source.Key, r.Count)));
         Assert.Equal(14, pending.Total);
-        Assert.Equal("/ayrilanlar?durum=suresi-dolan", pending.Rows.Single(r => r.Source.Key == "ayirma-suresi-dolan").Source.Route);
+        Assert.Equal("/siparisler?durum=suresi-dolan", pending.Rows.Single(r => r.Source.Key == "ayirma-suresi-dolan").Source.Route);
         Assert.Equal("/sayim?sekme=onay", pending.Rows.Single(r => r.Source.Key == "sayim-onay").Source.Route);
     }
 
@@ -369,18 +369,18 @@ public sealed class PendingWorkTests
     }
 
     [Theory]
-    [InlineData("suresi-dolan", ReservationState.Expired)]
-    [InlineData("acik", ReservationState.Open)]
-    [InlineData("kapali", ReservationState.Closed)]
-    [InlineData("tumu", ReservationState.All)]
+    [InlineData("suresi-dolan", OrderState.Expired)]
+    [InlineData("acik", OrderState.Open)]
+    [InlineData("kapali", OrderState.Closed)]
+    [InlineData("tumu", OrderState.All)]
     [InlineData("bilinmeyen", null)]
     [InlineData(null, null)]
-    public void Ayrilanlar_reads_its_state_from_the_address(string? text, ReservationState? state)
+    public void Ayrilanlar_reads_its_state_from_the_address(string? text, OrderState? state)
     {
-        Assert.Equal(state, ReservationStates.FromAddress(text));
+        Assert.Equal(state, OrderStates.FromAddress(text));
         if (state is { } known)
         {
-            Assert.Equal(text, ReservationStates.AddressName(known));
+            Assert.Equal(text, OrderStates.AddressName(known));
         }
     }
 
@@ -389,7 +389,7 @@ public sealed class PendingWorkTests
     {
         private TaskCompletionSource? held;
 
-        public ReservationSummary Reservations { get; set; } = new(0, 0);
+        public OrderSummary Reservations { get; set; } = new(0, 0);
 
         public CountSummary Counts { get; set; } = new(0, 0, 0);
 
@@ -428,19 +428,19 @@ public sealed class PendingWorkTests
         public bool DevicesForbidden { get; set; }
 
         public PendingWork Pending() =>
-            new(Fake.Of<IReservationsClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
+            new(Fake.Of<IOrdersClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
                 Fake.Of<IEquivalenceClient>(Affixes), Fake.Of<IReceiptsClient>(Receipt), Fake.Of<IPutawayClient>(Putaway));
 
         private async Task<object> Reservation(string method, object?[] args)
         {
-            Assert.Equal(nameof(IReservationsClient.GetSummaryAsync), method);
+            Assert.Equal(nameof(IOrdersClient.GetSummaryAsync), method);
             Endpoints.Add("reservations");
             Calls++;
             ReservationBranches.Add((Guid?)args[0]);
             await Task.Yield();
-            return ReservationForbidden ? Forbidden<ReservationSummary>()
-                : ReservationError is { } error ? ApiResult<ReservationSummary>.Failed([error])
-                : ApiResult<ReservationSummary>.Success(Reservations);
+            return ReservationForbidden ? Forbidden<OrderSummary>()
+                : ReservationError is { } error ? ApiResult<OrderSummary>.Failed([error])
+                : ApiResult<OrderSummary>.Success(Reservations);
         }
 
         private async Task<object> Count(string method, object?[] args)

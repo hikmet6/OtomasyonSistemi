@@ -35,7 +35,7 @@ internal static class MovementReversalEndpoints
         ReverseMovementRequest request,
         InventoryDbContext db,
         IStockPosting posting,
-        ReservationService reservations,
+        CustomerOrderService orders,
         PutawayService putaway,
         ICurrentUser user,
         HttpContext http,
@@ -91,7 +91,7 @@ internal static class MovementReversalEndpoints
             .SingleAsync(cancellationToken);
         if (document.DocumentKind == DocumentKind.Reservation)
         {
-            await reservations.RepairDocumentAsync(document.DocumentId, cancellationToken);
+            await orders.RepairDocumentAsync(document.DocumentId, cancellationToken);
 
             // The repair may reopen or close the reservation and changes its totals: its screens read it again (issue 17,
             // review 17 engine I-1). The stock part went out with the posting.

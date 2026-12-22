@@ -338,7 +338,7 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
 
     private async Task<(Guid Id, string Code)> ReservationAsync()
     {
-        var row = await InScopeAsync(s => s.GetRequiredService<InventoryDbContext>().Reservations.AsNoTracking()
+        var row = await InScopeAsync(s => s.GetRequiredService<InventoryDbContext>().CustomerOrders.AsNoTracking()
             .Where(r => r.Code.StartsWith("AYR-9")).OrderBy(r => r.Code).Select(r => new { r.Id, r.Code }).FirstAsync(Ct));
         return (row.Id, row.Code);
     }
@@ -408,7 +408,7 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         var companyId = await db.Bins.Where(b => b.BranchId == first.Branch.Id).Select(b => b.CompanyId).FirstAsync(Ct);
-        db.Reservations.AddRange(Enumerable.Range(0, Reservations).Select(i => new Reservation
+        db.CustomerOrders.AddRange(Enumerable.Range(0, Reservations).Select(i => new CustomerOrder
         {
             Id = Guid.NewGuid(), CompanyId = companyId, Code = $"AYR-{900_001 + i}", BranchId = i % 2 == 0 ? first.Branch.Id : second.Branch.Id,
             PartyId = Guid.NewGuid(), ExpiresAt = new DateOnly(2027, 1, 1), CreatedAt = DateTimeOffset.UtcNow,

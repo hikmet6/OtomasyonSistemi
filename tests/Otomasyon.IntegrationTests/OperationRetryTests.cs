@@ -54,9 +54,9 @@ public sealed class OperationRetryTests(OtomasyonApiFactory factory) : IClassFix
         var sold = await world.Admin.OperatedAsync("/stock/sales", sale);
         var reservation = StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 3));
         var opened = await world.Admin.ReservedAsync(reservation);
-        var id = opened.Reservation.Header.Id;
-        var deliver = new DeliverReservationRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 1)]);
-        using (var delivered = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", deliver, Ct))
+        var id = opened.Order.Header.Id;
+        var deliver = new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 1)]);
+        using (var delivered = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver", deliver, Ct))
         {
             delivered.EnsureSuccessStatusCode();
         }
@@ -68,7 +68,7 @@ public sealed class OperationRetryTests(OtomasyonApiFactory factory) : IClassFix
 
         using var saleAgain = await world.Admin.OperateAsync("/stock/sales", sale);
         using var reservationAgain = await world.Admin.ReserveAsync(reservation);
-        using var deliverAgain = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", deliver, Ct);
+        using var deliverAgain = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver", deliver, Ct);
 
         await AssertAgainAsync(saleAgain, sold.MovementId);
         await AssertAgainAsync(reservationAgain, opened.Operation.MovementId);
@@ -86,17 +86,17 @@ public sealed class OperationRetryTests(OtomasyonApiFactory factory) : IClassFix
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(first.Id, "AA01", 5);
         await world.ReceiveAsync(second.Id, "AA01", 5);
-        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(first.Id, 2)))).Reservation.Header.Id;
-        var add = new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(second.Id, 1)]);
-        using var addResponse = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/lines", add, Ct);
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(first.Id, 2)))).Order.Header.Id;
+        var add = new AddOrderLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(second.Id, 1)]);
+        using var addResponse = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/lines", add, Ct);
         var added = await StockOperationTestData.ReservationResultAsync(addResponse);
-        using (var all = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey()), Ct))
+        using (var all = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver", new DeliverOrderRequest(StockOperationTestData.NewKey()), Ct))
         {
             all.EnsureSuccessStatusCode();
         }
 
         Assert.False((await world.Admin.ReservationAsync(id)).Header.IsOpen);
-        using var again = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/lines", add, Ct);
+        using var again = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/lines", add, Ct);
 
         await AssertAgainAsync(again, added.Operation.MovementId);
         Assert.Equal(4m, await world.QuantityAsync(second.Id, "AA01"));
@@ -110,10 +110,10 @@ public sealed class OperationRetryTests(OtomasyonApiFactory factory) : IClassFix
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "AA01", 20);
         async Task<Guid> OpenAsync(decimal quantity) =>
-            (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, quantity)))).Reservation.Header.Id;
+            (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, quantity)))).Order.Header.Id;
         Task<HttpResponseMessage> SendAsync(Guid id, string route, string key, decimal? quantity = null) => route == "deliver"
-            ? world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", new DeliverReservationRequest(key, quantity is { } d ? [new DeliverLine(product.Id, d)] : null), Ct)
-            : world.Admin.PostAsJsonAsync($"/api/reservations/{id}/cancel", new CancelReservationRequest(key, quantity is { } c ? [new ReturnLine(product.Id, c)] : null), Ct);
+            ? world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver", new DeliverOrderRequest(key, quantity is { } d ? [new DeliverLine(product.Id, d)] : null), Ct)
+            : world.Admin.PostAsJsonAsync($"/api/orders/{id}/return", new ReturnOrderRequest(key, quantity is { } c ? [new ReturnLine(product.Id, c)] : null), Ct);
 
         var delivered = await OpenAsync(4);
         var deliverAll = StockOperationTestData.NewKey();
@@ -175,18 +175,18 @@ public sealed class OperationRetryTests(OtomasyonApiFactory factory) : IClassFix
         await world.ReceiveAsync(product.Id, "AA01", 10);
         var sale = new StockOperationRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1)], world.Branch.Id, customer.Id);
         await world.Admin.OperatedAsync("/stock/sales", sale);
-        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Reservation.Header.Id;
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Order.Header.Id;
         var deliverKey = StockOperationTestData.NewKey();
-        using (var all = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", new DeliverReservationRequest(deliverKey), Ct))
+        using (var all = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver", new DeliverOrderRequest(deliverKey), Ct))
         {
             all.EnsureSuccessStatusCode();
         }
 
         // Review 11 fix round, R2: only a key that added products to this reservation is a replay of /lines.
         using var saleKey = await world.Admin.PostAsJsonAsync(
-            $"/api/reservations/{id}/lines", new AddReservationLinesRequest(sale.IdempotencyKey, [new OperationLine(product.Id, 1)]), Ct);
+            $"/api/orders/{id}/lines", new AddOrderLinesRequest(sale.IdempotencyKey, [new OperationLine(product.Id, 1)]), Ct);
         using var deliverKeyAsLines = await world.Admin.PostAsJsonAsync(
-            $"/api/reservations/{id}/lines", new AddReservationLinesRequest(deliverKey, [new OperationLine(product.Id, 1)]), Ct);
+            $"/api/orders/{id}/lines", new AddOrderLinesRequest(deliverKey, [new OperationLine(product.Id, 1)]), Ct);
 
         Assert.Equal(HttpStatusCode.Conflict, saleKey.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, deliverKeyAsLines.StatusCode);

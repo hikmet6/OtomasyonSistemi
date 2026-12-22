@@ -1,6 +1,7 @@
+@page "/siparisler"
 @page "/ayrilanlar"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
-@inject IReservationsClient Reservations
+@inject IOrdersClient Orders
 @inject IInventoryClient Inventory
 @inject LocationPreference Location
 @inject NavigationManager Navigation
@@ -13,7 +14,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
         <MudText Typo="Typo.h4">Ayrılanlar</MudText>
         <MudSpacer />
-        <ExcelExportButton Key="ayirmalar" Permission="@InventoryPermissions.BinsExport" Query="ExportQuery" />
+        <ExcelExportButton Key="siparisler" Permission="@InventoryPermissions.BinsExport" Query="ExportQuery" />
         @if (auth.User.HasPermission(InventoryPermissions.ReservationsCreate))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Href="/stok-cikis?sekme=ayir">Yeni ayırma</MudButton>
@@ -47,12 +48,12 @@
         </MudItem>
     </MudGrid>
 
-    <MudChipSet T="ReservationState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
+    <MudChipSet T="OrderState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
                 CheckMark="false" Class="mb-2">
-        <MudChip T="ReservationState" Value="ReservationState.Open" Color="Color.Primary" Class="search-facet">Açık@(summary is { } s1 ? $" ({s1.Open})" : string.Empty)</MudChip>
-        <MudChip T="ReservationState" Value="ReservationState.Expired" Color="Color.Error" Class="search-facet">Süresi dolanlar@(summary is { } s2 ? $" ({s2.Expired})" : string.Empty)</MudChip>
-        <MudChip T="ReservationState" Value="ReservationState.Closed" Class="search-facet">Kapalı</MudChip>
-        <MudChip T="ReservationState" Value="ReservationState.All" Class="search-facet">Tümü</MudChip>
+        <MudChip T="OrderState" Value="OrderState.Open" Color="Color.Primary" Class="search-facet">Açık@(summary is { } s1 ? $" ({s1.Open})" : string.Empty)</MudChip>
+        <MudChip T="OrderState" Value="OrderState.Expired" Color="Color.Error" Class="search-facet">Süresi dolanlar@(summary is { } s2 ? $" ({s2.Expired})" : string.Empty)</MudChip>
+        <MudChip T="OrderState" Value="OrderState.Closed" Class="search-facet">Kapalı</MudChip>
+        <MudChip T="OrderState" Value="OrderState.All" Class="search-facet">Tümü</MudChip>
     </MudChipSet>
 
     @if (error is not null)
@@ -61,7 +62,7 @@
     }
 
     <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
-    <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="ReservationListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+    <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="OrderListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
               OnRowClick="args => Open(args.Item!)" RowClassFunc="@((r, _) => r.IsExpired ? "op-expired-row search-stock" : "search-stock")">
         <HeaderContent>
             <MudTh>Kod</MudTh>
@@ -111,10 +112,10 @@
     private Guid? branchId;
     private PartyListItem? customer;
     private string? code;
-    private ReservationState state = ReservationState.Open;
-    private List<ReservationListItem> items = [];
+    private OrderState state = OrderState.Open;
+    private List<OrderListItem> items = [];
     private int total;
-    private ReservationSummary? summary;
+    private OrderSummary? summary;
     private bool loading = true;
     private string? error;
     private int generation;
@@ -130,7 +131,7 @@
     {
         // A reservation opened, delivered, cancelled or extended anywhere (issue 17, K12).
         live = new LiveRefresher(Live, [LiveTopic.Reservations], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
-        state = ReservationStates.FromAddress(Durum) ?? ReservationState.Open;
+        state = OrderStates.FromAddress(Durum) ?? OrderState.Open;
         appliedDurum = Durum;
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
@@ -145,7 +146,7 @@
         if (initialized && Durum != appliedDurum)
         {
             appliedDurum = Durum;
-            state = ReservationStates.FromAddress(Durum) ?? ReservationState.Open;
+            state = OrderStates.FromAddress(Durum) ?? OrderState.Open;
             await LoadAsync();
         }
     }
@@ -169,11 +170,11 @@
         await LoadAsync();
     }
 
-    private async Task StateChangedAsync(ReservationState value)
+    private async Task StateChangedAsync(OrderState value)
     {
         state = value;
-        appliedDurum = ReservationStates.AddressName(value);
-        Navigation.NavigateTo($"/ayrilanlar?durum={appliedDurum}", replace: true);
+        appliedDurum = OrderStates.AddressName(value);
+        Navigation.NavigateTo($"/siparisler?durum={appliedDurum}", replace: true);
         await LoadAsync();
     }
 
@@ -184,8 +185,8 @@
         loading = true;
         listChanged = false;
         reload.Loading();
-        var listCall = Reservations.ListAsync(new ReservationListQuery(state, branchId, customer?.Id, code, 0, PageSize));
-        var summaryCall = Reservations.GetSummaryAsync(branchId);
+        var listCall = Orders.ListAsync(new OrderListQuery(state, branchId, customer?.Id, code, 0, PageSize));
+        var summaryCall = Orders.GetSummaryAsync(branchId);
         await Task.WhenAll(listCall, summaryCall);
         if (mine != generation)
         {
@@ -219,8 +220,8 @@
         }
 
         var (mine, shown) = (generation, items.Count);
-        var listCall = Reservations.ListAsync(new ReservationListQuery(state, branchId, customer?.Id, code, 0, PageSize));
-        var summaryCall = Reservations.GetSummaryAsync(branchId);
+        var listCall = Orders.ListAsync(new OrderListQuery(state, branchId, customer?.Id, code, 0, PageSize));
+        var summaryCall = Orders.GetSummaryAsync(branchId);
         await Task.WhenAll(listCall, summaryCall);
         if (listCall.Result.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
         {
@@ -249,7 +250,7 @@
     {
         var mine = generation;
         loading = true;
-        var page = await Reservations.ListAsync(new ReservationListQuery(state, branchId, customer?.Id, code, items.Count, PageSize));
+        var page = await Orders.ListAsync(new OrderListQuery(state, branchId, customer?.Id, code, items.Count, PageSize));
         if (mine != generation)
         {
             return;
@@ -269,5 +270,5 @@
         ReadAgainIfAsked();
     }
 
-    private void Open(ReservationListItem item) => Navigation.NavigateTo($"/ayrilanlar/{item.Id}");
+    private void Open(OrderListItem item) => Navigation.NavigateTo($"/siparisler/{item.Id}");
 }

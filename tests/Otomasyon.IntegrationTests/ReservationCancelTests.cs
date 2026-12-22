@@ -9,8 +9,8 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static Task<HttpResponseMessage> CancelAsync(HttpClient client, Guid id, CancelReservationRequest request) =>
-        client.PostAsJsonAsync($"/api/reservations/{id}/cancel", request, Ct);
+    private static Task<HttpResponseMessage> ReturnAsync(HttpClient client, Guid id, ReturnOrderRequest request) =>
+        client.PostAsJsonAsync($"/api/orders/{id}/return", request, Ct);
 
     [Fact]
     public async Task Goods_go_back_to_the_shelf_they_came_from_with_their_batch_and_condition()
@@ -22,13 +22,13 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         await world.ReceiveAsync(product.Id, "AA02", 5, condition: world.Boxed);
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id,
             new OperationLine(product.Id, 4, FromBinId: world.Bin("AA01").Id)));
-        var id = opened.Reservation.Header.Id;
-        Assert.Equal("AA01", opened.Reservation.Lines[0].SuggestedReturnBinCode);
+        var id = opened.Order.Header.Id;
+        Assert.Equal("AA01", opened.Order.Lines[0].SuggestedReturnBinCode);
 
-        using var part = await CancelAsync(world.Admin, id, new CancelReservationRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1)]));
+        using var part = await ReturnAsync(world.Admin, id, new ReturnOrderRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1)]));
         var partResult = await StockOperationTestData.ReservationResultAsync(part);
-        using var elsewhere = await CancelAsync(world.Admin, id,
-            new CancelReservationRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1, world.Bin("AA02").Id)]));
+        using var elsewhere = await ReturnAsync(world.Admin, id,
+            new ReturnOrderRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1, world.Bin("AA02").Id)]));
         await StockOperationTestData.ReservationResultAsync(elsewhere);
 
         var back = Assert.Single(partResult.Operation.Lines);
@@ -48,11 +48,11 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         await world.ReceiveAsync(product.Id, "AA01", 5);
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id,
             new OperationLine(product.Id, 2, FromBinId: world.Bin("AA01").Id)));
-        var id = opened.Reservation.Header.Id;
+        var id = opened.Order.Header.Id;
         await world.Admin.StartedAsync(world.Bin("AA01").Id);
 
         var detail = await world.Admin.ReservationAsync(id);
-        using var cancelled = await CancelAsync(world.Admin, id, new CancelReservationRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1)]));
+        using var cancelled = await ReturnAsync(world.Admin, id, new ReturnOrderRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1)]));
         var result = await StockOperationTestData.ReservationResultAsync(cancelled);
 
         Assert.Equal(BinAreas.IncomingCode, detail.Lines[0].SuggestedReturnBinCode);
@@ -72,11 +72,11 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id,
             new OperationLine(first.Id, 3), new OperationLine(second.Id, 2)));
 
-        using var response = await CancelAsync(world.Admin, opened.Reservation.Header.Id, new CancelReservationRequest(StockOperationTestData.NewKey()));
+        using var response = await ReturnAsync(world.Admin, opened.Order.Header.Id, new ReturnOrderRequest(StockOperationTestData.NewKey()));
         var result = await StockOperationTestData.ReservationResultAsync(response);
 
-        Assert.False(result.Reservation.Header.IsOpen);
-        Assert.All(result.Reservation.Lines, l => Assert.Equal(0m, l.Remaining));
+        Assert.False(result.Order.Header.IsOpen);
+        Assert.All(result.Order.Lines, l => Assert.Equal(0m, l.Remaining));
         Assert.Equal((5m, 5m), (await world.QuantityAsync(first.Id, "AA01"), await world.QuantityAsync(second.Id, "AA01")));
         Assert.Equal(MovementKind.Unreserve, (await world.MovementAsync(result.Operation.MovementId)).Kind);
     }
@@ -89,12 +89,12 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         var product = await world.BearingAsync();
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         var received = await world.ReceiveAsync(product.Id, "AA01", 5, condition: world.Open);
-        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 3)))).Reservation.Header.Id;
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 3)))).Order.Header.Id;
 
-        using var named = await CancelAsync(world.Admin, id,
-            new CancelReservationRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 2, world.Bin("AA02").Id)]));
-        using var away = await CancelAsync(world.Admin, id,
-            new CancelReservationRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1, other.Bin("BB01").Id)]));
+        using var named = await ReturnAsync(world.Admin, id,
+            new ReturnOrderRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 2, world.Bin("AA02").Id)]));
+        using var away = await ReturnAsync(world.Admin, id,
+            new ReturnOrderRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1, other.Bin("BB01").Id)]));
 
         var back = Assert.Single((await StockOperationTestData.ReservationResultAsync(named)).Operation.Lines);
         Assert.Equal(((Guid?)world.Bin("AA02").Id, received.Lines[0].BatchId, (Guid?)world.Open), (back.ToBinId, back.BatchId, back.ToConditionId));
@@ -113,11 +113,11 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         await world.ReceiveAsync(product.Id, "AA01", 5);
         await world.ReceiveAsync(product.Id, "AA02", 5);
         var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id,
-            new OperationLine(product.Id, 2, FromBinId: world.Bin("AA01").Id)))).Reservation.Header.Id;
-        using var addResponse = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/lines",
-            new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1, FromBinId: world.Bin("AA02").Id)]), Ct);
+            new OperationLine(product.Id, 2, FromBinId: world.Bin("AA01").Id)))).Order.Header.Id;
+        using var addResponse = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/lines",
+            new AddOrderLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1, FromBinId: world.Bin("AA02").Id)]), Ct);
         var added = await StockOperationTestData.ReservationResultAsync(addResponse);
-        Assert.Equal("AA02", added.Reservation.Lines[0].SuggestedReturnBinCode);
+        Assert.Equal("AA02", added.Order.Lines[0].SuggestedReturnBinCode);
 
         Assert.True((await world.ReverseAsync(added.Operation.MovementId, "Yanlış raftan")).Succeeded);
 
@@ -134,8 +134,8 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)));
         await world.SetInactiveByHandAsync("AA01");
 
-        var detail = await world.Admin.ReservationAsync(opened.Reservation.Header.Id);
-        using var response = await CancelAsync(world.Admin, opened.Reservation.Header.Id, new CancelReservationRequest(StockOperationTestData.NewKey()));
+        var detail = await world.Admin.ReservationAsync(opened.Order.Header.Id);
+        using var response = await ReturnAsync(world.Admin, opened.Order.Header.Id, new ReturnOrderRequest(StockOperationTestData.NewKey()));
         await StockOperationTestData.ReservationResultAsync(response);
 
         Assert.Equal(BinAreas.IncomingCode, detail.Lines[0].SuggestedReturnBinCode);
@@ -153,8 +153,8 @@ public sealed class ReservationCancelTests(OtomasyonApiFactory factory) : IClass
         using var seller = await world.OperatorAsync([InventoryPermissions.ReservationsDeliver]);
         using var warehouse = await world.OperatorAsync([InventoryPermissions.ReservationsCancel]);
 
-        using var refused = await CancelAsync(seller, opened.Reservation.Header.Id, new CancelReservationRequest(StockOperationTestData.NewKey()));
-        using var allowed = await CancelAsync(warehouse, opened.Reservation.Header.Id, new CancelReservationRequest(StockOperationTestData.NewKey()));
+        using var refused = await ReturnAsync(seller, opened.Order.Header.Id, new ReturnOrderRequest(StockOperationTestData.NewKey()));
+        using var allowed = await ReturnAsync(warehouse, opened.Order.Header.Id, new ReturnOrderRequest(StockOperationTestData.NewKey()));
 
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);

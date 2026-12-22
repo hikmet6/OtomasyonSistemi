@@ -145,9 +145,9 @@ internal sealed class BranchExportSource(IBranchDirectory branches) : ListExport
         ])];
 }
 
-internal sealed class ReservationExportSource(ReservationService reservations) : IExportSource
+internal sealed class OrderExportSource(CustomerOrderService orders) : IExportSource
 {
-    public string Key => "ayirmalar";
+    public string Key => "siparisler";
 
     public string Title => "Ayırmalar";
 
@@ -168,7 +168,7 @@ internal sealed class ReservationExportSource(ReservationService reservations) :
 
     public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
-        var list = InventoryExport.Checked(await reservations.ListAsync(
+        var list = InventoryExport.Checked(await orders.ListAsync(
             context.Id("branchId"), context.Id("partyId"), context.Text("state"), context.Text("q"), skip, take, cancellationToken));
         return [.. list.Items.Select(r => (IReadOnlyList<object?>)
         [

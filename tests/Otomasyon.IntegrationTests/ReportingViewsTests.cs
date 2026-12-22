@@ -57,7 +57,7 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
         Assert.All(movements.Values, m => Assert.Equal(world.Branch.Id, m.BranchId));
         Assert.Equal((MovementKind.Sale, customer.Id, 1), (movements[sale.MovementId].Kind, movements[sale.MovementId].PartyId, movements[sale.MovementId].LineCount));
         var reserved = movements[reservation.Operation.MovementId];
-        Assert.Equal((DocumentKind.Reservation, reservation.Reservation.Header.Code), (reserved.DocumentKind, reserved.DocumentCode));
+        Assert.Equal((DocumentKind.Reservation, reservation.Order.Header.Code), (reserved.DocumentKind, reserved.DocumentCode));
         var counted = movements[approval.MovementId.Value];
         Assert.Equal((MovementKind.CountAdjustment, DocumentKind.CountSession, count.Header.Code), (counted.Kind, counted.DocumentKind, counted.DocumentCode));
         Assert.Equal((DocumentKind.OpeningImport, importId, (string?)null), (movements[opening.MovementId].DocumentKind, movements[opening.MovementId].DocumentId,
@@ -75,7 +75,7 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
         var moved = lines.Single(l => l.MovementId == move.MovementId);
         Assert.Equal(("AA01", "AA02", 3m), (moved.FromBinCode, moved.ToBinCode, moved.Quantity));
         var put = lines.Single(l => l.MovementId == reservation.Operation.MovementId);
-        Assert.Equal((BinKind.Reserved, DocumentKind.Reservation, reservation.Reservation.Header.Code), (put.ToBinKind, put.ToDocumentKind, put.ToDocumentCode));
+        Assert.Equal((BinKind.Reserved, DocumentKind.Reservation, reservation.Order.Header.Code), (put.ToBinKind, put.ToDocumentKind, put.ToDocumentCode));
         var back = lines.Single(l => l.MovementId == reversal.Posted.MovementId);
         Assert.Equal(("AA01", (string?)null, MovementKind.Reversal, "Yanlış girildi", (decimal?)null),
             (back.FromBinCode, back.ToBinCode, back.Kind, back.Reason, back.UnitPrice));
@@ -88,7 +88,7 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
             (onShelf.InternalCode, onShelf.BrandName, onShelf.CategoryName, onShelf.BaseUnitName, onShelf.Quantity, onShelf.ConditionName, onShelf.UnitCost,
                 onShelf.ReceiptDate));
         var inReserved = balances.Single(b => b.BinKind == BinKind.Reserved);
-        Assert.Equal((DocumentKind.Reservation, reservation.Reservation.Header.Code, 1m), (inReserved.DocumentKind, inReserved.DocumentCode, inReserved.Quantity));
+        Assert.Equal((DocumentKind.Reservation, reservation.Order.Header.Code, 1m), (inReserved.DocumentKind, inReserved.DocumentCode, inReserved.Quantity));
 
         await using var inventory = factory.Services.CreateAsyncScope();
         var quants = inventory.ServiceProvider.GetRequiredService<InventoryDbContext>().StockQuants;

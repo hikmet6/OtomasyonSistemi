@@ -2,7 +2,7 @@
 @attribute [Authorize]
 @inject IInventoryClient Inventory
 @inject IStockOperationsClient Operations
-@inject IReservationsClient Reservations
+@inject IOrdersClient Orders
 @inject IStockClient Stock
 @inject LocationPreference Location
 @inject LiveUpdates Live
@@ -416,8 +416,8 @@ else
         StockOperationResult? written;
         if (action == QuickAction.Reserve)
         {
-            var request = new CreateReservationRequest(null, bin.BranchId, customer?.Id ?? Guid.Empty, null, null, [source]);
-            var result = await Reservations.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
+            var request = new CreateOrderRequest(null, bin.BranchId, customer?.Id ?? Guid.Empty, null, null, [source]);
+            var result = await Orders.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
             written = result.Value?.Operation;
             failure = result.Succeeded ? null : result;
         }

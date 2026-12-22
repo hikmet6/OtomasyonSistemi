@@ -187,7 +187,7 @@ public sealed class ShellLocationTests
         public World()
         {
             Pending = new PendingWork(
-                Fake.Of<IReservationsClient>((_, _) => Task.FromResult<object>(ApiResult<ReservationSummary>.Success(new(0, 0)))),
+                Fake.Of<IOrdersClient>((_, _) => Task.FromResult<object>(ApiResult<OrderSummary>.Success(new(0, 0)))),
                 Fake.Of<ICountsClient>(Counts),
                 Fake.Of<IIdentityAdminClient>(Devices),
                 Fake.Of<IEquivalenceClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),

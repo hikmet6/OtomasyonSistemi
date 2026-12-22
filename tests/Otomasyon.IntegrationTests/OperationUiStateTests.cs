@@ -63,7 +63,7 @@ public sealed class OperationUiStateTests
         Assert.Same(rows[1], DeliverRow.Sent(rows, all: true)[1]);
     }
 
-    private static ReservationLine Line(string code, decimal remaining) =>
+    private static OrderLine Line(string code, decimal remaining) =>
         new(Guid.NewGuid(), code, code, Guid.NewGuid(), "adet", remaining, 0, 0, remaining, null, null);
 
     [Fact]

@@ -36,7 +36,7 @@ public sealed class PendingLiveTests
     {
         live = new LiveUpdates(transport, clock);
         pending = new PendingWork(
-            Fake.Of<IReservationsClient>((_, _) => Answer("reservations", ApiResult<ReservationSummary>.Success(new(1, 1)))),
+            Fake.Of<IOrdersClient>((_, _) => Answer("reservations", ApiResult<OrderSummary>.Success(new(1, 1)))),
             Fake.Of<ICountsClient>((_, _) => Answer("counts", ApiResult<CountSummary>.Success(new(1, 1, 0)))),
             Fake.Of<IIdentityAdminClient>((_, _) => Answer("devices", ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success([]))),
             Fake.Of<IEquivalenceClient>((_, _) => Answer("affixes", ApiResult<IReadOnlyList<UndefinedAffix>>.Success([]))),

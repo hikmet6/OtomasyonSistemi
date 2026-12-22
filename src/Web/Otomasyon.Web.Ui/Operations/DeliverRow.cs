@@ -3,9 +3,9 @@ using Otomasyon.Modules.Inventory.Contracts;
 namespace Otomasyon.Web.Ui.Operations;
 
 /// <summary>One product of the Teslim et dialog (issue 11) as the user fills it: how much goes, and the sale price.</summary>
-public sealed class DeliverRow(ReservationLine line)
+public sealed class DeliverRow(OrderLine line)
 {
-    public ReservationLine Line { get; } = line;
+    public OrderLine Line { get; } = line;
 
     public decimal? Quantity { get; set; } = OperationTexts.Plain(line.Remaining);
 

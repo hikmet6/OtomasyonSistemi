@@ -1,6 +1,7 @@
+@page "/siparisler/{Id:guid}"
 @page "/ayrilanlar/{Id:guid}"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
-@inject IReservationsClient Reservations
+@inject IOrdersClient Orders
 @inject IInventoryClient Inventory
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -9,7 +10,7 @@
 
 <PageTitle>Ayırma @detail?.Header.Code</PageTitle>
 
-<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/ayrilanlar" Class="mb-2">Ayrılanlar</MudButton>
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/siparisler" Class="mb-2">Ayrılanlar</MudButton>
 
 @if (error is not null)
 {
@@ -65,7 +66,7 @@
         <MudAlert Severity="Severity.Warning" Class="mb-2">Bu ayırmanın süresi doldu; mal hâlâ Ayrılanlar'da. Teslim edin, süreyi uzatın ya da iptal edip rafa geri alın.</MudAlert>
     }
 
-    <MudTable Items="shown.Lines" Dense="true" T="ReservationLine" Breakpoint="Breakpoint.Sm" Class="mb-3">
+    <MudTable Items="shown.Lines" Dense="true" T="OrderLine" Breakpoint="Breakpoint.Sm" Class="mb-3">
         <HeaderContent>
             <MudTh>Ürün</MudTh>
             <MudTh>Ayrılan</MudTh>
@@ -92,7 +93,7 @@
                 }
                 @if (auth.User.HasPermission(InventoryPermissions.ReservationsCancel))
                 {
-                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Undo" OnClick="CancelAsync">İptal et ve rafa geri al</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Undo" OnClick="ReturnAsync">İptal et ve rafa geri al</MudButton>
                 }
                 @if (auth.User.HasPermission(InventoryPermissions.ReservationsExtend) && ReservationDates.Extension(header.ExpiresAt, Today) is not null)
                 {
@@ -111,7 +112,7 @@
     [Parameter]
     public Guid Id { get; set; }
 
-    private ReservationDetail? detail;
+    private OrderDetail? detail;
     private string? error;
 
     /// <summary>
@@ -143,7 +144,7 @@
 
     private async Task LoadAsync()
     {
-        var result = await Reservations.GetAsync(Id);
+        var result = await Orders.GetAsync(Id);
         detail = result.Value;
         error = result.Succeeded ? null : result.ErrorText;
     }
@@ -152,7 +153,7 @@
     private async Task ReloadSilentlyAsync()
     {
         var shown = Id;
-        var result = await Reservations.GetAsync(shown);
+        var result = await Orders.GetAsync(shown);
         if (result.Succeeded && shown == Id)
         {
             detail = result.Value;
@@ -161,11 +162,11 @@
         }
     }
 
-    private Task DeliverAsync() => ShowAsync<DeliverReservationDialog>("Teslim et", "Teslim edildi");
+    private Task DeliverAsync() => ShowAsync<DeliverOrderDialog>("Teslim et", "Teslim edildi");
 
-    private Task CancelAsync() => ShowAsync<CancelReservationDialog>("İptal et ve rafa geri al", "Rafa geri alındı");
+    private Task ReturnAsync() => ShowAsync<ReturnOrderDialog>("İptal et ve rafa geri al", "Rafa geri alındı");
 
-    private Task AddAsync() => ShowAsync<AddReservationLinesDialog>("Ürün ekle", "Ayırmaya eklendi");
+    private Task AddAsync() => ShowAsync<AddOrderLinesDialog>("Ürün ekle", "Ayırmaya eklendi");
 
     /// <summary>
     /// Opens an action's dialog; a dialog closed without a result reloads the reservation, since a refusal in it may have
@@ -173,10 +174,10 @@
     /// </summary>
     private async Task ShowAsync<TDialog>(string title, string done) where TDialog : IComponent
     {
-        var dialog = await Dialogs.ShowAsync<TDialog>(title, new DialogParameters { ["Reservation"] = detail }, options);
-        if (await dialog.Result is { Canceled: false, Data: ReservationOperationResult result })
+        var dialog = await Dialogs.ShowAsync<TDialog>(title, new DialogParameters { ["Order"] = detail }, options);
+        if (await dialog.Result is { Canceled: false, Data: OrderOperationResult result })
         {
-            detail = result.Reservation;
+            detail = result.Order;
             Snackbar.Add(result.Operation.AlreadyPosted ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", Severity.Success);
         }
         else
@@ -187,9 +188,9 @@
 
     private async Task ExtendAsync()
     {
-        var dialog = await Dialogs.ShowAsync<ExtendReservationDialog>("Süre uzat", new DialogParameters { ["Reservation"] = detail },
+        var dialog = await Dialogs.ShowAsync<ExtendOrderDialog>("Süre uzat", new DialogParameters { ["Order"] = detail },
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
-        if (await dialog.Result is { Canceled: false, Data: ReservationDetail extended })
+        if (await dialog.Result is { Canceled: false, Data: OrderDetail extended })
         {
             detail = extended;
             Snackbar.Add($"Son gün {OperationTexts.Date(extended.Header.ExpiresAt)} oldu.", Severity.Success);

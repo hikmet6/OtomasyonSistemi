@@ -54,10 +54,10 @@ public static class PendingTexts
 /// The reads one refresh shares between its sources: each endpoint is called at most once, and only when a source the user
 /// may see needs it. <see cref="BranchId"/> is the top bar's location; null asks every location the user can see.
 /// </summary>
-public sealed class PendingReads(IReservationsClient reservations, ICountsClient counts, IIdentityAdminClient identity,
+public sealed class PendingReads(IOrdersClient reservations, ICountsClient counts, IIdentityAdminClient identity,
     IEquivalenceClient equivalence, IReceiptsClient receipts, IPutawayClient putaway, Guid? branchId)
 {
-    private Task<ApiResult<ReservationSummary>>? reservationSummary;
+    private Task<ApiResult<OrderSummary>>? reservationSummary;
     private Task<ApiResult<CountSummary>>? countSummary;
     private Task<ApiResult<IReadOnlyList<RegisteredDeviceSummary>>>? devices;
     private Task<ApiResult<IReadOnlyList<UndefinedAffix>>>? affixes;
@@ -66,7 +66,7 @@ public sealed class PendingReads(IReservationsClient reservations, ICountsClient
 
     public Guid? BranchId => branchId;
 
-    public Task<ApiResult<ReservationSummary>> ReservationSummary() => reservationSummary ??= reservations.GetSummaryAsync(branchId);
+    public Task<ApiResult<OrderSummary>> OrderSummary() => reservationSummary ??= reservations.GetSummaryAsync(branchId);
 
     public Task<ApiResult<CountSummary>> CountSummary() => countSummary ??= counts.GetSummaryAsync(branchId);
 
@@ -92,7 +92,7 @@ public sealed class PendingWork
     /// <summary>The most rows the undefined-affix list returns (EquivalenceRules.ListCount); a full page reads "500+".</summary>
     public const int UndefinedAffixCap = 500;
 
-    private readonly IReservationsClient reservations;
+    private readonly IOrdersClient reservations;
     private readonly ICountsClient counts;
     private readonly IIdentityAdminClient identity;
     private readonly IEquivalenceClient equivalence;
@@ -104,7 +104,7 @@ public sealed class PendingWork
     private Guid? runningBranch;
 
     public PendingWork(
-        IReservationsClient reservations, ICountsClient counts, IIdentityAdminClient identity, IEquivalenceClient equivalence, IReceiptsClient receipts,
+        IOrdersClient reservations, ICountsClient counts, IIdentityAdminClient identity, IEquivalenceClient equivalence, IReceiptsClient receipts,
         IPutawayClient putaway)
     {
         this.receipts = receipts;
@@ -122,7 +122,7 @@ public sealed class PendingWork
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.PendingApproval, s.LocksEntry && s.PendingApproval > 0,
                 s.LocksEntry ? PendingTexts.LocksShelves : null))),
         new("ayirma-suresi-dolan", "Süresi dolan ayırma", [InventoryPermissions.ReservationsView], PendingRoutes.ExpiredReservations,
-            false, async reads => Map(await reads.ReservationSummary(), s => new PendingCount(s.Expired))),
+            false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.Expired))),
         new("mal-kabul-kontrol", "Kontrol bekleyen mal kabul", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform],
             PendingRoutes.AwaitingReceipts, false, async reads => Map(await reads.ReceiptSummary(), s => new PendingCount(s.AwaitingControl))),
         new("uyusmazlik-acik", "Açık uyuşmazlık", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingApprove],
@@ -286,7 +286,7 @@ public sealed class PendingWork
 /// <summary>The addresses Bekleyen İşler links to: the screens open at the tab or state of the row.</summary>
 public static class PendingRoutes
 {
-    public const string ExpiredReservations = "/ayrilanlar?durum=suresi-dolan";
+    public const string ExpiredReservations = "/siparisler?durum=suresi-dolan";
 
     public const string CountApproval = "/sayim?sekme=onay";
 

@@ -145,17 +145,17 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         var http = world.Admin;
 
         var opened = await http.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 3)));
-        var id = opened.Reservation.Header.Id;
+        var id = opened.Order.Header.Id;
         await listener.WaitForAsync(Of(LiveTopic.Reservations, id));
         await listener.WaitForNewAsync(Of(LiveTopic.Reservations, id), () => Ok(http.PostAsJsonAsync(
-            $"/api/reservations/{id}/lines", new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 2)]), Ct)));
+            $"/api/orders/{id}/lines", new AddOrderLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 2)]), Ct)));
         await listener.WaitForNewAsync(Of(LiveTopic.Reservations, id), () => Ok(http.PostAsJsonAsync(
-            $"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(30)), Ct)));
+            $"/api/orders/{id}/extend", new ExtendOrderRequest(Today.AddDays(30)), Ct)));
         var stockBefore = listener.Received.Count(s => s.Topic == LiveTopic.Stock && s.TouchesProduct(product.Id));
         await listener.WaitForNewAsync(Of(LiveTopic.Reservations, id), () => Ok(http.PostAsJsonAsync(
-            $"/api/reservations/{id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 1)]), Ct)));
+            $"/api/orders/{id}/deliver", new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 1)]), Ct)));
         await listener.WaitForNewAsync(Of(LiveTopic.Reservations, id), () => Ok(http.PostAsJsonAsync(
-            $"/api/reservations/{id}/cancel", new CancelReservationRequest(StockOperationTestData.NewKey()), Ct)));
+            $"/api/orders/{id}/return", new ReturnOrderRequest(StockOperationTestData.NewKey()), Ct)));
         await Task.Delay(LiveListener.Quiet, Ct);
 
         Assert.True(listener.Received.Count(s => s.Topic == LiveTopic.Stock && s.TouchesProduct(product.Id)) >= stockBefore + 1);
@@ -169,8 +169,8 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         var product = await world.BearingAsync();
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "A-01", 5);
-        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Reservation.Header.Id;
-        using (var deliver = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey()), Ct))
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Order.Header.Id;
+        using (var deliver = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver", new DeliverOrderRequest(StockOperationTestData.NewKey()), Ct))
         {
             Assert.Equal(HttpStatusCode.OK, deliver.StatusCode);
         }
@@ -191,7 +191,7 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         var product = await world.BearingAsync();
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "A-01", 10);
-        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)))).Reservation.Header.Id;
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)))).Order.Header.Id;
         var readerUser = await LiveDevices.CreateUserAsync(admin, "canli.okur", LiveDevices.Grant(InventoryPermissions.ReservationsView), LiveDevices.Grant(InventoryPermissions.CountsView));
         await LiveDevices.SetBranchesAsync(admin, readerUser.Id, world.Branch.Id);
         var (readerBrowser, _) = await LiveDevices.SignedInOnNewDeviceAsync(factory, admin, "canli.okur");
@@ -199,11 +199,11 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         using var stranger = factory.CreateClient();
         await using var listener = await LiveListener.ConnectAsync(factory, admin);
 
-        using var past = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(-1)), Ct);
-        using var forbidden = await reader.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(9)));
-        using var unauthorized = await stranger.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(9)), Ct);
+        using var past = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/extend", new ExtendOrderRequest(Today.AddDays(-1)), Ct);
+        using var forbidden = await reader.PostAsJsonAsync($"/api/orders/{id}/extend", new ExtendOrderRequest(Today.AddDays(9)));
+        using var unauthorized = await stranger.PostAsJsonAsync($"/api/orders/{id}/extend", new ExtendOrderRequest(Today.AddDays(9)), Ct);
         using var badCount = await world.Admin.StartCountAsync(Guid.NewGuid());
-        using var read = await world.Admin.GetAsync($"/api/reservations/{id}", Ct);
+        using var read = await world.Admin.GetAsync($"/api/orders/{id}", Ct);
         using var list = await world.Admin.GetAsync("/api/counts", Ct);
 
         Assert.Equal(

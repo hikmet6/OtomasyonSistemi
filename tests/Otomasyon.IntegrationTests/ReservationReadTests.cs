@@ -17,12 +17,12 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
     private async Task MoveLastDayAsync(Guid id, int days)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().Reservations.Where(r => r.Id == id)
+        await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().CustomerOrders.Where(r => r.Id == id)
             .ExecuteUpdateAsync(set => set.SetProperty(r => r.ExpiresAt, r => r.ExpiresAt.AddDays(days)), Ct);
     }
 
-    private static async Task<ReservationList> ListAsync(HttpClient client, string query) =>
-        (await client.GetFromJsonAsync<ReservationList>("/api/reservations" + query, Ct))!;
+    private static async Task<OrderList> ListAsync(HttpClient client, string query) =>
+        (await client.GetFromJsonAsync<OrderList>("/api/orders" + query, Ct))!;
 
     [Fact]
     public async Task The_list_filters_by_state_and_customer_and_puts_the_expired_first()
@@ -32,8 +32,8 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         var other = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "AA01", 20);
-        async Task<ReservationListItem> OpenAsync(Guid party, decimal quantity) =>
-            (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, party, new OperationLine(product.Id, quantity)))).Reservation.Header;
+        async Task<OrderListItem> OpenAsync(Guid party, decimal quantity) =>
+            (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, party, new OperationLine(product.Id, quantity)))).Order.Header;
         var fresh = await OpenAsync(customer.Id, 1);
         var late = await OpenAsync(customer.Id, 1);
         var done = await OpenAsync(customer.Id, 2);
@@ -69,14 +69,14 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "AA01", 10);
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 6)));
-        var document = new DocumentRef(DocumentKind.Reservation, opened.Reservation.Header.Id);
+        var document = new DocumentRef(DocumentKind.Reservation, opened.Order.Header.Id);
         await world.PostedAsync(new PostingRequest(MovementKind.Deliver,
             [new PostingLine(product.Id, 2, From: new StockSource(world.Branch.Id, Document: document))], PartyId: customer.Id, Document: document));
         await world.PostedAsync(new PostingRequest(MovementKind.Unreserve,
             [new PostingLine(product.Id, 1, From: new StockSource(world.Branch.Id, Document: document), To: new StockTarget(world.Bin("AA02").Id))],
             PartyId: customer.Id, Document: document));
 
-        var detail = await world.Admin.ReservationAsync(opened.Reservation.Header.Id);
+        var detail = await world.Admin.ReservationAsync(opened.Order.Header.Id);
 
         var line = Assert.Single(detail.Lines);
         Assert.Equal((6m, 2m, 1m, 3m), (line.Reserved, line.Delivered, line.Returned, line.Remaining));
@@ -92,7 +92,7 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "AA01", 10);
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 4)));
-        var id = opened.Reservation.Header.Id;
+        var id = opened.Order.Header.Id;
         var document = new DocumentRef(DocumentKind.Reservation, id);
         var delivery = await world.PostedAsync(new PostingRequest(MovementKind.Deliver,
             [new PostingLine(product.Id, 4, From: new StockSource(world.Branch.Id, Document: document))], PartyId: customer.Id, Document: document));
@@ -117,9 +117,9 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "AA01", 10);
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)));
-        var id = opened.Reservation.Header.Id;
+        var id = opened.Order.Header.Id;
         var document = new DocumentRef(DocumentKind.Reservation, id);
-        using (var extended = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(opened.Reservation.Header.ExpiresAt.AddDays(1)), Ct))
+        using (var extended = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/extend", new ExtendOrderRequest(opened.Order.Header.ExpiresAt.AddDays(1)), Ct))
         {
             extended.EnsureSuccessStatusCode();
         }
@@ -140,10 +140,10 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         Assert.Contains(id, (await ListAsync(world.Admin, $"?branchId={world.Branch.Id}")).Items.Select(i => i.Id));
     }
 
-    private async Task<Reservation> RowAsync(Guid id)
+    private async Task<CustomerOrder> RowAsync(Guid id)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().Reservations.AsNoTracking().SingleAsync(r => r.Id == id, Ct);
+        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().CustomerOrders.AsNoTracking().SingleAsync(r => r.Id == id, Ct);
     }
 
     [Fact]
@@ -187,11 +187,11 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         using var stranger = await world.OperatorAsync([InventoryPermissions.StockView]);
 
         var list = await ListAsync(clerk, $"?partyId={customer.Id}");
-        using var detail = await clerk.GetAsync($"/api/reservations/{unseen.Reservation.Header.Id}", Ct);
-        using var other = await clerk.GetAsync($"/api/reservations?branchId={hidden.Branch.Id}", Ct);
-        using var refused = await stranger.GetAsync("/api/reservations", Ct);
+        using var detail = await clerk.GetAsync($"/api/orders/{unseen.Order.Header.Id}", Ct);
+        using var other = await clerk.GetAsync($"/api/orders?branchId={hidden.Branch.Id}", Ct);
+        using var refused = await stranger.GetAsync("/api/orders", Ct);
 
-        Assert.Equal(seen.Reservation.Header.Id, Assert.Single(list.Items).Id);
+        Assert.Equal(seen.Order.Header.Id, Assert.Single(list.Items).Id);
         Assert.Equal(HttpStatusCode.Forbidden, detail.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
@@ -206,11 +206,11 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         await world.ReceiveAsync(product.Id, "AA01", 10);
         var first = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)));
         await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)));
-        await MoveLastDayAsync(first.Reservation.Header.Id, -8);
+        await MoveLastDayAsync(first.Order.Header.Id, -8);
 
-        var summary = (await world.Admin.GetFromJsonAsync<ReservationSummary>($"/api/reservations/summary?branchId={world.Branch.Id}", Ct))!;
+        var summary = (await world.Admin.GetFromJsonAsync<OrderSummary>($"/api/orders/summary?branchId={world.Branch.Id}", Ct))!;
 
-        Assert.Equal(new ReservationSummary(2, 1), summary);
+        Assert.Equal(new OrderSummary(2, 1), summary);
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         var product = await world.BearingAsync();
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "AA01", 10);
-        var emptied = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Reservation.Header.Id;
+        var emptied = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Order.Header.Id;
         await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)));
         var document = new DocumentRef(DocumentKind.Reservation, emptied);
 
@@ -228,9 +228,9 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         // reads this summary, so it closes the emptied row before counting (review 11 fix round, R8).
         await world.PostedAsync(new PostingRequest(MovementKind.Deliver,
             [new PostingLine(product.Id, 2, From: new StockSource(world.Branch.Id, Document: document))], PartyId: customer.Id, Document: document));
-        var summary = (await world.Admin.GetFromJsonAsync<ReservationSummary>($"/api/reservations/summary?branchId={world.Branch.Id}", Ct))!;
+        var summary = (await world.Admin.GetFromJsonAsync<OrderSummary>($"/api/orders/summary?branchId={world.Branch.Id}", Ct))!;
 
-        Assert.Equal(new ReservationSummary(1, 0), summary);
+        Assert.Equal(new OrderSummary(1, 0), summary);
         Assert.NotNull((await RowAsync(emptied)).ClosedAt);
     }
 }

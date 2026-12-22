@@ -1,4 +1,4 @@
-@inject IReservationsClient Reservations
+@inject IOrdersClient Orders
 
 @* İptal et ve rafa geri al (issue 11): per product how much goes back and to which shelf; empty is the suggested shelf
    (where the goods were last taken from; Gelenler when it is passive). *@
@@ -16,7 +16,7 @@
                                          Error="@(LineError(index, "quantity") is not null)" ErrorText="@LineError(index, "quantity")" />
                     </MudItem>
                     <MudItem xs="12" sm="7">
-                        <BinPicker @bind-Value="row.ToBin" BranchId="Reservation.Header.BranchId" BranchCode="@Reservation.Header.BranchCode" Label="Raf"
+                        <BinPicker @bind-Value="row.ToBin" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Label="Raf"
                                    HelperText="@($"Boş bırakılırsa önerilen raf: {row.Line.SuggestedReturnBinCode ?? "yok"}")"
                                    Error="@LineError(index, "toBinId")" />
                     </MudItem>
@@ -40,7 +40,7 @@
     private IMudDialogInstance MudDialog { get; set; } = default!;
 
     [Parameter]
-    public ReservationDetail Reservation { get; set; } = null!;
+    public OrderDetail Order { get; set; } = null!;
 
     private readonly IdempotencyKeyHolder keys = new();
     private List<Row> rows = [];
@@ -48,16 +48,16 @@
     private ApiResult? failure;
     private bool busy;
 
-    private sealed class Row(ReservationLine line)
+    private sealed class Row(OrderLine line)
     {
-        public ReservationLine Line { get; } = line;
+        public OrderLine Line { get; } = line;
 
         public decimal? Quantity { get; set; } = OperationTexts.Plain(line.Remaining);
 
         public BinInfo? ToBin { get; set; }
     }
 
-    protected override void OnInitialized() => rows = [.. Reservation.Lines.Where(l => l.Remaining > 0).Select(l => new Row(l))];
+    protected override void OnInitialized() => rows = [.. Order.Lines.Where(l => l.Remaining > 0).Select(l => new Row(l))];
 
     private List<Row> Sent => [.. rows.Where(r => r.Quantity is > 0)];
 
@@ -78,11 +78,11 @@
         }
 
         sent = Sent;
-        var request = new CancelReservationRequest(
+        var request = new ReturnOrderRequest(
             null, [.. sent.Select(r => new ReturnLine(r.Line.ProductId, r.Quantity ?? 0, r.ToBin?.Id))], string.IsNullOrWhiteSpace(note) ? null : note.Trim());
         busy = true;
         failure = null;
-        var result = await Reservations.CancelAsync(Reservation.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        var result = await Orders.ReturnAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
         if (result.Succeeded)
         {

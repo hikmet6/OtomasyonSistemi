@@ -5,10 +5,10 @@ namespace Otomasyon.Modules.Inventory.Persistence;
 
 /// <summary>
 /// A reservation (Ayırma, issue 11, ADR 0009): a thin header over the ledger. Its lines are the movements that name it
-/// (<c>DocumentRef(Reservation, Id)</c>), and what is left is its balance in Ayrılanlar; nothing here is counted twice.
+/// (<c>DocumentRef(DocumentKind.Reservation, Id)</c>), and what is left is its balance in Ayrılanlar; nothing here is counted twice.
 /// <see cref="Id"/> is made from the form's key (<c>ReservationRules.IdFor</c>), not a Guid v7.
 /// </summary>
-internal sealed class Reservation : IAuditable
+internal sealed class CustomerOrder : IAuditable
 {
     public Guid Id { get; set; }
 

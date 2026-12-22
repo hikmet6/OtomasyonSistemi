@@ -31,7 +31,7 @@ internal static partial class LiveFilters
         http.Request.RouteValues.TryGetValue("id", out var id) && Guid.TryParse(id?.ToString(), out var routed) ? routed
         : result switch
         {
-            IValueHttpResult { Value: ReservationOperationResult opened } => opened.Reservation.Header.Id,
+            IValueHttpResult { Value: OrderOperationResult opened } => opened.Order.Header.Id,
             IValueHttpResult { Value: CountDetail started } => started.Header.Id,
             IValueHttpResult { Value: ReceiptDetail opened } => opened.Id,
             IValueHttpResult { Value: PutawayDetail list } => list.Header.Id,

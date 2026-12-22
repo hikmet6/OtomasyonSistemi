@@ -16,10 +16,10 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
 
     private static DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul")).DateTime);
 
-    private async Task<List<Reservation>> RowsAsync(Guid partyId)
+    private async Task<List<CustomerOrder>> RowsAsync(Guid partyId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().Reservations.AsNoTracking().Where(r => r.PartyId == partyId).ToListAsync(Ct);
+        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().CustomerOrders.AsNoTracking().Where(r => r.PartyId == partyId).ToListAsync(Ct);
     }
 
     [Fact]
@@ -35,11 +35,11 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         var result = await StockOperationTestData.ReservationResultAsync(response);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var header = result.Reservation.Header;
+        var header = result.Order.Header;
         Assert.Matches("^AYR-[0-9]{6}$", header.Code);
         Assert.Equal((customer.Id, customer.Code, world.Branch.Code, Today.AddDays(7)), (header.PartyId, header.PartyCode, header.BranchCode, header.ExpiresAt));
         Assert.Equal((true, false, 1, "Cuma gelecek"), (header.IsOpen, header.IsExpired, header.ProductCount, header.Note));
-        var line = Assert.Single(result.Reservation.Lines);
+        var line = Assert.Single(result.Order.Lines);
         Assert.Equal((3m, 0m, 0m, 3m), (line.Reserved, line.Delivered, line.Returned, line.Remaining));
         Assert.Equal((world.Bin("AA01").Id, "AA01"), (line.SuggestedReturnBinId!.Value, line.SuggestedReturnBinCode));
         Assert.Equal(world.Piece.Name, line.BaseUnitName);
@@ -87,7 +87,7 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "AA01", 10);
         var seller = await world.OperatorAsync([InventoryPermissions.ReservationsCreate, InventoryPermissions.StockView]);
-        CreateReservationRequest Until(int days) =>
+        CreateOrderRequest Until(int days) =>
             StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)) with { ExpiresAt = Today.AddDays(days) };
 
         using var week = await seller.ReserveAsync(Until(ReservationRules.DefaultDays));
@@ -100,9 +100,9 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(HttpStatusCode.Created, month.StatusCode);
         Assert.Equal(("expiresAt", ReservationRules.TooFarMessage), await StockOperationTestData.FieldErrorAsync(tooFar));
 
-        var id = (await StockOperationTestData.ReservationResultAsync(month)).Reservation.Header.Id;
+        var id = (await StockOperationTestData.ReservationResultAsync(month)).Order.Header.Id;
         using var extended = await world.Admin.PostAsJsonAsync(
-            $"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(ReservationRules.MaxDays + 1)), Ct);
+            $"/api/orders/{id}/extend", new ExtendOrderRequest(Today.AddDays(ReservationRules.MaxDays + 1)), Ct);
         Assert.Equal(("expiresAt", ReservationRules.TooFarMessage), await StockOperationTestData.FieldErrorAsync(extended));
         Assert.Equal(2, (await RowsAsync(customer.Id)).Count);
     }
@@ -138,15 +138,15 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
 
         Assert.Equal(HttpStatusCode.OK, againResponse.StatusCode);
         Assert.True(again.Operation.AlreadyPosted);
-        Assert.Equal((first.Reservation.Header.Id, first.Reservation.Header.Code, first.Operation.MovementId),
-            (again.Reservation.Header.Id, again.Reservation.Header.Code, again.Operation.MovementId));
+        Assert.Equal((first.Order.Header.Id, first.Order.Header.Code, first.Operation.MovementId),
+            (again.Order.Header.Id, again.Order.Header.Code, again.Operation.MovementId));
         Assert.Single(await RowsAsync(customer.Id));
         Assert.Equal(8m, await world.QuantityAsync(product.Id, "AA01"));
 
         // The last day is part of the form: the same key with another day is another form (review 11, N1).
         using var otherDay = await world.Admin.ReserveAsync(request with { ExpiresAt = Today.AddDays(3) });
         Assert.Equal(HttpStatusCode.Conflict, otherDay.StatusCode);
-        Assert.Equal(first.Reservation.Header.ExpiresAt, (await world.Admin.ReservationAsync(first.Reservation.Header.Id)).Header.ExpiresAt);
+        Assert.Equal(first.Order.Header.ExpiresAt, (await world.Admin.ReservationAsync(first.Order.Header.Id)).Header.ExpiresAt);
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         var many = await StartLine.RunAsync(16, _ => world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1))));
         var repeated = await StartLine.RunAsync(16, _ => world.Admin.ReservedAsync(same));
 
-        Assert.Equal(16, many.Select(r => r.Reservation.Header.Code).Distinct().Count());
+        Assert.Equal(16, many.Select(r => r.Order.Header.Code).Distinct().Count());
         Assert.Equal(16, (await RowsAsync(customer.Id)).Count);
         Assert.Single(repeated.Select(r => r.Operation.MovementId).Distinct());
         Assert.Single(await RowsAsync(twin.Id));
@@ -180,12 +180,12 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         await world.ReceiveAsync(first.Id, "AA01", 5);
         await world.ReceiveAsync(second.Id, "AA01", 5);
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(first.Id, 2)));
-        var id = opened.Reservation.Header.Id;
+        var id = opened.Order.Header.Id;
 
         using var addResponse = await world.Admin.PostAsJsonAsync(
-            $"/api/reservations/{id}/lines", new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(second.Id, 2)]), Ct);
+            $"/api/orders/{id}/lines", new AddOrderLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(second.Id, 2)]), Ct);
         var added = await StockOperationTestData.ReservationResultAsync(addResponse);
-        Assert.Equal(2, added.Reservation.Header.ProductCount);
+        Assert.Equal(2, added.Order.Header.ProductCount);
         Assert.Equal(added.Operation.MovementId, (await world.MovementAsync(added.Operation.MovementId)).Id);
 
         var document = new DocumentRef(DocumentKind.Reservation, id);
@@ -196,9 +196,9 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         }
 
         using var late = await world.Admin.PostAsJsonAsync(
-            $"/api/reservations/{id}/lines", new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(first.Id, 1)]), Ct);
+            $"/api/orders/{id}/lines", new AddOrderLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(first.Id, 1)]), Ct);
         using var unknown = await world.Admin.PostAsJsonAsync(
-            $"/api/reservations/{Guid.NewGuid()}/lines", new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(first.Id, 1)]), Ct);
+            $"/api/orders/{Guid.NewGuid()}/lines", new AddOrderLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(first.Id, 1)]), Ct);
 
         Assert.Equal(("reservation", ReservationRules.ClosedMessage), await StockOperationTestData.FieldErrorAsync(late));
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);

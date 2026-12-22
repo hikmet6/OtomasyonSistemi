@@ -1,4 +1,4 @@
-@inject IReservationsClient Reservations
+@inject IOrdersClient Orders
 
 @* Süre uzat (issue 11): the last day moves only forward; a note written here replaces the reservation's note. *@
 <MudDialog>
@@ -23,7 +23,7 @@
     private IMudDialogInstance MudDialog { get; set; } = default!;
 
     [Parameter]
-    public ReservationDetail Reservation { get; set; } = null!;
+    public OrderDetail Order { get; set; } = null!;
 
     private DateTime? date;
 
@@ -41,7 +41,7 @@
     {
         // The detail page offers Süre uzat only while a day is left to choose; the suggestion never lies past the latest.
         var today = ReservationDates.Today(DateTimeOffset.UtcNow);
-        var (first, last, suggested) = ReservationDates.Extension(Reservation.Header.ExpiresAt, today) ?? (today, today, today);
+        var (first, last, suggested) = ReservationDates.Extension(Order.Header.ExpiresAt, today) ?? (today, today, today);
         (earliest, latest, date) = (ReservationDates.Picker(first), ReservationDates.Picker(last), ReservationDates.Picker(suggested));
     }
 
@@ -54,8 +54,8 @@
 
         busy = true;
         failure = null;
-        var result = await Reservations.ExtendAsync(
-            Reservation.Header.Id, new ExtendReservationRequest(DateOnly.FromDateTime(day), string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
+        var result = await Orders.ExtendAsync(
+            Order.Header.Id, new ExtendOrderRequest(DateOnly.FromDateTime(day), string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
         busy = false;
         if (result.Succeeded)
         {

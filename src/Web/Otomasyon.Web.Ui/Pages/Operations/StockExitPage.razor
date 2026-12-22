@@ -2,7 +2,7 @@
 @attribute [Authorize]
 @inject IInventoryClient Inventory
 @inject IStockOperationsClient Operations
-@inject IReservationsClient Reservations
+@inject IOrdersClient Orders
 @inject IStockClient Stock
 @inject LocationPreference Location
 @inject NavigationManager Navigation
@@ -42,7 +42,7 @@ else
         <OperationResultPanel Summary="@summary" AlreadyPosted="done.AlreadyPosted" OnNew="NewForm" SearchText="@searchText">
             @if (reservationId is { } opened)
             {
-                <MudButton Variant="Variant.Outlined" Href="@($"/ayrilanlar/{opened}")" StartIcon="@Icons.Material.Filled.BookmarkAdded">Ayırmayı aç</MudButton>
+                <MudButton Variant="Variant.Outlined" Href="@($"/siparisler/{opened}")" StartIcon="@Icons.Material.Filled.BookmarkAdded">Ayırmayı aç</MudButton>
             }
         </OperationResultPanel>
     }
@@ -381,10 +381,10 @@ else
         var trimmed = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         if (tab == ExitTab.Reserve)
         {
-            var request = new CreateReservationRequest(
+            var request = new CreateOrderRequest(
                 null, branch.BranchId, customer?.Id ?? Guid.Empty, expiresAt is { } day ? DateOnly.FromDateTime(day) : null, trimmed,
                 [.. lines.Select(l => l.ToReserveLine())]);
-            var result = await Reservations.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
+            var result = await Orders.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
             busy = false;
             if (!result.Succeeded)
             {
@@ -393,8 +393,8 @@ else
             }
 
             Saved(result.Value!.Operation);
-            reservationId = result.Value.Reservation.Header.Id;
-            summary = $"{result.Value.Reservation.Header.Code} · {summary}";
+            reservationId = result.Value.Order.Header.Id;
+            summary = $"{result.Value.Order.Header.Code} · {summary}";
             return;
         }
 

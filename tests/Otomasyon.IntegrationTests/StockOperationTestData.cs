@@ -59,27 +59,27 @@ internal static class StockOperationTestData
     }
 
     /// <summary>A reservation form at the world's location, for the customer, open for the default week.</summary>
-    public static CreateReservationRequest Reservation(StockWorld world, Guid customerId, params OperationLine[] lines) =>
+    public static CreateOrderRequest Reservation(StockWorld world, Guid customerId, params OperationLine[] lines) =>
         new(NewKey(), world.Branch.Id, customerId, null, null, lines);
 
-    public static Task<HttpResponseMessage> ReserveAsync(this HttpClient client, CreateReservationRequest request) =>
-        client.PostAsJsonAsync("/api/reservations", request, Ct);
+    public static Task<HttpResponseMessage> ReserveAsync(this HttpClient client, CreateOrderRequest request) =>
+        client.PostAsJsonAsync("/api/orders", request, Ct);
 
     /// <summary>Opens a reservation and fails the test unless it was written (201) or answered again (200).</summary>
-    public static async Task<ReservationOperationResult> ReservedAsync(this HttpClient client, CreateReservationRequest request)
+    public static async Task<OrderOperationResult> ReservedAsync(this HttpClient client, CreateOrderRequest request)
     {
         using var response = await client.ReserveAsync(request);
         return await ReservationResultAsync(response);
     }
 
     /// <summary>The answer of a reservation operation; fails the test unless it succeeded.</summary>
-    public static async Task<ReservationOperationResult> ReservationResultAsync(HttpResponseMessage response)
+    public static async Task<OrderOperationResult> ReservationResultAsync(HttpResponseMessage response)
     {
         var text = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}: {text}");
-        return JsonSerializer.Deserialize<ReservationOperationResult>(text, JsonSerializerOptions.Web)!;
+        return JsonSerializer.Deserialize<OrderOperationResult>(text, JsonSerializerOptions.Web)!;
     }
 
-    public static async Task<ReservationDetail> ReservationAsync(this HttpClient client, Guid id) =>
-        (await client.GetFromJsonAsync<ReservationDetail>($"/api/reservations/{id}", Ct))!;
+    public static async Task<OrderDetail> ReservationAsync(this HttpClient client, Guid id) =>
+        (await client.GetFromJsonAsync<OrderDetail>($"/api/orders/{id}", Ct))!;
 }

@@ -18,10 +18,10 @@ public sealed class ReservationAtomicityTests(OtomasyonApiFactory factory) : ICl
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<List<Reservation>> RowsAsync(Guid partyId)
+    private async Task<List<CustomerOrder>> RowsAsync(Guid partyId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().Reservations.AsNoTracking().Where(r => r.PartyId == partyId).ToListAsync(Ct);
+        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().CustomerOrders.AsNoTracking().Where(r => r.PartyId == partyId).ToListAsync(Ct);
     }
 
     /// <summary>A trigger that runs <paramref name="body"/> when a ledger line of the product is written, inside the posting's transaction.</summary>
@@ -50,7 +50,7 @@ public sealed class ReservationAtomicityTests(OtomasyonApiFactory factory) : ICl
         await using (await TriggerAsync(product.Id, "THROW 50000, 'test failure', 1;"))
         {
             await Assert.ThrowsAnyAsync<Exception>(() =>
-                AsUser.RunAsync(factory, world.AdminId, sp => sp.GetRequiredService<ReservationService>().CreateAsync(request, Ct)));
+                AsUser.RunAsync(factory, world.AdminId, sp => sp.GetRequiredService<CustomerOrderService>().CreateAsync(request, Ct)));
         }
 
         Assert.Empty(await RowsAsync(customer.Id));
@@ -58,7 +58,7 @@ public sealed class ReservationAtomicityTests(OtomasyonApiFactory factory) : ICl
 
         // The same form, sent again once the fault is gone, opens the reservation in full.
         var opened = await world.Admin.ReservedAsync(request);
-        Assert.Equal(2m, Assert.Single(opened.Reservation.Lines).Remaining);
+        Assert.Equal(2m, Assert.Single(opened.Order.Lines).Remaining);
         Assert.Single(await RowsAsync(customer.Id));
         await world.AssertLedgerMatchesBalancesAsync(product.Id);
     }
@@ -77,7 +77,7 @@ public sealed class ReservationAtomicityTests(OtomasyonApiFactory factory) : ICl
             using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
             cancel.CancelAfter(TimeSpan.FromMilliseconds(700));
             await Assert.ThrowsAnyAsync<Exception>(() =>
-                AsUser.RunAsync(factory, world.AdminId, sp => sp.GetRequiredService<ReservationService>().CreateAsync(request, cancel.Token)));
+                AsUser.RunAsync(factory, world.AdminId, sp => sp.GetRequiredService<CustomerOrderService>().CreateAsync(request, cancel.Token)));
         }
 
         Assert.Empty(await RowsAsync(customer.Id));
@@ -103,7 +103,7 @@ public sealed class ReservationAtomicityTests(OtomasyonApiFactory factory) : ICl
 
         var after = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)));
 
-        Assert.Equal(Number(before.Reservation.Header.Code) + 1, Number(after.Reservation.Header.Code));
+        Assert.Equal(Number(before.Order.Header.Code) + 1, Number(after.Order.Header.Code));
         Assert.Equal(2, (await RowsAsync(customer.Id)).Count);
         Assert.Equal(8m, await world.QuantityAsync(product.Id, "AA01"));
     }
@@ -119,8 +119,8 @@ public sealed class ReservationAtomicityTests(OtomasyonApiFactory factory) : ICl
             var product = await world.BearingAsync();
             await world.ReceiveAsync(product.Id, "AA01", 1);
             var key = StockOperationTestData.NewKey();
-            var failing = new CreateReservationRequest(key, world.Branch.Id, first.Id, null, null, [new OperationLine(product.Id, 5)]);
-            var passing = new CreateReservationRequest(key, world.Branch.Id, second.Id, null, null, [new OperationLine(product.Id, 1)]);
+            var failing = new CreateOrderRequest(key, world.Branch.Id, first.Id, null, null, [new OperationLine(product.Id, 5)]);
+            var passing = new CreateOrderRequest(key, world.Branch.Id, second.Id, null, null, [new OperationLine(product.Id, 1)]);
 
             var statuses = await StartLine.RunAsync(2, async i =>
             {
@@ -132,7 +132,7 @@ public sealed class ReservationAtomicityTests(OtomasyonApiFactory factory) : ICl
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
             var id = ReservationRules.IdFor(await CompanyIdAsync(db), key);
-            var header = await db.Reservations.AsNoTracking().SingleAsync(r => r.Id == id, Ct);
+            var header = await db.CustomerOrders.AsNoTracking().SingleAsync(r => r.Id == id, Ct);
             var movement = await db.StockMovements.AsNoTracking().SingleAsync(m => m.DocumentKind == DocumentKind.Reservation && m.DocumentId == id, Ct);
             Assert.Equal((second.Id, (Guid?)second.Id), (header.PartyId, movement.PartyId));
             await world.AssertLedgerMatchesBalancesAsync(product.Id);

@@ -26,7 +26,7 @@ public sealed class ReservationExpiryTests(ClockApiFactory factory) : IClassFixt
         return await factory.SignedInAsAdministratorAsync();
     }
 
-    private async Task<(StockWorld World, Guid ProductId, ReservationOperationResult Reservation)> ReservedAsync()
+    private async Task<(StockWorld World, Guid ProductId, OrderOperationResult Order)> ReservedAsync()
     {
         start = factory.Clock.Offset;
         var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
@@ -41,14 +41,14 @@ public sealed class ReservationExpiryTests(ClockApiFactory factory) : IClassFixt
     public async Task A_reservation_past_its_last_day_keeps_its_goods_and_is_flagged()
     {
         var (world, productId, reservation) = await ReservedAsync();
-        var id = reservation.Reservation.Header.Id;
+        var id = reservation.Order.Header.Id;
 
         using var onLastDay = await ShiftAsync(7);
         var lastDay = await onLastDay.ReservationAsync(id);
         using var admin = await ShiftAsync(10);
         var expired = await admin.ReservationAsync(id);
-        var list = (await admin.GetFromJsonAsync<ReservationList>($"/api/reservations?branchId={world.Branch.Id}&state=expired", Ct))!;
-        var summary = (await admin.GetFromJsonAsync<ReservationSummary>($"/api/reservations/summary?branchId={world.Branch.Id}", Ct))!;
+        var list = (await admin.GetFromJsonAsync<OrderList>($"/api/orders?branchId={world.Branch.Id}&state=expired", Ct))!;
+        var summary = (await admin.GetFromJsonAsync<OrderSummary>($"/api/orders/summary?branchId={world.Branch.Id}", Ct))!;
         var stock = (await admin.GetFromJsonAsync<ProductStockDetail>($"/api/stock/products/{productId}", Ct))!;
 
         Assert.False(lastDay.Header.IsExpired);
@@ -56,7 +56,7 @@ public sealed class ReservationExpiryTests(ClockApiFactory factory) : IClassFixt
         Assert.True(expired.Header.IsOpen);
         Assert.Equal(3m, expired.Lines[0].Remaining);
         Assert.Equal(id, Assert.Single(list.Items).Id);
-        Assert.Equal(new ReservationSummary(1, 1), summary);
+        Assert.Equal(new OrderSummary(1, 1), summary);
         var level = Assert.Single(stock.Levels.Branches);
         Assert.Equal((7m, 3m), (level.Available, level.Reserved));
     }
@@ -65,17 +65,17 @@ public sealed class ReservationExpiryTests(ClockApiFactory factory) : IClassFixt
     public async Task The_last_day_moves_only_forward_and_only_with_the_extend_permission()
     {
         var (world, _, reservation) = await ReservedAsync();
-        var id = reservation.Reservation.Header.Id;
+        var id = reservation.Order.Header.Id;
         using var admin = await ShiftAsync(10);
         var (_, seller) = await InventoryTestData.UserAsync(factory, admin, "uzatamaz." + Guid.NewGuid().ToString("N")[..6],
             [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver], new UserBranchAccessEntry(world.Branch.Id, BranchAccessLevel.Operate));
         using var sellerClient = seller;
 
-        using var past = await admin.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(-1)), Ct);
-        using var refused = await sellerClient.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(3)), Ct);
-        using var extended = await admin.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(3), "Pazartesi gelecek"), Ct);
-        var detail = (await extended.Content.ReadFromJsonAsync<ReservationDetail>(Ct))!;
-        using var back = await admin.PostAsJsonAsync($"/api/reservations/{id}/extend", new ExtendReservationRequest(Today.AddDays(2)), Ct);
+        using var past = await admin.PostAsJsonAsync($"/api/orders/{id}/extend", new ExtendOrderRequest(Today.AddDays(-1)), Ct);
+        using var refused = await sellerClient.PostAsJsonAsync($"/api/orders/{id}/extend", new ExtendOrderRequest(Today.AddDays(3)), Ct);
+        using var extended = await admin.PostAsJsonAsync($"/api/orders/{id}/extend", new ExtendOrderRequest(Today.AddDays(3), "Pazartesi gelecek"), Ct);
+        var detail = (await extended.Content.ReadFromJsonAsync<OrderDetail>(Ct))!;
+        using var back = await admin.PostAsJsonAsync($"/api/orders/{id}/extend", new ExtendOrderRequest(Today.AddDays(2)), Ct);
 
         Assert.Equal(("expiresAt", ReservationRules.PastMessage), await StockOperationTestData.FieldErrorAsync(past));
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
@@ -88,17 +88,17 @@ public sealed class ReservationExpiryTests(ClockApiFactory factory) : IClassFixt
     public async Task An_expired_reservation_is_still_delivered_and_cancelled()
     {
         var (world, productId, reservation) = await ReservedAsync();
-        var id = reservation.Reservation.Header.Id;
+        var id = reservation.Order.Header.Id;
         using var admin = await ShiftAsync(12);
 
         using var delivered = await admin.PostAsJsonAsync(
-            $"/api/reservations/{id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey(), [new DeliverLine(productId, 1)]), Ct);
-        using var cancelled = await admin.PostAsJsonAsync($"/api/reservations/{id}/cancel", new CancelReservationRequest(StockOperationTestData.NewKey()), Ct);
+            $"/api/orders/{id}/deliver", new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(productId, 1)]), Ct);
+        using var cancelled = await admin.PostAsJsonAsync($"/api/orders/{id}/return", new ReturnOrderRequest(StockOperationTestData.NewKey()), Ct);
         var result = await StockOperationTestData.ReservationResultAsync(cancelled);
 
         Assert.Equal(HttpStatusCode.OK, delivered.StatusCode);
-        Assert.False(result.Reservation.Header.IsOpen);
-        Assert.Equal((1m, 2m, 0m), (result.Reservation.Lines[0].Delivered, result.Reservation.Lines[0].Returned, result.Reservation.Lines[0].Remaining));
+        Assert.False(result.Order.Header.IsOpen);
+        Assert.Equal((1m, 2m, 0m), (result.Order.Lines[0].Delivered, result.Order.Lines[0].Returned, result.Order.Lines[0].Remaining));
         Assert.Equal(9m, await world.QuantityAsync(productId, "AA01"));
     }
 }

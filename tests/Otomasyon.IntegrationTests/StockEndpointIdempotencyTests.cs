@@ -27,7 +27,7 @@ public sealed class StockEndpointIdempotencyTests(OtomasyonApiFactory factory) :
         await world.ReceiveAsync(product.Id, "AA01", 200, condition: world.Boxed);
         await world.PostedAsync(new PostingRequest(MovementKind.MarkDamaged,
             [new PostingLine(product.Id, 20, From: new StockSource(BinId: world.Bin("AA01").Id), To: new StockTarget(world.Area(BinKind.Damaged).Id))]));
-        var reservation = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 40)))).Reservation.Header.Id;
+        var reservation = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 40)))).Order.Header.Id;
         var waste = await world.Admin.ReasonAsync(StockReasonScope.Waste, "Kayıp");
         var correction = await world.Admin.ReasonAsync(StockReasonScope.Correction, "Yanlış rafa konmuş");
         var adjustment = await world.Admin.ReasonAsync(StockReasonScope.Adjustment, "Rafta bulundu, sistemde yoktu");
@@ -46,10 +46,10 @@ public sealed class StockEndpointIdempotencyTests(OtomasyonApiFactory factory) :
                 [new OperationLine(product.Id, q, FromBinId: aa01, FromConditionId: world.Boxed, ToConditionId: world.Open)])),
             new("/api/stock/damaged", (key, q) => new StockOperationRequest(key, [new OperationLine(product.Id, q)], branch)),
             new("/api/stock/damaged/restore", (key, q) => new StockOperationRequest(key, [new OperationLine(product.Id, q, ToBinId: aa01)], branch)),
-            new("/api/reservations", (key, q) => new CreateReservationRequest(key, branch, customer.Id, null, null, [new OperationLine(product.Id, q)])),
-            new($"/api/reservations/{reservation}/lines", (key, q) => new AddReservationLinesRequest(key, [new OperationLine(product.Id, q)])),
-            new($"/api/reservations/{reservation}/deliver", (key, q) => new DeliverReservationRequest(key, [new DeliverLine(product.Id, q)])),
-            new($"/api/reservations/{reservation}/cancel", (key, q) => new CancelReservationRequest(key, [new ReturnLine(product.Id, q)])),
+            new("/api/orders", (key, q) => new CreateOrderRequest(key, branch, customer.Id, null, null, [new OperationLine(product.Id, q)])),
+            new($"/api/orders/{reservation}/lines", (key, q) => new AddOrderLinesRequest(key, [new OperationLine(product.Id, q)])),
+            new($"/api/orders/{reservation}/deliver", (key, q) => new DeliverOrderRequest(key, [new DeliverLine(product.Id, q)])),
+            new($"/api/orders/{reservation}/return", (key, q) => new ReturnOrderRequest(key, [new ReturnLine(product.Id, q)])),
         ];
         return (world, product.Id, routes);
     }

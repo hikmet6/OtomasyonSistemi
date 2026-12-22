@@ -11,8 +11,8 @@ public sealed class OperationAnswerContractTests
 {
     public static TheoryData<Type> Answers =>
     [
-        typeof(StockOperationResult), typeof(ReservationOperationResult), typeof(ReservationDetail), typeof(ReservationList),
-        typeof(ReservationSummary), typeof(PickSuggestionInfo), typeof(ProductStockForm), typeof(StockReasonInfo),
+        typeof(StockOperationResult), typeof(OrderOperationResult), typeof(OrderDetail), typeof(OrderList),
+        typeof(OrderSummary), typeof(PickSuggestionInfo), typeof(ProductStockForm), typeof(StockReasonInfo),
     ];
 
     [Theory]

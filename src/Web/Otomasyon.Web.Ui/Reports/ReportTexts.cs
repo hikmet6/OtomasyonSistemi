@@ -69,7 +69,7 @@ public static class ReportTexts
     public static string? OpenableLink(string? link, ClaimsPrincipal user) => link switch
     {
         null => null,
-        _ when link.StartsWith("/ayrilanlar/", StringComparison.Ordinal) => user.HasPermission(InventoryPermissions.ReservationsView) ? link : null,
+        _ when link.StartsWith("/siparisler/", StringComparison.Ordinal) => user.HasPermission(InventoryPermissions.ReservationsView) ? link : null,
         _ when link.StartsWith("/sayim/", StringComparison.Ordinal) => user.HasPermission(InventoryPermissions.CountsView) ? link : null,
         _ when link.StartsWith("/mal-kabul/", StringComparison.Ordinal) => user.HasPermission(InventoryPermissions.ReceivingView) ? link : null,
         _ when link.StartsWith("/raflama/", StringComparison.Ordinal) => user.HasPermission(PutawayPermissions.View) ? link : null,

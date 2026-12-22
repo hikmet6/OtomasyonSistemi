@@ -77,7 +77,7 @@ public static class ScreenCatalog
             has => has(InventoryPermissions.ReceivingView)),
 
         // Müşteri
-        new("ayrilanlar", "Ayrılanlar", "/ayrilanlar", Icons.Material.Filled.BookmarkAdded, ScreenGroup.Musteri, ScreenKind.Screen,
+        new("ayrilanlar", "Ayrılanlar", "/siparisler", Icons.Material.Filled.BookmarkAdded, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(InventoryPermissions.ReservationsView)),
         new("cari-kartlar", "Cari Kartlar", "/cari-kartlar", Icons.Material.Filled.Business, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(PartiesPermissions.PartiesView)),

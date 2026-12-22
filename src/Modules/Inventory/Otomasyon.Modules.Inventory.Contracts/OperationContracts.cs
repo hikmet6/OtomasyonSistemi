@@ -111,29 +111,29 @@ public sealed record LastSalePriceResult(LastSalePrice? Price);
 /// document. The key is required (the document's id is made from it). No price: it is written at delivery.
 /// <see cref="ExpiresAt"/> empty means today + 7 days.
 /// </summary>
-public sealed record CreateReservationRequest(
+public sealed record CreateOrderRequest(
     string? IdempotencyKey, Guid BranchId, Guid PartyId, DateOnly? ExpiresAt, string? Note, IReadOnlyList<OperationLine> Lines);
 
 /// <summary>Adds products to an open reservation.</summary>
-public sealed record AddReservationLinesRequest(string? IdempotencyKey, IReadOnlyList<OperationLine> Lines);
+public sealed record AddOrderLinesRequest(string? IdempotencyKey, IReadOnlyList<OperationLine> Lines);
 
 /// <summary>How much of a product to deliver (base units), with the sale price when the user may record it.</summary>
 public sealed record DeliverLine(Guid ProductId, decimal Quantity, decimal? UnitPrice = null, string? Currency = null, decimal? Rate = null);
 
 /// <summary>Delivers a reservation: <see cref="Lines"/> null delivers everything that is left.</summary>
-public sealed record DeliverReservationRequest(string? IdempotencyKey, IReadOnlyList<DeliverLine>? Lines = null, string? Note = null);
+public sealed record DeliverOrderRequest(string? IdempotencyKey, IReadOnlyList<DeliverLine>? Lines = null, string? Note = null);
 
 /// <summary>How much of a product goes back to a shelf (base units); <see cref="ToBinId"/> empty means the suggested shelf.</summary>
 public sealed record ReturnLine(Guid ProductId, decimal Quantity, Guid? ToBinId = null);
 
 /// <summary>Cancels a reservation and takes its goods back: <see cref="Lines"/> null takes back everything left, to the suggested shelves.</summary>
-public sealed record CancelReservationRequest(string? IdempotencyKey, IReadOnlyList<ReturnLine>? Lines = null, string? Note = null);
+public sealed record ReturnOrderRequest(string? IdempotencyKey, IReadOnlyList<ReturnLine>? Lines = null, string? Note = null);
 
 /// <summary>Moves a reservation's last day forward (never back).</summary>
-public sealed record ExtendReservationRequest(DateOnly ExpiresAt, string? Note = null);
+public sealed record ExtendOrderRequest(DateOnly ExpiresAt, string? Note = null);
 
 /// <summary>A reservation in a list: open while goods are left in it, expired after its last day (it never ends by itself).</summary>
-public sealed record ReservationListItem(
+public sealed record OrderListItem(
     Guid Id,
     string Code,
     Guid BranchId,
@@ -148,13 +148,13 @@ public sealed record ReservationListItem(
     int ProductCount,
     string? Note);
 
-public sealed record ReservationList(int Total, IReadOnlyList<ReservationListItem> Items);
+public sealed record OrderList(int Total, IReadOnlyList<OrderListItem> Items);
 
 /// <summary>
 /// A product of a reservation, in base units: what was reserved, delivered and taken back, read from the ledger, and
 /// what is left (the balance in Ayrılanlar). The suggested shelf is where the goods were last taken from.
 /// </summary>
-public sealed record ReservationLine(
+public sealed record OrderLine(
     Guid ProductId,
     string InternalCode,
     string Designation,
@@ -167,16 +167,16 @@ public sealed record ReservationLine(
     Guid? SuggestedReturnBinId,
     string? SuggestedReturnBinCode);
 
-public sealed record ReservationDetail(ReservationListItem Header, IReadOnlyList<ReservationLine> Lines);
+public sealed record OrderDetail(OrderListItem Header, IReadOnlyList<OrderLine> Lines);
 
 /// <summary>How many reservations are open, and how many of them are past their last day (issue 16's Bekleyen İşler).</summary>
-public sealed record ReservationSummary(int Open, int Expired);
+public sealed record OrderSummary(int Open, int Expired);
 
 /// <summary>
 /// What a reservation operation (open, add, deliver, cancel) wrote, and the reservation as it now stands, so a screen
 /// shows it without asking again. <see cref="StockOperationResult.AlreadyPosted"/> says the same form was sent before.
 /// </summary>
-public sealed record ReservationOperationResult(ReservationDetail Reservation, StockOperationResult Operation);
+public sealed record OrderOperationResult(OrderDetail Order, StockOperationResult Operation);
 
 /// <summary>
 /// How long a reservation may run (issue 11; defaults changeable later): it opens for <see cref="DefaultDays"/> unless the

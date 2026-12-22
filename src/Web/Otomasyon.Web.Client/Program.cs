@@ -38,7 +38,7 @@ builder.Services.AddScoped<IEquivalenceClient, HttpEquivalenceClient>();
 builder.Services.AddScoped<IInventoryClient, HttpInventoryClient>();
 builder.Services.AddScoped<IStockClient, HttpStockClient>();
 builder.Services.AddScoped<IStockOperationsClient, HttpStockOperationsClient>();
-builder.Services.AddScoped<IReservationsClient, HttpReservationsClient>();
+builder.Services.AddScoped<IOrdersClient, HttpOrdersClient>();
 builder.Services.AddScoped<IReceiptsClient, HttpReceiptsClient>();
 builder.Services.AddScoped<ICountsClient, HttpCountsClient>();
 builder.Services.AddScoped<IPutawayClient, HttpPutawayClient>();

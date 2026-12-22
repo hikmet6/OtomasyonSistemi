@@ -124,8 +124,8 @@ public sealed class MovementReversalEndpointTests(OtomasyonApiFactory factory) :
         await world.ReceiveAsync(grease.Id, "AA01", 5);
         var reservation = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(
             world, customer.Id, new OperationLine(grease.Id, 2, FromBinId: world.Bin("AA01").Id)));
-        var id = reservation.Reservation.Header.Id;
-        using var deliver = await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey()), Ct);
+        var id = reservation.Order.Header.Id;
+        using var deliver = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver", new DeliverOrderRequest(StockOperationTestData.NewKey()), Ct);
         Assert.Equal(HttpStatusCode.OK, deliver.StatusCode);
         var delivered = (await world.Admin.MovementsAsync($"?documentKind=Reservation&documentId={id}&kind=Deliver")).Items.Single();
         Assert.NotNull(await ClosedAtAsync(id));
@@ -231,7 +231,7 @@ public sealed class MovementReversalEndpointTests(OtomasyonApiFactory factory) :
         await world.ReceiveAsync(grease.Id, "AA01", 5);
         var reservation = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(
             world, customer.Id, new OperationLine(grease.Id, 2, FromBinId: world.Bin("AA01").Id)));
-        var id = reservation.Reservation.Header.Id;
+        var id = reservation.Order.Header.Id;
         var reserved = (await world.Admin.MovementsAsync($"?documentKind=Reservation&documentId={id}&kind=Reserve")).Items.Single();
         Assert.Null(await ClosedAtAsync(id));
         var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
@@ -335,7 +335,7 @@ public sealed class MovementReversalEndpointTests(OtomasyonApiFactory factory) :
     private async Task<DateTimeOffset?> ClosedAtAsync(Guid reservationId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().Reservations.AsNoTracking()
+        return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().CustomerOrders.AsNoTracking()
             .Where(r => r.Id == reservationId).Select(r => r.ClosedAt).SingleAsync(Ct);
     }
 }

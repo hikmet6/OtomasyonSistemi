@@ -80,7 +80,7 @@ public static class MovementTexts
     /// <summary>The screen of the document, for the documents that have one (a reservation, a count, a goods receipt, a putaway list).</summary>
     public static string? DocumentLink(DocumentKind kind, Guid id) => kind switch
     {
-        DocumentKind.Reservation => $"/ayrilanlar/{id}",
+        DocumentKind.Reservation => $"/siparisler/{id}",
         DocumentKind.CountSession => $"/sayim/{id}",
         DocumentKind.GoodsReceipt => $"/mal-kabul/{id}",
         DocumentKind.PutawayList => $"/raflama/{id}",

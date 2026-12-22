@@ -1,4 +1,4 @@
-@inject IReservationsClient Reservations
+@inject IOrdersClient Orders
 
 @* Teslim et (issue 11): per product how much goes to the customer (all that is left by default), with the sale price for
    a user who may see prices; "Tamamını teslim et" sends everything this dialog showed as left. *@
@@ -62,7 +62,7 @@
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     [Parameter]
-    public ReservationDetail Reservation { get; set; } = null!;
+    public OrderDetail Order { get; set; } = null!;
 
     private readonly IdempotencyKeyHolder keys = new();
     private List<DeliverRow> rows = [];
@@ -76,7 +76,7 @@
     protected override async Task OnInitializedAsync()
     {
         canPrice = (await AuthState).User.HasPermission(InventoryPermissions.PriceView);
-        rows = [.. Reservation.Lines.Where(l => l.Remaining > 0).Select(l => new DeliverRow(l))];
+        rows = [.. Order.Lines.Where(l => l.Remaining > 0).Select(l => new DeliverRow(l))];
     }
 
     /// <summary>The message of a line field; the API counts only the lines the last send carried.</summary>
@@ -107,11 +107,11 @@
         }
 
         // The lines are always named, so "Tamamını teslim et" delivers what this dialog showed (review 11, M6).
-        var request = new DeliverReservationRequest(null, DeliverRow.Lines(rows, all, canPrice), string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        var request = new DeliverOrderRequest(null, DeliverRow.Lines(rows, all, canPrice), string.IsNullOrWhiteSpace(note) ? null : note.Trim());
         busy = true;
         failure = null;
         sent = DeliverRow.Sent(rows, all);
-        var result = await Reservations.DeliverAsync(Reservation.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        var result = await Orders.DeliverAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
         if (result.Succeeded)
         {

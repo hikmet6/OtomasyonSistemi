@@ -91,14 +91,14 @@ public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClas
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         var company = Guid.NewGuid();
-        Reservation New() => new()
+        CustomerOrder New() => new()
         {
             Id = Guid.NewGuid(), CompanyId = company, Code = "AYR-999999", BranchId = Guid.NewGuid(), PartyId = Guid.NewGuid(), ExpiresAt = new DateOnly(2026, 12, 15),
         };
 
-        db.Reservations.Add(New());
+        db.CustomerOrders.Add(New());
         await db.SaveChangesAsync(Ct);
-        db.Reservations.Add(New());
+        db.CustomerOrders.Add(New());
 
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
         Assert.Contains(InventoryDbContext.ReservationCodeIndex, error.InnerException!.Message, StringComparison.Ordinal);
@@ -111,7 +111,7 @@ public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClas
         var product = await world.BearingAsync();
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "AA01", 5);
-        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Reservation.Header.Id;
+        var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Order.Header.Id;
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         var sql = "SELECT CAST(ISNULL(SUM(s.user_seeks + s.user_scans), 0) AS int) AS [Value] FROM sys.dm_db_index_usage_stats s "

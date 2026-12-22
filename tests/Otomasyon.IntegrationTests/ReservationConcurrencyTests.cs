@@ -23,12 +23,12 @@ public sealed class ReservationConcurrencyTests(OtomasyonApiFactory factory) : I
         await world.ReceiveAsync(product.Id, "AA01", Rounds * 3);
         for (var round = 0; round < Rounds; round++)
         {
-            var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 3)))).Reservation.Header.Id;
+            var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 3)))).Order.Header.Id;
 
             var responses = await StartLine.RunAsync(2, async _ =>
             {
                 using var response = await world.Admin.PostAsJsonAsync(
-                    $"/api/reservations/{id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey()), Ct);
+                    $"/api/orders/{id}/deliver", new DeliverOrderRequest(StockOperationTestData.NewKey()), Ct);
                 return response.StatusCode;
             });
 
@@ -51,15 +51,15 @@ public sealed class ReservationConcurrencyTests(OtomasyonApiFactory factory) : I
         await world.ReceiveAsync(product.Id, "AA01", 100);
         for (var round = 0; round < Rounds; round++)
         {
-            var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 4)))).Reservation.Header.Id;
+            var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 4)))).Order.Header.Id;
 
             await StartLine.RunAsync(2, async i =>
             {
                 using var response = i == 0
-                    ? await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver",
-                        new DeliverReservationRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 3)]), Ct)
-                    : await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/cancel",
-                        new CancelReservationRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 3)]), Ct);
+                    ? await world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver",
+                        new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 3)]), Ct)
+                    : await world.Admin.PostAsJsonAsync($"/api/orders/{id}/return",
+                        new ReturnOrderRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 3)]), Ct);
                 Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict or HttpStatusCode.BadRequest, response.StatusCode.ToString());
                 return response.StatusCode;
             });
@@ -84,14 +84,14 @@ public sealed class ReservationConcurrencyTests(OtomasyonApiFactory factory) : I
         await world.ReceiveAsync(product.Id, "AA01", Rounds * 3);
         for (var round = 0; round < Rounds; round++)
         {
-            var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Reservation.Header.Id;
+            var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Order.Header.Id;
 
             var statuses = await StartLine.RunAsync(2, async i =>
             {
                 using var response = i == 0
-                    ? await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/lines",
-                        new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1)]), Ct)
-                    : await world.Admin.PostAsJsonAsync($"/api/reservations/{id}/deliver", new DeliverReservationRequest(StockOperationTestData.NewKey()), Ct);
+                    ? await world.Admin.PostAsJsonAsync($"/api/orders/{id}/lines",
+                        new AddOrderLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1)]), Ct)
+                    : await world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver", new DeliverOrderRequest(StockOperationTestData.NewKey()), Ct);
                 Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict or HttpStatusCode.BadRequest, response.StatusCode.ToString());
                 return response.StatusCode;
             });

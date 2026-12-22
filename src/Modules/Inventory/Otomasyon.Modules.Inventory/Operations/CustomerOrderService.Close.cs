@@ -6,7 +6,7 @@ using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
-internal sealed partial class ReservationService
+internal sealed partial class CustomerOrderService
 {
     public const string NotInReservationMessage = "Bu ürün bu ayırmada yok.";
 
@@ -19,10 +19,10 @@ internal sealed partial class ReservationService
 
     /// <summary>
     /// Teslim et: goods out of the reservation's Ayrılanlar balance to its customer (a Deliver under the document, the
-    /// customer on the movement); <see cref="DeliverReservationRequest.Lines"/> null delivers all that is left. The
+    /// customer on the movement); <see cref="DeliverOrderRequest.Lines"/> null delivers all that is left. The
     /// reservation closes when nothing is left. An expired reservation is delivered like any other.
     /// </summary>
-    public async Task<ReservationOutcome> DeliverAsync(Guid id, DeliverReservationRequest request, CancellationToken cancellationToken)
+    public async Task<OrderOutcome> DeliverAsync(Guid id, DeliverOrderRequest request, CancellationToken cancellationToken)
     {
         var (answer, reservation, detail, stored) = await StartAsync(id, request.IdempotencyKey, MovementKind.Deliver, cancellationToken);
         if (answer is not null)
@@ -51,10 +51,10 @@ internal sealed partial class ReservationService
     /// <summary>
     /// İptal et ve rafa geri al: goods out of the reservation's Ayrılanlar balance back to a shelf (an Unreserve under the
     /// document; batch and condition stay). Each product goes to the shelf named, or to the suggested one (where it was
-    /// last taken from, Gelenler when that shelf is gone or inactive); <see cref="CancelReservationRequest.Lines"/> null
+    /// last taken from, Gelenler when that shelf is gone or inactive); <see cref="ReturnOrderRequest.Lines"/> null
     /// takes back all that is left.
     /// </summary>
-    public async Task<ReservationOutcome> CancelAsync(Guid id, CancelReservationRequest request, CancellationToken cancellationToken)
+    public async Task<OrderOutcome> ReturnAsync(Guid id, ReturnOrderRequest request, CancellationToken cancellationToken)
     {
         var (answer, reservation, detail, stored) = await StartAsync(id, request.IdempotencyKey, MovementKind.Unreserve, cancellationToken);
         if (answer is not null)
@@ -99,8 +99,8 @@ internal sealed partial class ReservationService
     /// Süre uzat: moves the last day forward, never back nor to a day gone; a note, when written, replaces the
     /// reservation's note. Needs İşlem at the location like any change to it.
     /// </summary>
-    public async Task<(ReservationDetail? Value, OperationProblem? Problem)> ExtendAsync(
-        Guid id, ExtendReservationRequest request, CancellationToken cancellationToken)
+    public async Task<(OrderDetail? Value, OperationProblem? Problem)> ExtendAsync(
+        Guid id, ExtendOrderRequest request, CancellationToken cancellationToken)
     {
         var (reservation, problem) = await OpenAsync(id, cancellationToken);
         if (problem is not null)
@@ -124,7 +124,7 @@ internal sealed partial class ReservationService
             return (null, OperationProblem.Invalid("note", $"Not en çok {ReservationRules.NoteLength} karakter olabilir."));
         }
 
-        var row = await db.Reservations.SingleAsync(r => r.Id == id, cancellationToken);
+        var row = await db.CustomerOrders.SingleAsync(r => r.Id == id, cancellationToken);
         row.ExpiresAt = request.ExpiresAt;
         row.Note = note ?? row.Note;
         await db.SaveChangesAsync(cancellationToken);
@@ -136,7 +136,7 @@ internal sealed partial class ReservationService
     /// Every line names a product of the reservation and asks no more than is left of it (400, with what is left); the
     /// reservation has something left at all.
     /// </summary>
-    private static OperationProblem? CheckLeft(ReservationDetail detail, IReadOnlyList<(Guid ProductId, decimal Quantity)> wanted)
+    private static OperationProblem? CheckLeft(OrderDetail detail, IReadOnlyList<(Guid ProductId, decimal Quantity)> wanted)
     {
         if (detail.Lines.All(l => l.Remaining <= 0))
         {
@@ -173,7 +173,7 @@ internal sealed partial class ReservationService
     }
 
 
-    private async Task<ReservationOutcome> PostAsync(
+    private async Task<OrderOutcome> PostAsync(
         Guid id, StockOperation operation, StockOperationRequest form, bool wholeRest, bool replaying, CancellationToken cancellationToken)
     {
         var prepared = await operations.PrepareAsync(
@@ -205,7 +205,7 @@ internal sealed partial class ReservationService
     /// now, with that movement's lines: the posting then answers the form from it. A key that wrote anything else is a
     /// conflict.
     /// </summary>
-    private async Task<(ReservationOutcome? Answer, Reservation? Reservation, ReservationDetail? Detail, IReadOnlyList<StockMovementLine>? Stored)> StartAsync(
+    private async Task<(OrderOutcome? Answer, CustomerOrder? Order, OrderDetail? Detail, IReadOnlyList<StockMovementLine>? Stored)> StartAsync(
         Guid id, string? key, MovementKind kind, CancellationToken cancellationToken)
     {
         var keyed = await operations.FindKeyedAsync(key, cancellationToken);

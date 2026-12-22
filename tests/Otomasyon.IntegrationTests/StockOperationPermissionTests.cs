@@ -35,7 +35,7 @@ public sealed class StockOperationPermissionTests(OtomasyonApiFactory factory) :
         await world.ReceiveAsync(product.Id, "AA01", 50, condition: world.Boxed);
         await world.PostedAsync(new PostingRequest(MovementKind.MarkDamaged,
             [new PostingLine(product.Id, 5, From: new StockSource(BinId: world.Bin("AA01").Id), To: new StockTarget(world.Area(BinKind.Damaged).Id))]));
-        var reservation = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 5)))).Reservation.Header.Id;
+        var reservation = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 5)))).Order.Header.Id;
         var waste = await world.Admin.ReasonAsync(StockReasonScope.Waste, "Kayıp");
         var correction = await world.Admin.ReasonAsync(StockReasonScope.Correction, "Yanlış rafa konmuş");
         var adjustment = await world.Admin.ReasonAsync(StockReasonScope.Adjustment, "Rafta bulundu, sistemde yoktu");
@@ -57,11 +57,11 @@ public sealed class StockOperationPermissionTests(OtomasyonApiFactory factory) :
             ("/api/stock/condition-changes", () => Form(new OperationLine(product.Id, 1, FromBinId: aa01, FromConditionId: world.Boxed, ToConditionId: world.Open))),
             ("/api/stock/damaged", () => Form(new OperationLine(product.Id, 1), branch)),
             ("/api/stock/damaged/restore", () => Form(new OperationLine(product.Id, 1, ToBinId: aa01), branch)),
-            ("/api/reservations", () => new CreateReservationRequest(StockOperationTestData.NewKey(), branch, customer.Id, null, null, [new OperationLine(product.Id, 1)])),
-            ($"/api/reservations/{reservation}/lines", () => new AddReservationLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1)])),
-            ($"/api/reservations/{reservation}/deliver", () => new DeliverReservationRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 1)])),
-            ($"/api/reservations/{reservation}/cancel", () => new CancelReservationRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1)])),
-            ($"/api/reservations/{reservation}/extend", () => new ExtendReservationRequest(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30))),
+            ("/api/orders", () => new CreateOrderRequest(StockOperationTestData.NewKey(), branch, customer.Id, null, null, [new OperationLine(product.Id, 1)])),
+            ($"/api/orders/{reservation}/lines", () => new AddOrderLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(product.Id, 1)])),
+            ($"/api/orders/{reservation}/deliver", () => new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 1)])),
+            ($"/api/orders/{reservation}/return", () => new ReturnOrderRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 1)])),
+            ($"/api/orders/{reservation}/extend", () => new ExtendOrderRequest(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30))),
         ];
         return new Setup(world, product.Id, customer.Id, reservation, writes);
     }
@@ -110,7 +110,7 @@ public sealed class StockOperationPermissionTests(OtomasyonApiFactory factory) :
         }
 
         Assert.Equal(before, await setup.World.MovementCountAsync());
-        var list = (await setup.World.Admin.GetFromJsonAsync<ReservationList>($"/api/reservations?branchId={setup.World.Branch.Id}&state=all", Ct))!;
+        var list = (await setup.World.Admin.GetFromJsonAsync<OrderList>($"/api/orders?branchId={setup.World.Branch.Id}&state=all", Ct))!;
         Assert.Equal(setup.ReservationId, Assert.Single(list.Items).Id);
     }
 
@@ -149,9 +149,9 @@ public sealed class StockOperationPermissionTests(OtomasyonApiFactory factory) :
             $"/api/stock/products/{setup.ProductId}/form",
             "/api/stock/reasons",
             $"/api/stock/last-sale-price?partyId={setup.CustomerId}&productId={setup.ProductId}",
-            "/api/reservations",
-            "/api/reservations/summary",
-            $"/api/reservations/{setup.ReservationId}",
+            "/api/orders",
+            "/api/orders/summary",
+            $"/api/orders/{setup.ReservationId}",
         ];
 
         foreach (var url in reads)

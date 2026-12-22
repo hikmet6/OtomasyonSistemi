@@ -89,7 +89,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<StockMovementLine> StockMovementLines => Set<StockMovementLine>();
 
-    public DbSet<Reservation> Reservations => Set<Reservation>();
+    public DbSet<CustomerOrder> CustomerOrders => Set<CustomerOrder>();
 
     public DbSet<StockReason> StockReasons => Set<StockReason>();
 
@@ -256,15 +256,17 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             result.ToTable(t => t.HasCheckConstraint("CK_CountResults_Quantities", "[SystemQuantity] >= 0 AND [CountedQuantity] >= 0"));
         });
 
-        builder.Entity<Reservation>(reservation =>
+        builder.Entity<CustomerOrder>(order =>
         {
-            reservation.HasKey(r => r.Id);
-            reservation.Property(r => r.Id).ValueGeneratedNever();
-            reservation.Property(r => r.Code).HasMaxLength(Operations.ReservationRules.CodeLength).IsRequired();
-            reservation.Property(r => r.Note).HasMaxLength(Operations.ReservationRules.NoteLength);
-            reservation.HasIndex(r => new { r.CompanyId, r.Code }).IsUnique().HasDatabaseName(ReservationCodeIndex);
-            reservation.HasIndex(r => new { r.BranchId, r.ClosedAt, r.ExpiresAt });
-            reservation.HasIndex(r => new { r.PartyId, r.ClosedAt });
+            // The table keeps its first name: the reporting migrations build their views on it (T2-03, K1).
+            order.ToTable("Reservations");
+            order.HasKey(o => o.Id);
+            order.Property(o => o.Id).ValueGeneratedNever();
+            order.Property(o => o.Code).HasMaxLength(Operations.ReservationRules.CodeLength).IsRequired();
+            order.Property(o => o.Note).HasMaxLength(Operations.ReservationRules.NoteLength);
+            order.HasIndex(o => new { o.CompanyId, o.Code }).IsUnique().HasDatabaseName(ReservationCodeIndex);
+            order.HasIndex(o => new { o.BranchId, o.ClosedAt, o.ExpiresAt });
+            order.HasIndex(o => new { o.PartyId, o.ClosedAt });
         });
 
         builder.Entity<StockReason>(reason =>
