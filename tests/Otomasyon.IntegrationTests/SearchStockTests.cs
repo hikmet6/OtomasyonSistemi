@@ -33,6 +33,20 @@ public sealed class SearchStockTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task A_card_whose_goods_are_all_allocated_sorts_as_one_without_stock()
+    {
+        var (world, _, cards) = await ArrangeAsync();
+        var first = Exact(await SearchAsync(world.Admin, cards.Category, world.Branch.Id))[0];
+        await world.WriteOrderAsync(first.Id, 5, 5);
+
+        var here = await SearchAsync(world.Admin, cards.Category, world.Branch.Id);
+
+        Assert.Equal(["6204-2RSH", "6204 2RS", "6204LLU"], Exact(here).Select(c => c.Designation));
+        var stock = Exact(here)[2].Stock!.Branches.Single();
+        Assert.Equal((0m, 5m, 3m), (stock.Available, stock.Allocated, stock.Incoming));
+    }
+
+    [Fact]
     public async Task Without_the_stock_permission_there_is_no_stock_column_and_the_order_does_not_change()
     {
         var (world, _, cards) = await ArrangeAsync();

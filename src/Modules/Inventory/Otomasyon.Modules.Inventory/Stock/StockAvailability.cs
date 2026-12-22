@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -39,12 +40,22 @@ internal sealed class StockAvailability(
             return StockedProducts.None;
         }
 
-        // Satılabilir is what stands on shelves and in Gelenler; a balance is never below zero.
+        // Satılabilir is what stands on shelves and in Gelenler less what is allocated: the products with goods there, but for
+        // the few whose goods are all allocated (T2-03, K8).
         var rows = await db.StockQuants.AsNoTracking()
             .Where(q => branchIds.Contains(q.BranchId) && q.Quantity > 0 && (q.BinKind == BinKind.Shelf || q.BinKind == BinKind.Incoming))
             .Select(q => new { q.ProductId, q.BranchId })
             .Distinct()
             .ToListAsync(cancellationToken);
+        var held = await db.ProductAllocations.AsNoTracking()
+            .Where(a => branchIds.Contains(a.BranchId) && a.Quantity > 0
+                && a.Quantity >= (db.StockQuants
+                    .Where(q => q.ProductId == a.ProductId && q.BranchId == a.BranchId && q.Quantity > 0
+                        && (q.BinKind == BinKind.Shelf || q.BinKind == BinKind.Incoming))
+                    .Sum(q => (decimal?)q.Quantity) ?? 0m))
+            .Select(a => new { a.ProductId, a.BranchId })
+            .ToListAsync(cancellationToken);
+        rows = [.. rows.Except(held)];
         return new StockedProducts(
             rows.Where(r => r.BranchId == branchId).Select(r => r.ProductId).ToHashSet(),
             rows.Select(r => r.ProductId).ToHashSet());
@@ -71,6 +82,7 @@ internal sealed class StockAvailability(
         IReadOnlyCollection<Guid> productIds, IReadOnlyList<Guid> branchIds, CancellationToken cancellationToken)
     {
         var sums = new List<(Guid ProductId, Guid BranchId, BinKind Kind, Guid ConditionId, decimal Quantity)>();
+        var allocated = new Dictionary<(Guid ProductId, Guid BranchId), decimal>();
         foreach (var chunk in productIds.Distinct().Chunk(Chunk))
         {
             var rows = await db.StockQuants.AsNoTracking()
@@ -79,6 +91,11 @@ internal sealed class StockAvailability(
                 .Select(g => new { g.Key.ProductId, g.Key.BranchId, g.Key.BinKind, g.Key.ConditionId, Quantity = g.Sum(q => q.Quantity) })
                 .ToListAsync(cancellationToken);
             sums.AddRange(rows.Select(r => (r.ProductId, r.BranchId, r.BinKind, r.ConditionId, r.Quantity)));
+            foreach (var row in await db.ProductAllocations.AsNoTracking()
+                .Where(a => chunk.Contains(a.ProductId) && branchIds.Contains(a.BranchId) && a.Quantity > 0).ToListAsync(cancellationToken))
+            {
+                allocated[(row.ProductId, row.BranchId)] = row.Quantity;
+            }
         }
 
         if (sums.Count == 0)
@@ -93,12 +110,12 @@ internal sealed class StockAvailability(
             product => new ProductStockLevels(product.Key, [.. product
                 .GroupBy(s => s.BranchId)
                 .OrderBy(branch => branchOrder[branch.Key])
-                .Select(branch => ToLevels(branch.Key, [.. branch], conditions))]));
+                .Select(branch => ToLevels(branch.Key, [.. branch], allocated.GetValueOrDefault((product.Key, branch.Key)), conditions))]));
     }
 
     private static BranchStockLevels ToLevels(
         Guid branchId, List<(Guid ProductId, Guid BranchId, BinKind Kind, Guid ConditionId, decimal Quantity)> sums,
-        Dictionary<Guid, StorageCondition> conditions)
+        decimal allocated, Dictionary<Guid, StorageCondition> conditions)
     {
         decimal Of(BinKind kind) => sums.Where(s => s.Kind == kind).Sum(s => s.Quantity);
         var available = sums.Where(s => s.Kind is BinKind.Shelf or BinKind.Incoming).ToList();
@@ -109,12 +126,15 @@ internal sealed class StockAvailability(
             .Select(c => new ConditionQuantity(c.Condition.Id, c.Condition.Name, c.Condition.Priority, c.Quantity))
             .ToList();
         return new BranchStockLevels(
-            branchId, available.Sum(s => s.Quantity), Of(BinKind.Incoming), Of(BinKind.Reserved), Of(BinKind.Outgoing), Of(BinKind.InTransit),
-            Of(BinKind.Damaged), byCondition);
+            branchId, AvailableStock.Of(available.Sum(s => s.Quantity), allocated), Of(BinKind.Incoming), Of(BinKind.Reserved), Of(BinKind.Outgoing), Of(BinKind.InTransit),
+            Of(BinKind.Damaged), byCondition)
+        {
+            Allocated = allocated,
+        };
     }
 }
 
-/// <summary>The catalog's question (issue 10): has the card a balance or a ledger line? Then its unit and tracking stay.</summary>
+/// <summary>The catalog's question (issue 10): has the card a balance, a ledger line or an open document's line? Then its unit and tracking stay.</summary>
 internal sealed class StockUsage(InventoryDbContext db) : IStockUsage
 {
     public async Task<bool> HasStockOrMovementsAsync(Guid productId, CancellationToken cancellationToken = default) =>
@@ -123,14 +143,17 @@ internal sealed class StockUsage(InventoryDbContext db) : IStockUsage
         // A line of a receipt still waiting for its control will bring the card in (T2-01, K16): its unit and tracking stay.
         || await db.GoodsReceiptLines.AnyAsync(
             l => l.ProductId == productId && db.GoodsReceipts.Any(r => r.Id == l.ReceiptId && r.Status == ReceiptStatus.AwaitingControl),
-            cancellationToken);
+            cancellationToken)
+        // An open order may want the card with no goods of it anywhere: its quantity is in the card's base unit (T2-03, K20).
+        || await OrderedAsync(l => l.ProductId == productId, cancellationToken);
 
     public async Task<bool> AnyHasFractionalQuantityAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
     {
         foreach (var chunk in productIds.Distinct().Chunk(1000))
         {
             if (await db.StockQuants.AnyAsync(q => chunk.Contains(q.ProductId) && q.Quantity != Math.Floor(q.Quantity), cancellationToken)
-                || await db.StockMovementLines.AnyAsync(l => chunk.Contains(l.ProductId) && l.Quantity != Math.Floor(l.Quantity), cancellationToken))
+                || await db.StockMovementLines.AnyAsync(l => chunk.Contains(l.ProductId) && l.Quantity != Math.Floor(l.Quantity), cancellationToken)
+                || await OrderedAsync(l => chunk.Contains(l.ProductId) && l.Quantity != Math.Floor(l.Quantity!.Value), cancellationToken))
             {
                 return true;
             }
@@ -138,4 +161,8 @@ internal sealed class StockUsage(InventoryDbContext db) : IStockUsage
 
         return false;
     }
+
+    /// <summary>Whether an open order has a line like this; a reservation's goods are in the ledger already.</summary>
+    private Task<bool> OrderedAsync(Expression<Func<CustomerOrderLine, bool>> line, CancellationToken cancellationToken) =>
+        db.OrderLines.Where(l => l.Quantity != null && db.CustomerOrders.Any(o => o.Id == l.OrderId && o.ClosedAt == null)).AnyAsync(line, cancellationToken);
 }

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -101,6 +102,33 @@ public sealed class StockUsageLockTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
         Assert.Equal(HttpStatusCode.OK, on.StatusCode);
         Assert.Equal(2.5m, await world.QuantityAsync(belt.Id, "A-01"));
+    }
+
+    [Fact]
+    public async Task An_open_order_locks_the_card_and_the_unit_without_any_goods()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var metre = await world.Admin.PostAsync<UnitSummary>("/api/units", new SaveUnitRequest(CatalogTestData.NewName("Metre"), "mt", AllowsFraction: true));
+        var other = await world.Admin.CreateUnitAsync();
+        var belt = await world.Admin.CreateProductAsync(new SaveProductRequest(
+            world.Grease.Id, null, world.Brand.Id, "GRES-" + Guid.NewGuid().ToString("N")[..8], null, metre.Id));
+        var orderId = await world.WriteOrderAsync(belt.Id, 1.5m, 0);
+        Task<HttpResponseMessage> UnitAsync() => world.Admin.PutAsJsonAsync($"/api/products/{belt.Id}",
+            new SaveProductRequest(belt.CategoryId, null, belt.BrandId, belt.Designation, belt.Name, other.Id, RowVersion: belt.RowVersion), Ct);
+        Task<HttpResponseMessage> FractionAsync() =>
+            world.Admin.PutAsJsonAsync($"/api/units/{metre.Id}", new SaveUnitRequest(metre.Name, metre.Symbol, AllowsFraction: false), Ct);
+
+        using var locked = await UnitAsync();
+        using var fraction = await FractionAsync();
+        await world.InventoryAsync(db => db.CustomerOrders.Where(o => o.Id == orderId)
+            .ExecuteUpdateAsync(o => o.SetProperty(x => x.ClosedAt, DateTimeOffset.UtcNow), Ct));
+        using var fractionAfter = await FractionAsync();
+        using var after = await UnitAsync();
+
+        await AssertLockedAsync(locked, "unitId");
+        Assert.Equal(HttpStatusCode.BadRequest, fraction.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, fractionAfter.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, after.StatusCode);
     }
 
     private static async Task AssertLockedAsync(HttpResponseMessage response, string field)

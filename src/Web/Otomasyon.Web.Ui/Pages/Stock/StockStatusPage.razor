@@ -140,7 +140,7 @@
             <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
             <MudTd DataLabel="Raflar">@SearchNames.Number(context.Shelf)</MudTd>
             <MudTd DataLabel="Gelenler">@SearchNames.Number(context.Incoming)</MudTd>
-            <MudTd DataLabel="Satılabilir"><b>@SearchNames.Number(context.Available)</b> @context.BaseUnit</MudTd>
+            <MudTd DataLabel="Satılabilir"><b>@(context.Available is { } available ? SearchNames.Number(available) : "—")</b> @context.BaseUnit</MudTd>
             <MudTd DataLabel="Gidecekler">@SearchNames.Number(context.Outgoing)</MudTd>
             <MudTd DataLabel="Ayrılanlar">@SearchNames.Number(context.Reserved)</MudTd>
             <MudTd DataLabel="Hasarlı">@SearchNames.Number(context.Damaged)</MudTd>

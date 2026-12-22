@@ -51,6 +51,29 @@ public sealed class StockReadEndpointTests(OtomasyonApiFactory factory) : IClass
     }
 
     [Fact]
+    public async Task A_shelf_tells_what_the_location_has_allocated_and_Ayrilanlar_the_code_of_the_order()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = await world.GreaseAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 9);
+        var orderId = await world.WriteOrderAsync(product.Id, 5, 3);
+        await world.PostedAsync(new PostingRequest(MovementKind.Reserve,
+        [
+            new PostingLine(product.Id, 2, From: new StockSource(BinId: world.Bin("A-01").Id),
+                To: new StockTarget(world.Area(BinKind.Reserved).Id, Document: new DocumentRef(DocumentKind.CustomerOrder, orderId))),
+        ]));
+        var code = (await world.OrderRowAsync(orderId)).Code;
+        var allocated = (await world.AllocatedAsync(orderId, product.Id));
+
+        var shelf = await world.Admin.GetFromJsonAsync<BinContents>($"/api/stock/bins/{world.Bin("A-01").Id}/contents", Ct);
+        var area = await world.Admin.GetFromJsonAsync<BinContents>($"/api/stock/bins/{world.Area(BinKind.Reserved).Id}/contents", Ct);
+
+        Assert.True(allocated > 0);
+        Assert.Equal((7m, allocated, (string?)null), Assert.Single(shelf!.Rows.Select(r => (r.Quantity, r.AllocatedAtBranch, r.DocumentCode))));
+        Assert.Equal((2m, 0m, (string?)code), Assert.Single(area!.Rows.Select(r => (r.Quantity, r.AllocatedAtBranch, r.DocumentCode))));
+    }
+
+    [Fact]
     public async Task The_reads_refuse_unknown_records_closed_locations_and_callers_without_the_permission()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");

@@ -15,7 +15,7 @@ internal static class OrderRules
     public const string FarDeliveryMessage = "Teslim tarihi en çok bir yıl sonrası olabilir.";
 
     /// <summary>What nobody has allocated yet of the goods on shelves and in Gelenler.</summary>
-    public static decimal Free(decimal stock, decimal allocated) => Math.Max(0m, stock - allocated);
+    public static decimal Free(decimal stock, decimal allocated) => AvailableStock.Of(stock, allocated);
 
     /// <summary>What an order line still waits for; a line of a reservation has no quantity and never waits.</summary>
     public static decimal Waiting(decimal? quantity, decimal delivered, decimal held, decimal allocated) =>

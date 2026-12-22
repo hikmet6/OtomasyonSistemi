@@ -278,7 +278,10 @@ internal static class SearchEngine
         {
             stock = new SearchStock([.. level.Branches.Select(b => new SearchBranchStock(
                 b.BranchId, b.Available, b.Incoming, b.Reserved, b.Outgoing, b.InTransit, b.Damaged,
-                [.. b.AvailableByCondition.Select(c => new SearchConditionQuantity(c.ConditionId, c.Name, c.Priority, c.Quantity))]))]);
+                [.. b.AvailableByCondition.Select(c => new SearchConditionQuantity(c.ConditionId, c.Name, c.Priority, c.Quantity))])
+            {
+                Allocated = b.Allocated,
+            })]);
         }
 
         return new SearchCard(

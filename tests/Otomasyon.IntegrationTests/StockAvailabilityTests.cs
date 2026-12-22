@@ -39,6 +39,32 @@ public sealed class StockAvailabilityTests(OtomasyonApiFactory factory) : IClass
     }
 
     [Fact]
+    public async Task What_orders_allocate_is_taken_off_and_a_fully_allocated_product_is_not_in_stock()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var part = await world.BearingAsync();
+        var full = await world.BearingAsync();
+        await world.ReceiveAsync(part.Id, "A-01", 5);
+        await world.ReceiveAsync(part.Id, BinAreas.IncomingCode, 3, condition: world.Open);
+        await world.ReceiveAsync(full.Id, "A-01", 2);
+        await world.WriteOrderAsync(OrderPriority.Normal, null, (part.Id, 9, 6), (full.Id, 2, 2));
+
+        var levels = await AsAsync(world.AdminId, part.Id, full.Id);
+        var stocked = await AsUser.RunAsync(factory, world.AdminId, services =>
+            services.GetRequiredService<IStockAvailability>().GetStockedAsync(world.Branch.Id, TestContext.Current.CancellationToken));
+
+        var branch = Assert.Single(levels[part.Id].Branches);
+        Assert.Equal((2m, 6m, 3m), (branch.Available, branch.Allocated, branch.Incoming));
+        Assert.Equal([("Açık", 3m), ("Kutulu", 5m)], branch.AvailableByCondition.Select(c => (c.Name, c.Quantity)));
+        Assert.Equal(branch.Available + branch.Allocated, branch.AvailableByCondition.Sum(c => c.Quantity));
+        var held = Assert.Single(levels[full.Id].Branches);
+        Assert.Equal((0m, 2m), (held.Available, held.Allocated));
+        Assert.Contains(part.Id, stocked.Here);
+        Assert.DoesNotContain(full.Id, stocked.Here);
+        Assert.DoesNotContain(full.Id, stocked.Anywhere);
+    }
+
+    [Fact]
     public async Task Only_the_locations_the_caller_may_see_and_nothing_without_the_permission()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");

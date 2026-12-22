@@ -2,13 +2,14 @@ using System.Text.Json.Serialization;
 
 namespace Otomasyon.Modules.Reporting.Contracts;
 
-/// <summary>One storage condition's share of the stock for sale (Satılabilir), in priority order.</summary>
+/// <summary>One storage condition's share of the goods on shelves and in Gelenler, in priority order.</summary>
 public sealed record ReportConditionQuantity(Guid ConditionId, string Name, decimal Quantity);
 
 /// <summary>
 /// Stok Durumu, Liste (issue 15, K6): one card at one location, in its base unit. <see cref="Available"/> (Satılabilir)
-/// is <see cref="Shelf"/> (Raflar) plus <see cref="Incoming"/> (Gelenler); the areas stand apart.
-/// <see cref="AvailableByCondition"/> splits only the stock for sale, in priority order.
+/// is the location's shelves plus Gelenler less <see cref="Allocated"/>; both are null when a filter keeps only some of its
+/// balances (a shelf, an area, a condition, receipt days), since an allocation names none of these. The areas stand
+/// apart. <see cref="AvailableByCondition"/> splits the location's goods, allocated ones too, in priority order.
 /// </summary>
 public sealed record StockStatusRow(
     Guid ProductId,
@@ -21,13 +22,16 @@ public sealed record StockStatusRow(
     string BranchCode,
     decimal Shelf,
     decimal Incoming,
-    decimal Available,
+    decimal? Available,
     decimal Outgoing,
     decimal Reserved,
     decimal Damaged,
     decimal InTransit,
     IReadOnlyList<ReportConditionQuantity> AvailableByCondition)
 {
+    /// <summary>Tahsisli (T2-03): what open orders hold of the goods on the location's shelves and in its Gelenler.</summary>
+    public decimal? Allocated { get; init; }
+
     /// <summary>
     /// Kontrolde (T2-01, K12): goods that came on a receipt waiting for its control, counted if counted, else as on the
     /// document. Not stock: not in <see cref="Available"/>, not in the balances.

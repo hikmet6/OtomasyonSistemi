@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
 
@@ -65,7 +66,15 @@ internal static class StockReadEndpoints
         var receiptIds = balances.Where(b => b.DocumentKind == DocumentKind.GoodsReceipt).Select(b => b.DocumentId).Distinct().ToList();
         var receiptCodes = receiptIds.Count == 0 ? [] : await db.GoodsReceipts.AsNoTracking()
             .Where(r => receiptIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Code, cancellationToken);
-        var products = await catalog.FindManyAsync([.. balances.Select(b => b.ProductId).Distinct()], cancellationToken);
+        // Goods in Ayrılanlar are named by their order's code; both kinds of document lie in the same table (T2-03, K2).
+        var orderIds = balances.Where(b => CustomerOrderService.IsOrder(b.DocumentKind)).Select(b => b.DocumentId).Distinct().ToList();
+        var orderCodes = orderIds.Count == 0 ? [] : await db.CustomerOrders.AsNoTracking()
+            .Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Code, cancellationToken);
+        var productIds = balances.Select(b => b.ProductId).Distinct().ToList();
+        var allocated = bin.Kind is not (BinKind.Shelf or BinKind.Incoming) ? [] : await db.ProductAllocations.AsNoTracking()
+            .Where(a => a.BranchId == bin.BranchId && a.Quantity > 0 && productIds.Contains(a.ProductId))
+            .ToDictionaryAsync(a => a.ProductId, a => a.Quantity, cancellationToken);
+        var products = await catalog.FindManyAsync(productIds, cancellationToken);
         var rows = balances
             .Where(b => products.ContainsKey(b.ProductId))
             .Select(b =>
@@ -75,7 +84,8 @@ internal static class StockReadEndpoints
                     b.ProductId, product.InternalCode, product.Designation, product.BaseUnitId, b.BatchId, b.ReceiptDate, b.ConditionId, b.Quantity,
                     new DocumentRef(b.DocumentKind, b.DocumentId))
                 {
-                    DocumentCode = b.DocumentKind == DocumentKind.GoodsReceipt ? receiptCodes.GetValueOrDefault(b.DocumentId) : null,
+                    DocumentCode = receiptCodes.GetValueOrDefault(b.DocumentId) ?? orderCodes.GetValueOrDefault(b.DocumentId),
+                    AllocatedAtBranch = allocated.GetValueOrDefault(b.ProductId),
                 };
             })
             .OrderBy(r => r.InternalCode, StringComparer.Ordinal).ThenBy(r => r.ReceiptDate).ThenBy(r => r.BatchId)

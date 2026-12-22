@@ -104,14 +104,15 @@ public sealed record StorageConditionInfo(Guid Id, string Name, int Priority, bo
 /// <summary>Creates or changes a storage condition; the default and the unspecified row cannot be made inactive.</summary>
 public sealed record SaveStorageConditionRequest(string Name, int Priority, bool IsDefault = false, bool IsActive = true);
 
-/// <summary>One storage condition's share of a location's available stock.</summary>
+/// <summary>One storage condition's share of a location's goods on shelves and in Gelenler.</summary>
 public sealed record ConditionQuantity(Guid ConditionId, string Name, int Priority, decimal Quantity);
 
 /// <summary>
-/// A product's stock at one location, in its base unit. <see cref="Available"/> (Satılabilir Stok) is shelves plus
-/// Gelenler (in T2 minus allocations); <see cref="Incoming"/> is the part of it that still stands in Gelenler
-/// ("12 (3'ü Gelenler'de)"). The areas are apart. <see cref="AvailableByCondition"/> splits only the available stock,
-/// in priority order.
+/// A product's stock at one location, in its base unit. <see cref="Available"/> (Satılabilir Stok) is <see cref="AvailableStock"/>:
+/// shelves plus Gelenler less <see cref="Allocated"/> (what the open orders hold there, T2-03). <see cref="Incoming"/> is
+/// what stands in Gelenler, allocated or not. The areas are apart. <see cref="AvailableByCondition"/> splits the goods
+/// themselves in priority order: an allocation names no condition, so its sum is Available + Allocated ("elde … ·
+/// tahsisli …").
 /// </summary>
 public sealed record BranchStockLevels(
     Guid BranchId,
@@ -121,7 +122,21 @@ public sealed record BranchStockLevels(
     decimal Outgoing,
     decimal InTransit,
     decimal Damaged,
-    IReadOnlyList<ConditionQuantity> AvailableByCondition);
+    IReadOnlyList<ConditionQuantity> AvailableByCondition)
+{
+    /// <summary>How much of the goods on shelves and in Gelenler is allocated to open orders (Tahsisli).</summary>
+    public decimal Allocated { get; init; }
+}
+
+/// <summary>
+/// Satılabilir Stok (T2-03, K7), the one place it is worked out: the goods on shelves and in Gelenler less what is allocated
+/// to open orders there. The engine keeps the allocation within the goods, so it is never below zero; a read that
+/// catches the two between commits is held at zero.
+/// </summary>
+public static class AvailableStock
+{
+    public static decimal Of(decimal shelvesAndIncoming, decimal allocated) => Math.Max(0m, shelvesAndIncoming - allocated);
+}
 
 /// <summary>A product's stock at the locations that hold any.</summary>
 public sealed record ProductStockLevels(Guid ProductId, IReadOnlyList<BranchStockLevels> Branches);
@@ -138,7 +153,7 @@ public interface IStockAvailability
         IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Which products have stock for sale (Satılabilir &gt; 0) at the locations the calling user may see, without naming
+    /// Which products have stock for sale (Satılabilir &gt; 0, so none whose goods are all allocated) at the locations the calling user may see, without naming
     /// them first: the search asks it when a layer has more candidates than one <see cref="GetAsync"/> call reads, so a
     /// card in stock is never cut off (issue 08). Empty under the same rules as <see cref="GetAsync"/>.
     /// </summary>
@@ -159,12 +174,12 @@ public interface IStockUsage
 {
     /// <summary>
     /// True when the card has a balance or ever had a movement (even if every balance is zero now), or is on a goods receipt
-    /// still waiting for its control.
+    /// still waiting for its control or on an open customer order.
     /// </summary>
     Task<bool> HasStockOrMovementsAsync(Guid productId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// True when any of the cards holds, or ever moved, a quantity that is not whole (a balance or a ledger line); the catalog
+    /// True when any of the cards holds, or ever moved, a quantity that is not whole (a balance, a ledger line or a line of an open order); the catalog
     /// asks it before a unit stops taking fractions, since such stock could never leave whole.
     /// </summary>
     Task<bool> AnyHasFractionalQuantityAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
@@ -182,8 +197,17 @@ public sealed record BinContentRow(
     decimal Quantity,
     DocumentRef Document)
 {
-    /// <summary>The code of a goods receipt the goods are held under (T2-01, K7: "MK-000001 · karar bekliyor"); empty otherwise.</summary>
+    /// <summary>
+    /// The code of the document the goods are held under: a goods receipt (T2-01, K7: "MK-000001 · karar bekliyor") or, in
+    /// Ayrılanlar, a customer order (T2-03: "MS-000001"); empty otherwise.
+    /// </summary>
     public string? DocumentCode { get; init; }
+
+    /// <summary>
+    /// How much of the product is allocated to orders in the whole location ("bu lokasyonda 3 tahsisli"), on rows of a shelf
+    /// or Gelenler; an allocation names no shelf. Zero elsewhere.
+    /// </summary>
+    public decimal AllocatedAtBranch { get; init; }
 }
 
 /// <summary>A location whose stock the caller may see (<c>GET /api/stock/branches</c>): what Ürün Ara names locations by.</summary>

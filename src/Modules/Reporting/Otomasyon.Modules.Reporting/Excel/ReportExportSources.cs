@@ -154,7 +154,8 @@ internal sealed class StockStatusExportSource(StockStatusQueries queries, Export
             new ExcelColumn("İç kod", ExcelColumnKind.Code), new ExcelColumn("Tam kod", ExcelColumnKind.Code), new ExcelColumn("Marka"),
             new ExcelColumn("Kategori"), new ExcelColumn("Birim"), new ExcelColumn("Lokasyon", ExcelColumnKind.Code),
             new ExcelColumn("Raflar", ExcelColumnKind.Number), new ExcelColumn("Gelenler", ExcelColumnKind.Number),
-            new ExcelColumn("Satılabilir", ExcelColumnKind.Number), new ExcelColumn("Gidecekler", ExcelColumnKind.Number),
+            new ExcelColumn("Satılabilir", ExcelColumnKind.Number), new ExcelColumn("Tahsisli", ExcelColumnKind.Number),
+            new ExcelColumn("Gidecekler", ExcelColumnKind.Number),
             new ExcelColumn("Ayrılanlar", ExcelColumnKind.Number), new ExcelColumn("Hasarlı", ExcelColumnKind.Number),
             new ExcelColumn("Yoldaki", ExcelColumnKind.Number), new ExcelColumn("Kontrolde", ExcelColumnKind.Number),
             new ExcelColumn("Muhafaza kırılımı", Width: 40)));
@@ -168,7 +169,7 @@ internal sealed class StockStatusExportSource(StockStatusQueries queries, Export
             return [.. page.Items.Select(s => (IReadOnlyList<object?>)
             [
                 s.InternalCode, s.Designation, s.BrandName, s.CategoryName, s.BaseUnit, s.BranchCode,
-                s.Shelf, s.Incoming, s.Available, s.Outgoing, s.Reserved, s.Damaged, s.InTransit, s.InControl,
+                s.Shelf, s.Incoming, s.Available, s.Allocated, s.Outgoing, s.Reserved, s.Damaged, s.InTransit, s.InControl,
                 string.Join(" · ", s.AvailableByCondition.Select(c => $"{c.Name} {MovementTexts.Number(c.Quantity)}")),
             ])];
         }, cancellationToken);

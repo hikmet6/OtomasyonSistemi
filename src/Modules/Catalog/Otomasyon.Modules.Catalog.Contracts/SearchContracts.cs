@@ -74,7 +74,8 @@ public enum SearchMatch
 
 /// <summary>
 /// A card's stock at one location as the search shows it, in its base unit (the shape of the stock module's levels:
-/// <see cref="Incoming"/> is the part of <see cref="Available"/> that stands in Gelenler). The contracts reference only the
+/// <see cref="Available"/> is shelves plus Gelenler less <see cref="Allocated"/>, <see cref="Incoming"/> is what stands in
+/// Gelenler, and <see cref="AvailableByCondition"/> splits the goods, allocated ones too). The contracts reference only the
 /// shared kernel, so the shape is repeated here.
 /// </summary>
 public sealed record SearchBranchStock(
@@ -85,9 +86,13 @@ public sealed record SearchBranchStock(
     decimal Outgoing,
     decimal InTransit,
     decimal Damaged,
-    IReadOnlyList<SearchConditionQuantity> AvailableByCondition);
+    IReadOnlyList<SearchConditionQuantity> AvailableByCondition)
+{
+    /// <summary>What open customer orders hold of it at the location (Tahsisli, T2-03).</summary>
+    public decimal Allocated { get; init; }
+}
 
-/// <summary>Available stock in one storage condition (Muhafaza durumu), in priority order.</summary>
+/// <summary>Goods on shelves and in Gelenler in one storage condition (Muhafaza durumu), in priority order.</summary>
 public sealed record SearchConditionQuantity(Guid ConditionId, string Name, int Priority, decimal Quantity);
 
 /// <summary>A card's stock at the locations the caller may see that hold any.</summary>

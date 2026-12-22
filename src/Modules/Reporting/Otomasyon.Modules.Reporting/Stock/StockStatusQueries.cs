@@ -62,11 +62,18 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
             .Select(g => new { g.Key.ProductId, g.Key.BranchId, g.Key.ConditionId, g.Key.ConditionName, g.Key.ConditionPriority, g.Key.ConditionUnspecified, Quantity = g.Sum(b => b.Quantity) })
             .ToListAsync(cancellationToken))
             .ToLookup(s => (s.ProductId, s.BranchId));
+        // With a filter on the balances the row's sums are not the location's, so what is free of them cannot be told (T2-03, K8).
+        var whole = !NarrowsBalances(filter);
+        var allocations = !whole ? [] : (await db.Allocations
+            .Where(a => productIds.Contains(a.ProductId) && branchIds.Contains(a.BranchId))
+            .ToListAsync(cancellationToken))
+            .ToDictionary(a => (a.ProductId, a.BranchId), a => a.Quantity);
         var codes = await access.CodesAsync(cancellationToken);
 
         return new StockStatusList([.. page.Select(g =>
         {
             var card = cards.GetValueOrDefault(g.ProductId);
+            var allocated = allocations.GetValueOrDefault((g.ProductId, g.BranchId));
             return new StockStatusRow(
                 g.ProductId,
                 g.InternalCode ?? string.Empty,
@@ -78,7 +85,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
                 codes.GetValueOrDefault(g.BranchId) ?? string.Empty,
                 g.Shelf,
                 g.Incoming,
-                g.Shelf + g.Incoming,
+                whole ? AvailableStock.Of(g.Shelf + g.Incoming, allocated) : null,
                 g.Outgoing,
                 g.Reserved,
                 g.Damaged,
@@ -87,6 +94,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
                     .OrderBy(s => s.ConditionPriority).ThenBy(s => s.ConditionUnspecified == true).ThenBy(s => s.ConditionName, StringComparer.Ordinal)
                     .Select(s => new ReportConditionQuantity(s.ConditionId, s.ConditionName ?? string.Empty, s.Quantity))])
             {
+                Allocated = whole ? allocated : null,
                 InControl = g.InControl,
             };
         })], total);
@@ -287,7 +295,19 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
                 InTransit = g.Sum(b => b.InTransit),
                 InControl = g.Sum(b => b.InControl),
             });
-        return filter.OnlyAvailable ? groups.Where(g => g.Shelf + g.Incoming > 0) : groups;
+        if (!filter.OnlyAvailable)
+        {
+            return groups;
+        }
+
+        // Satılabilir is a location's, not a shelf's (AvailableStock): a filter on the balances leaves the question the same.
+        return NarrowsBalances(filter)
+            ? groups.Where(g => (db.StockBalances
+                    .Where(b => b.ProductId == g.ProductId && b.BranchId == g.BranchId && (b.BinKind == BinKind.Shelf || b.BinKind == BinKind.Incoming))
+                    .Sum(b => (decimal?)b.Quantity) ?? 0m)
+                > (db.Allocations.Where(a => a.ProductId == g.ProductId && a.BranchId == g.BranchId).Sum(a => (decimal?)a.Quantity) ?? 0m))
+            : groups.Where(g => g.Shelf + g.Incoming
+                > (db.Allocations.Where(a => a.ProductId == g.ProductId && a.BranchId == g.BranchId).Sum(a => (decimal?)a.Quantity) ?? 0m));
     }
 
     /// <summary>Whether a filter names something only a balance has, which a pending receipt cannot match.</summary>

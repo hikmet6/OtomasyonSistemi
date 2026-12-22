@@ -122,6 +122,28 @@ public sealed class StockStatusTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task What_is_allocated_is_taken_off_Satilabilir_and_a_filter_on_the_balances_leaves_both_out()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var part = await world.GreaseAsync();
+        var full = await world.GreaseAsync();
+        await world.ReceiveAsync(part.Id, "AA01", 5);
+        await world.ReceiveIncomingAsync(part.Id, 2);
+        await world.ReceiveAsync(full.Id, "AA01", 3);
+        await world.WriteOrderAsync(OrderPriority.Normal, null, (part.Id, 6, 6), (full.Id, 4, 3));
+        var place = $"?branchId={world.Branch.Id}&categoryId={world.Grease.Id}";
+        async Task<List<(Guid, decimal, decimal?, decimal?)>> RowsAsync(string query) =>
+            [.. (await world.Admin.StockStatusAsync(place + query)).Items.OrderBy(r => r.ProductId == part.Id ? 0 : 1).Select(r => (r.ProductId, r.Shelf, r.Available, r.Allocated))];
+
+        Assert.Equal([(part.Id, 5m, 1m, 6m), (full.Id, 3m, 0m, 3m)], await RowsAsync(string.Empty));
+        Assert.Equal([(part.Id, 5m, 1m, 6m)], await RowsAsync("&onlyAvailable=true"));
+        Assert.Equal([(part.Id, 5m, null, null), (full.Id, 3m, null, null)], await RowsAsync("&binKind=Shelf"));
+        Assert.Equal([(part.Id, 5m, null, null)], await RowsAsync($"&binId={world.Bin("AA01").Id}&onlyAvailable=true"));
+        Assert.Empty(await RowsAsync($"&binId={world.Bin("AA02").Id}&onlyAvailable=true"));
+        Assert.Equal(1, (await world.Admin.StockStatusAsync(place + "&onlyAvailable=true")).Total);
+    }
+
+    [Fact]
     public async Task The_detailed_list_shows_batches_and_the_cost_only_to_its_holder()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");

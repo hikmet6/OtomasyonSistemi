@@ -109,6 +109,7 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
         await world.ReceiveAsync(grease.Id, "AB01", 1);
         await world.ReceiveIncomingAsync(grease.Id, 4);
         await world.DamageAsync(grease.Id, "A01", 1);
+        await world.WriteOrderAsync(grease.Id, 3, 2);
 
         var (status, name) = await FileAsync(world.Admin, "stok-durumu", $"productId={grease.Id}");
         var (contents, contentsName) = await FileAsync(world.Admin, "raf-icerigi", $"branchId={world.Branch.Id}&prefix=A");
@@ -116,8 +117,8 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Matches(@"^Stok durumu \d{4}-\d{2}-\d{2}\.xlsx$", name);
         Assert.Matches(@"^Raf içeriği \d{4}-\d{2}-\d{2}\.xlsx$", contentsName);
         Assert.Equal(
-            [("5", "4", "9", "1")],
-            status.Skip(1).Select(r => (r[Index(status, "Raflar")], r[Index(status, "Gelenler")], r[Index(status, "Satılabilir")], r[Index(status, "Hasarlı")])));
+            [("5", "4", "7", "2", "1")],
+            status.Skip(1).Select(r => (r[Index(status, "Raflar")], r[Index(status, "Gelenler")], r[Index(status, "Satılabilir")], r[Index(status, "Tahsisli")], r[Index(status, "Hasarlı")])));
         Assert.Equal(["A-01", "A01"], Column(contents, "Raf").Order(StringComparer.Ordinal));
     }
 
