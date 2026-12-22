@@ -35,3 +35,7 @@ Blocked by: 02, 04
 - "Depoya gönder" Gelenler'deki maldan yapılır; **Tutulan mal** (Hasarlı'da mal kabule bağlı) transfer edilemez.
 - Parti lokasyon değiştirirken korunur; maliyet partinin geçerli maliyetidir (ADR 0015).
 - Fiyat düzeltmesinde lokasyon erişimi, partiyi `FromBinId` boş satırlarla stoğa sokan hareketlerin lokasyonlarından hesaplanır (bir çıkışın ters hareketi de sayılır). Transfer iki lokasyona dokunduğunda bu kural yeniden gözden geçirilir.
+
+**2026-12-22 — 02'den devir.**
+- "Depoya gönder" düğmesi Gelenler/raflama ekranlarına bağlanacak.
+- Transferden Gelenler'e inen mal ek iş olmadan raflama listesine girer (kaynak transfer belgesi olabilir).

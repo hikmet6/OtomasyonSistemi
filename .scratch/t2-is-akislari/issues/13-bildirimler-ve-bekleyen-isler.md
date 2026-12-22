@@ -29,3 +29,5 @@ Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 **2026-12-22 — 01'den devir.**
 - "Mal kabul uyuşmazlığı" bildirimi (S27) mal kabulün `Receiving` olayından (kontrol tamamlanınca açılan uyuşmazlık) üretilir; canlı konu `LiveTopic.Receiving = 7`.
 - "Kontrol bekleyen mal kabul" ve "Açık uyuşmazlık" Bekleyen İşler kaynakları 01'de eklendi (`GET /api/receipts/summary`); burada yalnız denetlenir.
+
+**2026-12-22 — 02'den devir.** "Raflanacak" bildirim değildir (S27), yalnız sayaçtır; Bekleyen İşler kaynağı 02'de eklendi (`GET /api/putaway/summary`), burada yalnız denetlenir. Canlı konu `LiveTopic.Putaway = 8`.

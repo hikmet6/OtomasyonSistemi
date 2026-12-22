@@ -188,7 +188,10 @@ _Avoid_: mal girişi fişi, irsaliye
 Belgedeki miktarla sayılan miktar arasındaki eksik, fazla ya da hasarlı fark; kontrol tamamlanınca açılır ve kararı miktarın tamamı için verilir. Dört durumu vardır: Karar bekliyor, İade edilecek, Onaylandı, Tedarikçiye verildi (mal kabul iptal edilince kayıt Geçersiz olur). Eksik onaylanır; fazla onaylanınca **Gelenler**'e, hasarlı onaylanınca belgesiz **Hasarlı**'ya geçer; iade edilecek mal tedarikçiye verildiği gün stoktan düşer. Kararı **sorumlu** verir: bu bir kişi alanı değil **Mal Kabul › Onayla** iznidir (başlangıçta Şube Sorumlusu).
 
 **Raflama Listesi** (Putaway list):
-**Gelenler**'deki malın hangi **Raf**lara konacağını öneren, çalışanın gerçekleşeni girdiği liste.
+**Gelenler**'deki malın hangi **Raf**lara konacağını öneren, çalışanın gerçekleşeni girdiği liste; koduyla (`RL-000001`) anılır. Stok yazmaz, ayırmaz, kilitlemez; raflama, listeye bağlı bir Gelenler → **Raf** **Hareket**'idir. Kapanış türleri (`PutawayCloseKind`): bütün satırlar raflandı (raflama geri alınınca yeniden açılır), gerekçeyle "Listeyi kapat", ya da kalan satırların **Gelenler**'de malı kalmadı.
+
+**Raflandı** (Shelved):
+Bir **Mal Kabul**'ün partileriyle **Gelenler**'e giren maldan orada hiç kalmaması. Saklanmaz, türetilir (`ShelvingState`) ve **Raflama Listesi**'ne bakmaz: mal satışla ya da başka yoldan çıkınca da görünür.
 
 **Toplama Listesi** (Pick list):
 Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağını öneren ve çalışanın değiştirebildiği liste.
@@ -270,7 +273,7 @@ Kullanıcının kutucuktaki yıldızla ana sayfaya sabitlediği ekran ya da rapo
 _Avoid_: yer imi, sık kullanılan
 
 **Bekleyen İşler** (Pending work):
-Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, açık ve onay bekleyen sayım, kontrol bekleyen mal kabul, açık uyuşmazlık, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
+Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, açık ve onay bekleyen sayım, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
 _Avoid_: görev listesi, bildirim
 
 **Canlı Güncelleme** (Live update):
@@ -278,7 +281,7 @@ Sunucunun bağlı cihazlara "bir şey değişti" dediği ince **Sinyal**; veri t
 _Avoid_: bildirim, push, anlık veri
 
 **Sinyal / Konu** (Live signal, topic):
-**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. Konu numaraları değişmez; yeni konu yeni numara alır.
+**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. Konu numaraları değişmez; yeni konu yeni numara alır.
 _Avoid_: olay, event (stok yazıldı olayı Inventory içidir)
 
 **Tara** (Scan):

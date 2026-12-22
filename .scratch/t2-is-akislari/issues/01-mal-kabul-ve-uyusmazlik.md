@@ -52,3 +52,5 @@ Blocked by: T1-05, T1-10, T1-11
   - Mal kabulde koli gibi ek birimle giriş yok (temel birim).
   - Fiyat düzeltmesi ile aynı partiye giren mal arasındaki küçük yarış kabul edildi (ADR 0015).
 - **Sahibe.** Geri dönüşsüz yeni soru yok. Değiştirilebilir seçimler: fazla mal onaya kadar satışa kapalı; karar kaydın tamamı için; yalnız temel birim; sorumlu Şube Sorumlusu.
+
+**2026-12-22 — 02'den not.** "Raflandı" mal kabulde saklanmaz, türetilir (`ShelvingState`): `ShelvedAt` alanı eklenmedi. Belgenin malı Gelenler'den satışla ya da başka yoldan çıkınca da "Raflandı" görünür.

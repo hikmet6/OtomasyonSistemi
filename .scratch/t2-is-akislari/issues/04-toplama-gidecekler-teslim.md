@@ -28,3 +28,7 @@ Blocked by: 03
 - S12: tezgah satışı toplama listesi istemez, bugünkü gibi doğrudan.
 - S13: sipariş toplanmadan tezgahta tek adımda (raf seçilerek) teslim edilebilir.
 - Çelişki 3: toplama listesi sipariş, transfer ve depodan getir içindir; anlık çıkışlar doğrudan kalır.
+
+## Comments
+
+**2026-12-22 — 02'den devir.** Raflama ayrı tablodadır (`PutawayLists`, `PutawayListLines`); toplama listesi kendi tablolarını açar, ortaklaştırma ihtiyacı bu işte değerlendirilir.
