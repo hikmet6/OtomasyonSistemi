@@ -138,6 +138,36 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task Every_step_on_a_discrepancy_names_who_last_changed_the_receipt()
+    {
+        var (world, _, receipt) = await ControlledAsync(factory, 4, 5, 1);
+        var chief = await world.OperatorAsync([InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingApprove]);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        var damaged = receipt.Of(DiscrepancyType.Damaged).Id;
+        var opener = await db.GoodsReceipts.Where(r => r.Id == receipt.Id).Select(r => r.CreatedBy).SingleAsync(Ct);
+
+        var pending = await chief.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Damaged), DiscrepancyDecision.Return);
+        var decider = await db.GoodsReceiptDiscrepancies.Where(d => d.Id == damaged).Select(d => d.DecidedBy).SingleAsync(Ct);
+        var afterDecision = await ChangedByAsync();
+        var open = await world.Admin.SteppedAsync(receipt.Id, pending.Of(DiscrepancyType.Damaged), "withdraw");
+        var afterWithdraw = await ChangedByAsync();
+        pending = await world.Admin.DecidedAsync(receipt.Id, open.Of(DiscrepancyType.Damaged), DiscrepancyDecision.Return);
+        var returned = await chief.SteppedAsync(receipt.Id, pending.Of(DiscrepancyType.Damaged), "returned");
+        var afterReturn = await ChangedByAsync();
+        await world.Admin.SteppedAsync(receipt.Id, returned.Of(DiscrepancyType.Damaged), "undo",
+            new UndoDiscrepancyRequest(returned.Of(DiscrepancyType.Damaged).Version, reason.Id));
+        var afterUndo = await ChangedByAsync();
+
+        Assert.NotNull(decider);
+        Assert.NotEqual(opener, decider);
+        Assert.Equal([decider, opener, decider, opener], new[] { afterDecision, afterWithdraw, afterReturn, afterUndo });
+
+        Task<Guid?> ChangedByAsync() => db.GoodsReceipts.Where(r => r.Id == receipt.Id).Select(r => r.UpdatedBy).SingleAsync(Ct);
+    }
+
+    [Fact]
     public async Task A_decision_waits_for_the_receipt_before_it_touches_its_discrepancy()
     {
         // The order that keeps two steps on one receipt from deadlocking (review T2-01 engine M-1), shown without a race:

@@ -427,7 +427,7 @@ internal sealed partial class ReceiptService
     /// Opens a discrepancy again from <paramref name="from"/> (its decision and return forgotten) and the receipt with it;
     /// 1 when it did, 0 when the discrepancy changed, -1 when the receipt is no longer controlled.
     /// </summary>
-    private static async Task<int> Reopen(
+    private async Task<int> Reopen(
         InventoryDbContext context, Guid receiptId, Guid discrepancyId, DiscrepancyStatus from, byte[] version, DateTimeOffset now, CancellationToken token)
     {
         if (await HoldControlledAsync(context, receiptId, now, token) is not null)
@@ -468,9 +468,9 @@ internal sealed partial class ReceiptService
     /// receipt queue up behind each other instead of locking two discrepancies crosswise and deadlocking; a cancel takes
     /// the same row first too.
     /// </summary>
-    private static async Task<PostingFailure?> HoldControlledAsync(InventoryDbContext context, Guid id, DateTimeOffset now, CancellationToken token) =>
+    private async Task<PostingFailure?> HoldControlledAsync(InventoryDbContext context, Guid id, DateTimeOffset now, CancellationToken token) =>
         await context.GoodsReceipts.Where(r => r.Id == id && r.Status == ReceiptStatus.Controlled)
-            .ExecuteUpdateAsync(set => set.SetProperty(r => r.UpdatedAt, now), token) == 0
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.UpdatedAt, now).SetProperty(r => r.UpdatedBy, user.UserId), token) == 0
             ? new PostingFailure(PostingFailureCode.Conflict, ReceiptRules.NotControlledMessage, Field: "receipt")
             : null;
 
