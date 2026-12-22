@@ -1,0 +1,179 @@
+@page "/siparisler/yeni"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsCreate)]
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject IStockClient Stock
+@inject IOrdersClient Orders
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+@* Yeni sipariş (T2-03): who wants what, by when. Nothing moves: what is free is set aside on its shelf (Tahsisli) and the
+   rest waits, which each line says before saving. Goods that go into Ayrılanlar at once are "Müşteri için ayır". *@
+<PageTitle>Yeni sipariş</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/siparisler" Class="mb-2">@OrderScreen.Title</MudButton>
+<MudText Typo="Typo.h4" Class="mb-3">Yeni sipariş</MudText>
+
+<MudGrid Spacing="2" Class="mb-2">
+    <MudItem xs="12" sm="6">
+        <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" @bind-Value="customer" Error="@OperationTexts.FieldError(failure, "partyId")" />
+    </MudItem>
+    <MudItem xs="12" sm="6">
+        <OperationLocationSelect Session="session" Disabled="busy" />
+    </MudItem>
+    <MudItem xs="6" sm="3">
+        <MudSelect T="OrderPriority" @bind-Value="priority" Label="Öncelik" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelectItem T="OrderPriority" Value="OrderPriority.Normal">@OrderTexts.PriorityName(OrderPriority.Normal)</MudSelectItem>
+            <MudSelectItem T="OrderPriority" Value="OrderPriority.Urgent">@OrderTexts.PriorityName(OrderPriority.Urgent)</MudSelectItem>
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="6" sm="3">
+        <MudDatePicker @bind-Date="deliveryDate" Label="Teslim tarihi (isteğe bağlı)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                       MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
+                       Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Error="@(OperationTexts.FieldError(failure, "deliveryDate") is not null)" ErrorText="@OperationTexts.FieldError(failure, "deliveryDate")" />
+    </MudItem>
+    <MudItem xs="12" sm="6">
+        <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="OrderLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
+    </MudItem>
+</MudGrid>
+
+@for (var i = 0; i < lines.Count; i++)
+{
+    var index = i;
+    var line = lines[index];
+    <MudPaper Outlined="true" Class="pa-2 mb-2 op-line">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="6">
+                <ProductPicker Value="line.Product" ValueChanged="form => ProductChosenAsync(line, form)" BranchId="session.Branch?.BranchId"
+                               AutoFocus="index == 0" Error="@OperationTexts.LineError(failure, index, "productId")" />
+                @if (Split(line) is { } split)
+                {
+                    <MudText Typo="Typo.caption" Class="mt-1 d-block">@split</MudText>
+                }
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
+                               Error="@(OperationTexts.LineError(failure, index, "quantity") ?? OperationTexts.LineError(failure, index, "unitId"))" />
+            </MudItem>
+            @if (canPrice)
+            {
+                <MudItem xs="12" sm="6" md="3">
+                    <OrderPriceFields Line="line" Failure="failure" Index="index" />
+                </MudItem>
+            }
+            @if (lines.Count > 1)
+            {
+                <MudItem xs="12" Class="d-flex justify-end">
+                    <MudButton Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="() => lines.Remove(line)">Satırı sil</MudButton>
+                </MudItem>
+            }
+        </MudGrid>
+    </MudPaper>
+}
+
+<OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" LineFields="lineFields" NumberLines="true" />
+
+<MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="() => lines.Add(new OperationLineModel())"
+               Disabled="@(busy || lines.Count >= OrderLimits.MaxLines)">Satır ekle</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(busy || session.Branch is null)" Class="op-save">
+        @(busy ? "Kaydediliyor…" : "Siparişi kaydet")
+    </MudButton>
+</MudStack>
+
+@code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] lineFields = ["productId", "quantity", "unitId", "unitPrice", "rate"];
+
+    private static readonly string[] shownElsewhere = ["partyId", "deliveryDate", "note"];
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private OperationSession session = null!;
+    private readonly IdempotencyKeyHolder keys = new();
+    private readonly List<OperationLineModel> lines = [new()];
+    private bool canPrice;
+    private PartyListItem? customer;
+    private OrderPriority priority = OrderPriority.Normal;
+    private DateTime? deliveryDate;
+    private string? note;
+    private ApiResult? failure;
+    private bool busy;
+
+    private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = new OperationSession(Inventory, Operations, Location);
+        canPrice = (await AuthState).User.HasPermission(InventoryPermissions.PriceView);
+        await session.LoadAsync();
+    }
+
+    /// <summary>What saving would do with the line: how much is there for it, and how much would wait. A guide only; the server decides.</summary>
+    private string? Split(OperationLineModel line)
+    {
+        if (line.Product is not { } product || line.Levels is not { } levels || session.Branch is not { } branch)
+        {
+            return null;
+        }
+
+        var free = levels.Branches.FirstOrDefault(b => b.BranchId == branch.BranchId)?.Available ?? 0m;
+        var text = $"Satılabilir: {SearchNames.Number(free)} {product.BaseUnitName}";
+        return line.BaseQuantity is { } wanted && wanted > free
+            ? $"{text} · {SearchNames.Number(wanted - free)} {product.BaseUnitName} bekleyecek"
+            : text;
+    }
+
+    private async Task ProductChosenAsync(OperationLineModel line, ProductStockForm? form)
+    {
+        var asked = line.ProductRead.Start();
+        line.Product = form;
+        line.UnitId = null;
+        line.Levels = null;
+        if (form is null)
+        {
+            return;
+        }
+
+        var stock = await Stock.GetProductStockAsync(form.ProductId);
+        if (line.ProductRead.IsLatest(asked))
+        {
+            line.Levels = stock.Value?.Levels;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy || session.Branch is not { } branch)
+        {
+            return;
+        }
+
+        busy = true;
+        failure = null;
+        var request = new CreateOrderRequest(
+            null, branch.BranchId, customer?.Id ?? Guid.Empty, null, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), [.. lines.Select(l => l.ToOrderLine(canPrice))])
+        {
+            Type = CustomerOrderType.Order,
+            Priority = priority,
+            DeliveryDate = deliveryDate is { } day ? DateOnly.FromDateTime(day) : null,
+        };
+        var result = await Orders.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            failure = result;
+            return;
+        }
+
+        keys.Succeeded();
+        var header = result.Value!.Order.Header;
+        Snackbar.Add(header.WaitingCount == 0 ? $"{header.Code} kaydedildi; hepsi tahsis edildi." : $"{header.Code} kaydedildi; {header.WaitingCount} ürün bekliyor.",
+            header.WaitingCount == 0 ? Severity.Success : Severity.Info);
+        Navigation.NavigateTo($"/siparisler/{header.Id}");
+    }
+}

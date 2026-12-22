@@ -82,6 +82,17 @@
         </MudGrid>
     </MudPaper>
 
+    @if (shown.WaitingOrders.Count > 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+            Bu belgedeki ürünlerde bekleyen sipariş:
+            @foreach (var order in shown.WaitingOrders)
+            {
+                <MudLink Href="@($"/siparisler/{order.Id}")" Class="mr-2">@order.Code@(order.Priority == OrderPriority.Urgent ? " (Acil)" : string.Empty)</MudLink>
+            }
+        </MudAlert>
+    }
+
     @if (awaiting && shown.CanPerform)
     {
         <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
@@ -250,7 +261,7 @@
     // This receipt changed on any device (counted, controlled, decided, cancelled), its goods were shelved or left Gelenler
     // ("Raflandı", T2-02 K7), or a reconnect asks to read again.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Receiving, LiveTopic.Stock], s => PutawayScreen.ReceiptConcerns(s, Id, detail), () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Receiving, LiveTopic.Stock, LiveTopic.Reservations], s => PutawayScreen.ReceiptConcerns(s, Id, detail), () => InvokeAsync(ReloadSilentlyAsync));
 
     public void Dispose() => live?.Dispose();
 

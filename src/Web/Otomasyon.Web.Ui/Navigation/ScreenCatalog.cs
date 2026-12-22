@@ -77,7 +77,8 @@ public static class ScreenCatalog
             has => has(InventoryPermissions.ReceivingView)),
 
         // Müşteri
-        new("ayrilanlar", "Ayrılanlar", "/siparisler", Icons.Material.Filled.BookmarkAdded, ScreenGroup.Musteri, ScreenKind.Screen,
+        // The key is the reservation screen's of T1: favorites keep it (T2-03, K21).
+        new("ayrilanlar", "Siparişler ve Ayırmalar", "/siparisler", Icons.Material.Filled.BookmarkAdded, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(InventoryPermissions.ReservationsView)),
         new("cari-kartlar", "Cari Kartlar", "/cari-kartlar", Icons.Material.Filled.Business, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(PartiesPermissions.PartiesView)),
@@ -142,7 +143,7 @@ public static class ScreenCatalog
 
     /// <summary>
     /// Whether the menu link marks itself only on its own address: Raf Sayımı (<c>/sayim</c>) must not light up on Sayım
-    /// Farkları (<c>/sayim/farklar</c>), while Ayrılanlar stays lit on a reservation's page.
+    /// Farkları (<c>/sayim/farklar</c>), while Siparişler ve Ayırmalar stays lit on an order's page.
     /// </summary>
     public static bool MatchesExactly(ScreenEntry entry) =>
         All.Any(other => other.Route.StartsWith(entry.Route + "/", StringComparison.Ordinal));

@@ -21,12 +21,13 @@ public static class PutawayScreen
     /// <summary>
     /// Whether a live signal concerns an open receipt's screen: a receiving signal names the receipt; stock of its products at
     /// its location counts once it had goods to shelve, for "Raflandı" and the new-list button (a shelving, its reversal, a
-    /// sale from Gelenler). Before the control stock says nothing about the receipt.
+    /// sale from Gelenler). Before the control stock says nothing about the receipt. An order of its products changes the
+    /// orders that wait for them (T2-03).
     /// </summary>
     public static bool ReceiptConcerns(LiveSignal signal, Guid receiptId, ReceiptDetail? shown) =>
         signal.Topic == LiveTopic.Receiving
             ? signal.Wide || signal.DocumentId is null || signal.DocumentId == receiptId
-            : shown is { Shelving: not ShelvingState.NothingToShelve }
+            : shown is not null && (signal.Topic == LiveTopic.Reservations || shown.Shelving != ShelvingState.NothingToShelve)
                 && LiveMatch.Concerns(signal, shown.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId));
 
     /// <summary>

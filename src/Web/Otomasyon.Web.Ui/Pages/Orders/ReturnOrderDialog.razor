@@ -1,6 +1,6 @@
 @inject IOrdersClient Orders
 
-@* İptal et ve rafa geri al (issue 11): per product how much goes back and to which shelf; empty is the suggested shelf
+@* Rafa geri al (issue 11; an order's goods stay set aside for it on the shelf, T2-03): per product how much goes back and to which shelf; empty is the suggested shelf
    (where the goods were last taken from; Gelenler when it is passive). *@
 <MudDialog>
     <DialogContent>
@@ -22,6 +22,10 @@
                     </MudItem>
                 </MudGrid>
             </MudPaper>
+        }
+        @if (Order.Header.Type == CustomerOrderType.Order)
+        {
+            <MudText Typo="Typo.caption" Class="d-block mb-2">Mal rafta bu siparişe tahsisli kalır. Siparişten düşmek için "Miktarları değiştir" kullanın.</MudText>
         }
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
         <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />

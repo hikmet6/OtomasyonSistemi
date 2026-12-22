@@ -1,0 +1,58 @@
+@inject IOrdersClient Orders
+
+@* Siparişe dönüştür (T2-03, K13): one way. The code, the goods in Ayrılanlar and the history stay. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            @Order.Header.Code siparişe dönüşür: numarası, Ayrılanlar'daki malı ve geçmişi aynı kalır, son günü kalkar. Bu işlem geri alınmaz.
+        </MudText>
+        <MudDatePicker @bind-Date="deliveryDate" Label="Teslim tarihi (isteğe bağlı)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                       MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
+                       Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Error="@(OperationTexts.FieldError(failure, "deliveryDate") is not null)" ErrorText="@OperationTexts.FieldError(failure, "deliveryDate")" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Siparişe dönüştür</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] shownElsewhere = ["deliveryDate"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public OrderDetail Order { get; set; } = null!;
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private DateTime? deliveryDate;
+    private ApiResult? failure;
+    private bool busy;
+
+    private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        var request = new ConvertOrderRequest(null, Order.Header.Version, deliveryDate is { } day ? DateOnly.FromDateTime(day) : null);
+        busy = true;
+        failure = null;
+        var result = await Orders.ConvertAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

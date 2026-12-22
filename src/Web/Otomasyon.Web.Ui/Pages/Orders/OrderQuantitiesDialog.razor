@@ -1,0 +1,104 @@
+@inject IOrdersClient Orders
+
+@* Miktarları değiştir (T2-03, K14): the whole quantity each product should want. More is allocated as far as it is free;
+   less frees what waits first, then what is allocated; below what lies in Ayrılanlar the difference goes back to a shelf
+   in the same operation, and the row then asks for the shelf. *@
+<MudDialog>
+    <DialogContent>
+        @foreach (var row in rows)
+        {
+            var index = rows.IndexOf(row);
+            <MudPaper Outlined="true" Class="pa-2 mb-2">
+                <MudText Typo="Typo.body2">
+                    <b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span>
+                    · teslim @SearchNames.Number(row.Line.Delivered) · ayrılan @SearchNames.Number(row.Line.Remaining) · tahsisli @SearchNames.Number(row.Line.Allocated) · bekleyen @SearchNames.Number(row.Line.Waiting) @row.Line.BaseUnitName
+                </MudText>
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="5">
+                        <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"İstenen ({row.Line.BaseUnitName})")" Immediate="true"
+                                         Min="@(mayLower ? 0m : row.Line.Quantity ?? 0m)" Max="@(mayRaise ? 999_999_999m : row.Line.Quantity ?? 0m)"
+                                         HideSpinButtons="true" Culture="OperationTexts.Turkish" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Error="@(SentError(row, "quantity") is not null)" ErrorText="@SentError(row, "quantity")" />
+                    </MudItem>
+                    @if (row.Return > 0)
+                    {
+                        <MudItem xs="12" sm="7">
+                            <BinPicker @bind-Value="row.ToBin" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode"
+                                       Label="@($"{SearchNames.Number(row.Return)} {row.Line.BaseUnitName} şu rafa dönsün")"
+                                       HelperText="@($"Boş bırakılırsa önerilen raf: {row.Line.SuggestedReturnBinCode ?? "yok"}")"
+                                       Error="@ReturnError(row, "toBinId")" />
+                        </MudItem>
+                    }
+                </MudGrid>
+            </MudPaper>
+        }
+        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || !rows.Any(r => r.Changed))" OnClick="SendAsync">Miktarları kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] lineFields = ["quantity", "toBinId"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [Parameter]
+    public OrderDetail Order { get; set; } = null!;
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private List<OrderQuantityRow> rows = [];
+
+    /// <summary>What the last send carried: the API counts its quantity errors over the changed rows and its shelf errors over the returned ones.</summary>
+    private List<OrderQuantityRow> sent = [];
+
+    private List<OrderQuantityRow> returned = [];
+    private bool mayRaise;
+    private bool mayLower;
+    private ApiResult? failure;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        mayRaise = user.HasPermission(InventoryPermissions.ReservationsCreate);
+        mayLower = user.HasPermission(InventoryPermissions.ReservationsCancel);
+        rows = [.. Order.Lines.Select(l => new OrderQuantityRow(l))];
+    }
+
+    private string? SentError(OrderQuantityRow row, string field) => failure is null ? null : OperationTexts.LineError(failure, sent.IndexOf(row), field);
+
+    private string? ReturnError(OrderQuantityRow row, string field) => failure is null ? null : OperationTexts.LineError(failure, returned.IndexOf(row), field);
+
+    private int RowOf(int line) => line < sent.Count ? rows.IndexOf(sent[line]) : line;
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        var request = OrderQuantityRow.Request(Order, rows);
+        (sent, returned) = ([.. OrderQuantityRow.Sent(rows)], [.. OrderQuantityRow.Returned(rows)]);
+        busy = true;
+        failure = null;
+        var result = await Orders.ChangeQuantitiesAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

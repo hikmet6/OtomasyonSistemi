@@ -1,0 +1,32 @@
+@* The price agreed on an order line (T2-03): per the unit chosen, as the ledger keeps prices; kept on the order, written to
+   no stock movement here. Only for a user who may see prices. *@
+<MudStack Row="true" Spacing="1">
+    <MudNumericField T="decimal?" @bind-Value="Line.UnitPrice" Label="@PriceLabel" Min="0" HideSpinButtons="true"
+                     Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense"
+                     Error="@(OperationTexts.LineError(Failure, Index, "unitPrice") is not null)" ErrorText="@OperationTexts.LineError(Failure, Index, "unitPrice")" />
+    <MudSelect T="string" @bind-Value="Line.Currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" Class="op-currency">
+        @foreach (var currency in OperationTexts.Currencies)
+        {
+            <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
+        }
+    </MudSelect>
+</MudStack>
+@if (Line.Currency != OperationTexts.DefaultCurrency)
+{
+    <MudNumericField T="decimal?" @bind-Value="Line.Rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+                     Variant="Variant.Outlined" Margin="Margin.Dense"
+                     Error="@(OperationTexts.LineError(Failure, Index, "rate") is not null)" ErrorText="@OperationTexts.LineError(Failure, Index, "rate")" />
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public OperationLineModel Line { get; set; } = null!;
+
+    [Parameter]
+    public ApiResult? Failure { get; set; }
+
+    [Parameter]
+    public int Index { get; set; }
+
+    private string PriceLabel => Line.UnitName(Line.UnitId) is { Length: > 0 } unit ? $"Fiyat (1 {unit})" : "Fiyat";
+}

@@ -3,17 +3,22 @@ using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Inventory;
 
-/// <summary>Which reservations Ayrılanlar lists: open (default), past their last day, closed, or all.</summary>
+/// <summary>
+/// Which orders and reservations the list shows: open (default), reservations past their last day, orders past their
+/// delivery date, orders waiting for goods that are there, closed, or all.
+/// </summary>
 public enum OrderState
 {
     Open,
     Expired,
+    Overdue,
+    Arrived,
     Closed,
     All,
 }
 
 /// <summary>
-/// The names of <see cref="OrderState"/> in Ayrılanlar' address (<c>/siparisler?durum=suresi-dolan</c>, issue 16b), so
+/// The names of <see cref="OrderState"/> in the list's address (<c>/siparisler?durum=suresi-dolan</c>, issue 16b), so
 /// Bekleyen İşler opens the list at its state.
 /// </summary>
 public static class OrderStates
@@ -22,6 +27,8 @@ public static class OrderStates
     {
         OrderState.Open => "acik",
         OrderState.Expired => "suresi-dolan",
+        OrderState.Overdue => "teslim-gecikti",
+        OrderState.Arrived => "mal-geldi",
         OrderState.Closed => "kapali",
         _ => "tumu",
     };
@@ -31,15 +38,18 @@ public static class OrderStates
     {
         "acik" => OrderState.Open,
         "suresi-dolan" => OrderState.Expired,
+        "teslim-gecikti" => OrderState.Overdue,
+        "mal-geldi" => OrderState.Arrived,
         "kapali" => OrderState.Closed,
         "tumu" => OrderState.All,
         _ => null,
     };
 }
 
-/// <summary>One page of Ayrılanlar.</summary>
+/// <summary>One page of orders and reservations; <see cref="Type"/> null lists both.</summary>
 public sealed record OrderListQuery(
-    OrderState State = OrderState.Open, Guid? BranchId = null, Guid? PartyId = null, string? Code = null, int Skip = 0, int Take = 50)
+    OrderState State = OrderState.Open, Guid? BranchId = null, Guid? PartyId = null, string? Code = null, int Skip = 0, int Take = 50,
+    CustomerOrderType? Type = null)
 {
     public string ToQueryString()
     {
@@ -54,6 +64,11 @@ public sealed record OrderListQuery(
             parts.Add($"partyId={party}");
         }
 
+        if (Type is { } type)
+        {
+            parts.Add($"type={type}");
+        }
+
         if (!string.IsNullOrWhiteSpace(Code))
         {
             parts.Add($"q={Uri.EscapeDataString(Code.Trim())}");
@@ -64,14 +79,27 @@ public sealed record OrderListQuery(
 }
 
 /// <summary>
-/// The reservation API of issue 11 (Ayırma, Ayrılanlar) as the screens use it. Every call returns a result instead of
-/// throwing; a write answers with the reservation as it now stands.
+/// The customer order API (T2-03; the reservations of issue 11) as the screens use it. Every call returns a result instead
+/// of throwing; a write answers with the document as it now stands.
 /// </summary>
 public interface IOrdersClient
 {
     Task<ApiResult<OrderOperationResult>> CreateAsync(CreateOrderRequest request);
 
     Task<ApiResult<OrderOperationResult>> AddLinesAsync(Guid id, AddOrderLinesRequest request);
+
+    /// <summary>Priority, delivery date and note.</summary>
+    Task<ApiResult<OrderOperationResult>> UpdateAsync(Guid id, UpdateOrderRequest request);
+
+    /// <summary>Ayırma → Sipariş, one way.</summary>
+    Task<ApiResult<OrderOperationResult>> ConvertAsync(Guid id, ConvertOrderRequest request);
+
+    /// <summary>"Tahsis et": what is free to what waits.</summary>
+    Task<ApiResult<OrderOperationResult>> AllocateAsync(Guid id, AllocateOrderRequest request);
+
+    Task<ApiResult<OrderOperationResult>> ChangeQuantitiesAsync(Guid id, ChangeOrderQuantitiesRequest request);
+
+    Task<ApiResult<OrderOperationResult>> CancelAsync(Guid id, CancelOrderRequest request);
 
     Task<ApiResult<OrderOperationResult>> DeliverAsync(Guid id, DeliverOrderRequest request);
 

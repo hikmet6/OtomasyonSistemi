@@ -62,6 +62,9 @@ public sealed class PutawayScreenTests
 
         // Before the control stock says nothing about it, and its forms may be open.
         Assert.False(PutawayScreen.ReceiptConcerns(Stock(Product, Branch), id, receipt with { Shelving = ShelvingState.NothingToShelve }));
+        // An order opened for its product: "bekleyen sipariş" on the receipt, before the control too (T2-03).
+        Assert.True(PutawayScreen.ReceiptConcerns(new LiveSignal(LiveTopic.Reservations, [Product], [], [Branch], Guid.NewGuid()), id, receipt with { Shelving = ShelvingState.NothingToShelve }));
+        Assert.False(PutawayScreen.ReceiptConcerns(new LiveSignal(LiveTopic.Reservations, [Guid.NewGuid()], [], [Branch], Guid.NewGuid()), id, receipt));
         Assert.False(PutawayScreen.ReceiptConcerns(Stock(Product, Branch), id, null));
     }
 

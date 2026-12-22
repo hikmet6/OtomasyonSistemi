@@ -105,7 +105,14 @@ public sealed class OperationLineModel
         };
     }
 
-    /// <summary>A line of a reservation (Müşteri için ayır, Ürün ekle): no price, the shelf only when chosen.</summary>
-    public OperationLine ToReserveLine() =>
-        new(Product?.ProductId ?? Guid.Empty, Quantity ?? 0, UnitId, FromBinId: ChooseBin ? FromBin?.Id : null);
+    /// <summary>
+    /// A line of a reservation or an order (Müşteri için ayır, Yeni sipariş, Ürün ekle): the price agreed for a user who may
+    /// write one, and the shelf only when one was chosen (an order names none).
+    /// </summary>
+    public OperationLine ToOrderLine(bool mayPrice)
+    {
+        var priced = mayPrice && UnitPrice is not null;
+        return new(Product?.ProductId ?? Guid.Empty, Quantity ?? 0, UnitId, FromBinId: ChooseBin ? FromBin?.Id : null,
+            UnitPrice: priced ? UnitPrice : null, Currency: priced ? Currency : null, Rate: priced && Currency != OperationTexts.DefaultCurrency ? Rate : null);
+    }
 }

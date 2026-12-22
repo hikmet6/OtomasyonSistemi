@@ -1,7 +1,7 @@
 @inject IOrdersClient Orders
 
 @* Ürün ekle (issue 11): more products into an open reservation, from the shelves of its location (the smart pick when no
-   shelf is named). *@
+   shelf is named), or into an order (T2-03), which moves nothing: what is free is set aside, the rest waits. *@
 <MudDialog>
     <DialogContent>
         @for (var i = 0; i < lines.Count; i++)
@@ -18,11 +18,20 @@
                         <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
                                        Error="@OperationTexts.LineError(failure, index, "quantity")" />
                     </MudItem>
-                    <MudItem xs="12" sm="6">
-                        <BinPicker Value="line.FromBin" ValueChanged="bin => { line.FromBin = bin; line.ChooseBin = bin is not null; }"
-                                   BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Label="Kaynak raf" AllowInactive="true"
-                                   HelperText="Boş bırakılırsa önerilen raftan alınır" Error="@OperationTexts.LineError(failure, index, "fromBinId")" />
-                    </MudItem>
+                    @if (canPrice)
+                    {
+                        <MudItem xs="12" sm="6">
+                            <OrderPriceFields Line="line" Failure="failure" Index="index" />
+                        </MudItem>
+                    }
+                    @if (!IsOrder)
+                    {
+                        <MudItem xs="12" sm="6">
+                            <BinPicker Value="line.FromBin" ValueChanged="bin => { line.FromBin = bin; line.ChooseBin = bin is not null; }"
+                                       BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Label="Kaynak raf" AllowInactive="true"
+                                       HelperText="Boş bırakılırsa önerilen raftan alınır" Error="@OperationTexts.LineError(failure, index, "fromBinId")" />
+                        </MudItem>
+                    }
                 </MudGrid>
             </MudPaper>
         }
@@ -31,16 +40,19 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Ayır</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">@(IsOrder ? "Ekle" : "Ayır")</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
-    private static readonly string[] lineFields = ["productId", "quantity", "fromBinId"];
+    private static readonly string[] lineFields = ["productId", "quantity", "fromBinId", "unitPrice", "rate"];
 
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     [Parameter]
     public OrderDetail Order { get; set; } = null!;
@@ -49,8 +61,13 @@
     private readonly List<OperationLineModel> lines = [new()];
     private ApiResult? failure;
     private bool busy;
+    private bool canPrice;
+
+    private bool IsOrder => Order.Header.Type == CustomerOrderType.Order;
 
     private OperationLineModel? ShortLine => failure is { Available: not null } f && OperationTexts.ShortLine(f) is var i && i < lines.Count ? lines[i] : null;
+
+    protected override async Task OnInitializedAsync() => canPrice = (await AuthState).User.HasPermission(InventoryPermissions.PriceView);
 
     private async Task SendAsync()
     {
@@ -59,7 +76,7 @@
             return;
         }
 
-        var request = new AddOrderLinesRequest(null, [.. lines.Select(l => l.ToReserveLine())]);
+        var request = new AddOrderLinesRequest(null, [.. lines.Select(l => l.ToOrderLine(canPrice))]) { Version = IsOrder ? Order.Header.Version : null };
         busy = true;
         failure = null;
         var result = await Orders.AddLinesAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });

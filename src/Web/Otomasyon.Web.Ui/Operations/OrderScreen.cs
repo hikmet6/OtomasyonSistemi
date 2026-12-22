@@ -1,0 +1,85 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.Web.Ui.Operations;
+
+/// <summary>What the order screens write (T2-03); the words of a document's state are <see cref="OrderTexts"/>.</summary>
+public static class OrderScreen
+{
+    public const string Title = "Siparişler ve Ayırmalar";
+
+    /// <summary>"Teslim tarihi geçti · 2 gün".</summary>
+    public static string OverdueFor(DateOnly delivery, DateOnly today) => $"{OrderTexts.Overdue} · {Math.Max(1, today.DayNumber - delivery.DayNumber)} gün";
+
+    /// <summary>The products of an order that wait while goods nobody has are there: "6204 ZZ (3 bekliyor, 10 serbest)".</summary>
+    public static string ArrivedText(OrderDetail order) => string.Join(", ", Arrived(order)
+        .Select(l => $"{l.Designation} ({SearchNames.Number(l.Waiting)} bekliyor, {SearchNames.Number(l.Free)} serbest)"));
+
+    public static IEnumerable<OrderLine> Arrived(OrderDetail order) => order.Header.IsOpen ? order.Lines.Where(l => l.Waiting > 0 && l.Free > 0) : [];
+
+    /// <summary>The price agreed: "120,00 TL / Koli"; empty when there is none or the user may not see it.</summary>
+    public static string PriceText(OrderLine line) => line.UnitPrice is not { } price ? string.Empty
+        : $"{OperationTexts.Price(price)} {OperationTexts.CurrencySymbol(line.Currency ?? OperationTexts.DefaultCurrency)} / {line.PriceUnitName ?? line.BaseUnitName}";
+
+    /// <summary>
+    /// One entry of the history in words: "6204 ZZ: miktar 8 → 6". Quantities are the ones before and after, in base units.
+    /// </summary>
+    public static string HistoryText(OrderHistoryEntry entry)
+    {
+        var text = entry.Kind switch
+        {
+            OrderEventKind.Created => "Açıldı",
+            OrderEventKind.LinesAdded => $"eklendi: {Change(entry)}",
+            OrderEventKind.QuantityChanged => $"miktar {Change(entry)}",
+            OrderEventKind.Allocated => $"tahsis edildi: {Change(entry)}",
+            OrderEventKind.AllocationReleased => $"tahsis bırakıldı: {Change(entry)}",
+            OrderEventKind.AllocationTrimmed => $"tahsis stok hareketiyle azaldı: {Change(entry)}",
+            OrderEventKind.Converted => "Siparişe dönüştürüldü",
+            OrderEventKind.Cancelled => "İptal edildi",
+            OrderEventKind.HeaderChanged => "Bilgiler değişti",
+            OrderEventKind.Reopened => "Yeniden açıldı",
+            _ => "Değişti",
+        };
+        var product = entry.Designation ?? entry.InternalCode;
+        return (product is null ? text : $"{product}: {text}") + (string.IsNullOrEmpty(entry.Note) ? string.Empty : $" · {entry.Note}");
+    }
+
+    private static string Change(OrderHistoryEntry entry) => entry.Previous is { } previous
+        ? $"{SearchNames.Number(previous)} → {SearchNames.Number(entry.Quantity ?? 0m)}"
+        : SearchNames.Number(entry.Quantity ?? 0m);
+}
+
+/// <summary>
+/// One product of "Miktarları değiştir" as the user fills it (K14): the whole quantity it should want. Below what is
+/// delivered and lies in Ayrılanlar the difference goes back to a shelf in the same operation, which the dialog says and
+/// asks the shelf for; the API refuses less than what is delivered.
+/// </summary>
+public sealed class OrderQuantityRow(OrderLine line)
+{
+    private readonly decimal before = OperationTexts.Plain(line.Quantity ?? 0m);
+
+    public OrderLine Line { get; } = line;
+
+    public decimal? Quantity { get; set; } = OperationTexts.Plain(line.Quantity ?? 0m);
+
+    public BinInfo? ToBin { get; set; }
+
+    public bool Changed => Quantity is { } wanted && wanted != before;
+
+    /// <summary>What must leave Ayrılanlar for the quantity asked.</summary>
+    public decimal Return => Changed ? Math.Clamp(Line.Delivered + Line.Remaining - Quantity!.Value, 0m, Line.Remaining) : 0m;
+
+    /// <summary>Only the products whose quantity changed, so a quantity someone else changed meanwhile is not set back.</summary>
+    public static ChangeOrderQuantitiesRequest Request(OrderDetail order, IReadOnlyList<OrderQuantityRow> rows)
+    {
+        var sent = Sent(rows);
+        return new(null, order.Header.Version, [.. sent.Select(r => new OrderQuantity(r.Line.ProductId, r.Quantity!.Value))],
+            [.. Returned(rows).Select(r => new ReturnLine(r.Line.ProductId, r.Return, r.ToBin?.Id))]);
+    }
+
+    /// <summary>The rows a send carries, in the order the API counts its line errors.</summary>
+    public static IReadOnlyList<OrderQuantityRow> Sent(IReadOnlyList<OrderQuantityRow> rows) => [.. rows.Where(r => r.Changed)];
+
+    /// <summary>The rows whose goods go back, in the order the API counts the errors of <c>returns</c>.</summary>
+    public static IReadOnlyList<OrderQuantityRow> Returned(IReadOnlyList<OrderQuantityRow> rows) => [.. Sent(rows).Where(r => r.Return > 0)];
+}

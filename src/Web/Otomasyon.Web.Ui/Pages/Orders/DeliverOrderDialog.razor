@@ -9,6 +9,10 @@
             var index = rows.IndexOf(row);
             <MudPaper Outlined="true" Class="pa-2 mb-2">
                 <MudText Typo="Typo.body2"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span> · kalan @SearchNames.Number(row.Line.Remaining) @row.Line.BaseUnitName</MudText>
+                @if (canPrice && OrderScreen.PriceText(row.Line) is { Length: > 0 } agreed)
+                {
+                    <MudText Typo="Typo.caption" Class="d-block mb-1">Anlaşılan fiyat: @agreed</MudText>
+                }
                 <MudGrid Spacing="2">
                     <MudItem xs="12" sm="4">
                         <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"Teslim ({row.Line.BaseUnitName})")" Min="0" Max="row.Line.Remaining"

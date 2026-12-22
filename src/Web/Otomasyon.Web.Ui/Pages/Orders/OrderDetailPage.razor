@@ -8,9 +8,11 @@
 @inject LiveUpdates Live
 @implements IDisposable
 
-<PageTitle>Ayırma @detail?.Header.Code</PageTitle>
+@* A customer order (T2-03): a reservation with its goods in Ayrılanlar, or an order with what it wants, what is set aside on
+   the shelves and what waits; the actions follow the type and the user's permissions. *@
+<PageTitle>@(detail is { } titled ? $"{OrderTexts.TypeName(titled.Header.Type)} {titled.Header.Code}" : OrderScreen.Title)</PageTitle>
 
-<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/siparisler" Class="mb-2">Ayrılanlar</MudButton>
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/siparisler" Class="mb-2">@OrderScreen.Title</MudButton>
 
 @if (error is not null)
 {
@@ -24,19 +26,29 @@
 @if (detail is { } shown)
 {
     var header = shown.Header;
+    var isOrder = header.Type == CustomerOrderType.Order;
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
         <MudText Typo="Typo.h4">@header.Code</MudText>
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@OrderTexts.TypeName(header.Type)</MudChip>
+        @if (header.Priority == OrderPriority.Urgent)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning">Acil</MudChip>
+        }
         @if (!header.IsOpen)
         {
-            <MudChip T="string" Size="Size.Small">Kapalı</MudChip>
+            <MudChip T="string" Size="Size.Small">@OrderTexts.State(header)</MudChip>
         }
         else if (header.IsExpired)
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Error">@OperationTexts.ExpiredFor(header.ExpiresAt ?? Today, Today)</MudChip>
         }
+        else if (header.IsOverdue)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Error">@OrderScreen.OverdueFor(header.DeliveryDate ?? Today, Today)</MudChip>
+        }
         else
         {
-            <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">Açık</MudChip>
+            <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">@OrderTexts.Open</MudChip>
         }
         <MudSpacer />
         <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.MovementsView)">
@@ -48,63 +60,174 @@
         <MudGrid Spacing="2">
             <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Müşteri</MudText><MudText>@header.PartyName <span class="mud-text-secondary">@header.PartyCode</span></MudText></MudItem>
             <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@header.BranchCode</MudText></MudItem>
-            <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Son gün</MudText><MudText>@OperationTexts.Date(header.ExpiresAt)</MudText></MudItem>
+            <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">@(isOrder ? "Teslim tarihi" : "Son gün")</MudText><MudText>@OperationTexts.Date(isOrder ? header.DeliveryDate : header.ExpiresAt)</MudText></MudItem>
             <MudItem xs="12" sm="3"><MudText Typo="Typo.caption">Oluşturma</MudText><MudText>@header.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)</MudText></MudItem>
             @if (header.Note is { Length: > 0 } text)
             {
                 <MudItem xs="12"><MudText Typo="Typo.caption">Not</MudText><MudText>@text</MudText></MudItem>
+            }
+            @if (header.CancelledAt is not null && header.CancelReason is { Length: > 0 } why)
+            {
+                <MudItem xs="12"><MudText Typo="Typo.caption">İptal gerekçesi</MudText><MudText>@why</MudText></MudItem>
             }
         </MudGrid>
     </MudPaper>
 
     @if (!header.IsOpen)
     {
-        <MudAlert Severity="Severity.Info" Class="mb-2">Bu ayırma kapandı.</MudAlert>
+        <MudAlert Severity="Severity.Info" Class="mb-2">@(header.CancelledAt is not null ? "Bu sipariş iptal edildi." : isOrder ? "Bu sipariş kapandı." : "Bu ayırma kapandı.")</MudAlert>
     }
     else if (header.IsExpired)
     {
         <MudAlert Severity="Severity.Warning" Class="mb-2">Bu ayırmanın süresi doldu; mal hâlâ Ayrılanlar'da. Teslim edin, süreyi uzatın ya da iptal edip rafa geri alın.</MudAlert>
     }
+    @if (OrderScreen.Arrived(shown).Any())
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-2">
+            <div class="d-flex flex-wrap align-center" style="gap: 8px">
+                <span>Bekleyen ürün geldi: @OrderScreen.ArrivedText(shown).</span>
+                @if (CanOperate)
+                {
+                    <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.ReservationsCreate)">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="busy" OnClick="AllocateAsync">Tahsis et</MudButton>
+                    </AuthorizeView>
+                }
+            </div>
+        </MudAlert>
+    }
 
-    <MudTable Items="shown.Lines" Dense="true" T="OrderLine" Breakpoint="Breakpoint.Sm" Class="mb-3">
-        <HeaderContent>
-            <MudTh>Ürün</MudTh>
-            <MudTh>Ayrılan</MudTh>
-            <MudTh>Teslim edilen</MudTh>
-            <MudTh>Rafa dönen</MudTh>
-            <MudTh>Kalan</MudTh>
-        </HeaderContent>
-        <RowTemplate>
-            <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
-            <MudTd DataLabel="Ayrılan">@SearchNames.Number(context.Reserved) @context.BaseUnitName</MudTd>
-            <MudTd DataLabel="Teslim edilen">@SearchNames.Number(context.Delivered) @context.BaseUnitName</MudTd>
-            <MudTd DataLabel="Rafa dönen">@SearchNames.Number(context.Returned) @context.BaseUnitName</MudTd>
-            <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining) @context.BaseUnitName</b></MudTd>
-        </RowTemplate>
-    </MudTable>
+    @if (isOrder)
+    {
+        <MudTable Items="shown.Lines" Dense="true" T="OrderLine" Breakpoint="Breakpoint.Sm" Class="mb-3">
+            <HeaderContent>
+                <MudTh>Ürün</MudTh>
+                <MudTh>İstenen</MudTh>
+                <MudTh>Teslim edilen</MudTh>
+                <MudTh>Ayrılan</MudTh>
+                <MudTh>Tahsisli</MudTh>
+                <MudTh>Bekleyen</MudTh>
+                @if (ShowsPrice)
+                {
+                    <MudTh>Fiyat</MudTh>
+                }
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ürün"><div><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
+                <MudTd DataLabel="İstenen"><b>@SearchNames.Number(context.Quantity ?? 0m) @context.BaseUnitName</b></MudTd>
+                <MudTd DataLabel="Teslim edilen">@SearchNames.Number(context.Delivered)</MudTd>
+                <MudTd DataLabel="Ayrılan">@SearchNames.Number(context.Remaining)</MudTd>
+                <MudTd DataLabel="Tahsisli">@SearchNames.Number(context.Allocated)</MudTd>
+                <MudTd DataLabel="Bekleyen">
+                    <div>
+                        @if (context.Waiting > 0)
+                        {
+                            <MudText Typo="Typo.body2" Inline="true" Color="Color.Warning"><b>@SearchNames.Number(context.Waiting)</b></MudText>
+                        }
+                        else
+                        {
+                            @("0")
+                        }
+                    </div>
+                </MudTd>
+                @if (ShowsPrice)
+                {
+                    <MudTd DataLabel="Fiyat">@(OrderScreen.PriceText(context) is { Length: > 0 } price ? price : "—")</MudTd>
+                }
+            </RowTemplate>
+        </MudTable>
+        <MudText Typo="Typo.caption" Class="mb-3 d-block">
+            Ayrılan: Ayrılanlar alanında hazır duran mal. Tahsisli: rafta ya da Gelenler'de bu sipariş için tutulan mal. Bekleyen: henüz olmayan mal.
+        </MudText>
+    }
+    else
+    {
+        <MudTable Items="shown.Lines" Dense="true" T="OrderLine" Breakpoint="Breakpoint.Sm" Class="mb-3">
+            <HeaderContent>
+                <MudTh>Ürün</MudTh>
+                <MudTh>Ayrılan</MudTh>
+                <MudTh>Teslim edilen</MudTh>
+                <MudTh>Rafa dönen</MudTh>
+                <MudTh>Kalan</MudTh>
+                @if (ShowsPrice)
+                {
+                    <MudTh>Fiyat</MudTh>
+                }
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ürün"><div><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
+                <MudTd DataLabel="Ayrılan">@SearchNames.Number(context.Reserved) @context.BaseUnitName</MudTd>
+                <MudTd DataLabel="Teslim edilen">@SearchNames.Number(context.Delivered) @context.BaseUnitName</MudTd>
+                <MudTd DataLabel="Rafa dönen">@SearchNames.Number(context.Returned) @context.BaseUnitName</MudTd>
+                <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining) @context.BaseUnitName</b></MudTd>
+                @if (ShowsPrice)
+                {
+                    <MudTd DataLabel="Fiyat">@(OrderScreen.PriceText(context) is { Length: > 0 } price ? price : "—")</MudTd>
+                }
+            </RowTemplate>
+        </MudTable>
+    }
 
     @if (header.IsOpen && CanOperate)
     {
+        var held = shown.Lines.Any(l => l.Remaining > 0);
         <AuthorizeView Context="auth">
+            @{
+                var mayCreate = auth.User.HasPermission(InventoryPermissions.ReservationsCreate);
+                var mayCancel = auth.User.HasPermission(InventoryPermissions.ReservationsCancel);
+            }
             <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
-                @if (auth.User.HasPermission(InventoryPermissions.ReservationsDeliver))
+                @if (held && auth.User.HasPermission(InventoryPermissions.ReservationsDeliver))
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" OnClick="DeliverAsync">Teslim et</MudButton>
                 }
-                @if (auth.User.HasPermission(InventoryPermissions.ReservationsCancel))
+                @if (held && mayCancel)
                 {
-                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Undo" OnClick="ReturnAsync">İptal et ve rafa geri al</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="@(isOrder ? Color.Default : Color.Error)" Class="op-action" StartIcon="@Icons.Material.Filled.Undo" OnClick="ReturnAsync">@ReturnTitle</MudButton>
                 }
                 @if (auth.User.HasPermission(InventoryPermissions.ReservationsExtend) && header.ExpiresAt is { } last && ReservationDates.Extension(last, Today) is not null)
                 {
                     <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Event" OnClick="ExtendAsync">Süre uzat</MudButton>
                 }
-                @if (auth.User.HasPermission(InventoryPermissions.ReservationsCreate))
+                @if (mayCreate)
                 {
                     <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Ürün ekle</MudButton>
                 }
+                @if (isOrder && (mayCreate || mayCancel))
+                {
+                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Tune" OnClick="QuantitiesAsync">Miktarları değiştir</MudButton>
+                }
+                @if (mayCreate)
+                {
+                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Edit" OnClick="EditAsync">Bilgileri düzenle</MudButton>
+                }
+                @if (!isOrder && mayCreate)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="ConvertAsync">Siparişe dönüştür</MudButton>
+                }
+                @if (isOrder && mayCancel)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Cancel" OnClick="CancelAsync">Siparişi iptal et</MudButton>
+                }
             </MudStack>
         </AuthorizeView>
+    }
+
+    @if (shown.History.Count > 0)
+    {
+        <MudText Typo="Typo.h6" Class="mb-1">Geçmiş</MudText>
+        <MudPaper Outlined="true" Class="pa-2 mb-4">
+            @foreach (var entry in shown.History.Take(allHistory ? int.MaxValue : HistoryRows))
+            {
+                <div class="mb-1">
+                    <MudText Typo="Typo.body2">@OrderScreen.HistoryText(entry)</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@entry.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)@(entry.UserName is { } who ? " · " + who : string.Empty)</MudText>
+                </div>
+            }
+            @if (!allHistory && shown.History.Count > HistoryRows)
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" OnClick="() => allHistory = true">Tümünü göster (@shown.History.Count)</MudButton>
+            }
+        </MudPaper>
     }
 }
 
@@ -112,8 +235,20 @@
     [Parameter]
     public Guid Id { get; set; }
 
+    private const int HistoryRows = 10;
+
+    private readonly IdempotencyKeyHolder allocateKeys = new();
     private OrderDetail? detail;
     private string? error;
+    private bool busy;
+    private bool allHistory;
+
+    private bool ShowsPrice => detail?.Lines.Any(l => l.UnitPrice is not null) == true;
+
+    private bool IsOrder => detail?.Header.Type == CustomerOrderType.Order;
+
+    /// <summary>A reservation ends when its goods are back; an order keeps them set aside on the shelf.</summary>
+    private string ReturnTitle => IsOrder ? "Rafa geri al" : "İptal et ve rafa geri al";
 
     /// <summary>
     /// The locations the user may operate at: the action buttons show only there (review 11, N8). Null when the list could
@@ -129,9 +264,15 @@
 
     private LiveRefresher? live;
 
-    // This reservation changed (delivered, cancelled, extended, added to) on any device, or a reconnect asks to read again.
+    // This document changed on any device, a posting trimmed its allocation, stock of its products changed at its location
+    // (an order's "Mal geldi"), or a reconnect asks to read again.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Reservations], s => s.Wide || s.DocumentId is null || s.DocumentId == Id, () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Stock], Concerns, () => InvokeAsync(ReloadSilentlyAsync));
+
+    private bool Concerns(LiveSignal signal) => signal.Wide || signal.DocumentId == Id
+        || (signal.Topic == LiveTopic.Reservations && signal.DocumentId is null && signal.ProductIds.Count == 0)
+        || (detail is { Header: { Type: CustomerOrderType.Order, IsOpen: true } header } shown
+            && LiveMatch.Concerns(signal, header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId)));
 
     public void Dispose() => live?.Dispose();
 
@@ -164,9 +305,41 @@
 
     private Task DeliverAsync() => ShowAsync<DeliverOrderDialog>("Teslim et", "Teslim edildi");
 
-    private Task ReturnAsync() => ShowAsync<ReturnOrderDialog>("İptal et ve rafa geri al", "Rafa geri alındı");
+    private Task ReturnAsync() => ShowAsync<ReturnOrderDialog>(ReturnTitle, "Rafa geri alındı");
 
-    private Task AddAsync() => ShowAsync<AddOrderLinesDialog>("Ürün ekle", "Ayırmaya eklendi");
+    private Task AddAsync() => ShowAsync<AddOrderLinesDialog>("Ürün ekle", IsOrder ? "Siparişe eklendi" : "Ayırmaya eklendi");
+
+    private Task QuantitiesAsync() => ShowAsync<OrderQuantitiesDialog>("Miktarları değiştir", "Miktarlar değişti");
+
+    private Task EditAsync() => ShowAsync<EditOrderDialog>("Bilgileri düzenle", "Kaydedildi");
+
+    private Task ConvertAsync() => ShowAsync<ConvertOrderDialog>("Siparişe dönüştür", "Siparişe dönüştürüldü");
+
+    private Task CancelAsync() => ShowAsync<CancelOrderDialog>("Siparişi iptal et", "Sipariş iptal edildi");
+
+    /// <summary>"Tahsis et": what came in goes to this order, as far as it waits. The answer says what is left waiting.</summary>
+    private async Task AllocateAsync()
+    {
+        if (busy || detail is not { } shown)
+        {
+            return;
+        }
+
+        busy = true;
+        var request = new AllocateOrderRequest(null, shown.Header.Version);
+        var result = await Orders.AllocateAsync(Id, request with { IdempotencyKey = allocateKeys.KeyFor(request) });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            Snackbar.Add(result.ErrorText, Severity.Warning);
+            await LoadAsync();
+            return;
+        }
+
+        allocateKeys.Succeeded();
+        detail = result.Value!.Order;
+        Snackbar.Add(detail.Header.WaitingCount == 0 ? "Tahsis edildi; bekleyen ürün kalmadı." : $"Tahsis edildi; {detail.Header.WaitingCount} ürün hâlâ bekliyor.", Severity.Success);
+    }
 
     /// <summary>
     /// Opens an action's dialog; a dialog closed without a result reloads the reservation, since a refusal in it may have

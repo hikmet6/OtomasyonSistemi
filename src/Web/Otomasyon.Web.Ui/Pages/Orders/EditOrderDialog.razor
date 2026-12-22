@@ -1,0 +1,78 @@
+@inject IOrdersClient Orders
+
+@* Bilgileri düzenle (T2-03): priority, delivery date (an order's) and note. The customer and the location never change. *@
+<MudDialog>
+    <DialogContent>
+        <MudSelect T="OrderPriority" @bind-Value="priority" Label="Öncelik" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelectItem T="OrderPriority" Value="OrderPriority.Normal">@OrderTexts.PriorityName(OrderPriority.Normal)</MudSelectItem>
+            <MudSelectItem T="OrderPriority" Value="OrderPriority.Urgent">@OrderTexts.PriorityName(OrderPriority.Urgent)</MudSelectItem>
+        </MudSelect>
+        @if (Order.Header.Type == CustomerOrderType.Order)
+        {
+            <MudDatePicker @bind-Date="deliveryDate" Label="Teslim tarihi" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                           MinDate="earliest" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2"
+                           Error="@(OperationTexts.FieldError(failure, "deliveryDate") is not null)" ErrorText="@OperationTexts.FieldError(failure, "deliveryDate")" />
+        }
+        <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="OrderLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] shownElsewhere = ["deliveryDate"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public OrderDetail Order { get; set; } = null!;
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private OrderPriority priority;
+    private DateTime? deliveryDate;
+
+    /// <summary>Today, or the date already there when it is gone: it may stay.</summary>
+    private DateTime earliest;
+
+    private string? note;
+    private ApiResult? failure;
+    private bool busy;
+
+    private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
+
+    protected override void OnInitialized()
+    {
+        var header = Order.Header;
+        (priority, note) = (header.Priority, header.Note);
+        deliveryDate = header.DeliveryDate is { } day ? ReservationDates.Picker(day) : null;
+        earliest = ReservationDates.Picker(header.DeliveryDate is { } there && there < Today ? there : Today);
+    }
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        var request = new UpdateOrderRequest(
+            null, Order.Header.Version, priority, deliveryDate is { } day ? DateOnly.FromDateTime(day) : null, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        busy = true;
+        failure = null;
+        var result = await Orders.UpdateAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

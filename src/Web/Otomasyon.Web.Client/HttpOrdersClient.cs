@@ -4,7 +4,7 @@ using Otomasyon.Web.Ui.Inventory;
 
 namespace Otomasyon.Web.Client;
 
-/// <summary>The reservation API over the browser's HTTP stack.</summary>
+/// <summary>The customer order API over the browser's HTTP stack.</summary>
 internal sealed class HttpOrdersClient(HttpClient http) : IOrdersClient
 {
     private readonly ApiHttp api = new(http);
@@ -14,6 +14,21 @@ internal sealed class HttpOrdersClient(HttpClient http) : IOrdersClient
 
     public Task<ApiResult<OrderOperationResult>> AddLinesAsync(Guid id, AddOrderLinesRequest request) =>
         api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/lines", request);
+
+    public Task<ApiResult<OrderOperationResult>> UpdateAsync(Guid id, UpdateOrderRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Put, $"api/orders/{id}", request);
+
+    public Task<ApiResult<OrderOperationResult>> ConvertAsync(Guid id, ConvertOrderRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/convert", request);
+
+    public Task<ApiResult<OrderOperationResult>> AllocateAsync(Guid id, AllocateOrderRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/allocate", request);
+
+    public Task<ApiResult<OrderOperationResult>> ChangeQuantitiesAsync(Guid id, ChangeOrderQuantitiesRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/quantities", request);
+
+    public Task<ApiResult<OrderOperationResult>> CancelAsync(Guid id, CancelOrderRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/cancel", request);
 
     public Task<ApiResult<OrderOperationResult>> DeliverAsync(Guid id, DeliverOrderRequest request) =>
         api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/deliver", request);
