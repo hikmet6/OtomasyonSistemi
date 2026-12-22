@@ -32,9 +32,9 @@
                               Error="@(Field("note") is not null)" ErrorText="@Field("note")" />
             </MudItem>
         </MudGrid>
-        @if (failure is not null && failure.Fields.Count == 0)
+        @if (OperationTexts.OtherErrors(failure, boxes) is { Count: > 0 } others)
         {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@failure.ErrorText</MudAlert>
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@string.Join(" ", others)</MudAlert>
         }
     </DialogContent>
     <DialogActions>
@@ -53,6 +53,8 @@
 
     [Parameter]
     public Guid? BranchId { get; set; }
+
+    private static readonly string[] boxes = ["branchId", "supplierId", "arrivalDate", "externalNo", "note"];
 
     private readonly IdempotencyKeyHolder keys = new();
     private Guid? branchId;

@@ -293,6 +293,11 @@
             failure = null;
             Snackbar.Add("Mal kabul bilgileri kaydedildi.", Severity.Success);
         }
+        else
+        {
+            // Given up, perhaps after a conflict: show the receipt as it stands.
+            await ReloadSilentlyAsync();
+        }
     }
 
     private async Task LineAsync(ReceiptLineDetail? line)

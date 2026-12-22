@@ -75,8 +75,11 @@ public sealed record OpenReceiptRequest(
     string? ExternalNo = null,
     string? Note = null);
 
-/// <summary>Changes the header of a receipt that waits for its control.</summary>
-public sealed record ChangeReceiptRequest(Guid? SupplierId, DateOnly? ArrivalDate = null, string? ExternalNo = null, string? Note = null);
+/// <summary>
+/// Changes the header of a receipt that waits for its control. <see cref="Version"/> is <see cref="ReceiptDetail.Version"/>
+/// as the form read it: a receipt changed meanwhile is a conflict, so an old form never puts back an old supplier or day.
+/// </summary>
+public sealed record ChangeReceiptRequest(string? Version, Guid? SupplierId, DateOnly? ArrivalDate = null, string? ExternalNo = null, string? Note = null);
 
 /// <summary>
 /// Adds or changes one line (<c>PUT /api/receipts/{id}/lines/{lineId}</c>; the client makes the line id). Quantities are

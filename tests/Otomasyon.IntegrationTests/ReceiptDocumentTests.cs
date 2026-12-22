@@ -283,13 +283,13 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
         var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
         var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
 
-        using var changed = await world.Admin.PutAsJsonAsync($"/api/receipts/{receipt.Id}", new ChangeReceiptRequest(supplier.Id, yesterday, "F-9", "not"), Ct);
+        using var changed = await world.Admin.PutAsJsonAsync($"/api/receipts/{receipt.Id}", new ChangeReceiptRequest(receipt.Version, supplier.Id, yesterday, "F-9", "not"), Ct);
         var header = await ReceiptTestData.ReadAsync(changed);
         using var noReason = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(null));
         using var cancelled = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id, "çift açıldı"));
         var after = await ReceiptTestData.ReadAsync(cancelled);
         using var lateLine = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 1));
-        using var lateHeader = await world.Admin.PutAsJsonAsync($"/api/receipts/{receipt.Id}", new ChangeReceiptRequest(supplier.Id, yesterday, "F-10", null), Ct);
+        using var lateHeader = await world.Admin.PutAsJsonAsync($"/api/receipts/{receipt.Id}", new ChangeReceiptRequest(after.Version, supplier.Id, yesterday, "F-10", null), Ct);
         using var again = await world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
 
         Assert.Equal((supplier.Id, yesterday, "F-9", "not"), (header.SupplierId, header.ArrivalDate, header.ExternalNo, header.Note));
@@ -298,6 +298,7 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
         Assert.NotNull(after.CancelledAt);
         Assert.Equal(HttpStatusCode.Conflict, lateLine.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, lateHeader.StatusCode);
+        Assert.Contains(ReceiptRules.HeaderNotAwaitingMessage, await ProblemDetailAsync(lateHeader), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
     }
 
@@ -317,6 +318,36 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
         Assert.Equal(read.Version, again.Version);
         Assert.Equal(ReceiptStatus.Controlled, controlled.Status);
     }
+
+    [Fact]
+    public async Task A_header_form_opened_before_another_change_is_refused_and_the_other_change_stays()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var read = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var yesterday = read.ArrivalDate.AddDays(-1);
+        var url = $"/api/receipts/{read.Id}";
+        using var first = await world.Admin.PutAsJsonAsync(url, new ChangeReceiptRequest(read.Version, read.SupplierId, yesterday), Ct);
+
+        using var stale = await world.Admin.PutAsJsonAsync(url, new ChangeReceiptRequest(read.Version, read.SupplierId, read.ArrivalDate, null, "not"), Ct);
+        using var unversioned = await world.Admin.PutAsJsonAsync(url, new ChangeReceiptRequest(null, read.SupplierId, read.ArrivalDate, null, "not"), Ct);
+        var now = await world.Admin.ReceiptAsync(read.Id);
+        using var again = await world.Admin.PutAsJsonAsync(url, new ChangeReceiptRequest(now.Version, read.SupplierId, now.ArrivalDate, null, "not"), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (stale.StatusCode, unversioned.StatusCode));
+        Assert.Contains(ReceiptRules.HeaderStaleMessage, await ProblemDetailAsync(stale), StringComparison.Ordinal);
+        Assert.Equal((yesterday, (string?)null), (now.ArrivalDate, now.Note));
+        Assert.Equal((yesterday, "not"), await HeaderAsync(again));
+
+        static async Task<(DateOnly, string?)> HeaderAsync(HttpResponseMessage response)
+        {
+            var header = await ReceiptTestData.ReadAsync(response);
+            return (header.ArrivalDate, header.Note);
+        }
+    }
+
+    private static async Task<string> ProblemDetailAsync(HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(Ct)).GetProperty("detail").GetString()!;
 
     [Fact]
     public async Task A_saved_line_keeps_its_product()

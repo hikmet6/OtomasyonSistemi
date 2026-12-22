@@ -30,6 +30,10 @@ internal static class ReceiptRules
 
     public const string NotAwaitingMessage = "Mal kabulün kontrolü bitti ya da iptal edildi; satırları değişmez.";
 
+    public const string HeaderNotAwaitingMessage = "Mal kabulün kontrolü bitti ya da iptal edildi; bilgileri artık değişmez.";
+
+    public const string HeaderStaleMessage = "Mal kabul siz düzenlerken başka bir yerde değişti; şimdiki bilgilere bakıp yeniden kaydedin.";
+
     public const string LineNotFoundMessage = "Mal kabul satırı bulunamadı.";
 
     public const string LineChangedMessage = "Bu satır başka bir cihazda değişti; ekranı yenileyin.";

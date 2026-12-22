@@ -22,14 +22,22 @@
                               Error="@(Field("note") is not null)" ErrorText="@Field("note")" />
             </MudItem>
         </MudGrid>
-        @if (failure is not null && failure.Fields.Count == 0)
+        @if (OperationTexts.OtherErrors(failure, boxes) is { Count: > 0 } others)
         {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@failure.ErrorText</MudAlert>
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@string.Join(" ", others)</MudAlert>
+        }
+        @if (current is { } now)
+        {
+            <MudText Typo="Typo.subtitle2" Class="mt-2">Şimdiki bilgiler</MudText>
+            <MudText Typo="Typo.body2">Tedarikçi: @now.SupplierName</MudText>
+            <MudText Typo="Typo.body2">Geliş tarihi: @OperationTexts.Date(now.ArrivalDate)</MudText>
+            <MudText Typo="Typo.body2">İrsaliye / fatura no: @(now.ExternalNo ?? MovementTexts.None)</MudText>
+            <MudText Typo="Typo.body2">Not: @(now.Note ?? MovementTexts.None)</MudText>
         }
     </DialogContent>
     <DialogActions>
         <MudButton Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || supplier is null || arrival is null)" OnClick="SendAsync">Kaydet</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || supplier is null || arrival is null || current is { Status: not ReceiptStatus.AwaitingControl })" OnClick="SendAsync">Kaydet</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -40,6 +48,10 @@
     [Parameter, EditorRequired]
     public ReceiptDetail Receipt { get; set; } = null!;
 
+    private static readonly string[] boxes = ["supplierId", "arrivalDate", "externalNo", "note"];
+
+    /// <summary>The receipt as it stands now, read after a conflict: shown under the form, and its version goes with the next save.</summary>
+    private ReceiptDetail? current;
     private PartyListItem? supplier;
     private DateTime? arrival;
     private string? externalNo;
@@ -67,16 +79,22 @@
 
         busy = true;
         failure = null;
-        var result = await Receipts.ChangeAsync(Receipt.Id, new ChangeReceiptRequest(chosen.Id, DateOnly.FromDateTime(day),
+        var result = await Receipts.ChangeAsync(Receipt.Id, new ChangeReceiptRequest((current ?? Receipt).Version, chosen.Id, DateOnly.FromDateTime(day),
             string.IsNullOrWhiteSpace(externalNo) ? null : externalNo.Trim(), string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
-        busy = false;
         if (result.Succeeded)
         {
             MudDialog.Close(DialogResult.Ok(result.Value!));
+            return;
         }
-        else
+
+        failure = result;
+        if (result.Fields.ContainsKey("version") || result.Fields.ContainsKey("receipt"))
         {
-            failure = result;
+            // Changed, controlled or cancelled meanwhile (409): show what stands now and leave what was typed in the boxes.
+            var read = await Receipts.GetAsync(Receipt.Id);
+            current = read.Value ?? current;
         }
+
+        busy = false;
     }
 }

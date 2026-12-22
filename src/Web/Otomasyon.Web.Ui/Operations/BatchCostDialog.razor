@@ -75,9 +75,9 @@
                 </MudText>
             }
 
-            @if (failure is not null && Field("unitCost") is null && Field("rate") is null)
+            @if (OperationTexts.OtherErrors(failure, boxes) is { Count: > 0 } others)
             {
-                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@failure.ErrorText</MudAlert>
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@string.Join(" ", others)</MudAlert>
             }
         }
     </DialogContent>
@@ -103,6 +103,8 @@
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private static readonly string[] boxes = ["unitCost", "rate"];
 
     private BatchCostDetail? detail;
     private string? loadError;
@@ -152,7 +154,7 @@
         else
         {
             failure = result;
-            if (result.Errors.Count > 0 && result.Fields.Count == 0)
+            if (result.Fields.ContainsKey("sequence"))
             {
                 // Someone wrote the price meanwhile (409): show the price that stands now above, and leave what was typed in the boxes.
                 await LoadAsync(keepTyped: true);

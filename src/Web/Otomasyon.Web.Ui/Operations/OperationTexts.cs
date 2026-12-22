@@ -100,6 +100,15 @@ public static partial class OperationTexts
     public static string? FieldError(ApiResult? result, string field) =>
         result?.Fields.TryGetValue(field, out var messages) == true && messages.Count > 0 ? messages[0] : null;
 
+    /// <summary>
+    /// The messages of a failure that no box of the form shows (<paramref name="boxes"/> are the fields that have one). A 409
+    /// names a field too ("version", "receipt"), so a form must not take "a field was named" for "a box shows it".
+    /// </summary>
+    public static IReadOnlyList<string> OtherErrors(ApiResult? result, IReadOnlyCollection<string> boxes) =>
+        result is null ? []
+        : result.Fields.Count == 0 ? result.Errors
+        : [.. result.Fields.Where(f => !boxes.Contains(f.Key)).SelectMany(f => f.Value)];
+
     /// <summary>The first message of a line field (<c>lines[0].toBinId</c>).</summary>
     public static string? LineError(ApiResult? result, int line, string field) => FieldError(result, $"lines[{line}].{field}");
 

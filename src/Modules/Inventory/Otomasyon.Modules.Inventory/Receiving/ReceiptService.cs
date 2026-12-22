@@ -99,7 +99,10 @@ internal sealed partial class ReceiptService(
         return (await DetailOfAsync(id, cancellationToken), null, true);
     }
 
-    /// <summary>Changes the header of a receipt that waits for its control: supplier, arrival day, document number, note.</summary>
+    /// <summary>
+    /// Changes the header of a receipt that waits for its control: supplier, arrival day, document number, note. The form
+    /// sends all four, so one read before another change is a conflict (review T2-01 fix round N-1).
+    /// </summary>
     public async Task<(ReceiptDetail? Value, OperationProblem? Problem)> ChangeAsync(Guid id, ChangeReceiptRequest request, CancellationToken cancellationToken)
     {
         var (receipt, problem) = await OperableAsync(id, cancellationToken);
@@ -108,13 +111,23 @@ internal sealed partial class ReceiptService(
             return (null, problem);
         }
 
+        if (receipt!.Status != ReceiptStatus.AwaitingControl)
+        {
+            return (null, HeaderNotAwaiting);
+        }
+
+        if (ReceiptRules.ParseVersion(request.Version) is not { } version || !version.AsSpan().SequenceEqual(receipt.RowVersion))
+        {
+            return (null, HeaderStale);
+        }
+
         var (header, invalid) = await CheckHeaderAsync(request.SupplierId, request.ArrivalDate, request.ExternalNo, request.Note, cancellationToken);
         if (invalid is not null)
         {
             return (null, invalid);
         }
 
-        var changed = await db.GoodsReceipts.Where(r => r.Id == receipt!.Id && r.Status == ReceiptStatus.AwaitingControl).ExecuteUpdateAsync(
+        var changed = await db.GoodsReceipts.Where(r => r.Id == id && r.Status == ReceiptStatus.AwaitingControl && r.RowVersion == version).ExecuteUpdateAsync(
             set => set
                 .SetProperty(r => r.SupplierId, header!.SupplierId)
                 .SetProperty(r => r.ArrivalDate, header.ArrivalDate)
@@ -123,7 +136,15 @@ internal sealed partial class ReceiptService(
                 .SetProperty(r => r.UpdatedAt, clock.GetUtcNow())
                 .SetProperty(r => r.UpdatedBy, user.UserId),
             cancellationToken);
-        return changed == 0 ? (null, NotAwaiting) : (await DetailOfAsync(id, cancellationToken), null);
+        if (changed == 1)
+        {
+            return (await DetailOfAsync(id, cancellationToken), null);
+        }
+
+        // Changed, controlled or cancelled between the read above and this write.
+        return await db.GoodsReceipts.AsNoTracking().AnyAsync(r => r.Id == id && r.Status == ReceiptStatus.AwaitingControl, cancellationToken)
+            ? (null, HeaderStale)
+            : (null, HeaderNotAwaiting);
     }
 
     /// <summary>
@@ -294,4 +315,8 @@ internal sealed partial class ReceiptService(
             cancellationToken) == 1;
 
     private static OperationProblem NotAwaiting => new(StatusCodes.Status409Conflict, ReceiptRules.NotAwaitingMessage, "receipt");
+
+    private static OperationProblem HeaderNotAwaiting => new(StatusCodes.Status409Conflict, ReceiptRules.HeaderNotAwaitingMessage, "receipt");
+
+    private static OperationProblem HeaderStale => new(StatusCodes.Status409Conflict, ReceiptRules.HeaderStaleMessage, "version");
 }
