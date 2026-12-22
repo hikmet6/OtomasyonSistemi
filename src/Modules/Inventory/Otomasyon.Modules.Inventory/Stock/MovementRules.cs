@@ -83,6 +83,26 @@ internal static class MovementRules
         && (IsReceiptKind(kind) || kind == MovementKind.Reversal);
 
     /// <summary>
+    /// What a movement does that would take goods allocated to orders (T2-03, K10): a sale and the like are a choice and are
+    /// refused; waste, damage, a count shortage and a reversal record what happened, so the orders give way. A kind not
+    /// named here, a later one included, is refused.
+    /// </summary>
+    public static AllocationPolicy PolicyFor(MovementKind kind) =>
+        kind is MovementKind.Waste or MovementKind.MarkDamaged or MovementKind.CountAdjustment or MovementKind.Reversal
+            ? AllocationPolicy.Trim
+            : AllocationPolicy.Refuse;
+
+    /// <summary>
+    /// Whether a movement of the kind may take goods out of shelves and Gelenler together, so the posting must hold the
+    /// allocation rows of its products (K9). Named are the kinds that never do: entries, and moves within the two. A kind
+    /// not named here, a later one included, takes the lock.
+    /// </summary>
+    public static bool MayLowerAvailable(MovementKind kind) =>
+        kind is not (MovementKind.Receipt or MovementKind.OpeningBalance or MovementKind.GoodsReceipt or MovementKind.ReceiptRelease
+            or MovementKind.SupplierReturn or MovementKind.RestoreFromDamaged or MovementKind.Unreserve
+            or MovementKind.Move or MovementKind.Correction or MovementKind.ConditionChange);
+
+    /// <summary>
     /// Where the smart pick looks when the source names no bin: shelves and Gelenler; the other areas only when the kind
     /// takes nothing else (back from Hasarlı) or the source names a document (out of Ayrılanlar, or the goods a receipt
     /// holds in Hasarlı).
@@ -336,4 +356,14 @@ internal static class MovementRules
 
         return null;
     }
+}
+
+/// <summary>What happens when a movement would leave less than is allocated.</summary>
+internal enum AllocationPolicy
+{
+    /// <summary>Nothing is written, unless the user may and does override the allocation.</summary>
+    Refuse,
+
+    /// <summary>The movement is written and the orders' allocation is cut by what is missing.</summary>
+    Trim,
 }

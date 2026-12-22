@@ -1,0 +1,103 @@
+using System.Globalization;
+using Otomasyon.Modules.Inventory.Contracts;
+
+namespace Otomasyon.Modules.Inventory.Orders;
+
+/// <summary>
+/// The arithmetic of customer orders and their allocation (T2-03), without a database. Per product and location,
+/// Satılabilir = Raf + Gelenler - allocated, and allocated never exceeds Raf + Gelenler. Per line, what waits is what is
+/// wanted less what is delivered, held (Ayrılanlar) and allocated.
+/// </summary>
+internal static class OrderRules
+{
+    public const string PastDeliveryMessage = "Teslim tarihi geçmiş bir gün olamaz.";
+
+    public const string FarDeliveryMessage = "Teslim tarihi en çok bir yıl sonrası olabilir.";
+
+    /// <summary>What nobody has allocated yet of the goods on shelves and in Gelenler.</summary>
+    public static decimal Free(decimal stock, decimal allocated) => Math.Max(0m, stock - allocated);
+
+    /// <summary>What an order line still waits for; a line of a reservation has no quantity and never waits.</summary>
+    public static decimal Waiting(decimal? quantity, decimal delivered, decimal held, decimal allocated) =>
+        quantity is { } wanted ? Math.Max(0m, wanted - delivered - held - allocated) : 0m;
+
+    /// <summary>What a waiting line takes of the free goods: first come, first served (K11).</summary>
+    public static decimal ToAllocate(decimal waiting, decimal free) => Math.Max(0m, Math.Min(waiting, free));
+
+    /// <summary>
+    /// A line's allocation after a posting under its order (K10.1): goods the order had set aside that went back to a shelf
+    /// (<paramref name="returned"/>) are allocated to it again; goods it took from a shelf or Gelenler
+    /// (<paramref name="taken"/>) use its allocation up, so they do not lower Satılabilir twice; and it never holds more
+    /// than is still wanted.
+    /// </summary>
+    public static decimal Settle(decimal allocated, decimal returned, decimal taken, decimal quantity, decimal delivered, decimal held, bool cancelled) =>
+        cancelled ? 0m : Math.Min(Math.Max(0m, allocated + returned - taken), Math.Max(0m, quantity - delivered - held));
+
+    /// <summary>Null for no date or one from today to a year ahead.</summary>
+    public static string? CheckDeliveryDate(DateOnly? delivery, DateOnly today) =>
+        delivery is not { } day ? null
+        : day < today ? PastDeliveryMessage
+        : day > today.AddDays(OrderLimits.MaxDeliveryDays) ? FarDeliveryMessage
+        : null;
+
+    /// <summary>An order is overdue from the day after its delivery date.</summary>
+    public static bool IsOverdue(DateOnly? delivery, DateOnly today) => delivery < today;
+
+    public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"MS-{number:D6}");
+}
+
+/// <summary>What the closing of an order looks at per line.</summary>
+internal readonly record struct ClosureLine(decimal Quantity, decimal Delivered, decimal Held);
+
+/// <summary>
+/// When a Sipariş is closed (K15): cancelled with no goods left in its areas, or every line delivered in full with none
+/// left there. Written only by the engine's settling and the order service; a reservation closes by its balance alone.
+/// </summary>
+internal static class OrderClosure
+{
+    public static bool IsClosed(bool cancelled, IReadOnlyCollection<ClosureLine> lines) =>
+        cancelled
+            ? lines.All(l => l.Held <= 0)
+            : lines.Count > 0 && lines.All(l => l.Delivered >= l.Quantity && l.Held <= 0);
+}
+
+/// <summary>What one open order has allocated of a product at a location, with what trimming orders it by.</summary>
+internal sealed record AllocationShare(
+    Guid OrderId, string Code, OrderPriority Priority, DateOnly? DeliveryDate, DateTimeOffset CreatedAt, decimal Allocated);
+
+/// <summary>A share cut down to <see cref="Left"/>.</summary>
+internal sealed record AllocationCut(AllocationShare Share, decimal Left);
+
+/// <summary>
+/// Whose allocation gives way when goods leave that were allocated (K10): Normal before Acil, then the furthest delivery
+/// date (none is the furthest), then the newest order.
+/// </summary>
+internal static class AllocationTrim
+{
+    public static IEnumerable<AllocationShare> Order(IEnumerable<AllocationShare> shares) =>
+        shares.OrderBy(s => s.Priority)
+            .ThenByDescending(s => s.DeliveryDate ?? DateOnly.MaxValue)
+            .ThenByDescending(s => s.CreatedAt)
+            .ThenByDescending(s => s.OrderId);
+
+    public static List<AllocationCut> Cut(IEnumerable<AllocationShare> shares, decimal shortage)
+    {
+        var cuts = new List<AllocationCut>();
+        foreach (var share in Order(shares))
+        {
+            if (shortage <= 0)
+            {
+                break;
+            }
+
+            var cut = Math.Min(share.Allocated, shortage);
+            if (cut > 0)
+            {
+                cuts.Add(new AllocationCut(share, share.Allocated - cut));
+                shortage -= cut;
+            }
+        }
+
+        return cuts;
+    }
+}
