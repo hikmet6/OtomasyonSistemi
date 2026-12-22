@@ -26,7 +26,7 @@ public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClas
         var index = await db.Database.SqlQueryRaw<string>(
             "SELECT filter_definition AS [Value] FROM sys.indexes WHERE name = 'IX_StockMovements_PartyId_CreatedAt'").SingleAsync(Ct);
         var cached = await db.Database.SqlQueryRaw<bool>(
-            "SELECT is_cached AS [Value] FROM sys.sequences WHERE name = 'ReservationCodes'").SingleAsync(Ct);
+            "SELECT is_cached AS [Value] FROM sys.sequences WHERE name = 'CustomerOrderCodes'").SingleAsync(Ct);
 
         Assert.Contains("Reservations", tables);
         Assert.Contains("StockReasons", tables);
@@ -77,11 +77,11 @@ public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClas
         var codes = await StartLine.RunAsync(16, async _ =>
         {
             await using var scope = factory.Services.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().NextReservationCodeAsync(Ct);
+            return await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().NextOrderCodeAsync(Ct);
         });
 
         Assert.Equal(16, codes.Distinct().Count());
-        Assert.All(codes, c => Assert.Matches("^AYR-[0-9]{6}$", c));
+        Assert.All(codes, c => Assert.Matches("^MS-[0-9]{6}$", c));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClas
         var company = Guid.NewGuid();
         CustomerOrder New() => new()
         {
-            Id = Guid.NewGuid(), CompanyId = company, Code = "AYR-999999", BranchId = Guid.NewGuid(), PartyId = Guid.NewGuid(), ExpiresAt = new DateOnly(2026, 12, 15),
+            Id = Guid.NewGuid(), Type = CustomerOrderType.Reservation, DocumentKind = DocumentKind.CustomerOrder, CompanyId = company, Code = "MS-999999", BranchId = Guid.NewGuid(), PartyId = Guid.NewGuid(), ExpiresAt = new DateOnly(2026, 12, 15),
         };
 
         db.CustomerOrders.Add(New());
@@ -101,7 +101,7 @@ public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClas
         db.CustomerOrders.Add(New());
 
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
-        Assert.Contains(InventoryDbContext.ReservationCodeIndex, error.InnerException!.Message, StringComparison.Ordinal);
+        Assert.Contains(OrderModel.CodeIndex, error.InnerException!.Message, StringComparison.Ordinal);
     }
 
     [Fact]

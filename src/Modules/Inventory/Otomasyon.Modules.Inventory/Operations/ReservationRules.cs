@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -24,6 +23,8 @@ internal static class ReservationRules
     public const string ExtendMessage = "Süre yalnız ileri bir tarihe uzatılır.";
 
     public const string NothingLeftMessage = "Bu ayırmada kalan mal yok.";
+
+    public const string NoExpiryMessage = "Siparişin süresi olmaz; süre yalnız ayırmada uzatılır.";
 
     public const string ClosedMessage = "Bu ayırma kapandı.";
 
@@ -80,6 +81,4 @@ internal static class ReservationRules
         : requested <= current ? ExtendMessage
         : requested > today.AddDays(MaxDays) ? TooFarMessage
         : null;
-
-    public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"AYR-{number:D6}");
 }

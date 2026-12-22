@@ -80,12 +80,4 @@ public sealed class ReservationRulesTests
         Assert.Null(ReservationRules.CheckExtension(current, today.AddDays(ReservationRules.MaxDays), today));
         Assert.Equal(ReservationRules.TooFarMessage, ReservationRules.CheckExtension(current, today.AddDays(ReservationRules.MaxDays + 1), today));
     }
-
-    [Fact]
-    public void A_code_has_six_digits_after_its_prefix()
-    {
-        Assert.Equal("AYR-000001", ReservationRules.CodeFor(1));
-        Assert.Equal("AYR-123456", ReservationRules.CodeFor(123456));
-        Assert.Equal("AYR-1234567", ReservationRules.CodeFor(1234567));
-    }
 }

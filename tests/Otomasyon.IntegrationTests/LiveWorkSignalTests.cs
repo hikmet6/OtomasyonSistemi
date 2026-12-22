@@ -175,7 +175,7 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
             Assert.Equal(HttpStatusCode.OK, deliver.StatusCode);
         }
 
-        var delivered = (await world.Admin.MovementsAsync($"?documentKind=Reservation&documentId={id}&kind=Deliver")).Items.Single();
+        var delivered = (await world.Admin.MovementsAsync($"?documentKind=CustomerOrder&documentId={id}&kind=Deliver")).Items.Single();
         var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
         await using var listener = await LiveListener.ConnectAsync(factory, admin);
 

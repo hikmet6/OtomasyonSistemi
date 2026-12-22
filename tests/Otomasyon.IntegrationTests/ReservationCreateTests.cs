@@ -36,7 +36,7 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var header = result.Order.Header;
-        Assert.Matches("^AYR-[0-9]{6}$", header.Code);
+        Assert.Matches("^MS-[0-9]{6}$", header.Code);
         Assert.Equal((customer.Id, customer.Code, world.Branch.Code, Today.AddDays(7)), (header.PartyId, header.PartyCode, header.BranchCode, header.ExpiresAt));
         Assert.Equal((true, false, 1, "Cuma gelecek"), (header.IsOpen, header.IsExpired, header.ProductCount, header.Note));
         var line = Assert.Single(result.Order.Lines);
@@ -48,7 +48,7 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         var level = Assert.Single(stock.Levels.Branches);
         Assert.Equal((7m, 3m), (level.Available, level.Reserved));
         var reserved = Assert.Single(stock.Rows, r => r.BinKind == BinKind.Reserved);
-        Assert.Equal(new DocumentRef(DocumentKind.Reservation, header.Id), reserved.Document);
+        Assert.Equal(new DocumentRef(DocumentKind.CustomerOrder, header.Id), reserved.Document);
         var movement = await world.MovementAsync(result.Operation.MovementId);
         Assert.Equal((MovementKind.Reserve, (Guid?)customer.Id, "Cuma gelecek"), (movement.Kind, movement.PartyId, movement.Note));
         await world.AssertLedgerMatchesBalancesAsync(product.Id);
@@ -188,7 +188,7 @@ public sealed class ReservationCreateTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(2, added.Order.Header.ProductCount);
         Assert.Equal(added.Operation.MovementId, (await world.MovementAsync(added.Operation.MovementId)).Id);
 
-        var document = new DocumentRef(DocumentKind.Reservation, id);
+        var document = new DocumentRef(DocumentKind.CustomerOrder, id);
         foreach (var product in new[] { first.Id, second.Id })
         {
             await world.PostedAsync(new PostingRequest(MovementKind.Deliver,

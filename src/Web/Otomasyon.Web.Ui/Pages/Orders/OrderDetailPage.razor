@@ -32,7 +32,7 @@
         }
         else if (header.IsExpired)
         {
-            <MudChip T="string" Size="Size.Small" Color="Color.Error">@OperationTexts.ExpiredFor(header.ExpiresAt, Today)</MudChip>
+            <MudChip T="string" Size="Size.Small" Color="Color.Error">@OperationTexts.ExpiredFor(header.ExpiresAt ?? Today, Today)</MudChip>
         }
         else
         {
@@ -40,7 +40,7 @@
         }
         <MudSpacer />
         <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.MovementsView)">
-            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.History" Href="@ReportTexts.DocumentMovements(DocumentKind.Reservation, header.Code)">Hareketleri gör</MudButton>
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.History" Href="@ReportTexts.DocumentMovements(header.DocumentKind, header.Code)">Hareketleri gör</MudButton>
         </AuthorizeView>
     </MudStack>
 
@@ -95,7 +95,7 @@
                 {
                     <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Undo" OnClick="ReturnAsync">İptal et ve rafa geri al</MudButton>
                 }
-                @if (auth.User.HasPermission(InventoryPermissions.ReservationsExtend) && ReservationDates.Extension(header.ExpiresAt, Today) is not null)
+                @if (auth.User.HasPermission(InventoryPermissions.ReservationsExtend) && header.ExpiresAt is { } last && ReservationDates.Extension(last, Today) is not null)
                 {
                     <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Event" OnClick="ExtendAsync">Süre uzat</MudButton>
                 }

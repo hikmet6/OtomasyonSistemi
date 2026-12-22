@@ -25,6 +25,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
             modelBuilder.HasSequence("CountCodes", "inventory");
 
+            modelBuilder.HasSequence("CustomerOrderCodes", "inventory");
+
             modelBuilder.HasSequence("PutawayCodes", "inventory");
 
             modelBuilder.HasSequence("ReceiptCodes", "inventory");
@@ -400,6 +402,245 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.ToTable("CountSessions", "inventory");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CustomerOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ConvertedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ConvertedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("DeliveryDate")
+                        .HasColumnType("date");
+
+                    b.Property<byte>("DocumentKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateOnly?>("ExpiresAt")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("Priority")
+                        .HasColumnType("tinyint");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<byte>("Type")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Reservations_CompanyId_Code");
+
+                    b.HasIndex("PartyId", "ClosedAt");
+
+                    b.HasIndex("BranchId", "ClosedAt", "ExpiresAt");
+
+                    b.HasIndex("BranchId", "Type", "ClosedAt", "DeliveryDate");
+
+                    b.ToTable("Reservations", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_Reservations_DocumentKind", "[DocumentKind] IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_Reservations_ExpiresAt", "[Type] <> 1 OR [ExpiresAt] IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CustomerOrderEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<Guid?>("MovementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("PreviousQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<byte[]>("RequestHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CustomerOrderEvents_CompanyId_IdempotencyKey")
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
+
+                    b.HasIndex("OrderId", "CreatedAt");
+
+                    b.ToTable("CustomerOrderEvents", "inventory", t =>
+                        {
+                            t.HasTrigger("TR_CustomerOrderEvents_Immutable");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CustomerOrderLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("AllocatedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .IsUnicode(false)
+                        .HasColumnType("char(3)")
+                        .IsFixedLength();
+
+                    b.Property<decimal?>("EnteredQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid?>("EnteredUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal?>("Rate")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<decimal?>("UnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId")
+                        .HasFilter("[Quantity] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ProductId"), new[] { "OrderId", "Quantity", "AllocatedQuantity" });
+
+                    b.HasIndex("OrderId", "ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CustomerOrderLines_OrderId_ProductId");
+
+                    b.ToTable("CustomerOrderLines", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_CustomerOrderLines_Allocated", "[AllocatedQuantity] >= 0 AND [AllocatedQuantity] <= ISNULL([Quantity], 0)");
+
+                            t.HasCheckConstraint("CK_CustomerOrderLines_Quantity", "[Quantity] IS NULL OR [Quantity] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.GoodsReceipt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -624,6 +865,26 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.ProductAllocation", b =>
+                {
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.HasKey("ProductId", "BranchId");
+
+                    b.ToTable("ProductAllocations", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductAllocations_Quantity", "[Quantity] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.PutawayList", b =>
                 {
                     b.Property<Guid>("Id")
@@ -735,60 +996,6 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_PutawayListLines_Quantity", "[PlannedQuantity] > 0");
                         });
-                });
-
-            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.Reservation", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("BranchId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset?>("ClosedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid?>("CreatedBy")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateOnly>("ExpiresAt")
-                        .HasColumnType("date");
-
-                    b.Property<string>("Note")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<Guid>("PartyId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid?>("UpdatedBy")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CompanyId", "Code")
-                        .IsUnique()
-                        .HasDatabaseName("IX_Reservations_CompanyId_Code");
-
-                    b.HasIndex("PartyId", "ClosedAt");
-
-                    b.HasIndex("BranchId", "ClosedAt", "ExpiresAt");
-
-                    b.ToTable("Reservations", "inventory");
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.StockMovement", b =>
@@ -1208,6 +1415,24 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.HasOne("Otomasyon.Modules.Inventory.Persistence.Bin", null)
                         .WithMany()
                         .HasForeignKey("BinId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CustomerOrderEvent", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.CustomerOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CustomerOrderLine", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.CustomerOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -89,7 +89,7 @@ internal static class MovementReversalEndpoints
             .Where(m => m.Id == id)
             .Select(m => new { m.DocumentKind, m.DocumentId })
             .SingleAsync(cancellationToken);
-        if (document.DocumentKind == DocumentKind.Reservation)
+        if (CustomerOrderService.IsOrder(document.DocumentKind))
         {
             await orders.RepairDocumentAsync(document.DocumentId, cancellationToken);
 

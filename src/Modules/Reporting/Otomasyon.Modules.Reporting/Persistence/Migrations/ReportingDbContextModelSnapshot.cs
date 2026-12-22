@@ -23,6 +23,23 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.AllocationRecord", b =>
+                {
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("Allocations", "reporting");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.CategoryTreeRecord", b =>
                 {
                     b.Property<Guid>("DescendantId")

@@ -16,9 +16,9 @@
         {
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@ReportTexts.OpeningPartWarning</MudAlert>
         }
-        @if (Movement.DocumentKind == (int)DocumentKind.Reservation)
+        @if (Movement.DocumentKind == (int)DocumentKind.Reservation || Movement.DocumentKind == (int)DocumentKind.CustomerOrder)
         {
-            <MudText Typo="Typo.caption" Class="mb-2 d-block">Ayırmanın durumu (açık ya da kapalı) yeniden hesaplanır.</MudText>
+            <MudText Typo="Typo.caption" Class="mb-2 d-block">Ayırmanın ya da siparişin durumu (açık ya da kapalı) yeniden hesaplanır.</MudText>
         }
         <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter"
                    Error="@(failure?.ErrorsOf("reasonId").Count > 0)" ErrorText="@(failure is null ? null : string.Join(" ", failure.ErrorsOf("reasonId")))">

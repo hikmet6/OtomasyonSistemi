@@ -141,7 +141,7 @@ internal sealed class MovementLineRecord
     public decimal? PriceRate { get; set; }
 }
 
-/// <summary><c>reporting.Documents</c>: the documents that carry a code (Ayırma <c>AYR-…</c>, Sayım <c>SAY-…</c>).</summary>
+/// <summary><c>reporting.Documents</c>: the documents that carry a code (Müşteri siparişi <c>MS-…</c>, Ayırma <c>AYR-…</c>, Sayım <c>SAY-…</c>).</summary>
 internal sealed class DocumentRecord
 {
     public DocumentKind Kind { get; set; }
@@ -149,6 +149,19 @@ internal sealed class DocumentRecord
     public Guid Id { get; set; }
 
     public string Code { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// <c>reporting.Allocations</c>: how much of a product the open orders of a location have allocated together (T2-03).
+/// Satılabilir is Raf + Gelenler less this; rows at zero are left out.
+/// </summary>
+internal sealed class AllocationRecord
+{
+    public Guid ProductId { get; set; }
+
+    public Guid BranchId { get; set; }
+
+    public decimal Quantity { get; set; }
 }
 
 /// <summary>

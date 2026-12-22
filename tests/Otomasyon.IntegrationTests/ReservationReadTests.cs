@@ -18,7 +18,7 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
     {
         await using var scope = factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().CustomerOrders.Where(r => r.Id == id)
-            .ExecuteUpdateAsync(set => set.SetProperty(r => r.ExpiresAt, r => r.ExpiresAt.AddDays(days)), Ct);
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.ExpiresAt, r => r.ExpiresAt!.Value.AddDays(days)), Ct);
     }
 
     private static async Task<OrderList> ListAsync(HttpClient client, string query) =>
@@ -39,7 +39,7 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         var done = await OpenAsync(customer.Id, 2);
         var others = await OpenAsync(other.Id, 1);
         await MoveLastDayAsync(late.Id, -9);
-        var document = new DocumentRef(DocumentKind.Reservation, done.Id);
+        var document = new DocumentRef(DocumentKind.CustomerOrder, done.Id);
         await world.PostedAsync(new PostingRequest(MovementKind.Deliver,
             [new PostingLine(product.Id, 2, From: new StockSource(world.Branch.Id, Document: document))], PartyId: customer.Id, Document: document));
         var at = $"?branchId={world.Branch.Id}";
@@ -69,7 +69,7 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "AA01", 10);
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 6)));
-        var document = new DocumentRef(DocumentKind.Reservation, opened.Order.Header.Id);
+        var document = new DocumentRef(DocumentKind.CustomerOrder, opened.Order.Header.Id);
         await world.PostedAsync(new PostingRequest(MovementKind.Deliver,
             [new PostingLine(product.Id, 2, From: new StockSource(world.Branch.Id, Document: document))], PartyId: customer.Id, Document: document));
         await world.PostedAsync(new PostingRequest(MovementKind.Unreserve,
@@ -93,7 +93,7 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         await world.ReceiveAsync(product.Id, "AA01", 10);
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 4)));
         var id = opened.Order.Header.Id;
-        var document = new DocumentRef(DocumentKind.Reservation, id);
+        var document = new DocumentRef(DocumentKind.CustomerOrder, id);
         var delivery = await world.PostedAsync(new PostingRequest(MovementKind.Deliver,
             [new PostingLine(product.Id, 4, From: new StockSource(world.Branch.Id, Document: document))], PartyId: customer.Id, Document: document));
         Assert.False((await world.Admin.ReservationAsync(id)).Header.IsOpen);
@@ -118,8 +118,8 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         await world.ReceiveAsync(product.Id, "AA01", 10);
         var opened = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)));
         var id = opened.Order.Header.Id;
-        var document = new DocumentRef(DocumentKind.Reservation, id);
-        using (var extended = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/extend", new ExtendOrderRequest(opened.Order.Header.ExpiresAt.AddDays(1)), Ct))
+        var document = new DocumentRef(DocumentKind.CustomerOrder, id);
+        using (var extended = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/extend", new ExtendOrderRequest(opened.Order.Header.ExpiresAt!.Value.AddDays(1)), Ct))
         {
             extended.EnsureSuccessStatusCode();
         }
@@ -222,7 +222,7 @@ public sealed class ReservationReadTests(OtomasyonApiFactory factory) : IClassFi
         await world.ReceiveAsync(product.Id, "AA01", 10);
         var emptied = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Order.Header.Id;
         await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 1)));
-        var document = new DocumentRef(DocumentKind.Reservation, emptied);
+        var document = new DocumentRef(DocumentKind.CustomerOrder, emptied);
 
         // Delivered behind the endpoints' back, as when a delivery's answer was lost after its commit: 16's Bekleyen İşler
         // reads this summary, so it closes the emptied row before counting (review 11 fix round, R8).

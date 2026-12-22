@@ -147,13 +147,13 @@ internal sealed partial class CustomerOrderService
         var ledger = await (
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
-            where m.DocumentKind == DocumentKind.Reservation && m.DocumentId == document
+            where (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder) && m.DocumentId == document
             select new { MovementId = m.Id, m.Kind, m.ReversesMovementId, m.CreatedAt, l.LineNo, l.ProductId, l.Quantity, l.FromBinId })
             .ToListAsync(cancellationToken);
         // The kind stays a literal in every balance predicate of a document: the filtered index (DocumentStockIndex) is
         // matched only to a constant, so a captured variable would silently pass it by (review 11 fix round, R6).
         var remaining = await db.StockQuants.AsNoTracking()
-            .Where(q => q.DocumentKind == DocumentKind.Reservation && q.DocumentId == document && q.Quantity > 0)
+            .Where(q => (q.DocumentKind == DocumentKind.Reservation || q.DocumentKind == DocumentKind.CustomerOrder) && q.DocumentId == document && q.Quantity > 0)
             .GroupBy(q => q.ProductId)
             .Select(g => new { ProductId = g.Key, Quantity = g.Sum(q => q.Quantity) })
             .ToDictionaryAsync(g => g.ProductId, g => g.Quantity, cancellationToken);
@@ -231,7 +231,7 @@ internal sealed partial class CustomerOrderService
         var productCounts = await (
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
-            where m.DocumentKind == DocumentKind.Reservation && ids.Contains(m.DocumentId) && m.Kind == MovementKind.Reserve
+            where (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder) && ids.Contains(m.DocumentId) && m.Kind == MovementKind.Reserve
             group l.ProductId by m.DocumentId into g
             select new { DocumentId = g.Key, Count = g.Distinct().Count() })
             .ToDictionaryAsync(g => g.DocumentId, g => g.Count, cancellationToken);
@@ -244,6 +244,8 @@ internal sealed partial class CustomerOrderService
             return new OrderListItem(
                 r.Id,
                 r.Code,
+                r.Type,
+                r.DocumentKind,
                 r.BranchId,
                 branchCodes.GetValueOrDefault(r.BranchId) ?? string.Empty,
                 r.PartyId,
@@ -251,7 +253,7 @@ internal sealed partial class CustomerOrderService
                 party?.Name ?? string.Empty,
                 r.CreatedAt,
                 r.ExpiresAt,
-                isOpen && ReservationRules.IsExpired(r.ExpiresAt, today),
+                isOpen && r.ExpiresAt is { } last && ReservationRules.IsExpired(last, today),
                 isOpen,
                 productCounts.GetValueOrDefault(r.Id),
                 r.Note);
@@ -270,8 +272,9 @@ internal sealed partial class CustomerOrderService
         var closed = await CloseEmptyAsync(scope, cancellationToken);
         var now = clock.GetUtcNow();
         var reopened = await scope
-            .Where(r => r.ClosedAt != null
-                && db.StockQuants.Any(q => q.DocumentKind == DocumentKind.Reservation && q.DocumentId == r.Id && q.Quantity > 0))
+            .Where(r => r.Type == CustomerOrderType.Reservation && r.ClosedAt != null
+                && db.StockQuants.Any(q => (q.DocumentKind == DocumentKind.Reservation || q.DocumentKind == DocumentKind.CustomerOrder)
+                    && q.DocumentId == r.Id && q.Quantity > 0))
             .ExecuteUpdateAsync(
                 set => set.SetProperty(r => r.ClosedAt, (DateTimeOffset?)null).SetProperty(r => r.UpdatedAt, now).SetProperty(r => r.UpdatedBy, (Guid?)null),
                 cancellationToken);
@@ -282,15 +285,19 @@ internal sealed partial class CustomerOrderService
     /// Closes the open reservations of <paramref name="scope"/> that posted goods and have none left. It reads open rows
     /// only (and the document index of the balances), so a list runs it over its whole filter at a cost that does not
     /// grow with history (review 11, M4).
-    /// Keep <c>DocumentKind.Reservation</c> and <c>Quantity > 0</c> literal here: the filtered index matches constants only.
+    /// Only reservations (T2-03, K15): an order without goods in Ayrılanlar may be allocated or waiting, so it is never closed
+    /// here, nor by any read. Keep the two document kinds and <c>Quantity > 0</c> literal: the filtered index matches
+    /// constants only.
     /// </summary>
     private async Task<int> CloseEmptyAsync(IQueryable<CustomerOrder> scope, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         return await scope
-            .Where(r => r.ClosedAt == null
-                && db.StockMovements.Any(m => m.DocumentKind == DocumentKind.Reservation && m.DocumentId == r.Id)
-                && !db.StockQuants.Any(q => q.DocumentKind == DocumentKind.Reservation && q.DocumentId == r.Id && q.Quantity > 0))
+            .Where(r => r.Type == CustomerOrderType.Reservation && r.ClosedAt == null
+                && db.StockMovements.Any(m => (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder)
+                    && m.DocumentId == r.Id)
+                && !db.StockQuants.Any(q => (q.DocumentKind == DocumentKind.Reservation || q.DocumentKind == DocumentKind.CustomerOrder)
+                    && q.DocumentId == r.Id && q.Quantity > 0))
             .ExecuteUpdateAsync(
                 set => set.SetProperty(r => r.ClosedAt, now).SetProperty(r => r.UpdatedAt, now).SetProperty(r => r.UpdatedBy, (Guid?)null),
                 cancellationToken);

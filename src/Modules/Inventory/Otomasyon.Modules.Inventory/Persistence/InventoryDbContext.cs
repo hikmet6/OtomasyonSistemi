@@ -48,12 +48,6 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     /// <summary>One reason name per company and scope.</summary>
     public const string ReasonNameIndex = "IX_StockReasons_CompanyId_Scope_SearchKey";
 
-    /// <summary>One reservation code per company.</summary>
-    public const string ReservationCodeIndex = "IX_Reservations_CompanyId_Code";
-
-    /// <summary>The reservation code numbers; a sequence never hands the same number out twice, however many requests race.</summary>
-    public const string ReservationCodeSequence = "ReservationCodes";
-
     /// <summary>One count code per company.</summary>
     public const string CountCodeIndex = "IX_CountSessions_CompanyId_Code";
 
@@ -105,10 +99,6 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<GoodsReceiptDiscrepancy> GoodsReceiptDiscrepancies => Set<GoodsReceiptDiscrepancy>();
 
-    /// <summary>The next reservation number (<c>AYR-000001</c>), like the party codes: NEXT VALUE FOR as a plain command.</summary>
-    public async Task<string> NextReservationCodeAsync(CancellationToken cancellationToken) =>
-        Operations.ReservationRules.CodeFor(await NextValueAsync(ReservationCodeSequence, cancellationToken));
-
     /// <summary>The next count number (<c>SAY-000001</c>), the same way.</summary>
     public async Task<string> NextCountCodeAsync(CancellationToken cancellationToken) =>
         Counts.CountRules.CodeFor(await NextValueAsync(CountCodeSequence, cancellationToken));
@@ -152,7 +142,6 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.HasDefaultSchema(Schema);
-        builder.HasSequence<long>(ReservationCodeSequence, Schema).StartsAt(1).IncrementsBy(1);
         builder.HasSequence<long>(CountCodeSequence, Schema).StartsAt(1).IncrementsBy(1);
         builder.HasSequence<long>(ReceiptCodeSequence, Schema).StartsAt(1).IncrementsBy(1);
 
@@ -256,18 +245,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             result.ToTable(t => t.HasCheckConstraint("CK_CountResults_Quantities", "[SystemQuantity] >= 0 AND [CountedQuantity] >= 0"));
         });
 
-        builder.Entity<CustomerOrder>(order =>
-        {
-            // The table keeps its first name: the reporting migrations build their views on it (T2-03, K1).
-            order.ToTable("Reservations");
-            order.HasKey(o => o.Id);
-            order.Property(o => o.Id).ValueGeneratedNever();
-            order.Property(o => o.Code).HasMaxLength(Operations.ReservationRules.CodeLength).IsRequired();
-            order.Property(o => o.Note).HasMaxLength(Operations.ReservationRules.NoteLength);
-            order.HasIndex(o => new { o.CompanyId, o.Code }).IsUnique().HasDatabaseName(ReservationCodeIndex);
-            order.HasIndex(o => new { o.BranchId, o.ClosedAt, o.ExpiresAt });
-            order.HasIndex(o => new { o.PartyId, o.ClosedAt });
-        });
+        OrderModel.Configure(builder);
 
         builder.Entity<StockReason>(reason =>
         {
@@ -439,6 +417,11 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             if (entry.Entity is BatchCostCorrection && entry.State is EntityState.Modified or EntityState.Deleted)
             {
                 throw new InvalidOperationException("A cost correction cannot be changed or deleted; write a new one instead.");
+            }
+
+            if (entry.Entity is CustomerOrderEvent && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new InvalidOperationException("The history of an order cannot be changed or deleted.");
             }
         }
     }

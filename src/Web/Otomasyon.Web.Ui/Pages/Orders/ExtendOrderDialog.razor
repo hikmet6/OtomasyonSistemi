@@ -41,7 +41,7 @@
     {
         // The detail page offers Süre uzat only while a day is left to choose; the suggestion never lies past the latest.
         var today = ReservationDates.Today(DateTimeOffset.UtcNow);
-        var (first, last, suggested) = ReservationDates.Extension(Order.Header.ExpiresAt, today) ?? (today, today, today);
+        var (first, last, suggested) = ReservationDates.Extension(Order.Header.ExpiresAt ?? today, today) ?? (today, today, today);
         (earliest, latest, date) = (ReservationDates.Picker(first), ReservationDates.Picker(last), ReservationDates.Picker(suggested));
     }
 

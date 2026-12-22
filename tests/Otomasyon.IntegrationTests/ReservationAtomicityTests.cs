@@ -133,7 +133,7 @@ public sealed class ReservationAtomicityTests(OtomasyonApiFactory factory) : ICl
             var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
             var id = ReservationRules.IdFor(await CompanyIdAsync(db), key);
             var header = await db.CustomerOrders.AsNoTracking().SingleAsync(r => r.Id == id, Ct);
-            var movement = await db.StockMovements.AsNoTracking().SingleAsync(m => m.DocumentKind == DocumentKind.Reservation && m.DocumentId == id, Ct);
+            var movement = await db.StockMovements.AsNoTracking().SingleAsync(m => m.DocumentKind == DocumentKind.CustomerOrder && m.DocumentId == id, Ct);
             Assert.Equal((second.Id, (Guid?)second.Id), (header.PartyId, movement.PartyId));
             await world.AssertLedgerMatchesBalancesAsync(product.Id);
         }
@@ -144,7 +144,7 @@ public sealed class ReservationAtomicityTests(OtomasyonApiFactory factory) : ICl
     private static async Task<Guid> CompanyIdAsync(InventoryDbContext db) =>
         await db.Bins.AsNoTracking().Select(b => b.CompanyId).FirstAsync(Ct);
 
-    private static int Number(string code) => int.Parse(code["AYR-".Length..], System.Globalization.CultureInfo.InvariantCulture);
+    private static int Number(string code) => int.Parse(code["MS-".Length..], System.Globalization.CultureInfo.InvariantCulture);
 
     private sealed class Dropper(OtomasyonApiFactory factory) : IAsyncDisposable
     {

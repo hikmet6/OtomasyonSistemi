@@ -43,7 +43,7 @@
             <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync" />
         </MudItem>
         <MudItem xs="12" sm="3">
-            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Ayırma kodu" Placeholder="AYR-" Clearable="true"
+            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Belge kodu" Placeholder="MS-" Clearable="true"
                           Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
         </MudItem>
     </MudGrid>
@@ -83,7 +83,7 @@
                 @OperationTexts.Date(context.ExpiresAt)
                 @if (context.IsExpired)
                 {
-                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">@OperationTexts.ExpiredFor(context.ExpiresAt, Today)</MudChip>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">@OperationTexts.ExpiredFor(context.ExpiresAt ?? Today, Today)</MudChip>
                 }
             </MudTd>
             <MudTd DataLabel="Not">@context.Note</MudTd>

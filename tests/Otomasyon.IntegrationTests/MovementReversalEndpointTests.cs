@@ -127,14 +127,14 @@ public sealed class MovementReversalEndpointTests(OtomasyonApiFactory factory) :
         var id = reservation.Order.Header.Id;
         using var deliver = await world.Admin.PostAsJsonAsync($"/api/orders/{id}/deliver", new DeliverOrderRequest(StockOperationTestData.NewKey()), Ct);
         Assert.Equal(HttpStatusCode.OK, deliver.StatusCode);
-        var delivered = (await world.Admin.MovementsAsync($"?documentKind=Reservation&documentId={id}&kind=Deliver")).Items.Single();
+        var delivered = (await world.Admin.MovementsAsync($"?documentKind=CustomerOrder&documentId={id}&kind=Deliver")).Items.Single();
         Assert.NotNull(await ClosedAtAsync(id));
         var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
 
         var reversalId = await ReversedAsync(world.Admin, delivered.Id, new(wrong.Id, null));
 
         Assert.Null(await ClosedAtAsync(id));
-        Assert.Equal((DocumentKind.Reservation, id), ((await world.MovementAsync(reversalId)).DocumentKind, (await world.MovementAsync(reversalId)).DocumentId));
+        Assert.Equal((DocumentKind.CustomerOrder, id), ((await world.MovementAsync(reversalId)).DocumentKind, (await world.MovementAsync(reversalId)).DocumentId));
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public sealed class MovementReversalEndpointTests(OtomasyonApiFactory factory) :
         var reservation = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(
             world, customer.Id, new OperationLine(grease.Id, 2, FromBinId: world.Bin("AA01").Id)));
         var id = reservation.Order.Header.Id;
-        var reserved = (await world.Admin.MovementsAsync($"?documentKind=Reservation&documentId={id}&kind=Reserve")).Items.Single();
+        var reserved = (await world.Admin.MovementsAsync($"?documentKind=CustomerOrder&documentId={id}&kind=Reserve")).Items.Single();
         Assert.Null(await ClosedAtAsync(id));
         var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
 

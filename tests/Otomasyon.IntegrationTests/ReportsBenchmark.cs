@@ -410,7 +410,7 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         var companyId = await db.Bins.Where(b => b.BranchId == first.Branch.Id).Select(b => b.CompanyId).FirstAsync(Ct);
         db.CustomerOrders.AddRange(Enumerable.Range(0, Reservations).Select(i => new CustomerOrder
         {
-            Id = Guid.NewGuid(), CompanyId = companyId, Code = $"AYR-{900_001 + i}", BranchId = i % 2 == 0 ? first.Branch.Id : second.Branch.Id,
+            Id = Guid.NewGuid(), Type = CustomerOrderType.Reservation, DocumentKind = DocumentKind.Reservation, CompanyId = companyId, Code = $"AYR-{900_001 + i}", BranchId = i % 2 == 0 ? first.Branch.Id : second.Branch.Id,
             PartyId = Guid.NewGuid(), ExpiresAt = new DateOnly(2027, 1, 1), CreatedAt = DateTimeOffset.UtcNow,
         }));
         await db.SaveChangesAsync(Ct);

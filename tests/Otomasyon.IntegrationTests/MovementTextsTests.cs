@@ -29,9 +29,10 @@ public sealed class MovementTextsTests
     }
 
     [Fact]
-    public void Only_a_reservation_and_a_count_link_to_their_screen()
+    public void Only_an_order_and_a_count_link_to_their_screen()
     {
         Assert.Equal($"/siparisler/{Id}", MovementTexts.DocumentLink(DocumentKind.Reservation, Id));
+        Assert.Equal($"/siparisler/{Id}", MovementTexts.DocumentLink(DocumentKind.CustomerOrder, Id));
         Assert.Equal($"/sayim/{Id}", MovementTexts.DocumentLink(DocumentKind.CountSession, Id));
         Assert.Null(MovementTexts.DocumentLink(DocumentKind.OpeningImport, Id));
         Assert.Null(MovementTexts.DocumentLink(DocumentKind.None, Guid.Empty));

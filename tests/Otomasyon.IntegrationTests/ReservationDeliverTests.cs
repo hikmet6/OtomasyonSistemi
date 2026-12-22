@@ -33,7 +33,7 @@ public sealed class ReservationDeliverTests(OtomasyonApiFactory factory) : IClas
         var result = await StockOperationTestData.ReservationResultAsync(response);
 
         var movement = await world.MovementAsync(result.Operation.MovementId);
-        Assert.Equal((MovementKind.Deliver, (Guid?)customerId, DocumentKind.Reservation, id, "Kapıda teslim"),
+        Assert.Equal((MovementKind.Deliver, (Guid?)customerId, DocumentKind.CustomerOrder, id, "Kapıda teslim"),
             (movement.Kind, movement.PartyId, movement.DocumentKind, movement.DocumentId, movement.Note));
         Assert.Equal((decimal?)130m, movement.Lines.Single().UnitPrice);
         var line = Assert.Single(result.Order.Lines);

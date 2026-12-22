@@ -56,7 +56,7 @@ public sealed class MovementLineTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal(("—", $"AA01 · {at} · Kutulu"), Places(await LineAsync(reversal.MovementId)));
         var received = await LineAsync(receipt.MovementId);
         Assert.Equal((bearing.InternalCode, bearing.Designation, "L-7", "Kutulu", at), (received.InternalCode, received.Designation, received.LotNo, received.Condition, received.BranchCode));
-        Assert.Equal(($"Ayırma · {code}", "Teslim", customer.Title), (delivered.Document, delivered.KindName, delivered.PartyName));
+        Assert.Equal(($"Müşteri siparişi · {code}", "Teslim", customer.Title), (delivered.Document, delivered.KindName, delivered.PartyName));
         Assert.Equal(sale.MovementId, (await LineAsync(reversal.MovementId)).ReversesMovementId);
         Assert.Equal(reversal.MovementId, (await LineAsync(sale.MovementId)).ReversedByMovementId);
     }

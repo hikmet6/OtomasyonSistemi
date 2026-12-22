@@ -45,7 +45,7 @@ internal sealed partial class CustomerOrderService
             reservation!.BranchId,
             reservation.PartyId,
             Note: request.Note);
-        return await PostAsync(id, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken);
+        return await PostAsync(reservation, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken);
     }
 
     /// <summary>
@@ -92,7 +92,7 @@ internal sealed partial class CustomerOrderService
         }
 
         var form = new StockOperationRequest(request.IdempotencyKey, lines, reservation!.BranchId, Note: request.Note);
-        return await PostAsync(id, StockOperation.Unreserve, form, request.Lines is null, replaying, cancellationToken);
+        return await PostAsync(reservation, StockOperation.Unreserve, form, request.Lines is null, replaying, cancellationToken);
     }
 
     /// <summary>
@@ -113,7 +113,12 @@ internal sealed partial class CustomerOrderService
             return (null, new OperationProblem(StatusCodes.Status403Forbidden, "Bu lokasyonda ayırma değiştirme yetkiniz yok."));
         }
 
-        if (ReservationRules.CheckExtension(reservation.ExpiresAt, request.ExpiresAt, IstanbulDate.Today(clock)) is { } wrong)
+        if (reservation.ExpiresAt is not { } last)
+        {
+            return (null, OperationProblem.Invalid("expiresAt", ReservationRules.NoExpiryMessage));
+        }
+
+        if (ReservationRules.CheckExtension(last, request.ExpiresAt, IstanbulDate.Today(clock)) is { } wrong)
         {
             return (null, OperationProblem.Invalid("expiresAt", wrong));
         }
@@ -174,10 +179,10 @@ internal sealed partial class CustomerOrderService
 
 
     private async Task<OrderOutcome> PostAsync(
-        Guid id, StockOperation operation, StockOperationRequest form, bool wholeRest, bool replaying, CancellationToken cancellationToken)
+        CustomerOrder order, StockOperation operation, StockOperationRequest form, bool wholeRest, bool replaying, CancellationToken cancellationToken)
     {
         var prepared = await operations.PrepareAsync(
-            OperationRules.For(operation), form, new DocumentRef(DocumentKind.Reservation, id), cancellationToken, replaying);
+            OperationRules.For(operation), form, order.Document, cancellationToken, replaying);
         if (prepared.Problem is { } invalid)
         {
             return invalid;
@@ -187,7 +192,7 @@ internal sealed partial class CustomerOrderService
             ? prepared.Value! with { Request = prepared.Value!.Request with { Fingerprint = WholeRestFingerprint } }
             : prepared.Value!;
         var outcome = await operations.PostAsync(posting, cancellationToken);
-        return outcome.Problem is { } failure ? failure : await AnsweredAsync(id, outcome.Result!, created: false, cancellationToken);
+        return outcome.Problem is { } failure ? failure : await AnsweredAsync(order.Id, outcome.Result!, created: false, cancellationToken);
     }
 
     /// <summary>
@@ -215,7 +220,7 @@ internal sealed partial class CustomerOrderService
             return problem is not null ? (problem, null, null, null) : (null, open, await ReadDetailAsync(open!, cancellationToken), null);
         }
 
-        if (keyed.DocumentKind != DocumentKind.Reservation || keyed.DocumentId != id || keyed.Kind != kind)
+        if (!IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != kind)
         {
             return (new OperationProblem(StatusCodes.Status409Conflict, Stock.StockPosting.KeyReusedMessage, "idempotencyKey"), null, null, null);
         }

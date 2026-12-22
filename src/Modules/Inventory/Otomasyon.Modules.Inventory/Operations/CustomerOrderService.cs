@@ -36,8 +36,6 @@ internal sealed partial class CustomerOrderService(
     BinAccess access,
     TimeProvider clock)
 {
-    private const string PrimaryKey = "PK_Reservations";
-
     /// <summary>
     /// Opens a reservation: (1) its id from the key; (2) the form and the right to operate at the location checked before
     /// anything is written or a code is taken; (3) the Reserve posting into Ayrılanlar under the document, the engine adding
@@ -75,7 +73,10 @@ internal sealed partial class CustomerOrderService(
 
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var id = ReservationRules.IdFor(companyId, request.IdempotencyKey);
-        var document = new DocumentRef(DocumentKind.Reservation, id);
+        // Every new document is of the kind CustomerOrder (T2-03, K2); a form that opened one before then is sent again under
+        // the kind it was written with, since the kind is part of the form's body under its key.
+        var existing = await db.CustomerOrders.AsNoTracking().Where(o => o.Id == id).Select(o => (DocumentKind?)o.DocumentKind).SingleOrDefaultAsync(cancellationToken);
+        var document = new DocumentRef(existing ?? DocumentKind.CustomerOrder, id);
         var form = new StockOperationRequest(
             request.IdempotencyKey,
             request.Lines,
@@ -101,19 +102,21 @@ internal sealed partial class CustomerOrderService(
         var header = PostingDocumentHeader.Adding(
             async (context, ct) =>
             {
-                code ??= await context.NextReservationCodeAsync(ct);
+                code ??= await context.NextOrderCodeAsync(ct);
                 context.CustomerOrders.Add(new CustomerOrder
                 {
                     Id = id,
                     CompanyId = companyId,
                     Code = code,
+                    Type = CustomerOrderType.Reservation,
+                    DocumentKind = DocumentKind.CustomerOrder,
                     BranchId = branchId,
                     PartyId = form.PartyId!.Value,
                     ExpiresAt = expiresAt,
                     Note = note,
                 });
             },
-            PrimaryKey);
+            OrderModel.PrimaryKey);
         var posting = prepared.Value with
         {
             Request = prepared.Value.Request with { Fingerprint = ExpiryFingerprint(request.ExpiresAt), NewDocument = header },
@@ -136,7 +139,7 @@ internal sealed partial class CustomerOrderService(
         var keyed = await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken);
         // A key that wrote anything else (another movement kind, another document) is a conflict, as on deliver and cancel
         // (review 11 fix round, R2).
-        if (keyed is not null && (keyed.DocumentKind != DocumentKind.Reservation || keyed.DocumentId != id || keyed.Kind != MovementKind.Reserve))
+        if (keyed is not null && (!IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != MovementKind.Reserve))
         {
             return new OperationProblem(StatusCodes.Status409Conflict, Stock.StockPosting.KeyReusedMessage, "idempotencyKey");
         }
@@ -150,7 +153,7 @@ internal sealed partial class CustomerOrderService(
 
         var form = new StockOperationRequest(request.IdempotencyKey, request.Lines, reservation!.BranchId, reservation.PartyId);
         var prepared = await operations.PrepareAsync(
-            OperationRules.For(StockOperation.Reserve), form, new DocumentRef(DocumentKind.Reservation, id), cancellationToken, replaying);
+            OperationRules.For(StockOperation.Reserve), form, reservation.Document, cancellationToken, replaying);
         if (prepared.Problem is { } invalid)
         {
             return invalid;
@@ -159,6 +162,9 @@ internal sealed partial class CustomerOrderService(
         var outcome = await operations.PostAsync(prepared.Value!, cancellationToken);
         return outcome.Problem is { } failure ? failure : await AnsweredAsync(id, outcome.Result!, created: false, cancellationToken);
     }
+
+    /// <summary>Whether the ledger names a customer order by this kind (K2).</summary>
+    internal static bool IsOrder(DocumentKind kind) => kind is DocumentKind.Reservation or DocumentKind.CustomerOrder;
 
     /// <summary>
     /// The reservation to change: it exists (404), the caller sees its location (403; the posting checks İşlem), and,

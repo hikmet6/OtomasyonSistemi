@@ -132,17 +132,22 @@ public sealed record ReturnOrderRequest(string? IdempotencyKey, IReadOnlyList<Re
 /// <summary>Moves a reservation's last day forward (never back).</summary>
 public sealed record ExtendOrderRequest(DateOnly ExpiresAt, string? Note = null);
 
-/// <summary>A reservation in a list: open while goods are left in it, expired after its last day (it never ends by itself).</summary>
+/// <summary>
+/// A customer order in a list. A reservation is open while goods are left in it and expired after its last day (it never
+/// ends by itself); <see cref="DocumentKind"/> is the kind the ledger names it by.
+/// </summary>
 public sealed record OrderListItem(
     Guid Id,
     string Code,
+    CustomerOrderType Type,
+    DocumentKind DocumentKind,
     Guid BranchId,
     string BranchCode,
     Guid PartyId,
     string PartyCode,
     string PartyName,
     DateTimeOffset CreatedAt,
-    DateOnly ExpiresAt,
+    DateOnly? ExpiresAt,
     bool IsExpired,
     bool IsOpen,
     int ProductCount,
