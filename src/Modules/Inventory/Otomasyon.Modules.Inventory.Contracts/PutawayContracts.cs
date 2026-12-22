@@ -31,6 +31,20 @@ public enum ShelvingState
     Shelved = 2,
 }
 
+/// <summary>The state of a putaway list in words, the same on the screens and in Excel.</summary>
+public static class PutawayStateTexts
+{
+    public static string Of(bool isOpen, PutawayCloseKind? kind) => isOpen
+        ? "Açık"
+        : kind switch
+        {
+            PutawayCloseKind.Completed => "Tamamlandı",
+            PutawayCloseKind.ByUser => "Kapatıldı",
+            PutawayCloseKind.NothingLeft => "Gelenler'de mal kalmadı",
+            _ => "Kapalı",
+        };
+}
+
 /// <summary>Permission keys of the putaway lists (Stok › Raflama).</summary>
 public static class PutawayPermissions
 {

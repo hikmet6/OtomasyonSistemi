@@ -40,15 +40,17 @@ public sealed record PutawayListQuery(
 /// <summary>Turkish texts of the putaway screens.</summary>
 public static class PutawayTexts
 {
-    public static string State(bool isOpen, PutawayCloseKind? kind) => isOpen
-        ? "Açık"
-        : kind switch
-        {
-            PutawayCloseKind.Completed => "Tamamlandı",
-            PutawayCloseKind.ByUser => "Kapatıldı",
-            PutawayCloseKind.NothingLeft => "Gelenler'de mal kalmadı",
-            _ => "Kapalı",
-        };
+    public const string NoOperate = "Bu lokasyonda raflama yetkiniz yok.";
+
+    public const string CountedShelf = "Sayımdaki rafa raflama yapılamaz; başka bir raf seçin.";
+
+    /// <summary>What a list that has just closed says.</summary>
+    public static string ClosedNotice(PutawayCloseKind? kind) => kind switch
+    {
+        PutawayCloseKind.Completed => "Liste tamamlandı.",
+        PutawayCloseKind.NothingLeft => "Liste kapandı: Gelenler'de mal kalmadı.",
+        _ => "Liste kapatıldı.",
+    };
 
     /// <summary>The badge of a goods receipt whose goods left Gelenler (K7).</summary>
     public const string Shelved = "Raflandı";
@@ -56,8 +58,12 @@ public static class PutawayTexts
     /// <summary>The button of a goods receipt whose goods wait in Gelenler (K7).</summary>
     public const string NewForReceipt = "Raflama listesi oluştur";
 
-    /// <summary>The address of a new list for a source document (<c>/raflama/yeni?kaynakTuru=4&amp;kaynakNo=…</c>).</summary>
-    public static string NewFor(DocumentRef source) => $"/raflama/yeni?kaynakTuru={(int)source.Kind}&kaynakNo={source.Id}";
+    /// <summary>
+    /// The address of a new list for a source document at the document's location
+    /// (<c>/raflama/yeni?kaynakTuru=4&amp;kaynakNo=…&amp;lokasyon=…</c>).
+    /// </summary>
+    public static string NewFor(DocumentRef source, Guid branchId) =>
+        $"/raflama/yeni?kaynakTuru={(int)source.Kind}&kaynakNo={source.Id}&lokasyon={branchId}";
 }
 
 /// <summary>

@@ -4,24 +4,10 @@ using Otomasyon.Modules.Inventory.Contracts;
 namespace Otomasyon.Modules.Inventory.Putaway;
 
 /// <summary>
-/// "Excel'e aktar" for the putaway lists (K11): the list and the detailed list, read through the screen's own service
-/// (same filters: <c>branchId</c>, <c>state</c>, <c>productId</c>, <c>q</c>; same location access). Its own export key,
-/// <see cref="PutawayPermissions.Export"/>, next to <see cref="PutawayPermissions.View"/>.
+/// "Excel'e aktar" for the putaway lists (K11): the list (one row per list) and the detailed list, read through the
+/// screen's own service (same filters: <c>branchId</c>, <c>state</c>, <c>productId</c>, <c>q</c>; same location access).
+/// Its own export key, <see cref="PutawayPermissions.Export"/>, next to <see cref="PutawayPermissions.View"/>.
 /// </summary>
-internal static class PutawayExport
-{
-    public static string StateText(bool isOpen, PutawayCloseKind? kind) => isOpen
-        ? "Açık"
-        : kind switch
-        {
-            PutawayCloseKind.Completed => "Tamamlandı",
-            PutawayCloseKind.ByUser => "Kapatıldı",
-            PutawayCloseKind.NothingLeft => "Gelenler'de mal kalmadı",
-            _ => "Kapalı",
-        };
-}
-
-/// <summary>Raflama Listeleri: one row per list.</summary>
 internal sealed class PutawayListExportSource(PutawayService putaway) : IExportSource
 {
     public string Key => "raflama-listeleri";
@@ -50,7 +36,7 @@ internal sealed class PutawayListExportSource(PutawayService putaway) : IExportS
             context.Id("branchId"), context.Text("state"), context.Id("productId"), context.Text("q"), skip, take, cancellationToken));
         return [.. page.Items.Select(l => (IReadOnlyList<object?>)
         [
-            l.Code, l.BranchCode, l.CreatedAt, l.CreatedByName, PutawayExport.StateText(l.IsOpen, l.CloseKind), l.ClosedAt, l.CloseReason,
+            l.Code, l.BranchCode, l.CreatedAt, l.CreatedByName, PutawayStateTexts.Of(l.IsOpen, l.CloseKind), l.ClosedAt, l.CloseReason,
             l.LineCount, l.Planned, l.Shelved, l.Remaining, l.Note,
         ])];
     }

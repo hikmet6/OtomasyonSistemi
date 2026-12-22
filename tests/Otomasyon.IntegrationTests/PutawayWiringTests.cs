@@ -74,7 +74,7 @@ public sealed class PutawayWiringTests(OtomasyonApiFactory factory) : IClassFixt
     }
 }
 
-/// <summary>Opening and closing a putaway list send Putaway (K10) with the list, over the real hub.</summary>
+/// <summary>Opening, shelving and closing a putaway list send Putaway (K10) with the list, over the real hub.</summary>
 public sealed class PutawayLiveTests(LiveHubApiFactory factory) : IClassFixture<LiveHubApiFactory>
 {
     [Fact]
@@ -93,5 +93,20 @@ public sealed class PutawayLiveTests(LiveHubApiFactory factory) : IClassFixture<
             using var closed = await world.Admin.CloseAsync(list.Header.Id, "Yarın");
             Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
         });
+    }
+
+    [Fact]
+    public async Task A_shelving_sends_putaway_with_the_list()
+    {
+        var admin = await factory.AdministratorAsync();
+        var world = await StockWorld.CreateAsync(factory, admin.Http, true, "AA01");
+        var bearing = await world.BearingAsync();
+        await world.ReceiveIntoIncomingAsync(bearing.Id, 2, world.Boxed);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        var list = await world.Admin.OpenedAsync(PutawayTestData.Open(world));
+        bool Ours(LiveSignal s) => s.Topic == LiveTopic.Putaway && s.DocumentId == list.Header.Id;
+        await listener.WaitForAsync(Ours);
+
+        await listener.WaitForNewAsync(Ours, () => world.Admin.ShelvedAsync(list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id, 1));
     }
 }

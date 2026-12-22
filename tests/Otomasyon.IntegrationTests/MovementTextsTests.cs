@@ -185,6 +185,9 @@ public sealed class MovementTextsTests
         Assert.Null(ReportTexts.OpenableLink(reservation, With(InventoryPermissions.CountsView)));
         Assert.Equal(count, ReportTexts.OpenableLink(count, With(InventoryPermissions.CountsView)));
         Assert.Null(ReportTexts.OpenableLink(count, With()));
+        var receipt = MovementTexts.DocumentLink(DocumentKind.GoodsReceipt, Id);
+        Assert.Equal(receipt, ReportTexts.OpenableLink(receipt, With(InventoryPermissions.ReceivingView)));
+        Assert.Null(ReportTexts.OpenableLink(receipt, With(InventoryPermissions.MovementsView)));
         Assert.Null(ReportTexts.OpenableLink(null, With(InventoryPermissions.ReservationsView)));
     }
 

@@ -21,7 +21,7 @@ internal static class PutawayEndpoints
         api.MapGet("/putaway/lines", LinesAsync).RequireAuthorization(view);
         api.MapGet("/putaway/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/putaway/{id:guid}", DetailAsync).RequireAuthorization(view);
-        api.MapPost("/putaway/{id:guid}/lines/{lineId:guid}/shelve", ShelveAsync).RequireAuthorization(perform);
+        api.MapPost("/putaway/{id:guid}/lines/{lineId:guid}/shelve", ShelveAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Putaway);
         api.MapPost("/putaway/{id:guid}/close", CloseAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Putaway);
     }
 

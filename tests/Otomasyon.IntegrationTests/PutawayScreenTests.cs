@@ -1,0 +1,78 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Inventory;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>What the putaway screens decide without a server (T2-02 fix round): which signals concern them, where the new-list form starts, what the scan panel offers and says.</summary>
+public sealed class PutawayScreenTests
+{
+    private static readonly Guid ListId = Guid.NewGuid();
+    private static readonly Guid Branch = Guid.NewGuid();
+    private static readonly Guid Product = Guid.NewGuid();
+
+    private static PutawayLine Line(bool usable, params string[] alternatives) => new(
+        Guid.NewGuid(), 1, Product, "RLM-1", "6205", Guid.NewGuid(), "Adet", Guid.NewGuid(), "Kutulu", 10, 0, 10, 10,
+        Guid.NewGuid(), "AA01", "AA01", usable, [.. alternatives.Select(a => new PutawayShelf(Guid.NewGuid(), a, 3))], []);
+
+    private static readonly PutawayDetail Detail = new(
+        new PutawayListItem(ListId, "RL-000001", Branch, "DEPO", DocumentRef.None, DateTimeOffset.UnixEpoch, null, true, null, null, null, 1, 10, 0, 10, null),
+        [Line(true)]);
+
+    private static LiveSignal Stock(Guid product, Guid branch, bool wide = false) => new(LiveTopic.Stock, [product], [], [branch], Guid.NewGuid(), wide);
+
+    [Fact]
+    public void The_detail_reads_again_for_its_own_list_and_for_stock_of_its_products_at_its_location()
+    {
+        Assert.True(PutawayScreen.Concerns(new LiveSignal(LiveTopic.Putaway, [], [], [], ListId), ListId, Detail));
+        Assert.True(PutawayScreen.Concerns(LiveSignal.Everything(LiveTopic.Putaway), ListId, Detail));
+        Assert.False(PutawayScreen.Concerns(new LiveSignal(LiveTopic.Putaway, [], [], [], Guid.NewGuid()), ListId, Detail));
+
+        // A stock signal names its movement as the document, never the list.
+        Assert.True(PutawayScreen.Concerns(Stock(Product, Branch), ListId, Detail));
+        Assert.True(PutawayScreen.Concerns(Stock(Guid.NewGuid(), Branch, wide: true), ListId, Detail));
+        Assert.True(PutawayScreen.Concerns(Stock(Guid.NewGuid(), Guid.NewGuid()), ListId, null));
+        Assert.False(PutawayScreen.Concerns(Stock(Guid.NewGuid(), Branch), ListId, Detail));
+        Assert.False(PutawayScreen.Concerns(Stock(Product, Guid.NewGuid()), ListId, Detail));
+    }
+
+    [Fact]
+    public void The_receipt_s_link_carries_its_location_and_the_form_starts_there()
+    {
+        var (receipt, elsewhere) = (Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.Equal($"/raflama/yeni?kaynakTuru=4&kaynakNo={receipt}&lokasyon={Branch}", PutawayTexts.NewFor(new DocumentRef(DocumentKind.GoodsReceipt, receipt), Branch));
+        Assert.Equal((Branch, null), PutawayScreen.StartAt(Branch, [elsewhere, Branch], remembered: elsewhere));
+        Assert.Equal((null, PutawayTexts.NoOperate), PutawayScreen.StartAt(Branch, [elsewhere], remembered: elsewhere));
+        Assert.Equal((elsewhere, null), PutawayScreen.StartAt(null, [Branch, elsewhere], remembered: elsewhere));
+        Assert.Equal((Branch, null), PutawayScreen.StartAt(null, [Branch, elsewhere], remembered: null));
+        Assert.Equal((null, null), PutawayScreen.StartAt(null, [], remembered: null));
+    }
+
+    [Fact]
+    public void The_scan_panel_offers_the_stored_shelf_only_while_it_can_be_used_else_the_first_current_one()
+    {
+        Assert.Equal("AA01", PutawayScreen.ShelfToOffer(Line(usable: true, "BB01")));
+        Assert.Equal("BB01", PutawayScreen.ShelfToOffer(Line(usable: false, "BB01", "CC01")));
+        Assert.Null(PutawayScreen.ShelfToOffer(Line(usable: false)));
+        Assert.Null(PutawayScreen.ShelfToOffer(null));
+    }
+
+    [Fact]
+    public void A_counted_shelf_is_refused_before_Rafla()
+    {
+        var shelf = new BinInfo(Guid.NewGuid(), Branch, "DEPO", BinKind.Shelf, "AA01", null, true, true);
+
+        Assert.Null(PutawayScreen.ShelfProblem(null));
+        Assert.Null(PutawayScreen.ShelfProblem(shelf));
+        Assert.Equal(PutawayTexts.CountedShelf, PutawayScreen.ShelfProblem(shelf with { CountLocked = true }));
+    }
+
+    [Fact]
+    public void A_closed_list_says_how_it_closed_in_plain_turkish()
+    {
+        Assert.Equal("Liste tamamlandı.", PutawayTexts.ClosedNotice(PutawayCloseKind.Completed));
+        Assert.Equal("Liste kapandı: Gelenler'de mal kalmadı.", PutawayTexts.ClosedNotice(PutawayCloseKind.NothingLeft));
+        Assert.Equal("Liste kapatıldı.", PutawayTexts.ClosedNotice(PutawayCloseKind.ByUser));
+    }
+}

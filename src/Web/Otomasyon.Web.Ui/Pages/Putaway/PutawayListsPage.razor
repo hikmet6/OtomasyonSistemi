@@ -108,7 +108,7 @@
             <RowTemplate>
                 <MudTd DataLabel="Liste"><b>@context.Code</b></MudTd>
                 <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
-                <MudTd DataLabel="Durum">@PutawayTexts.State(context.IsOpen, context.CloseKind)</MudTd>
+                <MudTd DataLabel="Durum">@PutawayStateTexts.Of(context.IsOpen, context.CloseKind)</MudTd>
                 <MudTd DataLabel="Satır">@context.LineCount</MudTd>
                 <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned)</MudTd>
                 <MudTd DataLabel="Raflanan">@SearchNames.Number(context.Shelved)</MudTd>
@@ -120,6 +120,7 @@
                 <MudText>Bu süzgece uyan raflama listesi yok.</MudText>
             </NoRecordsContent>
         </MudTable>
+        <MudText Typo="Typo.caption">Miktarlar satırların kendi birimleriyle toplanır; birimler karışık olabilir.</MudText>
     }
     @if (Shown < total)
     {
@@ -144,6 +145,7 @@
     private string? error;
     private int generation;
     private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
 
     private int Shown => detailed ? lines.Count : items.Count;
@@ -157,8 +159,8 @@
 
     protected override async Task OnInitializedAsync()
     {
-        // A list opened or closed anywhere, and every stock change (a shelving, goods coming into Gelenler; K10).
-        live = new LiveRefresher(Live, [LiveTopic.Putaway, LiveTopic.Stock], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+        // A list opened, shelved from or closed anywhere, and stock moving at the chosen location (goods coming into Gelenler; K10).
+        live = new LiveRefresher(Live, [LiveTopic.Putaway, LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
@@ -198,88 +200,113 @@
         await LoadAsync();
     }
 
+    /// <summary>A first page of either mode with the count, read but not yet shown.</summary>
+    private sealed record FirstPage(ApiResult Result, List<PutawayListItem> Items, List<PutawayLineRow> Lines, int Total, PutawaySummary? Summary);
+
+    private async Task<FirstPage> ReadFirstAsync()
+    {
+        var summaryCall = Putaway.GetSummaryAsync(branchId);
+        if (detailed)
+        {
+            var page = await Putaway.ListLinesAsync(Query(0));
+            return new FirstPage(page, [], [.. page.Value?.Items ?? []], page.Value?.Total ?? 0, (await summaryCall).Value);
+        }
+
+        var lists = await Putaway.ListAsync(Query(0));
+        return new FirstPage(lists, [.. lists.Value?.Items ?? []], [], lists.Value?.Total ?? 0, (await summaryCall).Value);
+    }
+
     /// <summary>The first page and the count; an answer overtaken by a newer filter is dropped.</summary>
     private async Task LoadAsync()
     {
         var mine = ++generation;
         loading = true;
         listChanged = false;
-        var summaryCall = Putaway.GetSummaryAsync(branchId);
-        if (detailed)
+        reload.Loading();
+        var page = await ReadFirstAsync();
+        if (mine != generation)
         {
-            var page = await Putaway.ListLinesAsync(Query(0));
-            if (mine != generation)
-            {
-                return;
-            }
-
-            error = page.Succeeded ? null : page.ErrorText;
-            lines = page.Succeeded ? [.. page.Value!.Items] : [];
-            total = page.Value?.Total ?? 0;
-        }
-        else
-        {
-            var page = await Putaway.ListAsync(Query(0));
-            if (mine != generation)
-            {
-                return;
-            }
-
-            error = page.Succeeded ? null : page.ErrorText;
-            items = page.Succeeded ? [.. page.Value!.Items] : [];
-            total = page.Value?.Total ?? 0;
+            return;
         }
 
-        summary = (await summaryCall).Value;
         loading = false;
+        error = page.Result.Succeeded ? null : page.Result.ErrorText;
+        (items, lines, total, summary) = (page.Items, page.Lines, page.Total, page.Summary);
+        ReadAgainIfAsked();
     }
 
-    /// <summary>The live read: the first page again while only it is shown; once "Daha fazla" brought more, Yenile is offered.</summary>
+    /// <summary>
+    /// The live read (ADR 0014): the first page is read again under the same filters and replaces the list when it is in (a
+    /// failed read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile. A load or "Daha
+    /// fazla" in flight is never dropped: the read waits for it.
+    /// </summary>
     private async Task ReloadSilentlyAsync()
     {
-        if (loading)
+        switch (reload.Next(loading, Shown))
         {
-            return;
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
         }
 
-        if (Shown > PageSize)
+        var (mine, shown) = (generation, Shown);
+        var page = await ReadFirstAsync();
+        if (page.Result.Succeeded && reload.Applies(mine == generation, loading, shown, Shown))
         {
-            listChanged = true;
-            StateHasChanged();
-            return;
+            error = null;
+            (items, lines, total, summary) = (page.Items, page.Lines, page.Total, page.Summary ?? summary);
         }
 
-        await LoadAsync();
         StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
     }
 
     private async Task MoreAsync()
     {
         var mine = generation;
         loading = true;
+        ApiResult result;
         if (detailed)
         {
             var page = await Putaway.ListLinesAsync(Query(lines.Count));
+            result = page;
             if (mine == generation && page.Succeeded)
             {
                 lines.AddRange(page.Value!.Items);
                 total = page.Value.Total;
             }
-
-            error = page.Succeeded ? error : page.ErrorText;
         }
         else
         {
             var page = await Putaway.ListAsync(Query(items.Count));
+            result = page;
             if (mine == generation && page.Succeeded)
             {
                 items.AddRange(page.Value!.Items);
                 total = page.Value.Total;
             }
+        }
 
-            error = page.Succeeded ? error : page.ErrorText;
+        // A newer load took over: the flag and the error are its own.
+        if (mine != generation)
+        {
+            return;
         }
 
         loading = false;
+        error = result.Succeeded ? error : result.ErrorText;
+        ReadAgainIfAsked();
     }
 }

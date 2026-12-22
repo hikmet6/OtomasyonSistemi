@@ -1,0 +1,40 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Live;
+
+namespace Otomasyon.Web.Ui.Inventory;
+
+/// <summary>What the putaway screens decide by themselves (T2-02), apart from the pages so it can be tested.</summary>
+public static class PutawayScreen
+{
+    /// <summary>
+    /// Whether a live signal concerns an open list's screen (K10): a putaway signal names the list; a stock signal names its
+    /// movement instead, so it counts when it touches one of the list's products at the list's location.
+    /// </summary>
+    public static bool Concerns(LiveSignal signal, Guid listId, PutawayDetail? shown) =>
+        signal.Topic == LiveTopic.Putaway
+            ? signal.Wide || signal.DocumentId is null || signal.DocumentId == listId
+            : shown is null
+                || (LiveMatch.Concerns(signal, shown.Header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId)));
+
+    /// <summary>
+    /// Where the new-list form starts: the location the link names, when one may operate there (else a plain refusal, not
+    /// another location's Gelenler); without one, the remembered location, then the first.
+    /// </summary>
+    public static (Guid? BranchId, string? Problem) StartAt(Guid? asked, IReadOnlyList<Guid> operable, Guid? remembered)
+    {
+        if (asked is { } wanted)
+        {
+            return operable.Contains(wanted) ? (wanted, null) : (null, PutawayTexts.NoOperate);
+        }
+
+        return (remembered ?? (operable.Count > 0 ? operable[0] : null), null);
+    }
+
+    /// <summary>The shelf the scan panel offers for a line (K3): the stored suggestion while it can be used, else the first current one.</summary>
+    public static string? ShelfToOffer(PutawayLine? line) =>
+        line is { SuggestionUsable: true } ? line.SuggestedBinCode : line?.Alternatives.FirstOrDefault()?.Code;
+
+    /// <summary>Why the shelf that was read takes no shelving: a counted one never does, whatever the count-lock setting says (K5).</summary>
+    public static string? ShelfProblem(BinInfo? bin) => bin is { CountLocked: true } ? PutawayTexts.CountedShelf : null;
+}

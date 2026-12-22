@@ -36,7 +36,7 @@
         <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
             <MudText Typo="Typo.h4">@header.Code</MudText>
             <MudChip T="string" Size="Size.Small" Color="@(header.IsOpen ? Color.Success : Color.Default)" Variant="@(header.IsOpen ? Variant.Outlined : Variant.Filled)">
-                @PutawayTexts.State(header.IsOpen, header.CloseKind)
+                @PutawayStateTexts.Of(header.IsOpen, header.CloseKind)
             </MudChip>
             <MudSpacer />
             <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.MovementsView)">
@@ -56,8 +56,9 @@
                 <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@header.BranchCode</MudText></MudItem>
                 <MudItem xs="6" sm="4"><MudText Typo="Typo.caption">Açılış</MudText><MudText>@Time(header.CreatedAt) @header.CreatedByName</MudText></MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudText Typo="Typo.caption">Kalan / planlanan</MudText>
-                    <MudText><b>@SearchNames.Number(header.Remaining)</b> / @SearchNames.Number(header.Planned) · raflanan @SearchNames.Number(header.Shelved)</MudText>
+                    @* Lines, not quantities: the products may be counted in different units. *@
+                    <MudText Typo="Typo.caption">Malı kalan satır</MudText>
+                    <MudText><b>@shown.Lines.Count(l => l.Remaining > 0)</b> / @header.LineCount</MudText>
                 </MudItem>
                 @if (header.ClosedAt is { } closedAt)
                 {
@@ -76,10 +77,10 @@
                 <MudPaper Outlined="true" Class="pa-3 mb-3 putaway-scan">
                     <MudText Typo="Typo.h6" Class="mb-2">Rafla</MudText>
                     <BinPicker Value="bin" ValueChanged="BinChosen" BranchId="header.BranchId" BranchCode="@header.BranchCode" Kinds="shelves"
-                               Label="Raf" Placeholder="Raf etiketini okutun ya da kodu yazın" Error="@OperationTexts.FieldError(failure, "toBinId")" />
-                    @if (bin is null && current?.SuggestedBinCode is { } suggested)
+                               Label="Raf" Placeholder="Raf etiketini okutun ya da kodu yazın" Error="@(PutawayScreen.ShelfProblem(bin) ?? OperationTexts.FieldError(failure, "toBinId"))" />
+                    @if (bin is null && PutawayScreen.ShelfToOffer(current) is { } suggested)
                     {
-                        <MudButton Variant="Variant.Text" Size="Size.Small" Class="mb-2" OnClick="UseSuggestedAsync" Disabled="busy">
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Class="mb-2" OnClick="() => UseShelfAsync(suggested)" Disabled="busy">
                             Önerilen raf: @suggested · kullan
                         </MudButton>
                     }
@@ -97,14 +98,14 @@
                     @if (current is { } chosen)
                     {
                         <MudText Typo="Typo.body2" Class="mt-1 mb-1">
-                            Kalan <b>@SearchNames.Number(chosen.Remaining) @chosen.BaseUnitName</b> · önerilen raf <b>@(chosen.SuggestedBinCode ?? "yok")</b>
+                            Kalan <b>@SearchNames.Number(chosen.Remaining) @chosen.BaseUnitName</b> · önerilen raf <b>@(PutawayScreen.ShelfToOffer(chosen) ?? "yok")</b>
                         </MudText>
                         <QuantityField Form="product" @bind-Quantity="quantity" @bind-UnitId="unitId" Large="true" OnEnter="ShelveAsync"
                                        Error="@OperationTexts.FieldError(failure, "quantity")" Disabled="busy" />
                     }
                     <OperationErrorBand Failure="failure" ShownElsewhere="scanFields" Requested="quantity" Unit="@current?.BaseUnitName" />
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mt-2" StartIcon="@Icons.Material.Filled.MoveDown"
-                               Disabled="@(busy || bin is null || current is null || quantity is not > 0)" OnClick="ShelveAsync">Rafla</MudButton>
+                               Disabled="@(busy || bin is null || PutawayScreen.ShelfProblem(bin) is not null || current is null || quantity is not > 0)" OnClick="ShelveAsync">Rafla</MudButton>
                 </MudPaper>
             </AuthorizeView>
         }
@@ -177,6 +178,10 @@
                 }
             </tbody>
         </table>
+        @if (!PrintOrder(shown.Lines).Any())
+        {
+            <p>Raflanacak mal kalmadı.</p>
+        }
     </div>
 }
 
@@ -235,9 +240,9 @@
             .ThenBy(l => l.SuggestedBinSortKey, StringComparer.Ordinal)
             .ThenBy(l => l.InternalCode, StringComparer.Ordinal);
 
-    // This list changed on any device (opened, closed), or stock moved (a shelving, goods sold from Gelenler; K10).
+    // This list changed on any device (shelved from, closed), or its products moved at its location (goods sold from Gelenler; K10).
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Putaway, LiveTopic.Stock], s => s.Wide || s.DocumentId is null || s.DocumentId == Id,
+        live = new LiveRefresher(Live, [LiveTopic.Putaway, LiveTopic.Stock], s => PutawayScreen.Concerns(s, Id, detail),
             () => InvokeAsync(ReloadSilentlyAsync));
 
     public void Dispose() => live?.Dispose();
@@ -289,22 +294,22 @@
     }
 
     /// <summary>"Önerilen raf · kullan": the suggestion is written only after this tap, resolved like a typed shelf code.</summary>
-    private async Task UseSuggestedAsync()
+    private async Task UseShelfAsync(string code)
     {
-        if (detail is not { } shown || current?.SuggestedBinCode is not { } code)
+        if (detail is not { } shown)
         {
             return;
         }
 
         var (label, problem) = BinInput.Read(code, shown.Header.BranchCode);
         var found = label is null ? null : await Inventory.ResolveBinAsync(label);
-        if (found is { Succeeded: true, Value: { Kind: BinKind.Shelf, IsActive: true } resolved })
+        if (found is { Succeeded: true, Value: { Kind: BinKind.Shelf, IsActive: true, CountLocked: false } resolved })
         {
             bin = resolved;
         }
         else
         {
-            Snackbar.Add(found?.ErrorText is { Length: > 0 } text ? text : problem ?? "Önerilen raf kullanılamıyor; rafı okutun.", Severity.Warning);
+            Snackbar.Add(found?.ErrorText is { Length: > 0 } text ? text : PutawayScreen.ShelfProblem(found?.Value) ?? problem ?? "Önerilen raf kullanılamıyor; rafı okutun.", Severity.Warning);
         }
     }
 
@@ -338,7 +343,7 @@
     /// </summary>
     private async Task ShelveAsync()
     {
-        if (busy || detail is not { } shown || bin is null || current is not { } line || quantity is not > 0)
+        if (busy || detail is not { } shown || bin is null || PutawayScreen.ShelfProblem(bin) is not null || current is not { } line || quantity is not > 0)
         {
             return;
         }
@@ -351,6 +356,13 @@
         if (!result.Succeeded)
         {
             failure = result;
+            if (OperationTexts.FieldError(result, "list") is { } closed)
+            {
+                // The list closed meanwhile: the panel goes with the read, so the reason is said outside it.
+                Snackbar.Add(closed, Severity.Warning);
+                await ReloadSilentlyAsync();
+            }
+
             return;
         }
 
@@ -369,7 +381,7 @@
         Show(written.List);
         if (!written.List.Header.IsOpen)
         {
-            Snackbar.Add($"Liste {PutawayTexts.State(false, written.List.Header.CloseKind).ToLower(OperationTexts.Turkish)}.", Severity.Info);
+            Snackbar.Add(PutawayTexts.ClosedNotice(written.List.Header.CloseKind), Severity.Info);
         }
     }
 

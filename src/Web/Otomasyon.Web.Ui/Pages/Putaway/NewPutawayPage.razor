@@ -6,7 +6,7 @@
 @inject NavigationManager Navigation
 
 @* Yeni raflama listesi (T2-02, K2): what lies in a location's Gelenler (only what a source document brought, with
-   ?kaynakTuru=&kaynakNo=), less what open lists already plan; pick the lines and the quantities, then open. The same form
+   ?kaynakTuru=&kaynakNo=, at &lokasyon=), less what open lists already plan; pick the lines and the quantities, then open. The same form
    sent twice opens one list (its key is kept until the answer comes). *@
 <PageTitle>Yeni Raflama Listesi</PageTitle>
 
@@ -43,7 +43,7 @@ else if (rows.Count == 0 && error is null)
 {
     <MudAlert Severity="Severity.Info" Class="mb-2">Gelenler'de raflanacak mal yok.</MudAlert>
 }
-else
+else if (rows.Count > 0)
 {
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
         <MudCheckBox T="bool" Value="AllPicked" ValueChanged="PickAll" Label="Hepsini seç" Disabled="busy" />
@@ -95,6 +95,10 @@ else
     [SupplyParameterFromQuery(Name = "kaynakNo")]
     public Guid? KaynakNo { get; set; }
 
+    /// <summary>The source document's location: the form starts there, not at the remembered one.</summary>
+    [SupplyParameterFromQuery(Name = "lokasyon")]
+    public Guid? Lokasyon { get; set; }
+
     private readonly IdempotencyKeyHolder keys = new();
     private List<BinBranchSummary> branches = [];
     private Guid? branchId;
@@ -127,9 +131,11 @@ else
 
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!.Where(b => b.CanOperate)] : [];
-        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)], allowAll: false);
-        branchId ??= branches.FirstOrDefault()?.BranchId;
+        List<Guid> operable = [.. branches.Select(b => b.BranchId)];
+        var remembered = Lokasyon is null ? await Location.InitialAsync(operable, allowAll: false) : null;
+        (branchId, var problem) = PutawayScreen.StartAt(Lokasyon, operable, remembered);
         await LoadAsync();
+        error = problem ?? error;
     }
 
     private async Task BranchChangedAsync(Guid? value)
