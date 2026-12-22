@@ -201,7 +201,7 @@ internal sealed partial class PutawayService
     /// </summary>
     private async Task<List<IncomingItem>> IncomingItemsAsync(Guid branchId, DocumentRef source, CancellationToken cancellationToken)
     {
-        var incoming = (await queries.IncomingAsync(branchId, source, cancellationToken: cancellationToken))
+        var incoming = (await queries.IncomingAsync(branchId, source, cancellationToken))
             .Where(e => source.IsNone || e.Value.Sourced > 0)
             .ToList();
         if (incoming.Count == 0)
@@ -382,20 +382,35 @@ internal sealed partial class PutawayService
         var lines = (await db.PutawayListLines.AsNoTracking().Where(l => ids.Contains(l.ListId))
             .Select(l => new { l.ListId, l.ProductId, l.ConditionId, l.PlannedQuantity })
             .ToListAsync(cancellationToken)).ToLookup(l => l.ListId);
+        var scopeOf = candidates.ToDictionary(c => c.Id, c => new IncomingScope(c.BranchId, new DocumentRef(c.SourceDocumentKind, c.SourceDocumentId)));
+        var scopes = scopeOf.Values.Distinct().ToList();
+        var productIds = lines.SelectMany(g => g).Select(l => l.ProductId).Distinct().ToList();
+
+        // Gelenler first, the ledger after it: a shelving written between the two reads then counts as done, and the last
+        // one completes its list instead of leaving it "nothing left", which never changes back.
+        var inScope = await queries.InScopeAsync(scopes, productIds, cancellationToken);
         var shelved = await queries.ShelvedAsync(ids, cancellationToken);
-        var scopes = candidates.Select(c => new IncomingScope(c.BranchId, new DocumentRef(c.SourceDocumentKind, c.SourceDocumentId))).Distinct().ToList();
-        var inScope = await queries.InScopeAsync(scopes, [.. lines.SelectMany(g => g).Select(l => l.ProductId).Distinct()], cancellationToken);
+        PutawayCloseKind? Repaired(Guid id, PutawayCloseKind? current) => PutawayRules.Repair(current, lines[id].Select(l =>
+        {
+            var key = new ProductCondition(l.ProductId, l.ConditionId);
+            return new PutawayLineState(l.PlannedQuantity, shelved.GetValueOrDefault((id, key)), inScope.GetValueOrDefault((scopeOf[id], key)));
+        }));
+
+        // The other way round, a reversal between them takes the shelving back while Gelenler still reads empty: "nothing
+        // left" is believed only when Gelenler, read once more, has none of the goods either.
+        if (candidates.Any(c => Repaired(c.Id, c.CloseKind) == PutawayCloseKind.NothingLeft))
+        {
+            foreach (var (key, quantity) in await queries.InScopeAsync(scopes, productIds, cancellationToken))
+            {
+                inScope[key] = Math.Max(quantity, inScope.GetValueOrDefault(key));
+            }
+        }
+
         var now = clock.GetUtcNow();
         var changed = 0;
         foreach (var list in candidates)
         {
-            var where = new IncomingScope(list.BranchId, new DocumentRef(list.SourceDocumentKind, list.SourceDocumentId));
-            var states = lines[list.Id].Select(l =>
-            {
-                var key = new ProductCondition(l.ProductId, l.ConditionId);
-                return new PutawayLineState(l.PlannedQuantity, shelved.GetValueOrDefault((list.Id, key)), inScope.GetValueOrDefault((where, key)));
-            }).ToList();
-            var repaired = PutawayRules.Repair(list.CloseKind, states);
+            var repaired = Repaired(list.Id, list.CloseKind);
             if (repaired == list.CloseKind)
             {
                 continue;

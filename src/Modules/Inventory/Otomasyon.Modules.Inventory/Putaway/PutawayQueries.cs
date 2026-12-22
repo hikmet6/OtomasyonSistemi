@@ -26,18 +26,13 @@ internal sealed class PutawayQueries(InventoryDbContext db)
     /// receipt lie in Hasarlı, never here.
     /// </summary>
     public async Task<Dictionary<ProductCondition, (decimal All, decimal Sourced)>> IncomingAsync(
-        Guid branchId, DocumentRef source, IReadOnlyCollection<Guid>? productIds = null, CancellationToken cancellationToken = default)
+        Guid branchId, DocumentRef source, CancellationToken cancellationToken)
     {
         var query =
             from q in db.StockQuants.AsNoTracking()
             join b in db.Batches on q.BatchId equals b.Id
             where q.BranchId == branchId && q.BinKind == BinKind.Incoming && q.Quantity > 0 && q.DocumentKind == DocumentKind.None
             select new { q.ProductId, q.ConditionId, q.Quantity, Sourced = b.SourceDocumentKind == source.Kind && b.SourceDocumentId == source.Id };
-        if (productIds is not null)
-        {
-            query = query.Where(x => productIds.Contains(x.ProductId));
-        }
-
         var rows = await query
             .GroupBy(x => new { x.ProductId, x.ConditionId })
             .Select(g => new { g.Key.ProductId, g.Key.ConditionId, All = g.Sum(x => x.Quantity), Sourced = g.Sum(x => x.Sourced ? x.Quantity : 0m) })
@@ -47,21 +42,34 @@ internal sealed class PutawayQueries(InventoryDbContext db)
             r => (r.All, source.IsNone ? 0m : r.Sourced));
     }
 
-    /// <summary>What Gelenler holds in each scope per product and condition: the location's all, or a source's goods only.</summary>
+    /// <summary>
+    /// What Gelenler holds in each scope per product and condition: the location's all, or a source's goods only. One query
+    /// whatever the number of scopes: the lists' screens read every open list again on each stock signal.
+    /// </summary>
     public async Task<Dictionary<(IncomingScope Scope, ProductCondition Key), decimal>> InScopeAsync(
         IReadOnlyCollection<IncomingScope> scopes, IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken)
     {
+        var wanted = scopes.ToHashSet();
+        var branchIds = wanted.Select(s => s.BranchId).Distinct().ToList();
+        var rows = await (
+            from q in db.StockQuants.AsNoTracking()
+            join b in db.Batches on q.BatchId equals b.Id
+            where branchIds.Contains(q.BranchId) && productIds.Contains(q.ProductId)
+                && q.BinKind == BinKind.Incoming && q.Quantity > 0 && q.DocumentKind == DocumentKind.None
+            group q.Quantity by new { q.BranchId, b.SourceDocumentKind, b.SourceDocumentId, q.ProductId, q.ConditionId } into g
+            select new { g.Key.BranchId, g.Key.SourceDocumentKind, g.Key.SourceDocumentId, g.Key.ProductId, g.Key.ConditionId, Quantity = g.Sum() })
+            .ToListAsync(cancellationToken);
+
         var result = new Dictionary<(IncomingScope, ProductCondition), decimal>();
-        foreach (var branch in scopes.GroupBy(s => s.BranchId))
+        foreach (var row in rows)
         {
-            var all = await IncomingAsync(branch.Key, DocumentRef.None, productIds, cancellationToken);
-            foreach (var scope in branch)
+            // A batch of a source counts for that source's lists and, with all the others, for the location's own.
+            var key = new ProductCondition(row.ProductId, row.ConditionId);
+            var everything = new IncomingScope(row.BranchId, DocumentRef.None);
+            var sourced = new IncomingScope(row.BranchId, new DocumentRef(row.SourceDocumentKind, row.SourceDocumentId));
+            foreach (var scope in new[] { everything, sourced }.Distinct().Where(wanted.Contains))
             {
-                var held = scope.Source.IsNone ? all : await IncomingAsync(branch.Key, scope.Source, productIds, cancellationToken);
-                foreach (var (key, value) in held)
-                {
-                    result[(scope, key)] = scope.Source.IsNone ? value.All : value.Sourced;
-                }
+                result[(scope, key)] = result.GetValueOrDefault((scope, key)) + row.Quantity;
             }
         }
 
@@ -161,8 +169,10 @@ internal sealed class PutawayQueries(InventoryDbContext db)
         foreach (var kind in result.Keys.Where(d => !d.IsNone).GroupBy(d => d.Kind))
         {
             var ids = kind.Select(d => d.Id).ToList();
+            var documentKind = kind.Key;
+            // The kind as a literal: a parameter cannot be matched to the filter of IX_Batches_SourceDocument.
             var found = await db.Batches.AsNoTracking()
-                .Where(b => b.SourceDocumentKind == kind.Key && ids.Contains(b.SourceDocumentId))
+                .Where(b => b.SourceDocumentKind == EF.Constant(documentKind) && ids.Contains(b.SourceDocumentId))
                 .Select(b => new { b.Id, b.ProductId, b.SourceDocumentId })
                 .ToListAsync(cancellationToken);
             batches.AddRange(found.Select(b => (b.Id, b.ProductId, new DocumentRef(kind.Key, b.SourceDocumentId))));

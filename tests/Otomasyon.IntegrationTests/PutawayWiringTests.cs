@@ -40,6 +40,21 @@ public sealed class PutawayWiringTests(OtomasyonApiFactory factory) : IClassFixt
     }
 
     [Fact]
+    public async Task Excess_released_into_Gelenler_later_makes_a_shelved_receipt_wait_again()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.ControlledAsync(await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(bearing.Id, 3, 5, 0)));
+        var list = await world.Admin.OpenedAsync(PutawayTestData.Open(world) with { SourceDocument = new DocumentRef(DocumentKind.GoodsReceipt, receipt.Id) });
+        await world.Admin.ShelvedAsync(list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id, 3);
+        var shelved = await world.Admin.ReceiptAsync(receipt.Id);
+
+        var released = await world.Admin.DecidedAsync(receipt.Id, receipt.Of(DiscrepancyType.Excess), DiscrepancyDecision.Accept);
+
+        Assert.Equal((ShelvingState.Shelved, ShelvingState.Waiting), (shelved.Shelving, released.Shelving));
+    }
+
+    [Fact]
     public async Task The_movement_history_names_a_shelving_by_its_list_code_links_to_it_and_filters_by_it()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");

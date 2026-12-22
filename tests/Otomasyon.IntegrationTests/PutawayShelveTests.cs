@@ -180,6 +180,82 @@ public sealed class PutawayShelveTests(OtomasyonApiFactory factory) : IClassFixt
     }
 
     [Fact]
+    public async Task A_shelving_in_a_second_unit_is_planned_and_written_in_the_base_unit()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var box = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Koli"));
+        var product = await world.BearingAsync(units: [new ProductUnit(box.Id, 10)]);
+        await world.ReceiveIntoIncomingAsync(product.Id, 50, world.Boxed);
+        var list = await world.Admin.OpenedAsync(PutawayTestData.Open(world, new PutawayLineRequest(product.Id, world.Boxed, 20)));
+        var (id, line, shelf) = (list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id);
+
+        using var unknown = await world.Admin.ShelveAsync(id, line, shelf, 1, unitId: Guid.NewGuid());
+        using var one = await world.Admin.ShelveAsync(id, line, shelf, 1, unitId: box.Id);
+        using var over = await world.Admin.ShelveAsync(id, line, shelf, 2, unitId: box.Id);
+
+        Assert.Equal("unitId", (await StockOperationTestData.FieldErrorAsync(unknown)).Field);
+        Assert.Equal(HttpStatusCode.OK, one.StatusCode);
+        Assert.Equal(("quantity", PutawayRules.OverMessage), await StockOperationTestData.FieldErrorAsync(over));
+        var read = (await world.Admin.PutawayAsync(id)).Lines[0];
+        Assert.Equal((20m, 10m, 10m), (read.Planned, read.Shelved, read.Remaining));
+        Assert.Equal(10m, Assert.Single((await world.MovementAsync(Assert.Single(read.Placements).MovementId)).Lines).Quantity);
+        Assert.Equal((10m, 40m), (await world.QuantityAsync(product.Id, "AA01"), await world.QuantityAsync(product.Id, BinAreas.IncomingCode)));
+    }
+
+    [Fact]
+    public async Task A_list_for_a_source_never_takes_other_goods_when_its_own_run_short()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var receipt = new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid());
+        // The source's batch is the older one, so the sale takes from it first.
+        await world.ReceiveIntoIncomingAsync(product.Id, 5, world.Boxed, new DateOnly(2026, 11, 1), receipt);
+        await world.ReceiveIntoIncomingAsync(product.Id, 9, world.Boxed, new DateOnly(2026, 12, 1));
+        var list = await world.Admin.OpenedAsync(PutawayTestData.Open(world) with { SourceDocument = receipt });
+        await world.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 3, world.Incoming())]));
+
+        using var short_ = await world.Admin.ShelveAsync(list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id, 4);
+
+        Assert.Equal(HttpStatusCode.Conflict, short_.StatusCode);
+        Assert.Equal(2m, (await StockOperationTestData.ProblemAsync(short_)).GetProperty("available").GetDecimal());
+        Assert.Equal(11m, await world.QuantityAsync(product.Id, BinAreas.IncomingCode));
+    }
+
+    [Fact]
+    public async Task A_completed_list_undone_and_then_sold_out_reads_nothing_left()
+    {
+        var (world, product, list) = await SetUpAsync(factory, inIncoming: 4);
+        var done = await world.Admin.ShelvedAsync(list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id, 4);
+        Assert.Equal(PutawayCloseKind.Completed, done.List.Header.CloseKind);
+        Assert.True((await world.ReverseAsync(done.Operation.MovementId, "Yanlış raf")).Succeeded);
+        await world.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 4, world.Incoming())]));
+
+        var read = await world.Admin.PutawayAsync(list.Header.Id);
+
+        Assert.Equal((false, (PutawayCloseKind?)PutawayCloseKind.NothingLeft, 0m), (read.Header.IsOpen, read.Header.CloseKind, read.Lines[0].Shelved));
+    }
+
+    [Fact]
+    public async Task A_stored_suggestion_under_count_or_passive_is_marked_and_the_current_shelf_comes_as_an_alternative()
+    {
+        var (world, product, list) = await SetUpAsync(factory);
+        await world.ReceiveAsync(product.Id, "AA02", 1, condition: world.Boxed);
+        var before = list.Lines[0];
+
+        await world.SetCountLockAsync("AA01", Guid.NewGuid());
+        var counted = (await world.Admin.PutawayAsync(list.Header.Id)).Lines[0];
+        await world.SetCountLockAsync("AA01", null);
+        await world.SetInactiveByHandAsync("AA01");
+        var passive = (await world.Admin.PutawayAsync(list.Header.Id)).Lines[0];
+
+        Assert.Equal(("AA01", true), (before.SuggestedBinCode, before.SuggestionUsable));
+        foreach (var line in new[] { counted, passive })
+        {
+            Assert.Equal(("AA01", false, "AA02"), (line.SuggestedBinCode, line.SuggestionUsable, line.Alternatives[0].Code));
+        }
+    }
+
+    [Fact]
     public async Task Sixteen_shelvings_at_once_never_pass_the_plan()
     {
         var (world, product, list) = await SetUpAsync(factory, inIncoming: 20, planned: 10);
@@ -236,6 +312,36 @@ public sealed class PutawayCountLockTests(PostingProbeApiFactory lenient, Otomas
             Assert.Equal(("toBinId", CountLockPolicy.EntryMessage), await StockOperationTestData.FieldErrorAsync(refused));
             Assert.Equal(10m, await world.QuantityAsync(product.Id, BinAreas.IncomingCode));
         }
+    }
+
+    [Fact]
+    public async Task A_list_closed_while_a_shelving_is_on_its_way_takes_nothing()
+    {
+        var (world, product, list) = await PutawayShelveTests.SetUpAsync(lenient);
+        // After the service's own check and the plan, before the document step: the window only the list's lock closes.
+        lenient.Probe.Next(async _ =>
+        {
+            using var closed = await world.Admin.CloseAsync(list.Header.Id, "Yarın");
+            Assert.True(closed.IsSuccessStatusCode);
+        });
+
+        using var refused = await world.Admin.ShelveAsync(list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id, 1);
+
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(PutawayRules.ClosedMessage, (await StockOperationTestData.ProblemAsync(refused)).GetProperty("title").GetString());
+        Assert.Equal(10m, await world.QuantityAsync(product.Id, BinAreas.IncomingCode));
+    }
+
+    [Fact]
+    public async Task A_shelving_that_another_one_overtook_is_held_to_the_plan_again()
+    {
+        var (world, product, list) = await PutawayShelveTests.SetUpAsync(lenient, inIncoming: 20, planned: 10);
+        lenient.Probe.Next(_ => world.Admin.ShelvedAsync(list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id, 5));
+
+        using var refused = await world.Admin.ShelveAsync(list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id, 6);
+
+        Assert.Equal(("quantity", PutawayRules.OverMessage), await StockOperationTestData.FieldErrorAsync(refused));
+        Assert.Equal(15m, await world.QuantityAsync(product.Id, BinAreas.IncomingCode));
     }
 
     [Fact]

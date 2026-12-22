@@ -85,7 +85,8 @@ internal sealed partial class PutawayService(
 
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var id = PutawayRules.IdFor(companyId, request.IdempotencyKey);
-        if (await ExistingAsync(id, cancellationToken) is { } existing)
+        var source = request.SourceDocument ?? DocumentRef.None;
+        if (await ExistingAsync(id, request.BranchId, source, cancellationToken) is { } existing)
         {
             return existing;
         }
@@ -101,7 +102,6 @@ internal sealed partial class PutawayService(
             return new OperationProblem(StatusCodes.Status403Forbidden, NoOperateMessage);
         }
 
-        var source = request.SourceDocument ?? DocumentRef.None;
         if (!source.IsNone && (source.Kind == DocumentKind.None || source.Id == Guid.Empty || source.Kind == DocumentKind.PutawayList))
         {
             return OperationProblem.Invalid("sourceDocument", SourceMessage);
@@ -121,7 +121,7 @@ internal sealed partial class PutawayService(
 
         if (wanted.Count > PutawayRules.MaxLines)
         {
-            return OperationProblem.Invalid("lines", $"Bir listede en çok {PutawayRules.MaxLines} satır olur.");
+            return TooManyLines();
         }
 
         var suggested = incoming.ToDictionary(i => new ProductCondition(i.ProductId, i.ConditionId), i => i.SuggestedBinId);
@@ -155,7 +155,7 @@ internal sealed partial class PutawayService(
         {
             // A concurrent send of the same key won: answer with its list.
             db.ChangeTracker.Clear();
-            return (await ExistingAsync(id, cancellationToken))!;
+            return (await ExistingAsync(id, branch.Id, source, cancellationToken))!;
         }
 
         db.ChangeTracker.Clear();
@@ -211,8 +211,11 @@ internal sealed partial class PutawayService(
         return new PutawayOutcome<PutawayDetail>(await ReadDetailAsync(id, cancellationToken), null);
     }
 
-    /// <summary>The list a key already opened, answered as it stands (403 at a location the caller may not see); null when none.</summary>
-    private async Task<PutawayOutcome<PutawayDetail>?> ExistingAsync(Guid id, CancellationToken cancellationToken)
+    /// <summary>
+    /// The list a key already opened, answered as it stands (403 at a location the caller may not see); 409 when the form
+    /// names another location or source document, so the key was not that form's; null when none.
+    /// </summary>
+    private async Task<PutawayOutcome<PutawayDetail>?> ExistingAsync(Guid id, Guid branchId, DocumentRef source, CancellationToken cancellationToken)
     {
         var list = await db.PutawayLists.AsNoTracking().SingleOrDefaultAsync(l => l.Id == id, cancellationToken);
         if (list is null)
@@ -223,6 +226,11 @@ internal sealed partial class PutawayService(
         if (!await access.CanViewAsync(list.BranchId, cancellationToken))
         {
             return new OperationProblem(StatusCodes.Status403Forbidden, NoAccessMessage);
+        }
+
+        if (list.BranchId != branchId || new DocumentRef(list.SourceDocumentKind, list.SourceDocumentId) != source)
+        {
+            return new OperationProblem(StatusCodes.Status409Conflict, StockPosting.KeyReusedMessage, "idempotencyKey");
         }
 
         await RepairAsync(db.PutawayLists.Where(l => l.Id == id), cancellationToken, includeClosed: true);
@@ -253,6 +261,11 @@ internal sealed partial class PutawayService(
         if (lines is not { Count: > 0 })
         {
             return ([.. incoming.Where(i => i.Available > 0).Select(i => (new ProductCondition(i.ProductId, i.ConditionId), i.Available))], null);
+        }
+
+        if (lines.Count > PutawayRules.MaxLines)
+        {
+            return ([], TooManyLines());
         }
 
         var available = incoming.ToDictionary(i => new ProductCondition(i.ProductId, i.ConditionId));
@@ -302,6 +315,8 @@ internal sealed partial class PutawayService(
 
         return (wanted, null);
     }
+
+    private static OperationProblem TooManyLines() => OperationProblem.Invalid("lines", $"Bir listede en çok {PutawayRules.MaxLines} satır olur.");
 
     private static string Amount(decimal quantity) => quantity.ToString("0.###", Turkish);
 }
