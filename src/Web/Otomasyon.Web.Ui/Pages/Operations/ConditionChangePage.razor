@@ -106,8 +106,13 @@ else
 
     private void BinChosen(BinInfo? bin)
     {
+        var same = bin is not null && bin.Id == line.FromBin?.Id;
         line.FromBin = bin;
-        SetRow(null);
+        if (!same)
+        {
+            // The same shelf read again (its count ended) keeps the chosen row: the row list is not read again either.
+            SetRow(null);
+        }
     }
 
     private async Task RowChosenAsync(BinContentRow? value)

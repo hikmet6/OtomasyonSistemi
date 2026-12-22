@@ -131,9 +131,9 @@ else if (rows.Count > 0)
 
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!.Where(b => b.CanOperate)] : [];
-        List<Guid> operable = [.. branches.Select(b => b.BranchId)];
-        var remembered = Lokasyon is null ? await Location.InitialAsync(operable, allowAll: false) : null;
-        (branchId, var problem) = PutawayScreen.StartAt(Lokasyon, operable, remembered);
+        List<Guid>? operable = list.Succeeded ? [.. branches.Select(b => b.BranchId)] : null;
+        var remembered = Lokasyon is null && operable is not null ? await Location.InitialAsync(operable, allowAll: false) : null;
+        (branchId, var problem) = PutawayScreen.StartAt(Lokasyon, operable, remembered, list.ErrorText);
         await LoadAsync();
         error = problem ?? error;
     }

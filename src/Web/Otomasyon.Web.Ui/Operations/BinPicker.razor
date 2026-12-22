@@ -109,7 +109,7 @@
     private async Task SetAsync(BinInfo? bin)
     {
         showing = bin?.Id;
-        if (Value?.Id != bin?.Id)
+        if (BinInput.IsNews(Value, bin))
         {
             await ValueChanged.InvokeAsync(bin);
         }

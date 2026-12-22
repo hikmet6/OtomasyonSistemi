@@ -634,3 +634,12 @@ code {
 .list-mode-switch .mud-button-filled {
     border: 1px solid var(--mud-palette-primary);
 }
+
+/* A list's cell with several lines (suggested shelf, shelvings): in the card layout a cell is a flex row, so its lines
+   stand in one block, one under the other, on the right like the other values. The desktop table is unchanged. */
+@media (max-width: 960px) {
+    .putaway-stack {
+        min-width: 0;
+        text-align: right;
+    }
+}

@@ -1,3 +1,4 @@
+using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Web.Ui.Operations;
@@ -13,6 +14,12 @@ public static class BinInput
     public const string NoLocation = "Önce lokasyonu seçin ya da etiketi B:LOKASYON:RAF biçiminde yazın.";
 
     public const string OtherLocation = "Bu raf seçili lokasyonda değil; lokasyonlar arası taşıma Transfer ile yapılır.";
+
+    /// <summary>
+    /// Whether a bin just read is handed to the form: another bin, or the same one in another state (its count ended or
+    /// began, it became passive), so a form never keeps refusing a shelf for what it was when first read.
+    /// </summary>
+    public static bool IsNews(BinInfo? held, BinInfo? read) => held != read;
 
     /// <summary>The label to resolve, or the message to show; both null for an empty box.</summary>
     public static (string? Label, string? Error) Read(string? text, string? branchCode)

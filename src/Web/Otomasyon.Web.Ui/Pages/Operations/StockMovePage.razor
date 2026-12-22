@@ -149,6 +149,13 @@ else
 
     private void FromChosen(BinInfo? bin)
     {
+        if (bin is not null && bin.Id == line.FromBin?.Id)
+        {
+            // The same shelf read again (its count ended) keeps the chosen row: the row list is not read again either.
+            line.FromBin = bin;
+            return;
+        }
+
         rowRead.Start();
         line.FromBin = bin;
         SetRow(null);

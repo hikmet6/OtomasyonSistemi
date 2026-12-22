@@ -124,33 +124,37 @@
                 <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
                 <MudTd DataLabel="Muhafaza">@context.ConditionName</MudTd>
                 <MudTd DataLabel="Önerilen raf">
-                    @if (context.SuggestedBinCode is { } suggestedCode)
-                    {
-                        <b>@suggestedCode</b>
-                        @if (!context.SuggestionUsable)
+                    <div class="putaway-stack">
+                        @if (context.SuggestedBinCode is { } suggestedCode)
                         {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">kullanılamaz</MudChip>
+                            <b>@suggestedCode</b>
+                            @if (!context.SuggestionUsable)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">kullanılamaz</MudChip>
+                            }
                         }
-                    }
-                    else
-                    {
-                        <span class="mud-text-secondary">Raf seçin</span>
-                    }
-                    @if (context.Alternatives.Count > 0)
-                    {
-                        <div class="mud-text-secondary">Diğer: @string.Join(", ", context.Alternatives.Select(a => $"{a.Code} ({SearchNames.Number(a.Quantity)})"))</div>
-                    }
+                        else
+                        {
+                            <span class="mud-text-secondary">Raf seçin</span>
+                        }
+                        @if (context.Alternatives.Count > 0)
+                        {
+                            <div class="mud-text-secondary">Diğer: @string.Join(", ", context.Alternatives.Select(a => $"{a.Code} ({SearchNames.Number(a.Quantity)})"))</div>
+                        }
+                    </div>
                 </MudTd>
                 <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned) @context.BaseUnitName</MudTd>
                 <MudTd DataLabel="Raflanan">@SearchNames.Number(context.Shelved)</MudTd>
                 <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining)</b></MudTd>
                 <MudTd DataLabel="Gerçekleşen">
-                    @foreach (var placement in context.Placements)
-                    {
-                        <div class="@(placement.IsReversal ? "mud-text-secondary" : null)">
-                            @placement.BinCode @SearchNames.Number(placement.Quantity) · @Time(placement.At) @placement.ByName@(placement.IsReversal ? " · geri alındı" : string.Empty)
-                        </div>
-                    }
+                    <div class="putaway-stack">
+                        @foreach (var placement in context.Placements)
+                        {
+                            <div class="@(placement.IsReversal ? "mud-text-secondary" : null)">
+                                @placement.BinCode @SearchNames.Number(placement.Quantity) · @Time(placement.At) @placement.ByName@(placement.IsReversal ? " · geri alındı" : string.Empty)
+                            </div>
+                        }
+                    </div>
                 </MudTd>
             </RowTemplate>
         </MudTable>

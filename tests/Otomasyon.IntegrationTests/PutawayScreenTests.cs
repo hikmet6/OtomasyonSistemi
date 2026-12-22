@@ -1,6 +1,7 @@
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Operations;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -31,7 +32,10 @@ public sealed class PutawayScreenTests
         // A stock signal names its movement as the document, never the list.
         Assert.True(PutawayScreen.Concerns(Stock(Product, Branch), ListId, Detail));
         Assert.True(PutawayScreen.Concerns(Stock(Guid.NewGuid(), Branch, wide: true), ListId, Detail));
-        Assert.True(PutawayScreen.Concerns(Stock(Guid.NewGuid(), Guid.NewGuid()), ListId, null));
+        // Nothing shown (a list that is not there, or not the user's): stock never asks for it again, a putaway signal does.
+        Assert.False(PutawayScreen.Concerns(Stock(Guid.NewGuid(), Guid.NewGuid()), ListId, null));
+        Assert.False(PutawayScreen.Concerns(Stock(Product, Branch, wide: true), ListId, null));
+        Assert.True(PutawayScreen.Concerns(LiveSignal.Everything(LiveTopic.Putaway), ListId, null));
         Assert.False(PutawayScreen.Concerns(Stock(Guid.NewGuid(), Branch), ListId, Detail));
         Assert.False(PutawayScreen.Concerns(Stock(Product, Guid.NewGuid()), ListId, Detail));
     }
@@ -72,6 +76,32 @@ public sealed class PutawayScreenTests
         Assert.Equal((elsewhere, null), PutawayScreen.StartAt(null, [Branch, elsewhere], remembered: elsewhere));
         Assert.Equal((Branch, null), PutawayScreen.StartAt(null, [Branch, elsewhere], remembered: null));
         Assert.Equal((null, null), PutawayScreen.StartAt(null, [], remembered: null));
+    }
+
+    [Fact]
+    public void Locations_that_could_not_be_read_are_said_so_and_are_not_taken_for_no_permission()
+    {
+        const string failed = "Sunucuya ulaşılamadı.";
+
+        Assert.Equal((null, failed), PutawayScreen.StartAt(Branch, null, remembered: null, failed));
+        Assert.Equal((null, failed), PutawayScreen.StartAt(null, null, remembered: Branch, failed));
+
+        Assert.True(PutawayScreen.MayOpenAt(null, Branch));
+        Assert.True(PutawayScreen.MayOpenAt([Branch], Branch));
+        Assert.False(PutawayScreen.MayOpenAt([Guid.NewGuid()], Branch));
+        Assert.False(PutawayScreen.MayOpenAt([], Branch));
+    }
+
+    [Fact]
+    public void A_shelf_read_again_reaches_the_form_when_its_count_ended()
+    {
+        var counted = new BinInfo(Guid.NewGuid(), Branch, "DEPO", BinKind.Shelf, "AA01", null, true, true, CountLocked: true);
+
+        Assert.True(BinInput.IsNews(counted, counted with { CountLocked = false }));
+        Assert.True(BinInput.IsNews(null, counted));
+        Assert.True(BinInput.IsNews(counted, null));
+        Assert.False(BinInput.IsNews(counted, counted with { }));
+        Assert.False(BinInput.IsNews(null, null));
     }
 
     [Fact]

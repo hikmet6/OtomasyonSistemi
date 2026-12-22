@@ -9,13 +9,14 @@ public static class PutawayScreen
 {
     /// <summary>
     /// Whether a live signal concerns an open list's screen (K10): a putaway signal names the list; a stock signal names its
-    /// movement instead, so it counts when it touches one of the list's products at the list's location.
+    /// movement instead, so it counts when it touches one of the list's products at the list's location; while no list is
+    /// shown (not found, not the user's) stock says nothing about it.
     /// </summary>
     public static bool Concerns(LiveSignal signal, Guid listId, PutawayDetail? shown) =>
         signal.Topic == LiveTopic.Putaway
             ? signal.Wide || signal.DocumentId is null || signal.DocumentId == listId
-            : shown is null
-                || (LiveMatch.Concerns(signal, shown.Header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId)));
+            : shown is not null
+                && LiveMatch.Concerns(signal, shown.Header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId));
 
     /// <summary>
     /// Whether a live signal concerns an open receipt's screen: a receiving signal names the receipt; stock of its products at
@@ -30,10 +31,16 @@ public static class PutawayScreen
 
     /// <summary>
     /// Where the new-list form starts: the location the link names, when one may operate there (else a plain refusal, not
-    /// another location's Gelenler); without one, the remembered location, then the first.
+    /// another location's Gelenler); without one, the remembered location, then the first. When the locations could not be
+    /// read (<paramref name="operable"/> null), nowhere, with the read's own <paramref name="readError"/>.
     /// </summary>
-    public static (Guid? BranchId, string? Problem) StartAt(Guid? asked, IReadOnlyList<Guid> operable, Guid? remembered)
+    public static (Guid? BranchId, string? Problem) StartAt(Guid? asked, IReadOnlyList<Guid>? operable, Guid? remembered, string? readError = null)
     {
+        if (operable is null)
+        {
+            return (null, readError);
+        }
+
         if (asked is { } wanted)
         {
             return operable.Contains(wanted) ? (wanted, null) : (null, PutawayTexts.NoOperate);
@@ -41,6 +48,9 @@ public static class PutawayScreen
 
         return (remembered ?? (operable.Count > 0 ? operable[0] : null), null);
     }
+
+    /// <summary>Whether a list may be opened at a location; when the locations could not be read (null) the server decides.</summary>
+    public static bool MayOpenAt(IReadOnlyCollection<Guid>? operable, Guid branchId) => operable?.Contains(branchId) != false;
 
     /// <summary>The shelf the scan panel offers for a line (K3): the stored suggestion while it can be used, else the first current one.</summary>
     public static string? ShelfToOffer(PutawayLine? line) =>

@@ -34,9 +34,13 @@
             <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">@PutawayTexts.Shelved</MudChip>
         }
         <MudSpacer />
-        @if (shown.Shelving == ShelvingState.Waiting && operable.Contains(shown.BranchId))
+        @if (shown.Shelving == ShelvingState.Waiting && PutawayScreen.MayOpenAt(operable, shown.BranchId))
         {
             <AuthorizeView Policy="@(PermissionPolicy.Prefix + PutawayPermissions.Perform)">
+                @if (operableError is not null)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error">Lokasyon yetkileri okunamadı: @operableError</MudText>
+                }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlaylistAdd"
                            Href="@PutawayTexts.NewFor(new DocumentRef(DocumentKind.GoodsReceipt, shown.Id), shown.BranchId)">@PutawayTexts.NewForReceipt</MudButton>
             </AuthorizeView>
@@ -222,8 +226,9 @@
     private ReceiptDetail? detail;
     private IReadOnlyList<StorageConditionInfo> conditions = [];
 
-    /// <summary>Where the user may operate: a putaway list can be opened only there.</summary>
-    private HashSet<Guid> operable = [];
+    /// <summary>Where the user may operate: a putaway list can be opened only there; null when it could not be read.</summary>
+    private HashSet<Guid>? operable = [];
+    private string? operableError;
     private string? error;
     private ApiResult? failure;
     private bool busy;
@@ -254,7 +259,8 @@
         var list = await Inventory.GetStorageConditionsAsync();
         conditions = list.Succeeded ? list.Value! : [];
         var branches = await Inventory.GetBinBranchesAsync();
-        operable = branches.Succeeded ? [.. branches.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : [];
+        operable = branches.Succeeded ? [.. branches.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : null;
+        operableError = branches.Succeeded ? null : branches.ErrorText;
         await LoadAsync();
     }
 
