@@ -1,7 +1,8 @@
 @inject IOrdersClient Orders
+@inject IStockOperationsClient Operations
 
 @* Teslim et (issue 11; T2-04): per product how much goes to the customer, all that lies ready by default. "Raftan ver" (K17)
-   gives goods of a shelf nobody picked, for an order only. No price is entered here (K16): the sale takes the document's,
+   gives goods of a shelf nobody picked, for an order only, and comes with the shelves the smart pick names. No price is entered here (K16): the sale takes the document's,
    shown to a user who may see prices. "Tamamını teslim et" sends everything this dialog showed as ready. *@
 <MudDialog>
     <DialogContent>
@@ -16,7 +17,7 @@
                     </MudText>
                     @if (row.FromShelf)
                     {
-                        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Raf satırını kaldır" Disabled="busy" OnClick="() => Remove(row)" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Close" Class="touch-target" aria-label="Raf satırını kaldır" Disabled="busy" OnClick="() => Remove(row)" />
                     }
                 </div>
                 @if (canPrice && OrderScreen.PriceText(row.Line) is { Length: > 0 } agreed)
@@ -46,7 +47,7 @@
             <div class="d-flex flex-wrap mb-3" style="gap: 8px">
                 @foreach (var line in shelfLines)
                 {
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" Disabled="busy" OnClick="() => AddShelf(line)">Raftan ver: @line.Designation</MudButton>
+                    <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Add" Disabled="busy" OnClick="() => AddShelfAsync(line)">Raftan ver: @line.Designation</MudButton>
                 }
             </div>
         }
@@ -58,7 +59,7 @@
                             RowOf="RowOf" OnOverride="() => SendAsync(sentAll, pastAllocation: true)" />
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
         @if (rows.Any(r => !r.FromShelf))
         {
             <MudButton Variant="Variant.Outlined" Disabled="@(busy || Incomplete)" OnClick="() => SendAsync(all: true)">Tamamını teslim et</MudButton>
@@ -94,6 +95,7 @@
     private string? note;
     private ApiResult? failure;
     private bool busy;
+    private DialogOptions opened = new();
 
     /// <summary>A shelf row with a quantity still has to name its shelf.</summary>
     private bool Incomplete => rows.Any(r => r.Problem is not null);
@@ -106,16 +108,45 @@
         canPrice = (await AuthState).User.HasPermission(InventoryPermissions.PriceView);
         rows = DeliverRow.For(Order);
         shelfLines = [.. Order.Lines.Where(l => DeliverRow.MayTakeFromShelf(Order, l))];
+        opened = MudDialog.Options;
+        foreach (var row in rows.Where(r => r.FromShelf).ToList())
+        {
+            await SuggestShelvesAsync(row);
+        }
+    }
+
+    /// <summary>
+    /// Fills a shelf row with where the smart pick would take it from, one row per shelf, so the window can be sent as it
+    /// opens. What the user did to the row meanwhile stays; without a suggestion the shelf is asked as before.
+    /// </summary>
+    private async Task SuggestShelvesAsync(DeliverRow row)
+    {
+        if (row.Quantity is not { } wanted || wanted <= 0)
+        {
+            return;
+        }
+
+        var others = rows.Where(r => r != row && r.FromShelf && r.Bin is not null && r.Line.ProductId == row.Line.ProductId).ToList();
+        var result = await Operations.SuggestAsync(row.Line.ProductId, wanted + others.Sum(r => r.Quantity ?? 0m), Order.Header.BranchId);
+        var at = rows.IndexOf(row);
+        if (busy || at < 0 || row.Bin is not null || row.Quantity != wanted || DeliverRow.Places(wanted, result.Value ?? [], others, Order.Header.BranchCode) is not { Count: > 0 } places)
+        {
+            return;
+        }
+
+        (row.Bin, row.Quantity) = (places[0].Bin, OperationTexts.Plain(places[0].Quantity));
+        rows.InsertRange(at + 1, places.Skip(1).Select(p => new DeliverRow(row.Line, fromShelf: true) { Bin = p.Bin, Quantity = OperationTexts.Plain(p.Quantity) }));
     }
 
     /// <summary>A shelf row under the product's own: what the order still takes beyond the shelves already named, as far as it is there.</summary>
-    private void AddShelf(OrderLine line)
+    private Task AddShelfAsync(OrderLine line)
     {
         var named = rows.Where(r => r.FromShelf && r.Line.ProductId == line.ProductId).Sum(r => r.Quantity ?? 0m);
         var added = new DeliverRow(line, fromShelf: true);
         added.Quantity = Math.Max(0m, (added.Quantity ?? 0m) - named) is > 0 and var left ? left : null;
         var after = rows.FindLastIndex(r => r.Line.ProductId == line.ProductId);
         rows.Insert(after < 0 ? rows.Count : after + 1, added);
+        return SuggestShelvesAsync(added);
     }
 
     private void Remove(DeliverRow row) => rows.Remove(row);
@@ -153,6 +184,7 @@
         busy = true;
         failure = null;
         (sent, sentAll) = (DeliverRow.Sent(rows, all), all);
+        await MudDialog.HoldAsync(held: true, opened);
         var result = await Orders.DeliverAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
         if (result.Succeeded)
@@ -162,6 +194,7 @@
         else
         {
             failure = result;
+            await MudDialog.HoldAsync(held: false, opened);
             past.Refused(request with { OverrideAllocation = false }, result);
         }
     }

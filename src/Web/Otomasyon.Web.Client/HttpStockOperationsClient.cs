@@ -27,6 +27,9 @@ internal sealed class HttpStockOperationsClient(HttpClient http) : IStockOperati
     public Task<ApiResult<SalePriceDetail>> GetSalePriceAsync(Guid movementId, Guid productId) =>
         api.GetAsync<SalePriceDetail>($"api/stock/movements/{movementId}/sale-price/{productId}", notFound: "Satış bulunamadı.");
 
+    public Task<ApiResult<IReadOnlyList<SalePriceState>>> GetSalePriceStatesAsync(Guid movementId) =>
+        api.GetAsync<IReadOnlyList<SalePriceState>>($"api/stock/movements/{movementId}/sale-prices", notFound: "Satış bulunamadı.");
+
     public Task<ApiResult<SalePriceDetail>> SetSalePriceAsync(Guid movementId, Guid productId, SetSalePriceRequest request) =>
         api.SendAsync<SalePriceDetail>(HttpMethod.Post, $"api/stock/movements/{movementId}/sale-price/{productId}", request);
 

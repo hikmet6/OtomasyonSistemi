@@ -56,6 +56,9 @@ public interface IBranchDirectory
 public interface ICompanyDirectory
 {
     Task<Guid> GetCompanyIdAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Its name as its papers say it (the head of a delivery slip, T2-04).</summary>
+    Task<string> GetCompanyNameAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>Permission keys owned by the Organization module.</summary>

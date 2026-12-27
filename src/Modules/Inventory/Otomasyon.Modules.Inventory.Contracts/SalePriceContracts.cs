@@ -46,6 +46,12 @@ public sealed record SalePriceDetail(
     IReadOnlyList<ProductFormUnit> Units);
 
 /// <summary>
+/// What of a sale's or a delivery's products the caller may do (<c>GET /api/stock/movements/{id}/sale-prices</c>), so a list
+/// offers "Fiyatı düzelt" only to who may write and the history only where there is one. No price is in it.
+/// </summary>
+public sealed record SalePriceState(Guid ProductId, bool CanWrite, bool IsCorrected);
+
+/// <summary>
 /// Writes the sale price of a product of a written sale, per <see cref="UnitId"/> (the base unit when empty); never empty (0 is
 /// a price). It is kept per base unit. <see cref="Sequence"/> is the one the caller read.
 /// </summary>

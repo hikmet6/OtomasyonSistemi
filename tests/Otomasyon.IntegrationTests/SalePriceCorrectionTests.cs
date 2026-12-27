@@ -34,6 +34,9 @@ public sealed class SalePriceCorrectionTests(OtomasyonApiFactory factory) : ICla
         return (await response.Content.ReadFromJsonAsync<SalePriceDetail>(Ct))!;
     }
 
+    private static async Task<IReadOnlyList<SalePriceState>> StatesAsync(HttpClient client, Guid movementId) =>
+        (await client.GetFromJsonAsync<IReadOnlyList<SalePriceState>>($"/api/stock/movements/{movementId}/sale-prices", Ct))!;
+
     private async Task<(StockWorld World, ProductSummary Product, Guid Box, Guid CustomerId)> StockedAsync()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
@@ -91,6 +94,11 @@ public sealed class SalePriceCorrectionTests(OtomasyonApiFactory factory) : ICla
         Assert.True((await ReadAsync(seller, empty.MovementId, product.Id)).CanWrite);
         Assert.False((await ReadAsync(seller, priced.MovementId, product.Id)).CanWrite);
         Assert.False((await ReadAsync(viewer, empty.MovementId, product.Id)).CanWrite);
+        var offers = await Task.WhenAll(OfferAsync(seller, empty), OfferAsync(seller, priced), OfferAsync(viewer, empty), OfferAsync(manager, priced));
+        Assert.Equal([true, false, false, true], offers);
+        using var unlisted = await blind.GetAsync($"/api/stock/movements/{empty.MovementId}/sale-prices", Ct);
+        using var farList = await elsewhere.GetAsync($"/api/stock/movements/{empty.MovementId}/sale-prices", Ct);
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (unlisted.StatusCode, farList.StatusCode));
         using var refused = await WriteAsync(seller, priced.MovementId, product.Id, form);
         using var unseen = await WriteAsync(blind, empty.MovementId, product.Id, form);
         using var unread = await blind.GetAsync(Url(empty.MovementId, product.Id), Ct);
@@ -103,6 +111,32 @@ public sealed class SalePriceCorrectionTests(OtomasyonApiFactory factory) : ICla
 
         Assert.All([refused, unseen, unread, onlySees, far, again], r => Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode));
         Assert.Contains(SalePriceRules.ChangeForbiddenMessage, await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+
+        async Task<bool> OfferAsync(HttpClient client, StockOperationResult sale) => Assert.Single(await StatesAsync(client, sale.MovementId)).CanWrite;
+    }
+
+    /// <summary>What a slip and a movement offer beside a price (browser check B-7): the correction to who may write, the history only where there is one.</summary>
+    [Fact]
+    public async Task A_slip_and_a_movement_say_who_may_write_the_price_and_whether_it_was_corrected()
+    {
+        var (world, product, _, customer) = await StockedAsync();
+        var other = await world.BearingAsync();
+        await world.ReceiveAsync(other.Id, "AA01", 5);
+        var sale = await SellAsync(world, customer, new OperationLine(product.Id, 1, UnitPrice: 5), new OperationLine(other.Id, 1, UnitPrice: 7));
+        await WrittenAsync(world.Admin, sale.MovementId, product.Id, new SetSalePriceRequest(0, 6));
+        using var onlooker = await world.OperatorAsync([DeliveryNotePermissions.View, InventoryPermissions.PriceView]);
+        using var blind = await world.OperatorAsync([DeliveryNotePermissions.View]);
+
+        Assert.Equal([(true, true), (true, false)], await SlipAsync(world.Admin));
+        Assert.Equal([(false, true), (false, false)], await SlipAsync(onlooker));
+        Assert.Equal([(false, false), (false, false)], await SlipAsync(blind));
+        Assert.Equal(new HashSet<SalePriceState> { new(product.Id, false, true), new(other.Id, false, false) }, [.. await StatesAsync(onlooker, sale.MovementId)]);
+
+        await world.ReverseAsync(sale.MovementId, "Yanlış");
+        Assert.Equal([(false, true), (false, false)], await SlipAsync(world.Admin));
+
+        async Task<IEnumerable<(bool, bool)>> SlipAsync(HttpClient client) =>
+            (await client.GetFromJsonAsync<DeliveryNoteDetail>($"/api/delivery-notes/{sale.DeliveryNoteId}", Ct))!.Lines.Select(l => (l.CanWritePrice, l.IsPriceCorrected));
     }
 
     /// <summary>The same price once more is answered as if it were written and leaves no row (screens review, P-12).</summary>

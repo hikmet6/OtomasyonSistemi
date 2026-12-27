@@ -25,7 +25,9 @@ internal sealed class DeliveryNoteService(
     IBranchDirectory branches,
     IUserDirectory users,
     BinAccess access,
-    StockOperations operations)
+    StockOperations operations,
+    ICompanyDirectory company,
+    SalePriceService salePrices)
 {
     public const int DefaultTake = 50;
 
@@ -94,8 +96,18 @@ internal sealed class DeliveryNoteService(
         var cancelledAt = await db.StockMovements.AsNoTracking()
             .Where(m => m.ReversesMovementId == note.MovementId).Select(m => (DateTimeOffset?)m.CreatedAt).SingleOrDefaultAsync(cancellationToken);
         var branch = await branches.FindAsync(note.BranchId, cancellationToken);
-        var lines = await LinesAsync([note.MovementId], cancellationToken);
-        return (new DeliveryNoteDetail(header, branch?.Name ?? header.BranchCode, cancelledAt, lines.GetValueOrDefault(note.MovementId) ?? []), null);
+        var lines = (await LinesAsync([note.MovementId], cancellationToken)).GetValueOrDefault(note.MovementId) ?? [];
+        if (await operations.MayAsync(InventoryPermissions.PriceView)
+            && (await salePrices.StatesAsync(note.MovementId, cancellationToken)).Value is { } states)
+        {
+            var byProduct = states.ToDictionary(s => s.ProductId);
+            lines = [.. lines.Select(l => byProduct.GetValueOrDefault(l.ProductId) is { } state ? l with { CanWritePrice = state.CanWrite, IsPriceCorrected = state.IsCorrected } : l)];
+        }
+
+        return (new DeliveryNoteDetail(header, branch?.Name ?? header.BranchCode, cancelledAt, lines)
+        {
+            CompanyName = await company.GetCompanyNameAsync(cancellationToken),
+        }, null);
     }
 
     /// <summary>The slips of an order, the newest first; none for a caller who may not see slips.</summary>

@@ -1,4 +1,5 @@
 @inject IReportsClient Reports
+@inject IStockOperationsClient Operations
 @inject IDialogService Dialogs
 
 @* A movement's detail (issue 15): who, when, with which document, and every line "nereden nereye"; a 500-line opening
@@ -92,10 +93,10 @@
                     {
                         <MudTd DataLabel="Satış fiyatı">
                             @ReportTexts.Price(context.SalePrice)
-                            @if ((MovementKind)context.Kind is MovementKind.Sale or MovementKind.Deliver)
+                            @if (offers.GetValueOrDefault(context.ProductId) is { } offer)
                             {
                                 @* Fiyat düzeltmesi (T2-04, K25): the sale's price of the product and its history. *@
-                                <MudIconButton Icon="@Icons.Material.Filled.PriceChange" Size="Size.Small" aria-label="Fiyatı düzelt" title="Fiyatı düzelt" OnClick="() => SalePriceAsync(context)" />
+                                <MudIconButton Icon="@Icons.Material.Filled.PriceChange" Size="Size.Small" Class="touch-target" aria-label="@offer" title="@offer" OnClick="() => SalePriceAsync(context)" />
                             }
                         </MudTd>
                     }
@@ -141,6 +142,9 @@
     private System.Security.Claims.ClaimsPrincipal viewer = new();
     private bool prices;
 
+    /// <summary>What the price button of a product says; none for one the user may only look at and nobody corrected.</summary>
+    private Dictionary<Guid, string?> offers = [];
+
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthState).User;
@@ -154,12 +158,18 @@
     {
         detail = null;
         lines = [];
+        offers = [];
         error = null;
         var result = await Reports.GetMovementAsync(id, 0, PageSize);
         if (result.Succeeded)
         {
             detail = result.Value!;
             lines = [.. detail.Lines];
+            if (prices && lines.Any(l => (MovementKind)l.Kind is MovementKind.Sale or MovementKind.Deliver))
+            {
+                var states = await Operations.GetSalePriceStatesAsync(id);
+                offers = (states.Value ?? []).ToDictionary(s => s.ProductId, s => SalePriceScreen.ButtonText(s.CanWrite, s.IsCorrected));
+            }
         }
         else
         {

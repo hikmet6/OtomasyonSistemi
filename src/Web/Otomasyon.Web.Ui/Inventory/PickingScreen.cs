@@ -157,8 +157,12 @@ public static class PickingScreen
 
     /// <summary>The bin a stop names, as a bin box shows it.</summary>
     public static BinInfo? BinOf(PickStop stop, PickListItem header) => stop is { BinId: { } id, BinCode: { } code }
-        ? new BinInfo(id, header.BranchId, header.BranchCode, code == BinAreas.IncomingCode ? BinKind.Incoming : BinKind.Shelf, code, null, true, true)
+        ? BinOf(id, code, header.BranchId, header.BranchCode)
         : null;
+
+    /// <summary>A shelf or Gelenler that the server named as a place to take goods from, as a bin box shows it.</summary>
+    public static BinInfo BinOf(Guid id, string code, Guid branchId, string branchCode) =>
+        new(id, branchId, branchCode, code == BinAreas.IncomingCode ? BinKind.Incoming : BinKind.Shelf, code, null, true, true);
 
     /// <summary>The rows a send carries, in the order the API counts its line errors.</summary>
     public static IReadOnlyList<PaperRow> Filled(IEnumerable<PaperRow> rows) => [.. rows.Where(r => r.Quantity is > 0)];

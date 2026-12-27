@@ -68,7 +68,16 @@ public sealed record DeliveryNoteLine(
 
     /// <summary>The product was sold at more than one price in this slip and none has replaced them.</summary>
     public bool HasMixedPrices { get; init; }
+
+    /// <summary>The caller may write the price now, and whether it was written since the sale; only on a slip read by itself.</summary>
+    public bool CanWritePrice { get; init; }
+
+    public bool IsPriceCorrected { get; init; }
 }
 
 /// <summary>A slip with its products; <see cref="CancelledAt"/> is when its movement was reversed.</summary>
-public sealed record DeliveryNoteDetail(DeliveryNoteItem Header, string BranchName, DateTimeOffset? CancelledAt, IReadOnlyList<DeliveryNoteLine> Lines);
+public sealed record DeliveryNoteDetail(DeliveryNoteItem Header, string BranchName, DateTimeOffset? CancelledAt, IReadOnlyList<DeliveryNoteLine> Lines)
+{
+    /// <summary>The company the slip is from, for its head.</summary>
+    public string CompanyName { get; init; } = string.Empty;
+}

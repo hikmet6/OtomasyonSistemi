@@ -92,7 +92,7 @@
                 <div class="d-flex flex-wrap justify-end" style="gap: 4px" @onclick:stopPropagation="true">
                     @if (MayDeliver(auth.User, context))
                     {
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="opening"
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="opening"
                                    OnClick="() => OpenAsync(context, true)">Teslim et</MudButton>
                     }
                     <MudButton Variant="Variant.Text" Size="Size.Small" Href="@($"/siparisler/{context.OrderId}")">@OrderTexts.TypeName(context.Type)</MudButton>

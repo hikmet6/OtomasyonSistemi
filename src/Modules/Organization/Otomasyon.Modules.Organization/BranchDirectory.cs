@@ -33,6 +33,9 @@ internal sealed class BranchDirectory(OrganizationDbContext db) : IBranchDirecto
     public async Task<Guid> GetCompanyIdAsync(CancellationToken cancellationToken = default) =>
         await db.Companies.AsNoTracking().Select(c => c.Id).SingleAsync(cancellationToken);
 
+    public async Task<string> GetCompanyNameAsync(CancellationToken cancellationToken = default) =>
+        await db.Companies.AsNoTracking().Select(c => c.Name).SingleAsync(cancellationToken);
+
     internal static BranchInfo ToInfo(Branch branch) =>
         new(branch.Id, branch.Code, branch.Name, branch.Type, [.. branch.AllowedIpRanges], branch.HasReservedArea);
 }

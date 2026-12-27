@@ -35,7 +35,7 @@ public sealed class DeliveryScreenTests
         new DeliveryNoteItem(NoteId, "TF-000012", Branch, "DEPO", Guid.NewGuid(), "C-1", "Çelik Makina", ofOrder ? Guid.NewGuid() : null, ofOrder ? "MS-000042" : null, Movement,
             receivedBy, new DateTimeOffset(2026, 12, 26, 9, 0, 0, TimeSpan.Zero), "Ayşe Yılmaz", cancelled, 1),
         "Merkez Depo", cancelled ? DateTimeOffset.UnixEpoch : null,
-        [new DeliveryNoteLine(Guid.NewGuid(), "RLM-1", "6205 ZZ", "Sabit bilyalı rulman", "SKF", 24, "Adet", 2, "Koli") { UnitPrice = price, Currency = price is null ? null : "TRY" }]);
+        [new DeliveryNoteLine(Guid.NewGuid(), "RLM-1", "6205 ZZ", "Sabit bilyalı rulman", "SKF", 24, "Adet", 2, "Koli") { UnitPrice = price, Currency = price is null ? null : "TRY" }]) { CompanyName = "Rulman Ticaret A.Ş." };
 
     [Fact]
     public void A_delivery_starts_with_what_is_ready_and_a_shelf_row_carries_its_shelf()
@@ -173,9 +173,14 @@ public sealed class DeliveryScreenTests
     public async Task The_slip_on_paper_shows_no_price_and_says_when_it_is_cancelled()
     {
         var paper = await PaperAsync(Note(price: 987.65m, receivedBy: "Mehmet Usta"));
-        Assert.All(["TF-000012", "26.12.2026", "Merkez Depo", "Çelik Makina", "MS-000042", "RLM-1", "6205 ZZ", "SKF", "2 Koli", "24 Adet", "Mehmet Usta", "Teslim alan", "Teslim eden", "Ayşe Yılmaz", "İmza"],
+        Assert.All(["TF-000012", "26.12.2026", "Rulman Ticaret A.Ş.", "Merkez Depo", "Sabit bilyalı rulman", "Çelik Makina", "MS-000042", "RLM-1", "6205 ZZ", "SKF", "2 Koli", "24 Adet", "Mehmet Usta", "Teslim alan", "Teslim eden", "Ayşe Yılmaz", "İmza"],
             text => Assert.Contains(text, paper, StringComparison.Ordinal));
         Assert.All(["987", "Fiyat", "İPTAL"], text => Assert.DoesNotContain(text, paper, StringComparison.Ordinal));
+
+        Assert.True(paper.IndexOf("Rulman Ticaret", StringComparison.Ordinal) < paper.IndexOf("TF-000012", StringComparison.Ordinal), "The slip does not begin with the company.");
+        var named = Note();
+        var twice = await PaperAsync(named with { Lines = [named.Lines[0] with { Name = "6205 zz" }] });
+        Assert.DoesNotContain("6205 zz", twice, StringComparison.Ordinal); // the name says no more than the designation
 
         Assert.Contains(">İPTAL<", await PaperAsync(Note(cancelled: true)), StringComparison.Ordinal);
         Assert.DoesNotContain("Sipariş", await PaperAsync(Note(ofOrder: false)), StringComparison.Ordinal);
@@ -191,8 +196,19 @@ public sealed class DeliveryScreenTests
     [Fact]
     public async Task The_slip_on_the_screen_offers_the_price_only_to_who_may_see_prices()
     {
-        var seller = await PageAsync(Note(price: 987.65m), InventoryPermissions.PriceView);
+        static DeliveryNoteDetail Offered(bool canWrite, bool corrected)
+        {
+            var note = Note(price: 987.65m);
+            return note with { Lines = [note.Lines[0] with { CanWritePrice = canWrite, IsPriceCorrected = corrected }] };
+        }
+
+        var seller = await PageAsync(Offered(canWrite: true, corrected: true), InventoryPermissions.PriceView);
         Assert.All(["987,65 TL", "Fiyatı düzelt", "Fişi yazdır", $"/teslim-fisleri/{NoteId}/yazdir"], text => Assert.Contains(text, seller, StringComparison.Ordinal));
+        var onlooker = await PageAsync(Offered(canWrite: false, corrected: true), InventoryPermissions.PriceView);
+        Assert.All(["987,65 TL", "Fiyat geçmişi"], text => Assert.Contains(text, onlooker, StringComparison.Ordinal));
+        Assert.DoesNotContain("düzelt", onlooker, StringComparison.Ordinal);
+        var nothing = await PageAsync(Offered(canWrite: false, corrected: false), InventoryPermissions.PriceView);
+        Assert.All(["geçmişi", "düzelt"], text => Assert.DoesNotContain(text, nothing, StringComparison.Ordinal));
 
         var warehouse = await PageAsync(Note());
         Assert.All(["Fiyat", "düzelt"], text => Assert.DoesNotContain(text, warehouse, StringComparison.Ordinal));

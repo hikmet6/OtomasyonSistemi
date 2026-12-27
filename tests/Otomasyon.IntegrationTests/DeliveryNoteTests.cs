@@ -1,11 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -58,6 +60,9 @@ public sealed class DeliveryNoteTests(OtomasyonApiFactory factory) : IClassFixtu
             (detail.Header.Code, detail.Header.BranchCode, detail.Header.ReceivedBy, detail.Header.IsCancelled, detail.Header.OrderCode));
         Assert.Equal((2m, false), (Assert.Single(detail.Lines).Quantity, detail.Lines[0].HasMixedPrices));
         Assert.False(string.IsNullOrEmpty(detail.Header.CreatedByName));
+        using var scope = factory.Services.CreateScope();
+        Assert.Equal(await scope.ServiceProvider.GetRequiredService<ICompanyDirectory>().GetCompanyNameAsync(Ct), detail.CompanyName);
+        Assert.NotEmpty(detail.CompanyName);
     }
 
     [Fact]

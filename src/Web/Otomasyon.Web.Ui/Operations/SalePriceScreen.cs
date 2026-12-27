@@ -44,6 +44,16 @@ public static class SalePriceScreen
     public static string PriceText(decimal? price, string? currency) =>
         price is { } value ? $"{OperationTexts.Price(value)} {OperationTexts.CurrencySymbol(currency ?? OperationTexts.DefaultCurrency)}" : "—";
 
+    /// <summary>
+    /// What the button beside a written price says: who may write it corrects it, the others see its history when there is
+    /// one. Null: no button (browser check B-7).
+    /// </summary>
+    public static string? ButtonText(bool canWrite, bool corrected) => canWrite ? "Fiyatı düzelt" : corrected ? "Fiyat geçmişi" : null;
+
+    /// <summary>A card's name beside its designation, only when it says something else (browser check B-5).</summary>
+    public static string? NameBeside(string designation, string name) =>
+        string.Equals(designation.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase) ? null : name;
+
     /// <summary>How much of a product a slip gives: "2 Koli (24 Adet)" when it was entered in another unit.</summary>
     public static string QuantityText(DeliveryNoteLine line)
     {

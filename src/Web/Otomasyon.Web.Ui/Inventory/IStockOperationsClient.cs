@@ -91,6 +91,9 @@ public interface IStockOperationsClient
     /// <summary>The price of a product of a written sale or delivery as it stands, with its history (T2-04, K25).</summary>
     Task<ApiResult<SalePriceDetail>> GetSalePriceAsync(Guid movementId, Guid productId);
 
+    /// <summary>Per product of a sale or a delivery whether the caller may write its price and whether it was corrected.</summary>
+    Task<ApiResult<IReadOnlyList<SalePriceState>>> GetSalePriceStatesAsync(Guid movementId);
+
     /// <summary>Writes that price; the ledger stays as it is.</summary>
     Task<ApiResult<SalePriceDetail>> SetSalePriceAsync(Guid movementId, Guid productId, SetSalePriceRequest request);
 

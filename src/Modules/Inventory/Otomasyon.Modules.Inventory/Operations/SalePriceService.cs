@@ -30,12 +30,30 @@ internal sealed class SalePriceService(
     /// <summary>A sale the caller asked about: its movement, the lines of the product and the price that stands.</summary>
     private sealed record Sale(Guid MovementId, Guid ProductId, Guid BranchId, bool Reversed, IReadOnlyList<Line> Lines, SaleProductPrice Price);
 
+    private sealed record Movement(Guid BranchId, bool Reversed);
+
     private sealed record Line(decimal Quantity, decimal? EnteredQuantity, Guid? EnteredUnitId, decimal? UnitPrice, string? Currency, decimal? Rate);
 
     public async Task<(SalePriceDetail? Value, OperationProblem? Problem)> ReadAsync(Guid movementId, Guid productId, CancellationToken cancellationToken)
     {
         var (sale, problem) = await FindAsync(movementId, productId, access.CanViewAsync, cancellationToken);
         return problem is not null ? (null, problem) : (await DetailAsync(sale!, cancellationToken), null);
+    }
+
+    /// <summary>Per product of the movement whether the caller may write its price now and whether it was written since; the rule of <see cref="WriteAsync"/>.</summary>
+    public async Task<(IReadOnlyList<SalePriceState>? Value, OperationProblem? Problem)> StatesAsync(Guid movementId, CancellationToken cancellationToken)
+    {
+        var (movement, problem) = await MovementAsync(movementId, access.CanViewAsync, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
+        var writable = !movement!.Reversed && await access.CanOperateAsync(movement.BranchId, cancellationToken);
+        var (view, change) = (await operations.MayAsync(InventoryPermissions.PriceView), await operations.MayAsync(InventoryPermissions.PriceChange));
+        var prices = await SalePriceReader.ReadAsync(db, catalog, [movementId], cancellationToken);
+        return ([.. prices.Select(p => new SalePriceState(
+            p.Key.ProductId, writable && SalePriceRules.MayWrite(p.Value.HasPrice, view, change), p.Value.Corrections.Count > 0))], null);
     }
 
     /// <summary>
@@ -148,8 +166,9 @@ internal sealed class SalePriceService(
         return split is [var only] ? units.FirstOrDefault(u => u.UnitId == only)?.Factor : null;
     }
 
-    private async Task<(Sale? Sale, OperationProblem? Problem)> FindAsync(
-        Guid movementId, Guid productId, Func<Guid, CancellationToken, Task<bool>> allowed, CancellationToken cancellationToken)
+    /// <summary>The sale or the delivery itself, where the caller is <paramref name="allowed"/>.</summary>
+    private async Task<(Movement? Movement, OperationProblem? Problem)> MovementAsync(
+        Guid movementId, Func<Guid, CancellationToken, Task<bool>> allowed, CancellationToken cancellationToken)
     {
         var movement = await db.StockMovements.AsNoTracking()
             .Where(m => m.Id == movementId)
@@ -170,6 +189,18 @@ internal sealed class SalePriceService(
             return (null, OperationProblem.Invalid("movementId", SalePriceRules.NotASaleMessage));
         }
 
+        return (new Movement(branchId, movement.Reversed), null);
+    }
+
+    private async Task<(Sale? Sale, OperationProblem? Problem)> FindAsync(
+        Guid movementId, Guid productId, Func<Guid, CancellationToken, Task<bool>> allowed, CancellationToken cancellationToken)
+    {
+        var (movement, problem) = await MovementAsync(movementId, allowed, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
         var lines = await db.StockMovementLines.AsNoTracking()
             .Where(l => l.MovementId == movementId && l.ProductId == productId)
             .OrderBy(l => l.LineNo)
@@ -181,7 +212,7 @@ internal sealed class SalePriceService(
         }
 
         var prices = await SalePriceReader.ReadAsync(db, catalog, [movementId], cancellationToken);
-        return (new Sale(movementId, productId, branchId, movement.Reversed, lines, prices.Of(movementId, productId)), null);
+        return (new Sale(movementId, productId, movement!.BranchId, movement.Reversed, lines, prices.Of(movementId, productId)), null);
     }
 
     private async Task<bool> MayWriteAsync(SaleProductPrice price) =>

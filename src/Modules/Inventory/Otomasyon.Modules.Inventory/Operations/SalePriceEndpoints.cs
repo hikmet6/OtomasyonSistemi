@@ -17,8 +17,15 @@ internal static class SalePriceEndpoints
     public static void Map(IEndpointRouteBuilder api)
     {
         var price = PermissionPolicy.For(InventoryPermissions.PriceView);
+        api.MapGet("/stock/movements/{movementId:guid}/sale-prices", StatesAsync).RequireAuthorization(price);
         api.MapGet("/stock/movements/{movementId:guid}/sale-price/{productId:guid}", ReadAsync).RequireAuthorization(price);
         api.MapPost("/stock/movements/{movementId:guid}/sale-price/{productId:guid}", WriteAsync).RequireAuthorization(price);
+    }
+
+    private static async Task<IResult> StatesAsync(Guid movementId, SalePriceService prices, CancellationToken cancellationToken)
+    {
+        var (states, problem) = await prices.StatesAsync(movementId, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(states);
     }
 
     private static async Task<IResult> ReadAsync(Guid movementId, Guid productId, SalePriceService prices, CancellationToken cancellationToken)

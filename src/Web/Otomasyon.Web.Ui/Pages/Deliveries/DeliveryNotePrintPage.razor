@@ -13,11 +13,11 @@
         {
             <div class="slip-cancelled">İPTAL</div>
         }
+        <div class="slip-company"><b>@slip.CompanyName</b><div>@slip.BranchName</div></div>
         <h1>Teslim fişi @header.Code</h1>
         <div class="a4-facts">
             <div>Müşteri: <b>@header.PartyName</b> (@header.PartyCode)</div>
             <div>Tarih: <b>@OperationTexts.Time(header.CreatedAt)</b></div>
-            <div>Lokasyon: <b>@slip.BranchName</b></div>
             @if (header.OrderCode is { } order)
             {
                 <div>Sipariş: <b>@order</b></div>
@@ -32,7 +32,7 @@
                 {
                     <tr>
                         <td class="a4-keep">@line.InternalCode</td>
-                        <td><b>@line.Designation</b> @line.Name</td>
+                        <td><b>@line.Designation</b> @SalePriceScreen.NameBeside(line.Designation, line.Name)</td>
                         <td>@line.BrandName</td>
                         <td class="a4-number">@SalePriceScreen.QuantityText(line)</td>
                     </tr>
