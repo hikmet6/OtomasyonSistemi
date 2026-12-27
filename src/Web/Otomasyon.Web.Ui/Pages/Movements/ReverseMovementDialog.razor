@@ -20,7 +20,7 @@
         {
             <MudText Typo="Typo.caption" Class="mb-2 d-block">Ayırmanın ya da siparişin durumu (açık ya da kapalı) yeniden hesaplanır.</MudText>
         }
-        <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter"
+        <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense"
                    Error="@(failure?.ErrorsOf("reasonId").Count > 0)" ErrorText="@(failure is null ? null : string.Join(" ", failure.ErrorsOf("reasonId")))">
             @foreach (var reason in reasons)
             {

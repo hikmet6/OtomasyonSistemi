@@ -51,7 +51,7 @@
                                          Validation="@FieldMessage.Keep(() => Field("unitCost"))" />
                     </MudItem>
                     <MudItem xs="6" sm="3">
-                        <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+                        <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var currencyCode in OperationTexts.Currencies)
                             {
                                 <MudSelectItem T="string" Value="@currencyCode">@currencyCode</MudSelectItem>

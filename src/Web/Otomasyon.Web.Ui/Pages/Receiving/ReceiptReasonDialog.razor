@@ -5,7 +5,7 @@
 <MudDialog>
     <DialogContent>
         <MudText Typo="Typo.body2" Class="mb-2">@Explanation</MudText>
-        <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+        <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense">
             @foreach (var reason in reasons)
             {
                 <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>

@@ -16,7 +16,7 @@
 <MudGrid Spacing="2" Class="mb-2">
     <MudItem xs="12" sm="5">
         <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   AnchorOrigin="Origin.BottomCenter" Disabled="busy">
+                   Disabled="busy">
             @foreach (var branch in branches)
             {
                 <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>

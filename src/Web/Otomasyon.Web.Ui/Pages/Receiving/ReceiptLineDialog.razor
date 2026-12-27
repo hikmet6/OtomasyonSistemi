@@ -51,7 +51,7 @@
             @if (form is { TracksStorageCondition: true })
             {
                 <MudItem xs="12" sm="6">
-                    <MudSelect T="Guid?" @bind-Value="conditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter"
+                    <MudSelect T="Guid?" @bind-Value="conditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense"
                                Error="@(Field("conditionId") is not null)" ErrorText="@Field("conditionId")">
                         @foreach (var condition in Conditions.Where(c => c.IsActive || c.Id == conditionId))
                         {
@@ -76,7 +76,7 @@
                                      Validation="@FieldMessage.Keep(() => Field("unitPrice"))" />
                 </MudItem>
                 <MudItem xs="6" sm="3">
-                    <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+                    <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var currencyCode in OperationTexts.Currencies)
                         {
                             <MudSelectItem T="string" Value="@currencyCode">@currencyCode</MudSelectItem>

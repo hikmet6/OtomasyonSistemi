@@ -26,7 +26,7 @@
 <MudGrid Spacing="2" Class="mb-1">
     <MudItem xs="12" sm="4" md="3">
         <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   AnchorOrigin="Origin.BottomCenter" Class="op-location">
+                   Class="op-location">
             <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
             @foreach (var branch in branches)
             {
@@ -47,8 +47,7 @@
     @if (mayPickProduct)
     {
         <MudItem xs="6" sm="4" md="2">
-            <MudSelect T="Guid?" Value="brandId" ValueChanged="BrandChangedAsync" Label="Marka" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       AnchorOrigin="Origin.BottomCenter">
+            <MudSelect T="Guid?" Value="brandId" ValueChanged="BrandChangedAsync" Label="Marka" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var brand in brands)
                 {
                     <MudSelectItem T="Guid?" Value="@((Guid?)brand.Id)">@brand.Name</MudSelectItem>
@@ -72,8 +71,7 @@
             </MudItem>
         }
         <MudItem xs="6" sm="4" md="2">
-            <MudSelect T="BinKind?" Value="binKind" ValueChanged="BinKindChangedAsync" Label="Alan" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       AnchorOrigin="Origin.BottomCenter">
+            <MudSelect T="BinKind?" Value="binKind" ValueChanged="BinKindChangedAsync" Label="Alan" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var area in allKinds)
                 {
                     <MudSelectItem T="BinKind?" Value="@((BinKind?)area)">@(area == BinKind.Shelf ? "Raflar" : MovementTexts.AreaName(area))</MudSelectItem>
@@ -81,8 +79,7 @@
             </MudSelect>
         </MudItem>
         <MudItem xs="6" sm="4" md="2">
-            <MudSelect T="Guid?" Value="conditionId" ValueChanged="ConditionChangedAsync" Label="Muhafaza" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       AnchorOrigin="Origin.BottomCenter">
+            <MudSelect T="Guid?" Value="conditionId" ValueChanged="ConditionChangedAsync" Label="Muhafaza" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var condition in conditions.Values.OrderBy(c => c.Priority))
                 {
                     <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>

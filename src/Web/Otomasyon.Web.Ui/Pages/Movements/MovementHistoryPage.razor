@@ -26,7 +26,7 @@
 <MudGrid Spacing="2" Class="mb-1">
     <MudItem xs="12" sm="4" md="3">
         <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   AnchorOrigin="Origin.BottomCenter" Class="op-location">
+                   Class="op-location">
             <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
             @foreach (var branch in branches)
             {
@@ -44,7 +44,7 @@
     </MudItem>
     <MudItem xs="6" sm="4" md="2">
         <MudSelect T="MovementKind?" Value="kind" ValueChanged="KindChangedAsync" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   AnchorOrigin="Origin.BottomCenter" Clearable="true">
+                   Clearable="true">
             @foreach (var choice in MovementTexts.Kinds)
             {
                 <MudSelectItem T="MovementKind?" Value="@((MovementKind?)choice)">@MovementTexts.KindName(choice)</MudSelectItem>
@@ -53,7 +53,7 @@
     </MudItem>
     <MudItem xs="6" sm="4" md="3">
         <MudSelect T="Guid?" Value="userId" ValueChanged="UserChangedAsync" Label="Kullanıcı" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   AnchorOrigin="Origin.BottomCenter" Clearable="true">
+                   Clearable="true">
             @foreach (var user in users)
             {
                 <MudSelectItem T="Guid?" Value="@((Guid?)user.Id)">@user.FullName@(user.UserName is null ? string.Empty : $" ({user.UserName})")</MudSelectItem>

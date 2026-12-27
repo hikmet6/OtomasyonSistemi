@@ -27,7 +27,7 @@
     {
         <MudItem xs="12" sm="4">
             <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="ChooseBranchAsync" Label="Lokasyon" Variant="Variant.Outlined"
-                       Class="search-branch" AnchorOrigin="Origin.BottomCenter">
+                       Class="search-branch">
                 <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
                 @foreach (var branch in branches)
                 {

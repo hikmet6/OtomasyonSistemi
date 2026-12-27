@@ -21,7 +21,7 @@
 <MudGrid Spacing="2" Class="mb-1">
     <MudItem xs="12" sm="4" md="3">
         <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   AnchorOrigin="Origin.BottomCenter" Class="op-location" Required="true">
+                   Class="op-location" Required="true">
             @foreach (var branch in branches)
             {
                 <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name (@branch.Code)</MudSelectItem>
@@ -40,8 +40,7 @@
                       Variant="Variant.Outlined" Margin="Margin.Dense" />
     </MudItem>
     <MudItem xs="6" sm="4" md="2">
-        <MudSelect T="BinKind?" Value="binKind" ValueChanged="BinKindChangedAsync" Label="Alan" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   AnchorOrigin="Origin.BottomCenter">
+        <MudSelect T="BinKind?" Value="binKind" ValueChanged="BinKindChangedAsync" Label="Alan" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
             @foreach (var area in allKinds)
             {
                 <MudSelectItem T="BinKind?" Value="@((BinKind?)area)">@(area == BinKind.Shelf ? "Raflar" : MovementTexts.AreaName(area))</MudSelectItem>

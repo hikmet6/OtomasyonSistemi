@@ -58,7 +58,7 @@
                     @if (shown.Units.Count > 1)
                     {
                         <MudItem xs="6" sm="3">
-                            <MudSelect T="Guid?" ShrinkLabel="true" Value="unitId" ValueChanged="UnitChanged" Label="Birim" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter"
+                            <MudSelect T="Guid?" ShrinkLabel="true" Value="unitId" ValueChanged="UnitChanged" Label="Birim" Variant="Variant.Outlined" Margin="Margin.Dense"
                                        Error="@(Field("unitId") is not null)" ErrorText="@Field("unitId")">
                                 @foreach (var unit in shown.Units)
                                 {
@@ -68,7 +68,7 @@
                         </MudItem>
                     }
                     <MudItem xs="6" sm="4">
-                        <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+                        <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var choice in OperationTexts.Currencies)
                             {
                                 <MudSelectItem T="string" Value="@choice">@choice</MudSelectItem>

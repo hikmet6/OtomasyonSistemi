@@ -6,7 +6,7 @@
     <DialogContent>
         <MudGrid Spacing="2">
             <MudItem xs="12">
-                <MudSelect T="Guid?" @bind-Value="branchId" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter"
+                <MudSelect T="Guid?" @bind-Value="branchId" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
                            Error="@(Field("branchId") is not null)" ErrorText="@Field("branchId")">
                     @foreach (var branch in Branches)
                     {

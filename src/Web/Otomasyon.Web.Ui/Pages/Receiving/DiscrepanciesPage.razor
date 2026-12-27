@@ -19,8 +19,7 @@
 
 <MudGrid Spacing="2" Class="mb-1">
     <MudItem xs="12" sm="4" md="3">
-        <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   AnchorOrigin="Origin.BottomCenter">
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense">
             <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
             @foreach (var branch in branches)
             {
@@ -29,8 +28,7 @@
         </MudSelect>
     </MudItem>
     <MudItem xs="12" sm="4" md="2">
-        <MudSelect T="DiscrepancyType?" ShrinkLabel="true" Value="type" ValueChanged="TypeChangedAsync" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   AnchorOrigin="Origin.BottomCenter">
+        <MudSelect T="DiscrepancyType?" ShrinkLabel="true" Value="type" ValueChanged="TypeChangedAsync" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense">
             <MudSelectItem T="DiscrepancyType?" Value="@((DiscrepancyType?)null)">Tümü</MudSelectItem>
             @foreach (var kind in Enum.GetValues<DiscrepancyType>())
             {

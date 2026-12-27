@@ -8,7 +8,7 @@
 else
 {
     <MudSelect T="Guid?" Value="Session.Branch?.BranchId" ValueChanged="ChooseAsync" Label="Lokasyon" Variant="Variant.Outlined"
-               Margin="Margin.Dense" Class="@("op-location " + Class)" AnchorOrigin="Origin.BottomCenter" Disabled="Disabled"
+               Margin="Margin.Dense" Class="@("op-location " + Class)" Disabled="Disabled"
                Required="true" RequiredError="Lokasyonu seçin."
                HelperText="@(Session.Branch is null && !Session.Loading ? "İşlem yapılacak lokasyonu seçin; kaydetmek için gerekir." : null)">
         @foreach (var branch in Session.Branches)
