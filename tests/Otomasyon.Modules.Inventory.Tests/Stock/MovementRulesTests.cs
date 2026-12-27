@@ -25,6 +25,10 @@ public sealed class MovementRulesTests
     [InlineData(MovementKind.RestoreFromDamaged, BinKind.Damaged, BinKind.Shelf)]
     [InlineData(MovementKind.Reserve, BinKind.Shelf, BinKind.Reserved)]
     [InlineData(MovementKind.Unreserve, BinKind.Reserved, BinKind.Shelf)]
+    [InlineData(MovementKind.Unreserve, BinKind.Outgoing, BinKind.Incoming)]
+    [InlineData(MovementKind.Pick, BinKind.Shelf, BinKind.Outgoing)]
+    [InlineData(MovementKind.Pick, BinKind.Incoming, BinKind.Outgoing)]
+    [InlineData(MovementKind.Deliver, BinKind.Outgoing, null)]
     [InlineData(MovementKind.Deliver, BinKind.Reserved, null)]
     [InlineData(MovementKind.Deliver, BinKind.Shelf, null)]
     [InlineData(MovementKind.CountAdjustment, BinKind.Shelf, null)]
@@ -44,6 +48,12 @@ public sealed class MovementRulesTests
     [InlineData(MovementKind.RestoreFromDamaged, BinKind.Shelf, BinKind.Shelf)]
     [InlineData(MovementKind.Reserve, BinKind.Shelf, BinKind.Outgoing)]
     [InlineData(MovementKind.Unreserve, BinKind.Shelf, BinKind.Shelf)]
+    [InlineData(MovementKind.Pick, BinKind.Reserved, BinKind.Outgoing)]
+    [InlineData(MovementKind.Pick, BinKind.Damaged, BinKind.Outgoing)]
+    [InlineData(MovementKind.Pick, BinKind.Shelf, BinKind.Reserved)]
+    [InlineData(MovementKind.Pick, BinKind.Shelf, BinKind.Shelf)]
+    [InlineData(MovementKind.Sale, BinKind.Outgoing, null)]
+    [InlineData(MovementKind.Move, BinKind.Outgoing, BinKind.Shelf)]
     [InlineData(MovementKind.Deliver, BinKind.InTransit, null)]
     [InlineData(MovementKind.CountAdjustment, BinKind.Incoming, null)]
     [InlineData(MovementKind.Waste, BinKind.InTransit, null)]
@@ -182,10 +192,11 @@ public sealed class MovementRulesTests
     [InlineData(MovementKind.Deliver, true)]
     [InlineData(MovementKind.InternalUse, true)]
     [InlineData(MovementKind.Move, false)]
+    [InlineData(MovementKind.Pick, false)]
     [InlineData(MovementKind.Waste, false)]
     public void Only_entries_and_sales_carry_a_price(MovementKind kind, bool allowed)
     {
-        var line = (kind is MovementKind.Receipt or MovementKind.OpeningBalance ? In(1) : kind == MovementKind.Move ? Move(1) : Out(1))
+        var line = (kind is MovementKind.Receipt or MovementKind.OpeningBalance ? In(1) : kind is MovementKind.Move or MovementKind.Pick ? Move(1) : Out(1))
             with { Price = new LinePrice(10m) };
 
         var failure = MovementRules.CheckShape(new PostingRequest(
@@ -231,8 +242,10 @@ public sealed class MovementRulesTests
         Assert.Equal([BinKind.Shelf, BinKind.Incoming], MovementRules.AutoSourceKinds(MovementKind.Sale, DocumentRef.None));
         Assert.Equal([BinKind.Shelf, BinKind.Incoming], MovementRules.AutoSourceKinds(MovementKind.Waste, DocumentRef.None));
         Assert.Equal([BinKind.Damaged], MovementRules.AutoSourceKinds(MovementKind.RestoreFromDamaged, DocumentRef.None));
-        Assert.Equal([BinKind.Reserved], MovementRules.AutoSourceKinds(MovementKind.Deliver, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
-        Assert.Equal([BinKind.Reserved], MovementRules.AutoSourceKinds(MovementKind.Unreserve, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+        Assert.Equal([BinKind.Shelf, BinKind.Incoming], MovementRules.AutoSourceKinds(MovementKind.Pick, DocumentRef.None));
+        // Under its document a delivery or a return empties both areas of the order (T2-04, K12).
+        Assert.Equal([BinKind.Outgoing, BinKind.Reserved], MovementRules.AutoSourceKinds(MovementKind.Deliver, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
+        Assert.Equal([BinKind.Outgoing, BinKind.Reserved], MovementRules.AutoSourceKinds(MovementKind.Unreserve, new DocumentRef(DocumentKind.Reservation, Guid.NewGuid())));
     }
 
     [Theory]

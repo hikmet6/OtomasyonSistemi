@@ -6,7 +6,7 @@ namespace Otomasyon.Modules.Inventory.Orders;
 /// <summary>
 /// The arithmetic of customer orders and their allocation (T2-03), without a database. Per product and location,
 /// Satılabilir = Raf + Gelenler - allocated, and allocated never exceeds Raf + Gelenler. Per line, what waits is what is
-/// wanted less what is delivered, held (Ayrılanlar) and allocated.
+/// wanted less what is delivered, held (Ayrılanlar and Gidecekler) and allocated.
 /// </summary>
 internal static class OrderRules
 {
@@ -20,6 +20,20 @@ internal static class OrderRules
     /// <summary>What an order line still waits for; a line of a reservation has no quantity and never waits.</summary>
     public static decimal Waiting(decimal? quantity, decimal delivered, decimal held, decimal allocated) =>
         quantity is { } wanted ? Math.Max(0m, wanted - delivered - held - allocated) : 0m;
+
+    /// <summary>
+    /// What an order may still take of a product, from a shelf or into its areas (T2-04, K7, K17): what it wants less what it
+    /// got and holds. A reservation takes nothing this way, nor does a cancelled order.
+    /// </summary>
+    public static decimal Takeable(decimal? quantity, decimal delivered, decimal held, bool cancelled) =>
+        quantity is { } wanted && !cancelled ? Math.Max(0m, wanted - delivered - held) : 0m;
+
+    /// <summary>
+    /// Whether goods a reversal of <paramref name="undone"/> puts into <paramref name="to"/> are the order's again though no
+    /// area of it held them (T2-04, K18): a delivery straight from a shelf that is undone, like one of picked goods.
+    /// </summary>
+    public static bool UndoneDeliveryReturns(MovementKind? undone, BinKind to) =>
+        undone == MovementKind.Deliver && to is (BinKind.Shelf or BinKind.Incoming);
 
     /// <summary>What a waiting line takes of the free goods: first come, first served (K11).</summary>
     public static decimal ToAllocate(decimal waiting, decimal free) => Math.Max(0m, Math.Min(waiting, free));

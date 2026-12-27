@@ -18,7 +18,7 @@ internal static class MovementRules
 
     public const string CrossBranchMessage = "Lokasyonlar arası taşıma Transfer ile yapılır.";
 
-    public const string DocumentRequiredMessage = "Ayrılanlar alanındaki mal bir belgeye bağlı olmalı; belgeyi ya da rafı seçin.";
+    public const string DocumentRequiredMessage = "Ayrılanlar'daki ve Gidecekler'deki mal bir belgeye bağlı olmalı; belgeyi ya da rafı seçin.";
 
     private static readonly BinKind[] ShelfOrIncoming = [BinKind.Shelf, BinKind.Incoming];
     private static readonly BinKind[] DocumentAreas = [BinKind.Reserved, BinKind.Outgoing, BinKind.InTransit];
@@ -27,11 +27,11 @@ internal static class MovementRules
     public static IReadOnlyList<BinKind> SourceKinds(MovementKind kind) => kind switch
     {
         MovementKind.Sale or MovementKind.InternalUse or MovementKind.Move or MovementKind.Correction
-            or MovementKind.MarkDamaged or MovementKind.Reserve => ShelfOrIncoming,
+            or MovementKind.MarkDamaged or MovementKind.Reserve or MovementKind.Pick => ShelfOrIncoming,
         MovementKind.Waste or MovementKind.ConditionChange => [BinKind.Shelf, BinKind.Incoming, BinKind.Damaged],
         MovementKind.RestoreFromDamaged => [BinKind.Damaged],
-        MovementKind.Unreserve => [BinKind.Reserved],
-        MovementKind.Deliver => [BinKind.Shelf, BinKind.Incoming, BinKind.Reserved],
+        MovementKind.Unreserve => [BinKind.Outgoing, BinKind.Reserved],
+        MovementKind.Deliver => [BinKind.Shelf, BinKind.Incoming, BinKind.Outgoing, BinKind.Reserved],
         MovementKind.CountAdjustment => [BinKind.Shelf],
         MovementKind.ReceiptRelease or MovementKind.SupplierReturn => [BinKind.Damaged],
         _ => [],
@@ -46,6 +46,7 @@ internal static class MovementRules
         MovementKind.ConditionChange => [BinKind.Shelf, BinKind.Incoming, BinKind.Damaged],
         MovementKind.MarkDamaged => [BinKind.Damaged],
         MovementKind.Reserve => [BinKind.Reserved],
+        MovementKind.Pick => [BinKind.Outgoing],
         MovementKind.GoodsReceipt or MovementKind.ReceiptRelease => [BinKind.Incoming, BinKind.Damaged],
         _ => [],
     };
@@ -104,8 +105,8 @@ internal static class MovementRules
 
     /// <summary>
     /// Where the smart pick looks when the source names no bin: shelves and Gelenler; the other areas only when the kind
-    /// takes nothing else (back from Hasarlı) or the source names a document (out of Ayrılanlar, or the goods a receipt
-    /// holds in Hasarlı).
+    /// takes nothing else (back from Hasarlı) or the source names a document (out of Gidecekler and Ayrılanlar, or the
+    /// goods a receipt holds in Hasarlı).
     /// </summary>
     public static IReadOnlyList<BinKind> AutoSourceKinds(MovementKind kind, DocumentRef document)
     {

@@ -32,6 +32,7 @@ public sealed class AllocationPolicyTests
         { MovementKind.GoodsReceipt, false, false },
         { MovementKind.ReceiptRelease, false, false },
         { MovementKind.SupplierReturn, false, false },
+        { MovementKind.Pick, false, true },
         { Unknown, false, true },
     };
 

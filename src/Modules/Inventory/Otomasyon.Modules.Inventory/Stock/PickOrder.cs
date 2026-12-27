@@ -24,13 +24,15 @@ internal sealed record Pick(PickCandidate Candidate, decimal Take);
 /// <summary>
 /// The smart pick order (plan §5, a suggestion, not a rule): the operating location first, then the storage condition
 /// (a smaller priority first: open goods before boxed ones), then the receipt date (older first), then shelves before
-/// Gelenler, then bins in natural code order. Codes compare ordinally, so the order is the same under every culture.
+/// Gelenler, then bins in natural code order. Of a document's own areas Gidecekler is emptied before Ayrılanlar, whatever
+/// lies in them (T2-04, K12): what was picked leaves first. Codes compare ordinally, so the order is the same under every culture.
 /// </summary>
 internal static class PickOrder
 {
     public static IReadOnlyList<PickCandidate> Sort(IEnumerable<PickCandidate> candidates, Guid? preferredBranchId) =>
         [.. candidates
             .OrderBy(c => preferredBranchId is { } preferred && c.BranchId == preferred ? 0 : 1)
+            .ThenBy(c => AreaRank(c.BinKind))
             .ThenBy(c => c.ConditionPriority)
             .ThenBy(c => c.ReceiptDate)
             .ThenBy(c => KindRank(c.BinKind))
@@ -63,6 +65,15 @@ internal static class PickOrder
 
         return picks;
     }
+
+    /// <summary>The document areas in the order they are emptied; a shelf and the areas without documents come alike.</summary>
+    private static int AreaRank(BinKind kind) => kind switch
+    {
+        BinKind.Outgoing => 1,
+        BinKind.Reserved => 2,
+        BinKind.InTransit => 3,
+        _ => 0,
+    };
 
     private static int KindRank(BinKind kind) => kind switch
     {

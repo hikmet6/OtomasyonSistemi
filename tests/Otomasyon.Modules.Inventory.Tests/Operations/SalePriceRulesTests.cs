@@ -1,0 +1,85 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
+
+namespace Otomasyon.Modules.Inventory.Tests.Operations;
+
+/// <summary>Who may write a sale price, which one stands and how it reads per base unit (T2-04, K16, K25, K26). Pure.</summary>
+public sealed class SalePriceRulesTests
+{
+    [Theory]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, true, true)]
+    [InlineData(false, false, true, false)] // Changing needs seeing too.
+    [InlineData(true, false, true, false)]
+    [InlineData(false, false, false, false)]
+    public void An_empty_price_is_filled_by_who_sees_prices_and_a_written_one_changed_by_who_may(bool hasPrice, bool mayView, bool mayChange, bool allowed) =>
+        Assert.Equal(allowed, SalePriceRules.MayWrite(hasPrice, mayView, mayChange));
+
+    [Theory]
+    [InlineData(100, 12, "8.3333")]
+    [InlineData(100, 1, "100")]
+    [InlineData(1, 8, "0.125")]
+    [InlineData(1, 32, "0.0313")] // 0.03125: away from zero.
+    [InlineData(0, 12, "0")]
+    public void A_price_per_entered_unit_becomes_a_price_per_base_unit(int price, int factor, string expected) =>
+        Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), SalePriceRules.ToBase(price, factor));
+
+    [Fact]
+    public void Only_a_sale_and_a_delivery_have_a_price_to_correct()
+    {
+        Assert.Equal([MovementKind.Sale, MovementKind.Deliver], Enum.GetValues<MovementKind>().Where(SalePriceRules.Corrects));
+        Assert.All(Enum.GetValues<MovementKind>().Where(SalePriceRules.Corrects), k => Assert.True(MovementTexts.PriceIsSale(k)));
+    }
+
+    [Fact]
+    public void The_current_price_is_the_latest_correction_else_the_one_the_lines_agree_on()
+    {
+        SaleLinePrice[] same = [new(100, "TRY", null, 12), new(100, "TRY", null, 12)];
+        SaleLinePrice[] mixed = [new(100, "TRY", null, 1), new(90, "TRY", null, 1)];
+        SaleLinePrice[] sameInBase = [new(24, "TRY", null, 12), new(2, "TRY", null, 1)];
+
+        Assert.Equal(new SalePrice(8.3333m, "TRY", null, 0), SalePriceRules.Current(same, []));
+        Assert.Equal(new SalePrice(2, "TRY", null, 0), SalePriceRules.Current(sameInBase, []));
+        Assert.Equal(new SalePrice(null, null, null, 0), SalePriceRules.Current(mixed, []));
+        Assert.Equal(new SalePrice(null, null, null, 0), SalePriceRules.Current([new(null, null, null, 1)], []));
+        Assert.Equal(new SalePrice(7, "USD", 41, 2), SalePriceRules.Current(mixed, [new(9, "TRY", null, 1), new(7, "USD", 41, 2)]));
+    }
+
+    [Fact]
+    public void Lines_sold_at_two_prices_have_a_price_although_none_is_the_current_one()
+    {
+        Assert.True(SalePriceRules.HasPrice([new(100, "TRY", null, 1), new(90, "TRY", null, 1)], []));
+        Assert.True(SalePriceRules.HasPrice([new(100, "TRY", null, 1), new(null, null, null, 1)], []));
+        Assert.False(SalePriceRules.HasPrice([new(null, null, null, 1)], []));
+        Assert.True(SalePriceRules.HasPrice([new(null, null, null, 1)], [new(0, "TRY", null, 1)]));
+        Assert.True(SalePriceRules.HasPrice([new(0, "TRY", null, 1)], [])); // Given away is a price.
+    }
+
+    [Fact]
+    public void A_price_of_a_document_is_overwritten_when_another_one_is_written_over_it()
+    {
+        Assert.False(SalePriceRules.Overwrites(new(null, null, null, 0), new(5, "TRY", null, 0)));
+        Assert.False(SalePriceRules.Overwrites(new(5, "TRY", null, 0), new(5.0000m, "TRY", null, 0)));
+        Assert.True(SalePriceRules.Overwrites(new(5, "TRY", null, 0), new(6, "TRY", null, 0)));
+        Assert.True(SalePriceRules.Overwrites(new(5, "TRY", null, 0), new(5, "USD", null, 0)));
+        Assert.True(SalePriceRules.Overwrites(new(5, "USD", 40, 0), new(5, "USD", 41, 0)));
+        Assert.True(SalePriceRules.Overwrites(new(5, "TRY", null, 0), new(null, null, null, 0)));
+    }
+
+    [Theory]
+    [InlineData(1, "TF-000001")]
+    [InlineData(1234567, "TF-1234567")]
+    public void A_slip_is_numbered_in_the_tf_series(long number, string code) => Assert.Equal(code, DeliveryNoteRules.CodeFor(number));
+
+    [Fact]
+    public void Teslim_alan_is_trimmed_and_an_empty_one_is_none()
+    {
+        Assert.Null(DeliveryNoteRules.ReceivedBy("  "));
+        Assert.Equal("Ahmet Usta", DeliveryNoteRules.ReceivedBy(" Ahmet Usta "));
+        Assert.Null(DeliveryNoteRules.CheckReceivedBy(new string('a', 100)));
+        Assert.Null(DeliveryNoteRules.CheckReceivedBy(" " + new string('a', 100) + " "));
+        Assert.NotNull(DeliveryNoteRules.CheckReceivedBy(new string('a', 101)));
+    }
+}

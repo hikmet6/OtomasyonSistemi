@@ -37,6 +37,7 @@ public static class MovementTexts
         MovementKind.GoodsReceipt => "Mal kabul",
         MovementKind.ReceiptRelease => "Mal kabul kararı",
         MovementKind.SupplierReturn => "Tedarikçiye iade",
+        MovementKind.Pick => "Toplama",
         _ => kind.ToString(),
     };
 

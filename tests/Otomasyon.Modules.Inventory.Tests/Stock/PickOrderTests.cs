@@ -41,6 +41,15 @@ public sealed class PickOrderTests
     }
 
     [Fact]
+    public void Of_a_documents_areas_Gidecekler_is_emptied_before_Ayrilanlar_whatever_the_condition_or_date()
+    {
+        var setAside = Candidate(BinAreas.ReservedCode, priority: 1, received: Today.AddYears(-1), kind: BinKind.Reserved);
+        var picked = Candidate(BinAreas.OutgoingCode, priority: 6, received: Today, kind: BinKind.Outgoing);
+
+        Assert.Equal([picked, setAside], PickOrder.Sort([setAside, picked], Here));
+    }
+
+    [Fact]
     public void Then_bins_go_in_natural_code_order()
     {
         var aa10 = Candidate("AA10");

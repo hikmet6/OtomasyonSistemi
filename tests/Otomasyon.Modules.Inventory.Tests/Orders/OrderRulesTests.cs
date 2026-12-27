@@ -52,6 +52,29 @@ public sealed class OrderRulesTests
     public void A_cancelled_order_keeps_no_allocation() =>
         Assert.Equal(0, OrderRules.Settle(allocated: 3, returned: 2, taken: 0, quantity: 5, delivered: 0, held: 0, cancelled: true));
 
+    [Theory]
+    [InlineData(8, 2, 3, 3)]
+    [InlineData(8, 5, 3, 0)]
+    [InlineData(4, 5, 3, 0)] // Lowered since: never below zero.
+    public void An_order_still_takes_what_it_wants_less_what_it_got_and_holds(int quantity, int delivered, int held, int takeable) =>
+        Assert.Equal(takeable, OrderRules.Takeable(quantity, delivered, held, cancelled: false));
+
+    [Fact]
+    public void A_reservation_or_a_cancelled_order_takes_nothing_more()
+    {
+        Assert.Equal(0, OrderRules.Takeable(null, 0, 3, cancelled: false));
+        Assert.Equal(0, OrderRules.Takeable(8, 0, 0, cancelled: true));
+    }
+
+    [Theory]
+    [InlineData(MovementKind.Deliver, BinKind.Shelf, true)] // Delivered from a shelf and undone: the goods are the order's again (T2-04, K18).
+    [InlineData(MovementKind.Deliver, BinKind.Incoming, true)]
+    [InlineData(MovementKind.Deliver, BinKind.Outgoing, false)] // Back in Gidecekler they are held, not free.
+    [InlineData(MovementKind.Sale, BinKind.Shelf, false)]
+    [InlineData(null, BinKind.Shelf, false)]
+    public void Only_an_undone_delivery_gives_the_order_goods_that_no_area_held(MovementKind? undone, BinKind to, bool gives) =>
+        Assert.Equal(gives, OrderRules.UndoneDeliveryReturns(undone, to));
+
     [Fact]
     public void An_order_closes_when_every_line_is_delivered_and_nothing_is_held()
     {
