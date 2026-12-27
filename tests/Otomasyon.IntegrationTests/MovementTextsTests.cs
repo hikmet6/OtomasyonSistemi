@@ -17,6 +17,7 @@ public sealed class MovementTextsTests
         Assert.Equal(MovementTexts.Kinds.Count, MovementTexts.Kinds.Select(MovementTexts.KindName).Distinct().Count());
         Assert.Equal("Ters hareket", MovementTexts.KindName(MovementKind.Reversal));
         Assert.Equal("Açılış stoğu", MovementTexts.KindName(MovementKind.OpeningBalance));
+        Assert.Equal("Toplama", MovementTexts.KindName(MovementKind.Pick));
     }
 
     [Fact]

@@ -42,6 +42,8 @@ public sealed class PendingWorkTests
         { "ayirma-suresi-dolan", [InventoryPermissions.ReservationsView], "reservations" },
         { "siparis-teslim-gecikti", [InventoryPermissions.ReservationsView], "reservations" },
         { "siparis-mal-geldi", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate], "reservations" },
+        { "toplanacak", [InventoryPermissions.ReservationsView, PickListPermissions.Execute], "reservations" },
+        { "teslim-bekleyen", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver], "reservations" },
         { "sayim-acik", [InventoryPermissions.CountsView], "counts" },
         { "sayim-bayat", [InventoryPermissions.CountsView], "counts" },
         { "cihaz-onay", [IdentityPermissions.DevicesView], "devices" },
@@ -57,7 +59,7 @@ public sealed class PendingWorkTests
     {
         Assert.Equal(permissions.Order(), PendingWork.Sources.Single(s => s.Key == key).Permissions.Order());
 
-        var world = new World { Reservations = new(1, 1, 1, 1), Counts = new(2, 1, 1), PendingDevices = 1, UndefinedAffixes = 1 };
+        var world = new World { Reservations = new(1, 1, 1, 1, 1, 1), Counts = new(2, 1, 1), PendingDevices = 1, UndefinedAffixes = 1 };
         var pending = world.Pending();
         await pending.UseAsync(permissions.Contains, Depo);
 
@@ -89,6 +91,20 @@ public sealed class PendingWorkTests
             ],
             pending.Rows.Select(r => (r.Source.Title, r.Count, r.Source.Route)));
         Assert.Equal(6, pending.Total);
+    }
+
+    [Fact]
+    public async Task What_to_pick_and_what_waits_for_delivery_come_with_the_orders_and_open_their_lists()
+    {
+        var world = new World { Reservations = new(Open: 9, Expired: 0, ToPick: 4, AwaitingDelivery: 2) };
+        var pending = world.Pending();
+        string[] granted = [InventoryPermissions.ReservationsView, PickListPermissions.Execute, InventoryPermissions.ReservationsDeliver];
+
+        await pending.UseAsync(granted.Contains, Depo);
+
+        Assert.Equal(["reservations"], world.Endpoints);
+        Assert.Equal([("Toplanacak", 4, "/siparisler?durum=toplanacak"), ("Teslim bekleyen", 2, "/gidecekler")],
+            pending.Rows.Select(r => (r.Source.Title, r.Count, r.Source.Route)));
     }
 
     [Fact]
@@ -393,6 +409,7 @@ public sealed class PendingWorkTests
     [Theory]
     [InlineData("suresi-dolan", OrderState.Expired)]
     [InlineData("acik", OrderState.Open)]
+    [InlineData("toplanacak", OrderState.ToPick)]
     [InlineData("kapali", OrderState.Closed)]
     [InlineData("tumu", OrderState.All)]
     [InlineData("bilinmeyen", null)]

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 
@@ -10,6 +11,9 @@ internal static class PickListRegistration
     public static IServiceCollection AddPicking(this IServiceCollection services)
     {
         services.AddScoped<PickListService>();
+        services.AddScoped<IExportSource, PickListExportSource>();
+        services.AddScoped<IExportSource, PickListLineExportSource>();
+        services.AddScoped<IExportSource, OutgoingExportSource>();
 
         Define(services, PickListPermissions.View, "Görüntüle",
             "Toplama listelerini ve ayrıntısını erişebildiği lokasyonlarda görür, listeyi yazdırır", [.. StartingRoles.NonAdministrators]);

@@ -99,6 +99,7 @@ internal static class MovementReversalEndpoints
             // The repair may reopen or close the reservation and changes its totals: its screens read it again (issue 17,
             // review 17 engine I-1). The stock part went out with the posting.
             LiveFilters.Publish(http, new LiveSignal(LiveTopic.Reservations, [], [], [], document.DocumentId));
+            LiveFilters.Publish(http, new LiveSignal(LiveTopic.Picking, [], [], [], document.DocumentId));
         }
         else if (document.DocumentKind == DocumentKind.PutawayList)
         {

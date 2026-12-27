@@ -14,12 +14,12 @@ internal static class PickListEndpoints
         var view = PermissionPolicy.For(PickListPermissions.View);
         var execute = PermissionPolicy.For(PickListPermissions.Execute);
 
-        api.MapPost("/picking", OpenAsync).RequireAuthorization(execute);
+        api.MapPost("/picking", OpenAsync).RequireAuthorization(execute).PublishesPicking();
         api.MapGet("/picking", ListAsync).RequireAuthorization(view);
         api.MapGet("/picking/lines", LinesAsync).RequireAuthorization(view);
         api.MapGet("/picking/{id:guid}", DetailAsync).RequireAuthorization(view);
-        api.MapPost("/picking/{id:guid}/pick", PickAsync).RequireAuthorization(execute);
-        api.MapPost("/picking/{id:guid}/close", CloseAsync).RequireAuthorization(execute);
+        api.MapPost("/picking/{id:guid}/pick", PickAsync).RequireAuthorization(execute).PublishesPicking();
+        api.MapPost("/picking/{id:guid}/close", CloseAsync).RequireAuthorization(execute).PublishesPicking();
     }
 
     private static async Task<IResult> OpenAsync(OpenPickListRequest request, PickListService lists, CancellationToken cancellationToken) =>

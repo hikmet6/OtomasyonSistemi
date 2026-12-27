@@ -59,7 +59,7 @@ public sealed class OrderReadTests(OtomasyonApiFactory factory) : IClassFixture<
         var allocated = (await world.OrderedAsync((there.Id, 2))).Header.Id;
         var waiting = (await world.OrderedAsync((missing.Id, 2))).Header.Id;
 
-        foreach (var state in new[] { "open", "all", "closed", "expired", "overdue", "arrived" })
+        foreach (var state in new[] { "open", "all", "closed", "expired", "overdue", "arrived", "topick" })
         {
             await IdsAsync(world, "&state=" + state);
         }
@@ -113,14 +113,14 @@ public sealed class OrderReadTests(OtomasyonApiFactory factory) : IClassFixture<
         await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(there.Id, 1)));
         Task<OrderSummary?> SummaryAsync() => world.Admin.GetFromJsonAsync<OrderSummary>($"/api/orders/summary?branchId={world.Branch.Id}", Ct);
 
-        Assert.Equal(new OrderSummary(3, 0, 0, 0), await SummaryAsync());
+        Assert.Equal(new OrderSummary(3, 0, 0, 0, ToPick: 1), await SummaryAsync());
         await world.ReceiveAsync(a.Id, "A-01", 1);
         await world.ReceiveAsync(b.Id, BinAreas.IncomingCode, 1);
         await world.MoveDeliveryAsync(both, OrderTestData.Today.AddDays(-1));
 
-        Assert.Equal(new OrderSummary(3, 0, 1, 1), await SummaryAsync());
+        Assert.Equal(new OrderSummary(3, 0, 1, 1, ToPick: 1), await SummaryAsync());
         await world.Admin.ActedAsync(both, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), (await world.Admin.ReservationAsync(both)).Header.Version));
-        Assert.Equal(new OrderSummary(2, 0, 0, 0), await SummaryAsync());
+        Assert.Equal(new OrderSummary(2, 0, 0, 0, ToPick: 1), await SummaryAsync());
     }
 
     [Fact]

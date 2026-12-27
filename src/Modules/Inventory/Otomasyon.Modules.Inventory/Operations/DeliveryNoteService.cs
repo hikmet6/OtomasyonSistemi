@@ -62,6 +62,20 @@ internal sealed class DeliveryNoteService(
         return (new DeliveryNoteList(total, await ItemsAsync(page, cancellationToken)), null);
     }
 
+    /// <summary>A page of the slips with their products, for the file; the price only with the price permission.</summary>
+    public async Task<(IReadOnlyList<(DeliveryNoteItem Note, IReadOnlyList<DeliveryNoteLine> Lines)>? Value, OperationProblem? Problem)> WithLinesAsync(
+        DeliveryNoteFilter filter, int skip, int take, CancellationToken cancellationToken)
+    {
+        var (page, problem) = await ListAsync(filter, skip, take, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
+        var lines = await LinesAsync([.. page!.Items.Select(n => n.MovementId)], cancellationToken);
+        return ([.. page.Items.Select(n => (n, (IReadOnlyList<DeliveryNoteLine>)(lines.GetValueOrDefault(n.MovementId) ?? [])))], null);
+    }
+
     /// <summary>A slip with its products; 403 at a location the caller may not see. The price only with the price permission.</summary>
     public async Task<(DeliveryNoteDetail? Value, OperationProblem? Problem)> DetailAsync(Guid id, CancellationToken cancellationToken)
     {

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 
@@ -13,6 +14,7 @@ internal static class DeliveryNoteEndpoints
     public static IServiceCollection AddDeliveryNotes(this IServiceCollection services)
     {
         services.AddScoped<DeliveryNoteService>();
+        services.AddScoped<IExportSource, DeliveryNoteExportSource>();
         Define(services, DeliveryNotePermissions.View, "Görüntüle",
             "Teslim fişlerini erişebildiği lokasyonlarda görür ve yazdırır", [.. StartingRoles.NonAdministrators]);
         Define(services, DeliveryNotePermissions.Export, "Excel'e aktar",

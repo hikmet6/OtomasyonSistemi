@@ -10,6 +10,18 @@ public static class DeliveryNotePermissions
     public const string Export = "Inventory.DeliveryNotes.Export";
 }
 
+/// <summary>The words of the delivery slips, the same on the screens and in Excel.</summary>
+public static class DeliveryNoteTexts
+{
+    public const string OfOrder = "Siparişli";
+
+    public const string Counter = "Tezgah satışı";
+
+    public const string Cancelled = "İptal edildi";
+
+    public static string Source(bool ofOrder) => ofOrder ? OfOrder : Counter;
+}
+
 /// <summary>
 /// A delivery slip (Teslim fişi, <c>TF-000001</c>; T2-04, K13) in a list: over one delivery of an order or one sale at the
 /// counter (<see cref="OrderId"/> empty). <see cref="IsCancelled"/>: its movement was reversed; the slip and its number stay.

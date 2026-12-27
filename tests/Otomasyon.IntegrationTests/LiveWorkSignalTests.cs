@@ -216,6 +216,55 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task Every_step_of_a_pick_list_sends_picking_and_a_picking_its_order_and_stock_too()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 5);
+        var order = (await world.OrderedAsync((product.Id, 4))).Header.Id;
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        var http = world.Admin;
+        Func<LiveSignal, bool> stock = s => s.Topic == LiveTopic.Stock && s.TouchesProduct(product.Id) && s.TouchesBranch(world.Branch.Id);
+
+        // The engine sends the orders topic too when an allocation moves; merged with it the order's own signal names none.
+        Func<LiveSignal, bool> orders = s => s.Topic == LiveTopic.Reservations && (s.DocumentId is null || s.DocumentId == order);
+
+        var list = await http.PickListOpenedAsync(order);
+        var id = list.Header.Id;
+        await listener.WaitForAsync(Of(LiveTopic.Picking, id));
+        PickResult? picked = null;
+        await listener.WaitForNewAsync(stock, () => listener.WaitForNewAsync(orders, () => listener.WaitForNewAsync(Of(LiveTopic.Picking, id), async () =>
+            picked = await http.PickedAsync(id, new PickLineRequest(list.Lines[0].Id, world.Bin("A-01").Id, 1)))));
+        await listener.WaitForNewAsync(orders, () => listener.WaitForNewAsync(Of(LiveTopic.Picking, order), () => world.ReverseByApiAsync(picked!.Operation.MovementId)));
+        await listener.WaitForNewAsync(Of(LiveTopic.Picking, id), () => Ok(http.ClosePickListAsync(id, "Yarın")));
+
+        // Cancelling closes the order's open list, which whoever sees only the pick lists has to hear.
+        await http.PickListOpenedAsync(order);
+        var version = (await http.ReservationAsync(order)).Header.Version;
+        await listener.WaitForNewAsync(Of(LiveTopic.Picking, order), () => http.ActedAsync(order, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), version)));
+    }
+
+    [Fact]
+    public async Task A_refused_picking_sends_nothing()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 5);
+        var order = (await world.OrderedAsync((product.Id, 4))).Header.Id;
+        var list = await world.Admin.PickListOpenedAsync(order);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        await Task.Delay(LiveListener.Quiet, Ct);
+        var before = listener.Received.Count;
+
+        using var refused = await world.Admin.PickAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, world.Bin("A-01").Id, 9));
+        await Task.Delay(LiveListener.Quiet, Ct);
+
+        Assert.False(refused.IsSuccessStatusCode);
+        Assert.Equal(before, listener.Received.Count);
+    }
+
+    [Fact]
     public async Task A_product_taken_off_an_open_order_is_named_too()
     {
         // The answer lists the products the order still wants; screens that show the other one need the signal as much.

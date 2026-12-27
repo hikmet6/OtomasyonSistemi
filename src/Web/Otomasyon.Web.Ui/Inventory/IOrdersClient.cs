@@ -5,7 +5,7 @@ namespace Otomasyon.Web.Ui.Inventory;
 
 /// <summary>
 /// Which orders and reservations the list shows: open (default), reservations past their last day, orders past their
-/// delivery date, orders waiting for goods that are there, closed, or all.
+/// delivery date, orders waiting for goods that are there, orders with goods to pick (T2-04), closed, or all.
 /// </summary>
 public enum OrderState
 {
@@ -13,6 +13,7 @@ public enum OrderState
     Expired,
     Overdue,
     Arrived,
+    ToPick,
     Closed,
     All,
 }
@@ -29,6 +30,7 @@ public static class OrderStates
         OrderState.Expired => "suresi-dolan",
         OrderState.Overdue => "teslim-gecikti",
         OrderState.Arrived => "mal-geldi",
+        OrderState.ToPick => "toplanacak",
         OrderState.Closed => "kapali",
         _ => "tumu",
     };
@@ -40,6 +42,7 @@ public static class OrderStates
         "suresi-dolan" => OrderState.Expired,
         "teslim-gecikti" => OrderState.Overdue,
         "mal-geldi" => OrderState.Arrived,
+        "toplanacak" => OrderState.ToPick,
         "kapali" => OrderState.Closed,
         "tumu" => OrderState.All,
         _ => null,

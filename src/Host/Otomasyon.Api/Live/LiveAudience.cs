@@ -19,6 +19,7 @@ internal static class LiveAudience
     private static readonly string[] Counts = [InventoryPermissions.CountsView];
     private static readonly string[] Receiving = [InventoryPermissions.ReceivingView];
     private static readonly string[] Putaway = [PutawayPermissions.View];
+    private static readonly string[] Picking = [PickListPermissions.View];
     private static readonly string[] Devices = [IdentityPermissions.DevicesView];
     private static readonly string[] Catalog = [CatalogPermissions.ProductsView, CatalogPermissions.EquivalenceView];
 
@@ -30,6 +31,7 @@ internal static class LiveAudience
         LiveTopic.Counts => Counts,
         LiveTopic.Receiving => Receiving,
         LiveTopic.Putaway => Putaway,
+        LiveTopic.Picking => Picking,
         LiveTopic.Devices => Devices,
         LiveTopic.Catalog => Catalog,
         _ => [],

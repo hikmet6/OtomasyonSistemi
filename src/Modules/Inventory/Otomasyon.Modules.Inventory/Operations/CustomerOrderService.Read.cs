@@ -17,12 +17,12 @@ internal sealed partial class CustomerOrderService
 
     public const string NotFoundMessage = "Sipariş ya da ayırma bulunamadı.";
 
-    private static readonly string[] States = ["open", "expired", "overdue", "arrived", "closed", "all"];
+    private static readonly string[] States = ["open", "expired", "overdue", "arrived", "topick", "closed", "all"];
 
     /// <summary>
     /// A page of the orders and reservations at the locations the caller may see: open ones by default, the ones past their
     /// day first, then the urgent, then by day and code. <paramref name="state"/> "overdue" lists the open orders past
-    /// their delivery date, "arrived" those that wait for goods which are there (K17). A constant number of queries whatever
+    /// their delivery date, "arrived" those that wait for goods which are there (K17), "topick" those with goods allocated to pick (T2-04, K23). A constant number of queries whatever
     /// the page holds.
     /// </summary>
     public async Task<(OrderList? Value, OperationProblem? Problem)> ListAsync(
@@ -31,7 +31,7 @@ internal sealed partial class CustomerOrderService
         var wanted = string.IsNullOrWhiteSpace(state) ? "open" : state.Trim().ToLowerInvariant();
         if (!States.Contains(wanted))
         {
-            return (null, OperationProblem.Invalid("state", "Durum open, expired, overdue, arrived, closed ya da all olmalı."));
+            return (null, OperationProblem.Invalid("state", "Durum open, expired, overdue, arrived, topick, closed ya da all olmalı."));
         }
 
         if (skip < 0)
@@ -85,6 +85,7 @@ internal sealed partial class CustomerOrderService
             "expired" => query.Where(r => r.ClosedAt == null && r.ExpiresAt < today),
             "overdue" => query.Where(r => r.Type == CustomerOrderType.Order && r.ClosedAt == null && r.DeliveryDate < today),
             "arrived" => query.Where(r => arrived.Contains(r.Id)),
+            "topick" => ToPick(query.Where(r => r.ClosedAt == null)),
             "closed" => query.Where(r => r.ClosedAt != null),
             _ => query,
         };
@@ -155,7 +156,18 @@ internal sealed partial class CustomerOrderService
             })
             .SingleOrDefaultAsync(cancellationToken);
         var arrived = counts is null ? [] : await OrderWaiting.ReadAsync(db, open, arrivedOnly: true, cancellationToken);
-        return (new OrderSummary(counts?.Open ?? 0, counts?.Expired ?? 0, counts?.Overdue ?? 0, arrived.Select(w => w.OrderId).Distinct().Count()), null);
+        return (new OrderSummary(
+            counts?.Open ?? 0, counts?.Expired ?? 0, counts?.Overdue ?? 0, arrived.Select(w => w.OrderId).Distinct().Count(),
+            counts is null ? 0 : await ToPick(open).CountAsync(cancellationToken),
+            counts is null ? 0 : await WithGoodsWaiting(open, includeReserved: false).CountAsync(cancellationToken)), null);
+    }
+
+    /// <summary>The orders of <paramref name="open"/> with something allocated: goods to be picked (T2-04, K23).</summary>
+    private IQueryable<CustomerOrder> ToPick(IQueryable<CustomerOrder> open)
+    {
+        // Named here: an expression cannot use the context's own names for the order tables.
+        IQueryable<CustomerOrderLine> lines = db.OrderLines;
+        return open.Where(o => o.Type == CustomerOrderType.Order && lines.Any(l => l.OrderId == o.Id && l.AllocatedQuantity > 0));
     }
 
     /// <summary>The detail of a document whose state was repaired, read from the ledger, the balances and its own tables.</summary>

@@ -32,7 +32,7 @@ internal static class CustomerOrderEndpoints
         api.MapPost("/orders/{id:guid}/quantities", ChangeQuantitiesAsync).RequireAuthorization(view).PublishesOrder();
         api.MapPost("/orders/{id:guid}/cancel", CancelAsync)
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsCancel))
-            .PublishesOrder();
+            .PublishesOrder(closesPickList: true);
         api.MapGet("/orders", ListAsync).RequireAuthorization(view);
         api.MapGet("/orders/outgoing", OutgoingAsync).RequireAuthorization(view);
         api.MapGet("/orders/summary", SummaryAsync).RequireAuthorization(view);

@@ -26,6 +26,27 @@ internal static class InventoryExport
         where T : class =>
         answer.Problem is { } problem ? throw new ExportRefusedException(problem.Status, problem.Message, problem.Field ?? "filter") : answer.Value!;
 
+    /// <summary>
+    /// The rows of a screen that pages documents, when the file has a row for each of their products: every page, until the
+    /// documents end or the file would be too long (the engine refuses it then).
+    /// </summary>
+    public static async Task<IReadOnlyList<IReadOnlyList<object?>>> EveryPageAsync(
+        Func<int, int, Task<(int Documents, IEnumerable<IReadOnlyList<object?>> Rows)>> read)
+    {
+        var rows = new List<IReadOnlyList<object?>>();
+        for (var skip = 0; rows.Count <= ExcelLimits.MaxRows; skip += ServicePage)
+        {
+            var (documents, page) = await read(skip, ServicePage);
+            rows.AddRange(page);
+            if (documents < ServicePage)
+            {
+                break;
+            }
+        }
+
+        return rows;
+    }
+
     public static string StatusText(CountStatus status) => status switch
     {
         CountStatus.Counting => "Sayılıyor",

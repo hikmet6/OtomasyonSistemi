@@ -31,6 +31,7 @@ public sealed class LiveAudienceTests
         { LiveTopic.Counts, InventoryPermissions.CountsView },
         { LiveTopic.Receiving, InventoryPermissions.ReceivingView },
         { LiveTopic.Putaway, PutawayPermissions.View },
+        { LiveTopic.Picking, PickListPermissions.View },
         { LiveTopic.Devices, IdentityPermissions.DevicesView },
         { LiveTopic.Catalog, CatalogPermissions.ProductsView },
         { LiveTopic.Catalog, CatalogPermissions.EquivalenceView },

@@ -31,7 +31,10 @@ internal static partial class LiveFilters
     /// Live signals of the order endpoints (T2-03, K19): the orders topic with the document, its products and its location,
     /// and Stock too when the write may have changed what is allocated, since Satılabilir moves without a movement.
     /// </summary>
-    public static TBuilder PublishesOrder<TBuilder>(this TBuilder builder, bool changesAllocation = true)
+    /// <param name="builder">The endpoint.</param>
+    /// <param name="changesAllocation">Whether the write may change what is allocated.</param>
+    /// <param name="closesPickList">The write closes the order's open pick list with it (T2-04, K4): Picking too, with the order.</param>
+    public static TBuilder PublishesOrder<TBuilder>(this TBuilder builder, bool changesAllocation = true, bool closesPickList = false)
         where TBuilder : IEndpointConventionBuilder =>
         builder.AddEndpointFilter(async (context, next) =>
         {
@@ -45,10 +48,40 @@ internal static partial class LiveFilters
                 Guid[] products = [.. order.Lines.Select(l => l.ProductId).Union(order.History.Select(h => h.ProductId).OfType<Guid>())];
                 Publish(context.HttpContext, new LiveSignal(LiveTopic.Reservations, products, [], [order.Header.BranchId], order.Header.Id));
 
+                if (closesPickList)
+                {
+                    Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [order.Header.BranchId], order.Header.Id));
+                }
+
                 // The engine sent Stock for the goods a movement touched; a reservation changes nothing else.
                 if (changesAllocation && order.Header.Type == CustomerOrderType.Order)
                 {
                     Publish(context.HttpContext, new LiveSignal(LiveTopic.Stock, products, [], [order.Header.BranchId]));
+                }
+            }
+
+            return result;
+        });
+
+    /// <summary>
+    /// Live signals of the pick list endpoints (T2-04, K23): the list, and after a picking its order too, whose goods and
+    /// allocation it changed. The engine sent Stock with the movement.
+    /// </summary>
+    public static TBuilder PublishesPicking<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.AddEndpointFilter(async (context, next) =>
+        {
+            var result = await next(context);
+            var value = result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } ? (result as IValueHttpResult)?.Value : null;
+            var picked = value as PickResult;
+            if ((picked?.List ?? value as PickListDetail) is { } list)
+            {
+                var header = list.Header;
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [header.BranchId], header.Id));
+                if (picked is not null)
+                {
+                    Publish(context.HttpContext, new LiveSignal(
+                        LiveTopic.Reservations, [.. list.Lines.Select(l => l.ProductId).Distinct()], [], [header.BranchId], header.SourceDocument.Id));
                 }
             }
 

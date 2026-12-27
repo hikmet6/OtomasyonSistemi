@@ -29,6 +29,12 @@ public enum LiveTopic
 
     /// <summary>A putaway list was opened, shelved from or closed, or a shelving undone (T2-02); a shelving and its undoing send Stock as well.</summary>
     Putaway = 8,
+
+    /// <summary>
+    /// A pick list was opened, picked from or closed, or its order cancelled or a movement of it undone (T2-04). The document
+    /// is the list; it is the order when the change came from the order.
+    /// </summary>
+    Picking = 9,
 }
 
 /// <summary>How hurried a signal is: a bulk write (the opening import) is sent at most every ten seconds.</summary>

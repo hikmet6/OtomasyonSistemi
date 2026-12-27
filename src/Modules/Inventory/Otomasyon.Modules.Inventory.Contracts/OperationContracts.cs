@@ -295,9 +295,10 @@ public sealed record OrderDetail(OrderListItem Header, IReadOnlyList<OrderLine> 
 
 /// <summary>
 /// Bekleyen İşler of the orders and reservations (issue 16, T2-03 K17): how many are open, the reservations past their last
-/// day, the orders past their delivery date, and the orders that wait for goods which are there. Each counts documents.
+/// day, the orders past their delivery date, and the orders that wait for goods which are there. T2-04 (K23) adds the orders with
+/// goods to pick (something is allocated to them) and the documents whose goods wait in Gidecekler. Each counts documents.
 /// </summary>
-public sealed record OrderSummary(int Open, int Expired, int DeliveryOverdue = 0, int ArrivedWaiting = 0);
+public sealed record OrderSummary(int Open, int Expired, int DeliveryOverdue = 0, int ArrivedWaiting = 0, int ToPick = 0, int AwaitingDelivery = 0);
 
 /// <summary>
 /// What an operation on a customer order wrote, and the document as it now stands, so a screen shows it without asking

@@ -133,6 +133,10 @@ public sealed class PendingWork
             PendingRoutes.Discrepancies, false, async reads => Map(await reads.ReceiptSummary(), s => new PendingCount(s.OpenDiscrepancies))),
         new("raflanacak", "Raflanacak", [PutawayPermissions.View, PutawayPermissions.Perform],
             PendingRoutes.Putaway, false, async reads => Map(await reads.PutawaySummary(), s => new PendingCount(s.Waiting))),
+        new("toplanacak", "Toplanacak", [InventoryPermissions.ReservationsView, PickListPermissions.Execute],
+            PendingRoutes.ToPick, false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.ToPick))),
+        new("teslim-bekleyen", "Teslim bekleyen", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver],
+            PendingRoutes.Outgoing, false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.AwaitingDelivery))),
         new("sayim-acik", "Açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(Math.Max(0, s.Open - s.PendingApproval)))),
         new("sayim-bayat", "24 saati geçen açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
@@ -295,6 +299,10 @@ public static class PendingRoutes
     public const string OverdueOrders = "/siparisler?durum=teslim-gecikti";
 
     public const string ArrivedOrders = "/siparisler?durum=mal-geldi";
+
+    public const string ToPick = "/siparisler?durum=toplanacak";
+
+    public const string Outgoing = "/gidecekler";
 
     public const string CountApproval = "/sayim?sekme=onay";
 
