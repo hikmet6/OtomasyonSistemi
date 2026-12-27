@@ -88,6 +88,12 @@ public interface IStockOperationsClient
 
     Task<ApiResult<LastSalePriceResult>> GetLastSalePriceAsync(Guid partyId, Guid productId, CancellationToken cancellationToken = default);
 
+    /// <summary>The price of a product of a written sale or delivery as it stands, with its history (T2-04, K25).</summary>
+    Task<ApiResult<SalePriceDetail>> GetSalePriceAsync(Guid movementId, Guid productId);
+
+    /// <summary>Writes that price; the ledger stays as it is.</summary>
+    Task<ApiResult<SalePriceDetail>> SetSalePriceAsync(Guid movementId, Guid productId, SetSalePriceRequest request);
+
     /// <summary>The reasons of a scope (every scope when null); inactive ones only for Tanımlar › Gerekçeler.</summary>
     Task<ApiResult<IReadOnlyList<StockReasonInfo>>> GetReasonsAsync(StockReasonScope? scope, bool includeInactive = false);
 

@@ -40,12 +40,15 @@ public static class OrderScreen
             OrderEventKind.AllocationTrimmed => $"tahsis stok hareketiyle azaldı: {Change(entry)}",
             OrderEventKind.Converted => "Siparişe dönüştürüldü",
             OrderEventKind.Cancelled => "İptal edildi",
+            // A price of the document (T2-04, K20): the note says from what to what, and only to a user who may see prices.
+            OrderEventKind.HeaderChanged when entry.ProductId is not null => entry.Note is { Length: > 0 } ? null : "fiyat değişti",
             OrderEventKind.HeaderChanged => "Bilgiler değişti",
             OrderEventKind.Reopened => "Yeniden açıldı",
             _ => "Değişti",
         };
         var product = entry.Designation ?? entry.InternalCode;
-        return (product is null ? text : $"{product}: {text}") + (string.IsNullOrEmpty(entry.Note) ? string.Empty : $" · {entry.Note}");
+        return text is null ? $"{product}: {entry.Note}"
+            : (product is null ? text : $"{product}: {text}") + (string.IsNullOrEmpty(entry.Note) ? string.Empty : $" · {entry.Note}");
     }
 
     public const string ReopenMessage = "Sipariş değişti; pencereyi kapatıp yeniden açın.";

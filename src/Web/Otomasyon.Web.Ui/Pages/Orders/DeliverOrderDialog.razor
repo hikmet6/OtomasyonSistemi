@@ -1,21 +1,38 @@
 @inject IOrdersClient Orders
 
-@* Teslim et (issue 11): per product how much goes to the customer (all that is left by default). No price is
-   entered here (T2-04, K16): the sale takes the document's, shown to a user who may see prices. "Tamamını teslim et" sends everything this dialog showed as left. *@
+@* Teslim et (issue 11; T2-04): per product how much goes to the customer, all that lies ready by default. "Raftan ver" (K17)
+   gives goods of a shelf nobody picked, for an order only. No price is entered here (K16): the sale takes the document's,
+   shown to a user who may see prices. "Tamamını teslim et" sends everything this dialog showed as ready. *@
 <MudDialog>
     <DialogContent>
         @foreach (var row in rows)
         {
             var index = rows.IndexOf(row);
-            <MudPaper Outlined="true" Class="pa-2 mb-2">
-                <MudText Typo="Typo.body2"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span> · kalan @SearchNames.Number(row.Line.Remaining) @row.Line.BaseUnitName</MudText>
+            <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
+                <div class="d-flex align-center" style="gap: 8px">
+                    <MudText Typo="Typo.body2" Class="flex-grow-1">
+                        <b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span>
+                        · @row.Source @(row.FromShelf ? $"(sipariş {SearchNames.Number(DeliverRow.LeftOnShelves(row.Line))} {row.Line.BaseUnitName} daha alır)" : $"{SearchNames.Number(row.Line.Remaining)} {row.Line.BaseUnitName} hazır")
+                    </MudText>
+                    @if (row.FromShelf)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Raf satırını kaldır" Disabled="busy" OnClick="() => Remove(row)" />
+                    }
+                </div>
                 @if (canPrice && OrderScreen.PriceText(row.Line) is { Length: > 0 } agreed)
                 {
                     <MudText Typo="Typo.caption" Class="d-block mb-1">Fiyat: @agreed</MudText>
                 }
                 <MudGrid Spacing="2">
+                    @if (row.FromShelf)
+                    {
+                        <MudItem xs="12" sm="8">
+                            <BinPicker @bind-Value="row.Bin" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" AllowInactive="true" Label="Hangi raftan"
+                                       HelperText="@row.Problem" Error="@LineError(index, "fromBinId")" Disabled="busy" />
+                        </MudItem>
+                    }
                     <MudItem xs="12" sm="4">
-                        <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"Teslim ({row.Line.BaseUnitName})")" Min="0" Max="row.Line.Remaining"
+                        <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"Teslim ({row.Line.BaseUnitName})")" Min="0" Max="@(row.FromShelf ? null : row.Line.Remaining)"
                                          HideSpinButtons="true" Culture="OperationTexts.Turkish" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
                                          Error="@(LineError(index, "quantity") is not null)" ErrorText="@LineError(index, "quantity")"
                                          Validation="@FieldMessage.Keep(() => LineError(index, "quantity"))" />
@@ -23,19 +40,38 @@
                 </MudGrid>
             </MudPaper>
         }
-        <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
-        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />
+        @if (shelfLines.Count > 0)
+        {
+            <MudText Typo="Typo.caption" Class="d-block">Toplanmamış maldan vermek için:</MudText>
+            <div class="d-flex flex-wrap mb-3" style="gap: 8px">
+                @foreach (var line in shelfLines)
+                {
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" Disabled="busy" OnClick="() => AddShelf(line)">Raftan ver: @line.Designation</MudButton>
+                }
+            </div>
+        }
+        <MudTextField T="string" @bind-Value="receivedBy" Label="Teslim alan (isteğe bağlı)" MaxLength="100" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2"
+                      Error="@(OperationTexts.FieldError(failure, "receivedBy") is not null)" ErrorText="@OperationTexts.FieldError(failure, "receivedBy")" />
+        <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="@Short?.Quantity" Unit="@Short?.Line.BaseUnitName" LineFields="lineFields" NumberLines="true"
+                            RowOf="RowOf" OnOverride="() => SendAsync(sentAll, pastAllocation: true)" />
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Variant="Variant.Outlined" Disabled="busy" OnClick="() => SendAsync(all: true)">Tamamını teslim et</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="() => SendAsync(all: false)">Teslim et</MudButton>
+        @if (rows.Any(r => !r.FromShelf))
+        {
+            <MudButton Variant="Variant.Outlined" Disabled="@(busy || Incomplete)" OnClick="() => SendAsync(all: true)">Tamamını teslim et</MudButton>
+        }
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || Incomplete)" OnClick="() => SendAsync(all: false)">Teslim et</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
-    private static readonly string[] lineFields = ["quantity"];
+    private static readonly string[] lineFields = ["quantity", "fromBinId"];
+
+    private static readonly string[] shownElsewhere = ["receivedBy", "note"];
 
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
@@ -47,23 +83,46 @@
     public OrderDetail Order { get; set; } = null!;
 
     private readonly IdempotencyKeyHolder keys = new();
+    private readonly AllocationOverride past = new();
     private List<DeliverRow> rows = [];
+    private IReadOnlyList<OrderLine> shelfLines = [];
     /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
     private IReadOnlyList<DeliverRow> sent = [];
+    private bool sentAll;
     private bool canPrice;
+    private string? receivedBy;
     private string? note;
     private ApiResult? failure;
     private bool busy;
 
+    /// <summary>A shelf row with a quantity still has to name its shelf.</summary>
+    private bool Incomplete => rows.Any(r => r.Problem is not null);
+
+    /// <summary>The row a refusal for lack of stock was about.</summary>
+    private DeliverRow? Short => failure is { Available: not null } f && OperationTexts.ShortLine(f) is var line && line < sent.Count ? sent[line] : null;
+
     protected override async Task OnInitializedAsync()
     {
         canPrice = (await AuthState).User.HasPermission(InventoryPermissions.PriceView);
-        rows = [.. Order.Lines.Where(l => l.Remaining > 0).Select(l => new DeliverRow(l))];
+        rows = DeliverRow.For(Order);
+        shelfLines = [.. Order.Lines.Where(l => DeliverRow.MayTakeFromShelf(Order, l))];
     }
+
+    /// <summary>A shelf row under the product's own: what the order still takes beyond the shelves already named, as far as it is there.</summary>
+    private void AddShelf(OrderLine line)
+    {
+        var named = rows.Where(r => r.FromShelf && r.Line.ProductId == line.ProductId).Sum(r => r.Quantity ?? 0m);
+        var added = new DeliverRow(line, fromShelf: true);
+        added.Quantity = Math.Max(0m, (added.Quantity ?? 0m) - named) is > 0 and var left ? left : null;
+        var after = rows.FindLastIndex(r => r.Line.ProductId == line.ProductId);
+        rows.Insert(after < 0 ? rows.Count : after + 1, added);
+    }
+
+    private void Remove(DeliverRow row) => rows.Remove(row);
 
     /// <summary>The message of a line field; the API counts only the lines the last send carried.</summary>
     private string? LineError(int index, string field) =>
-        failure is null ? null : OperationTexts.LineError(failure, IndexOf(sent, rows[index]), field);
+        failure is null || index < 0 || index >= rows.Count ? null : OperationTexts.LineError(failure, IndexOf(sent, rows[index]), field);
 
     /// <summary>The row the user sees for a sent line, so "Satır n" names it (review 11 fix round, R7).</summary>
     private int RowOf(int line) => line < sent.Count ? IndexOf(rows, sent[line]) : line;
@@ -81,7 +140,7 @@
         return -1;
     }
 
-    private async Task SendAsync(bool all)
+    private async Task SendAsync(bool all, bool pastAllocation = false)
     {
         if (busy)
         {
@@ -89,10 +148,11 @@
         }
 
         // The lines are always named, so "Tamamını teslim et" delivers what this dialog showed (review 11, M6).
-        var request = new DeliverOrderRequest(null, DeliverRow.Lines(rows, all), string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        var request = new DeliverOrderRequest(null, DeliverRow.Lines(rows, all), Trimmed(note)) { ReceivedBy = Trimmed(receivedBy) };
+        request = request with { OverrideAllocation = past.For(request, pastAllocation) };
         busy = true;
         failure = null;
-        sent = DeliverRow.Sent(rows, all);
+        (sent, sentAll) = (DeliverRow.Sent(rows, all), all);
         var result = await Orders.DeliverAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
         if (result.Succeeded)
@@ -102,6 +162,9 @@
         else
         {
             failure = result;
+            past.Refused(request with { OverrideAllocation = false }, result);
         }
     }
+
+    private static string? Trimmed(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 }

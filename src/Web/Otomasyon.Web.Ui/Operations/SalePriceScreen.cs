@@ -1,0 +1,59 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.Web.Ui.Operations;
+
+/// <summary>What the slips and the price of a written sale show (T2-04, K25), apart from the pages so it can be tested.</summary>
+public static class SalePriceScreen
+{
+    /// <summary>
+    /// The price the correction window opens with and the unit it is for: the unit the sale was entered in, so a price agreed
+    /// per box is corrected per box. The price is kept per base unit, rounded to four decimals; what that rounding costs in a
+    /// box (999,9996) is not shown.
+    /// </summary>
+    public static (decimal? UnitPrice, Guid? UnitId) Start(SalePriceDetail sale)
+    {
+        if (sale.Written.Select(w => w.UnitName).Distinct().ToList() is not [var name]
+            || sale.Units.FirstOrDefault(u => u.Name == name && u.Name != sale.BaseUnitName) is not { } unit)
+        {
+            return (InUnit(sale, null), null);
+        }
+
+        if (sale is { Sequence: 0, Written: [{ UnitPrice: { } written }] })
+        {
+            return (OperationTexts.Plain(written), unit.UnitId);
+        }
+
+        return (InUnit(sale, unit.UnitId), unit.UnitId);
+    }
+
+    /// <summary>The price that stands, per one of the product's units (null is the base unit).</summary>
+    public static decimal? InUnit(SalePriceDetail sale, Guid? unitId) => sale.UnitPrice is not { } each ? null
+        : unitId is { } id && sale.Units.FirstOrDefault(u => u.UnitId == id) is { } unit ? PerUnit(each, unit.Factor)
+        : OperationTexts.Plain(each);
+
+    /// <summary>A price per base unit as one per <paramref name="factor"/> of them, without what its rounding to four decimals adds.</summary>
+    public static decimal PerUnit(decimal basePrice, decimal factor)
+    {
+        var exact = basePrice * factor;
+        var whole = Math.Round(exact, 2, MidpointRounding.AwayFromZero);
+        return OperationTexts.Plain(Math.Abs(exact - whole) <= factor * 0.00005m ? whole : Math.Round(exact, 4, MidpointRounding.AwayFromZero));
+    }
+
+    /// <summary>"125,00 TL"; "—" without a price.</summary>
+    public static string PriceText(decimal? price, string? currency) =>
+        price is { } value ? $"{OperationTexts.Price(value)} {OperationTexts.CurrencySymbol(currency ?? OperationTexts.DefaultCurrency)}" : "—";
+
+    /// <summary>How much of a product a slip gives: "2 Koli (24 Adet)" when it was entered in another unit.</summary>
+    public static string QuantityText(DeliveryNoteLine line)
+    {
+        var inBase = $"{SearchNames.Number(line.Quantity)} {line.BaseUnitName}";
+        return line is { EnteredQuantity: { } entered, EnteredUnitName: { } unit } && unit != line.BaseUnitName
+            ? $"{SearchNames.Number(entered)} {unit} ({inBase})"
+            : inBase;
+    }
+
+    public static string SlipAddress(Guid id) => $"/teslim-fisleri/{id}";
+
+    public static string PrintAddress(Guid id) => $"/teslim-fisleri/{id}/yazdir";
+}

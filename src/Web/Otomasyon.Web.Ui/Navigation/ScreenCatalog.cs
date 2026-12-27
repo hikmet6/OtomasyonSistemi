@@ -83,6 +83,10 @@ public static class ScreenCatalog
         // The key is the reservation screen's of T1: favorites keep it (T2-03, K21).
         new("ayrilanlar", "Siparişler ve Ayırmalar", "/siparisler", Icons.Material.Filled.BookmarkAdded, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(InventoryPermissions.ReservationsView)),
+        new("gidecekler", DeliveryTexts.Outgoing, "/gidecekler", Icons.Material.Filled.LocalShipping, ScreenGroup.Musteri, ScreenKind.Screen,
+            has => has(InventoryPermissions.ReservationsView)),
+        new("teslim-fisleri", DeliveryTexts.Slips, "/teslim-fisleri", Icons.Material.Filled.ReceiptLong, ScreenGroup.Musteri, ScreenKind.Screen,
+            has => has(DeliveryNotePermissions.View)),
         new("cari-kartlar", "Cari Kartlar", "/cari-kartlar", Icons.Material.Filled.Business, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(PartiesPermissions.PartiesView)),
 

@@ -1,0 +1,90 @@
+@inject IOrdersClient Orders
+
+@* Fiyat düzenle (T2-04, K20): the prices of an open document by themselves, for the deliveries from now on. An empty price is
+   filled by who writes orders, a written one is changed or taken off only with its own permission (K26). *@
+<MudDialog>
+    <DialogContent>
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Yeni fiyat bundan sonraki teslimlere yazılır. @OrderPriceRow.WrittenSaleHint</MudAlert>
+        @foreach (var row in rows)
+        {
+            var writable = row.MayWrite(mayFill, mayChange);
+            <MudPaper Outlined="true" Class="pa-2 mb-2">
+                <MudText Typo="Typo.body2" Class="mb-1"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span></MudText>
+                <LinePriceFields Line="row" Failure="failure" Index="IndexOf(row)" Disabled="@(!writable || busy)" />
+                @if (!writable)
+                {
+                    <MudText Typo="Typo.caption">@(row.Line.UnitPrice is null ? "Siparişe fiyat yazma yetkiniz yok." : "Yazılmış fiyatı değiştirme yetkiniz yok.")</MudText>
+                }
+                else if (row.Line.UnitPrice is not null)
+                {
+                    <MudText Typo="Typo.caption">Kutuyu boşaltırsanız fiyat silinir.</MudText>
+                }
+            </MudPaper>
+        }
+        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || !rows.Any(r => r.Changed))" OnClick="SendAsync">Fiyatları kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
+    private static readonly string[] lineFields = ["unitPrice", "rate"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [Parameter]
+    public OrderDetail Order { get; set; } = null!;
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private List<OrderPriceRow> rows = [];
+
+    /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
+    private List<OrderPriceRow> sent = [];
+
+    private bool mayFill;
+    private bool mayChange;
+    private ApiResult? failure;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        mayFill = user.HasPermission(InventoryPermissions.ReservationsCreate);
+        mayChange = user.HasPermission(InventoryPermissions.PriceChange);
+        rows = [.. Order.Lines.Select(l => new OrderPriceRow(l))];
+    }
+
+    private int IndexOf(OrderPriceRow row) => sent.IndexOf(row);
+
+    private int RowOf(int line) => line < sent.Count ? rows.IndexOf(sent[line]) : line;
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        var request = OrderPriceRow.Request(Order, rows);
+        sent = [.. OrderPriceRow.Sent(rows)];
+        busy = true;
+        failure = null;
+        var result = await Orders.ChangePricesAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = OrderScreen.ForDialog(result);
+        }
+    }
+}

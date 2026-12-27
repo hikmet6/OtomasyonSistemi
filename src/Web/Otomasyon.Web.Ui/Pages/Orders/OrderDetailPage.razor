@@ -105,7 +105,8 @@
                 <MudTh>Ürün</MudTh>
                 <MudTh>İstenen</MudTh>
                 <MudTh>Teslim edilen</MudTh>
-                <MudTh>Ayrılan</MudTh>
+                <MudTh>Ayrılanlar</MudTh>
+                <MudTh>Gidecekler</MudTh>
                 <MudTh>Tahsisli</MudTh>
                 <MudTh>Bekleyen</MudTh>
                 @if (ShowsPrice)
@@ -117,7 +118,8 @@
                 <MudTd DataLabel="Ürün"><div><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
                 <MudTd DataLabel="İstenen"><b>@SearchNames.Number(context.Quantity ?? 0m) @context.BaseUnitName</b></MudTd>
                 <MudTd DataLabel="Teslim edilen">@SearchNames.Number(context.Delivered)</MudTd>
-                <MudTd DataLabel="Ayrılan">@SearchNames.Number(context.Remaining)</MudTd>
+                <MudTd DataLabel="Ayrılanlar">@SearchNames.Number(context.InReserved)</MudTd>
+                <MudTd DataLabel="Gidecekler">@SearchNames.Number(context.InOutgoing)</MudTd>
                 <MudTd DataLabel="Tahsisli">@SearchNames.Number(context.Allocated)</MudTd>
                 <MudTd DataLabel="Bekleyen">
                     <div>
@@ -138,7 +140,7 @@
             </RowTemplate>
         </MudTable>
         <MudText Typo="Typo.caption" Class="mb-3 d-block">
-            Ayrılan: Ayrılanlar alanında hazır duran mal. Tahsisli: rafta ya da Gelenler'de bu sipariş için tutulan mal. Bekleyen: henüz olmayan mal.
+            Gidecekler: toplanmış, teslim bekleyen mal. Ayrılanlar: Ayrılanlar alanında duran mal. Tahsisli: rafta ya da Gelenler'de bu sipariş için tutulan mal. Bekleyen: henüz olmayan mal.
         </MudText>
     }
     else
@@ -169,6 +171,7 @@
         </MudTable>
     }
 
+    <SlipNotice Operation="delivered" />
     @if (shown.OpenPickList is { } openList)
     {
         <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.ShoppingCartCheckout" Class="mb-2">
@@ -185,9 +188,11 @@
             @{
                 var mayCreate = auth.User.HasPermission(InventoryPermissions.ReservationsCreate);
                 var mayCancel = auth.User.HasPermission(InventoryPermissions.ReservationsCancel);
+                var mayPrice = auth.User.HasPermission(InventoryPermissions.PriceView)
+                    && OrderPriceRow.AnyMayWrite(shown, mayCreate, auth.User.HasPermission(InventoryPermissions.PriceChange));
             }
             <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
-                @if (held && auth.User.HasPermission(InventoryPermissions.ReservationsDeliver))
+                @if (DeliverRow.For(shown).Count > 0 && auth.User.HasPermission(InventoryPermissions.ReservationsDeliver))
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="busy" OnClick="DeliverAsync">Teslim et</MudButton>
                 }
@@ -211,6 +216,10 @@
                 {
                     <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Tune" Disabled="busy" OnClick="QuantitiesAsync">Miktarları değiştir</MudButton>
                 }
+                @if (mayPrice)
+                {
+                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.PriceChange" Disabled="busy" OnClick="PricesAsync">Fiyat düzenle</MudButton>
+                }
                 @if (mayCreate)
                 {
                     <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Edit" Disabled="busy" OnClick="EditAsync">Bilgileri düzenle</MudButton>
@@ -225,6 +234,31 @@
                 }
             </MudStack>
         </AuthorizeView>
+    }
+
+    @if (shown.DeliveryNotes.Count > 0)
+    {
+        <MudText Typo="Typo.h6" Class="mb-1">Teslim fişleri</MudText>
+        <MudTable Items="shown.DeliveryNotes" Dense="true" T="DeliveryNoteItem" Breakpoint="Breakpoint.Sm" Class="mb-4">
+            <HeaderContent>
+                <MudTh>Fiş</MudTh>
+                <MudTh>Tarih</MudTh>
+                <MudTh>Teslim alan</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Fiş">
+                    <div class="cell-value">
+                        <MudLink Href="@SalePriceScreen.SlipAddress(context.Id)" Class="doc-code">@context.Code</MudLink>
+                        @if (context.IsCancelled)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">@DeliveryNoteTexts.Cancelled</MudChip>
+                        }
+                    </div>
+                </MudTd>
+                <MudTd DataLabel="Tarih">@OperationTexts.Time(context.CreatedAt)</MudTd>
+                <MudTd DataLabel="Teslim alan"><div class="cell-value">@(context.ReceivedBy ?? "—")</div></MudTd>
+            </RowTemplate>
+        </MudTable>
     }
 
     @if (shown.History.Count > 0)
@@ -258,6 +292,9 @@
     private string? error;
     private bool busy;
     private bool allHistory;
+
+    /// <summary>The delivery written here last, for its slip; gone with the next action.</summary>
+    private StockOperationResult? delivered;
 
     private bool ShowsPrice => detail?.Lines.Any(l => l.UnitPrice is not null) == true;
 
@@ -295,6 +332,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        delivered = null;
         var branches = await Inventory.GetBinBranchesAsync();
         operable = branches.Succeeded ? [.. branches.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : null;
         await LoadAsync();
@@ -327,6 +365,8 @@
     private Task AddAsync() => ShowAsync<AddOrderLinesDialog>("Ürün ekle", IsOrder ? "Siparişe eklendi" : "Ayırmaya eklendi");
 
     private Task QuantitiesAsync() => ShowAsync<OrderQuantitiesDialog>("Miktarları değiştir", "Miktarlar değişti");
+
+    private Task PricesAsync() => ShowAsync<OrderPricesDialog>("Fiyat düzenle", "Fiyatlar değişti");
 
     private Task EditAsync() => ShowAsync<EditOrderDialog>("Bilgileri düzenle", "Kaydedildi");
 
@@ -394,6 +434,7 @@
         if (await dialog.Result is { Canceled: false, Data: OrderOperationResult result })
         {
             detail = result.Order;
+            delivered = result.Operation;
             Snackbar.Add(result.Replayed ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", Severity.Success);
         }
         else

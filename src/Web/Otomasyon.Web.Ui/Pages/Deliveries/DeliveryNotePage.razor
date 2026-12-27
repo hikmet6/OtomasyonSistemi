@@ -1,0 +1,142 @@
+@page "/teslim-fisleri/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + DeliveryNotePermissions.View)]
+@inject IDeliveryNotesClient Notes
+@inject IDialogService Dialogs
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* A delivery slip (T2-04, K13, K21): what was given to whom. A user who may see prices sees the price that stands now and
+   opens "Fiyatı düzelt" (K25); the paper shows no price. *@
+<PageTitle>Teslim fişi @detail?.Header.Code</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/teslim-fisleri" Class="mb-2">@DeliveryTexts.Slips</MudButton>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (detail is null && error is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (detail is { } shown)
+{
+    var header = shown.Header;
+    <AuthorizeView Context="auth">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+            <MudText Typo="Typo.h4">@header.Code</MudText>
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@DeliveryNoteTexts.Source(header.OrderId is not null)</MudChip>
+            @if (header.IsCancelled)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Error">@DeliveryNoteTexts.Cancelled</MudChip>
+            }
+            <MudSpacer />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print" Href="@SalePriceScreen.PrintAddress(header.Id)">Fişi yazdır</MudButton>
+        </MudStack>
+        @if (header.IsCancelled)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-2">Bu fişin hareketi geri alındı@(shown.CancelledAt is { } when ? $" ({OperationTexts.Time(when)})" : string.Empty); mal stoğa döndü.</MudAlert>
+        }
+
+        <MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Müşteri</MudText><MudText>@header.PartyName <span class="mud-text-secondary">@header.PartyCode</span></MudText></MudItem>
+                <MudItem xs="6" sm="4"><MudText Typo="Typo.caption">Tarih</MudText><MudText>@OperationTexts.Time(header.CreatedAt)</MudText></MudItem>
+                <MudItem xs="6" sm="4"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@shown.BranchName</MudText></MudItem>
+                @if (header.OrderCode is { } order)
+                {
+                    <MudItem xs="12" sm="4">
+                        <MudText Typo="Typo.caption">Sipariş</MudText>
+                        @if (auth.User.HasPermission(InventoryPermissions.ReservationsView))
+                        {
+                            <MudText><MudLink Href="@($"/siparisler/{header.OrderId}")">@order</MudLink></MudText>
+                        }
+                        else
+                        {
+                            <MudText>@order</MudText>
+                        }
+                    </MudItem>
+                }
+                <MudItem xs="6" sm="4"><MudText Typo="Typo.caption">Teslim alan</MudText><MudText>@(header.ReceivedBy ?? "—")</MudText></MudItem>
+                <MudItem xs="6" sm="4"><MudText Typo="Typo.caption">Teslim eden</MudText><MudText>@(header.CreatedByName ?? "—")</MudText></MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        @{
+            var prices = auth.User.HasPermission(InventoryPermissions.PriceView);
+        }
+        <MudTable Items="shown.Lines" Dense="true" T="DeliveryNoteLine" Breakpoint="Breakpoint.Sm" Class="mb-3">
+            <HeaderContent>
+                <MudTh>Ürün</MudTh>
+                <MudTh>Marka</MudTh>
+                <MudTh>Miktar</MudTh>
+                @if (prices)
+                {
+                    <MudTh>Birim fiyat</MudTh>
+                }
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span><div>@context.Name</div></div></MudTd>
+                <MudTd DataLabel="Marka">@context.BrandName</MudTd>
+                <MudTd DataLabel="Miktar"><b>@SalePriceScreen.QuantityText(context)</b></MudTd>
+                @if (prices)
+                {
+                    <MudTd DataLabel="Birim fiyat">
+                        <div class="cell-value">
+                            @(context.HasMixedPrices ? "Farklı fiyatlar" : context.UnitPrice is null ? "—" : $"{SalePriceScreen.PriceText(context.UnitPrice, context.Currency)} / {context.BaseUnitName}")
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PriceChange"
+                                       OnClick="() => PriceAsync(context)">@(header.IsCancelled ? "Fiyat geçmişi" : "Fiyatı düzelt")</MudButton>
+                        </div>
+                    </MudTd>
+                }
+            </RowTemplate>
+        </MudTable>
+    </AuthorizeView>
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private DeliveryNoteDetail? detail;
+    private string? error;
+    private LiveRefresher? live;
+
+    // Its movement was reversed or a price of it corrected, here or on another device.
+    protected override void OnInitialized() =>
+        live = new LiveRefresher(Live, [LiveTopic.Stock],
+            s => detail is { } shown && LiveMatch.Concerns(s, shown.Header.BranchId) && LiveMatch.TouchesAny(s, shown.Lines.Select(l => l.ProductId)),
+            () => InvokeAsync(ReloadSilentlyAsync));
+
+    public void Dispose() => live?.Dispose();
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await Notes.GetAsync(Id);
+        detail = result.Value;
+        error = result.Succeeded ? null : result.ErrorText;
+    }
+
+    /// <summary>The live read: the slip is replaced when the new one is in; a failed read keeps what is shown.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        var shown = Id;
+        var result = await Notes.GetAsync(shown);
+        if (result.Succeeded && shown == Id)
+        {
+            (detail, error) = (result.Value, null);
+            StateHasChanged();
+        }
+    }
+
+    private async Task PriceAsync(DeliveryNoteLine line)
+    {
+        if (await SalePriceDialog.ShowAsync(Dialogs, detail!.Header.MovementId, line.ProductId, line.InternalCode))
+        {
+            await LoadAsync();
+        }
+    }
+}

@@ -7,7 +7,7 @@ namespace Otomasyon.Web.Ui.Operations;
 /// One line of a stock operation form as the user fills it (issue 11). <see cref="ToLine"/> writes only the fields the
 /// operation takes (the API refuses the others), so one model serves every screen.
 /// </summary>
-public sealed class OperationLineModel
+public sealed class OperationLineModel : IPricedLine
 {
     private int version;
 
@@ -51,6 +51,13 @@ public sealed class OperationLineModel
 
     public LastSalePrice? LastPrice { get; set; }
 
+    public string PriceUnit => UnitName(UnitId);
+
+    /// <summary>"125,00 TL / adet · 03.11.2026".</summary>
+    public string? LastPriceText => LastPrice is { } last
+        ? $"{SalePriceScreen.PriceText(last.UnitPrice, last.Currency)} / {UnitName(last.UnitId)} · {OperationTexts.Date(last.Date)}"
+        : null;
+
     /// <summary>The line's last price reads: a changed customer or product drops an answer still on its way (review 11, M2).</summary>
     public LatestRead PriceRead { get; } = new();
 
@@ -78,21 +85,17 @@ public sealed class OperationLineModel
     {
         var productId = Product?.ProductId ?? Guid.Empty;
         var quantity = Quantity ?? 0;
-        var priced = mayPrice && UnitPrice is not null;
-        var price = priced ? UnitPrice : null;
-        var currency = priced ? Currency : null;
-        var rate = priced && Currency != OperationTexts.DefaultCurrency ? Rate : null;
         var tracked = Product?.TracksStorageCondition == true;
         var lot = Product?.AllowsLotNumber == true && !string.IsNullOrWhiteSpace(LotNo) ? LotNo.Trim() : null;
         DateOnly? receipt = ReceiptDate is { } date ? DateOnly.FromDateTime(date) : null;
         var chosenSource = ChooseBin ? FromBin?.Id : null;
         return kind switch
         {
-            StockOperationKind.Entry => new OperationLine(productId, quantity, UnitId, ToBinId: ToBin?.Id, ToConditionId: tracked ? ToConditionId : null,
-                LotNo: lot, ReceiptDate: receipt, UnitPrice: price, Currency: currency, Rate: rate),
+            StockOperationKind.Entry => Priced(new OperationLine(productId, quantity, UnitId, ToBinId: ToBin?.Id, ToConditionId: tracked ? ToConditionId : null,
+                LotNo: lot, ReceiptDate: receipt), mayPrice),
             StockOperationKind.Adjustment => new OperationLine(productId, quantity, UnitId, ToBinId: ToBin?.Id, ToConditionId: tracked ? ToConditionId : null,
                 LotNo: lot, ReceiptDate: receipt),
-            StockOperationKind.Sale => new OperationLine(productId, quantity, UnitId, FromBinId: chosenSource, UnitPrice: price, Currency: currency, Rate: rate),
+            StockOperationKind.Sale => Priced(new OperationLine(productId, quantity, UnitId, FromBinId: chosenSource), mayPrice),
             StockOperationKind.Waste or StockOperationKind.InternalUse => new OperationLine(productId, quantity, UnitId, FromBinId: chosenSource),
             StockOperationKind.Damage => new OperationLine(productId, quantity, UnitId, FromBinId: FromBin?.Id, FromBatchId: FromBatchId, FromConditionId: FromConditionId),
             StockOperationKind.Move or StockOperationKind.Correction => new OperationLine(productId, quantity, UnitId,
@@ -109,10 +112,34 @@ public sealed class OperationLineModel
     /// A line of a reservation or an order (Müşteri için ayır, Yeni sipariş, Ürün ekle): the price agreed for a user who may
     /// write one, and the shelf only when one was chosen (an order names none).
     /// </summary>
-    public OperationLine ToOrderLine(bool mayPrice)
+    public OperationLine ToOrderLine(bool mayPrice) =>
+        Priced(new OperationLine(Product?.ProductId ?? Guid.Empty, Quantity ?? 0, UnitId, FromBinId: ChooseBin ? FromBin?.Id : null), mayPrice);
+
+    /// <summary>
+    /// The line with the price typed, for a user who may write one: one rule for Stok Giriş, Stok Çıkış, Hızlı İşlem and the
+    /// orders. An empty price writes nothing, a lira price no rate.
+    /// </summary>
+    public OperationLine Priced(OperationLine written, bool mayPrice) => !mayPrice || UnitPrice is null
+        ? written
+        : written with { UnitPrice = UnitPrice, Currency = Currency, Rate = Currency == OperationTexts.DefaultCurrency ? null : Rate };
+
+    /// <summary>
+    /// Reads "Son satış" for the customer; without one there is nothing to ask. An answer for an older customer or product is
+    /// dropped, so the hint always names the customer on the form (review 11, M2). For a user who may see prices only.
+    /// </summary>
+    public async Task ReadLastPriceAsync(IStockOperationsClient operations, Guid? customerId)
     {
-        var priced = mayPrice && UnitPrice is not null;
-        return new(Product?.ProductId ?? Guid.Empty, Quantity ?? 0, UnitId, FromBinId: ChooseBin ? FromBin?.Id : null,
-            UnitPrice: priced ? UnitPrice : null, Currency: priced ? Currency : null, Rate: priced && Currency != OperationTexts.DefaultCurrency ? Rate : null);
+        var asked = PriceRead.Start();
+        LastPrice = null;
+        if (customerId is not { } customer || Product is not { } product)
+        {
+            return;
+        }
+
+        var result = await operations.GetLastSalePriceAsync(customer, product.ProductId);
+        if (PriceRead.IsLatest(asked))
+        {
+            LastPrice = result.Value?.Price;
+        }
     }
 }

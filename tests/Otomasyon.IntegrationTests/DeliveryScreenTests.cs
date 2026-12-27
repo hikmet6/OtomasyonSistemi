@@ -1,0 +1,307 @@
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Pages.Deliveries;
+using Otomasyon.Web.Ui.Pages.Movements;
+using Otomasyon.Web.Ui.Pages.Orders;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// What the delivery, slip and price screens decide without a server (T2-04, K15 to K17, K20, K21, K25), and the pages and
+/// dialogs drawn: a delivery asks for no price, a slip on paper shows none, a price is offered only to who may see it.
+/// </summary>
+public sealed class DeliveryScreenTests
+{
+    private static readonly Guid Branch = Guid.NewGuid();
+    private static readonly Guid Movement = Guid.NewGuid();
+    private static readonly Guid NoteId = Guid.NewGuid();
+
+    private static OrderLine Line(string code, decimal quantity, decimal delivered = 0, decimal reserved = 0, decimal outgoing = 0, decimal allocated = 0, decimal free = 0) =>
+        new(Guid.NewGuid(), code, "D " + code, Guid.NewGuid(), "Adet", 0, delivered, 0, reserved + outgoing, null, null)
+        {
+            Quantity = quantity, InOutgoing = outgoing, Allocated = allocated, Free = free,
+        };
+
+    private static OrderDetail Order(CustomerOrderType type, params OrderLine[] lines) => new(
+        new OrderListItem(Guid.NewGuid(), "MS-000042", type, DocumentKind.CustomerOrder, Branch, "DEPO", Guid.NewGuid(), "C-1", "Çelik Makina",
+            DateTimeOffset.UnixEpoch, null, false, true, lines.Length, null) { Version = [7] }, lines);
+
+    private static DeliveryNoteDetail Note(bool cancelled = false, string? receivedBy = null, bool ofOrder = true, decimal? price = null) => new(
+        new DeliveryNoteItem(NoteId, "TF-000012", Branch, "DEPO", Guid.NewGuid(), "C-1", "Çelik Makina", ofOrder ? Guid.NewGuid() : null, ofOrder ? "MS-000042" : null, Movement,
+            receivedBy, new DateTimeOffset(2026, 12, 26, 9, 0, 0, TimeSpan.Zero), "Ayşe Yılmaz", cancelled, 1),
+        "Merkez Depo", cancelled ? DateTimeOffset.UnixEpoch : null,
+        [new DeliveryNoteLine(Guid.NewGuid(), "RLM-1", "6205 ZZ", "Sabit bilyalı rulman", "SKF", 24, "Adet", 2, "Koli") { UnitPrice = price, Currency = price is null ? null : "TRY" }]);
+
+    [Fact]
+    public void A_delivery_starts_with_what_is_ready_and_a_shelf_row_carries_its_shelf()
+    {
+        var (ready, notPicked, done) = (Line("A", 10, delivered: 2, reserved: 1, outgoing: 3), Line("B", 5, allocated: 3, free: 1), Line("C", 4, delivered: 4));
+        var order = Order(CustomerOrderType.Order, ready, notPicked, done);
+
+        var rows = DeliverRow.For(order);
+        var row = Assert.Single(rows);
+        Assert.Equal((ready.ProductId, 4m, false), (row.Line.ProductId, row.Quantity, row.FromShelf));
+
+        // "Raftan ver": what the order still takes beyond what is ready, as far as it is there.
+        Assert.Equal((4m, 5m, 0m), (DeliverRow.LeftOnShelves(ready), DeliverRow.LeftOnShelves(notPicked), DeliverRow.LeftOnShelves(done)));
+        var shelf = new DeliverRow(notPicked, fromShelf: true);
+        Assert.Equal(4m, shelf.Quantity);
+        Assert.Equal("Raf seçin.", shelf.Problem);
+        shelf.Bin = new BinInfo(Guid.NewGuid(), Branch, "DEPO", BinKind.Shelf, "AA01", null, true, true);
+        Assert.Null(shelf.Problem);
+
+        row.Quantity = 3;
+        Assert.Equal(
+            [new DeliverLine(ready.ProductId, 3), new DeliverLine(notPicked.ProductId, 4) { FromBinId = shelf.Bin.Id }],
+            DeliverRow.Lines([row, shelf], all: false));
+        Assert.Equal(4m, DeliverRow.Lines([row, shelf], all: true)[0].Quantity); // all that was shown as ready
+    }
+
+    [Fact]
+    public void An_order_nothing_was_picked_for_starts_with_its_shelf_rows_and_a_reservation_never_has_any()
+    {
+        Assert.Equal([(true, 3m)], DeliverRow.For(Order(CustomerOrderType.Order, Line("A", 5, allocated: 3))).Select(r => (r.FromShelf, r.Quantity ?? 0)));
+        Assert.Empty(DeliverRow.For(Order(CustomerOrderType.Reservation, Line("A", 5, allocated: 3))));
+        Assert.False(DeliverRow.MayTakeFromShelf(Order(CustomerOrderType.Reservation), Line("A", 5)));
+        Assert.True(DeliverRow.MayTakeFromShelf(Order(CustomerOrderType.Order), Line("A", 5)));
+        Assert.False(DeliverRow.MayTakeFromShelf(Order(CustomerOrderType.Order), Line("A", 5, delivered: 5)));
+    }
+
+    [Fact]
+    public void Only_changed_document_prices_go_and_who_may_write_which_follows_the_permissions()
+    {
+        var (priced, empty, untouched) = (Line("A", 1) with { UnitPrice = 120, Currency = "TRY" }, Line("B", 1), Line("C", 1) with { UnitPrice = 5, Currency = "EUR", Rate = 40 });
+        List<OrderPriceRow> rows = [new(priced), new(empty), new(untouched)];
+        Assert.DoesNotContain(rows, r => r.Changed);
+
+        (rows[0].UnitPrice, rows[1].UnitPrice, rows[1].Currency, rows[1].Rate) = (null, 7.5m, "USD", 42);
+        var request = OrderPriceRow.Request(Order(CustomerOrderType.Order, priced, empty, untouched), rows);
+
+        Assert.Equal([7], request.Version);
+        Assert.Equal([new OrderPrice(priced.ProductId, null), new OrderPrice(empty.ProductId, 7.5m, "USD", 42)], request.Lines);
+
+        Assert.True(rows[0].MayWrite(mayFill: false, mayChange: true));
+        Assert.False(rows[0].MayWrite(mayFill: true, mayChange: false));
+        Assert.True(rows[1].MayWrite(mayFill: true, mayChange: false));
+        Assert.False(rows[1].MayWrite(mayFill: false, mayChange: true));
+    }
+
+    [Fact]
+    public void The_price_of_a_written_sale_opens_in_the_unit_it_was_sold_in()
+    {
+        var box = new ProductFormUnit(Guid.NewGuid(), "Koli", 12);
+        var piece = new ProductFormUnit(Guid.NewGuid(), "Adet", 1);
+        SalePriceDetail Sale(decimal? price, int sequence, params SaleWrittenPrice[] written) =>
+            new(Movement, Guid.NewGuid(), "RLM-1", "6205", 24, "Adet", price, price is null ? null : "TRY", null, sequence, true, written, [], [piece, box]);
+
+        Assert.Equal((1000m, box.UnitId), SalePriceScreen.Start(Sale(83.3333m, 0, new SaleWrittenPrice(1000, "TRY", null, "Koli", 24))));
+        Assert.Equal((1200m, box.UnitId), SalePriceScreen.Start(Sale(100, 1, new SaleWrittenPrice(1000, "TRY", null, "Koli", 24)))); // corrected since
+        Assert.Equal((1000m, box.UnitId), SalePriceScreen.Start(Sale(83.3333m, 1, new SaleWrittenPrice(null, null, null, "Koli", 24)))); // the rounding of the base price is not shown
+        Assert.Equal((12.5m, (Guid?)null), SalePriceScreen.Start(Sale(12.5m, 0, new SaleWrittenPrice(12.5m, "TRY", null, "Adet", 24))));
+        Assert.Equal((null, (Guid?)null), SalePriceScreen.Start(Sale(null, 0, new SaleWrittenPrice(10, "TRY", null, "Adet", 12), new SaleWrittenPrice(110, "TRY", null, "Koli", 12))));
+    }
+
+    [Fact]
+    public void A_sale_line_takes_its_price_the_same_way_on_both_sale_screens()
+    {
+        var line = new OperationLineModel { Quantity = 2, UnitPrice = 10, Currency = "EUR", Rate = 48 };
+        var plain = new OperationLine(Guid.NewGuid(), 2);
+
+        Assert.Equal((10m, "EUR", 48m), Of(line.Priced(plain, mayPrice: true)));
+        Assert.Equal(((decimal?)null, (string?)null, (decimal?)null), Of(line.Priced(plain, mayPrice: false)));
+        Assert.Equal((10m, "EUR", 48m), Of(line.ToLine(StockOperationKind.Sale, mayPrice: true)));
+        line.Currency = "TRY";
+        Assert.Null(line.Priced(plain, mayPrice: true).Rate);
+        line.UnitPrice = null;
+        Assert.Equal(plain, line.Priced(plain, mayPrice: true)); // it may stay empty
+
+        static (decimal?, string?, decimal?) Of(OperationLine written) => (written.UnitPrice, written.Currency, written.Rate);
+    }
+
+    [Fact]
+    public async Task The_last_sale_price_is_asked_only_for_a_customer_and_an_older_answer_is_dropped()
+    {
+        var asked = new List<TaskCompletionSource<object>>();
+        var operations = Fake.Of<IStockOperationsClient>((_, _) =>
+        {
+            asked.Add(new TaskCompletionSource<object>());
+            return asked[^1].Task;
+        });
+        var line = new OperationLineModel { Product = new ProductStockForm(Guid.NewGuid(), "RLM-1", "6205", true, Guid.NewGuid(), "Adet", false, [], false, false) };
+        static object Price(decimal price) => ApiResult<LastSalePriceResult>.Success(new LastSalePriceResult(new LastSalePrice(price, "TRY", null, null, default, 1)));
+
+        await line.ReadLastPriceAsync(operations, null);
+        Assert.Empty(asked);
+
+        var first = line.ReadLastPriceAsync(operations, Guid.NewGuid());
+        var second = line.ReadLastPriceAsync(operations, Guid.NewGuid());
+        asked[1].SetResult(Price(20));
+        asked[0].SetResult(Price(10));
+        await Task.WhenAll(first, second);
+        Assert.Equal(20m, line.LastPrice?.UnitPrice);
+
+        await line.ReadLastPriceAsync(operations, null); // the customer was cleared
+        Assert.Null(line.LastPrice);
+    }
+
+    [Fact]
+    public void The_queries_name_only_the_filters_that_are_set()
+    {
+        var party = Guid.NewGuid();
+        Assert.Equal("skip=0&take=50", new DeliveryNoteQuery().ToQueryString());
+        Assert.Equal($"skip=50&take=50&branchId={Branch}&partyId={party}&source=counter&q=TF-12&from=2026-12-01&to=2026-12-31",
+            new DeliveryNoteQuery(Branch, party, DeliveryNoteSource.Counter, " TF-12 ", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), 50).ToQueryString());
+        Assert.Equal("skip=0&take=50&includeReserved=true&q=MS-1", new OutgoingQuery(IncludeReserved: true, Code: "MS-1").ToQueryString());
+    }
+
+    [Fact]
+    public void A_price_entry_of_the_history_says_so_with_or_without_the_price()
+    {
+        var entry = new OrderHistoryEntry(OrderEventKind.HeaderChanged, DateTimeOffset.UnixEpoch, "Ayşe", Guid.NewGuid(), "RLM-1", "6205", null, null, null, "Fiyat: 120,00 TL → 130,00 TL");
+
+        Assert.Equal("6205: Fiyat: 120,00 TL → 130,00 TL", OrderScreen.HistoryText(entry));
+        Assert.Equal("6205: fiyat değişti", OrderScreen.HistoryText(entry with { Note = null })); // a user without the price permission
+        Assert.Equal("Bilgiler değişti", OrderScreen.HistoryText(entry with { ProductId = null, InternalCode = null, Designation = null, Note = null }));
+    }
+
+    [Fact]
+    public async Task The_slip_on_paper_shows_no_price_and_says_when_it_is_cancelled()
+    {
+        var paper = await PaperAsync(Note(price: 987.65m, receivedBy: "Mehmet Usta"));
+        Assert.All(["TF-000012", "26.12.2026", "Merkez Depo", "Çelik Makina", "MS-000042", "RLM-1", "6205 ZZ", "SKF", "2 Koli", "24 Adet", "Mehmet Usta", "Teslim alan", "Teslim eden", "Ayşe Yılmaz", "İmza"],
+            text => Assert.Contains(text, paper, StringComparison.Ordinal));
+        Assert.All(["987", "Fiyat", "İPTAL"], text => Assert.DoesNotContain(text, paper, StringComparison.Ordinal));
+
+        Assert.Contains(">İPTAL<", await PaperAsync(Note(cancelled: true)), StringComparison.Ordinal);
+        Assert.DoesNotContain("Sipariş", await PaperAsync(Note(ofOrder: false)), StringComparison.Ordinal);
+
+        static async Task<string> PaperAsync(DeliveryNoteDetail note)
+        {
+            await using var screen = ComponentRenderer.Create(services =>
+                services.AddSingleton(Fake.Of<IDeliveryNotesClient>((_, _) => Task.FromResult<object>(ApiResult<DeliveryNoteDetail>.Success(note)))));
+            return await screen.HtmlAsync(await screen.ShowAsync<DeliveryNotePrintPage>(new() { [nameof(DeliveryNotePrintPage.Id)] = NoteId }));
+        }
+    }
+
+    [Fact]
+    public async Task The_slip_on_the_screen_offers_the_price_only_to_who_may_see_prices()
+    {
+        var seller = await PageAsync(Note(price: 987.65m), InventoryPermissions.PriceView);
+        Assert.All(["987,65 TL", "Fiyatı düzelt", "Fişi yazdır", $"/teslim-fisleri/{NoteId}/yazdir"], text => Assert.Contains(text, seller, StringComparison.Ordinal));
+
+        var warehouse = await PageAsync(Note());
+        Assert.All(["Fiyat", "düzelt"], text => Assert.DoesNotContain(text, warehouse, StringComparison.Ordinal));
+        Assert.Contains("İptal edildi", await PageAsync(Note(cancelled: true)), StringComparison.Ordinal);
+
+        static async Task<string> PageAsync(DeliveryNoteDetail note, params string[] permissions)
+        {
+            await using var screen = ComponentRenderer.CreateFor([DeliveryNotePermissions.View, .. permissions], services =>
+                services.AddSingleton(Fake.Of<IDeliveryNotesClient>((_, _) => Task.FromResult<object>(ApiResult<DeliveryNoteDetail>.Success(note)))));
+            return await screen.HtmlAsync(await screen.ShowAsync<DeliveryNotePage>(new() { [nameof(DeliveryNotePage.Id)] = NoteId }));
+        }
+    }
+
+    [Fact]
+    public async Task The_delivery_window_asks_who_took_the_goods_and_never_a_price()
+    {
+        var html = await DialogAsync<DeliverOrderDialog>(
+            Order(CustomerOrderType.Order, Line("A", 5, outgoing: 3) with { UnitPrice = 120, Currency = "TRY" }), InventoryPermissions.PriceView);
+
+        Assert.All(["Teslim alan", "Gidecekler'den", "Raftan ver"], text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.All(["Birim fiyat", "Para birimi"], text => Assert.DoesNotContain(text, html, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_price_window_warns_that_a_written_sale_keeps_its_price()
+    {
+        var html = await DialogAsync<OrderPricesDialog>(Order(CustomerOrderType.Order, Line("A", 5)), InventoryPermissions.PriceView, InventoryPermissions.ReservationsCreate);
+
+        Assert.Contains("Yazılmış satışın fiyatı teslim fişinden ya da Hareket Geçmişi'nden düzeltilir.", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_order_page_tells_the_areas_apart_and_lists_its_slips()
+    {
+        var order = Order(CustomerOrderType.Order, Line("A", 10, reserved: 2, outgoing: 3, allocated: 1)) with { DeliveryNotes = [Note(cancelled: true, receivedBy: "Mehmet Usta").Header] };
+        await using var screen = ComponentRenderer.CreateFor(
+            [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver, InventoryPermissions.ReservationsCreate, InventoryPermissions.PriceView, PickListPermissions.Execute, DeliveryNotePermissions.View],
+            services =>
+            {
+                services.AddSingleton(Fake.Of<IOrdersClient>((_, _) => Task.FromResult<object>(ApiResult<OrderDetail>.Success(order))));
+                services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(
+                    ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["okunamadı"]))));
+                services.AddSingleton(Fake.Of<IPickingClient>((name, _) => throw new NotSupportedException(name)));
+            });
+
+        var html = await screen.HtmlAsync(await screen.ShowAsync<OrderDetailPage>(new() { [nameof(OrderDetailPage.Id)] = order.Header.Id }));
+
+        Assert.All(["Ayrılanlar", "Gidecekler", "Toplama listesi aç", "Teslim et", "Fiyat düzenle", "Teslim fişleri", "TF-000012", "Mehmet Usta", "İptal edildi"],
+            text => Assert.Contains(text, html, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Gidecekler_offers_the_delivery_only_to_who_may_deliver()
+    {
+        var waiting = new OutgoingOrder(Guid.NewGuid(), "MS-000042", CustomerOrderType.Order, Branch, "DEPO", Guid.NewGuid(), "Çelik Makina", OrderPriority.Urgent, null, 3, 2,
+            [new OutgoingLine(Guid.NewGuid(), "RLM-1", "6205 ZZ", "Adet", 3, 2)]);
+
+        var seller = await PageAsync(InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver);
+        Assert.All(["MS-000042", "Çelik Makina", "6205 ZZ", "3 Adet", "Acil", "Teslim et"], text => Assert.Contains(text, seller, StringComparison.Ordinal));
+        Assert.DoesNotContain("Teslim et", await PageAsync(InventoryPermissions.ReservationsView), StringComparison.Ordinal);
+
+        async Task<string> PageAsync(params string[] permissions)
+        {
+            await using var screen = ComponentRenderer.CreateFor(permissions, services =>
+            {
+                services.AddSingleton(Fake.Of<IOrdersClient>((_, _) => Task.FromResult<object>(ApiResult<OutgoingOrderPage>.Success(new OutgoingOrderPage(1, [waiting])))));
+                services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["okunamadı"]))));
+                services.AddSingleton(Fake.Of<Otomasyon.Web.Ui.Parties.IPartiesClient>((name, _) => throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<Otomasyon.Web.Ui.Excel.IExcelClient>((name, _) => throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<Otomasyon.Web.Ui.Excel.IFileDownloader>((name, _) => throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<Otomasyon.Modules.Identity.Contracts.CurrentDeviceResponse>.Failed(["okunamadı"]))));
+            });
+            return await screen.HtmlAsync(await screen.ShowAsync<OutgoingPage>([]));
+        }
+    }
+
+    [Fact]
+    public async Task The_window_of_a_written_price_shows_its_history_and_the_box_only_to_who_may_write()
+    {
+        SalePriceDetail Sale(bool canWrite) => new(Movement, Guid.NewGuid(), "RLM-1", "6205", 24, "Adet", 9, "TRY", null, 1, canWrite, [new SaleWrittenPrice(10, "TRY", null, "Adet", 24)],
+            [new SalePriceChange(1, 9, "TRY", null, 10, "TRY", null, "iskonto", DateTimeOffset.UnixEpoch, "Ayşe")], [new ProductFormUnit(Guid.NewGuid(), "Adet", 1)]);
+
+        var writer = await WindowAsync(Sale(canWrite: true));
+        Assert.All(["Geçerli fiyat", "9,00 TL", "10,00 TL", "Ayşe", "iskonto", "Yeni fiyat (1 Adet)", "Fiyatı kaydet"], text => Assert.Contains(text, writer, StringComparison.Ordinal));
+        var reader = await WindowAsync(Sale(canWrite: false));
+        Assert.Contains("iskonto", reader, StringComparison.Ordinal);
+        Assert.All(["Yeni fiyat", "Fiyatı kaydet"], text => Assert.DoesNotContain(text, reader, StringComparison.Ordinal));
+
+        static async Task<string> WindowAsync(SalePriceDetail sale)
+        {
+            await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.PriceView], services =>
+                services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(ApiResult<SalePriceDetail>.Success(sale)))));
+            var root = await screen.ShowAsync<MudDialogProvider>([]);
+            await screen.RunAsync(() => screen.Service<IDialogService>().ShowAsync<SalePriceDialog>("Pencere",
+                new DialogParameters { [nameof(SalePriceDialog.MovementId)] = sale.MovementId, [nameof(SalePriceDialog.ProductId)] = sale.ProductId }));
+            return await screen.HtmlAsync(root);
+        }
+    }
+
+    private static async Task<string> DialogAsync<TDialog>(OrderDetail order, params string[] permissions) where TDialog : Microsoft.AspNetCore.Components.IComponent
+    {
+        await using var screen = ComponentRenderer.CreateFor(permissions, services =>
+        {
+            services.AddSingleton(Fake.Of<IOrdersClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => throw new NotSupportedException(name)));
+        });
+        var root = await screen.ShowAsync<MudDialogProvider>([]);
+        await screen.RunAsync(() => screen.Service<IDialogService>().ShowAsync<TDialog>("Pencere", new DialogParameters { ["Order"] = order }));
+        return await screen.HtmlAsync(root);
+    }
+}

@@ -1,0 +1,258 @@
+@page "/teslim-fisleri"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + DeliveryNotePermissions.View)]
+@inject IDeliveryNotesClient Notes
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Teslim Fişleri (T2-04, K21): the slip of every delivery of an order and of every sale at the counter, the newest first. *@
+<PageTitle>@DeliveryTexts.Slips</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+    <MudText Typo="Typo.h4">@DeliveryTexts.Slips</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="teslim-fisleri" Permission="@DeliveryNotePermissions.Export" Query="ExportQuery" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="6" md="3">
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+            @foreach (var branch in branches)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync" />
+    </MudItem>
+    <MudItem xs="12" sm="4" md="2">
+        <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Fiş ya da sipariş no" Placeholder="TF- ya da MS-" Clearable="true"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+    </MudItem>
+    <MudItem xs="6" sm="4" md="2">
+        <MudDatePicker Date="from" DateChanged="FromChangedAsync" Label="Başlangıç" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    <MudItem xs="6" sm="4" md="2">
+        <MudDatePicker Date="to" DateChanged="ToChangedAsync" Label="Bitiş" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+</MudGrid>
+
+<MudChipSet T="DeliveryNoteSource" SelectedValue="source" SelectedValueChanged="SourceChangedAsync" SelectionMode="SelectionMode.SingleSelection"
+            CheckMark="false" Class="mb-2">
+    <MudChip T="DeliveryNoteSource" Value="DeliveryNoteSource.All" Color="Color.Primary" Class="search-facet">Tümü</MudChip>
+    <MudChip T="DeliveryNoteSource" Value="DeliveryNoteSource.Order" Class="search-facet">@DeliveryNoteTexts.OfOrder</MudChip>
+    <MudChip T="DeliveryNoteSource" Value="DeliveryNoteSource.Counter" Class="search-facet">@DeliveryNoteTexts.Counter</MudChip>
+</MudChipSet>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+
+<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+<MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="DeliveryNoteItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+          OnRowClick="args => Navigation.NavigateTo(SalePriceScreen.SlipAddress(args.Item!.Id))" RowClass="search-stock">
+    <HeaderContent>
+        <MudTh>Fiş</MudTh>
+        <MudTh>Tarih</MudTh>
+        <MudTh>Müşteri</MudTh>
+        <MudTh>Tür</MudTh>
+        <MudTh>Lokasyon</MudTh>
+        <MudTh>Ürün sayısı</MudTh>
+        <MudTh>Teslim alan</MudTh>
+        <MudTh>Teslim eden</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Fiş">
+            <div class="cell-value">
+                <b class="doc-code">@context.Code</b>
+                @if (context.IsCancelled)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">@DeliveryNoteTexts.Cancelled</MudChip>
+                }
+            </div>
+        </MudTd>
+        <MudTd DataLabel="Tarih">@OperationTexts.Time(context.CreatedAt)</MudTd>
+        <MudTd DataLabel="Müşteri"><div class="cell-value">@context.PartyName <span class="mud-text-secondary doc-code">@context.PartyCode</span></div></MudTd>
+        <MudTd DataLabel="Tür"><div class="cell-value">@DeliveryNoteTexts.Source(context.OrderId is not null) <span class="doc-code">@context.OrderCode</span></div></MudTd>
+        <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+        <MudTd DataLabel="Ürün sayısı">@context.ProductCount</MudTd>
+        <MudTd DataLabel="Teslim alan"><div class="cell-value">@(context.ReceivedBy ?? "—")</div></MudTd>
+        <MudTd DataLabel="Teslim eden"><div class="cell-value">@(context.CreatedByName ?? "—")</div></MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>Bu süzgece uyan teslim fişi yok. Fiş, teslim ya da satış kaydedilince kendiliğinden oluşur.</MudText>
+    </NoRecordsContent>
+</MudTable>
+@if (items.Count < total)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+}
+
+@code {
+    private const int PageSize = 50;
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private PartyListItem? customer;
+    private string? code;
+    private DateTime? from;
+    private DateTime? to;
+    private DeliveryNoteSource source;
+    private List<DeliveryNoteItem> items = [];
+    private int total;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
+    private LiveRefresher? live;
+
+    private DeliveryNoteQuery Query(int skip) => new(branchId, customer?.Id, source, code, Day(from), Day(to), skip, PageSize);
+
+    private static DateOnly? Day(DateTime? value) => value is { } day ? DateOnly.FromDateTime(day) : null;
+
+    private string? ExportQuery()
+    {
+        var query = Query(0);
+        return ExcelQuery.Of(("branchId", query.BranchId), ("partyId", query.PartyId), ("source", query.SourceName), ("q", code), ("from", query.From), ("to", query.To));
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A sale, a delivery or a reversal at the chosen location writes or cancels a slip.
+        live = new LiveRefresher(Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task CustomerChangedAsync(PartyListItem? value)
+    {
+        customer = value;
+        await LoadAsync();
+    }
+
+    private async Task CodeChangedAsync(string? value)
+    {
+        code = value;
+        await LoadAsync();
+    }
+
+    private async Task FromChangedAsync(DateTime? value)
+    {
+        from = value;
+        await LoadAsync();
+    }
+
+    private async Task ToChangedAsync(DateTime? value)
+    {
+        to = value;
+        await LoadAsync();
+    }
+
+    private async Task SourceChangedAsync(DeliveryNoteSource value)
+    {
+        source = value;
+        await LoadAsync();
+    }
+
+    /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        listChanged = false;
+        reload.Loading();
+        var page = await Notes.ListAsync(Query(0));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        error = page.Succeeded ? null : page.ErrorText;
+        items = [.. page.Value?.Items ?? []];
+        total = page.Value?.Total ?? 0;
+        ReadAgainIfAsked();
+    }
+
+    /// <summary>
+    /// The live read (ADR 0014): the first page is read again under the same filters and replaces the list when it is in (a
+    /// failed read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        switch (reload.Next(loading, items.Count))
+        {
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
+        }
+
+        var (mine, shown) = (generation, items.Count);
+        var page = await Notes.ListAsync(Query(0));
+        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
+        {
+            error = null;
+            items = [.. page.Value!.Items];
+            total = page.Value.Total;
+        }
+
+        StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        loading = true;
+        var page = await Notes.ListAsync(Query(items.Count));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            items.AddRange(page.Value!.Items);
+            total = page.Value.Total;
+        }
+        else
+        {
+            error = page.ErrorText;
+        }
+
+        ReadAgainIfAsked();
+    }
+}

@@ -24,6 +24,12 @@ internal sealed class HttpStockOperationsClient(HttpClient http) : IStockOperati
     public Task<ApiResult<LastSalePriceResult>> GetLastSalePriceAsync(Guid partyId, Guid productId, CancellationToken cancellationToken = default) =>
         api.GetAsync<LastSalePriceResult>($"api/stock/last-sale-price?partyId={partyId}&productId={productId}", cancellationToken);
 
+    public Task<ApiResult<SalePriceDetail>> GetSalePriceAsync(Guid movementId, Guid productId) =>
+        api.GetAsync<SalePriceDetail>($"api/stock/movements/{movementId}/sale-price/{productId}", notFound: "Satış bulunamadı.");
+
+    public Task<ApiResult<SalePriceDetail>> SetSalePriceAsync(Guid movementId, Guid productId, SetSalePriceRequest request) =>
+        api.SendAsync<SalePriceDetail>(HttpMethod.Post, $"api/stock/movements/{movementId}/sale-price/{productId}", request);
+
     public Task<ApiResult<IReadOnlyList<StockReasonInfo>>> GetReasonsAsync(StockReasonScope? scope, bool includeInactive = false)
     {
         var parts = new List<string>();

@@ -1,0 +1,214 @@
+@inject IStockOperationsClient Operations
+
+@* Fiyatı düzelt (T2-04, K25): the sale price of a product of a written sale or delivery as it stands, its history (who, when,
+   old, new, why), and a new price for whoever may write it now: an empty one with the price permission, a written one only
+   with Inventory.Price.Change. The movement stays as it is; the slips and the reports read the latest correction. *@
+<MudDialog>
+    <DialogContent>
+        @if (detail is null && loadError is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        @if (loadError is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@loadError</MudAlert>
+        }
+        @if (detail is { } shown)
+        {
+            <MudText Typo="Typo.body2"><b>@shown.Designation</b> <span class="mud-text-secondary">@shown.InternalCode</span> · @SearchNames.Number(shown.Quantity) @shown.BaseUnitName</MudText>
+            <MudText Typo="Typo.subtitle1" Class="mb-2">
+                Geçerli fiyat: <b>@(shown.UnitPrice is null ? "girilmedi" : SalePriceScreen.PriceText(shown.UnitPrice, shown.Currency))</b> (1 @shown.BaseUnitName)
+            </MudText>
+            @if (shown is { Sequence: 0, Written.Count: > 1 })
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+                    Bu satışta ürün farklı fiyatlarla yazıldı:
+                    @string.Join(", ", shown.Written.Select(w => $"{SalePriceScreen.PriceText(w.UnitPrice, w.Currency)} / {w.UnitName}")).
+                    Yazacağınız fiyat hepsinin yerine geçer.
+                </MudAlert>
+            }
+
+            @if (shown.History.Count > 0)
+            {
+                <MudSimpleTable Dense="true" Class="mb-3">
+                    <thead><tr><th>Zaman</th><th>Kim</th><th>Eski</th><th>Yeni</th><th>Not</th></tr></thead>
+                    <tbody>
+                        @foreach (var change in shown.History)
+                        {
+                            <tr>
+                                <td>@CountTexts.Moment(change.CreatedAt)</td>
+                                <td>@(change.CreatedByName ?? MovementTexts.None)</td>
+                                <td>@SalePriceScreen.PriceText(change.PreviousUnitPrice, change.PreviousCurrency)</td>
+                                <td>@SalePriceScreen.PriceText(change.UnitPrice, change.Currency)</td>
+                                <td>@change.Note</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+
+            @if (shown.CanWrite)
+            {
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="5">
+                        <MudNumericField T="decimal?" @bind-Value="unitPrice" Label="@($"Yeni fiyat (1 {UnitName(shown)})")" Min="0" HideSpinButtons="true"
+                                         Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Error="@(Field("unitPrice") is not null)" ErrorText="@Field("unitPrice")" Validation="@FieldMessage.Keep(() => Field("unitPrice"))" />
+                    </MudItem>
+                    @if (shown.Units.Count > 1)
+                    {
+                        <MudItem xs="6" sm="3">
+                            <MudSelect T="Guid?" ShrinkLabel="true" Value="unitId" ValueChanged="UnitChanged" Label="Birim" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter"
+                                       Error="@(Field("unitId") is not null)" ErrorText="@Field("unitId")">
+                                @foreach (var unit in shown.Units)
+                                {
+                                    <MudSelectItem T="Guid?" Value="@(unit == shown.Units[0] ? null : unit.UnitId)">@unit.Name</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                    }
+                    <MudItem xs="6" sm="4">
+                        <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+                            @foreach (var choice in OperationTexts.Currencies)
+                            {
+                                <MudSelectItem T="string" Value="@choice">@choice</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    @if (currency != OperationTexts.DefaultCurrency)
+                    {
+                        <MudItem xs="12" sm="4">
+                            <MudNumericField T="decimal?" @bind-Value="rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
+                                             Validation="@FieldMessage.Keep(() => Field("rate"))" />
+                        </MudItem>
+                    }
+                    <MudItem xs="12">
+                        <MudTextField T="string" @bind-Value="note" Label="Not (isteğe bağlı)" MaxLength="200" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Error="@(Field("note") is not null)" ErrorText="@Field("note")" />
+                    </MudItem>
+                </MudGrid>
+            }
+            else
+            {
+                <MudText Typo="Typo.caption" Class="d-block">
+                    @((shown.UnitPrice is not null || shown.Written.Count > 1) && !mayChange
+                        ? "Yazılmış fiyatı yalnız Satış Fiyatı › Değiştir yetkisi olan düzeltir."
+                        : "Bu satışın fiyatı değiştirilemez: geri alınmış ya da lokasyonunda işlem yetkiniz yok.")
+                </MudText>
+            }
+
+            @if (OperationTexts.OtherErrors(failure, boxes) is { Count: > 0 } others)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@string.Join(" ", others)</MudAlert>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Disabled="busy" OnClick="() => MudDialog.Cancel()">Kapat</MudButton>
+        @if (detail is { CanWrite: true })
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || unitPrice is null)" OnClick="SendAsync">Fiyatı kaydet</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public Guid MovementId { get; set; }
+
+    [Parameter, EditorRequired]
+    public Guid ProductId { get; set; }
+
+    private static readonly string[] boxes = ["unitPrice", "unitId", "rate", "note"];
+
+    private SalePriceDetail? detail;
+    private string? loadError;
+    private decimal? unitPrice;
+
+    /// <summary>The unit the price is for; null is the base unit.</summary>
+    private Guid? unitId;
+
+    private string currency = OperationTexts.DefaultCurrency;
+    private decimal? rate;
+    private string? note;
+    private ApiResult? failure;
+    private bool busy;
+    private bool mayChange;
+
+    /// <summary>Opens the window from a slip or a movement; true when a price was written.</summary>
+    public static async Task<bool> ShowAsync(IDialogService dialogs, Guid movementId, Guid productId, string internalCode)
+    {
+        var dialog = await dialogs.ShowAsync<SalePriceDialog>($"Satış fiyatı · {internalCode}",
+            new DialogParameters { [nameof(MovementId)] = movementId, [nameof(ProductId)] = productId },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        return await dialog.Result is { Canceled: false };
+    }
+
+    private string? Field(string name) => OperationTexts.FieldError(failure, name);
+
+    private string UnitName(SalePriceDetail sale) => sale.Units.FirstOrDefault(u => u.UnitId == unitId)?.Name ?? sale.BaseUnitName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        mayChange = (await AuthState).User.HasPermission(InventoryPermissions.PriceChange);
+        await LoadAsync(keepTyped: false);
+    }
+
+    private async Task LoadAsync(bool keepTyped)
+    {
+        var result = await Operations.GetSalePriceAsync(MovementId, ProductId);
+        detail = result.Value ?? detail;
+        loadError = result.Succeeded ? null : result.ErrorText;
+        if (!keepTyped && detail is { } shown)
+        {
+            (unitPrice, unitId) = SalePriceScreen.Start(shown);
+            currency = shown.Currency ?? OperationTexts.DefaultCurrency;
+            rate = shown.Rate;
+        }
+    }
+
+    /// <summary>A price nobody touched is shown in the unit chosen; a typed one stays as typed.</summary>
+    private void UnitChanged(Guid? value)
+    {
+        if (detail is { } shown && SalePriceScreen.InUnit(shown, unitId) == unitPrice)
+        {
+            unitPrice = SalePriceScreen.InUnit(shown, value);
+        }
+
+        unitId = value;
+    }
+
+    private async Task SendAsync()
+    {
+        if (busy || detail is not { } shown)
+        {
+            return;
+        }
+
+        busy = true;
+        failure = null;
+        var result = await Operations.SetSalePriceAsync(MovementId, ProductId, new SetSalePriceRequest(
+            shown.Sequence, unitPrice, unitId, currency, currency == OperationTexts.DefaultCurrency ? null : rate, string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+            if (result.Fields.ContainsKey("sequence"))
+            {
+                // Someone wrote the price meanwhile (409): show the price that stands now above, and leave what was typed in the boxes.
+                await LoadAsync(keepTyped: true);
+            }
+        }
+    }
+}

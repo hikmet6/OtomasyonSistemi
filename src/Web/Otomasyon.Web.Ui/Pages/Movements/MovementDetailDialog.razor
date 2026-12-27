@@ -90,7 +90,14 @@
                     }
                     @if (prices)
                     {
-                        <MudTd DataLabel="Satış fiyatı">@ReportTexts.Price(context.SalePrice)</MudTd>
+                        <MudTd DataLabel="Satış fiyatı">
+                            @ReportTexts.Price(context.SalePrice)
+                            @if ((MovementKind)context.Kind is MovementKind.Sale or MovementKind.Deliver)
+                            {
+                                @* Fiyat düzeltmesi (T2-04, K25): the sale's price of the product and its history. *@
+                                <MudIconButton Icon="@Icons.Material.Filled.PriceChange" Size="Size.Small" aria-label="Fiyatı düzelt" title="Fiyatı düzelt" OnClick="() => SalePriceAsync(context)" />
+                            }
+                        </MudTd>
                     }
                 </RowTemplate>
             </MudTable>
@@ -182,6 +189,15 @@
             new DialogParameters { ["BatchId"] = line.BatchId, ["BaseUnit"] = line.BaseUnit },
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
         if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync(detail!.Header.Id);
+        }
+    }
+
+    /// <summary>Opens the sale's price of the line's product (T2-04, K25); a written price reads the movement again.</summary>
+    private async Task SalePriceAsync(MovementLineRow line)
+    {
+        if (await SalePriceDialog.ShowAsync(Dialogs, line.MovementId, line.ProductId, line.InternalCode))
         {
             await LoadAsync(detail!.Header.Id);
         }

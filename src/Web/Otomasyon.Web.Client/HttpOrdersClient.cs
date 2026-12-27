@@ -27,6 +27,9 @@ internal sealed class HttpOrdersClient(HttpClient http) : IOrdersClient
     public Task<ApiResult<OrderOperationResult>> ChangeQuantitiesAsync(Guid id, ChangeOrderQuantitiesRequest request) =>
         api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/quantities", request);
 
+    public Task<ApiResult<OrderOperationResult>> ChangePricesAsync(Guid id, ChangeOrderPricesRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Put, $"api/orders/{id}/prices", request);
+
     public Task<ApiResult<OrderOperationResult>> CancelAsync(Guid id, CancelOrderRequest request) =>
         api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/cancel", request);
 
@@ -41,6 +44,9 @@ internal sealed class HttpOrdersClient(HttpClient http) : IOrdersClient
 
     public Task<ApiResult<OrderList>> ListAsync(OrderListQuery query, CancellationToken cancellationToken = default) =>
         api.GetAsync<OrderList>($"api/orders?{query.ToQueryString()}", cancellationToken);
+
+    public Task<ApiResult<OutgoingOrderPage>> ListOutgoingAsync(OutgoingQuery query, CancellationToken cancellationToken = default) =>
+        api.GetAsync<OutgoingOrderPage>($"api/orders/outgoing?{query.ToQueryString()}", cancellationToken);
 
     public Task<ApiResult<OrderSummary>> GetSummaryAsync(Guid? branchId) =>
         api.GetAsync<OrderSummary>(branchId is { } branch ? $"api/orders/summary?branchId={branch}" : "api/orders/summary");

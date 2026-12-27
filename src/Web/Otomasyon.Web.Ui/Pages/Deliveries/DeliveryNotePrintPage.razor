@@ -1,0 +1,62 @@
+@page "/teslim-fisleri/{Id:guid}/yazdir"
+@layout PrintLayout
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + DeliveryNotePermissions.View)]
+@inject IDeliveryNotesClient Notes
+
+@* The A4 delivery slip (T2-04, K21): what was given to whom, with a line to sign. Prices are never on it, whoever prints. *@
+<PageTitle>Teslim fişi @detail?.Header.Code</PageTitle>
+
+<A4Page BackHref="@SalePriceScreen.SlipAddress(Id)" BackText="Fişe dön" Ready="detail is not null" Error="@error">
+    @if (detail is { Header: var header } slip)
+    {
+        @if (header.IsCancelled)
+        {
+            <div class="slip-cancelled">İPTAL</div>
+        }
+        <h1>Teslim fişi @header.Code</h1>
+        <div class="a4-facts">
+            <div>Müşteri: <b>@header.PartyName</b> (@header.PartyCode)</div>
+            <div>Tarih: <b>@OperationTexts.Time(header.CreatedAt)</b></div>
+            <div>Lokasyon: <b>@slip.BranchName</b></div>
+            @if (header.OrderCode is { } order)
+            {
+                <div>Sipariş: <b>@order</b></div>
+            }
+        </div>
+        <table>
+            <thead>
+                <tr><th>İç kod</th><th>Ürün</th><th>Marka</th><th>Miktar</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var line in slip.Lines)
+                {
+                    <tr>
+                        <td class="a4-keep">@line.InternalCode</td>
+                        <td><b>@line.Designation</b> @line.Name</td>
+                        <td>@line.BrandName</td>
+                        <td class="a4-number">@SalePriceScreen.QuantityText(line)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <div class="slip-signs">
+            <div>Teslim eden<br /><b>@header.CreatedByName</b><div class="slip-sign">İmza</div></div>
+            <div>Teslim alan<br /><b>@header.ReceivedBy</b><div class="slip-sign">İmza</div></div>
+        </div>
+    }
+</A4Page>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private DeliveryNoteDetail? detail;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var result = await Notes.GetAsync(Id);
+        detail = result.Value;
+        error = result.Succeeded ? null : result.ErrorText;
+    }
+}

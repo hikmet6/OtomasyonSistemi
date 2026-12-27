@@ -1,0 +1,46 @@
+@* The optional sale price of a line (T2-03, T2-04 K21): of an order and its "Fiyat düzenle", of Stok Çıkış › Sat and Ayır, of Hızlı İşlem › Sat. Per the
+   unit chosen, as the ledger keeps prices; "Son satış" under it when the customer bought the product before. It may stay
+   empty. Only for a user who may see prices: the page leaves it out for the others. *@
+<MudStack Row="true" Spacing="1">
+    <MudNumericField T="decimal?" @bind-Value="Line.UnitPrice" Label="@(Label ?? PriceLabel)" Min="0" HideSpinButtons="true"
+                     Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled"
+                     Error="@(OperationTexts.LineError(Failure, Index, "unitPrice") is not null)" ErrorText="@OperationTexts.LineError(Failure, Index, "unitPrice")"
+                     Validation="@FieldMessage.Keep(() => OperationTexts.LineError(Failure, Index, "unitPrice"))" />
+    <MudSelect T="string" @bind-Value="Line.Currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" Class="op-currency" Disabled="Disabled">
+        @foreach (var currency in OperationTexts.Currencies)
+        {
+            <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
+        }
+    </MudSelect>
+</MudStack>
+@if (Line.Currency != OperationTexts.DefaultCurrency)
+{
+    <MudNumericField T="decimal?" @bind-Value="Line.Rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+                     Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled"
+                     Error="@(OperationTexts.LineError(Failure, Index, "rate") is not null)" ErrorText="@OperationTexts.LineError(Failure, Index, "rate")"
+                     Validation="@FieldMessage.Keep(() => OperationTexts.LineError(Failure, Index, "rate"))" />
+}
+@if (Line.LastPriceText is { } last)
+{
+    <MudText Typo="Typo.caption" Class="op-last-price">Son satış: @last</MudText>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IPricedLine Line { get; set; } = null!;
+
+    [Parameter]
+    public ApiResult? Failure { get; set; }
+
+    [Parameter]
+    public int Index { get; set; }
+
+    /// <summary>The label of the price box; "Fiyat (1 Koli)" when not given.</summary>
+    [Parameter]
+    public string? Label { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private string PriceLabel => Line.PriceUnit is { Length: > 0 } unit ? $"Fiyat (1 {unit})" : "Fiyat";
+}

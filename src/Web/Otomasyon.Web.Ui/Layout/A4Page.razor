@@ -59,6 +59,10 @@
             .a4-sheet .a4-number { text-align: right; white-space: nowrap; }
             .a4-sheet .a4-box { width: 24mm; }
             .a4-sheet .a4-keep { white-space: nowrap; }
+            .a4-sheet .slip-cancelled { position: absolute; top: 45mm; left: 0; right: 0; text-align: center; font-size: 90pt; font-weight: bold;
+                                        color: rgba(0,0,0,.18); transform: rotate(-25deg); pointer-events: none; }
+            .a4-sheet .slip-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 20mm; margin-top: 12mm; break-inside: avoid; }
+            .a4-sheet .slip-sign { margin-top: 18mm; border-top: 0.3mm solid #000; padding-top: 1mm; }
             @media print {
                 @page { size: A4; margin: 12mm; }
                 .no-print, #blazor-error-ui, .mud-snackbar-provider { display: none !important; }

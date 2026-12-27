@@ -40,6 +40,7 @@ else
         @if (saved is not null)
         {
             <MudAlert Severity="Severity.Success" Dense="true">Kaydedildi: @saved</MudAlert>
+            <SlipNotice Operation="written" />
         }
 
         @if (bin is { } shelf)
@@ -108,7 +109,17 @@ else
                 {
                     @if (act is QuickAction.Sale or QuickAction.Reserve)
                     {
-                        <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" @bind-Value="customer" Error="@OperationTexts.FieldError(failure, "partyId")" />
+                        <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync" Error="@OperationTexts.FieldError(failure, "partyId")" />
+                    }
+                    @if (act == QuickAction.Sale)
+                    {
+                        @* Both may stay empty and neither takes the focus: a sale without a price is as quick as before (T2-04, K21). *@
+                        if (canPrice)
+                        {
+                            <LinePriceFields Line="line" Failure="failure" Label="@($"Fiyat (isteğe bağlı, 1 {line.PriceUnit})")" Disabled="busy" />
+                        }
+                        <MudTextField T="string" @bind-Value="receivedBy" Label="Teslim alan (isteğe bağlı)" MaxLength="100" Variant="Variant.Outlined" Disabled="busy"
+                                      Error="@(OperationTexts.FieldError(failure, "receivedBy") is not null)" ErrorText="@OperationTexts.FieldError(failure, "receivedBy")" />
                     }
                     @if (act == QuickAction.Waste)
                     {
@@ -144,11 +155,11 @@ else
 
 @code {
     /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
-    private static readonly string[] lineFields = ["productId", "quantity", "toBinId"];
+    private static readonly string[] lineFields = ["productId", "quantity", "toBinId", "unitPrice", "rate"];
 
     private const int Take = 100;
 
-    private static readonly string[] shownElsewhere = ["partyId", "reasonId", "note"];
+    private static readonly string[] shownElsewhere = ["partyId", "reasonId", "note", "receivedBy"];
 
     private static readonly Dictionary<string, object?> binAttributes = new()
     {
@@ -181,8 +192,13 @@ else
     private PartyListItem? customer;
     private Guid? reasonId;
     private string? note;
+    private string? receivedBy;
+    private bool canPrice;
     private ApiResult? failure;
     private string? saved;
+
+    /// <summary>What the last save wrote, for its slip.</summary>
+    private StockOperationResult? written;
     private bool busy;
 
     private enum QuickAction
@@ -221,6 +237,7 @@ else
         // A movement on the shown shelf: only its rows are read again (issue 17, K12).
         live = new LiveRefresher(Live, [LiveTopic.Stock], s => bin is { } shown && s.TouchesBin(shown.Id), () => InvokeAsync(ReloadRowsSilentlyAsync));
         var user = (await AuthState).User;
+        canPrice = user.HasPermission(InventoryPermissions.PriceView);
         actions = [.. Enum.GetValues<QuickAction>().Where(a => user.HasPermission(PermissionOf(a)))];
         await session.LoadAsync();
         wasteReasons = actions.Contains(QuickAction.Waste) ? await session.ReasonsAsync(StockReasonScope.Waste) : [];
@@ -367,6 +384,7 @@ else
 
         line = new OperationLineModel { Product = form.Value, FromBin = bin, FromBatchId = row.BatchId, FromConditionId = row.ConditionId };
         failure = form.Succeeded ? null : form;
+        await LastPriceAsync();
     }
 
     private async Task RowKeyAsync(KeyboardEventArgs args, BinContentRow row)
@@ -377,12 +395,13 @@ else
         }
     }
 
-    private void ProductSearched(ProductStockForm? form)
+    private Task ProductSearched(ProductStockForm? form)
     {
         rowRead.Start();
         chosenRow = null;
         chosenRowChanged = false;
         line = new OperationLineModel { Product = form, FromBin = bin };
+        return LastPriceAsync();
     }
 
     private void ClearProduct()
@@ -399,8 +418,17 @@ else
     {
         chosenAction = action;
         failure = null;
-        return Task.CompletedTask;
+        return LastPriceAsync();
     }
+
+    private Task CustomerChangedAsync(PartyListItem? value)
+    {
+        customer = value;
+        return LastPriceAsync();
+    }
+
+    /// <summary>"Son satış" of a sale, as on Stok Çıkış. The action stands after a save, so the next product asks as well.</summary>
+    private Task LastPriceAsync() => line.ReadLastPriceAsync(Operations, canPrice && chosenAction == QuickAction.Sale ? customer?.Id : null);
 
     private async Task SaveAsync(bool pastAllocation)
     {
@@ -413,8 +441,7 @@ else
             FromBinId: bin.Id, FromBatchId: line.FromBatchId, FromConditionId: line.FromConditionId,
             ToBinId: action == QuickAction.Move ? line.ToBin?.Id : null);
         busy = true;
-        failure = null;
-        StockOperationResult? written;
+        (failure, written) = (null, null);
         if (action == QuickAction.Reserve)
         {
             var request = new CreateOrderRequest(null, bin.BranchId, customer?.Id ?? Guid.Empty, null, null, [source]);
@@ -435,10 +462,13 @@ else
                 _ => StockOperationKind.Move,
             };
             var request = new StockOperationRequest(
-                null, [source], bin.BranchId,
+                null, [line.Priced(source, canPrice && action == QuickAction.Sale)], bin.BranchId,
                 PartyId: action == QuickAction.Sale ? customer?.Id : null,
                 ReasonId: action == QuickAction.Waste ? reasonId : null,
-                Note: action == QuickAction.Waste && !string.IsNullOrWhiteSpace(note) ? note.Trim() : null);
+                Note: action == QuickAction.Waste && !string.IsNullOrWhiteSpace(note) ? note.Trim() : null)
+            {
+                ReceivedBy = action == QuickAction.Sale && !string.IsNullOrWhiteSpace(receivedBy) ? receivedBy.Trim() : null,
+            };
             request = request with { OverrideAllocation = past.For(request, pastAllocation) };
             var result = await Operations.PostAsync(kind, request with { IdempotencyKey = keys.KeyFor(request) });
             written = result.Value;
@@ -459,6 +489,7 @@ else
         ClearProduct();
         reasonId = null;
         note = null;
+        receivedBy = null;
         await LoadRowsAsync();
     }
 }

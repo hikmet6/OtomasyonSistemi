@@ -81,6 +81,36 @@ public sealed record OrderListQuery(
     }
 }
 
+/// <summary>One page of Gidecekler ve Teslim (T2-04): the documents with goods in Gidecekler, those in Ayrılanlar too when asked.</summary>
+public sealed record OutgoingQuery(Guid? BranchId = null, Guid? PartyId = null, bool IncludeReserved = false, string? Code = null, int Skip = 0, int Take = 50)
+{
+    public string ToQueryString()
+    {
+        var parts = new List<string> { $"skip={Skip}", $"take={Take}" };
+        if (BranchId is { } branch)
+        {
+            parts.Add($"branchId={branch}");
+        }
+
+        if (PartyId is { } party)
+        {
+            parts.Add($"partyId={party}");
+        }
+
+        if (IncludeReserved)
+        {
+            parts.Add("includeReserved=true");
+        }
+
+        if (!string.IsNullOrWhiteSpace(Code))
+        {
+            parts.Add($"q={Uri.EscapeDataString(Code.Trim())}");
+        }
+
+        return string.Join("&", parts);
+    }
+}
+
 /// <summary>
 /// The customer order API (T2-03; the reservations of issue 11) as the screens use it. Every call returns a result instead
 /// of throwing; a write answers with the document as it now stands.
@@ -102,6 +132,9 @@ public interface IOrdersClient
 
     Task<ApiResult<OrderOperationResult>> ChangeQuantitiesAsync(Guid id, ChangeOrderQuantitiesRequest request);
 
+    /// <summary>The prices of the document by themselves (T2-04, K20); written sales keep theirs.</summary>
+    Task<ApiResult<OrderOperationResult>> ChangePricesAsync(Guid id, ChangeOrderPricesRequest request);
+
     Task<ApiResult<OrderOperationResult>> CancelAsync(Guid id, CancelOrderRequest request);
 
     Task<ApiResult<OrderOperationResult>> DeliverAsync(Guid id, DeliverOrderRequest request);
@@ -111,6 +144,9 @@ public interface IOrdersClient
     Task<ApiResult<OrderDetail>> ExtendAsync(Guid id, ExtendOrderRequest request);
 
     Task<ApiResult<OrderList>> ListAsync(OrderListQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>The documents whose goods wait for delivery (T2-04).</summary>
+    Task<ApiResult<OutgoingOrderPage>> ListOutgoingAsync(OutgoingQuery query, CancellationToken cancellationToken = default);
 
     Task<ApiResult<OrderSummary>> GetSummaryAsync(Guid? branchId);
 

@@ -1,0 +1,314 @@
+@page "/gidecekler"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
+@inject IOrdersClient Orders
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject IDialogService Dialogs
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Gidecekler ve Teslim (T2-04, K21): the orders whose goods were picked and wait for the customer, on request those in
+   Ayrılanlar as well. A tap opens "Teslim et" for who may deliver there, the order for anyone else; the slip's number and
+   "Fişi yazdır" then stand above the list. *@
+<PageTitle>@DeliveryTexts.Outgoing</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+        <MudText Typo="Typo.h4">@DeliveryTexts.Outgoing</MudText>
+        <MudSpacer />
+        <ExcelExportButton Key="gidecekler" Permission="@PickListPermissions.Export" Query="ExportQuery" />
+    </MudStack>
+
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4">
+            <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       AnchorOrigin="Origin.BottomCenter">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+                @foreach (var branch in branches)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="5">
+            <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Belge kodu" Placeholder="MS-" Clearable="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+        </MudItem>
+    </MudGrid>
+    <MudSwitch T="bool" Value="includeReserved" ValueChanged="ReservedChangedAsync" Color="Color.Primary" Label="Ayrılanlar'ı da göster" Class="mb-2" />
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+    @if (delivered is not null)
+    {
+        <MudAlert Severity="Severity.Success" Dense="true" Class="mb-1">@delivered</MudAlert>
+        <SlipNotice Operation="written" />
+    }
+
+    <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+    <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="OutgoingOrder" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+              OnRowClick="args => OpenAsync(args.Item!, MayDeliver(auth.User, args.Item!))" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>Belge</MudTh>
+            <MudTh>Müşteri</MudTh>
+            <MudTh>Lokasyon</MudTh>
+            <MudTh>Teslim tarihi</MudTh>
+            <MudTh>Gidecekler</MudTh>
+            @if (includeReserved)
+            {
+                <MudTh>Ayrılanlar</MudTh>
+            }
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Belge">
+                <div class="cell-value">
+                    <b class="doc-code">@context.Code</b>
+                    @if (context.Type == CustomerOrderType.Reservation)
+                    {
+                        <span class="mud-text-secondary">@OrderTexts.TypeName(context.Type)</span>
+                    }
+                    @if (context.Priority == OrderPriority.Urgent)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@OrderTexts.PriorityName(context.Priority)</MudChip>
+                    }
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Müşteri"><div class="cell-value">@context.PartyName</div></MudTd>
+            <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+            <MudTd DataLabel="Teslim tarihi">@OperationTexts.Date(context.DeliveryDate)</MudTd>
+            <MudTd DataLabel="Gidecekler">@Goods(context, l => l.Outgoing)</MudTd>
+            @if (includeReserved)
+            {
+                <MudTd DataLabel="Ayrılanlar">@Goods(context, l => l.Reserved)</MudTd>
+            }
+            <MudTd>
+                <div class="d-flex flex-wrap justify-end" style="gap: 4px" @onclick:stopPropagation="true">
+                    @if (MayDeliver(auth.User, context))
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="opening"
+                                   OnClick="() => OpenAsync(context, true)">Teslim et</MudButton>
+                    }
+                    <MudButton Variant="Variant.Text" Size="Size.Small" Href="@($"/siparisler/{context.OrderId}")">@OrderTexts.TypeName(context.Type)</MudButton>
+                </div>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Teslim bekleyen mal yok.@(includeReserved ? string.Empty : " Mal, toplama listesinden toplanınca burada görünür.")</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    @if (items.Count < total)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    private const int PageSize = 50;
+
+    private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private PartyListItem? customer;
+    private string? code;
+    private bool includeReserved;
+    private List<OutgoingOrder> items = [];
+    private int total;
+    private bool loading = true;
+    private bool opening;
+    private string? error;
+
+    /// <summary>What the last delivery written here gave, and its slip.</summary>
+    private string? delivered;
+    private StockOperationResult? written;
+
+    private int generation;
+    private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
+    private LiveRefresher? live;
+
+    private OutgoingQuery Query(int skip) => new(branchId, customer?.Id, includeReserved, code, skip, PageSize);
+
+    private string? ExportQuery() =>
+        ExcelQuery.Of(("branchId", branchId), ("partyId", customer?.Id), ("includeReserved", includeReserved), ("q", code));
+
+    /// <summary>The goods of a document that lie in one of the two areas, a product a row.</summary>
+    private static RenderFragment Goods(OutgoingOrder order, Func<OutgoingLine, decimal> quantity) =>
+        @<div class="cell-value">
+            @foreach (var line in order.Lines.Where(l => quantity(l) > 0))
+            {
+                <div><b>@line.Designation</b> · @SearchNames.Number(quantity(line)) @line.BaseUnitName</div>
+            }
+            @if (order.Lines.All(l => quantity(l) <= 0))
+            {
+                @("—")
+            }
+        </div>;
+
+    /// <summary>Who may deliver, at a location the user may operate at; when the list could not be read the API still refuses.</summary>
+    private bool MayDeliver(System.Security.Claims.ClaimsPrincipal user, OutgoingOrder order) =>
+        user.HasPermission(InventoryPermissions.ReservationsDeliver) && branches.FirstOrDefault(b => b.BranchId == order.BranchId)?.CanOperate != false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Goods picked, delivered or put back anywhere at the chosen location.
+        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Picking, LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task CustomerChangedAsync(PartyListItem? value)
+    {
+        customer = value;
+        await LoadAsync();
+    }
+
+    private async Task CodeChangedAsync(string? value)
+    {
+        code = value;
+        await LoadAsync();
+    }
+
+    private async Task ReservedChangedAsync(bool value)
+    {
+        includeReserved = value;
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// "Teslim et" of a row: the document is read first, so the window opens with what is there now. A window closed without a
+    /// delivery reads the list again, since a refusal in it may have come from a change someone else made meanwhile.
+    /// </summary>
+    private async Task OpenAsync(OutgoingOrder row, bool deliver)
+    {
+        if (!deliver)
+        {
+            Navigation.NavigateTo($"/siparisler/{row.OrderId}");
+            return;
+        }
+
+        if (opening)
+        {
+            return;
+        }
+
+        opening = true;
+        (error, delivered, written) = (null, null, null);
+        var order = await Orders.GetAsync(row.OrderId);
+        opening = false;
+        if (order.Value is not { } shown)
+        {
+            error = order.ErrorText;
+            return;
+        }
+
+        var dialog = await Dialogs.ShowAsync<DeliverOrderDialog>($"Teslim et · {shown.Header.Code} · {shown.Header.PartyName}", new DialogParameters { ["Order"] = shown }, options);
+        if (await dialog.Result is { Canceled: false, Data: OrderOperationResult result })
+        {
+            delivered = $"{shown.Header.Code} · {shown.Header.PartyName}: teslim edildi{(result.Replayed ? " (bu işlem daha önce kaydedilmişti)" : string.Empty)}.";
+            written = result.Operation;
+        }
+
+        await LoadAsync();
+    }
+
+    /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        listChanged = false;
+        reload.Loading();
+        var page = await Orders.ListOutgoingAsync(Query(0));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        error = page.Succeeded ? null : page.ErrorText;
+        items = [.. page.Value?.Items ?? []];
+        total = page.Value?.Total ?? 0;
+        ReadAgainIfAsked();
+    }
+
+    /// <summary>
+    /// The live read (ADR 0014): the first page is read again under the same filters and replaces the list when it is in (a
+    /// failed read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        switch (reload.Next(loading, items.Count))
+        {
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
+        }
+
+        var (mine, shown) = (generation, items.Count);
+        var page = await Orders.ListOutgoingAsync(Query(0));
+        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
+        {
+            error = null;
+            items = [.. page.Value!.Items];
+            total = page.Value.Total;
+        }
+
+        StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        loading = true;
+        var page = await Orders.ListOutgoingAsync(Query(items.Count));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            items.AddRange(page.Value!.Items);
+            total = page.Value.Total;
+        }
+        else
+        {
+            error = page.ErrorText;
+        }
+
+        ReadAgainIfAsked();
+    }
+}

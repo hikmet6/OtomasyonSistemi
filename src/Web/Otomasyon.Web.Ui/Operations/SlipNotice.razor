@@ -1,0 +1,19 @@
+@* The slip a sale or a delivery wrote (T2-04, K13): its number and "Fişi yazdır". The number is said to everyone who wrote the
+   operation; opening and printing need the right to see slips. *@
+@if (Operation is { DeliveryNoteId: { } id, DeliveryNoteCode: { } number })
+{
+    <MudAlert Severity="Severity.Success" Icon="@Icons.Material.Filled.ReceiptLong" Dense="true" Class="mb-2">
+        <div class="d-flex flex-wrap align-center" style="gap: 8px">
+            <span>Teslim fişi: <b class="doc-code">@number</b></span>
+            <AuthorizeView Policy="@(PermissionPolicy.Prefix + DeliveryNotePermissions.View)">
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print" Href="@SalePriceScreen.PrintAddress(id)">Fişi yazdır</MudButton>
+                <MudButton Variant="Variant.Text" Href="@SalePriceScreen.SlipAddress(id)">Fişi aç</MudButton>
+            </AuthorizeView>
+        </div>
+    </MudAlert>
+}
+
+@code {
+    [Parameter]
+    public StockOperationResult? Operation { get; set; }
+}

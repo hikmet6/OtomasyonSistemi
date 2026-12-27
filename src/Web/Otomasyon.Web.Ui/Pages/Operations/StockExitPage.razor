@@ -45,6 +45,7 @@ else
                 <MudButton Variant="Variant.Outlined" Href="@($"/siparisler/{opened}")" StartIcon="@Icons.Material.Filled.BookmarkAdded">Ayırmayı aç</MudButton>
             }
         </OperationResultPanel>
+        <SlipNotice Operation="done" />
     }
     else
     {
@@ -77,6 +78,13 @@ else
                                    Error="@(OperationTexts.FieldError(failure, "expiresAt") is not null)" ErrorText="@OperationTexts.FieldError(failure, "expiresAt")" />
                 </MudItem>
             }
+            @if (tab == ExitTab.Sale)
+            {
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" @bind-Value="receivedBy" Label="Teslim alan (isteğe bağlı)" MaxLength="100" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Error="@(OperationTexts.FieldError(failure, "receivedBy") is not null)" ErrorText="@OperationTexts.FieldError(failure, "receivedBy")" />
+                </MudItem>
+            }
             <MudItem xs="12" sm="@(tab == ExitTab.Reserve ? 3 : 6)">
                 <MudTextField T="string" @bind-Value="note" Label="@(NoteRequired ? "Açıklama (bu gerekçede zorunlu)" : "Not")" MaxLength="500"
                               Variant="Variant.Outlined" Margin="Margin.Dense"
@@ -103,29 +111,7 @@ else
                     @if (tab is ExitTab.Sale or ExitTab.Reserve && canPrice)
                     {
                         <MudItem xs="12" sm="6" md="3">
-                            <MudStack Row="true" Spacing="1">
-                                <MudNumericField T="decimal?" @bind-Value="line.UnitPrice" Label="Birim fiyat" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
-                                                 Variant="Variant.Outlined" Margin="Margin.Dense"
-                                                 Error="@(OperationTexts.LineError(failure, index, "unitPrice") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "unitPrice")" />
-                                <MudSelect T="string" @bind-Value="line.Currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" Class="op-currency">
-                                    @foreach (var currency in OperationTexts.Currencies)
-                                    {
-                                        <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
-                                    }
-                                </MudSelect>
-                            </MudStack>
-                            @if (line.Currency != OperationTexts.DefaultCurrency)
-                            {
-                                <MudNumericField T="decimal?" @bind-Value="line.Rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
-                                                 Variant="Variant.Outlined" Margin="Margin.Dense"
-                                                 Error="@(OperationTexts.LineError(failure, index, "rate") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "rate")" />
-                            }
-                            @if (line.LastPrice is { } last)
-                            {
-                                <MudText Typo="Typo.caption" Class="op-last-price">
-                                    Son satış: @OperationTexts.Price(last.UnitPrice) @OperationTexts.CurrencySymbol(last.Currency) / @line.UnitName(last.UnitId) · @OperationTexts.Date(last.Date)
-                                </MudText>
-                            }
+                            <LinePriceFields Line="line" Failure="failure" Index="index" Label="Birim fiyat" />
                         </MudItem>
                     }
                     <MudItem xs="12">
@@ -158,7 +144,7 @@ else
 
     private const string ClosedAreaHint = "Bu lokasyonda Ayrılanlar alanı kapalı.";
 
-    private static readonly string[] shownElsewhere = ["partyId", "reasonId", "note", "expiresAt"];
+    private static readonly string[] shownElsewhere = ["partyId", "reasonId", "note", "expiresAt", "receivedBy"];
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
@@ -184,6 +170,7 @@ else
     /// <summary>Today as the server counts it, in Istanbul (review 11 fix round, R5).</summary>
     private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
     private string? note;
+    private string? receivedBy;
     private List<OperationLineModel> lines = [];
     private ApiResult? failure;
     private StockOperationResult? saved;
@@ -336,25 +323,8 @@ else
         }
     }
 
-    /// <summary>
-    /// "Son satış: 125,00 TL / adet · 03.11.2026", only for a user who may see prices. An answer for an older customer or
-    /// product is dropped, so the hint always names the customer on the form (review 11, M2).
-    /// </summary>
-    private async Task LastPriceAsync(OperationLineModel line)
-    {
-        var asked = line.PriceRead.Start();
-        line.LastPrice = null;
-        if (!canPrice || tab != ExitTab.Sale || customer is null || line.Product is not { } product)
-        {
-            return;
-        }
-
-        var result = await Operations.GetLastSalePriceAsync(customer.Id, product.ProductId);
-        if (line.PriceRead.IsLatest(asked))
-        {
-            line.LastPrice = result.Value?.Price;
-        }
-    }
+    /// <summary>"Son satış: 125,00 TL / adet · 03.11.2026" of a sale, only for a user who may see prices.</summary>
+    private Task LastPriceAsync(OperationLineModel line) => line.ReadLastPriceAsync(Operations, canPrice && tab == ExitTab.Sale ? customer?.Id : null);
 
     private void AddLine() => lines.Add(new OperationLineModel());
 
@@ -364,6 +334,7 @@ else
         customer = null;
         reasonId = null;
         note = null;
+        receivedBy = null;
         expiresAt = ReservationDates.Picker(ReservationDates.DefaultOpen(Today));
         failure = null;
         saved = null;
@@ -408,7 +379,10 @@ else
             branch.BranchId,
             PartyId: tab == ExitTab.Sale ? customer?.Id : null,
             ReasonId: tab == ExitTab.Waste ? reasonId : null,
-            Note: trimmed);
+            Note: trimmed)
+        {
+            ReceivedBy = tab == ExitTab.Sale && !string.IsNullOrWhiteSpace(receivedBy) ? receivedBy.Trim() : null,
+        };
         operation = operation with { OverrideAllocation = past.For(operation, pastAllocation) };
         var written = await Operations.PostAsync(kind, operation with { IdempotencyKey = keys.KeyFor(operation) });
         busy = false;
