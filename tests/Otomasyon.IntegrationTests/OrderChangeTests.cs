@@ -126,6 +126,23 @@ public sealed class OrderChangeTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task A_product_raised_is_not_taken_back_to_a_shelf_in_the_same_change()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var (order, product) = await HeldAsync(world);
+
+        using var refused = await world.Admin.OrderActionAsync(order.Header.Id, "quantities", Quantity(order, product, 9, new ReturnLine(product, 2)));
+        var after = await world.Admin.ReservationAsync(order.Header.Id);
+
+        Assert.Equal(("returns", CustomerOrderService.RaisedAndReturnedMessage), await StockOperationTestData.FieldErrorAsync(refused));
+        Assert.Equal((order.State(), order.History.Count), (after.State(), after.History.Count));
+
+        // Raised alone, it takes everything that is free of what it waits for.
+        var raised = await world.Admin.ActedAsync(order.Header.Id, "quantities", Quantity(after, product, 9));
+        Assert.Equal((9m, 1m, 4m, 4m, 0m, 1m), raised.Order.State());
+    }
+
+    [Fact]
     public async Task Goods_that_come_in_are_told_not_allocated_until_someone_asks()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");

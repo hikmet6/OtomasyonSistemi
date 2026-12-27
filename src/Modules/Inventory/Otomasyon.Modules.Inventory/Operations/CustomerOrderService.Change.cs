@@ -16,6 +16,8 @@ internal sealed partial class CustomerOrderService
 
     public const string NotInOrderMessage = "Bu ürün bu siparişte yok.";
 
+    public const string RaisedAndReturnedMessage = "Miktarı artırılan ürün aynı işlemde rafa geri alınamaz.";
+
     public const string RaiseForbiddenMessage = "Sipariş miktarını artırma yetkiniz yok.";
 
     public const string LowerForbiddenMessage = "Sipariş miktarını azaltma yetkiniz yok.";
@@ -107,6 +109,12 @@ internal sealed partial class CustomerOrderService
                     bound);
             }
 
+            // More of it is wanted: what went back would be free for this order again at once.
+            if (quantity > before && returns.Any(r => r.ProductId == product.Id))
+            {
+                return OperationProblem.Invalid("returns", RaisedAndReturnedMessage);
+            }
+
             changed = true;
             work.Record(OrderEventKind.QuantityChanged, product.Id, before, quantity);
             work.Release(product.Id, quantity - bound);
@@ -114,12 +122,7 @@ internal sealed partial class CustomerOrderService
             line.EnteredQuantity = null;
             if (quantity > before)
             {
-                // Goods this operation takes back are allocated to the order by the posting itself (K10.1).
-                if (returns.All(r => r.ProductId != product.Id))
-                {
-                    work.Allocate(product.Id);
-                }
-
+                work.Allocate(product.Id);
                 if (!product.IsActive && work.Waiting(product.Id) is > 0 and var waiting)
                 {
                     return new OperationProblem(
