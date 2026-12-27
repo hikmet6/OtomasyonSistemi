@@ -31,6 +31,16 @@ internal sealed partial class PickListService
     /// </summary>
     public async Task<PickOutcome<PickResult>> PickAsync(Guid id, PickRequest request, CancellationToken cancellationToken)
     {
+        var outcome = await TryPickAsync(id, request, cancellationToken);
+        // The same form may have won between this one's look for its key and its refusal, and completed the list with it (E-3):
+        // looked up again, it is answered from what was written.
+        return outcome.Problem is not null && await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken) is not null
+            ? await TryPickAsync(id, request, cancellationToken)
+            : outcome;
+    }
+
+    private async Task<PickOutcome<PickResult>> TryPickAsync(Guid id, PickRequest request, CancellationToken cancellationToken)
+    {
         if (CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;

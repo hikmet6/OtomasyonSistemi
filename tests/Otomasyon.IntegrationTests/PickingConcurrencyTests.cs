@@ -34,6 +34,14 @@ public sealed class PickingConcurrencyTests(OtomasyonApiFactory factory) : IClas
         return succeeded;
     }
 
+    /// <summary>One form sent twice, the second a little later in every round: it meets the first at each of its steps.</summary>
+    private static Task<HttpResponseMessage[]> TwiceAsync(int round, Func<Task<HttpResponseMessage>> send) =>
+        StartLine.RunAsync(2, async i =>
+        {
+            await Task.Delay(i * round * 2, Ct);
+            return await send();
+        });
+
     private static async Task<(Guid ProductId, Guid OrderId, PickListDetail List)> RoundAsync(StockWorld world, decimal stock, decimal wanted)
     {
         var product = await world.BearingAsync();
@@ -131,7 +139,7 @@ public sealed class PickingConcurrencyTests(OtomasyonApiFactory factory) : IClas
             var bin = world.Bin($"S-{round:00}");
             var product = await world.GreaseAsync();
             await world.ReceiveAsync(product.Id, bin.Code, 6);
-            await world.ReceiveAsync(product.Id, "A-01", 6);
+            await world.ReceiveAsync(product.Id, "A-01", 7); // once the count took four away, one is left beside the order's eight
             var order = (await world.OrderedAsync((product.Id, 8))).Header.Id;
             var list = await world.Admin.PickListOpenedAsync(order);
             var count = await world.Admin.StartedAsync(bin.Id);
@@ -147,7 +155,8 @@ public sealed class PickingConcurrencyTests(OtomasyonApiFactory factory) : IClas
             });
 
             Assert.Equal(HttpStatusCode.OK, responses[0].StatusCode);
-            await SucceededAsync(responses);
+            Assert.InRange(await SucceededAsync(responses[1..3]), 1, 2);
+            Assert.InRange(await SucceededAsync(responses[3..]), 1, 2);
             await world.AssertOrderHoldsAsync(order, product.Id);
             var (sales, slips) = await world.InventoryAsync(async db => (
                 await db.StockMovements.CountAsync(m => m.PartyId == customer.Id && m.Kind == MovementKind.Sale, Ct),
@@ -159,20 +168,41 @@ public sealed class PickingConcurrencyTests(OtomasyonApiFactory factory) : IClas
     [Fact]
     public async Task A_double_click_is_one_picking_one_delivery_and_one_slip()
     {
+        // In half of the rounds the picking completes the list and the delivery closes the order: the send that comes second
+        // then finds both closed, and is still answered from what the first wrote (E-3, E-4).
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        for (var round = 0; round < Rounds; round++)
+        {
+            var quantity = round % 2 == 0 ? 4m : 2m;
+            var (product, order, list) = await RoundAsync(world, 5, 4);
+            var pick = new PickRequest(Key, [new PickLineRequest(list.Lines[0].Id, world.Bin("A-01").Id, quantity)]);
+            var picks = await TwiceAsync(round, () => world.Admin.PickAsync(list.Header.Id, pick));
+            Assert.Equal(2, await SucceededAsync(picks));
+            Assert.Equal(quantity, (await world.Admin.ReservationAsync(order)).State().Held);
+
+            var deliver = new DeliverOrderRequest(Key, round % 4 < 2 ? null : [new DeliverLine(product, quantity)]);
+            var deliveries = await TwiceAsync(round, () => world.Admin.OrderActionAsync(order, "deliver", deliver));
+            Assert.Equal(2, await SucceededAsync(deliveries));
+            var after = await world.Admin.ReservationAsync(order);
+            Assert.Equal((quantity, 1), (after.State().Delivered, after.DeliveryNotes.Count));
+            await world.AssertOrderHoldsAsync(order, product);
+        }
+    }
+
+    [Fact]
+    public async Task A_double_click_takes_all_goods_back_once()
+    {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
         for (var round = 0; round < Rounds; round++)
         {
             var (product, order, list) = await RoundAsync(world, 5, 4);
-            var pick = new PickRequest(Key, [new PickLineRequest(list.Lines[0].Id, world.Bin("A-01").Id, 2)]);
-            var picks = await StartLine.RunAsync(2, _ => world.Admin.PickAsync(list.Header.Id, pick));
-            Assert.Equal(2, await SucceededAsync(picks));
-            Assert.Equal(2m, (await world.Admin.ReservationAsync(order)).State().Held);
+            await world.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, world.Bin("A-01").Id, 4));
 
-            var deliver = new DeliverOrderRequest(Key, [new DeliverLine(product, 2)]);
-            var deliveries = await StartLine.RunAsync(2, _ => world.Admin.OrderActionAsync(order, "deliver", deliver));
-            Assert.Equal(2, await SucceededAsync(deliveries));
-            var after = await world.Admin.ReservationAsync(order);
-            Assert.Equal((2m, 1), (after.State().Delivered, after.DeliveryNotes.Count));
+            var back = new ReturnOrderRequest(Key, round % 2 == 0 ? null : [new ReturnLine(product, 4)]);
+            var returns = await TwiceAsync(round, () => world.Admin.OrderActionAsync(order, "return", back));
+
+            Assert.Equal(2, await SucceededAsync(returns));
+            Assert.Equal((0m, 5m), ((await world.Admin.ReservationAsync(order)).State().Held, await world.QuantityAsync(product, "A-01")));
             await world.AssertOrderHoldsAsync(order, product);
         }
     }

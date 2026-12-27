@@ -30,7 +30,10 @@ internal sealed partial class CustomerOrderService
     /// reservation closes when nothing is left. An expired reservation is delivered like any other. The sale is written with
     /// the prices of the document (T2-04, K16), whoever delivers; a line without one is delivered without one.
     /// </summary>
-    public async Task<OrderOutcome> DeliverAsync(Guid id, DeliverOrderRequest request, CancellationToken cancellationToken)
+    public Task<OrderOutcome> DeliverAsync(Guid id, DeliverOrderRequest request, CancellationToken cancellationToken) =>
+        AnsweredOnceAsync(request.IdempotencyKey, () => TryDeliverAsync(id, request, cancellationToken), cancellationToken);
+
+    private async Task<OrderOutcome> TryDeliverAsync(Guid id, DeliverOrderRequest request, CancellationToken cancellationToken)
     {
         var (answer, reservation, detail, stored) = await StartAsync(id, request.IdempotencyKey, MovementKind.Deliver, cancellationToken);
         if (answer is not null)
@@ -72,6 +75,16 @@ internal sealed partial class CustomerOrderService
         return await PostAsync(reservation, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken, bound);
     }
 
+    /// <summary>
+    /// The same form may have won between this one's look for its key and its refusal, and closed the document or left nothing
+    /// in it (E-4): its key looked up again, the refused one is tried once more and answered from what was written.
+    /// </summary>
+    private async Task<OrderOutcome> AnsweredOnceAsync(string? key, Func<Task<OrderOutcome>> attempt, CancellationToken cancellationToken)
+    {
+        var outcome = await attempt();
+        return outcome.Problem is not null && await operations.FindKeyedAsync(key, cancellationToken) is not null ? await attempt() : outcome;
+    }
+
     private static OperationLine Priced(OperationLine line, LinePrice? price) =>
         price is null ? line : line with { UnitPrice = price.UnitPrice, Currency = price.Currency, Rate = price.Rate };
 
@@ -104,7 +117,10 @@ internal sealed partial class CustomerOrderService
     /// last taken from, Gelenler when that shelf is gone or inactive); <see cref="ReturnOrderRequest.Lines"/> null
     /// takes back all that is left.
     /// </summary>
-    public async Task<OrderOutcome> ReturnAsync(Guid id, ReturnOrderRequest request, CancellationToken cancellationToken)
+    public Task<OrderOutcome> ReturnAsync(Guid id, ReturnOrderRequest request, CancellationToken cancellationToken) =>
+        AnsweredOnceAsync(request.IdempotencyKey, () => TryReturnAsync(id, request, cancellationToken), cancellationToken);
+
+    private async Task<OrderOutcome> TryReturnAsync(Guid id, ReturnOrderRequest request, CancellationToken cancellationToken)
     {
         var (answer, reservation, detail, stored) = await StartAsync(id, request.IdempotencyKey, MovementKind.Unreserve, cancellationToken);
         if (answer is not null)
