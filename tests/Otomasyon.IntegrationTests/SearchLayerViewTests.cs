@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Search;
 
@@ -88,5 +89,22 @@ public sealed class SearchLayerViewTests
         Assert.Equal(3, view.Cards.Count);
         Assert.Equal(5, view.Skip);
         Assert.True(view.HasMore);
+    }
+
+    [Fact]
+    public void A_live_signal_concerns_the_search_when_it_names_a_card_shown_the_exact_match_included()
+    {
+        // T2-03 polish round, P-2: an internal code (RSB-000007) answers with "Kesin eşleşme" alone, no layer at all.
+        var exact = Card(7);
+        var view = View(shown: 2, total: 2, kept: 2);
+        var answer = Page([]).Value! with { Resolved = new SearchResolved(SearchMatch.InternalCode, [exact]), Groups = [] };
+        static LiveSignal Stock(Guid product) => new(LiveTopic.Stock, [product], [], []);
+
+        Assert.True(SearchLive.Concerns(Stock(exact.Id), answer, []));
+        Assert.True(SearchLive.Concerns(Stock(exact.Id), answer, [view]));
+        Assert.True(SearchLive.Concerns(Stock(view.Cards[1].Id), answer, [view]));
+        Assert.True(SearchLive.Concerns(Stock(view.Cards[1].Id), answer with { Resolved = null }, [view]));
+        Assert.False(SearchLive.Concerns(Stock(Guid.NewGuid()), answer, [view]));
+        Assert.False(SearchLive.Concerns(LiveSignal.Everything(LiveTopic.Stock), null, []));
     }
 }

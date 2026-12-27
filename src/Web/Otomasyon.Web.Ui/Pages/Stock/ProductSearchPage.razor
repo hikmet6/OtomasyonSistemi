@@ -208,7 +208,7 @@ else
     {
         // Stock or a card of the results changed, or the catalog changed wide: the same search again, quietly (issue 17, K12).
         live = new LiveRefresher(
-            Live, [LiveTopic.Stock, LiveTopic.Catalog], s => answer is not null && LiveMatch.TouchesAny(s, ShownCardIds()), () => InvokeAsync(ReloadSilentlyAsync));
+            Live, [LiveTopic.Stock, LiveTopic.Catalog], s => SearchLive.Concerns(s, answer, groups.SelectMany(g => g.Layers)), () => InvokeAsync(ReloadSilentlyAsync));
         // The locations come with the stock permission, not the bins one; Raf Sorgula links only with the bins one (review
         // 08 platform M1). The lookups run at once (M6).
         var user = (await AuthState).User;
@@ -404,8 +404,6 @@ else
             }
         }
     }
-
-    private IEnumerable<Guid> ShownCardIds() => groups.SelectMany(g => g.Layers).SelectMany(l => l.Cards).Select(c => c.Id);
 
     private bool Touched() => groups.Any(g => g.Layers.Any(l => l.Touched));
 
