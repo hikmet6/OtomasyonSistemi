@@ -58,6 +58,8 @@
             .a4-sheet th, .a4-sheet td { border: 0.3mm solid #000; padding: 1.5mm 2mm; text-align: left; vertical-align: top; }
             .a4-sheet thead { display: table-header-group; }
             .a4-sheet tr { break-inside: avoid; }
+            .a4-sheet .a4-running th { border: 0; padding: 0 0 1mm 0; font-size: 9pt; }
+            .a4-sheet .a4-plain td { border: 0; padding: 0; }
             .a4-sheet .a4-number { text-align: right; white-space: nowrap; }
             .a4-sheet .a4-box { width: 24mm; }
             .a4-sheet .a4-keep { white-space: nowrap; }
@@ -71,6 +73,7 @@
                 html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
                 .a4-desk { background: none; padding: 0; overflow: visible; }
                 .a4-sheet { width: auto; min-height: 0; padding: 0; box-shadow: none; }
+                .a4-sheet .slip-cancelled { position: fixed; } /* the browser draws a fixed box on every page */
             }
         </style>
         """;

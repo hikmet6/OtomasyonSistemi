@@ -25,6 +25,8 @@
         </div>
         <table>
             <thead>
+                @* Repeats on every page of the paper, so a loose sheet still names its slip (P-7). *@
+                <tr class="a4-running"><th colspan="4">Teslim fişi @header.Code · @header.PartyName@(header.IsCancelled ? " · İPTAL" : null)</th></tr>
                 <tr><th>İç kod</th><th>Ürün</th><th>Marka</th><th>Miktar</th></tr>
             </thead>
             <tbody>
@@ -37,12 +39,16 @@
                         <td class="a4-number">@SalePriceScreen.QuantityText(line)</td>
                     </tr>
                 }
+                <tr class="a4-plain">
+                    <td colspan="4">
+                        <div class="slip-signs">
+                            <div>Teslim eden<br /><b>@header.CreatedByName</b><div class="slip-sign">İmza</div></div>
+                            <div>Teslim alan<br /><b>@header.ReceivedBy</b><div class="slip-sign">İmza</div></div>
+                        </div>
+                    </td>
+                </tr>
             </tbody>
         </table>
-        <div class="slip-signs">
-            <div>Teslim eden<br /><b>@header.CreatedByName</b><div class="slip-sign">İmza</div></div>
-            <div>Teslim alan<br /><b>@header.ReceivedBy</b><div class="slip-sign">İmza</div></div>
-        </div>
     }
 </A4Page>
 

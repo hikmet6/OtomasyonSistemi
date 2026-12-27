@@ -183,6 +183,9 @@ public sealed class PickingScreenTests
         Assert.All(["TL-000007", "MS-000042", "Çelik Makina", "30.12.2026", "Acil", "RLM-1", "6205 ZZ", "SKF", "Kutulu", "L-7", "Toplanan"], text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.True(html.IndexOf(">AA2<", StringComparison.Ordinal) < html.IndexOf(">AA10<", StringComparison.Ordinal), "The sheet does not follow the shelves.");
         Assert.DoesNotContain("BITTI-1", html, StringComparison.Ordinal);
+        // The head of the table repeats on every page of the paper (P-7).
+        Assert.Contains("Toplama listesi TL-000007 · MS-000042",
+            html[html.IndexOf("<thead>", StringComparison.Ordinal)..html.IndexOf("</thead>", StringComparison.Ordinal)], StringComparison.Ordinal);
     }
 
     [Fact]

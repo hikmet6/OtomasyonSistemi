@@ -182,8 +182,15 @@ public sealed class DeliveryScreenTests
         var twice = await PaperAsync(named with { Lines = [named.Lines[0] with { Name = "6205 zz" }] });
         Assert.DoesNotContain("6205 zz", twice, StringComparison.Ordinal); // the name says no more than the designation
 
-        Assert.Contains(">İPTAL<", await PaperAsync(Note(cancelled: true)), StringComparison.Ordinal);
+        // The head of the table repeats on every page of the paper: it names the slip, its customer and a cancellation (P-7).
+        Assert.Contains("Teslim fişi TF-000012 · Çelik Makina", Head(paper), StringComparison.Ordinal);
+        var cancelled = await PaperAsync(Note(cancelled: true));
+        Assert.Contains("TF-000012 · Çelik Makina · İPTAL", Head(cancelled), StringComparison.Ordinal);
+        Assert.Contains(">İPTAL<", cancelled, StringComparison.Ordinal);
+        Assert.InRange(cancelled.IndexOf("İmza", StringComparison.Ordinal), 0, cancelled.IndexOf("</table>", StringComparison.Ordinal)); // so a page with the signatures alone has the head too
         Assert.DoesNotContain("Sipariş", await PaperAsync(Note(ofOrder: false)), StringComparison.Ordinal);
+
+        static string Head(string html) => html[html.IndexOf("<thead>", StringComparison.Ordinal)..html.IndexOf("</thead>", StringComparison.Ordinal)];
 
         static async Task<string> PaperAsync(DeliveryNoteDetail note)
         {
