@@ -277,7 +277,9 @@ public sealed class OperationRulesTests
         var delivery = Valid(StockOperation.Deliver);
         var back = Valid(StockOperation.Unreserve);
 
-        Assert.Equal("lines[0].fromBinId", OperationRules.Check(deliver, delivery with { Lines = [delivery.Lines[0] with { FromBinId = Bin }] })?.Field);
+        // T2-04, K17: an order is delivered from a shelf too; a return only ever empties the document's areas.
+        Assert.Null(OperationRules.Check(deliver, delivery with { Lines = [delivery.Lines[0] with { FromBinId = Bin }] }));
+        Assert.Equal("lines[0].fromBinId", OperationRules.Check(unreserve, back with { Lines = [back.Lines[0] with { FromBinId = Bin }] })?.Field);
         Assert.Equal("branchId", OperationRules.Check(deliver, delivery with { BranchId = null })?.Field);
         Assert.Equal("partyId", OperationRules.Check(deliver, delivery with { PartyId = null })?.Field);
         Assert.Equal("lines[0].toBinId", OperationRules.Check(unreserve, back with { Lines = [back.Lines[0] with { ToBinId = null }] })?.Field);

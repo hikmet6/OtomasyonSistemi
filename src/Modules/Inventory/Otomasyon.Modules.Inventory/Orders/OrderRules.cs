@@ -14,6 +14,8 @@ internal static class OrderRules
 
     public const string FarDeliveryMessage = "Teslim tarihi en çok bir yıl sonrası olabilir.";
 
+    public const string OverOrderMessage = "Siparişin istediğinden fazlası verilemez; önce sipariş miktarını artırın.";
+
     /// <summary>What nobody has allocated yet of the goods on shelves and in Gelenler.</summary>
     public static decimal Free(decimal stock, decimal allocated) => AvailableStock.Of(stock, allocated);
 

@@ -360,7 +360,7 @@ internal sealed partial class StockOperations(
     private static StockSource? Source(OperationSpec spec, OperationLine line, Guid branchId, DocumentRef document) => spec.Source switch
     {
         SourceRule.None => null,
-        SourceRule.Reserved => new StockSource(branchId, null, line.FromBatchId, line.FromConditionId, document),
+        SourceRule.Reserved when line.FromBinId is null => new StockSource(branchId, null, line.FromBatchId, line.FromConditionId, document),
         SourceRule.Bin => new StockSource(null, line.FromBinId, line.FromBatchId, line.FromConditionId),
 
         // Without a bin the smart pick chooses at the location: shelves and Gelenler, or Hasarlı for a restore.

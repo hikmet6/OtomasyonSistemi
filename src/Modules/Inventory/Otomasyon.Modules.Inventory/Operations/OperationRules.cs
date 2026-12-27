@@ -63,7 +63,10 @@ internal enum SourceRule
     /// <summary>The location's Hasarlı, or the Hasarlı bin named.</summary>
     Damaged,
 
-    /// <summary>The document's balance in the location's Ayrılanlar (a delivery or a return); no bin is named.</summary>
+    /// <summary>
+    /// The document's balance in the location's Gidecekler and Ayrılanlar (a delivery or a return); no bin is named, except
+    /// by a delivery that takes goods straight from a shelf (T2-04, K17).
+    /// </summary>
     Reserved,
 }
 
@@ -219,7 +222,7 @@ internal static class OperationRules
                 return (Field("fromBinId"), $"{name} kaynak raf almaz.");
             case SourceRule.Bin when line.FromBinId is null:
                 return (Field("fromBinId"), SourceRequiredMessage);
-            case SourceRule.Reserved when line.FromBinId is not null:
+            case SourceRule.Reserved when line.FromBinId is not null && spec.Operation != StockOperation.Deliver:
                 return (Field("fromBinId"), "Mal ayırmanın kendisinden alınır; raf seçilmez.");
             case SourceRule.Pick or SourceRule.Damaged or SourceRule.Reserved when line.FromBinId is null && request.BranchId is null:
                 return ("branchId", LocationRequiredMessage);

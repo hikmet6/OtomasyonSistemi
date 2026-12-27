@@ -63,7 +63,7 @@ internal sealed partial class CustomerOrderService
             }
 
             var detail = await ReadDetailAsync(order, cancellationToken);
-            if (CheckLeft(detail, [.. returns.Select(r => (r?.ProductId ?? Guid.Empty, r?.Quantity ?? 0m))], "returns") is { } left)
+            if (CheckLeft(detail, [.. returns.Select(r => new OrderTakeLine(r?.ProductId ?? Guid.Empty, r?.Quantity ?? 0m, false))], "returns") is { } left)
             {
                 return left;
             }

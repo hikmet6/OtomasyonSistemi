@@ -25,8 +25,11 @@ internal sealed partial class StockPosting
         /// <summary>What the movement takes of each product out of Raf + Gelenler (what it puts back is negative).</summary>
         public Dictionary<Guid, decimal> Taken { get; } = [];
 
-        /// <summary>The bins of the movement that count as available: shelves and Gelenler.</summary>
-        public HashSet<Guid> Available { get; } = [];
+        /// <summary>What each bin of the movement is.</summary>
+        public Dictionary<Guid, BinKind> Kinds { get; } = [];
+
+        /// <summary>Whether goods in this bin count as available: a shelf or Gelenler.</summary>
+        public bool IsAvailable(Guid? binId) => binId is { } id && Kinds.GetValueOrDefault(id, BinKind.InTransit) is BinKind.Shelf or BinKind.Incoming;
     }
 
     /// <summary>
@@ -68,21 +71,23 @@ internal sealed partial class StockPosting
     /// </summary>
     private async Task MeasureAsync(HeldAllocations held, PostingContext context, IReadOnlyList<PlannedLine> lines, CancellationToken cancellationToken)
     {
-        var kinds = context.Bins.ToDictionary(b => b.Key, b => b.Value.Kind);
-        var unknown = lines.Select(l => l.From?.BinId).OfType<Guid>().Where(id => !kinds.ContainsKey(id)).Distinct().ToArray();
+        foreach (var (id, bin) in context.Bins)
+        {
+            held.Kinds[id] = bin.Kind;
+        }
+
+        var unknown = lines.Select(l => l.From?.BinId).OfType<Guid>().Where(id => !held.Kinds.ContainsKey(id)).Distinct().ToArray();
         foreach (var chunk in unknown.Chunk(1000))
         {
             foreach (var bin in await db.Bins.AsNoTracking().Where(b => chunk.Contains(b.Id)).Select(b => new { b.Id, b.Kind }).ToListAsync(cancellationToken))
             {
-                kinds[bin.Id] = bin.Kind;
+                held.Kinds[bin.Id] = bin.Kind;
             }
         }
 
-        held.Available.UnionWith(kinds.Where(k => k.Value is BinKind.Shelf or BinKind.Incoming).Select(k => k.Key));
-        bool IsAvailable(Guid? binId) => binId is { } id && held.Available.Contains(id);
         foreach (var line in lines)
         {
-            var net = (IsAvailable(line.From?.BinId) ? line.Quantity : 0m) - (IsAvailable(line.To?.BinId) ? line.Quantity : 0m);
+            var net = (held.IsAvailable(line.From?.BinId) ? line.Quantity : 0m) - (held.IsAvailable(line.To?.BinId) ? line.Quantity : 0m);
             if (net != 0)
             {
                 held.Taken[line.ProductId] = held.Taken.GetValueOrDefault(line.ProductId) + net;
@@ -194,7 +199,7 @@ internal sealed partial class StockPosting
 
     /// <summary>
     /// Brings a Sipariş into step with a movement under it (K10.1, K14, K15): goods back on the shelves are allocated to it
-    /// again, goods it took from them use its allocation up, goods that came back to a cancelled order open it again, and it
+    /// again, those of an undone delivery straight from a shelf too (T2-04, K18), goods it took from them use its allocation up, goods that came back to a cancelled order open it again, and it
     /// is open or closed by <see cref="OrderClosure"/>. A reservation has nothing to settle: its state is its balance.
     /// </summary>
     private async Task SettleOrderAsync(
@@ -206,16 +211,20 @@ internal sealed partial class StockPosting
             return;
         }
 
+        var undone = movement.ReversesMovementId is { } reversed
+            ? await db.StockMovements.AsNoTracking().Where(m => m.Id == reversed).Select(m => (MovementKind?)m.Kind).SingleAsync(cancellationToken)
+            : null;
         var returned = new Dictionary<Guid, decimal>();
         var taken = new Dictionary<Guid, decimal>();
         var goodsCame = false;
         foreach (var line in movement.Lines)
         {
-            if (line.FromBinId is { } from && held.Available.Contains(from))
+            if (held.IsAvailable(line.FromBinId))
             {
                 taken[line.ProductId] = taken.GetValueOrDefault(line.ProductId) + line.Quantity;
             }
-            else if (line.FromDocumentId == order.Id && line.ToBinId is { } to && held.Available.Contains(to))
+            else if (held.IsAvailable(line.ToBinId)
+                && (line.FromDocumentId == order.Id || OrderRules.UndoneDeliveryReturns(undone, held.Kinds[line.ToBinId!.Value])))
             {
                 returned[line.ProductId] = returned.GetValueOrDefault(line.ProductId) + line.Quantity;
             }

@@ -56,6 +56,10 @@ internal sealed record PostingDocumentHeader(Func<InventoryDbContext, Cancellati
     public Task<PostingFailure?> RunAsync(InventoryDbContext db, Guid movementId, CancellationToken cancellationToken) =>
         WithMovementAsync is { } withMovement ? withMovement(db, movementId, cancellationToken) : WriteAsync(db, cancellationToken);
 
+    /// <summary>This step after another one, in the same transaction: a failure of the first ends the posting.</summary>
+    public PostingDocumentHeader After(Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>> first) =>
+        ForMovement(async (db, movementId, cancellationToken) => await first(db, cancellationToken) ?? await RunAsync(db, movementId, cancellationToken), UniqueIndex);
+
     /// <summary>A step that only adds a document's header (a reservation).</summary>
     public static PostingDocumentHeader Adding(Func<InventoryDbContext, CancellationToken, Task> addAsync, string uniqueIndex) =>
         new(async (db, cancellationToken) =>

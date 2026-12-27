@@ -41,8 +41,6 @@ internal static class PickRules
 
     public const string OverMessage = "Satırda planlanandan fazlası toplanamaz.";
 
-    public const string OverOrderMessage = "Siparişin istediğinden fazlası verilemez; önce sipariş miktarını artırın.";
-
     /// <summary>
     /// The list id of a form's key: the first 16 bytes of SHA-256("picklist:" + company + ":" + key), so the same form sent
     /// again finds the same list.

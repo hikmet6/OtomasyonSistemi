@@ -147,12 +147,26 @@ public sealed record AddOrderLinesRequest(string? IdempotencyKey, IReadOnlyList<
     public byte[]? Version { get; init; }
 }
 
-/// <summary>How much of a product to deliver (base units). No price: the sale is written with the one of the document (T2-04, K16).</summary>
-public sealed record DeliverLine(Guid ProductId, decimal Quantity);
+/// <summary>
+/// How much of a product to deliver (base units). No price: the sale is written with the one of the document (T2-04, K16).
+/// Without <see cref="FromBinId"/> the goods come from what the document holds in Gidecekler and Ayrılanlar; with it from
+/// that shelf or Gelenler, which only an order (Sipariş) may (K17).
+/// </summary>
+public sealed record DeliverLine(Guid ProductId, decimal Quantity)
+{
+    public Guid? FromBinId { get; init; }
 
-/// <summary>Delivers the goods in Ayrılanlar: <see cref="Lines"/> null delivers everything that is left.</summary>
+    public Guid? BatchId { get; init; }
+
+    public Guid? ConditionId { get; init; }
+}
+
+/// <summary>Delivers goods of a document: <see cref="Lines"/> null delivers everything that is left in its areas, nothing from a shelf.</summary>
 public sealed record DeliverOrderRequest(string? IdempotencyKey, IReadOnlyList<DeliverLine>? Lines = null, string? Note = null)
 {
+    /// <summary>Takes goods of a shelf that are allocated to other orders all the same; needs <see cref="InventoryPermissions.AllocationOverride"/>.</summary>
+    public bool OverrideAllocation { get; init; }
+
     /// <summary>"Teslim alan", when it is written; it stands on the slip and does not change later (T2-04, K15).</summary>
     public string? ReceivedBy { get; init; }
 }

@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -15,14 +16,17 @@ internal sealed partial class CustomerOrderService
 
     public const string NothingHeldMessage = "Bu siparişin Ayrılanlar'da malı yok.";
 
+    public const string ShelfOnReservationMessage = "Ayırmada mal raftan verilmez; önce ürün ekleyin ya da belgeyi siparişe dönüştürün.";
+
     /// <summary>What a form of "all that is left" (no lines) adds to its body under its key, so it differs from one of named lines.</summary>
     private const string WholeRestFingerprint = "lines:rest";
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
     /// <summary>
-    /// Teslim et: goods out of the document's Ayrılanlar balance to its customer (a Deliver under the document, the
-    /// customer on the movement); <see cref="DeliverOrderRequest.Lines"/> null delivers all that is left. The
+    /// Teslim et: goods out of what the document holds in Gidecekler and Ayrılanlar to its customer (a Deliver under the
+    /// document, the customer on the movement); <see cref="DeliverOrderRequest.Lines"/> null delivers all that is left. A line
+    /// of an order may name a shelf instead (T2-04, K17); the order then gets no more than it wants, held under its lock. The
     /// reservation closes when nothing is left. An expired reservation is delivered like any other. The sale is written with
     /// the prices of the document (T2-04, K16), whoever delivers; a line without one is delivered without one.
     /// </summary>
@@ -38,7 +42,13 @@ internal sealed partial class CustomerOrderService
         var wanted = request.Lines ?? (replaying
             ? [.. Rebuilt(stored!).Select(l => new DeliverLine(l.ProductId, l.Quantity))]
             : [.. detail!.Lines.Where(l => l.Remaining > 0).Select(l => new DeliverLine(l.ProductId, l.Remaining))]);
-        if (!replaying && CheckLeft(detail!, wanted.Select(l => (l?.ProductId ?? Guid.Empty, l?.Quantity ?? 0m)).ToList()) is { } left)
+        var fromShelf = wanted.Any(l => l?.FromBinId is not null);
+        if (fromShelf && reservation!.Type != CustomerOrderType.Order)
+        {
+            return OperationProblem.Invalid($"lines[{wanted.ToList().FindIndex(l => l?.FromBinId is not null)}].fromBinId", ShelfOnReservationMessage);
+        }
+
+        if (!replaying && CheckLeft(detail!, [.. wanted.Select(l => new OrderTakeLine(l?.ProductId ?? Guid.Empty, l?.Quantity ?? 0m, l?.FromBinId is not null))]) is { } left)
         {
             return left;
         }
@@ -46,14 +56,20 @@ internal sealed partial class CustomerOrderService
         var prices = replaying ? WrittenPrices(stored!) : await DocumentPricesAsync(id, cancellationToken);
         var form = new StockOperationRequest(
             request.IdempotencyKey,
-            [.. wanted.Select(l => l is null ? null! : Priced(new OperationLine(l.ProductId, l.Quantity), prices.GetValueOrDefault(l.ProductId)))],
+            [.. wanted.Select(l => l is null ? null! : Priced(
+                new OperationLine(l.ProductId, l.Quantity, FromBinId: l.FromBinId, FromBatchId: l.BatchId, FromConditionId: l.ConditionId),
+                prices.GetValueOrDefault(l.ProductId)))],
             reservation!.BranchId,
             reservation.PartyId,
-            Note: request.Note)
+            Note: request.Note,
+            OverrideAllocation: request.OverrideAllocation)
         {
             ReceivedBy = request.ReceivedBy,
         };
-        return await PostAsync(reservation, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken);
+        Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>>? bound = fromShelf
+            ? (context, ct) => OrderTake.CheckAsync(context, id, [.. wanted.Select(l => new OrderTakeLine(l.ProductId, l.Quantity, l.FromBinId is not null))], delivers: true, ct)
+            : null;
+        return await PostAsync(reservation, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken, bound);
     }
 
     private static OperationLine Priced(OperationLine line, LinePrice? price) =>
@@ -100,7 +116,7 @@ internal sealed partial class CustomerOrderService
         var wanted = request.Lines ?? (replaying
             ? [.. Rebuilt(stored!).Select(l => new ReturnLine(l.ProductId, l.Quantity, l.ToBinId))]
             : [.. detail!.Lines.Where(l => l.Remaining > 0).Select(l => new ReturnLine(l.ProductId, l.Remaining))]);
-        if (!replaying && CheckLeft(detail!, wanted.Select(l => (l?.ProductId ?? Guid.Empty, l?.Quantity ?? 0m)).ToList()) is { } left)
+        if (!replaying && CheckLeft(detail!, [.. wanted.Select(l => new OrderTakeLine(l?.ProductId ?? Guid.Empty, l?.Quantity ?? 0m, false))]) is { } left)
         {
             return left;
         }
@@ -196,11 +212,16 @@ internal sealed partial class CustomerOrderService
     }
 
     /// <summary>
-    /// Every line names a product of the reservation and asks no more than is left of it (400, with what is left); the
-    /// reservation has something left at all.
+    /// Every line that takes what the document holds names a product of it and asks no more than is left of it (400, with what
+    /// is left), and there is something left at all. A line from a shelf is held against the order when it is written.
     /// </summary>
-    private static OperationProblem? CheckLeft(OrderDetail detail, IReadOnlyList<(Guid ProductId, decimal Quantity)> wanted, string field = "lines")
+    private static OperationProblem? CheckLeft(OrderDetail detail, IReadOnlyList<OrderTakeLine> wanted, string field = "lines")
     {
+        if (wanted.Count > 0 && wanted.All(w => w.FromShelf))
+        {
+            return null;
+        }
+
         var isOrder = detail.Header.Type == CustomerOrderType.Order;
         if (detail.Lines.All(l => l.Remaining <= 0))
         {
@@ -216,7 +237,12 @@ internal sealed partial class CustomerOrderService
         var asked = new Dictionary<Guid, decimal>();
         for (var i = 0; i < wanted.Count; i++)
         {
-            var (productId, quantity) = wanted[i];
+            var (productId, quantity, fromShelf) = wanted[i];
+            if (fromShelf)
+            {
+                continue;
+            }
+
             if (!left.TryGetValue(productId, out var remaining))
             {
                 return OperationProblem.Invalid($"{field}[{i}].productId", isOrder ? NotInOrderMessage : NotInReservationMessage);
@@ -238,7 +264,8 @@ internal sealed partial class CustomerOrderService
 
 
     private async Task<OrderOutcome> PostAsync(
-        CustomerOrder order, StockOperation operation, StockOperationRequest form, bool wholeRest, bool replaying, CancellationToken cancellationToken)
+        CustomerOrder order, StockOperation operation, StockOperationRequest form, bool wholeRest, bool replaying, CancellationToken cancellationToken,
+        Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>>? bound = null)
     {
         var prepared = await operations.PrepareAsync(
             OperationRules.For(operation), form, order.Document, cancellationToken, replaying, documentPrices: true);
@@ -253,6 +280,12 @@ internal sealed partial class CustomerOrderService
                 Request = prepared.Value!.Request with { Fingerprint = StockOperations.Fingerprint(WholeRestFingerprint, prepared.Value!.Request.Fingerprint) },
             }
             : prepared.Value!;
+        if (bound is not null)
+        {
+            // The order is locked and checked first; its slip is written only when the goods are the order's to take.
+            posting = posting with { Request = posting.Request with { NewDocument = posting.Request.NewDocument!.After(bound) } };
+        }
+
         var outcome = await operations.PostAsync(posting, cancellationToken);
         return outcome.Problem is { } failure ? failure : await AnsweredAsync(order.Id, outcome.Result!, created: false, cancellationToken);
     }
