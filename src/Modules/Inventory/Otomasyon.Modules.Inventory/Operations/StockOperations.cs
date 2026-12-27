@@ -155,10 +155,12 @@ internal sealed partial class StockOperations(
     /// the engine answers it from the movement the key wrote, or refuses another body under the key.
     /// A replay carries the reason text its key recorded (<paramref name="storedReason"/>), so a reason renamed since
     /// does not turn the same form into another body (review 11 fix round, R1).
+    /// <paramref name="documentPrices"/>: the prices are the document's, not the caller's, and are written whoever sends the
+    /// form (T2-04, K16).
     /// </summary>
     public async Task<(PreparedOperation? Value, OperationProblem? Problem)> PrepareAsync(
         OperationSpec spec, StockOperationRequest request, DocumentRef document, CancellationToken cancellationToken, bool replaying = false,
-        string? storedReason = null)
+        string? storedReason = null, bool documentPrices = false)
     {
         if (OperationRules.Check(spec, request) is { } shape)
         {
@@ -253,7 +255,7 @@ internal sealed partial class StockOperations(
         if (spec.Price != FieldRule.Forbidden && request.Lines.Any(l => l.UnitPrice is not null))
         {
             var principal = http.HttpContext?.User;
-            mayRecordPrice = principal is not null && (await authorization.AuthorizeAsync(principal, PermissionPolicy.For(InventoryPermissions.PriceView))).Succeeded;
+            mayRecordPrice = documentPrices || principal is not null && (await authorization.AuthorizeAsync(principal, PermissionPolicy.For(InventoryPermissions.PriceView))).Succeeded;
             mayRecordCost = principal is not null && (await authorization.AuthorizeAsync(principal, PermissionPolicy.For(InventoryPermissions.CostView))).Succeeded;
         }
 

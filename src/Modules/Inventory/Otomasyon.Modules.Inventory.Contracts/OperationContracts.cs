@@ -147,8 +147,8 @@ public sealed record AddOrderLinesRequest(string? IdempotencyKey, IReadOnlyList<
     public byte[]? Version { get; init; }
 }
 
-/// <summary>How much of a product to deliver (base units), with the sale price when the user may record it.</summary>
-public sealed record DeliverLine(Guid ProductId, decimal Quantity, decimal? UnitPrice = null, string? Currency = null, decimal? Rate = null);
+/// <summary>How much of a product to deliver (base units). No price: the sale is written with the one of the document (T2-04, K16).</summary>
+public sealed record DeliverLine(Guid ProductId, decimal Quantity);
 
 /// <summary>Delivers the goods in Ayrılanlar: <see cref="Lines"/> null delivers everything that is left.</summary>
 public sealed record DeliverOrderRequest(string? IdempotencyKey, IReadOnlyList<DeliverLine>? Lines = null, string? Note = null)

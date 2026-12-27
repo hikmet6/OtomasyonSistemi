@@ -28,29 +28,19 @@ public sealed class OperationUiStateTests
         var rows = new List<DeliverRow> { new(bearing) { Quantity = 1 }, new(belt) { Quantity = null } };
 
         // Review 11 M6: never "all that is left on the server" (lines = null); a product added meanwhile is not delivered unseen.
-        var all = DeliverRow.Lines(rows, all: true, mayPrice: true);
+        var all = DeliverRow.Lines(rows, all: true);
         Assert.Equal([new DeliverLine(bearing.ProductId, 3), new DeliverLine(belt.ProductId, 2)], all);
 
-        var some = DeliverRow.Lines(rows, all: false, mayPrice: true);
+        var some = DeliverRow.Lines(rows, all: false);
         Assert.Equal([new DeliverLine(bearing.ProductId, 1)], some);
     }
 
     [Fact]
-    public void A_price_goes_only_with_a_user_who_may_see_prices_and_a_rate_only_with_a_foreign_currency()
+    public void A_delivery_carries_no_price()
     {
-        var (bearing, belt) = (Line("6204", remaining: 3), Line("A-42", remaining: 2));
-        var rows = new List<DeliverRow>
-        {
-            new(bearing) { UnitPrice = 125, Currency = "TRY", Rate = 1 },
-            new(belt) { UnitPrice = 10, Currency = "EUR", Rate = 36.5m },
-        };
-
-        Assert.Equal(
-            [new DeliverLine(bearing.ProductId, 3, 125, "TRY"), new DeliverLine(belt.ProductId, 2, 10, "EUR", 36.5m)],
-            DeliverRow.Lines(rows, all: false, mayPrice: true));
-        Assert.Equal(
-            [new DeliverLine(bearing.ProductId, 3), new DeliverLine(belt.ProductId, 2)],
-            DeliverRow.Lines(rows, all: false, mayPrice: false));
+        // T2-04, K16 (owner answer S29): the server writes the price of the document.
+        Assert.DoesNotContain(typeof(DeliverLine).GetProperties(), p => p.Name is "UnitPrice" or "Currency" or "Rate");
+        Assert.DoesNotContain(typeof(DeliverRow).GetProperties(), p => p.Name.Contains("Price", StringComparison.Ordinal));
     }
 
     [Fact]

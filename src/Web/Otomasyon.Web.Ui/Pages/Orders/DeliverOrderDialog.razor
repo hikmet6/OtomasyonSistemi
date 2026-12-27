@@ -1,7 +1,7 @@
 @inject IOrdersClient Orders
 
-@* Teslim et (issue 11): per product how much goes to the customer (all that is left by default), with the sale price for
-   a user who may see prices; "Tamamını teslim et" sends everything this dialog showed as left. *@
+@* Teslim et (issue 11): per product how much goes to the customer (all that is left by default). No price is
+   entered here (T2-04, K16): the sale takes the document's, shown to a user who may see prices. "Tamamını teslim et" sends everything this dialog showed as left. *@
 <MudDialog>
     <DialogContent>
         @foreach (var row in rows)
@@ -11,7 +11,7 @@
                 <MudText Typo="Typo.body2"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span> · kalan @SearchNames.Number(row.Line.Remaining) @row.Line.BaseUnitName</MudText>
                 @if (canPrice && OrderScreen.PriceText(row.Line) is { Length: > 0 } agreed)
                 {
-                    <MudText Typo="Typo.caption" Class="d-block mb-1">Anlaşılan fiyat: @agreed</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mb-1">Fiyat: @agreed</MudText>
                 }
                 <MudGrid Spacing="2">
                     <MudItem xs="12" sm="4">
@@ -20,30 +20,6 @@
                                          Error="@(LineError(index, "quantity") is not null)" ErrorText="@LineError(index, "quantity")"
                                          Validation="@FieldMessage.Keep(() => LineError(index, "quantity"))" />
                     </MudItem>
-                    @if (canPrice)
-                    {
-                        <MudItem xs="6" sm="3">
-                            <MudNumericField T="decimal?" @bind-Value="row.UnitPrice" Label="Birim fiyat" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
-                                             Variant="Variant.Outlined" Margin="Margin.Dense"
-                                             Error="@(LineError(index, "unitPrice") is not null)" ErrorText="@LineError(index, "unitPrice")"
-                                             Validation="@FieldMessage.Keep(() => LineError(index, "unitPrice"))" />
-                        </MudItem>
-                        <MudItem xs="6" sm="2">
-                            <MudSelect T="string" @bind-Value="row.Currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                @foreach (var currency in OperationTexts.Currencies)
-                                {
-                                    <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
-                                }
-                            </MudSelect>
-                        </MudItem>
-                        @if (row.Currency != OperationTexts.DefaultCurrency)
-                        {
-                            <MudItem xs="12" sm="3">
-                                <MudNumericField T="decimal?" @bind-Value="row.Rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
-                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            </MudItem>
-                        }
-                    }
                 </MudGrid>
             </MudPaper>
         }
@@ -59,7 +35,7 @@
 
 @code {
     /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
-    private static readonly string[] lineFields = ["quantity", "unitPrice"];
+    private static readonly string[] lineFields = ["quantity"];
 
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
@@ -113,7 +89,7 @@
         }
 
         // The lines are always named, so "Tamamını teslim et" delivers what this dialog showed (review 11, M6).
-        var request = new DeliverOrderRequest(null, DeliverRow.Lines(rows, all, canPrice), string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        var request = new DeliverOrderRequest(null, DeliverRow.Lines(rows, all), string.IsNullOrWhiteSpace(note) ? null : note.Trim());
         busy = true;
         failure = null;
         sent = DeliverRow.Sent(rows, all);

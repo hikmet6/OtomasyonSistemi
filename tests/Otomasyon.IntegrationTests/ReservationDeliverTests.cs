@@ -10,13 +10,13 @@ public sealed class ReservationDeliverTests(OtomasyonApiFactory factory) : IClas
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<(StockWorld World, Guid ProductId, Guid CustomerId, Guid ReservationId)> ReservedAsync(decimal quantity = 3)
+    private async Task<(StockWorld World, Guid ProductId, Guid CustomerId, Guid ReservationId)> ReservedAsync(decimal quantity = 3, decimal? price = null)
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
         var product = await world.BearingAsync();
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         await world.ReceiveAsync(product.Id, "AA01", 10);
-        var reservation = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, quantity)));
+        var reservation = await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, quantity, UnitPrice: price)));
         return (world, product.Id, customer.Id, reservation.Order.Header.Id);
     }
 
@@ -26,10 +26,10 @@ public sealed class ReservationDeliverTests(OtomasyonApiFactory factory) : IClas
     [Fact]
     public async Task A_part_delivered_is_a_sale_to_the_customer_and_leaves_Satilabilir_alone()
     {
-        var (world, productId, customerId, id) = await ReservedAsync();
+        var (world, productId, customerId, id) = await ReservedAsync(price: 130);
 
         using var response = await DeliverAsync(world.Admin, id,
-            new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(productId, 2, 130)], "Kapıda teslim"));
+            new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(productId, 2)], "Kapıda teslim"));
         var result = await StockOperationTestData.ReservationResultAsync(response);
 
         var movement = await world.MovementAsync(result.Operation!.MovementId);
@@ -85,14 +85,14 @@ public sealed class ReservationDeliverTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
-    public async Task A_price_without_the_price_permission_is_ignored_and_delivering_needs_its_permission()
+    public async Task Delivering_needs_its_permission_and_no_price()
     {
         var (world, productId, _, id) = await ReservedAsync();
         using var deliverer = await world.OperatorAsync([InventoryPermissions.ReservationsDeliver]);
         using var canceller = await world.OperatorAsync([InventoryPermissions.ReservationsCancel]);
 
         using var refused = await DeliverAsync(canceller, id, new DeliverOrderRequest(StockOperationTestData.NewKey()));
-        using var response = await DeliverAsync(deliverer, id, new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(productId, 1, 99)]));
+        using var response = await DeliverAsync(deliverer, id, new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(productId, 1)]));
         var result = await StockOperationTestData.ReservationResultAsync(response);
 
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);

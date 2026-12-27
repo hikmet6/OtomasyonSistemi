@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -22,7 +23,8 @@ internal sealed partial class CustomerOrderService
     /// <summary>
     /// Teslim et: goods out of the document's Ayrılanlar balance to its customer (a Deliver under the document, the
     /// customer on the movement); <see cref="DeliverOrderRequest.Lines"/> null delivers all that is left. The
-    /// reservation closes when nothing is left. An expired reservation is delivered like any other.
+    /// reservation closes when nothing is left. An expired reservation is delivered like any other. The sale is written with
+    /// the prices of the document (T2-04, K16), whoever delivers; a line without one is delivered without one.
     /// </summary>
     public async Task<OrderOutcome> DeliverAsync(Guid id, DeliverOrderRequest request, CancellationToken cancellationToken)
     {
@@ -41,9 +43,10 @@ internal sealed partial class CustomerOrderService
             return left;
         }
 
+        var prices = replaying ? WrittenPrices(stored!) : await DocumentPricesAsync(id, cancellationToken);
         var form = new StockOperationRequest(
             request.IdempotencyKey,
-            [.. wanted.Select(l => l is null ? null! : new OperationLine(l.ProductId, l.Quantity, UnitPrice: l.UnitPrice, Currency: l.Currency, Rate: l.Rate))],
+            [.. wanted.Select(l => l is null ? null! : Priced(new OperationLine(l.ProductId, l.Quantity), prices.GetValueOrDefault(l.ProductId)))],
             reservation!.BranchId,
             reservation.PartyId,
             Note: request.Note)
@@ -52,6 +55,32 @@ internal sealed partial class CustomerOrderService
         };
         return await PostAsync(reservation, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken);
     }
+
+    private static OperationLine Priced(OperationLine line, LinePrice? price) =>
+        price is null ? line : line with { UnitPrice = price.UnitPrice, Currency = price.Currency, Rate = price.Rate };
+
+    /// <summary>The prices of the document's lines per base unit, the unit a delivery is written in; lines without one are left out.</summary>
+    private async Task<Dictionary<Guid, LinePrice>> DocumentPricesAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        var lines = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == orderId && l.UnitPrice != null).ToListAsync(cancellationToken);
+        var factors = lines.Any(l => l.EnteredUnitId is not null)
+            ? await catalog.GetUnitFactorsAsync([.. lines.Select(l => l.ProductId)], cancellationToken)
+            : new Dictionary<Guid, IReadOnlyDictionary<Guid, decimal>>();
+        return lines.ToDictionary(
+            l => l.ProductId,
+            l => new LinePrice(
+                SalePriceRules.ToBase(l.UnitPrice!.Value, l.EnteredUnitId is { } unit ? factors.GetValueOrDefault(l.ProductId)?.GetValueOrDefault(unit, 1m) ?? 1m : 1m),
+                l.Currency,
+                l.Rate));
+    }
+
+    /// <summary>
+    /// The prices a delivery sent again was written with: its body under its key holds them, whatever the document's price
+    /// is by now. A form of before T2-04 that named two prices for one product is not built again; its key then answers 409.
+    /// </summary>
+    private static Dictionary<Guid, LinePrice> WrittenPrices(IReadOnlyList<StockMovementLine> stored) =>
+        stored.GroupBy(l => l.ProductId).Select(g => g.First()).Where(l => l.UnitPrice is not null)
+            .ToDictionary(l => l.ProductId, l => new LinePrice(l.UnitPrice!.Value, l.PriceCurrency, l.PriceRate));
 
     /// <summary>
     /// İptal et ve rafa geri al: goods out of the reservation's Ayrılanlar balance back to a shelf (an Unreserve under the
@@ -212,7 +241,7 @@ internal sealed partial class CustomerOrderService
         CustomerOrder order, StockOperation operation, StockOperationRequest form, bool wholeRest, bool replaying, CancellationToken cancellationToken)
     {
         var prepared = await operations.PrepareAsync(
-            OperationRules.For(operation), form, order.Document, cancellationToken, replaying);
+            OperationRules.For(operation), form, order.Document, cancellationToken, replaying, documentPrices: true);
         if (prepared.Problem is { } invalid)
         {
             return invalid;
