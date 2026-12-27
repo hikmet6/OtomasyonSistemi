@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Putaway;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.SharedKernel;
@@ -18,7 +19,7 @@ namespace Otomasyon.Modules.Inventory.Operations;
 /// movement is there (404), not a reversal and not reversed yet (400), the user has İşlem access at its location (403),
 /// the goods are still where the movement left them and no shelf of it is being counted (409). No key: the reversal's
 /// unique index makes a second send "already reversed". A reversal under a reservation repairs the
-/// reservation's open or closed state, and one of a shelving its putaway list's. A goods receipt movement is refused (400): its receipt undoes it.
+/// reservation's open or closed state and its pick lists (T2-04), and one of a shelving its putaway list's. A goods receipt movement is refused (400): its receipt undoes it.
 /// </summary>
 internal static class MovementReversalEndpoints
 {
@@ -37,6 +38,7 @@ internal static class MovementReversalEndpoints
         IStockPosting posting,
         CustomerOrderService orders,
         PutawayService putaway,
+        PickListService pickLists,
         ICurrentUser user,
         HttpContext http,
         CancellationToken cancellationToken)
@@ -92,6 +94,7 @@ internal static class MovementReversalEndpoints
         if (CustomerOrderService.IsOrder(document.DocumentKind))
         {
             await orders.RepairDocumentAsync(document.DocumentId, cancellationToken);
+            await pickLists.RepairAfterReversalAsync(document.DocumentId, id, cancellationToken);
 
             // The repair may reopen or close the reservation and changes its totals: its screens read it again (issue 17,
             // review 17 engine I-1). The stock part went out with the posting.

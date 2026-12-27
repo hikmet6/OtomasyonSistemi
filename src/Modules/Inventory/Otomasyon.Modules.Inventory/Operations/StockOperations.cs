@@ -376,7 +376,7 @@ internal sealed partial class StockOperations(
         _ => new StockTarget(area!.Value, null, document),
     };
 
-    private static StockOperationResult ToResult(PostedMovement posted) =>
+    internal static StockOperationResult ToResult(PostedMovement posted) =>
         new(posted.MovementId, posted.AlreadyPosted, [.. posted.Lines.Select(l =>
             new OperationResultLine(l.LineNo, l.ProductId, l.Quantity, l.FromBinId, l.ToBinId, l.BatchId, l.FromConditionId, l.ToConditionId))]);
 

@@ -8,7 +8,11 @@ namespace Otomasyon.Modules.Inventory.Orders;
 /// What the ledger and the balances say of one product of an order, in base units: set aside, delivered and taken back
 /// over its life, and what lies in its areas now (Ayrılan). None of it is stored with the order.
 /// </summary>
-internal readonly record struct ProductGoods(decimal Reserved, decimal Delivered, decimal Returned, decimal Held);
+internal readonly record struct ProductGoods(decimal Reserved, decimal Delivered, decimal Returned, decimal Held)
+{
+    /// <summary>What was picked into Gidecekler over the order's life (T2-04).</summary>
+    public decimal Picked { get; init; }
+}
 
 /// <summary>Reads the goods of orders. The one place that tells delivered and held, for the screens, the engine and the order operations alike.</summary>
 internal static class OrderGoods
@@ -42,6 +46,7 @@ internal static class OrderGoods
                 {
                     MovementKind.Reserve => current with { Reserved = current.Reserved + quantity },
                     MovementKind.Deliver => current with { Delivered = current.Delivered + quantity },
+                    MovementKind.Pick => current with { Picked = current.Picked + quantity },
                     MovementKind.Unreserve => current with { Returned = current.Returned + quantity },
                     _ => current,
                 };

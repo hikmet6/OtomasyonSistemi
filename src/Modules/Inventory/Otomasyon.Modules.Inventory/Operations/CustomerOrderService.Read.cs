@@ -241,6 +241,7 @@ internal sealed partial class CustomerOrderService
                     e.ProductId, product?.InternalCode, product?.Designation, e.PreviousQuantity, e.Quantity, e.MovementId, e.Note);
             })],
             DeliveryNotes = await notes.OfOrderAsync(order.Id, cancellationToken),
+            OpenPickList = isOrder ? await pickLists.OpenForScreenAsync(order.Id, cancellationToken) : null,
         };
     }
 

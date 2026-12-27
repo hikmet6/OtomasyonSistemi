@@ -5,6 +5,7 @@ using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -40,6 +41,7 @@ internal sealed partial class CustomerOrderService(
     BinAccess access,
     IUserDirectory users,
     DeliveryNoteService notes,
+    PickListService pickLists,
     ICurrentUser user,
     TimeProvider clock)
 {

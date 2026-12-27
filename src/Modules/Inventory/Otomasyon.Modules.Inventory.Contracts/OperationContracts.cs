@@ -282,6 +282,9 @@ public sealed record OrderDetail(OrderListItem Header, IReadOnlyList<OrderLine> 
 
     /// <summary>The delivery slips of the document, the newest first (T2-04); empty for a user who may not see slips.</summary>
     public IReadOnlyList<DeliveryNoteItem> DeliveryNotes { get; init; } = [];
+
+    /// <summary>The open pick list of the order (T2-04); null when it has none, and for a user who may not see pick lists.</summary>
+    public OpenPickList? OpenPickList { get; init; }
 }
 
 /// <summary>
