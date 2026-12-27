@@ -28,3 +28,5 @@ Blocked by: 01, 04, 05, T1-15
 - Tutar ve maliyet raporları geçerli maliyeti `reporting` view'lerinden okur (`MovementLines`, `StockBalances`); `Batches.UnitCost` doğrudan okunmaz. Maliyet temel birim başınadır (ADR 0015).
 - `SupplierReturn` (tedarikçiye iade) satış sayılmaz; `GoodsReceipt` ve `ReceiptRelease` de satış değildir.
 - Uyuşmazlıklar raporu 01'de yapıldı.
+
+**2026-12-22 — 03'ten devir.** Satış yine `Deliver` + `Sale`'dir; teslimler iki belge türüyle gelir (`DocumentKind.Reservation` ve `CustomerOrder`), ikisi de sayılır.

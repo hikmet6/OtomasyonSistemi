@@ -32,3 +32,9 @@ Blocked by: 03
 ## Comments
 
 **2026-12-22 — 02'den devir.** Raflama ayrı tablodadır (`PutawayLists`, `PutawayListLines`); toplama listesi kendi tablolarını açar, ortaklaştırma ihtiyacı bu işte değerlendirilir.
+
+**2026-12-22 — 03'ten devir (ADR 0016).**
+- Sipariş'in raftan doğrudan teslimi (S13) bu iştedir; o zamana kadar Ayrılanlar'da malı olmayan Sipariş teslim edilemez.
+- Fiyatı miktar eklemeden tek başına düzeltme bu işe bırakıldı.
+- Toplama ve teslim sipariş belgesiyle yazılır: kendi malını raftan alan hareket kendi tahsisini tüketir, ek iş gerekmez. Gidecekler'deki belge bakiyesi "belge alanındaki" sayılır.
+- Raftan doğrudan teslim geri alınınca tahsisin geri yazılıp yazılmayacağı burada kararlaştırılır (bugünkü motorda miktar bekleyene döner).

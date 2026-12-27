@@ -20,3 +20,7 @@ Blocked by: 04, 06
 2026-12-22, ayrıntı `../sorular.md`.
 
 - S19: "Depodan getir"de müşteri zorunlu; tanınmayan için "Perakende" carisi.
+
+## Comments
+
+**2026-12-22 — 03'ten devir (ADR 0016).** Satıra kaynak lokasyon kolonu bu iştedir. `ProductAllocations` zaten lokasyon bazlıdır; bugün sipariş yalnız kendi lokasyonunda tahsis eder.

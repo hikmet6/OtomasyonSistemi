@@ -27,3 +27,12 @@ Issue 11 basit Ayırma'yı kurar: "Müşteri için ayır" malı Ayrılanlar'a ta
 - 08'in dev tohumunun yazdığı belgesiz Ayrılanlar bakiyesi hiçbir ayırmaya bağlı olmadığından listede görünmez. Canlıda bu tür bakiye oluşmaz; 15 bunu bir rapor denetimi olarak ekleyebilir.
 - **15'e devir:** Bir ayırma hareketini ters çeviren yol, ayırmasını kendisi onarmalıdır (`RepairAsync`). Liste kapalı bir belgeyi yalnız sayfasında gösterdiğinde yeniden açar.
 - **T2:** Sipariş türü (`CustomerOrder`) ve tahsis bu belgenin yanına gelir. "Ayırma tek tıkla siparişe dönüşür" adımı bu belgeye başvurur ya da onu devralır. `DocumentKind` sayıları saklıdır, değiştirilmez.
+
+## T2-03 ile değişenler (ADR 0016)
+
+Yukarısı **Ayırma** türü için geçerlidir. Belge artık Müşteri Siparişi'dir ve ikinci bir türü (Sipariş) vardır:
+
+- Satır tablosu vardır (`CustomerOrderLines`): Siparişin istediği miktar ve tahsisi ile iki türün fiyatı. Ayırmanın miktarları yine defterden okunur.
+- Bakiyeden kapanış ve okurken onarım yalnız Ayırma'ya uygulanır. Sipariş, mal taşımadan tahsisli ya da bekleyen olabileceği için böyle kapatılmaz.
+- Yeni belgeler `MS-` numarası ve `DocumentKind.CustomerOrder` alır (dizi `CustomerOrderCodes`); `AYR-` belgeleri olduğu gibi kalır. Kimlik öneki `reservation:` değişmedi.
+- "Kalanı rafa geri al" artık "rafa geri al"dır (`/api/orders/{id}/return`); "iptal" Siparişin belge iptalidir.

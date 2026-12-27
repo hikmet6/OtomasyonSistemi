@@ -1,6 +1,6 @@
 # 03 – Müşteri siparişi ve tahsis
 
-Status: needs-triage
+Status: ready-for-human
 Blocked by: T1-11
 
 ## Kapsam
@@ -15,12 +15,12 @@ Blocked by: T1-11
 
 ## Kabul ölçütleri
 
-- Tahsisli miktar izinsiz satışta, ayırmada ve transferde kullanılamaz.
-- Eşzamanlı iki sipariş aynı malı izinsiz iki kez tahsis edemez.
-- İptal ya da satır azaltma tahsisi bırakır.
-- Stoğu yetmeyen sipariş kaydedilir; yalnız eldeki kadarı tahsis edilir, kalanı "bekleyen" görünür ve Satılabilir eksiye düşmez.
-- Bekleyen ürün stoğa girince uyarı çıkar.
-- Ayırmadan dönüşen siparişte mal ve geçmiş kaybolmaz.
+- [ ] Tahsisli miktar izinsiz satışta, ayırmada ve transferde kullanılamaz.
+- [x] Eşzamanlı iki sipariş aynı malı izinsiz iki kez tahsis edemez.
+- [x] İptal ya da satır azaltma tahsisi bırakır.
+- [x] Stoğu yetmeyen sipariş kaydedilir; yalnız eldeki kadarı tahsis edilir, kalanı "bekleyen" görünür ve Satılabilir eksiye düşmez.
+- [x] Bekleyen ürün stoğa girince uyarı çıkar.
+- [x] Ayırmadan dönüşen siparişte mal ve geçmiş kaybolmaz.
 
 ## Kararlar
 
@@ -31,3 +31,17 @@ Blocked by: T1-11
 - S9: tahsisi aşma yalnız Şube Sorumlusu ve Yönetici.
 - S10: isteğe bağlı teslim tarihi; geçince uyarı.
 - Çelişki 5: tek belgeye geçilir, ADR 0009 güncellenir; kayıtlı belge türü sayıları korunur.
+
+## Comments
+
+**2026-12-27 — 03 uygulandı.** Kod `0c13249..09a5ff0` (uygulama ve düzeltme turu), son rötuş `09a5ff0..7d08554`. Testler (`7d08554`): 3295 toplam, 3283 geçer, 12 atlandı, 0 başarısız. Tarayıcı kabulü (brief F-1…F-10) `09a5ff0` üzerinde iki cihazla yapıldı, rötuş `7d08554` üzerinde yeniden bakıldı; Satış hesabıyla Hızlı İşlem ve tahsisli maldan Fire tarayıcıda denenmedi. Karar kaydı: ADR 0016; terimler `GLOSSARY.md`. Göçler: Inventory `AddCustomerOrders`, Reporting `AddCustomerOrderViews`.
+
+- **İlk ölçüt işaretsiz:** satış, iç kullanım ve ayırma reddedilir; transfer henüz yoktur. Motor tanımadığı her yeni çıkış türünü reddeder; transfer 06'da denenir.
+- **Ekranlar.** `/siparisler`, `/siparisler/yeni`, `/siparisler/{id}` (eski `/ayrilanlar` adresleri çalışır); stok ekranlarında "tahsisli" ve aşma onayı; mal kabulde bekleyen sipariş şeridi; Bekleyen İşler'de iki yeni sayaç.
+- **Kapsam metninden farklar.** Satılabilir formülündeki "toplanmamış tahsis" bugün tahsisin tamamıdır (toplama 04'te). "İptal" yalnız Siparişte belge iptalidir; Ayırma rafa geri alınarak kapanır.
+- **Bırakılanlar.**
+  - Ayrılanlar'da malı olmayan Sipariş teslim edilemez (04).
+  - Fiyat, miktar eklemeden tek başına düzeltilemez (04).
+  - Uyarı yazısının kutudan çıkınca kaybolması T2-03 formlarında düzeltildi; Stok Giriş, Stok Çıkış, mal kabul satırı, alış fiyatı ve raflama formlarındaki 12 kutuda aynı düzeltme (`FieldMessage.Keep`) yapılmadı.
+  - İptalin geri alınması siparişi açar ama bırakılan tahsis geri gelmez; bekler.
+- **Dikkat.** `AddCustomerOrders` itilmeden önce yerinde değiştirildi; önceki halini uygulamış bir veritabanı geri yüklenip yeniden göçürülmeli.

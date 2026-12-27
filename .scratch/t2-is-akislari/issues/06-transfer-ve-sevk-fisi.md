@@ -39,3 +39,5 @@ Blocked by: 02, 04
 **2026-12-22 — 02'den devir.**
 - "Depoya gönder" düğmesi Gelenler/raflama ekranlarına bağlanacak.
 - Transferden Gelenler'e inen mal ek iş olmadan raflama listesine girer (kaynak transfer belgesi olabilir).
+
+**2026-12-22 — 03'ten devir (ADR 0016).** Sipariş belgesi olmayan bir transfer çıkışı tahsisi aşamaz (tanınmayan yeni hareket türü reddedilir); aşma izni aynıdır, formu `OverrideAllocation` taşımalıdır. Kabul ölçütünün "transferde" kısmı (issue 03) burada denenir.

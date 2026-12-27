@@ -108,7 +108,7 @@ _Avoid_: bekleme alanı
 **Lokasyon**'dan çıkmaya hazır, her biri bir **Müşteri Siparişi**'ne veya **Transfer**'e bağlı malın durduğu **Alan**.
 
 **Ayrılanlar** (Reserved):
-**Ayırma**'ların durduğu **Alan**.
+**Müşteri Siparişi**'ne bağlı, müşteri için kenara konmuş malın durduğu **Alan** (**Ayırma**'lar ve ayırmadan dönüşen **Sipariş**'ler).
 
 **Hasarlı** (Damaged):
 Satılamayan malın, fire, iade ya da rafa dönüş kararı verilene kadar durduğu **Alan**. **Tutulan mal** da burada, mal kabulüne bağlı durur.
@@ -144,10 +144,19 @@ Malın işletmeye kabul edildiği tarih; ilk giren ilk çıkar (FIFO) bu tarihe 
 _Avoid_: üretim tarihi
 
 **Satılabilir Stok** (Available stock):
-Raflar ve **Gelenler**'deki miktardan **Tahsis**'in düşülmüş hali.
+Raflar ve **Gelenler**'deki miktardan **Tahsis**'in düşülmüş hali (`AvailableStock`): Satılabilir = Raf + Gelenler − tahsis. Ürün ve lokasyon bütünü için hesaplanır.
 
 **Tahsis** (Allocation):
-Bir **Sipariş**'e yazılmış ama henüz toplanmamış miktar; **Satılabilir Stok**'tan düşülür.
+Bir **Sipariş**'e yazılmış ama henüz raftan alınmamış miktar; **Satılabilir Stok**'tan düşülür. Stok hareketi değildir: raf, parti ve **Muhafaza Durumu** seçmez. Lokasyondaki Raf + Gelenler'i hiçbir zaman aşmaz. Gelen mal kendiliğinden tahsis edilmez.
+
+**Tahsisli** (Allocated):
+Bir ürünün bir **Lokasyon**'da açık **Sipariş**'lere tahsis edilmiş toplamı (`Allocated`, `ProductAllocations`); arama, **Raf Sorgula** ve **Stok Durumu** gösterir.
+
+**Bekleyen** (Waiting):
+**Sipariş** satırının henüz karşılanmamış miktarı: istenen − teslim edilen − belge **Alan**'ındaki − tahsisli. Stok yetmeyen sipariş de kaydedilir; bekleyen mal gelince uyarılır.
+
+**Tahsisi aşma** (Allocation override):
+Tahsisli malı satışta, iç kullanımda ya da ayırmada kullanma (`Inventory.Allocation.Override`, başlangıçta Şube Sorumlusu ve Yönetici). Siparişin tahsisi budanır (`AllocationTrimmed`), eksik kalan bekler. Fire, hasarlıya alma, sayım eksiği ve geri alma izin aramadan budar.
 
 **Hareket** (Stock movement):
 Stoğu değiştiren ve sonradan değiştirilemeyen kayıt; hata ancak ters **Hareket**le düzeltilir.
@@ -198,10 +207,10 @@ Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağın
 _Avoid_: picklist
 
 **Müşteri Siparişi** (Customer order):
-Bir müşteri için ayrılan ya da hazırlanan ürünleri tutan belge; türü **Ayırma** veya **Sipariş**'tir.
+Bir müşteri için ayrılan ya da hazırlanan ürünleri tutan belge (`CustomerOrder`); türü **Ayırma** veya **Sipariş**'tir (`CustomerOrderType`). Koduyla (`MS-000001`) anılır; T2 öncesi ayırmalar `AYR-` numarasını korur. Önceliği Normal ya da Acil'dir (`OrderPriority`); Acil'in tahsisi en son budanır.
 
 **Ayırma** (Reservation):
-Müşterisi belli ama satışı yapılmamış, **Ayrılanlar**'da bekleyen **Müşteri Siparişi**; koduyla (`AYR-000001`) anılır. Sonradan ürün eklenebilir; mal ya **Teslim** edilir ya da iptal edilip rafa geri alınır. İçinde mal kalmayınca kapanır, **Ayırma Süresi** dolunca kendiliğinden düşmez. 11'de yalnız bu tür vardır; **Sipariş** T2'dedir (ADR 0009).
+Müşterisi belli ama satışı yapılmamış, **Ayrılanlar**'da bekleyen **Müşteri Siparişi**; koduyla (`MS-000001`; eskileri `AYR-000001`) anılır. Sonradan ürün eklenebilir; mal ya **Teslim** edilir ya da rafa geri alınır. Tek tıkla **Sipariş**'e dönüşür (tek yön; numara aynı kalır). İçinde mal kalmayınca kapanır, **Ayırma Süresi** dolunca kendiliğinden düşmez.
 _Avoid_: rezervasyon
 
 **Ayırma Süresi** (Reservation expiry):
@@ -209,7 +218,7 @@ Bir **Ayırma**'nın son günü; varsayılan açılış gününden 7 gün sonrad
 _Avoid_: rezervasyon süresi, vade
 
 **Sipariş** (Order):
-Toplanıp **Gidecekler**'e konan ve teslim edilecek **Müşteri Siparişi**.
+İstenen miktarları satırlarında tutan **Müşteri Siparişi** (`CustomerOrderType.Order`): mal rafta kalır, eldeki kadarı **Tahsis** edilir, kalanı **Bekleyen** durur. İsteğe bağlı teslim tarihi vardır; geçince uyarılır. Toplanıp **Gidecekler**'e konması ve raftan teslimi henüz yoktur.
 
 **Teslim** (Delivery):
 **Müşteri Siparişi**'ndeki malın müşteriye verilmesi; teslim edilen miktar satış olarak stoktan düşer.
@@ -236,7 +245,7 @@ Toplamada "bulunamadı" gibi bir durumdan sonra bir **Raf**ın sayılması için
 **Hareket**'lerin ürün, raf, lokasyon, belge, kullanıcı, cari, tür ve tarihe göre süzülen listesi (`/hareketler`); her satır kim, ne zaman, hangi belgeyle, nereden nereye sorusunu yanıtlar. **Liste** hareket başına, **Ayrıntılı Liste** kalem başına bir satırdır; "Geri al" buradan yapılır.
 
 **Stok Durumu** (Stock status):
-**Bakiye**'lerin lokasyon, raf, parti ve **Muhafaza Durumu** kırılımıyla raporu (`/stok-durumu`). **Liste** ürün × lokasyondur ve Raflar, Gelenler, Satılabilir, Gidecekler, Ayrılanlar, Hasarlı, Yoldaki ve **Kontrolde** kolonlarını taşır; **Ayrıntılı Liste** bakiye başınadır. Yalnız pozitif bakiye görünür; **Liste**, stoğu olmayan ama **Kontrolde** miktarı olan ürünü de gösterir.
+**Bakiye**'lerin lokasyon, raf, parti ve **Muhafaza Durumu** kırılımıyla raporu (`/stok-durumu`). **Liste** ürün × lokasyondur ve Raflar, Gelenler, Satılabilir, Gidecekler, Ayrılanlar, Hasarlı, Yoldaki, **Tahsisli** ve **Kontrolde** kolonlarını taşır; **Ayrıntılı Liste** bakiye başınadır. Yalnız pozitif bakiye görünür; **Liste**, stoğu olmayan ama **Kontrolde** miktarı olan ürünü de gösterir.
 
 **Raf İçeriği** (Bin contents):
 Bir **Lokasyon**'un **Raf**larının ve her rafta ne olduğunun raporu (`/raf-icerigi`); raf, raf harfi ya da **Alan** türüyle daraltılır.
@@ -273,7 +282,7 @@ Kullanıcının kutucuktaki yıldızla ana sayfaya sabitlediği ekran ya da rapo
 _Avoid_: yer imi, sık kullanılan
 
 **Bekleyen İşler** (Pending work):
-Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, açık ve onay bekleyen sayım, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
+Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, açık ve onay bekleyen sayım, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
 _Avoid_: görev listesi, bildirim
 
 **Canlı Güncelleme** (Live update):
@@ -281,7 +290,7 @@ Sunucunun bağlı cihazlara "bir şey değişti" dediği ince **Sinyal**; veri t
 _Avoid_: bildirim, push, anlık veri
 
 **Sinyal / Konu** (Live signal, topic):
-**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. Konu numaraları değişmez; yeni konu yeni numara alır.
+**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. `Reservations` müşteri siparişlerinin konusudur. Konu numaraları değişmez; yeni konu yeni numara alır.
 _Avoid_: olay, event (stok yazıldı olayı Inventory içidir)
 
 **Tara** (Scan):

@@ -31,3 +31,5 @@ Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 - "Kontrol bekleyen mal kabul" ve "Açık uyuşmazlık" Bekleyen İşler kaynakları 01'de eklendi (`GET /api/receipts/summary`); burada yalnız denetlenir.
 
 **2026-12-22 — 02'den devir.** "Raflanacak" bildirim değildir (S27), yalnız sayaçtır; Bekleyen İşler kaynağı 02'de eklendi (`GET /api/putaway/summary`), burada yalnız denetlenir. Canlı konu `LiveTopic.Putaway = 8`.
+
+**2026-12-22 — 03'ten devir.** 03 bildirim saklamaz, yalnız türetilen uyarı ve sayaç bırakır ("Bekleyen ürünü gelen sipariş", "Teslim tarihi geçen sipariş"). "Bekleyen ürün geldi" bildirimi stok hareketi sonrası işleyiciden (`StockPostedEvent`), "acil sipariş" bildirimi `OrderPriority.Urgent`'ten üretilir.

@@ -25,3 +25,7 @@ Blocked by: 06, 11
 - Çelişki 6: eldeki = bütün lokasyonların satılabiliri + Yoldaki; Hasarlı, Ayrılanlar, Gidecekler sayılmaz.
 - Çelişki 7: talep, aynı eşdeğerlik anahtarı ya da aynı elle grupta toplanır; koşullu eşdeğerler katılmaz.
 - Sonuç (S24): canlıya geçişten sonraki ilk aylarda satış hızı ve alım önerisi zayıf olur; ekran kaç günlük veriye dayandığını yazar.
+
+## Comments
+
+**2026-12-22 — 03'ten devir.** Satılabilir artık tahsis düşülmüş gelir. Siparişlerde bekleyen miktarın talebe katılıp katılmayacağı bu işte kararlaştırılır.
