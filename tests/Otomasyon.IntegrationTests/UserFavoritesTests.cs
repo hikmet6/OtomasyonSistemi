@@ -99,14 +99,31 @@ public sealed class UserFavoritesTests(OtomasyonApiFactory factory) : IClassFixt
     {
         using var client = await UserAsync("fav.ayni.anda");
 
-        var answers = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => client.PutAsync("/api/me/favorites/screen/urun-ara", null, Ct)));
-
-        Assert.All(answers, a => Assert.Equal(HttpStatusCode.OK, a.StatusCode));
-        Assert.Equal([new FavoriteItem(FavoriteKind.Screen, "urun-ara")], await ListAsync(client));
-        foreach (var answer in answers)
+        // The lock that failed (1205) took the user's stars one key after the other: a request that waited for the first
+        // of them went back for a star written before it, while a newer request held that one and wanted the first. So
+        // every round's star sorts before the ones there, and requests keep coming while it is written.
+        var expected = new List<FavoriteItem>();
+        foreach (var kind in new[] { FavoriteKind.Screen, FavoriteKind.Report })
         {
-            answer.Dispose();
+            for (var round = FavoriteRules.MaxPerKind; round > 0; round--)
+            {
+                var url = $"/api/me/favorites/{kind.ToString().ToLowerInvariant()}/yildiz-{round:00}";
+                var answers = await Task.WhenAll(Enumerable.Range(0, 24).Select(async i =>
+                {
+                    await Task.Delay(i / 3, Ct);
+                    return await client.PutAsync(url, null, Ct);
+                }));
+
+                Assert.All(answers, a => Assert.Equal(HttpStatusCode.OK, a.StatusCode));
+                expected.Add(new FavoriteItem(kind, $"yildiz-{round:00}"));
+                foreach (var answer in answers)
+                {
+                    answer.Dispose();
+                }
+            }
         }
+
+        Assert.Equal(expected, await ListAsync(client));
     }
 
     [Theory]

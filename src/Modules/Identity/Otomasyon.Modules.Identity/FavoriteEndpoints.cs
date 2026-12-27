@@ -54,11 +54,23 @@ internal static class FavoriteEndpoints
             return refused;
         }
 
-        // The count and the insert are one step: the user's rows of this kind are read under an update lock held to the
-        // end of the transaction, so two stars tapped at once on two devices cannot both pass at 23 (review 16b M1).
+        // The count and the insert are one step, so two stars tapped at once on two devices cannot both pass at 23 (review
+        // 16b M1): every add of a user takes the user's own row first and holds it to the end of the transaction. One row, and
+        // not the range of the stars: that lock takes several keys, which two requests can hold in opposite order when a
+        // star is written between them (deadlock 1205). What the user has is read after the lock, so it is the latest.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var owner = await db.Users
+            .FromSql($"SELECT * FROM [identity].[AspNetUsers] WITH (UPDLOCK) WHERE [Id] = {userId}")
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+        if (owner.Count == 0)
+        {
+            return Results.Unauthorized();
+        }
+
         var existing = await db.UserFavorites
-            .FromSql($"SELECT * FROM [identity].[UserFavorites] WITH (UPDLOCK, HOLDLOCK) WHERE [UserId] = {userId} AND [Kind] = {(int)favoriteKind}")
+            .AsNoTracking()
+            .Where(f => f.UserId == userId && f.Kind == favoriteKind)
             .Select(f => f.Key)
             .ToListAsync(cancellationToken);
         if (existing.Contains(key, StringComparer.Ordinal))
