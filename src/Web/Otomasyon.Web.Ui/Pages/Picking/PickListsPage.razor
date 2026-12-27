@@ -1,0 +1,305 @@
+@page "/toplama"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + PickListPermissions.View)]
+@inject IPickingClient Picking
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Toplama Listeleri (T2-04, K21): the lists of the locations one sees, as Liste (a row per list) or Ayrıntılı Liste (a row
+   per line); filtered by location, state and number (the list's or its order's). A list is opened from its order. *@
+<PageTitle>@PickingTexts.Title</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+        <MudText Typo="Typo.h4">@PickingTexts.Title</MudText>
+        <MudSpacer />
+        <ListModeSwitch Detailed="detailed" DetailedChanged="ModeChangedAsync" />
+        <ExcelExportButton Key="@(detailed ? "toplama-satirlari" : "toplama-listeleri")" Permission="@PickListPermissions.Export" Query="ExportQuery" />
+    </MudStack>
+
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4">
+            <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       AnchorOrigin="Origin.BottomCenter">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+                @foreach (var branch in branches)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Liste ya da sipariş no" Placeholder="TL- ya da MS-" Clearable="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+        </MudItem>
+    </MudGrid>
+
+    <MudChipSet T="PickListState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
+                CheckMark="false" Class="mb-2">
+        <MudChip T="PickListState" Value="PickListState.Open" Color="Color.Primary" Class="search-facet">Açık</MudChip>
+        <MudChip T="PickListState" Value="PickListState.Closed" Class="search-facet">Kapalı</MudChip>
+        <MudChip T="PickListState" Value="PickListState.All" Class="search-facet">Tümü</MudChip>
+    </MudChipSet>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+
+    <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+    @if (detailed)
+    {
+        <MudTable Items="lines" Loading="loading" Hover="true" Dense="true" T="PickListLineRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+                  OnRowClick="args => Open(args.Item!.ListId)" RowClass="search-stock">
+            <HeaderContent>
+                <MudTh>Liste</MudTh>
+                <MudTh>Sipariş</MudTh>
+                <MudTh>Lokasyon</MudTh>
+                <MudTh>Raf</MudTh>
+                <MudTh>Ürün</MudTh>
+                <MudTh>Muhafaza</MudTh>
+                <MudTh>Planlanan</MudTh>
+                <MudTh>Toplanan</MudTh>
+                <MudTh>Kalan</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Liste"><div class="cell-value"><b class="doc-code">@context.Code</b>@(context.IsOpen ? string.Empty : $" · {PickStateTexts.Of(false, context.CloseKind)}")</div></MudTd>
+                <MudTd DataLabel="Sipariş"><div class="cell-value"><span class="doc-code">@context.SourceCode</span> · @context.PartyName</div></MudTd>
+                <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+                <MudTd DataLabel="Raf">@PickingTexts.PlaceName(context.SuggestedBinCode)</MudTd>
+                <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
+                <MudTd DataLabel="Muhafaza">@context.ConditionName</MudTd>
+                <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned)</MudTd>
+                <MudTd DataLabel="Toplanan">@SearchNames.Number(context.Picked)</MudTd>
+                <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining)</b></MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>Bu süzgece uyan toplama satırı yok.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    }
+    else
+    {
+        <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="PickListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+                  OnRowClick="args => Open(args.Item!.Id)" RowClass="search-stock">
+            <HeaderContent>
+                <MudTh>Liste</MudTh>
+                <MudTh>Sipariş</MudTh>
+                <MudTh>Müşteri</MudTh>
+                <MudTh>Lokasyon</MudTh>
+                <MudTh>Teslim tarihi</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh>Satır</MudTh>
+                <MudTh>Planlanan</MudTh>
+                <MudTh>Toplanan</MudTh>
+                <MudTh>Kalan</MudTh>
+                <MudTh>Açılış</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Liste"><b class="doc-code">@context.Code</b></MudTd>
+                <MudTd DataLabel="Sipariş">
+                    <div class="cell-value">
+                        <span class="doc-code">@context.SourceCode</span>
+                        @if (context.Priority == OrderPriority.Urgent && context.IsOpen)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@OrderTexts.PriorityName(context.Priority)</MudChip>
+                        }
+                    </div>
+                </MudTd>
+                <MudTd DataLabel="Müşteri"><div class="cell-value">@context.PartyName</div></MudTd>
+                <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+                <MudTd DataLabel="Teslim tarihi">@OperationTexts.Date(context.DeliveryDate)</MudTd>
+                <MudTd DataLabel="Durum">@PickStateTexts.Of(context.IsOpen, context.CloseKind)</MudTd>
+                <MudTd DataLabel="Satır">@context.LineCount</MudTd>
+                <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned)</MudTd>
+                <MudTd DataLabel="Toplanan">@SearchNames.Number(context.Picked)</MudTd>
+                <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining)</b></MudTd>
+                <MudTd DataLabel="Açılış"><div class="cell-value">@OperationTexts.Time(context.CreatedAt) @context.CreatedByName</div></MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>Bu süzgece uyan toplama listesi yok. Liste, siparişin ekranından açılır.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+        <MudText Typo="Typo.caption">Miktarlar satırların kendi birimleriyle toplanır; birimler karışık olabilir.</MudText>
+    }
+    @if (Shown < total)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@Shown / @total)</MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    private const int PageSize = 50;
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private string? code;
+    private PickListState state = PickListState.Open;
+    private bool detailed;
+    private List<PickListItem> items = [];
+    private List<PickListLineRow> lines = [];
+    private int total;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
+    private LiveRefresher? live;
+
+    private int Shown => detailed ? lines.Count : items.Count;
+
+    private void Open(Guid id) => Navigation.NavigateTo($"/toplama/{id}");
+
+    private PickListQuery Query(int skip) => new(state, branchId, code, skip, PageSize);
+
+    private string? ExportQuery() =>
+        ExcelQuery.Of(("state", state.ToString().ToLowerInvariant()), ("branchId", branchId), ("q", code));
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A list opened, picked from or closed anywhere at the chosen location, and orders whose change takes goods off a list.
+        live = new LiveRefresher(Live, [LiveTopic.Picking, LiveTopic.Reservations], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task CodeChangedAsync(string? value)
+    {
+        code = value;
+        await LoadAsync();
+    }
+
+    private async Task StateChangedAsync(PickListState value)
+    {
+        state = value;
+        await LoadAsync();
+    }
+
+    private async Task ModeChangedAsync(bool value)
+    {
+        detailed = value;
+        await LoadAsync();
+    }
+
+    /// <summary>A first page of either mode, read but not yet shown.</summary>
+    private sealed record FirstPage(ApiResult Result, List<PickListItem> Items, List<PickListLineRow> Lines, int Total);
+
+    private async Task<FirstPage> ReadFirstAsync()
+    {
+        if (detailed)
+        {
+            var page = await Picking.ListLinesAsync(Query(0));
+            return new FirstPage(page, [], [.. page.Value?.Items ?? []], page.Value?.Total ?? 0);
+        }
+
+        var lists = await Picking.ListAsync(Query(0));
+        return new FirstPage(lists, [.. lists.Value?.Items ?? []], [], lists.Value?.Total ?? 0);
+    }
+
+    /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        listChanged = false;
+        reload.Loading();
+        var page = await ReadFirstAsync();
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        error = page.Result.Succeeded ? null : page.Result.ErrorText;
+        (items, lines, total) = (page.Items, page.Lines, page.Total);
+        ReadAgainIfAsked();
+    }
+
+    /// <summary>
+    /// The live read (ADR 0014): the first page is read again under the same filters and replaces the list when it is in (a
+    /// failed read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile. A load or "Daha
+    /// fazla" in flight is never dropped: the read waits for it.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        switch (reload.Next(loading, Shown))
+        {
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
+        }
+
+        var (mine, shown) = (generation, Shown);
+        var page = await ReadFirstAsync();
+        if (page.Result.Succeeded && reload.Applies(mine == generation, loading, shown, Shown))
+        {
+            error = null;
+            (items, lines, total) = (page.Items, page.Lines, page.Total);
+        }
+
+        StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        loading = true;
+        ApiResult result;
+        if (detailed)
+        {
+            var page = await Picking.ListLinesAsync(Query(lines.Count));
+            result = page;
+            if (mine == generation && page.Succeeded)
+            {
+                lines.AddRange(page.Value!.Items);
+                total = page.Value.Total;
+            }
+        }
+        else
+        {
+            var page = await Picking.ListAsync(Query(items.Count));
+            result = page;
+            if (mine == generation && page.Succeeded)
+            {
+                items.AddRange(page.Value!.Items);
+                total = page.Value.Total;
+            }
+        }
+
+        // A newer load took over: the flag and the error are its own.
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        error = result.Succeeded ? error : result.ErrorText;
+        ReadAgainIfAsked();
+    }
+}

@@ -1,0 +1,145 @@
+@inject IPickingClient Picking
+
+@* "Toplananları gir" (T2-04, K6, K21): the A4 list entered at once. The rows are the paper's, in its order and with its
+   shelves; the quantities are typed from its boxes, another shelf takes a row of its own, and one send writes one movement.
+   A refused form keeps everything that was typed. *@
+<MudPaper Outlined="true" Class="pa-3 mb-3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+        <MudText Typo="Typo.h6">Toplananları gir</MudText>
+        <MudSpacer />
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="busy" OnClick="FillAsListed">Boşları listedeki gibi doldur</MudButton>
+    </MudStack>
+    @for (var i = 0; i < rows.Count; i++)
+    {
+        var row = rows[i];
+        var line = row.Stop.Line;
+        <div class="pick-paper-row" @key="row">
+            <div class="pick-paper-product">
+                <b>@line.Designation</b> @line.BrandName <span class="mud-text-secondary">@line.InternalCode</span>
+                <div class="mud-text-secondary">
+                    @if (row.Extra)
+                    {
+                        @("Başka raftan alınan")
+                    }
+                    else
+                    {
+                        @(row.Stop.ConditionName + (row.Stop.LotNo is { Length: > 0 } lot ? $" · Lot {lot}" : string.Empty) + " · listede ")<b>@SearchNames.Number(row.Stop.Quantity) @line.BaseUnitName</b>
+                    }
+                </div>
+            </div>
+            <div class="pick-paper-bin">
+                <BinPicker @bind-Value="row.Bin" BranchId="List.Header.BranchId" BranchCode="@List.Header.BranchCode" AllowInactive="true" Disabled="busy"
+                           Error="@ErrorOf(row, "fromBinId")" />
+            </div>
+            <div class="pick-paper-quantity">
+                <QuantityField @bind-Quantity="row.Quantity" Label="@($"Toplanan ({line.BaseUnitName})")" Disabled="busy" Error="@ErrorOf(row, "quantity")" />
+            </div>
+            @if (row.Extra)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" aria-label="Satırı kaldır" Disabled="busy" OnClick="() => Remove(row)" />
+            }
+            else
+            {
+                <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="busy" OnClick="() => AddShelf(row)">+ Başka raftan</MudButton>
+            }
+        </div>
+    }
+    <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" Requested="requested" OnOverride="() => SendAsync(true)" />
+    <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mt-2">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.Save"
+                   Disabled="@(busy || PickingScreen.Filled(rows).Count == 0)" OnClick="() => SendAsync(false)">Toplananları kaydet</MudButton>
+        <MudButton Variant="Variant.Text" Class="op-action" Disabled="busy" OnClick="OnCancel">Vazgeç</MudButton>
+    </MudStack>
+</MudPaper>
+
+@code {
+    private static readonly string[] lineFields = ["fromBinId", "quantity"];
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private readonly AllocationOverride past = new();
+    private List<PaperRow> rows = [];
+    private IReadOnlyList<PaperRow> sent = [];
+    private PaperRow? unread;
+    private ApiResult? failure;
+    private decimal? requested;
+    private bool busy;
+
+    [Parameter, EditorRequired]
+    public PickListDetail List { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<PickResult> OnPicked { get; set; }
+
+    /// <summary>A refusal: the list may have changed meanwhile, the page reads it again.</summary>
+    [Parameter]
+    public EventCallback<ApiResult> OnRefused { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    // Read once: a live change of the list never takes away what was typed; the API holds the send against the list as it is.
+    protected override void OnInitialized() => rows = PickingScreen.PaperRows(List);
+
+    private int RowOf(int index) => index < sent.Count ? rows.IndexOf(sent[index]) : index;
+
+    private string? ErrorOf(PaperRow row, string field)
+    {
+        if (field == "fromBinId" && ReferenceEquals(unread, row) && row.Bin is null)
+        {
+            return PickingTexts.ChooseShelf + ".";
+        }
+
+        var index = sent.ToList().IndexOf(row);
+        return index < 0 ? null : OperationTexts.LineError(failure, index, field);
+    }
+
+    private void FillAsListed()
+    {
+        foreach (var row in rows)
+        {
+            row.AsListed();
+        }
+    }
+
+    private void AddShelf(PaperRow row)
+    {
+        var after = rows.FindLastIndex(r => r.Stop == row.Stop);
+        rows.Insert(after + 1, row.FromAnotherShelf());
+    }
+
+    private void Remove(PaperRow row) => rows.Remove(row);
+
+    private async Task SendAsync(bool pastAllocation)
+    {
+        var filled = PickingScreen.Filled(rows);
+        if (busy || filled.Count == 0)
+        {
+            return;
+        }
+
+        (sent, failure, unread) = (filled, null, null);
+        if (PickingScreen.Problem(filled) is { } problem)
+        {
+            unread = filled[problem.Index];
+            return;
+        }
+
+        var request = new PickRequest(null, PickingScreen.LinesOf(filled));
+        request = request with { OverrideAllocation = past.For(request, pastAllocation) };
+        busy = true;
+        var result = await Picking.PickAsync(List.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            failure = result;
+            requested = result.Available is null || OperationTexts.ShortLine(result) is var index && index >= filled.Count ? null : filled[OperationTexts.ShortLine(result)].Quantity;
+            past.Refused(request with { OverrideAllocation = false }, result);
+            await OnRefused.InvokeAsync(result);
+            return;
+        }
+
+        keys.Succeeded();
+        past.Succeeded();
+        await OnPicked.InvokeAsync(result.Value!);
+    }
+}

@@ -1,0 +1,73 @@
+@inject IJSRuntime JS
+
+@* An A4 sheet on PrintLayout (T2-04): the pick list and the delivery slip. The bar above it (back, Yazdır, what the page
+   adds) does not reach the paper; on a phone the sheet is only looked at, so it scrolls inside its own box. *@
+@((MarkupString)Style)
+
+<div class="no-print a4-bar">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+        <MudButton Href="@BackHref" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack">@BackText</MudButton>
+        <MudSpacer />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print" Disabled="!Ready" OnClick="PrintAsync">Yazdır</MudButton>
+    </MudStack>
+    @if (Error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mt-2">@Error</MudAlert>
+    }
+    else if (!Ready)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-2" />
+    }
+</div>
+@if (Ready)
+{
+    <div class="a4-desk">
+        <div class="a4-sheet">@ChildContent</div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string BackHref { get; set; } = "/";
+
+    [Parameter, EditorRequired]
+    public string BackText { get; set; } = string.Empty;
+
+    /// <summary>The document was read: the sheet can be shown and printed.</summary>
+    [Parameter]
+    public bool Ready { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private const string Style =
+        """
+        <style>
+            .a4-bar { padding: 12px 16px; }
+            .a4-desk { background: #e0e0e0; padding: 16px; overflow-x: auto; }
+            .a4-sheet { position: relative; box-sizing: border-box; width: 210mm; min-height: 280mm; margin: 0 auto; padding: 12mm; background: #fff; color: #000;
+                        font-family: Arial, Helvetica, sans-serif; font-size: 11pt; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+            .a4-sheet h1 { font-size: 18pt; margin: 0 0 3mm 0; }
+            .a4-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 6mm; margin-bottom: 5mm; }
+            .a4-sheet table { width: 100%; border-collapse: collapse; }
+            .a4-sheet th, .a4-sheet td { border: 0.3mm solid #000; padding: 1.5mm 2mm; text-align: left; vertical-align: top; }
+            .a4-sheet thead { display: table-header-group; }
+            .a4-sheet tr { break-inside: avoid; }
+            .a4-sheet .a4-number { text-align: right; white-space: nowrap; }
+            .a4-sheet .a4-box { width: 24mm; }
+            .a4-sheet .a4-keep { white-space: nowrap; }
+            @media print {
+                @page { size: A4; margin: 12mm; }
+                .no-print, #blazor-error-ui, .mud-snackbar-provider { display: none !important; }
+                html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+                .a4-desk { background: none; padding: 0; overflow: visible; }
+                .a4-sheet { width: auto; min-height: 0; padding: 0; box-shadow: none; }
+            }
+        </style>
+        """;
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("print");
+}

@@ -1,6 +1,8 @@
 #pragma warning disable BL0006 // The render tree is the only way to send an event to a drawn component without a browser.
 using System.Net;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
@@ -8,6 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 using MudBlazor.Services;
+using Otomasyon.Web.Ui;
+using Otomasyon.Web.Ui.Auth;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -38,6 +42,16 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         add?.Invoke(services);
         return new ComponentRenderer(services.BuildServiceProvider());
     }
+
+    /// <summary>A renderer for a whole page: the shared UI's own services and a signed-in user with these permissions; its clients are the test's.</summary>
+    public static ComponentRenderer CreateFor(IEnumerable<string> permissions, Action<IServiceCollection> clients) => Create(services =>
+    {
+        var user = new ClaimsPrincipal(new ClaimsIdentity(permissions.Select(p => new Claim(UserClaims.Permission, p)), "test"));
+        services.AddAuthorizationCore();
+        services.AddOtomasyonUi();
+        services.AddCascadingValue(_ => Task.FromResult(new AuthenticationState(user)));
+        clients(services);
+    });
 
     public Task<HtmlRootComponent> ShowAsync<T>(Dictionary<string, object?> parameters) where T : IComponent => Dispatcher.InvokeAsync(async () =>
     {

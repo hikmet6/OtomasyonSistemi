@@ -1,0 +1,83 @@
+@* The lines of a pick list in shelf order (T2-04, K8, K21): what the list planned, what was really taken and from where, and,
+   when the suggested shelf no longer covers the rest, the places that do now ("Öneri değişti"). "Topla" fills the panel above. *@
+<MudTable Items="Lines" Dense="true" T="PickListLineInfo" Breakpoint="Breakpoint.Sm" Class="mb-3">
+    <HeaderContent>
+        <MudTh>Raf</MudTh>
+        <MudTh>Ürün</MudTh>
+        <MudTh>Muhafaza</MudTh>
+        <MudTh>Planlanan</MudTh>
+        <MudTh>Toplanan</MudTh>
+        <MudTh>Kalan</MudTh>
+        <MudTh>Gerçekleşen</MudTh>
+        @if (CanPick)
+        {
+            <MudTh></MudTh>
+        }
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Raf">
+            <div class="cell-value">
+                <b>@PickingTexts.PlaceName(context.SuggestedBinCode)</b>
+                @if (Changed(context))
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@PickingTexts.SuggestionChanged</MudChip>
+                    <div class="mud-text-secondary">Burada şimdi @SearchNames.Number(context.OnSuggested) var.</div>
+                }
+                @foreach (var place in context.Current)
+                {
+                    <div>Şimdi: <b>@PickingTexts.PlaceName(place.BinCode)</b> · @SearchNames.Number(place.Take) @context.BaseUnitName@(place.ConditionId == context.ConditionId ? string.Empty : $" · {place.ConditionName}")</div>
+                }
+            </div>
+        </MudTd>
+        <MudTd DataLabel="Ürün">
+            <div class="cell-value"><b>@context.Designation</b> @context.BrandName <span class="mud-text-secondary">@context.InternalCode</span></div>
+        </MudTd>
+        <MudTd DataLabel="Muhafaza"><div class="cell-value">@context.ConditionName@(context.LotNo is { Length: > 0 } lot ? $" · Lot {lot}" : string.Empty)</div></MudTd>
+        <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned) @context.BaseUnitName</MudTd>
+        <MudTd DataLabel="Toplanan">@SearchNames.Number(context.Picked)</MudTd>
+        <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining)</b></MudTd>
+        <MudTd DataLabel="Gerçekleşen">
+            <div class="cell-value">
+                @foreach (var part in context.Parts)
+                {
+                    <div class="@(part.IsReversed ? "mud-text-secondary" : null)">
+                        @PickingTexts.PlaceName(part.BinCode) @SearchNames.Number(part.Quantity)@(part.ConditionName == context.ConditionName ? string.Empty : $" · {part.ConditionName}") · @OperationTexts.Time(part.At) @part.ByName@(part.IsReversed ? " · geri alındı" : string.Empty)
+                    </div>
+                }
+            </div>
+        </MudTd>
+        @if (CanPick)
+        {
+            <MudTd>
+                @if (context.Remaining > 0)
+                {
+                    <div class="d-flex flex-wrap justify-end" style="gap: 8px">
+                        @foreach (var stop in PickingScreen.StopsOf(context))
+                        {
+                            @* One place: a plain button. Several: each names its shelf. *@
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="pick-line-action" Disabled="Disabled" OnClick="() => OnPick.InvokeAsync(stop)">@(stop.BinCode is { } code && context.Current.Count > 0 ? $"{PickingTexts.PlaceName(code)} · Topla" : "Topla")</MudButton>
+                        }
+                    </div>
+                }
+            </MudTd>
+        }
+    </RowTemplate>
+</MudTable>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<PickListLineInfo> Lines { get; set; } = [];
+
+    /// <summary>The list is open and the user may pick from it.</summary>
+    [Parameter]
+    public bool CanPick { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>"Topla" of a line, with the place it is taken from now.</summary>
+    [Parameter]
+    public EventCallback<PickStop> OnPick { get; set; }
+
+    private static bool Changed(PickListLineInfo line) => PickingScreen.StopsOf(line).Any(s => s.Changed);
+}

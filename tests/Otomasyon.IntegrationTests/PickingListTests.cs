@@ -132,6 +132,24 @@ public sealed class PickingListTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task Raf_Sorgula_and_the_movement_history_name_the_order_of_what_was_picked()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 5);
+        var order = await world.OrderedAsync((product.Id, 3));
+        var list = await world.Admin.PickListOpenedAsync(order.Header.Id);
+        var picked = await world.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, world.Bin("A-01").Id, 2));
+
+        var outgoing = await world.Admin.GetFromJsonAsync<BinContents>($"/api/stock/bins/{world.Area(BinKind.Outgoing).Id}/contents", Ct);
+        var movement = (await world.Admin.MovementsAsync($"?productId={product.Id}")).Items.Single(m => m.Id == picked.Operation.MovementId);
+
+        Assert.Equal((2m, (string?)order.Header.Code), Assert.Single(outgoing!.Rows.Select(r => (r.Quantity, r.DocumentCode))));
+        Assert.Equal($"/siparisler/{order.Header.Id}", movement.DocumentLink);
+        Assert.Contains(order.Header.Code, movement.Document, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task The_paper_list_is_entered_in_one_movement_with_a_line_from_two_shelves_and_a_box()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02");

@@ -1,0 +1,53 @@
+@inject IPickingClient Picking
+
+@* Listeyi kapat (T2-04, K10): with a reason; what was picked stays in Gidecekler, the rest stays on the shelves, allocated. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Toplanan mal Gidecekler'de kalır. @List.Lines.Count(l => l.Remaining > 0) satırda kalan mal rafta, siparişe tahsisli kalır; yeni bir listeyle toplanabilir.
+        </MudText>
+        <MudTextField T="string" @bind-Value="reason" Label="Gerekçe" Required="true" MaxLength="500" Lines="2" AutoFocus="true"
+                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Error="@(OperationTexts.FieldError(failure, "reason") is not null)" ErrorText="@OperationTexts.FieldError(failure, "reason")" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Listeyi kapat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] shownElsewhere = ["reason"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public PickListDetail List { get; set; } = null!;
+
+    private string? reason;
+    private ApiResult? failure;
+    private bool busy;
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        failure = null;
+        var result = await Picking.CloseAsync(List.Header.Id, new ClosePickListRequest(reason?.Trim()));
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

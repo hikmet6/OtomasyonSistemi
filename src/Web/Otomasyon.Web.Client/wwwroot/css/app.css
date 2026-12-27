@@ -650,3 +650,38 @@ code {
         text-align: right;
     }
 }
+
+/* Toplama (T2-04): a line's "Topla" is a full touch target; a row of "Toplananları gir" stands in one line on a computer
+   and in a small block on a phone. */
+.pick-line-action {
+    min-height: 44px;
+}
+
+.pick-next .mud-button-label {
+    text-align: left;
+}
+
+.pick-paper-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 240px) minmax(0, 180px) 150px;
+    gap: 4px 12px;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--mud-palette-divider);
+}
+
+@media (max-width: 960px) {
+    .pick-paper-row {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .pick-paper-product {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 600px) {
+    .pick-paper-bin {
+        grid-column: 1 / -1;
+    }
+}

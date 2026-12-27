@@ -4,6 +4,7 @@ using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Layout;
 
 namespace Otomasyon.Web.Ui.Navigation;
@@ -73,6 +74,8 @@ public static class ScreenCatalog
             has => has(InventoryPermissions.ReceivingView)),
         new("raflama-listeleri", "Raflama Listeleri", "/raflama", Icons.Material.Filled.AllInbox, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
             has => has(PutawayPermissions.View)),
+        new("toplama-listeleri", PickingTexts.Title, "/toplama", Icons.Material.Filled.ShoppingCartCheckout, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
+            has => has(PickListPermissions.View)),
         new("uyusmazliklar", "Uyuşmazlıklar", "/uyusmazliklar", Icons.Material.Filled.ReportProblem, ScreenGroup.DepoIslemleri, ScreenKind.Report,
             has => has(InventoryPermissions.ReceivingView)),
 

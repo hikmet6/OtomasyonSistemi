@@ -1,0 +1,258 @@
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Pages.Picking;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// What the pick list screens decide without a server (T2-04, K21): which signals concern them, where a line is taken from now
+/// ("Öneri değişti"), what a scan fills in, what "Toplananları gir" sends; and the A4 sheet and the line list, drawn.
+/// </summary>
+public sealed class PickingScreenTests
+{
+    private static readonly Guid ListId = Guid.NewGuid();
+    private static readonly Guid OrderId = Guid.NewGuid();
+    private static readonly Guid Branch = Guid.NewGuid();
+    private static readonly Guid Product = Guid.NewGuid();
+    private static readonly Guid Boxed = Guid.NewGuid();
+
+    private static PickListLineInfo Line(string? bin, decimal remaining, decimal onSuggested, params PickPlace[] current) => new(
+        Guid.NewGuid(), 1, Product, "RLM-1", "6205 ZZ", "SKF", Guid.NewGuid(), "Adet", Boxed, "Kutulu", bin is null ? null : Guid.NewGuid(), new DateOnly(2026, 11, 2), null,
+        bin is null ? null : Guid.NewGuid(), bin, bin, 10, 10 - remaining, remaining, onSuggested, current, []);
+
+    private static PickPlace Place(string bin, decimal take) => new(Guid.NewGuid(), bin, Guid.NewGuid(), new DateOnly(2026, 11, 5), null, Boxed, "Kutulu", take, take + 1);
+
+    private static PickListDetail Detail(params PickListLineInfo[] lines) => new(
+        new PickListItem(ListId, "TL-000007", Branch, "DEPO", new DocumentRef(DocumentKind.CustomerOrder, OrderId), "MS-000042", "Çelik Makina", new DateOnly(2026, 12, 30),
+            OrderPriority.Urgent, DateTimeOffset.UnixEpoch, "Depo", true, null, null, null, lines.Length, 10, 0, lines.Sum(l => l.Remaining), null), lines, true);
+
+    private static LiveSignal Signal(LiveTopic topic, Guid product, Guid branch, Guid? document = null, bool wide = false) => new(topic, [product], [], [branch], document, wide);
+
+    [Fact]
+    public void The_detail_reads_again_for_its_list_its_order_and_stock_of_its_products_at_its_location()
+    {
+        var detail = Detail(Line("AA01", 4, 9));
+        bool Concerns(LiveSignal signal, PickListDetail? shown) => PickingScreen.Concerns(signal, ListId, shown);
+        LiveSignal Picking(Guid? document) => new(LiveTopic.Picking, [], [], [Branch], document);
+
+        Assert.True(Concerns(Picking(ListId), detail));
+        Assert.True(Concerns(Picking(OrderId), detail)); // cancelled, or a picking undone: the signal names the order
+        Assert.True(Concerns(Picking(null), detail));
+        Assert.True(Concerns(LiveSignal.Everything(LiveTopic.Picking), null));
+        Assert.False(Concerns(Picking(Guid.NewGuid()), detail));
+        Assert.False(Concerns(Picking(OrderId), null));
+
+        Assert.True(Concerns(Signal(LiveTopic.Stock, Product, Branch, Guid.NewGuid()), detail));
+        Assert.True(Concerns(Signal(LiveTopic.Reservations, Guid.NewGuid(), Branch, OrderId), detail));
+        Assert.False(Concerns(Signal(LiveTopic.Stock, Guid.NewGuid(), Branch), detail));
+        Assert.False(Concerns(Signal(LiveTopic.Stock, Product, Guid.NewGuid()), detail));
+        Assert.False(Concerns(Signal(LiveTopic.Stock, Product, Branch, wide: true), null));
+    }
+
+    [Fact]
+    public void A_line_is_taken_from_its_suggested_shelf_while_that_covers_it_and_from_the_places_that_do_now_after()
+    {
+        static List<(string?, decimal, bool)> Stops(PickListLineInfo line) => [.. PickingScreen.StopsOf(line).Select(s => (s.BinCode, s.Quantity, s.Changed))];
+
+        Assert.Equal([("AA01", 4, false)], Stops(Line("AA01", 4, 9)));
+        Assert.Equal([("AA01", 1, true), ("AB02", 2, true)], Stops(Line("AA01", 3, 1, Place("AA01", 1), Place("AB02", 2))));
+        Assert.Equal([("AB02", 2, true), (null, 2, true)], Stops(Line("AA01", 4, 0, Place("AB02", 2)))); // goods for half of it
+        Assert.Equal([((string?)null, 4, true)], Stops(Line("AA01", 4, 0)));
+        Assert.Equal([((string?)null, 4, false)], Stops(Line(null, 4, 0)));
+        Assert.Empty(Stops(Line("AA01", 0, 9)));
+    }
+
+    [Fact]
+    public void The_walk_goes_shelf_by_shelf_in_natural_order_and_the_lines_without_a_shelf_come_last()
+    {
+        var walk = PickingScreen.Walk([Line(null, 1, 0), Line("AA10", 1, 5), Line("AA01", 5, 0, Place("AA9", 2), Place("AB01", 3))]);
+
+        Assert.Equal(["AA9", "AA10", "AB01", null], walk.Select(s => s.BinCode));
+    }
+
+    [Fact]
+    public void A_scanned_shelf_and_product_find_the_line_that_is_taken_there_and_how_much()
+    {
+        var (first, second) = (Line("AA01", 4, 9), Line("AA02", 6, 9));
+        IReadOnlyList<PickListLineInfo> lines = [first, second];
+
+        Assert.Equal((second.Id, 6m), Found(PickingScreen.StopFor(lines, Product, second.SuggestedBinId)));
+        Assert.Equal((first.Id, 4m), Found(PickingScreen.StopFor(lines, Product, Guid.NewGuid()))); // another shelf: the first line with goods left
+        Assert.Equal((second.Id, 6m), Found(PickingScreen.StopFor([first with { Remaining = 0 }, second], Product, null)));
+        Assert.Null(PickingScreen.StopFor(lines, Guid.NewGuid(), null));
+
+        // Everything is picked: the line is still found, so the screen can say so.
+        Assert.Equal((first.Id, 0m), Found(PickingScreen.StopFor([first with { Remaining = 0 }], Product, null)));
+
+        static (Guid, decimal) Found(PickStop? stop) => (stop!.Line.Id, stop.Quantity);
+    }
+
+    [Fact]
+    public void The_goods_that_come_chosen_on_a_shelf_are_the_listed_batch_else_the_oldest_in_the_listed_condition()
+    {
+        var stop = Assert.Single(PickingScreen.StopsOf(Line("AA01", 4, 9)));
+        BinContentRow Row(Guid condition, int day, Guid? batch = null) =>
+            new(Product, "RLM-1", "6205", Guid.NewGuid(), batch ?? Guid.NewGuid(), new DateOnly(2026, 11, day), condition, 5, DocumentRef.None);
+        var (open, young, old, listed) = (Row(Guid.NewGuid(), 1), Row(Boxed, 9), Row(Boxed, 3), Row(Boxed, 5, stop.BatchId));
+
+        Assert.Equal(listed, PickingScreen.RowFor([open, young, old, listed], stop));
+        Assert.Equal(old, PickingScreen.RowFor([open, young, old], stop));
+        Assert.Null(PickingScreen.RowFor([open], stop)); // another condition is the worker's own choice
+    }
+
+    [Fact]
+    public void The_paper_list_is_sent_as_one_form_with_only_its_filled_rows()
+    {
+        var greaseBatch = Guid.NewGuid();
+        var bearing = Line("AA01", 4, 9);
+        var grease = Line("AA02", 2, 2) with { LotNo = "L-7", BatchId = greaseBatch };
+        var rows = PickingScreen.PaperRows(Detail(bearing, grease, Line(null, 3, 0)));
+
+        Assert.All(rows, r => Assert.Null(r.Quantity)); // what was taken is typed, never assumed
+        Assert.Equal(["AA01", "AA02", null], rows.Select(r => r.Bin?.Code));
+        Assert.Equal((Branch, "DEPO", BinKind.Shelf), (rows[0].Bin!.BranchId, rows[0].Bin!.BranchCode, rows[0].Bin!.Kind));
+
+        rows[0].Quantity = 3;
+        rows[1].Quantity = 2;
+        var elsewhere = rows[0].FromAnotherShelf();
+        var other = rows[0].Bin! with { Id = Guid.NewGuid(), Code = "AC05" };
+        (elsewhere.Bin, elsewhere.Quantity) = (other, 1);
+        List<PaperRow> all = [rows[0], elsewhere, rows[1], rows[2]];
+
+        var sent = PickingScreen.Filled(all);
+        Assert.Equal(
+            [
+                new PickLineRequest(bearing.Id, bearing.SuggestedBinId!.Value, 3, null, Boxed),
+                new PickLineRequest(bearing.Id, other.Id, 1, null, Boxed),
+                new PickLineRequest(grease.Id, grease.SuggestedBinId!.Value, 2, greaseBatch, Boxed), // the lot on the paper is the lot in the ledger
+            ],
+            PickingScreen.LinesOf(sent));
+        Assert.Null(PickingScreen.Problem(sent));
+
+        rows[2].Quantity = 1;
+        Assert.Equal((2, "Raf seçin."), PickingScreen.Problem(PickingScreen.Filled([rows[0], rows[1], rows[2]])));
+
+        (rows[1].Quantity, rows[2].Quantity) = (null, null);
+        foreach (var row in rows)
+        {
+            row.AsListed();
+        }
+
+        // What was typed stays; a row without a shelf has nothing listed to have been taken.
+        Assert.Equal([3m, 2m, null], rows.Select(r => r.Quantity));
+    }
+
+    [Fact]
+    public async Task The_a4_sheet_names_the_order_and_what_is_left_in_shelf_order_with_boxes_to_write_in()
+    {
+        var detail = Detail(Line("AA10", 4, 9), Line("AA2", 2, 2) with { InternalCode = "GRS-1", Designation = "Lityum Gres", LotNo = "L-7" }, Line("AA3", 0, 9) with { InternalCode = "BITTI-1" });
+        await using var screen = ComponentRenderer.Create(services =>
+            services.AddSingleton(Fake.Of<IPickingClient>((_, _) => Task.FromResult<object>(ApiResult<PickListDetail>.Success(detail)))));
+
+        var html = await screen.HtmlAsync(await screen.ShowAsync<PickListPrintPage>(new() { [nameof(PickListPrintPage.Id)] = ListId }));
+
+        Assert.All(["TL-000007", "MS-000042", "Çelik Makina", "30.12.2026", "Acil", "RLM-1", "6205 ZZ", "SKF", "Kutulu", "L-7", "Toplanan"], text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.True(html.IndexOf(">AA2<", StringComparison.Ordinal) < html.IndexOf(">AA10<", StringComparison.Ordinal), "The sheet does not follow the shelves.");
+        Assert.DoesNotContain("BITTI-1", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_line_list_says_when_the_suggestion_changed_and_what_was_taken_from_where()
+    {
+        var changed = Line("AA01", 3, 1, Place("AB02", 3));
+        var picked = Line("AA05", 6, 9) with
+        {
+            Parts = [new PickedPart(Guid.NewGuid(), Guid.NewGuid(), "AC09", default, null, "Kutulu", 4, DateTimeOffset.UnixEpoch, "Ayşe", false)],
+        };
+        await using var screen = ComponentRenderer.Create();
+
+        async Task<string> DrawnAsync(PickListLineInfo line, bool canPick) => await screen.HtmlAsync(await screen.ShowAsync<PickListLines>(new()
+        {
+            [nameof(PickListLines.Lines)] = (IReadOnlyList<PickListLineInfo>)[line],
+            [nameof(PickListLines.CanPick)] = canPick,
+        }));
+
+        var first = await DrawnAsync(changed, true);
+        Assert.Contains("Öneri değişti", first, StringComparison.Ordinal);
+        Assert.Contains("AB02", first, StringComparison.Ordinal);
+        Assert.Contains("Topla", first, StringComparison.Ordinal);
+
+        var second = await DrawnAsync(picked, false);
+        Assert.DoesNotContain("Öneri değişti", second, StringComparison.Ordinal);
+        Assert.Contains("AC09", second, StringComparison.Ordinal);
+        Assert.Contains("Ayşe", second, StringComparison.Ordinal);
+        Assert.DoesNotContain("Topla</", second, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_list_page_offers_picking_to_who_may_pick_and_shows_the_rest_to_who_may_not()
+    {
+        var detail = Detail(Line("AA10", 4, 9), Line("AA2", 3, 0, Place("AB02", 3)));
+
+        var picker = await PageAsync(detail);
+        Assert.All(["TL-000007", "MS-000042", "Sıradaki: AA10", "Alınan raf", "Toplananları gir", "Listeyi kapat", "/toplama/" + ListId + "/yazdir", "Öneri değişti"],
+            text => Assert.Contains(text, picker, StringComparison.Ordinal));
+
+        var reader = await PageAsync(detail with { CanPick = false });
+        Assert.All(["Alınan raf", "Toplananları gir", "Listeyi kapat"], text => Assert.DoesNotContain(text, reader, StringComparison.Ordinal));
+        Assert.Contains("Öneri değişti", reader, StringComparison.Ordinal);
+
+        var closed = await PageAsync(detail with { Header = detail.Header with { IsOpen = false, CloseKind = PickCloseKind.Completed, ClosedAt = DateTimeOffset.UnixEpoch } });
+        Assert.Contains("Tamamlandı", closed, StringComparison.Ordinal);
+        Assert.DoesNotContain("Alınan raf", closed, StringComparison.Ordinal);
+
+        static async Task<string> PageAsync(PickListDetail shown)
+        {
+            await using var screen = ComponentRenderer.CreateFor([PickListPermissions.View], services =>
+            {
+                services.AddSingleton(Fake.Of<IPickingClient>((_, _) => Task.FromResult<object>(ApiResult<PickListDetail>.Success(shown))));
+                services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]))));
+                services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<ISearchClient>((name, _) => throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<IStockClient>((name, _) => throw new NotSupportedException(name)));
+            });
+            return await screen.HtmlAsync(await screen.ShowAsync<PickListDetailPage>(new() { [nameof(PickListDetailPage.Id)] = ListId }));
+        }
+    }
+
+    [Fact]
+    public async Task The_paper_form_shows_the_shelves_of_the_paper_and_empty_boxes()
+    {
+        await using var screen = ComponentRenderer.CreateFor([PickListPermissions.View, PickListPermissions.Execute], services =>
+        {
+            services.AddSingleton(Fake.Of<IPickingClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => throw new NotSupportedException(name)));
+        });
+
+        var html = await screen.HtmlAsync(await screen.ShowAsync<PickFromPaper>(new() { [nameof(PickFromPaper.List)] = Detail(Line("AA10", 4, 9), Line("GELENLER", 2, 2)) }));
+
+        Assert.All(["value=\"AA10\"", "value=\"Gelenler\"", "Toplanan (Adet)", "+ Başka raftan", "Toplananları kaydet"], text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.DoesNotContain("value=\"4\"", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_order_offers_its_open_list_or_a_new_one_only_for_what_is_allocated()
+    {
+        var line = new OrderLine(Product, "RLM-1", "6205", Guid.NewGuid(), "Adet", 0, 0, 0, 0, null, null) { Quantity = 8, Allocated = 3 };
+        var order = new OrderDetail(
+            new OrderListItem(OrderId, "MS-000042", CustomerOrderType.Order, DocumentKind.CustomerOrder, Branch, "DEPO", Guid.NewGuid(), "C", "Cari",
+                DateTimeOffset.UnixEpoch, null, false, true, 1, null), [line]);
+
+        Assert.True(PickingScreen.MayOpenFor(order));
+        Assert.False(PickingScreen.MayOpenFor(order with { OpenPickList = new OpenPickList(ListId, "TL-000007") }));
+        Assert.False(PickingScreen.MayOpenFor(order with { Lines = [line with { Allocated = 0 }] }));
+        Assert.False(PickingScreen.MayOpenFor(order with { Header = order.Header with { IsOpen = false } }));
+        Assert.False(PickingScreen.MayOpenFor(order with { Header = order.Header with { Type = CustomerOrderType.Reservation } }));
+    }
+
+    [Fact]
+    public void The_list_query_names_only_the_filters_that_are_set()
+    {
+        Assert.Equal("state=open&skip=0&take=50", new PickListQuery().ToQueryString());
+        Assert.Equal($"state=closed&skip=50&take=50&branchId={Branch}&q=ms-42", new PickListQuery(PickListState.Closed, Branch, " ms-42 ", 50).ToQueryString());
+    }
+}

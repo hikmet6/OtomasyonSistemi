@@ -1,0 +1,391 @@
+@page "/toplama/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + PickListPermissions.View)]
+@inject IPickingClient Picking
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject IScrollManager Scroll
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* A pick list (T2-04, K6, K8, K21). On a phone: read the shelf, read the product, the quantity comes ready, Topla. Without a
+   camera "Topla" of a line (or "Sıradaki") fills the same panel. The paper's quantities are entered at once with
+   "Toplananları gir". A refusal leaves what was typed and reads the list again; every confirmation takes a new key. *@
+<PageTitle>Toplama @detail?.Header.Code</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/toplama" Class="mb-2">@PickingTexts.Title</MudButton>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (detail is null && error is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (detail is { } shown)
+{
+    var header = shown.Header;
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+        <MudText Typo="Typo.h4">@header.Code</MudText>
+        <MudChip T="string" Size="Size.Small" Color="@(header.IsOpen ? Color.Success : Color.Default)" Variant="@(header.IsOpen ? Variant.Outlined : Variant.Filled)">
+            @PickStateTexts.Of(header.IsOpen, header.CloseKind)
+        </MudChip>
+        @if (header.Priority == OrderPriority.Urgent)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning">@OrderTexts.PriorityName(header.Priority)</MudChip>
+        }
+        <MudSpacer />
+        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Print" Href="@($"/toplama/{header.Id}/yazdir")">Yazdır</MudButton>
+        @if (MayPick)
+        {
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.EditNote" Disabled="@(busy || fromPaper)" OnClick="() => fromPaper = true">Toplananları gir</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Close" Disabled="busy" OnClick="CloseAsync">Listeyi kapat</MudButton>
+        }
+    </MudStack>
+
+    <MudPaper Outlined="true" Class="pa-3 mb-3">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="4">
+                <MudText Typo="Typo.caption">Sipariş</MudText>
+                <MudText>
+                    <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)">
+                        <Authorized><MudLink Href="@($"/siparisler/{header.SourceDocument.Id}")" Class="doc-code">@header.SourceCode</MudLink></Authorized>
+                        <NotAuthorized><span class="doc-code">@header.SourceCode</span></NotAuthorized>
+                    </AuthorizeView>
+                    · @header.PartyName
+                </MudText>
+            </MudItem>
+            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Teslim tarihi</MudText><MudText>@OperationTexts.Date(header.DeliveryDate)</MudText></MudItem>
+            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@header.BranchCode</MudText></MudItem>
+            <MudItem xs="6" sm="2">
+                @* Lines, not quantities: the products may be counted in different units. *@
+                <MudText Typo="Typo.caption">Malı kalan satır</MudText>
+                <MudText><b>@shown.Lines.Count(l => l.Remaining > 0)</b> / @header.LineCount</MudText>
+            </MudItem>
+            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Açılış</MudText><MudText>@OperationTexts.Time(header.CreatedAt) @header.CreatedByName</MudText></MudItem>
+            @if (header.ClosedAt is { } closedAt)
+            {
+                <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">Kapanış</MudText><MudText>@OperationTexts.Time(closedAt) @header.CloseReason</MudText></MudItem>
+            }
+            @if (header.Note is { Length: > 0 } text)
+            {
+                <MudItem xs="12"><MudText Typo="Typo.caption">Not</MudText><MudText>@text</MudText></MudItem>
+            }
+        </MudGrid>
+    </MudPaper>
+
+    @if (MayPick && fromPaper)
+    {
+        <PickFromPaper List="shown" OnPicked="PickedFromPaper" OnRefused="RefusedAsync" OnCancel="() => fromPaper = false" />
+    }
+    else if (MayPick)
+    {
+        <MudPaper Outlined="true" Class="pa-3 mb-3 putaway-scan" id="toplama-paneli">
+            <MudText Typo="Typo.h6" Class="mb-2">Topla</MudText>
+            @if (current is null && Next(shown) is { } next)
+            {
+                <MudButton Variant="Variant.Text" Size="Size.Small" Class="mb-2 pick-next" Disabled="busy" OnClick="() => UseAsync(next)">
+                    Sıradaki: @PickingTexts.PlaceName(next.BinCode) · @next.Line.Designation · @SearchNames.Number(next.Quantity) @next.Line.BaseUnitName
+                </MudButton>
+            }
+            <BinPicker Value="bin" ValueChanged="BinChosen" BranchId="header.BranchId" BranchCode="@header.BranchCode" AllowInactive="true" Disabled="busy"
+                       Label="Alınan raf" Placeholder="Raf etiketini okutun ya da kodu yazın" Error="@OperationTexts.LineError(failure, 0, "fromBinId")" />
+            <ProductPicker @key="productTurn" Value="product" ValueChanged="ProductChosen" BranchId="header.BranchId" Error="@productError" Disabled="busy" />
+            @if (candidates.Count > 1)
+            {
+                <MudChipSet T="Guid" SelectedValue="current?.Id ?? Guid.Empty" SelectedValueChanged="LineChosen" SelectionMode="SelectionMode.SingleSelection"
+                            CheckMark="false" Class="mt-1">
+                    @foreach (var line in candidates)
+                    {
+                        <MudChip T="Guid" Value="line.Id">@PickingTexts.PlaceName(line.SuggestedBinCode) · @line.ConditionName · kalan @SearchNames.Number(line.Remaining)</MudChip>
+                    }
+                </MudChipSet>
+            }
+            @if (current is { } chosen)
+            {
+                <MudText Typo="Typo.body2" Class="mt-1 mb-1">
+                    Kalan <b>@SearchNames.Number(chosen.Remaining) @chosen.BaseUnitName</b> · @chosen.ConditionName · önerilen raf <b>@(chosen.SuggestedBinCode is { } code ? PickingTexts.PlaceName(code) : "yok")</b>
+                </MudText>
+                @if (chosen.Remaining <= 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Bu satır toplandı.</MudAlert>
+                }
+                @if (bin is not null)
+                {
+                    <BinRowPicker @key="(bin.Id, chosen.Id)" Bin="bin" ProductId="chosen.ProductId" @bind-Value="goods" Lookups="lookups"
+                                  Suggest="rows => PickingScreen.RowFor(rows, PickingScreen.StopAt(chosen, bin.Id))" />
+                }
+                <QuantityField Form="product" Quantity="quantity" QuantityChanged="Typed" @bind-UnitId="unitId" Large="true" OnEnter="() => PickAsync(false)"
+                               Error="@OperationTexts.LineError(failure, 0, "quantity")" Disabled="busy" />
+            }
+            <OperationErrorBand Failure="failure" LineFields="lineFields" Requested="quantity" Unit="@current?.BaseUnitName" OnOverride="() => PickAsync(true)" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mt-2" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout"
+                       Disabled="@(busy || bin is null || current is null || quantity is not > 0)" OnClick="() => PickAsync(false)">Topla</MudButton>
+        </MudPaper>
+    }
+
+    <PickListLines Lines="shown.Lines" CanPick="@(MayPick && !fromPaper)" Disabled="busy" OnPick="UseAsync" />
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private static readonly string[] lineFields = ["fromBinId", "quantity"];
+
+    private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private readonly AllocationOverride past = new();
+    private PickListDetail? detail;
+    private string? error;
+    private LiveRefresher? live;
+    private StockLookups lookups = StockLookups.Empty;
+
+    private bool fromPaper;
+    private BinInfo? bin;
+    private ProductStockForm? product;
+    private List<PickListLineInfo> candidates = [];
+    private PickListLineInfo? current;
+    private BinContentRow? goods;
+    private decimal? quantity;
+    private bool typed;
+    private Guid? unitId;
+    private string? productError;
+    private ApiResult? failure;
+    private bool busy;
+    private int productTurn;
+
+    private bool MayPick => detail is { CanPick: true, Header.IsOpen: true };
+
+    private static PickStop? Next(PickListDetail list) => PickingScreen.Walk(list.Lines) is { Count: > 0 } walk ? walk[0] : null;
+
+    // This list changed on any device, its order changed, or its products moved at its location.
+    protected override void OnInitialized() =>
+        live = new LiveRefresher(Live, [LiveTopic.Picking, LiveTopic.Stock, LiveTopic.Reservations], s => PickingScreen.Concerns(s, Id, detail),
+            () => InvokeAsync(ReloadSilentlyAsync));
+
+    public void Dispose() => live?.Dispose();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (detail?.Header.Id == Id)
+        {
+            return;
+        }
+
+        var conditions = await Inventory.GetStorageConditionsAsync();
+        lookups = StockLookups.Empty with { Conditions = (conditions.Value ?? []).ToDictionary(c => c.Id) };
+        var result = await Picking.GetAsync(Id);
+        Reset();
+        Show(result.Value);
+        error = result.Succeeded ? null : result.ErrorText;
+    }
+
+    /// <summary>The live read: the list is replaced when the new one is in; what is being typed stays (ADR 0014).</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        var asked = Id;
+        var result = await Picking.GetAsync(asked);
+        if (result.Succeeded && asked == Id)
+        {
+            Show(result.Value);
+            error = null;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Shows a list as it now stands; the chosen line follows it (its remaining changes), what was typed stays.</summary>
+    private void Show(PickListDetail? value)
+    {
+        detail = value;
+        if (value is null || product is null)
+        {
+            return;
+        }
+
+        candidates = [.. value.Lines.Where(l => l.ProductId == product.ProductId)];
+        current = current is { } chosen ? candidates.FirstOrDefault(l => l.Id == chosen.Id) : null;
+    }
+
+    private void Reset()
+    {
+        (product, current, goods, quantity, unitId, productError, failure) = (null, null, null, null, null, null, null);
+        (candidates, typed) = ([], false);
+        productTurn++;
+    }
+
+    private void BinChosen(BinInfo? value)
+    {
+        (bin, goods, failure) = (value, null, null);
+        if (current is not { } line || value is null)
+        {
+            return;
+        }
+
+        // Another line of the product may be the one that is taken from this shelf.
+        var there = PickingScreen.StopFor(candidates, line.ProductId, value.Id);
+        Choose(there?.BinId == value.Id ? there : PickingScreen.StopAt(line, value.Id));
+    }
+
+    private void ProductChosen(ProductStockForm? value)
+    {
+        Reset();
+        product = value;
+        if (value is null || detail is not { } shown)
+        {
+            return;
+        }
+
+        candidates = [.. shown.Lines.Where(l => l.ProductId == value.ProductId)];
+        if (candidates.Count == 0)
+        {
+            productError = $"{value.InternalCode} bu listede yok.";
+        }
+
+        Choose(PickingScreen.StopFor(candidates, value.ProductId, bin?.Id));
+    }
+
+    private void LineChosen(Guid lineId)
+    {
+        if (candidates.FirstOrDefault(l => l.Id == lineId) is { } line)
+        {
+            goods = null;
+            Choose(PickingScreen.StopAt(line, bin?.Id));
+        }
+    }
+
+    /// <summary>The line of a stop with what is taken there; what the user typed for the same line stays.</summary>
+    private void Choose(PickStop? stop)
+    {
+        if (typed && stop?.Line.Id == current?.Id)
+        {
+            return;
+        }
+
+        (current, typed, unitId) = (stop?.Line, false, null);
+        quantity = stop is { Quantity: > 0 } ? OperationTexts.Plain(stop.Quantity) : null;
+    }
+
+    private void Typed(decimal? value) => (quantity, typed) = (value, true);
+
+    /// <summary>"Topla" of a line, or "Sıradaki": the panel is filled as if the shelf and the product had been read.</summary>
+    private async Task UseAsync(PickStop stop)
+    {
+        if (busy || detail is not { } shown)
+        {
+            return;
+        }
+
+        busy = true;
+        var form = await Operations.GetFormAsync(stop.Line.ProductId);
+        var label = PickingScreen.BinOf(stop, shown.Header) is null ? null : BinInput.Read(stop.BinCode, shown.Header.BranchCode).Label;
+        var found = label is null ? null : await Inventory.ResolveBinAsync(label);
+        busy = false;
+        if (!form.Succeeded || found is { Succeeded: false })
+        {
+            Snackbar.Add(form.Succeeded ? found!.ErrorText : form.ErrorText, Severity.Warning);
+            return;
+        }
+
+        Reset();
+        (bin, product) = (found?.Value, form.Value);
+        candidates = [.. detail.Lines.Where(l => l.ProductId == stop.Line.ProductId)];
+        // The list may have been read again meanwhile: the line as it now stands.
+        var line = candidates.FirstOrDefault(l => l.Id == stop.Line.Id) ?? stop.Line;
+        Choose(PickingScreen.StopAt(line, bin?.Id));
+        StateHasChanged();
+        await Scroll.ScrollIntoViewAsync("#toplama-paneli", ScrollBehavior.Smooth);
+    }
+
+    /// <summary>
+    /// Topla: one confirmation, one key (a send repeated after a lost answer finds its movement). After it the panel is ready
+    /// for the next product; the shelf stays only while something is left to take from it.
+    /// </summary>
+    private async Task PickAsync(bool pastAllocation)
+    {
+        if (busy || detail is not { } shown || bin is null || current is not { } line || quantity is not > 0)
+        {
+            return;
+        }
+
+        var request = new PickRequest(null, [new PickLineRequest(line.Id, bin.Id, quantity.Value, goods?.BatchId, goods?.ConditionId ?? line.ConditionId, unitId)]);
+        request = request with { OverrideAllocation = past.For(request, pastAllocation) };
+        (busy, failure) = (true, null);
+        var result = await Picking.PickAsync(shown.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            failure = result;
+            past.Refused(request with { OverrideAllocation = false }, result);
+            await RefusedAsync(result);
+            return;
+        }
+
+        keys.Succeeded();
+        past.Succeeded();
+        var written = result.Value!;
+        Snackbar.Add(
+            $"{line.InternalCode} ← {OperationTexts.BinName(bin)}: {SearchNames.Number(written.Operation.Lines.Sum(l => l.Quantity))} {line.BaseUnitName} toplandı"
+            + (written.Operation.AlreadyPosted ? " (bu işlem daha önce kaydedilmişti)." : "."),
+            Severity.Success);
+        Reset();
+        if (!PickingScreen.Walk(written.List.Lines).Any(s => s.BinId == bin.Id))
+        {
+            bin = null;
+        }
+
+        Written(written.List);
+    }
+
+    private void PickedFromPaper(PickResult written)
+    {
+        fromPaper = false;
+        Snackbar.Add(written.Operation.AlreadyPosted ? "Toplananlar daha önce kaydedilmişti." : "Toplananlar kaydedildi.", Severity.Success);
+        Reset();
+        Written(written.List);
+    }
+
+    private void Written(PickListDetail list)
+    {
+        Show(list);
+        if (!list.Header.IsOpen)
+        {
+            Snackbar.Add(PickingTexts.ClosedNotice(list.Header.CloseKind), Severity.Info);
+        }
+    }
+
+    /// <summary>A refusal: someone else may have picked or closed meanwhile, so the list is read again; the form stays as it was typed.</summary>
+    private async Task RefusedAsync(ApiResult refusal)
+    {
+        if (refusal.NoAnswer)
+        {
+            return;
+        }
+
+        await ReloadSilentlyAsync();
+        if (!MayPick)
+        {
+            // The form goes with the closed list, so the reason is said outside it.
+            fromPaper = false;
+            Snackbar.Add(refusal.ErrorText, Severity.Warning);
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<ClosePickListDialog>("Listeyi kapat", new DialogParameters { ["List"] = detail }, options);
+        if (await dialog.Result is { Canceled: false, Data: PickListDetail closed })
+        {
+            Show(closed);
+            Snackbar.Add("Liste kapatıldı; toplanan mal Gidecekler'de.", Severity.Success);
+        }
+        else
+        {
+            await ReloadSilentlyAsync();
+        }
+    }
+}

@@ -22,6 +22,9 @@ public static partial class OperationTexts
     /// <summary>A date that may be missing: "—" when there is none.</summary>
     public static string Date(DateOnly? date) => date is { } day ? Date(day) : "—";
 
+    /// <summary>A moment on the user's clock (26.12.2026 14:05).</summary>
+    public static string Time(DateTimeOffset at) => at.ToLocalTime().ToString("dd.MM.yyyy HH:mm", Turkish);
+
     /// <summary>
     /// How a quantity box shows its number: no trailing zeros, so a whole-number unit (Adet) never reads "3,000" and a
     /// fraction shows only its own decimals (browser check B1). Quantities have at most three decimals.

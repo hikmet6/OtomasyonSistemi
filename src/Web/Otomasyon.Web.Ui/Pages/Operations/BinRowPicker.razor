@@ -71,6 +71,10 @@
     [Parameter]
     public bool FreeOnly { get; set; } = true;
 
+    /// <summary>Which of several rows comes chosen; none by default.</summary>
+    [Parameter]
+    public Func<IReadOnlyList<BinContentRow>, BinContentRow?>? Suggest { get; set; }
+
     private List<BinContentRow> Rows => [.. all.Where(r => (ProductId is null || r.ProductId == ProductId) && (!FreeOnly || r.Document.IsNone))];
 
     protected override async Task OnParametersSetAsync()
@@ -98,9 +102,9 @@
 
         all = page.Succeeded ? [.. page.Value!.Rows] : [];
         error = page.Succeeded ? null : page.ErrorText;
-        if (Rows.Count == 1 && Value is null)
+        if (Value is null && (Rows.Count == 1 ? Rows[0] : Suggest?.Invoke(Rows)) is { } ready)
         {
-            await ValueChanged.InvokeAsync(Rows[0]);
+            await ValueChanged.InvokeAsync(ready);
         }
     }
 

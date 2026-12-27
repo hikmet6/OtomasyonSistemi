@@ -2,6 +2,8 @@
 @page "/ayrilanlar/{Id:guid}"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
 @inject IOrdersClient Orders
+@inject IPickingClient Picking
+@inject NavigationManager Navigation
 @inject IInventoryClient Inventory
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -167,6 +169,15 @@
         </MudTable>
     }
 
+    @if (shown.OpenPickList is { } openList)
+    {
+        <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.ShoppingCartCheckout" Class="mb-2">
+            <div class="d-flex flex-wrap align-center" style="gap: 8px">
+                <span>Açık toplama listesi: <b class="doc-code">@openList.Code</b></span>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Href="@($"/toplama/{openList.Id}")">Açık listeye git</MudButton>
+            </div>
+        </MudAlert>
+    }
     @if (header.IsOpen && CanOperate)
     {
         var held = shown.Lines.Any(l => l.Remaining > 0);
@@ -179,6 +190,10 @@
                 @if (held && auth.User.HasPermission(InventoryPermissions.ReservationsDeliver))
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="busy" OnClick="DeliverAsync">Teslim et</MudButton>
+                }
+                @if (PickingScreen.MayOpenFor(shown) && auth.User.HasPermission(PickListPermissions.Execute))
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout" Disabled="busy" OnClick="OpenPickListAsync">Toplama listesi aç</MudButton>
                 }
                 @if (held && mayCancel)
                 {
@@ -238,6 +253,7 @@
     private const int HistoryRows = 10;
 
     private readonly IdempotencyKeyHolder allocateKeys = new();
+    private readonly IdempotencyKeyHolder pickListKeys = new();
     private OrderDetail? detail;
     private string? error;
     private bool busy;
@@ -265,11 +281,12 @@
     private LiveRefresher? live;
 
     // This document changed on any device, a posting trimmed its allocation, stock of its products changed at its location
-    // (an order's "Mal geldi"), or a reconnect asks to read again.
+    // (an order's "Mal geldi"), a pick list opened or closed at its location, or a reconnect asks to read again.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Stock], Concerns, () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Stock, LiveTopic.Picking], Concerns, () => InvokeAsync(ReloadSilentlyAsync));
 
     private bool Concerns(LiveSignal signal) => signal.Wide || signal.DocumentId == Id
+        || (signal.Topic == LiveTopic.Picking && detail is { } listed && LiveMatch.Concerns(signal, listed.Header.BranchId))
         || (signal.Topic == LiveTopic.Reservations && signal.DocumentId is null && signal.ProductIds.Count == 0)
         || (detail is { Header: { Type: CustomerOrderType.Order, IsOpen: true } header } shown
             && LiveMatch.Concerns(signal, header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId)));
@@ -339,6 +356,32 @@
         allocateKeys.Succeeded();
         detail = result.Value!.Order;
         Snackbar.Add(detail.Header.WaitingCount == 0 ? "Tahsis edildi; bekleyen ürün kalmadı." : $"Tahsis edildi; {detail.Header.WaitingCount} ürün hâlâ bekliyor.", Severity.Success);
+    }
+
+    /// <summary>
+    /// "Toplama listesi aç" (T2-04, K4): a list for what is allocated, then its screen. When someone else opened one meanwhile
+    /// the order is read again and shows the way to that list.
+    /// </summary>
+    private async Task OpenPickListAsync()
+    {
+        if (busy || detail is not { } shown)
+        {
+            return;
+        }
+
+        busy = true;
+        var request = new OpenPickListRequest(null, shown.Header.Id);
+        var result = await Picking.OpenAsync(request with { IdempotencyKey = pickListKeys.KeyFor(request) });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            Snackbar.Add(result.ErrorText, Severity.Warning);
+            await LoadAsync();
+            return;
+        }
+
+        pickListKeys.Succeeded();
+        Navigation.NavigateTo($"/toplama/{result.Value!.Header.Id}");
     }
 
     /// <summary>
