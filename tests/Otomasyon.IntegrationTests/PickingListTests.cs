@@ -44,6 +44,20 @@ public sealed class PickingListTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal((list.Header.Id, list.Header.Code), ((await world.Admin.ReservationAsync(order.Header.Id)).OpenPickList!.Id, (await world.Admin.ReservationAsync(order.Header.Id)).OpenPickList!.Code));
     }
 
+    /// <summary>The paper form asks the phone for a comma only where the unit takes one (T2-04, P-6).</summary>
+    [Fact]
+    public async Task A_line_says_whether_its_unit_takes_fractions()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var (grease, bearing) = (await world.GreaseAsync(fractional: true), await world.BearingAsync());
+        await world.ReceiveAsync(grease.Id, "A-01", 2.5m);
+        await world.ReceiveAsync(bearing.Id, "A-01", 2);
+
+        var list = await world.Admin.PickListOpenedAsync((await world.OrderedAsync((grease.Id, 1.5m), (bearing.Id, 1))).Header.Id);
+
+        Assert.Equal([(grease.Id, true), (bearing.Id, false)], list.Lines.OrderBy(l => l.ProductId != grease.Id).Select(l => (l.ProductId, l.BaseUnitAllowsFraction)));
+    }
+
     [Fact]
     public async Task What_only_a_counted_shelf_holds_gets_a_line_without_a_shelf()
     {

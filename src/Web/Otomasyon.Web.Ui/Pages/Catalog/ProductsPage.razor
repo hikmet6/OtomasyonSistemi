@@ -1,5 +1,6 @@
 @page "/urun-kartlari"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.ProductsView)]
+@using Otomasyon.Web.Ui.Operations
 @inject ICatalogClient Client
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -84,7 +85,7 @@
             </MudTd>
             @if (canSeePrice(auth.User))
             {
-                <MudTd DataLabel="Liste fiyatı">@(context.ListPrice is { } price ? $"{price.ToString("N2", CatalogNames.Culture)} {context.Currency}" : "—")</MudTd>
+                <MudTd DataLabel="Liste fiyatı">@(context.ListPrice is { } price ? $"{OperationTexts.Price(price)} {context.Currency}" : "—")</MudTd>
             }
             <MudTd DataLabel="Durum">
                 <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">

@@ -43,7 +43,7 @@
                 }
             </div>
             <div class="pick-paper-quantity">
-                <QuantityField @bind-Quantity="row.Quantity" Label="@($"Toplanan ({line.BaseUnitName})")" Disabled="busy" Error="@ErrorOf(row, "quantity")" />
+                <QuantityField AllowsFraction="line.BaseUnitAllowsFraction" @bind-Quantity="row.Quantity" Label="@($"Toplanan ({line.BaseUnitName})")" Disabled="busy" Error="@ErrorOf(row, "quantity")" />
             </div>
             @if (row.Extra)
             {

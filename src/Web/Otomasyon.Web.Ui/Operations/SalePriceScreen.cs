@@ -32,6 +32,14 @@ public static class SalePriceScreen
         : unitId is { } id && sale.Units.FirstOrDefault(u => u.UnitId == id) is { } unit ? PerUnit(each, unit.Factor)
         : OperationTexts.Plain(each);
 
+    /// <summary>Whether the boxes hold another price than the one that stands; only that is worth a correction (P-12).</summary>
+    public static bool IsChanged(SalePriceDetail sale, decimal? price, Guid? unitId, string currency, decimal? rate) =>
+        price is not null
+        && (sale.UnitPrice is null
+            || (price != InUnit(sale, unitId) && (price, unitId) != Start(sale))
+            || currency != sale.Currency
+            || (currency != OperationTexts.DefaultCurrency && rate != sale.Rate));
+
     /// <summary>A price per base unit as one per <paramref name="factor"/> of them, without what its rounding to four decimals adds.</summary>
     public static decimal PerUnit(decimal basePrice, decimal factor)
     {

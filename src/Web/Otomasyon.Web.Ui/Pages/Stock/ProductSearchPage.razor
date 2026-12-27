@@ -1,6 +1,7 @@
 @page "/urun-ara"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + CatalogPermissions.ProductsView)]
 @implements IDisposable
+@using Otomasyon.Web.Ui.Operations
 @inject ISearchClient Search
 @inject IInventoryClient Inventory
 @inject IStockClient Stock
@@ -548,7 +549,7 @@ else
             <div class="search-row-side">
                 @if (card.ListPrice is { } price)
                 {
-                    <MudText Typo="Typo.body2">@price.ToString("N2") @card.Currency</MudText>
+                    <MudText Typo="Typo.body2">@OperationTexts.Price(price) @card.Currency</MudText>
                 }
                 @if (answer?.StockVisible == true)
                 {

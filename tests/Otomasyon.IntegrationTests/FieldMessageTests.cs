@@ -88,6 +88,43 @@ public sealed partial class FieldMessageTests
         Assert.Empty(dropping);
     }
 
+    /// <summary>
+    /// The iPhone's whole-number keypad has no comma. MudBlazor asks for the decimal one by itself when the box takes decimals
+    /// (T2-04, P-6), so no such box may name another; <c>QuantityField</c> decides by the unit.
+    /// </summary>
+    [Fact]
+    public async Task Every_number_box_that_takes_decimals_asks_for_a_keypad_with_a_comma()
+    {
+        await using var screen = ComponentRenderer.CreateFor([], _ => { });
+        Assert.Contains("inputmode=\"decimal\"", await screen.HtmlAsync(await screen.ShowAsync<MudNumericField<decimal?>>([])), StringComparison.Ordinal);
+        Assert.Contains("inputmode=\"decimal\"", await screen.HtmlAsync(await screen.ShowAsync<MudNumericField<double>>([])), StringComparison.Ordinal);
+
+        var boxes = Directory.EnumerateFiles(RepoFiles.WebUi, "*.razor", SearchOption.AllDirectories)
+            .Where(f => !f.Split(Path.DirectorySeparatorChar).Any(p => p is "bin" or "obj") && Path.GetFileName(f) != "QuantityField.razor")
+            .SelectMany(f => NumberBox().Matches(File.ReadAllText(f)).Select(m => (File: Path.GetFileName(f), Box: m.Value)))
+            .Where(b => DecimalBox().IsMatch(b.Box))
+            .ToList();
+
+        Assert.NotEmpty(boxes);
+        Assert.Empty(boxes.Where(b => b.Box.Contains("inputmode", StringComparison.OrdinalIgnoreCase)).Select(b => $"{b.File}: {b.Box.Split('\n')[0].Trim()}"));
+    }
+
+    /// <summary>What reaches the phone, not what the page says: a whole-number unit has no comma key, the others have one.</summary>
+    [Theory]
+    [InlineData(false, "numeric")]
+    [InlineData(true, "decimal")]
+    public async Task The_quantity_box_asks_for_the_keypad_of_its_unit(bool fraction, string keypad)
+    {
+        await using var screen = ComponentRenderer.CreateFor([], _ => { });
+        var form = new ProductStockForm(Guid.NewGuid(), "RLM-1", "6205", true, Guid.NewGuid(), "Adet", fraction, [], false, false);
+
+        foreach (var parameters in new Dictionary<string, object?>[] { new() { ["Form"] = form }, new() { ["AllowsFraction"] = fraction } })
+        {
+            var html = await screen.HtmlAsync(await screen.ShowAsync<QuantityField>(parameters));
+            Assert.Equal(keypad, Assert.Single(InputModes().Matches(html)).Groups[1].Value);
+        }
+    }
+
     /// <summary>On a phone a cell with a name, a brand and a code wraps beside its label instead of being pushed out.</summary>
     [Theory]
     [InlineData("MovementHistoryPage.razor")]
@@ -102,6 +139,12 @@ public sealed partial class FieldMessageTests
 
     [GeneratedRegex("<MudNumericField.*?/>", RegexOptions.Singleline)]
     private static partial Regex NumberBox();
+
+    [GeneratedRegex("\\bT=\"(decimal|double)\\??\"")]
+    private static partial Regex DecimalBox();
+
+    [GeneratedRegex("inputmode=\"([a-z]+)\"")]
+    private static partial Regex InputModes();
 
     public class NoCalls : DispatchProxy
     {

@@ -204,7 +204,7 @@
             lotNo = line.LotNo;
             unitPrice = line.UnitPrice;
             currency = line.Currency ?? "TRY";
-            rate = line.Rate;
+            rate = OperationTexts.Plain(line.Rate);
             var read = await Operations.GetFormAsync(line.ProductId);
             form = read.Value;
         }

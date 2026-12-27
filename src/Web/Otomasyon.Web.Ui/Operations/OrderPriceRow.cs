@@ -19,7 +19,7 @@ public sealed class OrderPriceRow(OrderLine line) : IPricedLine
 
     public string Currency { get; set; } = line.Currency ?? OperationTexts.DefaultCurrency;
 
-    public decimal? Rate { get; set; } = line.Rate;
+    public decimal? Rate { get; set; } = OperationTexts.Plain(line.Rate);
 
     public string PriceUnit => Line.PriceUnitName ?? Line.BaseUnitName;
 

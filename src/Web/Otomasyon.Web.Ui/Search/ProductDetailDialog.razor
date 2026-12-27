@@ -1,3 +1,4 @@
+@using Otomasyon.Web.Ui.Operations
 @inject ISearchClient Search
 @inject IStockClient Stock
 @inject LiveUpdates Live
@@ -94,7 +95,7 @@
 
         @if (Card.ListPrice is { } price)
         {
-            <MudText Typo="Typo.body2" Class="mt-2">Liste fiyatı: <b>@price.ToString("N2") @Card.Currency</b></MudText>
+            <MudText Typo="Typo.body2" Class="mt-2">Liste fiyatı: <b>@OperationTexts.Price(price) @Card.Currency</b></MudText>
         }
 
         @if (productError is not null)

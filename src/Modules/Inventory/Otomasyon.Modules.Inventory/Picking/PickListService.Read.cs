@@ -220,7 +220,10 @@ internal sealed partial class PickListService
                     [.. (parts.GetValueOrDefault(line.Id) ?? []).Select(p => new PickedPart(
                         p.MovementId, p.BinId, bins.GetValueOrDefault(p.BinId)?.Code ?? string.Empty,
                         batches.GetValueOrDefault(p.BatchId)?.ReceiptDate ?? default, batches.GetValueOrDefault(p.BatchId)?.LotNo,
-                        conditions.GetValueOrDefault(p.ConditionId) ?? string.Empty, p.Quantity, p.At, NameOf(p.By), p.IsReversed))]);
+                        conditions.GetValueOrDefault(p.ConditionId) ?? string.Empty, p.Quantity, p.At, NameOf(p.By), p.IsReversed))])
+                {
+                    BaseUnitAllowsFraction = product?.BaseUnitAllowsFraction == true,
+                };
             }).ToList();
             var header = new PickListItem(
                 list.Id,

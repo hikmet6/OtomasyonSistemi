@@ -66,6 +66,7 @@ public sealed class OperationTextsTests
         Assert.Equal("Rafta 2,5 var, 4 istendi.", OperationTexts.Insufficient(2.5m, 4, string.Empty));
         Assert.Equal("Süresi doldu · 3 gün", OperationTexts.ExpiredFor(new DateOnly(2026, 12, 5), new DateOnly(2026, 12, 8)));
         Assert.Equal("125,00", OperationTexts.Price(125));
+        Assert.Equal(["1.250,50", "0,0125", "41,6667", "3,125"], new[] { 1250.5m, 0.0125m, 41.6667m, 3.1250m }.Select(OperationTexts.Price)); // four decimals are kept (T2-04, P-9)
         Assert.Equal("03.11.2026", OperationTexts.Date(new DateOnly(2026, 11, 3)));
         Assert.Equal("Gelenler", OperationTexts.BinName(new BinInfo(Guid.NewGuid(), Guid.NewGuid(), "DEPO1", BinKind.Incoming, "GELENLER", null, true, true)));
     }

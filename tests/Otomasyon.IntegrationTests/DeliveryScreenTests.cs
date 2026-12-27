@@ -285,6 +285,36 @@ public sealed class DeliveryScreenTests
         }
     }
 
+    /// <summary>The price that stands is nothing to save, in whichever unit it is said (P-12); a rate has no trailing zeros (P-10).</summary>
+    [Fact]
+    public async Task The_price_window_saves_only_a_price_that_is_another_one()
+    {
+        var box = new ProductFormUnit(Guid.NewGuid(), "Koli", 12);
+        var sale = new SalePriceDetail(Movement, Guid.NewGuid(), "RLM-1", "6205", 24, "Adet", 9, "EUR", 48.500000m, 1, true, [new SaleWrittenPrice(10, "EUR", null, "Adet", 24)],
+            [], [new ProductFormUnit(Guid.NewGuid(), "Adet", 1), box]);
+        await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.PriceView], services =>
+            services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(ApiResult<SalePriceDetail>.Success(sale)))));
+        var root = await screen.ShowAsync<MudDialogProvider>([]);
+        await screen.RunAsync(() => screen.Service<IDialogService>().ShowAsync<SalePriceDialog>("Pencere",
+            new DialogParameters { [nameof(SalePriceDialog.MovementId)] = sale.MovementId, [nameof(SalePriceDialog.ProductId)] = sale.ProductId }));
+
+        Assert.True(screen.Button("Fiyatı kaydet").Disabled);
+        Assert.Contains("value=\"48,5\"", await screen.HtmlAsync(root), StringComparison.Ordinal);
+        await screen.RunAsync(() => screen.Parts<MudNumericField<decimal?>>()[0].ValueChanged.InvokeAsync(8.5m));
+        Assert.False(screen.Button("Fiyatı kaydet").Disabled);
+
+        Assert.False(SalePriceScreen.IsChanged(sale, 9.00m, null, "EUR", 48.5m));
+        Assert.False(SalePriceScreen.IsChanged(sale, 108, box.UnitId, "EUR", 48.5m));
+        Assert.True(SalePriceScreen.IsChanged(sale, 9, box.UnitId, "EUR", 48.5m));
+        Assert.True(SalePriceScreen.IsChanged(sale, 9, null, "USD", 48.5m));
+        Assert.True(SalePriceScreen.IsChanged(sale, 9, null, "EUR", null));
+        Assert.False(SalePriceScreen.IsChanged(sale, null, null, "EUR", null)); // an empty box is no price
+        var empty = sale with { UnitPrice = null, Currency = null, Rate = null, Sequence = 0 };
+        Assert.True(SalePriceScreen.IsChanged(empty, 0, null, "TRY", null));
+        Assert.False(SalePriceScreen.IsChanged(sale with { Currency = "TRY", Rate = null }, 9, null, "TRY", 48.5m)); // liras have no rate
+        Assert.Equal("48.5", new OrderPriceRow(Line("A", 1) with { UnitPrice = 9, Currency = "EUR", Rate = 48.500000m }).Rate!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     [Fact]
     public async Task The_window_of_a_written_price_shows_its_history_and_the_box_only_to_who_may_write()
     {

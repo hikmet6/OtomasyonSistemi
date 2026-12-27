@@ -3,7 +3,7 @@
 <div class="op-quantity">
     <MudNumericField T="decimal?" Value="Quantity" ValueChanged="QuantityChanged" Label="@Label" Culture="OperationTexts.Turkish"
                      Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
-                     Error="@(shown is not null)" ErrorText="@shown" Validation="@FieldMessage.Keep(() => shown)" UserAttributes="attributes" Disabled="Disabled" OnKeyDown="KeyDownAsync"
+                     Error="@(shown is not null)" ErrorText="@shown" Validation="@FieldMessage.Keep(() => shown)" InputMode="@(Fraction ? InputMode.@decimal : InputMode.numeric)" UserAttributes="attributes" Disabled="Disabled" OnKeyDown="KeyDownAsync"
                      Class="@(Large ? "op-quantity-number op-quantity-large" : "op-quantity-number")" />
     @if (Form is { Units.Count: > 0 } form)
     {
@@ -25,6 +25,10 @@
 @code {
     [Parameter]
     public ProductStockForm? Form { get; set; }
+
+    /// <summary>Whether the base unit takes fractions, for a page that knows the unit without its form.</summary>
+    [Parameter]
+    public bool AllowsFraction { get; set; }
 
     [Parameter]
     public decimal? Quantity { get; set; }
@@ -62,9 +66,9 @@
     private Task KeyDownAsync(KeyboardEventArgs args) =>
         args.Key is "Enter" or "NumpadEnter" && !args.Repeat && !Disabled && OnEnter.HasDelegate ? OnEnter.InvokeAsync() : Task.CompletedTask;
 
-    private bool Fraction => UnitId is not null || Form?.BaseUnitAllowsFraction == true;
+    private bool Fraction => UnitId is not null || (Form?.BaseUnitAllowsFraction ?? AllowsFraction);
 
-    private Dictionary<string, object?> attributes => new() { ["inputmode"] = Fraction ? "decimal" : "numeric", ["enterkeyhint"] = "done" };
+    private static readonly Dictionary<string, object?> attributes = new() { ["enterkeyhint"] = "done" };
 
     private string? shown => Error
         ?? (Quantity is { } q && UnitId is null && Form is { BaseUnitAllowsFraction: false } && q != decimal.Truncate(q)

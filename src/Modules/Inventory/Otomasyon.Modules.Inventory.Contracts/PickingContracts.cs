@@ -115,7 +115,11 @@ public sealed record PickListLineInfo(
     decimal Remaining,
     decimal OnSuggested,
     IReadOnlyList<PickPlace> Current,
-    IReadOnlyList<PickedPart> Parts);
+    IReadOnlyList<PickedPart> Parts)
+{
+    /// <summary>Whether a quantity in the base unit may have decimals, for the box it is typed in.</summary>
+    public bool BaseUnitAllowsFraction { get; init; }
+}
 
 /// <summary>A pick list with its lines in shelf order. <see cref="CanPick"/>: the caller may pick and close (permission and İşlem access).</summary>
 public sealed record PickListDetail(PickListItem Header, IReadOnlyList<PickListLineInfo> Lines, bool CanPick);

@@ -34,8 +34,11 @@ public static partial class OperationTexts
     /// <summary>A quantity without the trailing zeros its stored scale carries (3.000 → 3), for a box it prefills.</summary>
     public static decimal Plain(decimal value) => value / 1.000000000000000000000000000000000m;
 
-    /// <summary>A price with two decimals (125,00).</summary>
-    public static string Price(decimal price) => price.ToString("N2", Turkish);
+    /// <summary>A rate a box is prefilled with, without its trailing zeros (48.500000 → 48,5).</summary>
+    public static decimal? Plain(decimal? value) => value is { } known ? Plain(known) : null;
+
+    /// <summary>A price with at least two decimals (125,00) and all four it can have (0,0125).</summary>
+    public static string Price(decimal price) => price.ToString("#,##0.00##", Turkish);
 
     /// <summary>The purchase price box names the unit the price is for: "Alış fiyatı (1 Koli)" (T2-01, K11).</summary>
     public static string PurchasePriceLabel(string unitName) => string.IsNullOrWhiteSpace(unitName) ? "Alış fiyatı" : $"Alış fiyatı (1 {unitName})";
