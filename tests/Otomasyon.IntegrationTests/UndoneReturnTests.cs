@@ -212,6 +212,41 @@ public sealed class UndoneReturnTests(OtomasyonApiFactory factory) : IClassFixtu
         await world.AssertOrderHoldsAsync(order, product);
     }
 
+    /// <summary>P-24: goods taken since that went back as well replaced nothing; what they are followed by does not count for them.</summary>
+    [Fact]
+    public async Task Goods_taken_since_and_given_back_do_not_keep_an_older_return_from_being_undone()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = (await world.BearingAsync()).Id;
+        await world.ReceiveAsync(product, "A-01", 20);
+        var order = (await world.OrderedAsync((product, 10))).Header.Id;
+        await PickAsync(world, order, product, 6);
+        var first = await ReturnAsync(6);
+        await PickAsync(world, order, product, 5);
+        var second = await ReturnAsync(5);
+        await QuantityAsync(4);
+
+        var (status, text) = await ReverseAsync(world, first);
+        Assert.True(status == HttpStatusCode.OK, text);
+        Assert.Equal((6m, 6m), await LineAsync(world, order, product) is var line ? (line.Quantity, line.Remaining) : default);
+        Assert.Equal(HttpStatusCode.Conflict, (await ReverseAsync(world, second)).Status); // 11 is more than it ever wanted
+        await world.AssertOrderHoldsAsync(order, product);
+
+        // Given back first and taken again after it: that taking stands for the goods, so nothing comes back beside it.
+        var third = await ReturnAsync(3);
+        await ReturnAsync(3);
+        await QuantityAsync(3);
+        await world.Admin.ActedAsync(order, "deliver", new DeliverOrderRequest(Key, [new DeliverLine(product, 3) { FromBinId = world.Bin("A-01").Id }]));
+        Assert.Equal(HttpStatusCode.Conflict, (await ReverseAsync(world, third)).Status);
+        Assert.Equal((3m, 3m), await LineAsync(world, order, product) is var closed ? (closed.Quantity, closed.Delivered) : default);
+
+        async Task<Guid> ReturnAsync(decimal quantity) =>
+            (await world.Admin.ActedAsync(order, "return", new ReturnOrderRequest(Key, [new ReturnLine(product, quantity, world.Bin("A-01").Id)]))).Operation!.MovementId;
+
+        async Task QuantityAsync(decimal quantity) => await world.Admin.ActedAsync(
+            order, "quantities", new ChangeOrderQuantitiesRequest(Key, (await world.Admin.ReservationAsync(order)).Header.Version, [new OrderQuantity(product, quantity)]));
+    }
+
     [Fact]
     public async Task A_return_of_a_reservation_that_is_an_order_by_now_is_held_to_what_the_reservation_held()
     {

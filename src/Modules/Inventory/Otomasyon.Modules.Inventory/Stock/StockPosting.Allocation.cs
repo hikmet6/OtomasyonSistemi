@@ -311,7 +311,7 @@ internal sealed partial class StockPosting
 
     /// <summary>
     /// Why undoing a movement may not raise the order's quantity to <paramref name="raised"/>, or null when it may: goods of the
-    /// product were taken from the shelf for the order since, and that stands, so they would be given twice (E-10); or it never
+    /// product were taken from the shelf for the order since, and that stands and did not go back after it (P-24), so they would be given twice (E-10); or it never
     /// wanted that much when this movement, or one of it already undone, was written (E-1, E-9: whichever is undone first).
     /// </summary>
     private async Task<string?> RefusedRaiseAsync(
@@ -329,7 +329,12 @@ internal sealed partial class StockPosting
                 IsFromOrder = l.FromDocumentId == orderId, IsToOrder = l.ToDocumentId == orderId,
             }).ToListAsync(cancellationToken);
         var undone = lines.Select(l => l.ReversesMovementId).OfType<Guid>().ToHashSet();
-        if (lines.Any(l => l.CreatedAt > original.CreatedAt && l.Kind is MovementKind.Pick or MovementKind.Deliver && !l.IsFromOrder && !undone.Contains(l.Id)))
+        // A return makes up for what was taken before it, never for what is taken after it.
+        var replaced = lines.Where(l => l.CreatedAt > original.CreatedAt && !undone.Contains(l.Id)).OrderBy(l => l.CreatedAt).ThenBy(l => l.Id)
+            .Aggregate(0m, (sum, l) => l.Kind is MovementKind.Pick or MovementKind.Deliver && !l.IsFromOrder ? sum + l.Quantity
+                : l.Kind == MovementKind.Unreserve ? Math.Max(0m, sum - l.Quantity)
+                : sum);
+        if (replaced > 0)
         {
             return $"Geri alınamıyor: siparişin malı bu arada teslim edildi ya da yeniden toplandı; geri alma siparişi {Amount(now)} yerine {Amount(raised)} yapardı. Önce o teslimi ya da toplamayı geri alın.";
         }
