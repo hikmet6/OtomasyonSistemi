@@ -1,12 +1,12 @@
 @inject IOrdersClient Orders
 
-@* Siparişi iptal et (T2-03, K14): the allocation is freed, what lies in Ayrılanlar goes back to shelves in the same
+@* Siparişi iptal et (T2-03, K14): the allocation is freed, what lies in Ayrılanlar and Gidecekler goes back to shelves in the same
    operation, what was delivered stays delivered, and the document stays. *@
 <MudDialog>
     <DialogContent>
         <MudText Typo="Typo.body2" Class="mb-3">
             @Order.Header.Code iptal edilir ve tahsisi bırakılır; teslim edilen mal geri gelmez.
-            @(rows.Count > 0 ? "Ayrılanlar'daki mal şu raflara döner:" : string.Empty)
+            @(rows.Count > 0 ? $"{OrderTexts.HeldAt(rows.Sum(r => r.Line.Remaining), rows.Sum(r => r.Line.InOutgoing))}ki mal şu raflara döner:" : string.Empty)
         </MudText>
         @foreach (var row in rows)
         {

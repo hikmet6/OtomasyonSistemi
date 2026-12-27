@@ -190,6 +190,9 @@ public sealed class DeliveryScreenTests
         Assert.InRange(cancelled.IndexOf("İmza", StringComparison.Ordinal), 0, cancelled.IndexOf("</table>", StringComparison.Ordinal)); // so a page with the signatures alone has the head too
         Assert.DoesNotContain("Sipariş", await PaperAsync(Note(ofOrder: false)), StringComparison.Ordinal);
 
+        // Nobody was named: the line stays, for a name written by hand, and the two signatures stay level (B-12).
+        Assert.Contains("<span>Teslim alan</span><b class=\"slip-name\"></b><div class=\"slip-sign\">", await PaperAsync(Note(receivedBy: null)), StringComparison.Ordinal);
+
         static string Head(string html) => html[html.IndexOf("<thead>", StringComparison.Ordinal)..html.IndexOf("</thead>", StringComparison.Ordinal)];
 
         static async Task<string> PaperAsync(DeliveryNoteDetail note)
@@ -237,6 +240,17 @@ public sealed class DeliveryScreenTests
 
         Assert.All(["Teslim alan", "Gidecekler'den", "Raftan ver"], text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.All(["Birim fiyat", "Para birimi"], text => Assert.DoesNotContain(text, html, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(2, 0, "Ayrılanlar'daki mal şu raflara döner:")]
+    [InlineData(0, 3, "Gidecekler'deki mal şu raflara döner:")]
+    [InlineData(2, 3, "Ayrılanlar ve Gidecekler'deki mal şu raflara döner:")]
+    public async Task Cancelling_an_order_names_the_area_its_goods_come_back_from(int reserved, int outgoing, string expected)
+    {
+        var html = await DialogAsync<CancelOrderDialog>(Order(CustomerOrderType.Order, Line("A", 5, reserved: reserved), Line("B", 5, outgoing: outgoing)));
+
+        Assert.Contains(expected, html, StringComparison.Ordinal);
     }
 
     [Fact]
