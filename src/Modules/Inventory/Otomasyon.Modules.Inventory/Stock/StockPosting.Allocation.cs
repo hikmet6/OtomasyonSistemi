@@ -257,11 +257,12 @@ internal sealed partial class StockPosting
             if (settled != current)
             {
                 await SetAllocatedAsync(held, order.BranchId, order.Id, productId, current, settled, actor, cancellationToken);
-                if (settled > current)
-                {
-                    db.OrderEvents.Add(OrderHistory.Entry(
-                        movement.CompanyId, order.Id, OrderEventKind.Allocated, actor.UserId, now, productId, current, settled, movement.Id));
-                }
+                // Up or down, the history explains the figure: goods the order takes itself use its allocation up.
+                var note = settled > current || !taken.ContainsKey(productId) ? null
+                    : movement.ReversesMovementId is null ? OrderHistory.PickedNote : OrderHistory.ReturnUndoneNote;
+                db.OrderEvents.Add(OrderHistory.Entry(
+                    movement.CompanyId, order.Id, settled > current ? OrderEventKind.Allocated : OrderEventKind.AllocationReleased,
+                    actor.UserId, now, productId, current, settled, movement.Id, note));
             }
 
             if (row?.Quantity is not null || quantity > 0)

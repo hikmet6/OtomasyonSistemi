@@ -64,6 +64,8 @@ public sealed class OrderScreenTests
     [Theory]
     [InlineData(OrderEventKind.QuantityChanged, 8, 6, null, "6204 ZZ: miktar 8 → 6")]
     [InlineData(OrderEventKind.Allocated, 0, 5, null, "6204 ZZ: tahsis edildi: 0 → 5")]
+    [InlineData(OrderEventKind.AllocationReleased, 5, 3, null, "6204 ZZ: tahsis bırakıldı: 5 → 3")]
+    [InlineData(OrderEventKind.AllocationReleased, 5, 3, "Mal bu sipariş için raftan alındı", "6204 ZZ: tahsis düştü: 5 → 3 · Mal bu sipariş için raftan alındı")]
     [InlineData(OrderEventKind.AllocationTrimmed, 5, 2, "Fire", "6204 ZZ: tahsis stok hareketiyle azaldı: 5 → 2 · Fire")]
     public void The_history_says_what_happened_to_which_product(OrderEventKind kind, int previous, int quantity, string? note, string expected) =>
         Assert.Equal(expected, OrderScreen.HistoryText(new OrderHistoryEntry(kind, DateTimeOffset.UnixEpoch, null, Guid.NewGuid(), "R-1", "6204 ZZ", previous, quantity, null, note)));

@@ -32,6 +32,8 @@ public static class OrderScreen
             OrderEventKind.LinesAdded => $"eklendi: {Change(entry)}",
             OrderEventKind.QuantityChanged => $"miktar {Change(entry)}",
             OrderEventKind.Allocated => $"tahsis edildi: {Change(entry)}",
+            // With a note nobody gave it up: the order's own goods left the shelf.
+            OrderEventKind.AllocationReleased when !string.IsNullOrEmpty(entry.Note) => $"tahsis düştü: {Change(entry)}",
             OrderEventKind.AllocationReleased => $"tahsis bırakıldı: {Change(entry)}",
             OrderEventKind.AllocationTrimmed => $"tahsis stok hareketiyle azaldı: {Change(entry)}",
             OrderEventKind.Converted => "Siparişe dönüştürüldü",

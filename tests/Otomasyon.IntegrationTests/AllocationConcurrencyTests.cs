@@ -308,6 +308,131 @@ public sealed class AllocationConcurrencyTests(OtomasyonApiFactory factory) : IC
         }
     }
 
+    /// <summary>
+    /// Everything that changes an allocation, at random and at once, over orders that share their products (review T2-03 M5).
+    /// Whatever is refused, the invariants hold after every round, and the history of each order adds up to what it has
+    /// allocated now (review I1). The seed is in the message of a failure.
+    /// </summary>
+    [Fact]
+    public async Task Mixed_operations_over_orders_that_share_products_keep_the_invariants_and_the_history()
+    {
+        const int MixedRounds = 5, Workers = 8, Steps = 8;
+        var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02");
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        var may = world.Actor with { MayOverrideAllocation = true };
+        for (var round = 0; round < MixedRounds; round++)
+        {
+            Guid[] products = [(await world.BearingAsync()).Id, (await world.BearingAsync()).Id, (await world.BearingAsync()).Id];
+            foreach (var product in products)
+            {
+                await world.ReceiveAsync(product, "A-01", 15);
+                await world.ReceiveAsync(product, "A-02", 15);
+            }
+
+            // Two with goods in Ayrılanlar, two with an allocation alone.
+            var ids = new List<Guid>();
+            for (var i = 0; i < 4; i++)
+            {
+                OperationLine[] lines = [.. products.Select(p => new OperationLine(p, 4))];
+                var opened = (await world.Admin.ReservedAsync(i < 2
+                    ? StockOperationTestData.Reservation(world, customer.Id, lines) : OrderTestData.Order(world, customer.Id, [.. lines.Reverse()]))).Order;
+                ids.Add(opened.Header.Id);
+                if (i < 2)
+                {
+                    await world.Admin.ActedAsync(opened.Header.Id, "convert", new ConvertOrderRequest(StockOperationTestData.NewKey(), opened.Header.Version));
+                }
+            }
+
+            var seed = Random.Shared.Next();
+            await StartLine.RunAsync(Workers, async worker =>
+            {
+                var random = new Random(seed + worker);
+                for (var step = 0; step < Steps; step++)
+                {
+                    await StepAsync(world, may, products, ids, random, $"round {round}, seed {seed}, worker {worker}, step {step}");
+                }
+
+                return 0;
+            });
+
+            await world.AssertAllocationsAsync(products);
+            foreach (var id in ids)
+            {
+                var row = await world.OrderRowAsync(id);
+                var events = await world.EventsAsync(id);
+                foreach (var product in products)
+                {
+                    var line = await world.OrderLineAsync(id, product);
+                    var told = events.Where(e => e.ProductId == product && e.Kind is OrderEventKind.Allocated or OrderEventKind.AllocationReleased or OrderEventKind.AllocationTrimmed)
+                        .Sum(e => e.Quantity!.Value - e.PreviousQuantity!.Value);
+                    Assert.True(told == line.AllocatedQuantity, $"seed {seed}: the history of {row.Code} says {told}, allocated is {line.AllocatedQuantity}");
+                    Assert.True(row.ClosedAt is null || line.AllocatedQuantity == 0, $"seed {seed}: {row.Code} is closed with an allocation");
+                }
+            }
+        }
+    }
+
+    /// <summary>One random operation; a refusal (400, 409) is an answer like any other, an error is not.</summary>
+    private static async Task StepAsync(StockWorld world, PostingActor may, Guid[] products, List<Guid> ids, Random random, string at)
+    {
+        var (product, id) = (products[random.Next(products.Length)], ids[random.Next(ids.Count)]);
+        string Key() => StockOperationTestData.NewKey();
+        HttpResponseMessage? response = null;
+        switch (random.Next(10))
+        {
+            case 0:
+                await PostedOrShortAsync(Sale(world, 1, false, products));
+                break;
+            case 1:
+                await PostedOrShortAsync(Sale(world, 2, true, product), may);
+                break;
+            case 2:
+                await PostedOrShortAsync(new PostingRequest(MovementKind.Waste, [StockWorld.Out(product, 1, world.Bin("A-01").Id)], Reason: "Kırık"));
+                break;
+            case 3:
+                await world.ReceiveAsync(product, "A-02", 1);
+                break;
+            case 4 or 5:
+                var order = await world.Admin.ReservationAsync(id);
+                var line = order.Lines.FirstOrDefault(l => l.ProductId == product);
+                var wanted = random.Next(1, 9);
+                var back = line is null ? 0m : Math.Min(line.Remaining, Math.Max(0m, line.Delivered + line.Remaining - wanted));
+                response = await world.Admin.OrderActionAsync(id, "quantities", new ChangeOrderQuantitiesRequest(
+                    Key(), order.Header.Version, [new OrderQuantity(product, wanted)], back > 0 ? [new ReturnLine(product, back)] : null));
+                break;
+            case 6:
+                response = await world.Admin.OrderActionAsync(id, "allocate", new AllocateOrderRequest(Key(), (await world.Admin.ReservationAsync(id)).Header.Version));
+                break;
+            case 7:
+                response = await world.Admin.OrderActionAsync(id, "deliver", new DeliverOrderRequest(Key(), [new DeliverLine(product, 1)]));
+                break;
+            case 8 when random.Next(6) == 0:
+                response = await world.Admin.OrderActionAsync(id, "cancel", new CancelOrderRequest(Key(), (await world.Admin.ReservationAsync(id)).Header.Version));
+                break;
+            default:
+                response = await world.Admin.OrderActionAsync(id, "return", new ReturnOrderRequest(Key(), [new ReturnLine(product, 1)]));
+                if (response.IsSuccessStatusCode && random.Next(2) == 0)
+                {
+                    var undone = await world.ReverseAsync((await StockOperationTestData.ReservationResultAsync(response)).Operation!.MovementId, "Yanlış");
+                    Assert.True(undone.Succeeded || undone.Failure!.Code is not PostingFailureCode.Invalid, $"{at}: {undone.Failure?.Message}");
+                }
+
+                break;
+        }
+
+        if (response is not null)
+        {
+            Assert.True((int)response.StatusCode < 500, $"{at}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
+            response.Dispose();
+        }
+
+        async Task PostedOrShortAsync(PostingRequest request, PostingActor? actor = null)
+        {
+            var outcome = await world.PostAsync(request, actor);
+            Assert.True(outcome.Succeeded || outcome.Failure!.Code is PostingFailureCode.Allocated or PostingFailureCode.InsufficientStock, $"{at}: {outcome.Failure?.Message}");
+        }
+    }
+
     private static async Task<HttpResponseMessage> SaleAsync(StockWorld world, Guid productId)
     {
         var outcome = await world.PostAsync(Sale(world, 3, false, productId));

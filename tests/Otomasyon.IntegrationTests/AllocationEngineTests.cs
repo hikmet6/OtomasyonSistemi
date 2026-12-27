@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -215,19 +216,49 @@ public sealed class AllocationEngineTests(OtomasyonApiFactory factory) : IClassF
         var back = await world.PostedAsync(new PostingRequest(MovementKind.Unreserve,
             [new PostingLine(product.Id, 2, From: new StockSource(world.Branch.Id, Document: document), To: new StockTarget(world.Bin("A-01").Id))], Document: document));
         Assert.Equal((5m, 2m), (await world.AllocatedAsync(order, product.Id), (await world.AssertAllocationsAsync(product.Id))[0]));
-        Assert.Equal(OrderEventKind.Allocated, Assert.Single(await world.EventsAsync(order)).Kind);
+        Assert.Equal([(OrderEventKind.AllocationReleased, 5m, 3m), (OrderEventKind.Allocated, 3m, 5m)], await AllocationHistoryAsync());
         var reversed = await world.ReverseAsync(back.MovementId, "Yanlış");
         Assert.True(reversed.Succeeded, reversed.Failure?.Message);
+        // The history explains the figure after every step, the undone return too, and names the movement.
+        Assert.Equal((OrderEventKind.AllocationReleased, 5m, 3m), (await AllocationHistoryAsync())[^1]);
+        Assert.Equal(reversed.Posted!.MovementId, (await world.EventsAsync(order))[^1].MovementId);
         Assert.Equal((3m, 2m), (await world.AllocatedAsync(order, product.Id), (await world.AssertAllocationsAsync(product.Id))[0]));
 
         await world.PostedAsync(new PostingRequest(MovementKind.Reserve, [IntoArea(world, product.Id, 4, BinKind.Reserved, document)], Document: document));
         Assert.Equal((0m, 1m, 3m), (await world.AllocatedAsync(order, product.Id), (await world.AssertAllocationsAsync(product.Id))[0], await world.AllocatedAsync(other, product.Id)));
+        Assert.Equal((OrderEventKind.AllocationReleased, 3m, 0m), (await AllocationHistoryAsync())[^1]);
+        Assert.Equal([OrderHistory.PickedNote, null, OrderHistory.ReturnUndoneNote, OrderHistory.PickedNote],
+            (await world.EventsAsync(order)).Select(e => e.Note));
         Assert.Null((await world.OrderRowAsync(order)).ClosedAt);
 
         await world.PostedAsync(new PostingRequest(MovementKind.Deliver,
             [new PostingLine(product.Id, 6, From: new StockSource(world.Branch.Id, Document: document))], Document: document));
         Assert.NotNull((await world.OrderRowAsync(order)).ClosedAt);
         Assert.Equal([1m], await world.AssertAllocationsAsync(product.Id));
+
+        async Task<List<(OrderEventKind, decimal, decimal)>> AllocationHistoryAsync() =>
+            [.. (await world.EventsAsync(order)).Select(e => (e.Kind, e.PreviousQuantity!.Value, e.Quantity!.Value))];
+    }
+
+    [Fact]
+    public async Task An_allocation_at_one_location_leaves_the_same_product_elsewhere_alone()
+    {
+        var (here, there) = (await StockWorld.CreateAsync(factory, true, "A-01"), await StockWorld.CreateAsync(factory, true, "A-01"));
+        var product = await here.BearingAsync();
+        await here.ReceiveAsync(product.Id, "A-01", 5);
+        await there.ReceiveAsync(product.Id, "A-01", 5);
+        var order = await here.WriteOrderAsync(product.Id, 4, 4);
+        var other = await there.WriteOrderAsync(product.Id, 2, 2);
+
+        // Three are free there though only one is here; waste there trims the order there alone.
+        await there.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 3, branchId: there.Branch.Id)]));
+        await there.PostedAsync(new PostingRequest(MovementKind.Waste, [StockWorld.Out(product.Id, 1, there.Bin("A-01").Id)], Reason: "Kırık"));
+        var refused = await here.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product.Id, 2, branchId: here.Branch.Id)]));
+
+        Assert.Equal((PostingFailureCode.Allocated, 1m), (refused.Failure!.Code, refused.Failure.Available));
+        Assert.Equal([order], refused.Failure.Orders!.Select(o => o.Id));
+        Assert.Equal((4m, 1m), (await here.AllocatedAsync(order, product.Id), await there.AllocatedAsync(other, product.Id)));
+        Assert.Equal((1m, 0m), ((await here.AssertAllocationsAsync(product.Id))[0], (await there.AssertAllocationsAsync(product.Id))[0]));
     }
 
     [Fact]

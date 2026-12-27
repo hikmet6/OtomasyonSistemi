@@ -29,7 +29,10 @@ public enum OrderEventKind
     /// <summary>Free goods were allocated to the order.</summary>
     Allocated = 4,
 
-    /// <summary>The order gave allocated goods back (a smaller quantity, a cancellation).</summary>
+    /// <summary>
+    /// The order holds less on the shelves: it gave goods back (a smaller quantity, a cancellation), or its own goods left
+    /// the shelf for it, which the note says.
+    /// </summary>
     AllocationReleased = 5,
 
     /// <summary>A stock movement took goods the order had allocated (waste, a count, a permitted sale); they wait again.</summary>
