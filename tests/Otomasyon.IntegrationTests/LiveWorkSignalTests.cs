@@ -199,6 +199,25 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task A_product_taken_off_an_open_order_is_named_too()
+    {
+        // The answer lists the products the order still wants; screens that show the other one need the signal as much.
+        var (world, admin) = await WorldAsync("A-01");
+        var (kept, gone) = (await world.BearingAsync(), await world.BearingAsync());
+        await world.ReceiveAsync(gone.Id, "A-01", 5);
+        var order = await world.OrderedAsync((kept.Id, 1), (gone.Id, 3));
+        var id = order.Header.Id;
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        var after = await world.Admin.ActedAsync(id, "quantities",
+            new ChangeOrderQuantitiesRequest(StockOperationTestData.NewKey(), order.Header.Version, [new OrderQuantity(gone.Id, 0)]));
+
+        Assert.True(after.Order.Header.IsOpen);
+        await listener.WaitForAsync(s => Of(LiveTopic.Reservations, id)(s) && s.ProductIds.Contains(gone.Id) && s.ProductIds.Contains(kept.Id));
+        await listener.WaitForAsync(s => s.Topic == LiveTopic.Stock && s.ProductIds.Contains(gone.Id) && s.TouchesBranch(world.Branch.Id));
+    }
+
+    [Fact]
     public async Task Undoing_a_delivery_under_a_reservation_sends_reservations_with_the_reservation()
     {
         var (world, admin) = await WorldAsync("A-01");

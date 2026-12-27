@@ -41,7 +41,8 @@ internal static partial class LiveFilters
                 : null;
             if (order is not null)
             {
-                Guid[] products = [.. order.Lines.Select(l => l.ProductId)];
+                // The lines are what the order still wants; a product taken off it is in the history only.
+                Guid[] products = [.. order.Lines.Select(l => l.ProductId).Union(order.History.Select(h => h.ProductId).OfType<Guid>())];
                 Publish(context.HttpContext, new LiveSignal(LiveTopic.Reservations, products, [], [order.Header.BranchId], order.Header.Id));
 
                 // The engine sent Stock for the goods a movement touched; a reservation changes nothing else.

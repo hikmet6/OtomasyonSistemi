@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Live;
 
@@ -34,6 +35,13 @@ public sealed class BinQuery(
 
     /// <summary>The shelf changed while more than a page was shown: the screen offers Yenile (issue 17, K12).</summary>
     public bool Stale { get; private set; }
+
+    /// <summary>
+    /// Whether a stock signal changes what is shown: the shelf itself, or a product on it at its location, whose allocation
+    /// may have changed without a movement (T2-03).
+    /// </summary>
+    public bool Concerns(LiveSignal signal) => Bin is { } shown && (signal.TouchesBin(shown.Id)
+        || (LiveMatch.Concerns(signal, shown.BranchId) && LiveMatch.TouchesAny(signal, Rows.Select(r => r.ProductId))));
 
     /// <summary>
     /// The page is gone (review 08 fix round R7): the call in flight is cancelled and its answer dropped like that of a

@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Search;
 
@@ -13,6 +14,9 @@ public sealed class BinQueryLiveTests
     private const int PageSize = 2;
 
     private static readonly BinInfo Shelf = new(Guid.NewGuid(), Guid.NewGuid(), "DEPO1", BinKind.Shelf, "AB01", null, true, true);
+
+    private static readonly BinContentRow Row = new(
+        Guid.NewGuid(), "R-000001", "6204 ZZ", Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 12, 1), Guid.NewGuid(), 1, DocumentRef.None);
 
     private int stock = 1;
     private bool failing;
@@ -37,7 +41,7 @@ public sealed class BinQueryLiveTests
 
             return failing
                 ? ApiResult<BinContents>.Failed(["Sunucu yok."])
-                : ApiResult<BinContents>.Success(new BinContents(Shelf, stock, [.. Enumerable.Repeat<BinContentRow>(null!, Math.Max(0, Math.Min(take, stock - skip)))]));
+                : ApiResult<BinContents>.Success(new BinContents(Shelf, stock, [.. Enumerable.Repeat(Row, Math.Max(0, Math.Min(take, stock - skip)))]));
         },
         PageSize);
 
@@ -51,6 +55,24 @@ public sealed class BinQueryLiveTests
         await query.ReloadAsync();
 
         Assert.Equal((2, 2, false, null), (query.Rows.Count, query.Total, query.Busy, query.Error));
+    }
+
+    [Fact]
+    public async Task The_shelf_or_a_product_on_it_at_its_location_concerns_the_screen()
+    {
+        // An allocation changes Satılabilir of a product without touching the shelf (T2-03).
+        static LiveSignal Stock(Guid[] products, Guid[] bins, params Guid[] branches) => new(LiveTopic.Stock, products, bins, branches);
+        var (branch, elsewhere, other) = (Shelf.BranchId, Guid.NewGuid(), Guid.NewGuid());
+        using var query = Query();
+        Assert.False(query.Concerns(Stock([Row.ProductId], [Shelf.Id], branch)));
+
+        await query.LoadAsync("B:DEPO1:AB01");
+
+        Assert.True(query.Concerns(Stock([other], [Shelf.Id], branch)));
+        Assert.True(query.Concerns(Stock([other, Row.ProductId], [], branch)));
+        Assert.True(query.Concerns(LiveSignal.Everything(LiveTopic.Stock)));
+        Assert.False(query.Concerns(Stock([Row.ProductId], [], elsewhere)));
+        Assert.False(query.Concerns(Stock([other], [Guid.NewGuid()], branch)));
     }
 
     [Fact]

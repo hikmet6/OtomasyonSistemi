@@ -150,8 +150,8 @@
         query = new BinQuery(
             (label, ct) => Inventory.ResolveBinAsync(label, ct), (id, skip, take, ct) => Stock.GetBinContentsAsync(id, skip, take, ct), PageSize);
 
-        // A movement on the shown shelf (issue 17, K12).
-        live = new LiveRefresher(Live, [LiveTopic.Stock], s => query.Bin is { } shown && s.TouchesBin(shown.Id), () => InvokeAsync(ReloadSilentlyAsync));
+        // A movement on the shown shelf (issue 17, K12), or an allocation of what lies on it.
+        live = new LiveRefresher(Live, [LiveTopic.Stock], query.Concerns, () => InvokeAsync(ReloadSilentlyAsync));
 
         // The three lookups at once (review 08 platform M6).
         var branchCall = Inventory.GetBinBranchesAsync();
