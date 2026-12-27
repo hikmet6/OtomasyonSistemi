@@ -185,7 +185,7 @@ else
             <MudTd DataLabel="Belge">
                 <DocumentCell Text="@context.Document" Link="@ReportTexts.OpenableLink(context.DocumentLink, viewer)" />
             </MudTd>
-            <MudTd DataLabel="Ürün"><b>@context.Designation</b>@(context.BrandName is { } brand ? " · " + brand : string.Empty) <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+            <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b>@(context.BrandName is { } brand ? " · " + brand : string.Empty) <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
             <MudTd DataLabel="Miktar">@context.QuantityText</MudTd>
             <MudTd DataLabel="Kaynak">@context.Source</MudTd>
             <MudTd DataLabel="Hedef">@context.Target</MudTd>

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Security.Claims;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Auth;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Orders;
@@ -17,7 +19,7 @@ namespace Otomasyon.IntegrationTests;
 /// A number box keeps the message the form gave it when the user leaves it (T2-03 polish round, P-1): the control validates
 /// itself on every key and on blur and would drop it. The components are drawn for real, without a browser.
 /// </summary>
-public sealed class FieldMessageTests
+public sealed partial class FieldMessageTests
 {
     [Fact]
     public async Task An_emptied_quantity_of_an_order_keeps_its_message_after_leaving_the_box()
@@ -59,6 +61,47 @@ public sealed class FieldMessageTests
 
         Assert.Contains("Stok yetmiyor.", await screen.HtmlAsync(root));
     }
+
+    [Fact]
+    public async Task A_message_of_the_server_under_a_sale_price_stays_after_leaving_the_box()
+    {
+        await using var screen = ComponentRenderer.Create();
+        var refused = new ApiResult { Errors = ["Fiyat eksi olamaz."], Fields = new Dictionary<string, IReadOnlyList<string>> { ["lines[0].unitPrice"] = ["Fiyat eksi olamaz."] } };
+        var root = await screen.ShowAsync<LinePriceFields>(new() { [nameof(LinePriceFields.Line)] = new OperationLineModel { UnitPrice = 3 }, [nameof(LinePriceFields.Failure)] = refused });
+
+        await screen.SendAsync("onfocus", new FocusEventArgs());
+        await screen.SendAsync("onblur", new FocusEventArgs());
+
+        Assert.Contains("Fiyat eksi olamaz.", await screen.HtmlAsync(root));
+    }
+
+    /// <summary>The boxes of the older screens as well (T2-04, step 12): a number box that shows a message of the form keeps it.</summary>
+    [Fact]
+    public void Every_number_box_with_a_message_of_the_form_keeps_it()
+    {
+        var dropping = Directory.EnumerateFiles(RepoFiles.WebUi, "*.razor", SearchOption.AllDirectories)
+            .Where(f => !f.Split(Path.DirectorySeparatorChar).Any(p => p is "bin" or "obj"))
+            .SelectMany(f => NumberBox().Matches(File.ReadAllText(f)).Select(m => (File: Path.GetFileName(f), Box: m.Value)))
+            .Where(b => b.Box.Contains("ErrorText=", StringComparison.Ordinal) && !b.Box.Contains("FieldMessage.Keep(", StringComparison.Ordinal))
+            .Select(b => $"{b.File}: {b.Box.Split('\n')[0].Trim()}");
+
+        Assert.Empty(dropping);
+    }
+
+    /// <summary>On a phone a cell with a name, a brand and a code wraps beside its label instead of being pushed out.</summary>
+    [Theory]
+    [InlineData("MovementHistoryPage.razor")]
+    [InlineData("BinContentsReportPage.razor")]
+    public void The_product_cells_of_the_long_lists_wrap_on_a_phone(string page)
+    {
+        var file = Assert.Single(Directory.EnumerateFiles(Path.Combine(RepoFiles.WebUi, "Pages"), page, SearchOption.AllDirectories));
+
+        Assert.All(File.ReadLines(file).Where(l => l.Contains("<MudTd DataLabel=\"Ürün\">", StringComparison.Ordinal)).ToList() is { Count: > 0 } cells ? cells : [string.Empty],
+            cell => Assert.Contains("<div class=\"cell-value\">", cell, StringComparison.Ordinal));
+    }
+
+    [GeneratedRegex("<MudNumericField.*?/>", RegexOptions.Singleline)]
+    private static partial Regex NumberBox();
 
     public class NoCalls : DispatchProxy
     {

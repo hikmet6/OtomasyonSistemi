@@ -115,7 +115,8 @@ else
                         <MudItem xs="6" sm="4" md="2">
                             <MudNumericField T="decimal?" @bind-Value="line.UnitPrice" Label="@OperationTexts.PurchasePriceLabel(line.UnitName(line.UnitId))" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
                                              Variant="Variant.Outlined" Margin="Margin.Dense"
-                                             Error="@(OperationTexts.LineError(failure, index, "unitPrice") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "unitPrice")" />
+                                             Error="@(OperationTexts.LineError(failure, index, "unitPrice") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "unitPrice")"
+                                             Validation="@FieldMessage.Keep(() => OperationTexts.LineError(failure, index, "unitPrice"))" />
                         </MudItem>
                         <MudItem xs="6" sm="4" md="2">
                             <MudSelect T="string" @bind-Value="line.Currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -130,7 +131,8 @@ else
                             <MudItem xs="6" sm="4" md="2">
                                 <MudNumericField T="decimal?" @bind-Value="line.Rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
                                                  Variant="Variant.Outlined" Margin="Margin.Dense"
-                                                 Error="@(OperationTexts.LineError(failure, index, "rate") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "rate")" />
+                                                 Error="@(OperationTexts.LineError(failure, index, "rate") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "rate")"
+                                                 Validation="@FieldMessage.Keep(() => OperationTexts.LineError(failure, index, "rate"))" />
                             </MudItem>
                         }
                     }

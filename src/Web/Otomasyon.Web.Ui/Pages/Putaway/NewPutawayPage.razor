@@ -74,7 +74,8 @@ else if (rows.Count > 0)
                                      HideSpinButtons="true" Culture="OperationTexts.Turkish" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined"
                                      Margin="Margin.Dense" Disabled="@(busy || !row.Picked)"
                                      HelperText="@($"En çok {SearchNames.Number(item.Available)}")"
-                                     Error="@(LineError(index) is not null)" ErrorText="@LineError(index)" />
+                                     Error="@(LineError(index) is not null)" ErrorText="@LineError(index)"
+                                     Validation="@FieldMessage.Keep(() => LineError(index))" />
                 </MudItem>
             </MudGrid>
         </MudPaper>
