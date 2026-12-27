@@ -635,9 +635,16 @@ code {
     border: 1px solid var(--mud-palette-primary);
 }
 
-/* A list's cell with several lines (suggested shelf, shelvings): in the card layout a cell is a flex row, so its lines
-   stand in one block, one under the other, on the right like the other values. The desktop table is unchanged. */
+/* A code (MS-000004, C-000002) is not broken at its hyphen, however narrow the column is. */
+.doc-code {
+    white-space: nowrap;
+}
+
+/* A list's cell with several lines (suggested shelf, shelvings) or several parts (a number and its unit, a name and its
+   code): in the card layout a cell is a flex row that pulls its children apart, so they stand in one block on the right
+   like the other values. The desktop table is unchanged. */
 @media (max-width: 960px) {
+    .cell-value,
     .putaway-stack {
         min-width: 0;
         text-align: right;

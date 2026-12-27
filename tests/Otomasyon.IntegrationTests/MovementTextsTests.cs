@@ -29,6 +29,13 @@ public sealed class MovementTextsTests
     }
 
     [Fact]
+    public void A_documents_code_is_kept_apart_so_it_does_not_break()
+    {
+        Assert.Equal(("Müşteri siparişi · ", "MS-000004"), ReportTexts.DocumentParts("Müşteri siparişi · MS-000004"));
+        Assert.Equal((string.Empty, string.Empty), ReportTexts.DocumentParts(string.Empty));
+    }
+
+    [Fact]
     public void Only_an_order_and_a_count_link_to_their_screen()
     {
         Assert.Equal($"/siparisler/{Id}", MovementTexts.DocumentLink(DocumentKind.Reservation, Id));

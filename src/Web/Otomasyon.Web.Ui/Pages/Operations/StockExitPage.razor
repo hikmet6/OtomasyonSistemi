@@ -70,7 +70,7 @@ else
             }
             @if (tab == ExitTab.Reserve)
             {
-                <MudItem xs="12" sm="3">
+                <MudItem xs="12" sm="6" md="4" lg="3">
                     <MudDatePicker @bind-Date="expiresAt" Label="Ayırma süresi (son gün)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
                                    MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(ReservationDates.LatestOpen(Today, canExtend))"
                                    Variant="Variant.Outlined" Margin="Margin.Dense"

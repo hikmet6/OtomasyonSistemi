@@ -1,0 +1,21 @@
+@* A report row's document, "Müşteri siparişi · MS-000004" (issue 15), as a link where the user may open it; its code is
+   never broken at the hyphen (T2-03 polish round, P-5). *@
+@if (Link is not null)
+{
+    <a href="@Link" @onclick:stopPropagation="true">@label</a>
+}
+else
+{
+    <span>@label</span>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>The document's screen, or null when it has none or the user may not open it (<see cref="ReportTexts.OpenableLink"/>).</summary>
+    [Parameter]
+    public string? Link { get; set; }
+
+    private RenderFragment label => ReportTexts.DocumentParts(Text) is var (kind, number) ? @<text>@kind<span class="doc-code">@number</span></text> : @<text></text>;
+}

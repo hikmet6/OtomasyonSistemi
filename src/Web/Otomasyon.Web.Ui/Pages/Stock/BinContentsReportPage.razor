@@ -100,14 +100,7 @@
                 <MudTd DataLabel="Giriş tarihi">@(context.ReceiptDate is { } day ? OperationTexts.Date(day) : MovementTexts.None)</MudTd>
                 <MudTd DataLabel="Lot">@(context.LotNo ?? MovementTexts.None)</MudTd>
                 <MudTd DataLabel="Belge">
-                    @if (ReportTexts.OpenableLink(context.DocumentLink, viewer) is { } link)
-                    {
-                        <a href="@link" @onclick:stopPropagation="true">@context.Document</a>
-                    }
-                    else
-                    {
-                        @context.Document
-                    }
+                    <DocumentCell Text="@context.Document" Link="@ReportTexts.OpenableLink(context.DocumentLink, viewer)" />
                 </MudTd>
                 <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>
             </RowTemplate>

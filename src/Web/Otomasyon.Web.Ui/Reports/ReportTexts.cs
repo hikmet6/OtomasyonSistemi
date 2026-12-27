@@ -43,6 +43,13 @@ public static class ReportTexts
     public static string Conditions(IEnumerable<ReportConditionQuantity> shares) =>
         string.Join(" · ", shares.Select(s => $"{s.Name} {MovementTexts.Number(s.Quantity)}"));
 
+    /// <summary>
+    /// A document's text in the part that may wrap and the code that may not: "Müşteri siparişi · " and "MS-000004". The code
+    /// is what <see cref="MovementTexts.DocumentLabel"/> writes last.
+    /// </summary>
+    public static (string Kind, string Code) DocumentParts(string document) =>
+        document.LastIndexOf(" · ", StringComparison.Ordinal) is >= 0 and var at ? (document[..(at + 3)], document[(at + 3)..]) : (document, string.Empty);
+
     /// <summary>A quantity with its unit: "12 Adet".</summary>
     public static string Amount(decimal quantity, string? unit) => MovementTexts.Quantity(quantity, unit);
 

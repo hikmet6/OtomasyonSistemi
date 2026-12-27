@@ -16,7 +16,7 @@ else
         <MudProgressLinear Color="Color.Success" Value="@(shown.ShelfTotal == 0 ? 0 : 100.0 * shown.CountedTotal / shown.ShelfTotal)" Class="mb-2" Rounded="true" Size="Size.Medium" />
     }
     <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-2">
-        <MudSelect T="int?" Value="olderThan" ValueChanged="OlderChangedAsync" Label="Son sayım" Variant="Variant.Outlined" Margin="Margin.Dense" Class="count-filter">
+        <MudSelect T="int?" ShrinkLabel="true" Value="olderThan" ValueChanged="OlderChangedAsync" Label="Son sayım" Variant="Variant.Outlined" Margin="Margin.Dense" Class="count-filter">
             <MudSelectItem T="int?" Value="@((int?)null)">Hiç sayılmadı</MudSelectItem>
             <MudSelectItem T="int?" Value="@((int?)30)">30 günden eski</MudSelectItem>
             <MudSelectItem T="int?" Value="@((int?)90)">90 günden eski</MudSelectItem>

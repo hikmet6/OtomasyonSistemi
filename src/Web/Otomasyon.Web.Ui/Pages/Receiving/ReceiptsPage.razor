@@ -27,7 +27,7 @@
 
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4" md="3">
-            <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
                        AnchorOrigin="Origin.BottomCenter">
                 <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
                 @foreach (var branch in branches)
@@ -39,12 +39,12 @@
         <MudItem xs="12" sm="8" md="3">
             <PartyPicker Role="@PartyRoles.Supplier" Label="Tedarikçi" IncludeInactive="true" Value="supplier" ValueChanged="SupplierChangedAsync" />
         </MudItem>
-        <MudItem xs="6" sm="3" md="2">
-            <MudDatePicker Date="from" DateChanged="FromChangedAsync" Label="Geliş (başlangıç)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
+        <MudItem xs="12" sm="4" md="3">
+            <MudDatePicker Date="from" DateChanged="FromChangedAsync" Label="Geliş başlangıç" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
                            Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </MudItem>
-        <MudItem xs="6" sm="3" md="2">
-            <MudDatePicker Date="to" DateChanged="ToChangedAsync" Label="Geliş (bitiş)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
+        <MudItem xs="12" sm="4" md="3">
+            <MudDatePicker Date="to" DateChanged="ToChangedAsync" Label="Geliş bitiş" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
                            Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </MudItem>
         <MudItem xs="12" sm="6" md="2">

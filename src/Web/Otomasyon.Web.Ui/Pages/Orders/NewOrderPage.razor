@@ -29,7 +29,7 @@
         </MudSelect>
     </MudItem>
     <MudItem xs="6" sm="3">
-        <MudDatePicker @bind-Date="deliveryDate" Label="Teslim tarihi (isteğe bağlı)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+        <MudDatePicker @bind-Date="deliveryDate" Label="Teslim tarihi" HelperText="İsteğe bağlı" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
                        MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
                        Variant="Variant.Outlined" Margin="Margin.Dense"
                        Error="@(OperationTexts.FieldError(failure, "deliveryDate") is not null)" ErrorText="@OperationTexts.FieldError(failure, "deliveryDate")" />

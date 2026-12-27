@@ -38,7 +38,7 @@
 
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="3">
-            <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
                        AnchorOrigin="Origin.BottomCenter">
                 <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
                 @foreach (var branch in branches)
@@ -51,7 +51,7 @@
             <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync" />
         </MudItem>
         <MudItem xs="6" sm="2">
-            <MudSelect T="CustomerOrderType?" Value="type" ValueChanged="TypeChangedAsync" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="CustomerOrderType?" ShrinkLabel="true" Value="type" ValueChanged="TypeChangedAsync" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense">
                 <MudSelectItem T="CustomerOrderType?" Value="@((CustomerOrderType?)null)">Hepsi</MudSelectItem>
                 <MudSelectItem T="CustomerOrderType?" Value="@((CustomerOrderType?)CustomerOrderType.Order)">Sipariş</MudSelectItem>
                 <MudSelectItem T="CustomerOrderType?" Value="@((CustomerOrderType?)CustomerOrderType.Reservation)">Ayırma</MudSelectItem>
@@ -93,20 +93,20 @@
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Kod">
-                <div>
-                    <b>@context.Code</b> <span class="mud-text-secondary">@OrderTexts.TypeName(context.Type)@(context.IsOpen ? string.Empty : " · " + OrderTexts.State(context).ToLower(OperationTexts.Turkish))</span>
+                <div class="cell-value">
+                    <b class="doc-code">@context.Code</b> <span class="mud-text-secondary">@OrderTexts.TypeName(context.Type)@(context.IsOpen ? string.Empty : " · " + OrderTexts.State(context).ToLower(OperationTexts.Turkish))</span>
                     @if (context.Priority == OrderPriority.Urgent && context.IsOpen)
                     {
                         <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">Acil</MudChip>
                     }
                 </div>
             </MudTd>
-            <MudTd DataLabel="Müşteri">@context.PartyName <span class="mud-text-secondary">@context.PartyCode</span></MudTd>
+            <MudTd DataLabel="Müşteri"><div class="cell-value">@context.PartyName <span class="mud-text-secondary doc-code">@context.PartyCode</span></div></MudTd>
             <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
             <MudTd DataLabel="Ürün sayısı">@context.ProductCount</MudTd>
             <MudTd DataLabel="Oluşturma">@context.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)</MudTd>
             <MudTd DataLabel="@(context.Type == CustomerOrderType.Order ? "Teslim" : "Son gün")">
-                <div>
+                <div class="cell-value">
                     @OperationTexts.Date(context.ExpiresAt ?? context.DeliveryDate)
                     @if (context.IsExpired)
                     {
@@ -119,7 +119,7 @@
                 </div>
             </MudTd>
             <MudTd DataLabel="Bekleyen">
-                <div>
+                <div class="cell-value">
                     @(context.WaitingCount == 0 ? "—" : $"{context.WaitingCount} ürün")
                     @if (context.ArrivedCount > 0)
                     {
@@ -127,7 +127,7 @@
                     }
                 </div>
             </MudTd>
-            <MudTd DataLabel="Not">@context.Note</MudTd>
+            <MudTd DataLabel="Not"><div class="cell-value">@context.Note</div></MudTd>
         </RowTemplate>
         <NoRecordsContent>
             <MudText>Bu süzgece uyan sipariş ya da ayırma yok.</MudText>

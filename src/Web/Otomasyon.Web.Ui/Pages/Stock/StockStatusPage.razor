@@ -25,7 +25,7 @@
 
 <MudGrid Spacing="2" Class="mb-1">
     <MudItem xs="12" sm="4" md="3">
-        <MudSelect T="Guid?" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
                    AnchorOrigin="Origin.BottomCenter" Class="op-location">
             <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
             @foreach (var branch in branches)
@@ -89,11 +89,11 @@
                 }
             </MudSelect>
         </MudItem>
-        <MudItem xs="6" sm="4" md="2">
+        <MudItem xs="12" sm="4" md="3">
             <MudDatePicker Date="receiptFrom" DateChanged="ReceiptFromChangedAsync" Label="Giriş başlangıç" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
                            Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </MudItem>
-        <MudItem xs="6" sm="4" md="2">
+        <MudItem xs="12" sm="4" md="3">
             <MudDatePicker Date="receiptTo" DateChanged="ReceiptToChangedAsync" Label="Giriş bitiş" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
                            Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </MudItem>
@@ -137,11 +137,11 @@
             <MudTh>Muhafaza</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Ürün"><b>@context.Designation</b>@(context.BrandName is { } brand ? " · " + brand : string.Empty) <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+            <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b>@(context.BrandName is { } brand ? " · " + brand : string.Empty) <span class="mud-text-secondary doc-code">@context.InternalCode</span></div></MudTd>
             <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
             <MudTd DataLabel="Raflar">@SearchNames.Number(context.Shelf)</MudTd>
             <MudTd DataLabel="Gelenler">@SearchNames.Number(context.Incoming)</MudTd>
-            <MudTd DataLabel="Satılabilir"><b>@(context.Available is { } available ? SearchNames.Number(available) : "—")</b> @context.BaseUnit</MudTd>
+            <MudTd DataLabel="Satılabilir"><div class="cell-value"><b>@(context.Available is { } available ? SearchNames.Number(available) : "—")</b> @context.BaseUnit</div></MudTd>
             <MudTd DataLabel="Tahsisli">@(context.Allocated is { } allocated ? SearchNames.Number(allocated) : "—")</MudTd>
             <MudTd DataLabel="Gidecekler">@SearchNames.Number(context.Outgoing)</MudTd>
             <MudTd DataLabel="Ayrılanlar">@SearchNames.Number(context.Reserved)</MudTd>
@@ -149,10 +149,12 @@
             <MudTd DataLabel="Yoldaki">@SearchNames.Number(context.InTransit)</MudTd>
             <MudTd DataLabel="Kontrolde">@SearchNames.Number(context.InControl)</MudTd>
             <MudTd DataLabel="Muhafaza">
-                @foreach (var share in context.AvailableByCondition)
-                {
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@ConditionColor(share.ConditionId)">@share.Name @SearchNames.Number(share.Quantity)</MudChip>
-                }
+                <div class="cell-value">
+                    @foreach (var share in context.AvailableByCondition)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@ConditionColor(share.ConditionId)">@share.Name @SearchNames.Number(share.Quantity)</MudChip>
+                    }
+                </div>
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
@@ -178,20 +180,13 @@ else
             }
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Ürün"><b>@context.Designation</b>@(context.BrandName is { } brand ? " · " + brand : string.Empty) <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
+            <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b>@(context.BrandName is { } brand ? " · " + brand : string.Empty) <span class="mud-text-secondary doc-code">@context.InternalCode</span></div></MudTd>
             <MudTd DataLabel="Yer">@context.Place</MudTd>
             <MudTd DataLabel="Muhafaza">@(context.Condition ?? MovementTexts.None)</MudTd>
             <MudTd DataLabel="Giriş tarihi">@(context.ReceiptDate is { } day ? OperationTexts.Date(day) : MovementTexts.None)</MudTd>
             <MudTd DataLabel="Lot">@(context.LotNo ?? MovementTexts.None)</MudTd>
             <MudTd DataLabel="Belge">
-                @if (ReportTexts.OpenableLink(context.DocumentLink, viewer) is { } link)
-                {
-                    <a href="@link" @onclick:stopPropagation="true">@context.Document</a>
-                }
-                else
-                {
-                    @context.Document
-                }
+                <div class="cell-value"><DocumentCell Text="@context.Document" Link="@ReportTexts.OpenableLink(context.DocumentLink, viewer)" /></div>
             </MudTd>
             <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>
             @if (costs)
