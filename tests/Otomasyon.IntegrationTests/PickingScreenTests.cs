@@ -120,14 +120,15 @@ public sealed class PickingScreenTests
         rows[1].Quantity = 2;
         var elsewhere = rows[0].FromAnotherShelf();
         var other = rows[0].Bin! with { Id = Guid.NewGuid(), Code = "AC05" };
-        (elsewhere.Bin, elsewhere.Quantity) = (other, 1);
+        elsewhere.TakeFrom(other);
+        elsewhere.Quantity = 1;
         List<PaperRow> all = [rows[0], elsewhere, rows[1], rows[2]];
 
         var sent = PickingScreen.Filled(all);
         Assert.Equal(
             [
                 new PickLineRequest(bearing.Id, bearing.SuggestedBinId!.Value, 3, null, Boxed),
-                new PickLineRequest(bearing.Id, other.Id, 1, null, Boxed),
+                new PickLineRequest(bearing.Id, other.Id, 1), // the paper knows nothing of the other shelf
                 new PickLineRequest(grease.Id, grease.SuggestedBinId!.Value, 2, greaseBatch, Boxed), // the lot on the paper is the lot in the ledger
             ],
             PickingScreen.LinesOf(sent));
@@ -144,6 +145,30 @@ public sealed class PickingScreenTests
 
         // What was typed stays; a row without a shelf has nothing listed to have been taken.
         Assert.Equal([3m, 2m, null], rows.Select(r => r.Quantity));
+    }
+
+    [Fact]
+    public void Another_shelf_with_the_goods_in_several_conditions_waits_for_the_choice()
+    {
+        var row = PickingScreen.PaperRows(Detail(Line("AA01", 4, 9)))[0];
+        var other = row.Bin! with { Id = Guid.NewGuid(), Code = "AC05" };
+        var open = Guid.NewGuid();
+        ProductStockRow Stock(BinInfo bin, Guid condition, DocumentRef? document = null) =>
+            new(Branch, bin.Id, bin.Code, bin.Kind, Guid.NewGuid(), default, condition, 3, document ?? DocumentRef.None);
+
+        row.Quantity = 2;
+        row.TakeFrom(other);
+        row.Holds([Stock(other, Boxed), Stock(other, Boxed), Stock(other, open, new DocumentRef(DocumentKind.CustomerOrder, OrderId)), Stock(other with { Id = Guid.NewGuid() }, open)]);
+        Assert.Equal((false, null), (row.AsksCondition, PickingScreen.Problem([row]))); // free goods of this shelf only
+
+        row.Holds([Stock(other, Boxed), Stock(other, open)]);
+        Assert.Equal((0, "Muhafazayı seçin."), PickingScreen.Problem([row]));
+        row.ConditionId = open;
+        Assert.Null(PickingScreen.Problem([row]));
+        Assert.Equal(open, PickingScreen.LinesOf([row])[0].ConditionId);
+
+        row.TakeFrom(PickingScreen.BinOf(row.Stop, Detail().Header)); // back to the shelf of the paper
+        Assert.Equal(Boxed, PickingScreen.LinesOf([row])[0].ConditionId);
     }
 
     [Fact]
@@ -226,6 +251,7 @@ public sealed class PickingScreenTests
         {
             services.AddSingleton(Fake.Of<IPickingClient>((name, _) => throw new NotSupportedException(name)));
             services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<IStockClient>((name, _) => throw new NotSupportedException(name)));
         });
 
         var html = await screen.HtmlAsync(await screen.ShowAsync<PickFromPaper>(new() { [nameof(PickFromPaper.List)] = Detail(Line("AA10", 4, 9), Line("GELENLER", 2, 2)) }));

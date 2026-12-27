@@ -98,8 +98,12 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         return found;
     }
 
-    /// <summary>The one button that says exactly <paramref name="text"/>.</summary>
-    public MudButton Button(string text) => Parts<MudButton>().Single(b => TextOf(b.ChildContent).Trim() == text);
+    /// <summary>The first button that says exactly <paramref name="text"/>, or the last (a form above a list has the first).</summary>
+    public MudButton Button(string text, bool first = true)
+    {
+        var said = Parts<MudButton>().Where(b => TextOf(b.ChildContent).Trim() == text).ToList();
+        return said.Count == 0 ? throw new InvalidOperationException($"No button says \"{text}\".") : first ? said[0] : said[^1];
+    }
 
     /// <summary>Taps the one row (a paper the page listens to) that names <paramref name="text"/>.</summary>
     public Task TapAsync(string text)
@@ -109,9 +113,9 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     }
 
     /// <summary>Presses a button as the user can: one that is not enabled fails the test.</summary>
-    public Task ClickAsync(string text)
+    public Task ClickAsync(string text, bool first = true)
     {
-        var button = Button(text);
+        var button = Button(text, first);
         return button.Disabled
             ? throw new InvalidOperationException($"The button \"{text}\" is disabled.")
             : RunAsync(() => button.OnClick.InvokeAsync(new MouseEventArgs()));

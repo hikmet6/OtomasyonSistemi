@@ -21,6 +21,30 @@ public sealed class PaperRow(PickStop stop, BinInfo? bin)
 
     public decimal? Quantity { get; set; }
 
+    /// <summary>The conditions in which another shelf than the paper's holds the product; the paper says nothing about them.</summary>
+    public IReadOnlyList<Guid> Conditions { get; private set; } = [];
+
+    /// <summary>The condition the worker names when the other shelf has several.</summary>
+    public Guid? ConditionId { get; set; }
+
+    /// <summary>The goods come from another shelf than the paper names (or it names none).</summary>
+    public bool Elsewhere => Bin is { } shelf && shelf.Id != Stop.BinId;
+
+    public bool AsksCondition => Elsewhere && Conditions.Count > 1;
+
+    /// <summary>
+    /// The condition a send names: the paper's on its own shelf. Another shelf's is not known from the paper: none when it has
+    /// the product in one condition only, else the one chosen.
+    /// </summary>
+    public Guid? SentCondition => !Elsewhere ? Stop.ConditionId : AsksCondition ? ConditionId : null;
+
+    /// <summary>Another shelf was named: its conditions are known once <see cref="Holds"/> is called.</summary>
+    public void TakeFrom(BinInfo? shelf) => (Bin, Conditions, ConditionId) = (shelf, [], null);
+
+    /// <summary>What the product's stock says about the shelf of the row; goods under a document are not taken from.</summary>
+    public void Holds(IEnumerable<ProductStockRow> stock) =>
+        Conditions = [.. stock.Where(r => r.BinId == Bin?.Id && r.Document.IsNone && r.Quantity > 0).Select(r => r.ConditionId).Distinct()];
+
     /// <summary>Added by "başka raftan": it can be taken away again.</summary>
     public bool Extra { get; private init; }
 
@@ -113,6 +137,17 @@ public static class PickingScreen
         return same.FirstOrDefault(r => r.BatchId == stop.BatchId) ?? same.MinBy(r => r.ReceiptDate);
     }
 
+    /// <summary>
+    /// The batch a send of the panel names. Without one the shelf gives its oldest goods of the condition, from two batches
+    /// when it must, so a batch goes only when the worker tapped a row or the goods have a lot number to follow.
+    /// </summary>
+    public static Guid? BatchOf(PickListLineInfo line, BinContentRow? goods, bool tapped, bool allowsLot) =>
+        goods is not null && (tapped || allowsLot
+            || (line.LotNo is not null && goods.BatchId == line.BatchId)
+            || line.Current.Any(p => p.LotNo is not null && p.BatchId == goods.BatchId))
+            ? goods.BatchId
+            : null;
+
     private static PickStop NothingLeft(PickListLineInfo line) =>
         new(line, line.SuggestedBinId, line.SuggestedBinCode, line.BatchId, line.ReceiptDate, line.LotNo, line.ConditionId, line.ConditionName, 0, false);
 
@@ -128,20 +163,24 @@ public static class PickingScreen
     /// <summary>The rows a send carries, in the order the API counts its line errors.</summary>
     public static IReadOnlyList<PaperRow> Filled(IEnumerable<PaperRow> rows) => [.. rows.Where(r => r.Quantity is > 0)];
 
-    /// <summary>The first filled row that names no shelf, and what it says; null when all do.</summary>
+    /// <summary>The first filled row that names no shelf, or not which of another shelf's goods, and what it says; null when all do.</summary>
     public static (int Index, string Message)? Problem(IReadOnlyList<PaperRow> filled)
     {
-        var index = filled.ToList().FindIndex(r => r.Bin is null);
-        return index < 0 ? null : (index, PickingTexts.ChooseShelf + ".");
+        var index = filled.ToList().FindIndex(r => ProblemOf(r) is not null);
+        return index < 0 ? null : (index, ProblemOf(filled[index])!);
     }
 
+    private static string? ProblemOf(PaperRow row) => row.Bin is null ? PickingTexts.ChooseShelf + "."
+        : row.AsksCondition && row.ConditionId is null ? PickingTexts.ChooseCondition
+        : null;
+
     /// <summary>
-    /// The lines of the paper form. The condition is the paper's; the batch goes only for goods with a lot number taken where
+    /// The lines of the paper form. The condition is the paper's on its own shelf (<see cref="PaperRow.SentCondition"/>); the batch goes only for goods with a lot number taken where
     /// the paper says, since that is what the worker read on it. Otherwise the oldest goods of the shelf are written.
     /// </summary>
     public static IReadOnlyList<PickLineRequest> LinesOf(IReadOnlyList<PaperRow> filled) =>
         [.. filled.Where(r => r.Bin is not null).Select(r => new PickLineRequest(
-            r.Stop.Line.Id, r.Bin!.Id, r.Quantity ?? 0, r.Stop.LotNo is not null && r.Bin.Id == r.Stop.BinId ? r.Stop.BatchId : null, r.Stop.ConditionId))];
+            r.Stop.Line.Id, r.Bin!.Id, r.Quantity ?? 0, r.Stop.LotNo is not null && !r.Elsewhere ? r.Stop.BatchId : null, r.SentCondition))];
 
     /// <summary>Whether an order's screen offers a new list (K3, K4): an open order with something allocated and no open list.</summary>
     public static bool MayOpenFor(OrderDetail order) =>

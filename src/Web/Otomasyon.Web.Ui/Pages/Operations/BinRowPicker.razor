@@ -17,7 +17,7 @@
         <MudText Typo="Typo.caption" Class="d-block mt-1">Raftaki satırlardan birini seçin:</MudText>
         @foreach (var row in Rows)
         {
-            var chosen = Value is { } v && v.ProductId == row.ProductId && v.BatchId == row.BatchId && v.ConditionId == row.ConditionId;
+            var chosen = Value is { } value && Same(row, value);
             <MudPaper Outlined="true" Class="@("search-row pa-2 mb-1" + (chosen ? " mud-theme-primary" : string.Empty))" @onclick="() => ChooseAsync(row)"
                       tabindex="0" role="button" @onkeydown="args => KeyAsync(args, row)">
                 <div class="search-row-main">
@@ -49,6 +49,7 @@
 
     private List<BinContentRow> all = [];
     private Guid? loadedBin;
+    private readonly LatestRead read = new();
     private bool loading;
     private string? error;
 
@@ -63,6 +64,10 @@
 
     [Parameter]
     public EventCallback<BinContentRow?> ValueChanged { get; set; }
+
+    /// <summary>Raised after <see cref="ValueChanged"/> when the user chose the row, not when it came chosen.</summary>
+    [Parameter]
+    public EventCallback OnTapped { get; set; }
 
     [Parameter]
     public StockLookups Lookups { get; set; } = StockLookups.Empty;
@@ -87,6 +92,7 @@
         loadedBin = Bin?.Id;
         all = [];
         error = null;
+        var asked = read.Start();
         if (Bin is not { } bin)
         {
             return;
@@ -94,28 +100,62 @@
 
         loading = true;
         var page = await Stock.GetBinContentsAsync(bin.Id, 0, Take);
-        loading = false;
-        if (loadedBin != bin.Id)
+        if (!read.IsLatest(asked))
         {
             return;
         }
 
+        loading = false;
         all = page.Succeeded ? [.. page.Value!.Rows] : [];
         error = page.Succeeded ? null : page.ErrorText;
+        await SuggestAsync();
+    }
+
+    /// <summary>
+    /// Reads the bin again after something may have changed it (a refusal, a live signal): its rows stay until the new ones
+    /// are in, and a chosen row that is still there stays chosen.
+    /// </summary>
+    public async Task ReloadAsync()
+    {
+        if (Bin is not { } bin || loading)
+        {
+            return;
+        }
+
+        var asked = read.Start();
+        var page = await Stock.GetBinContentsAsync(bin.Id, 0, Take);
+        if (!read.IsLatest(asked) || !page.Succeeded)
+        {
+            return;
+        }
+
+        (all, error) = ([.. page.Value!.Rows], null);
+        if (Value is { } chosen && !Rows.Any(r => Same(r, chosen)))
+        {
+            Value = null;
+            await ValueChanged.InvokeAsync(null);
+        }
+
+        await SuggestAsync();
+        StateHasChanged();
+    }
+
+    private async Task SuggestAsync()
+    {
         if (Value is null && (Rows.Count == 1 ? Rows[0] : Suggest?.Invoke(Rows)) is { } ready)
         {
             await ValueChanged.InvokeAsync(ready);
         }
     }
 
-    /// <summary>Reads the bin again (after a write changed it).</summary>
-    public async Task ReloadAsync()
-    {
-        loadedBin = null;
-        await OnParametersSetAsync();
-    }
+    private static bool Same(BinContentRow row, BinContentRow other) =>
+        row.ProductId == other.ProductId && row.BatchId == other.BatchId && row.ConditionId == other.ConditionId;
 
-    private Task ChooseAsync(BinContentRow row) => ValueChanged.InvokeAsync(row);
+    private async Task ChooseAsync(BinContentRow row)
+    {
+        await ValueChanged.InvokeAsync(row);
+        await OnTapped.InvokeAsync();
+    }
 
     private async Task KeyAsync(KeyboardEventArgs args, BinContentRow row)
     {

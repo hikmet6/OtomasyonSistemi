@@ -1,4 +1,5 @@
 @inject IPickingClient Picking
+@inject IStockClient Stock
 
 @* "Toplananları gir" (T2-04, K6, K21): the A4 list entered at once. The rows are the paper's, in its order and with its
    shelves; the quantities are typed from its boxes, another shelf takes a row of its own, and one send writes one movement.
@@ -28,26 +29,36 @@
                 </div>
             </div>
             <div class="pick-paper-bin">
-                <BinPicker @bind-Value="row.Bin" BranchId="List.Header.BranchId" BranchCode="@List.Header.BranchCode" AllowInactive="true" Disabled="busy"
+                <BinPicker Value="row.Bin" ValueChanged="bin => ShelfNamedAsync(row, bin)" BranchId="List.Header.BranchId" BranchCode="@List.Header.BranchCode" AllowInactive="true" Disabled="busy"
                            Error="@ErrorOf(row, "fromBinId")" />
+                @if (row.AsksCondition)
+                {
+                    <MudSelect T="Guid?" @bind-Value="row.ConditionId" Label="Alınan malın muhafazası" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" Disabled="busy"
+                               Error="@(ConditionError(row) is not null)" ErrorText="@ConditionError(row)">
+                        @foreach (var condition in row.Conditions)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)condition)">@Lookups.ConditionName(condition)</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
             </div>
             <div class="pick-paper-quantity">
                 <QuantityField @bind-Quantity="row.Quantity" Label="@($"Toplanan ({line.BaseUnitName})")" Disabled="busy" Error="@ErrorOf(row, "quantity")" />
             </div>
             @if (row.Extra)
             {
-                <MudIconButton Icon="@Icons.Material.Filled.Delete" aria-label="Satırı kaldır" Disabled="busy" OnClick="() => Remove(row)" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Class="touch-target" aria-label="Satırı kaldır" Disabled="busy" OnClick="() => Remove(row)" />
             }
             else
             {
-                <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="busy" OnClick="() => AddShelf(row)">+ Başka raftan</MudButton>
+                <MudButton Variant="Variant.Text" Class="touch-target" Disabled="busy" OnClick="() => AddShelf(row)">+ Başka raftan</MudButton>
             }
         </div>
     }
     <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" Requested="requested" OnOverride="() => SendAsync(true)" />
     <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mt-2">
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.Save"
-                   Disabled="@(busy || PickingScreen.Filled(rows).Count == 0)" OnClick="() => SendAsync(false)">Toplananları kaydet</MudButton>
+                   Disabled="@(busy || reading > 0 || PickingScreen.Filled(rows).Count == 0)" OnClick="() => SendAsync(false)">Toplananları kaydet</MudButton>
         <MudButton Variant="Variant.Text" Class="op-action" Disabled="busy" OnClick="OnCancel">Vazgeç</MudButton>
     </MudStack>
 </MudPaper>
@@ -63,6 +74,12 @@
     private ApiResult? failure;
     private decimal? requested;
     private bool busy;
+
+    /// <summary>Shelves whose conditions are being read; a send waits for them.</summary>
+    private int reading;
+
+    [Parameter]
+    public StockLookups Lookups { get; set; } = StockLookups.Empty;
 
     [Parameter, EditorRequired]
     public PickListDetail List { get; set; } = null!;
@@ -93,6 +110,26 @@
         return index < 0 ? null : OperationTexts.LineError(failure, index, field);
     }
 
+    private string? ConditionError(PaperRow row) => ReferenceEquals(unread, row) && row.ConditionId is null ? PickingTexts.ChooseCondition : null;
+
+    /// <summary>The shelf of a row; one the paper does not name may hold the product in another condition, or in several.</summary>
+    private async Task ShelfNamedAsync(PaperRow row, BinInfo? shelf)
+    {
+        row.TakeFrom(shelf);
+        if (!row.Elsewhere)
+        {
+            return;
+        }
+
+        reading++;
+        var stock = await Stock.GetProductStockAsync(row.Stop.Line.ProductId);
+        reading--;
+        if (row.Bin?.Id == shelf?.Id)
+        {
+            row.Holds(stock.Value?.Rows ?? []);
+        }
+    }
+
     private void FillAsListed()
     {
         foreach (var row in rows)
@@ -112,7 +149,7 @@
     private async Task SendAsync(bool pastAllocation)
     {
         var filled = PickingScreen.Filled(rows);
-        if (busy || filled.Count == 0)
+        if (busy || reading > 0 || filled.Count == 0)
         {
             return;
         }

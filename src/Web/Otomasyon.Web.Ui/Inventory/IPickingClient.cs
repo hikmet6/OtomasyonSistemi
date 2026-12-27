@@ -41,6 +41,7 @@ public static class PickingTexts
 
     /// <summary>A line no shelf was found for (K4).</summary>
     public const string ChooseShelf = "Raf seçin";
+    public const string ChooseCondition = "Muhafazayı seçin.";
 
     /// <summary>The place of a line as the screens name it: the shelf's code, "Gelenler", or that one must be chosen.</summary>
     public static string PlaceName(string? binCode) => binCode switch

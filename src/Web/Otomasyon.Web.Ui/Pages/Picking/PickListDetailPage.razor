@@ -79,7 +79,7 @@
 
     @if (MayPick && fromPaper)
     {
-        <PickFromPaper List="shown" OnPicked="PickedFromPaper" OnRefused="RefusedAsync" OnCancel="() => fromPaper = false" />
+        <PickFromPaper List="shown" OnPicked="PickedFromPaper" OnRefused="RefusedAsync" OnCancel="() => fromPaper = false" Lookups="lookups" />
     }
     else if (MayPick)
     {
@@ -87,7 +87,7 @@
             <MudText Typo="Typo.h6" Class="mb-2">Topla</MudText>
             @if (current is null && Next(shown) is { } next)
             {
-                <MudButton Variant="Variant.Text" Size="Size.Small" Class="mb-2 pick-next" Disabled="busy" OnClick="() => UseAsync(next)">
+                <MudButton Variant="Variant.Text" Class="mb-2 pick-next touch-target" Disabled="busy" OnClick="() => UseAsync(next)">
                     Sıradaki: @PickingTexts.PlaceName(next.BinCode) · @next.Line.Designation · @SearchNames.Number(next.Quantity) @next.Line.BaseUnitName
                 </MudButton>
             }
@@ -97,7 +97,7 @@
             @if (candidates.Count > 1)
             {
                 <MudChipSet T="Guid" SelectedValue="current?.Id ?? Guid.Empty" SelectedValueChanged="LineChosen" SelectionMode="SelectionMode.SingleSelection"
-                            CheckMark="false" Class="mt-1">
+                            Variant="Variant.Outlined" SelectedColor="Color.Primary" CheckMark="true" Class="mt-1 pick-choices">
                     @foreach (var line in candidates)
                     {
                         <MudChip T="Guid" Value="line.Id">@PickingTexts.PlaceName(line.SuggestedBinCode) · @line.ConditionName · kalan @SearchNames.Number(line.Remaining)</MudChip>
@@ -115,10 +115,10 @@
                 }
                 @if (bin is not null)
                 {
-                    <BinRowPicker @key="(bin.Id, chosen.Id)" Bin="bin" ProductId="chosen.ProductId" @bind-Value="goods" Lookups="lookups"
+                    <BinRowPicker @ref="shelf" @key="(bin.Id, chosen.Id)" Bin="bin" ProductId="chosen.ProductId" Value="goods" ValueChanged="GoodsShown" OnTapped="() => tapped = true" Lookups="lookups"
                                   Suggest="rows => PickingScreen.RowFor(rows, PickingScreen.StopAt(chosen, bin.Id))" />
                 }
-                <QuantityField Form="product" Quantity="quantity" QuantityChanged="Typed" @bind-UnitId="unitId" Large="true" OnEnter="() => PickAsync(false)"
+                <QuantityField Form="product" Quantity="quantity" QuantityChanged="Typed" UnitId="unitId" UnitIdChanged="UnitTyped" Large="true" OnEnter="() => PickAsync(false)"
                                Error="@OperationTexts.LineError(failure, 0, "quantity")" Disabled="busy" />
             }
             <OperationErrorBand Failure="failure" LineFields="lineFields" Requested="quantity" Unit="@current?.BaseUnitName" OnOverride="() => PickAsync(true)" />
@@ -150,7 +150,11 @@
     private ProductStockForm? product;
     private List<PickListLineInfo> candidates = [];
     private PickListLineInfo? current;
+    private BinRowPicker? shelf;
     private BinContentRow? goods;
+
+    /// <summary>The worker chose the row of the shelf; one that came chosen only says where the smart pick starts.</summary>
+    private bool tapped;
     private decimal? quantity;
     private bool typed;
     private Guid? unitId;
@@ -195,10 +199,18 @@
             Show(result.Value);
             error = null;
             StateHasChanged();
+            if (shelf is { } picker)
+            {
+                await picker.ReloadAsync();
+            }
         }
     }
 
-    /// <summary>Shows a list as it now stands; the chosen line follows it (its remaining changes), what was typed stays.</summary>
+    /// <summary>
+    /// Shows a list as it now stands; the chosen line follows it (its remaining changes) and so does a quantity nobody
+    /// touched. What was typed stays, and so does what was sent until it is answered: a repeat after a lost answer must be
+    /// the same picking.
+    /// </summary>
     private void Show(PickListDetail? value)
     {
         detail = value;
@@ -209,18 +221,22 @@
 
         candidates = [.. value.Lines.Where(l => l.ProductId == product.ProductId)];
         current = current is { } chosen ? candidates.FirstOrDefault(l => l.Id == chosen.Id) : null;
+        if (current is { } line && !typed && !busy && failure is null)
+        {
+            quantity = Ready(PickingScreen.StopAt(line, bin?.Id));
+        }
     }
 
     private void Reset()
     {
         (product, current, goods, quantity, unitId, productError, failure) = (null, null, null, null, null, null, null);
-        (candidates, typed) = ([], false);
+        (candidates, typed, tapped) = ([], false, false);
         productTurn++;
     }
 
     private void BinChosen(BinInfo? value)
     {
-        (bin, goods, failure) = (value, null, null);
+        (bin, goods, tapped, failure) = (value, null, false, null);
         if (current is not { } line || value is null)
         {
             return;
@@ -253,7 +269,7 @@
     {
         if (candidates.FirstOrDefault(l => l.Id == lineId) is { } line)
         {
-            goods = null;
+            (goods, tapped) = (null, false);
             Choose(PickingScreen.StopAt(line, bin?.Id));
         }
     }
@@ -267,10 +283,16 @@
         }
 
         (current, typed, unitId) = (stop?.Line, false, null);
-        quantity = stop is { Quantity: > 0 } ? OperationTexts.Plain(stop.Quantity) : null;
+        quantity = stop is null ? null : Ready(stop);
     }
 
+    private static decimal? Ready(PickStop stop) => stop.Quantity > 0 ? OperationTexts.Plain(stop.Quantity) : null;
+
     private void Typed(decimal? value) => (quantity, typed) = (value, true);
+
+    private void UnitTyped(Guid? value) => (unitId, typed) = (value, true);
+
+    private void GoodsShown(BinContentRow? value) => (goods, tapped) = (value, false);
 
     /// <summary>"Topla" of a line, or "Sıradaki": the panel is filled as if the shelf and the product had been read.</summary>
     private async Task UseAsync(PickStop stop)
@@ -312,7 +334,8 @@
             return;
         }
 
-        var request = new PickRequest(null, [new PickLineRequest(line.Id, bin.Id, quantity.Value, goods?.BatchId, goods?.ConditionId ?? line.ConditionId, unitId)]);
+        var request = new PickRequest(null, [new PickLineRequest(
+            line.Id, bin.Id, quantity.Value, PickingScreen.BatchOf(line, goods, tapped, product?.AllowsLotNumber == true), goods?.ConditionId ?? line.ConditionId, unitId)]);
         request = request with { OverrideAllocation = past.For(request, pastAllocation) };
         (busy, failure) = (true, null);
         var result = await Picking.PickAsync(shown.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });

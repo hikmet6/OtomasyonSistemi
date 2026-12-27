@@ -655,6 +655,38 @@ code {
    and in a small block on a phone. */
 .pick-line-action {
     min-height: 44px;
+    white-space: nowrap;
+}
+
+/* A button or a cross that has no other class of its own is still wide and high enough for a finger. */
+.touch-target {
+    min-height: 44px;
+    min-width: 44px;
+}
+
+/* Eight columns beside the open menu are wider than the screen of a small computer: the cells stand closer, and "Topla"
+   stays at the right edge when the table still has to scroll (browser check B-1). */
+@media (min-width: 600px) {
+    .pick-lines .mud-table-cell {
+        padding-left: 6px !important;
+        padding-right: 6px !important;
+        padding-inline-start: 6px !important;
+        padding-inline-end: 6px !important;
+    }
+
+    .pick-lines-open .mud-table-cell:last-child {
+        position: sticky;
+        right: 0;
+        background-color: var(--mud-palette-surface);
+    }
+}
+
+/* The chosen row of a list is filled with the main colour: its grey code and its condition chip take the row's own text
+   colour (browser check B-3). */
+.search-row.mud-theme-primary .mud-text-secondary,
+.search-row.mud-theme-primary .mud-chip {
+    color: inherit !important;
+    border-color: currentColor !important;
 }
 
 .pick-next .mud-button-label {

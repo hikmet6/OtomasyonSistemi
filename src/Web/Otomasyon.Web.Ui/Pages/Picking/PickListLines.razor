@@ -1,6 +1,6 @@
 @* The lines of a pick list in shelf order (T2-04, K8, K21): what the list planned, what was really taken and from where, and,
    when the suggested shelf no longer covers the rest, the places that do now ("Öneri değişti"). "Topla" fills the panel above. *@
-<MudTable Items="Lines" Dense="true" T="PickListLineInfo" Breakpoint="Breakpoint.Sm" Class="mb-3">
+<MudTable Items="Lines" Dense="true" T="PickListLineInfo" Breakpoint="Breakpoint.Sm" Class="@("mb-3 pick-lines" + (CanPick ? " pick-lines-open" : string.Empty))">
     <HeaderContent>
         <MudTh>Raf</MudTh>
         <MudTh>Ürün</MudTh>
