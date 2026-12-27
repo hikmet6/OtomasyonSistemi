@@ -126,6 +126,24 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task The_orders_file_leaves_out_the_orders_of_a_location_the_user_may_not_see()
+    {
+        var here = await StockWorld.CreateAsync(factory, true, "AA01");
+        var there = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await here.BearingAsync();
+        var (mine, theirs) = (await here.OrderedAsync((product.Id, 1)), await there.OrderedAsync((product.Id, 1)));
+        using var user = await here.OperatorAsync([InventoryPermissions.ReservationsView, InventoryPermissions.BinsExport], BranchAccessLevel.View);
+
+        var (all, _) = await FileAsync(user, "siparisler", "state=all");
+        using var asked = await user.GetAsync($"/api/excel/exports/siparisler?branchId={there.Branch.Id}", Ct);
+
+        Assert.Equal([mine.Header.Code], Column(all, "Belge no"));
+        Assert.Equal(HttpStatusCode.Forbidden, asked.StatusCode);
+
+        Assert.Contains(theirs.Header.Code, Column((await FileAsync(here.Admin, "siparisler", "state=all")).Rows, "Belge no"));
+    }
+
+    [Fact]
     public async Task The_stock_files_are_the_screens_lists()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A01", "A-01", "AB01");

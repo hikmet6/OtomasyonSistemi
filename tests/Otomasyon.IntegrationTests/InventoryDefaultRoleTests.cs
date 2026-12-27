@@ -1,7 +1,10 @@
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Identity.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.IntegrationTests;
@@ -122,6 +125,58 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         }
 
         Assert.Contains((await RoleAsync(admin, StartingRoles.Administrator)).Permissions, g => g.Key == key && g.Channels == Channels.All);
+    }
+
+    [Fact]
+    public async Task Going_past_the_allocation_reaches_only_its_role_in_a_database_that_was_there_before_it()
+    {
+        // The starting roles exist and someone made a role of their own; then the version with the new key starts.
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        const string Own = "Tahsis Denemesi";
+        using (var created = await admin.PostAsJsonAsync("/api/roles", new CreateRoleRequest(Own), Ct))
+        {
+            Assert.True(created.IsSuccessStatusCode);
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IdentityModuleDbContext>();
+            Assert.Equal(1, await db.Permissions.Where(p => p.Key == InventoryPermissions.AllocationOverride).ExecuteDeleteAsync(Ct));
+        }
+
+        Assert.Empty(await HoldersAsync());
+        await StartAsync();
+        Assert.Equal([StartingRoles.Administrator, StartingRoles.BranchManager], await HoldersAsync());
+
+        // Taken from the role by an administrator, it stays away at the next start.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IdentityModuleDbContext>();
+            var manager = (await RoleAsync(admin, StartingRoles.BranchManager)).Id;
+            await db.RolePermissions.Where(g => g.RoleId == manager && g.PermissionKey == InventoryPermissions.AllocationOverride).ExecuteDeleteAsync(Ct);
+        }
+
+        await StartAsync();
+        Assert.Equal([StartingRoles.Administrator], await HoldersAsync());
+
+        // As the other tests of this class expect it.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IdentityModuleDbContext>()
+                .Permissions.Where(p => p.Key == InventoryPermissions.AllocationOverride).ExecuteDeleteAsync(Ct);
+        }
+
+        await StartAsync();
+
+        async Task StartAsync()
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            await IdentitySetup.RunAsync(scope.ServiceProvider, Ct);
+        }
+
+        async Task<List<string>> HoldersAsync() =>
+            [.. (await admin.GetFromJsonAsync<List<RoleSummary>>("/api/roles", Ct))!
+                .Where(r => r.Permissions.Any(g => g.Key == InventoryPermissions.AllocationOverride)).Select(r => r.Name).Order(StringComparer.Ordinal)];
     }
 
     [Fact]

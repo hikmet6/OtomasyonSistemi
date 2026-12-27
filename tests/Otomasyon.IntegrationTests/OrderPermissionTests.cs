@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 
@@ -48,6 +49,68 @@ public sealed class OrderPermissionTests(OtomasyonApiFactory factory) : IClassFi
 
         using var header = await canceller.PutAsJsonAsync($"/api/orders/{id}", new UpdateOrderRequest(Key, less.Order.Header.Version, OrderPriority.Urgent, null, null), Ct);
         Assert.Equal(HttpStatusCode.Forbidden, header.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("lines")]
+    [InlineData("quantities")]
+    [InlineData("allocate")]
+    [InlineData("convert")]
+    [InlineData("deliver")]
+    [InlineData("return")]
+    [InlineData("cancel")]
+    [InlineData("extend")]
+    [InlineData("header")]
+    public async Task Every_change_is_refused_for_an_order_of_another_location_or_one_only_seen(string action)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var other = await StockWorld.CreateAsync(factory, true, "B-01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "A-01", 5);
+        var order = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Order;
+        var id = order.Header.Id;
+        if (action is not ("convert" or "extend"))
+        {
+            // An order with goods in Ayrılanlar, some it waits for, and one that came in for it.
+            order = (await world.Admin.ActedAsync(id, "convert", new ConvertOrderRequest(Key, order.Header.Version))).Order;
+            await world.Admin.ActedAsync(id, "lines", new AddOrderLinesRequest(Key, [new OperationLine(product.Id, 10)]) { Version = order.Header.Version });
+            await world.ReceiveAsync(product.Id, "A-01", 1);
+            order = await world.Admin.ReservationAsync(id);
+        }
+
+        var version = order.Header.Version;
+        object body = action switch
+        {
+            "lines" => new AddOrderLinesRequest(Key, [new OperationLine(product.Id, 1)]) { Version = version },
+            "quantities" => new ChangeOrderQuantitiesRequest(Key, version, [new OrderQuantity(product.Id, 11)]),
+            "allocate" => new AllocateOrderRequest(Key, version),
+            "convert" => new ConvertOrderRequest(Key, version),
+            "deliver" => new DeliverOrderRequest(Key, [new DeliverLine(product.Id, 1)]),
+            "return" => new ReturnOrderRequest(Key, [new ReturnLine(product.Id, 1)]),
+            "cancel" => new CancelOrderRequest(Key, version),
+            "extend" => new ExtendOrderRequest(OrderTestData.Today.AddDays(20)),
+            _ => new UpdateOrderRequest(Key, version, OrderPriority.Urgent, null, null),
+        };
+        Task<HttpResponseMessage> SendAsync(HttpClient client) =>
+            action == "header" ? client.PutAsJsonAsync($"/api/orders/{id}", body, Ct) : client.OrderActionAsync(id, action, body);
+        string[] all =
+        [
+            InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate, InventoryPermissions.ReservationsCancel,
+            InventoryPermissions.ReservationsDeliver, InventoryPermissions.ReservationsExtend, InventoryPermissions.PriceView,
+        ];
+
+        using var elsewhere = await SendAsync(await other.OperatorAsync(all));
+        using var onlySeen = await SendAsync(await world.OperatorAsync(all, BranchAccessLevel.View));
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (elsewhere.StatusCode, onlySeen.StatusCode));
+        var after = await world.Admin.ReservationAsync(id);
+        Assert.Equal(version, after.Header.Version);
+        Assert.Equal(order.State(), after.State());
+
+        // The same form is a good one for someone who works there.
+        using var here = await SendAsync(await world.OperatorAsync(all));
+        Assert.True(here.StatusCode == HttpStatusCode.OK, await here.Content.ReadAsStringAsync(Ct));
     }
 
     [Fact]
