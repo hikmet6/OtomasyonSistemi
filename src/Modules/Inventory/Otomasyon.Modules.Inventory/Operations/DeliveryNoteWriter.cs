@@ -5,8 +5,8 @@ namespace Otomasyon.Modules.Inventory.Operations;
 
 /// <summary>
 /// The document step that writes the slip of a delivery or a counter sale with its movement (T2-04, K13): both stand or
-/// neither does. The code is drawn once, when the posting is about to write, so a deadlock retry keeps it; an attempt that
-/// fails afterwards leaves a gap in the series (it is no legal document).
+/// neither does. The code is drawn once, after every check that can refuse the posting (B-10), so a refusal uses up none and a
+/// deadlock retry keeps it; only a connection lost just then leaves a gap in the series (it is no legal document).
 /// </summary>
 internal static class DeliveryNoteWriter
 {
@@ -14,7 +14,7 @@ internal static class DeliveryNoteWriter
         Guid companyId, Guid branchId, Guid partyId, Guid? orderId, string? receivedBy, Guid? userId, TimeProvider clock)
     {
         string? code = null;
-        return PostingDocumentHeader.ForMovement(async (db, movementId, cancellationToken) =>
+        return PostingDocumentHeader.Adding(async (db, movementId, cancellationToken) =>
         {
             code ??= await db.NextDeliveryNoteCodeAsync(cancellationToken);
             db.DeliveryNotes.Add(new DeliveryNote
@@ -30,7 +30,6 @@ internal static class DeliveryNoteWriter
                 CreatedAt = clock.GetUtcNow(),
                 CreatedBy = userId,
             });
-            return null;
         });
     }
 }

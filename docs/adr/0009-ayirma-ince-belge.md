@@ -36,3 +36,7 @@ Yukarısı **Ayırma** türü için geçerlidir. Belge artık Müşteri Sipariş
 - Bakiyeden kapanış ve okurken onarım yalnız Ayırma'ya uygulanır. Sipariş, mal taşımadan tahsisli ya da bekleyen olabileceği için böyle kapatılmaz.
 - Yeni belgeler `MS-` numarası ve `DocumentKind.CustomerOrder` alır (dizi `CustomerOrderCodes`); `AYR-` belgeleri olduğu gibi kalır. Kimlik öneki `reservation:` değişmedi.
 - "Kalanı rafa geri al" artık "rafa geri al"dır (`/api/orders/{id}/return`); "iptal" Siparişin belge iptalidir.
+
+## T2-04 ile değişen
+
+- Numaralı belge (ayırma başlığı, teslim fişi) aynı transaction'da artık hareketten önce değil **en son**, reddedebilecek her denetimden sonra yazılır; numarası da o anda alınır (`PostingDocumentHeader.Adding`). Reddedilen bir işlem numara tüketmez. Sipariş (`MS-`) numarası da aynı biçimde son denetimden sonra alınır.

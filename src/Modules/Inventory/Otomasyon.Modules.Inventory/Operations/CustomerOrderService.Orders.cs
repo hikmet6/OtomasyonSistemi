@@ -99,12 +99,11 @@ internal sealed partial class CustomerOrderService
             _ => Task.FromResult<IEnumerable<Guid>>(wanted!.Select(w => w.Product.Id)),
             async (_, ct) =>
             {
-                code ??= await db.NextOrderCodeAsync(ct);
                 var order = new CustomerOrder
                 {
                     Id = id,
                     CompanyId = companyId,
-                    Code = code,
+                    Code = string.Empty,
                     Type = CustomerOrderType.Order,
                     DocumentKind = DocumentKind.CustomerOrder,
                     Priority = request.Priority,
@@ -126,6 +125,8 @@ internal sealed partial class CustomerOrderService
                     return passive;
                 }
 
+                // Drawn when nothing can refuse the order any more (B-10).
+                order.Code = code ??= await db.NextOrderCodeAsync(ct);
                 await work.SaveAsync(settle: true, ct);
                 return null;
             },

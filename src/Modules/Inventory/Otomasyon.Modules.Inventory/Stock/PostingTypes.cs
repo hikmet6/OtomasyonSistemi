@@ -47,6 +47,13 @@ internal sealed record PostingDocumentHeader(Func<InventoryDbContext, Cancellati
     /// </summary>
     public Func<InventoryDbContext, Guid, CancellationToken, Task<PostingFailure?>>? WithMovementAsync { get; init; }
 
+    /// <summary>
+    /// What the posting writes last, with the movement's id: after the movement, its order and every check that can refuse it.
+    /// A document with a number of a series belongs here, so a refusal uses up no number (T2-04, B-10). It only adds rows of
+    /// its own, and so takes no lock another posting waits for.
+    /// </summary>
+    public Func<InventoryDbContext, Guid, CancellationToken, Task>? FinishAsync { get; init; }
+
     /// <summary>A step given the id of the movement it stands with.</summary>
     public static PostingDocumentHeader ForMovement(
         Func<InventoryDbContext, Guid, CancellationToken, Task<PostingFailure?>> writeAsync, string? uniqueIndex = null) =>
@@ -58,15 +65,11 @@ internal sealed record PostingDocumentHeader(Func<InventoryDbContext, Cancellati
 
     /// <summary>This step after another one, in the same transaction: a failure of the first ends the posting.</summary>
     public PostingDocumentHeader After(Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>> first) =>
-        ForMovement(async (db, movementId, cancellationToken) => await first(db, cancellationToken) ?? await RunAsync(db, movementId, cancellationToken), UniqueIndex);
+        ForMovement(async (db, movementId, cancellationToken) => await first(db, cancellationToken) ?? await RunAsync(db, movementId, cancellationToken), UniqueIndex) with { FinishAsync = FinishAsync };
 
-    /// <summary>A step that only adds a document's header (a reservation).</summary>
-    public static PostingDocumentHeader Adding(Func<InventoryDbContext, CancellationToken, Task> addAsync, string uniqueIndex) =>
-        new(async (db, cancellationToken) =>
-        {
-            await addAsync(db, cancellationToken);
-            return null;
-        }, uniqueIndex);
+    /// <summary>A step that only adds a document, numbered when nothing can refuse the posting any more (a slip, a reservation).</summary>
+    public static PostingDocumentHeader Adding(Func<InventoryDbContext, Guid, CancellationToken, Task> addAsync, string? uniqueIndex = null) =>
+        new((_, _) => Task.FromResult<PostingFailure?>(null), uniqueIndex) { FinishAsync = addAsync };
 }
 
 /// <summary>

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
@@ -42,6 +43,34 @@ public sealed class DeliveryNoteTests(OtomasyonApiFactory factory) : IClassFixtu
 
     private static async Task<DeliveryNoteList> ListAsync(HttpClient client, string query) =>
         (await client.GetFromJsonAsync<DeliveryNoteList>($"/api/delivery-notes?{query}", Ct))!;
+
+    /// <summary>B-10: a number is drawn when nothing can refuse any more, so what is refused leaves no gap in the slips or the orders.</summary>
+    [Fact]
+    public async Task What_is_refused_uses_up_no_number()
+    {
+        var (world, productId, customerId) = await StockedAsync();
+        var order = (await world.Admin.ReservedAsync(OrderTestData.Order(world, customerId, new OperationLine(productId, 15)))).Order; // 5 are free
+        var first = await world.Admin.OperatedAsync(Sales, Sale(world, customerId, new OperationLine(productId, 1)));
+        var passive = await world.BearingAsync();
+        var card = (await world.Admin.GetFromJsonAsync<ProductSummary>($"/api/products/{passive.Id}", Ct))!;
+        using (var closed = await world.Admin.PutAsJsonAsync($"/api/products/{passive.Id}", new SaveProductRequest(
+            card.CategoryId, null, card.BrandId, card.Designation, card.Name, card.UnitId, IsActive: false, RowVersion: card.RowVersion), Ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        }
+
+        using var sale = await world.Admin.OperateAsync(Sales, Sale(world, customerId, new OperationLine(productId, 9)));
+        using var reservation = await world.Admin.ReserveAsync(StockOperationTestData.Reservation(world, customerId, new OperationLine(productId, 9)));
+        using var ordered = await world.Admin.ReserveAsync(OrderTestData.Order(world, customerId, new OperationLine(passive.Id, 1)));
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict, HttpStatusCode.BadRequest), (sale.StatusCode, reservation.StatusCode, ordered.StatusCode));
+
+        var second = await world.Admin.OperatedAsync(Sales, Sale(world, customerId, new OperationLine(productId, 1)));
+        var reserved = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customerId, new OperationLine(productId, 1)))).Order;
+        Assert.Equal(1, Number(second.DeliveryNoteCode!) - Number(first.DeliveryNoteCode!));
+        Assert.Equal(1, Number(reserved.Header.Code) - Number(order.Header.Code));
+
+        static int Number(string code) => int.Parse(code[3..], System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     [Fact]
     public async Task A_counter_sale_gets_a_numbered_slip_with_who_took_the_goods()

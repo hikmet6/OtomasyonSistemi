@@ -26,7 +26,7 @@ internal sealed partial class StockPosting
     /// Writes a movement in one transaction, attempt by attempt: lock the allocation rows of the products it may
     /// lower (<paramref name="products"/>), plan (resolve sources), share-lock the bins and re-check them, find or open
     /// batches, change the balances in key order, add the movement and its lines, hold them against what is allocated to
-    /// orders (T2-03), commit, then run the hooks. When an exit finds less than planned, <paramref name="shortfall"/> says what to answer; when it gives null,
+    /// orders (T2-03), add the document that takes a number (T2-04), commit, then run the hooks. When an exit finds less than planned, <paramref name="shortfall"/> says what to answer; when it gives null,
     /// the attempt starts over. A deadlock is retried at most <see cref="MaxAttempts"/> times in all; stock that moved
     /// meanwhile is retried up to <see cref="MaxMovedAttempts"/> times, since each such retry means another posting
     /// committed (racers aiming at the same first balance pick again while stock is left instead of answering "busy").
@@ -97,6 +97,12 @@ internal sealed partial class StockPosting
                 {
                     db.ChangeTracker.Clear();
                     return allocated;
+                }
+
+                if (header.NewDocument?.FinishAsync is { } finish)
+                {
+                    await finish(db, movement.Id, cancellationToken);
+                    await db.SaveChangesAsync(cancellationToken);
                 }
 
                 await transaction.CommitAsync(cancellationToken);

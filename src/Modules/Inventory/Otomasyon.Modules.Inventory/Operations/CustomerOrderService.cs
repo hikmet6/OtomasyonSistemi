@@ -133,10 +133,10 @@ internal sealed partial class CustomerOrderService(
         }
 
         // The header goes into the posting's own transaction (ADR 0009): it stands only with its Reserve movement. The
-        // code is drawn once, when the posting is about to write; a deadlock retry reuses it.
+        // code is drawn once, when nothing can refuse the posting any more; a deadlock retry reuses it.
         string? code = null;
         var header = PostingDocumentHeader.Adding(
-            async (context, ct) =>
+            async (context, _, ct) =>
             {
                 code ??= await context.NextOrderCodeAsync(ct);
                 context.CustomerOrders.Add(new CustomerOrder

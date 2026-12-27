@@ -36,7 +36,7 @@ internal static class OrderTestData
                 new DocumentRef(DocumentKind.Reservation, id), Ct, false);
             Assert.Null(prepared.Problem);
             var header = PostingDocumentHeader.Adding(
-                (db, _) =>
+                (db, _, _) =>
                 {
                     db.CustomerOrders.Add(new CustomerOrder
                     {
