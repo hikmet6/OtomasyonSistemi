@@ -8,8 +8,8 @@ namespace Otomasyon.Modules.Inventory.Operations;
 
 /// <summary>
 /// The customer orders (T2-03; reservations since issue 11): open one of either type, add to it, list and read it, deliver
-/// what lies in Ayrılanlar or take it back, extend a reservation or turn it into an order; and of an order change the
-/// quantities and the header, allocate what came in, cancel it.
+/// what lies in Gidecekler and Ayrılanlar or take it back, extend a reservation or turn it into an order; and of an order change the
+/// quantities, the prices and the header, allocate what came in, cancel it.
 /// </summary>
 internal static class CustomerOrderEndpoints
 {
@@ -21,6 +21,11 @@ internal static class CustomerOrderEndpoints
         api.MapPost("/orders", CreateAsync).RequireAuthorization(create).PublishesOrder();
         api.MapPost("/orders/{id:guid}/lines", AddLinesAsync).RequireAuthorization(create).PublishesOrder();
         api.MapPut("/orders/{id:guid}", UpdateAsync).RequireAuthorization(create).PublishesOrder(changesAllocation: false);
+        // Filling an empty price needs Create, changing one needs Price.Change (T2-04, K26): the service asks, line by line.
+        api.MapPut("/orders/{id:guid}/prices", ChangePricesAsync)
+            .RequireAuthorization(view)
+            .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.PriceView))
+            .PublishesOrder(changesAllocation: false);
         api.MapPost("/orders/{id:guid}/convert", ConvertAsync).RequireAuthorization(create).PublishesOrder();
         api.MapPost("/orders/{id:guid}/allocate", AllocateAsync).RequireAuthorization(create).PublishesOrder();
         // More needs Create, less needs Cancel (K18): the service asks, line by line.
@@ -29,6 +34,7 @@ internal static class CustomerOrderEndpoints
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsCancel))
             .PublishesOrder();
         api.MapGet("/orders", ListAsync).RequireAuthorization(view);
+        api.MapGet("/orders/outgoing", OutgoingAsync).RequireAuthorization(view);
         api.MapGet("/orders/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/orders/{id:guid}", DetailAsync).RequireAuthorization(view);
         api.MapPost("/orders/{id:guid}/deliver", DeliverAsync)
@@ -52,6 +58,17 @@ internal static class CustomerOrderEndpoints
     private static async Task<IResult> UpdateAsync(
         Guid id, UpdateOrderRequest request, CustomerOrderService orders, CancellationToken cancellationToken) =>
         (await orders.UpdateAsync(id, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> ChangePricesAsync(
+        Guid id, ChangeOrderPricesRequest request, CustomerOrderService orders, CancellationToken cancellationToken) =>
+        (await orders.ChangePricesAsync(id, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> OutgoingAsync(
+        Guid? branchId, Guid? partyId, bool? includeReserved, string? q, int? skip, int? take, CustomerOrderService orders, CancellationToken cancellationToken)
+    {
+        var (page, problem) = await orders.OutgoingAsync(branchId, partyId, includeReserved ?? false, q, skip, take, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(page);
+    }
 
     private static async Task<IResult> ConvertAsync(
         Guid id, ConvertOrderRequest request, CustomerOrderService orders, CancellationToken cancellationToken) =>

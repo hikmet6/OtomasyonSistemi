@@ -14,7 +14,7 @@ internal sealed partial class CustomerOrderService
 
     public const string NoReturnShelfMessage = "Geri alınacak rafı seçin.";
 
-    public const string NothingHeldMessage = "Bu siparişin Ayrılanlar'da malı yok.";
+    public const string NothingHeldMessage = "Bu siparişin Ayrılanlar'da ya da Gidecekler'de malı yok.";
 
     public const string ShelfOnReservationMessage = "Ayırmada mal raftan verilmez; önce ürün ekleyin ya da belgeyi siparişe dönüştürün.";
 
@@ -99,7 +99,7 @@ internal sealed partial class CustomerOrderService
             .ToDictionary(l => l.ProductId, l => new LinePrice(l.UnitPrice!.Value, l.PriceCurrency, l.PriceRate));
 
     /// <summary>
-    /// İptal et ve rafa geri al: goods out of the reservation's Ayrılanlar balance back to a shelf (an Unreserve under the
+    /// İptal et ve rafa geri al: goods out of what the document holds in Gidecekler and Ayrılanlar (T2-04, K12) back to a shelf (an Unreserve under the
     /// document; batch and condition stay). Each product goes to the shelf named, or to the suggested one (where it was
     /// last taken from, Gelenler when that shelf is gone or inactive); <see cref="ReturnOrderRequest.Lines"/> null
     /// takes back all that is left.
@@ -233,7 +233,7 @@ internal sealed partial class CustomerOrderService
             return OperationProblem.Invalid(field, "En az bir satır girin.");
         }
 
-        var left = detail.Lines.ToDictionary(l => l.ProductId, l => l.Remaining);
+        var left = detail.Lines.ToDictionary(l => l.ProductId);
         var asked = new Dictionary<Guid, decimal>();
         for (var i = 0; i < wanted.Count; i++)
         {
@@ -243,17 +243,18 @@ internal sealed partial class CustomerOrderService
                 continue;
             }
 
-            if (!left.TryGetValue(productId, out var remaining))
+            if (!left.TryGetValue(productId, out var line))
             {
                 return OperationProblem.Invalid($"{field}[{i}].productId", isOrder ? NotInOrderMessage : NotInReservationMessage);
             }
 
+            var remaining = line.Remaining;
             asked[productId] = asked.GetValueOrDefault(productId) + quantity;
             if (asked[productId] > remaining)
             {
                 return new OperationProblem(
                     StatusCodes.Status400BadRequest,
-                    $"{(isOrder ? "Ayrılanlar'da bu üründen" : "Bu ayırmada")} {remaining.ToString("0.###", Turkish)} kaldı, {asked[productId].ToString("0.###", Turkish)} istendi.",
+                    $"{(isOrder ? OrderTexts.HeldAt(remaining, line.InOutgoing) + " bu üründen" : "Bu ayırmada")} {remaining.ToString("0.###", Turkish)} kaldı, {asked[productId].ToString("0.###", Turkish)} istendi.",
                     $"{field}[{i}].quantity",
                     remaining);
             }

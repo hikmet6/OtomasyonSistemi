@@ -14,6 +14,7 @@ public sealed class OperationAnswerContractTests
     [
         typeof(StockOperationResult), typeof(OrderOperationResult), typeof(OrderDetail), typeof(OrderList),
         typeof(OrderSummary), typeof(PickSuggestionInfo), typeof(ProductStockForm), typeof(StockReasonInfo),
+        typeof(PickListDetail), typeof(PickListPage), typeof(PickListLinePage), typeof(PickResult), typeof(OutgoingOrderPage),
     ];
 
     private static readonly string[] AgreedPrice =

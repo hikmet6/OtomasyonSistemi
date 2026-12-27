@@ -64,7 +64,7 @@ public sealed record AllocatedOrder(Guid Id, string Code, decimal Quantity);
 public sealed record OrderQuantity(Guid ProductId, decimal Quantity);
 
 /// <summary>
-/// Changes the quantities of an order (Sipariş). Less than what is delivered and lies in Ayrılanlar needs
+/// Changes the quantities of an order (Sipariş). Less than what is delivered and lies in Ayrılanlar and Gidecekler needs
 /// <see cref="Returns"/>: those goods go back to shelves in the same operation. <see cref="Version"/> is the
 /// order's as the form read it; an order changed since answers 409.
 /// </summary>
@@ -80,9 +80,20 @@ public sealed record AllocateOrderRequest(string? IdempotencyKey, byte[]? Versio
 /// <summary>The shelf a product goes back to; without one it goes to the suggested shelf.</summary>
 public sealed record OrderReturnShelf(Guid ProductId, Guid ToBinId);
 
-/// <summary>Cancels an order: its allocation is freed and what lies in Ayrılanlar goes back to shelves in the same operation.</summary>
+/// <summary>Cancels an order: its allocation is freed and what lies in Ayrılanlar and Gidecekler goes back to shelves in the same operation.</summary>
 public sealed record CancelOrderRequest(
     string? IdempotencyKey, byte[]? Version, string? Reason = null, IReadOnlyList<OrderReturnShelf>? Shelves = null);
+
+/// <summary>
+/// The price of a product on an open document from now on, per <see cref="OrderLine.PriceUnitName"/>; an empty price removes it.
+/// </summary>
+public sealed record OrderPrice(Guid ProductId, decimal? UnitPrice, string? Currency = null, decimal? Rate = null);
+
+/// <summary>
+/// Changes the prices of an open order or reservation by themselves (T2-04, K20). Only deliveries written after it take the new
+/// price; a sale already written is corrected on its slip or in the movement history.
+/// </summary>
+public sealed record ChangeOrderPricesRequest(string? IdempotencyKey, byte[]? Version, IReadOnlyList<OrderPrice>? Lines);
 
 /// <summary>Changes the header: the priority, the delivery date (an order only) and the note, all as they should be.</summary>
 public sealed record UpdateOrderRequest(
@@ -120,6 +131,10 @@ public static class OrderTexts
 
     /// <summary>What left the location already stays wanted; <paramref name="delivered"/> is the amount as written.</summary>
     public static string BelowDelivered(string delivered) => $"{delivered} teslim edildi; miktar bunun altına inemez.";
+
+    /// <summary>Where the goods an order holds lie: Ayrılanlar, Gidecekler or both, "-de" form.</summary>
+    public static string HeldAt(decimal held, decimal inOutgoing) =>
+        inOutgoing <= 0 ? "Ayrılanlar'da" : inOutgoing >= held ? "Gidecekler'de" : "Ayrılanlar ve Gidecekler'de";
 
     public static string TypeName(CustomerOrderType type) => type == CustomerOrderType.Reservation ? "Ayırma" : "Sipariş";
 

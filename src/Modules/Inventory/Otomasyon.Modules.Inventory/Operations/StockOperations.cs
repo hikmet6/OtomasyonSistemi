@@ -32,7 +32,7 @@ internal sealed record OperationProblem(int Status, string Message, string? Fiel
             new Dictionary<string, string[]> { [Field ?? string.Empty] = [Message] },
             extensions: new Dictionary<string, object?> { ["available"] = available }),
         StatusCodes.Status400BadRequest => ApiProblems.Validation(Field ?? string.Empty, Message),
-        StatusCodes.Status403Forbidden => ApiProblems.Forbidden(Message),
+        StatusCodes.Status403Forbidden => Field is { } field ? ApiProblems.Forbidden(Message, field) : ApiProblems.Forbidden(Message),
         StatusCodes.Status404NotFound => Results.Problem(statusCode: Status, title: Message, detail: Message),
         _ => Results.Problem(
             statusCode: Status,
@@ -389,7 +389,7 @@ internal sealed partial class StockOperations(
             PostingFailureCode.Invalid => OperationProblem.Invalid(field ?? string.Empty, failure.Message),
             PostingFailureCode.NotFound when field is not null => OperationProblem.Invalid(field, failure.Message),
             PostingFailureCode.NotFound => new OperationProblem(StatusCodes.Status404NotFound, failure.Message),
-            PostingFailureCode.Forbidden => new OperationProblem(StatusCodes.Status403Forbidden, failure.Message),
+            PostingFailureCode.Forbidden => new OperationProblem(StatusCodes.Status403Forbidden, failure.Message, field),
             _ => new OperationProblem(StatusCodes.Status409Conflict, failure.Message, field, failure.Available) { Orders = failure.Orders },
         };
     }

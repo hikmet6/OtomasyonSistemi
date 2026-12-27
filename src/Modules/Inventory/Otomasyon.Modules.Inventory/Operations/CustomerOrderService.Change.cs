@@ -28,7 +28,7 @@ internal sealed partial class CustomerOrderService
     /// <summary>
     /// Sets the quantities the order wants (whole quantities, not differences). More is allocated as far as it is free; less
     /// frees what waits first, then what is allocated. Below what is delivered never; below what is delivered and lies in
-    /// Ayrılanlar only when <see cref="ChangeOrderQuantitiesRequest.Returns"/> takes the difference back to shelves,
+    /// Ayrılanlar and Gidecekler only when <see cref="ChangeOrderQuantitiesRequest.Returns"/> takes the difference back to shelves,
     /// which is one Unreserve movement with the change as its document step.
     /// </summary>
     public async Task<OrderOutcome> ChangeQuantitiesAsync(Guid id, ChangeOrderQuantitiesRequest request, CancellationToken cancellationToken)
@@ -104,7 +104,7 @@ internal sealed partial class CustomerOrderService
                     StatusCodes.Status400BadRequest,
                     quantity < delivered
                         ? OrderTexts.BelowDelivered(Amount(delivered))
-                        : $"{Amount(bound - delivered)} Ayrılanlar'da; miktarı {Amount(quantity)} yapmak için {Amount(bound - quantity)} rafa geri alın.",
+                        : $"{Amount(bound - delivered)} {OrderTexts.HeldAt(bound - delivered, work.Goods.GetValueOrDefault(product.Id).InOutgoing)}; miktarı {Amount(quantity)} yapmak için {Amount(bound - quantity)} rafa geri alın.",
                     $"lines[{index}].quantity",
                     bound);
             }
@@ -188,8 +188,8 @@ internal sealed partial class CustomerOrderService
     }
 
     /// <summary>
-    /// Cancels an order (K14): its allocation is freed, what lies in Ayrılanlar goes back to shelves in the same operation
-    /// (the shelf chosen, or the suggested one), and the quantities stay as they were. Nothing delivered comes back; the
+    /// Cancels an order (K14): its allocation is freed, what lies in Ayrılanlar and Gidecekler goes back to shelves in the same
+    /// operation (the shelf chosen, or the suggested one), its open pick list closes with it (T2-04, K19), and the quantities stay as they were. Nothing delivered comes back; the
     /// document is never deleted. Undoing the return movement opens the order again.
     /// </summary>
     public async Task<OrderOutcome> CancelAsync(Guid id, CancelOrderRequest request, CancellationToken cancellationToken)

@@ -69,6 +69,19 @@ internal static class PickSources
                 && orders.Any(o => o.Id == l.SourceDocumentId && o.Code.Contains(code))));
     }
 
+    /// <summary>
+    /// Closes the open list of an order in the transaction that cancels it (K19): it is the system's closing, so it names no
+    /// user, and a picking that waits for the order finds both closed.
+    /// </summary>
+    public static Task CloseListsAsync(InventoryDbContext db, CustomerOrder order, DateTimeOffset now, CancellationToken cancellationToken) =>
+        db.PickLists
+            .Where(l => l.ClosedAt == null && l.SourceDocumentId == order.Id
+                && (l.SourceDocumentKind == DocumentKind.Reservation || l.SourceDocumentKind == DocumentKind.CustomerOrder))
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(l => l.ClosedAt, now).SetProperty(l => l.CloseKind, PickCloseKind.SourceDone)
+                    .SetProperty(l => l.UpdatedAt, now).SetProperty(l => l.UpdatedBy, (Guid?)null),
+                cancellationToken);
+
     private static async Task<List<PickSource>> OrdersAsync(InventoryDbContext db, List<Guid> ids, CancellationToken cancellationToken)
     {
         var orders = await db.CustomerOrders.AsNoTracking().Where(o => ids.Contains(o.Id)).ToListAsync(cancellationToken);

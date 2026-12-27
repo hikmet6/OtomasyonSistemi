@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
 
 namespace Otomasyon.Modules.Inventory.Orders;
 
@@ -151,6 +152,12 @@ internal sealed class OrderWork
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        if (Order.CancelledAt == form.At)
+        {
+            // Nothing is picked for a cancelled order (T2-04, K19); its list's row comes after the header in the lock order.
+            await PickSources.CloseListsAsync(db, Order, form.At, cancellationToken);
+        }
+
         foreach (var (productId, change) in changes.OrderBy(c => c.Key))
         {
             await AllocationStore.AddAsync(db, Order.BranchId, productId, change, cancellationToken);

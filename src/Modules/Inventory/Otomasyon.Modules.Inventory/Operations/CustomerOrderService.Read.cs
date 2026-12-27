@@ -175,8 +175,8 @@ internal sealed partial class CustomerOrderService
         var allocated = isOrder ? await AllocationStore.ReadAsync(db, order.BranchId, productIds, cancellationToken) : [];
 
         var products = await catalog.FindManyAsync([.. productIds.Union(events.Select(e => e.ProductId).OfType<Guid>())], cancellationToken);
-        var pricesVisible = rows.Values.Any(r => r.UnitPrice is not null) && await operations.MayAsync(InventoryPermissions.PriceView);
-        var priceUnits = pricesVisible ? rows.Values.Where(r => r.UnitPrice is not null && r.EnteredUnitId is not null).ToList() : [];
+        var pricesVisible = await operations.MayAsync(InventoryPermissions.PriceView);
+        var priceUnits = pricesVisible ? rows.Values.Where(r => r.EnteredUnitId is not null).ToList() : [];
         var factors = priceUnits.Count == 0
             ? new Dictionary<Guid, IReadOnlyDictionary<Guid, decimal>>()
             : await catalog.GetUnitFactorsAsync([.. priceUnits.Select(r => r.ProductId)], cancellationToken);
@@ -203,7 +203,10 @@ internal sealed partial class CustomerOrderService
                     there.Returned,
                     there.Held,
                     suggested?.Id,
-                    suggested?.Code);
+                    suggested?.Code)
+                {
+                    InOutgoing = there.InOutgoing,
+                };
                 if (isOrder)
                 {
                     line = line with
@@ -215,15 +218,15 @@ internal sealed partial class CustomerOrderService
                     };
                 }
 
-                return pricesVisible && row?.UnitPrice is { } price
+                return pricesVisible
                     ? line with
                     {
-                        UnitPrice = price,
-                        Currency = row.Currency,
-                        Rate = row.Rate,
-                        PriceUnitId = row.EnteredUnitId,
-                        PriceUnitName = row.EnteredUnitId is { } unitId ? unitNames.GetValueOrDefault(unitId) : baseUnit,
-                        PriceUnitFactor = row.EnteredUnitId is { } unit && factors.GetValueOrDefault(productId) is { } units ? units.GetValueOrDefault(unit, 1m) : 1m,
+                        UnitPrice = row?.UnitPrice,
+                        Currency = row?.UnitPrice is null ? null : row.Currency,
+                        Rate = row?.UnitPrice is null ? null : row.Rate,
+                        PriceUnitId = row?.EnteredUnitId,
+                        PriceUnitName = row?.EnteredUnitId is { } unitId ? unitNames.GetValueOrDefault(unitId) : baseUnit,
+                        PriceUnitFactor = row?.EnteredUnitId is { } unit && factors.GetValueOrDefault(productId) is { } units ? units.GetValueOrDefault(unit, 1m) : 1m,
                     }
                     : line;
             })
@@ -238,7 +241,8 @@ internal sealed partial class CustomerOrderService
                 var product = e.ProductId is { } productId ? products.GetValueOrDefault(productId) : null;
                 return new OrderHistoryEntry(
                     e.Kind, e.CreatedAt, e.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null,
-                    e.ProductId, product?.InternalCode, product?.Designation, e.PreviousQuantity, e.Quantity, e.MovementId, e.Note);
+                    e.ProductId, product?.InternalCode, product?.Designation, e.PreviousQuantity, e.Quantity, e.MovementId,
+                    IsPriceNote(e) && !pricesVisible ? null : e.Note);
             })],
             DeliveryNotes = await notes.OfOrderAsync(order.Id, cancellationToken),
             OpenPickList = isOrder ? await pickLists.OpenForScreenAsync(order.Id, cancellationToken) : null,
@@ -254,7 +258,7 @@ internal sealed partial class CustomerOrderService
     private sealed record SuggestedShelf(Guid Id, string Code);
 
     /// <summary>
-    /// The suggested shelf to take goods back to is where they were last taken from, a reserve that was reversed left out
+    /// The suggested shelf to take goods back to is where they were last taken from by a reserve or a picking (T2-04, K12), one that was reversed left out
     /// (review 11, N6); Gelenler when it is gone, inactive or held by a count (issue 12: the engine would refuse it).
     /// </summary>
     private async Task<ShelfSuggestions> SuggestedShelvesAsync(CustomerOrder order, CancellationToken cancellationToken)
@@ -263,7 +267,7 @@ internal sealed partial class CustomerOrderService
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
             where (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder) && m.DocumentId == order.Id
-                && m.Kind == MovementKind.Reserve && l.FromBinId != null && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)
+                && (m.Kind == MovementKind.Reserve || m.Kind == MovementKind.Pick) && l.FromBinId != null && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)
             select new { m.CreatedAt, l.LineNo, l.ProductId, l.FromBinId })
             .ToListAsync(cancellationToken);
         var sources = taken.GroupBy(x => x.ProductId)

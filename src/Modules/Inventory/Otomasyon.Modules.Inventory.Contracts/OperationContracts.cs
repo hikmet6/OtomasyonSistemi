@@ -174,7 +174,7 @@ public sealed record DeliverOrderRequest(string? IdempotencyKey, IReadOnlyList<D
 /// <summary>How much of a product goes back to a shelf (base units); <see cref="ToBinId"/> empty means the suggested shelf.</summary>
 public sealed record ReturnLine(Guid ProductId, decimal Quantity, Guid? ToBinId = null);
 
-/// <summary>Takes goods in Ayrılanlar back to shelves (they are allocated to an order again): <see cref="Lines"/> null takes back everything left, to the suggested shelves.</summary>
+/// <summary>Takes goods in Gidecekler and Ayrılanlar back to shelves (they are allocated to an order again): <see cref="Lines"/> null takes back everything left, to the suggested shelves.</summary>
 public sealed record ReturnOrderRequest(string? IdempotencyKey, IReadOnlyList<ReturnLine>? Lines = null, string? Note = null);
 
 /// <summary>Moves a reservation's last day forward (never back).</summary>
@@ -230,7 +230,7 @@ public sealed record OrderList(int Total, IReadOnlyList<OrderListItem> Items);
 
 /// <summary>
 /// A product of a customer order, in base units: what was reserved, delivered and taken back, read from the ledger, and
-/// what is left (<see cref="Remaining"/>, the balance in Ayrılanlar). An order (T2-03) also has what it wants
+/// what is left (<see cref="Remaining"/>, the balance in Ayrılanlar and Gidecekler). An order (T2-03) also has what it wants
 /// (<see cref="Quantity"/>), what is allocated to it on the shelves and what waits. The suggested shelf is where the goods
 /// were last taken from.
 /// </summary>
@@ -250,6 +250,12 @@ public sealed record OrderLine(
     /// <summary>What the order wants; null on a reservation.</summary>
     public decimal? Quantity { get; init; }
 
+    /// <summary>The part of <see cref="Remaining"/> that was picked and lies in Gidecekler (T2-04); the rest lies in Ayrılanlar.</summary>
+    public decimal InOutgoing { get; init; }
+
+    /// <summary>The part of <see cref="Remaining"/> that lies in Ayrılanlar.</summary>
+    public decimal InReserved => Remaining - InOutgoing;
+
     /// <summary>What is set aside for it of the goods on shelves and in Gelenler (Tahsisli).</summary>
     public decimal Allocated { get; init; }
 
@@ -266,7 +272,7 @@ public sealed record OrderLine(
 
     public decimal? Rate { get; init; }
 
-    /// <summary>The unit the price is for, when it is not the base unit.</summary>
+    /// <summary>The unit the price is for, or would be, when it is not the base unit; only for a user who may see prices.</summary>
     public Guid? PriceUnitId { get; init; }
 
     public string? PriceUnitName { get; init; }

@@ -153,7 +153,7 @@ internal sealed partial class CustomerOrderService(
                     Note = note,
                 });
                 context.OrderEvents.Add(OrderHistory.Entry(companyId, id, OrderEventKind.Created, user.UserId, clock.GetUtcNow()));
-                await KeepPricesAsync(context, id, prices, ct);
+                await KeepPricesAsync(context, id, prices, mayChangePrice: true, ct);
             },
             OrderModel.PrimaryKey);
         var posting = prepared.Value with
@@ -220,12 +220,13 @@ internal sealed partial class CustomerOrderService(
         var posting = prepared.Value!;
         if (prices.Count > 0)
         {
+            var mayChangePrice = await operations.MayAsync(InventoryPermissions.PriceChange);
+
             // The header is locked first, so two forms never open the same product's line at once.
             var step = new PostingDocumentHeader(async (context, ct) =>
             {
                 await AllocationStore.LockOrderAsync(context, id, ct);
-                await KeepPricesAsync(context, id, prices, ct);
-                return null;
+                return await KeepPricesAsync(context, id, prices, mayChangePrice, ct);
             });
             posting = posting with { Request = posting.Request with { Fingerprint = PriceFingerprint(prices), NewDocument = step } };
         }

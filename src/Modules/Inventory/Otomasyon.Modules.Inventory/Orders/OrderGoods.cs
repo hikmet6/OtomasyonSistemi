@@ -6,12 +6,15 @@ namespace Otomasyon.Modules.Inventory.Orders;
 
 /// <summary>
 /// What the ledger and the balances say of one product of an order, in base units: set aside, delivered and taken back
-/// over its life, and what lies in its areas now (Ayrılan). None of it is stored with the order.
+/// over its life, and what lies in its areas now, Ayrılanlar and Gidecekler (Ayrılan). None of it is stored with the order.
 /// </summary>
 internal readonly record struct ProductGoods(decimal Reserved, decimal Delivered, decimal Returned, decimal Held)
 {
     /// <summary>What was picked into Gidecekler over the order's life (T2-04).</summary>
     public decimal Picked { get; init; }
+
+    /// <summary>The part of <see cref="Held"/> that lies in Gidecekler.</summary>
+    public decimal InOutgoing { get; init; }
 }
 
 /// <summary>Reads the goods of orders. The one place that tells delivered and held, for the screens, the engine and the order operations alike.</summary>
@@ -56,11 +59,14 @@ internal static class OrderGoods
                 .Where(q => (q.DocumentKind == DocumentKind.Reservation || q.DocumentKind == DocumentKind.CustomerOrder)
                     && chunk.Contains(q.DocumentId) && q.Quantity > 0)
                 .GroupBy(q => new { q.DocumentId, q.ProductId })
-                .Select(g => new { g.Key.DocumentId, g.Key.ProductId, Quantity = g.Sum(q => q.Quantity) })
+                .Select(g => new
+                {
+                    g.Key.DocumentId, g.Key.ProductId, Quantity = g.Sum(q => q.Quantity), Outgoing = g.Sum(q => q.BinKind == BinKind.Outgoing ? q.Quantity : 0m),
+                })
                 .ToListAsync(cancellationToken);
             foreach (var row in held)
             {
-                goods[(row.DocumentId, row.ProductId)] = goods.GetValueOrDefault((row.DocumentId, row.ProductId)) with { Held = row.Quantity };
+                goods[(row.DocumentId, row.ProductId)] = goods.GetValueOrDefault((row.DocumentId, row.ProductId)) with { Held = row.Quantity, InOutgoing = row.Outgoing };
             }
         }
 

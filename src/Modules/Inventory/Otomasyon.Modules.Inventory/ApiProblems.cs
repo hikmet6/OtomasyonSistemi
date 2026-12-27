@@ -12,6 +12,10 @@ internal static class ApiProblems
 
     public static IResult Forbidden(string message) => Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: message);
 
+    /// <summary>What the user may not do is one field of the form: the screen shows the message under it.</summary>
+    public static IResult Forbidden(string message, string field) =>
+        Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: message, extensions: new Dictionary<string, object?> { ["field"] = field });
+
     public const string NoBranchAccess = "Bu lokasyonun raflarına erişiminiz yok.";
 
     public const string NoBranchOperate = "Bu lokasyonda raf açma ve değiştirme yetkiniz yok.";

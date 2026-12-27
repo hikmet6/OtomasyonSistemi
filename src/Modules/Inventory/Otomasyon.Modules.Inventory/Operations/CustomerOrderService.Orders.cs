@@ -16,6 +16,8 @@ internal sealed partial class CustomerOrderService
 
     public const string VersionRequiredMessage = "Siparişin okunan sürümü gerekli.";
 
+    public const string PriceChangeForbiddenMessage = "Yazılmış fiyatı değiştirme yetkiniz yok.";
+
     public const string OrderClosedMessage = "Bu sipariş kapandı.";
 
     public const string OrdersOnlyMessage = "Bu işlem yalnız siparişte yapılır; ayırmayı önce siparişe dönüştürün.";
@@ -28,7 +30,7 @@ internal sealed partial class CustomerOrderService
     private sealed record WantedLine(int Index, ProductInfo Product, decimal Quantity, Guid? UnitId, decimal? Entered, LinePrice? Price);
 
     /// <summary>The price agreed for a reservation's product, per the unit of the line it came with.</summary>
-    private sealed record AgreedPrice(Guid ProductId, Guid? UnitId, LinePrice Price);
+    private sealed record AgreedPrice(int Index, Guid ProductId, Guid? UnitId, LinePrice Price);
 
     /// <summary>An operation found the order with a product it had not locked; the attempt starts over with it.</summary>
     private sealed class OrderMoved : Exception;
@@ -144,11 +146,22 @@ internal sealed partial class CustomerOrderService
             }
 
             var (wanted, problem) = await ResolveLinesAsync(request.Lines, cancellationToken);
+            var mayChangePrice = problem is null && wanted!.Any(w => w.Price is not null) && await operations.MayAsync(InventoryPermissions.PriceChange);
             return problem ?? await WriteAsync(order, form, request.Version!, wanted!.Select(w => w.Product.Id), work =>
             {
                 foreach (var line in wanted!)
                 {
                     var before = work.Lines.GetValueOrDefault(line.Product.Id)?.Quantity;
+                    if (Overwrites(work.Lines.GetValueOrDefault(line.Product.Id), line.UnitId, line.Price))
+                    {
+                        if (!mayChangePrice)
+                        {
+                            return new OperationProblem(StatusCodes.Status403Forbidden, PriceChangeForbiddenMessage, $"lines[{line.Index}].unitPrice");
+                        }
+
+                        work.Record(OrderEventKind.HeaderChanged, line.Product.Id, note: PriceNote(PriceOf(work.Lines[line.Product.Id]), line.Price));
+                    }
+
                     Add(work, line);
                     work.Record(before is null ? OrderEventKind.LinesAdded : OrderEventKind.QuantityChanged, line.Product.Id, before, work.Lines[line.Product.Id].Quantity);
                     work.Allocate(line.Product.Id);
@@ -179,6 +192,10 @@ internal sealed partial class CustomerOrderService
         line.Quantity = (line.Quantity ?? 0m) + wanted.Quantity;
         SetPrice(line, wanted.Price);
     }
+
+    /// <summary>Whether a price written while adding a product would replace another one the line has (K26); one per another unit is another price.</summary>
+    private static bool Overwrites(CustomerOrderLine? line, Guid? unitId, LinePrice? price) =>
+        line is not null && price is not null && PriceOf(line) is { } old && (line.EnteredUnitId != unitId || old != price);
 
     private static void SetPrice(CustomerOrderLine line, LinePrice? price)
     {
@@ -340,7 +357,7 @@ internal sealed partial class CustomerOrderService
                     return (lines, prices, OperationProblem.Invalid($"lines[{i}].{wrong.Field}", wrong.Message));
                 }
 
-                prices.Add(new AgreedPrice(line.ProductId, line.UnitId, new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate)));
+                prices.Add(new AgreedPrice(i, line.ProductId, line.UnitId, new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate)));
             }
         }
 
@@ -353,12 +370,16 @@ internal sealed partial class CustomerOrderService
         : "prices:" + string.Join(';', prices.Select(p => string.Create(
             CultureInfo.InvariantCulture, $"{p.ProductId:N},{p.UnitId:N},{p.Price.UnitPrice:0.####},{p.Price.Currency},{p.Price.Rate:0.######}")));
 
-    /// <summary>Keeps the agreed prices of a reservation: a line without a quantity (its quantities are the ledger's, K3).</summary>
-    private static async Task KeepPricesAsync(InventoryDbContext db, Guid orderId, List<AgreedPrice> prices, CancellationToken cancellationToken)
+    /// <summary>
+    /// Keeps the agreed prices of a reservation: a line without a quantity (its quantities are the ledger's, K3). One that
+    /// would replace another price is refused without the right to change prices (T2-04, K26), and is told in the history.
+    /// </summary>
+    private async Task<PostingFailure?> KeepPricesAsync(
+        InventoryDbContext db, Guid orderId, List<AgreedPrice> prices, bool mayChangePrice, CancellationToken cancellationToken)
     {
         if (prices.Count == 0)
         {
-            return;
+            return null;
         }
 
         var lines = await db.OrderLines.Where(l => l.OrderId == orderId).ToDictionaryAsync(l => l.ProductId, cancellationToken);
@@ -374,10 +395,24 @@ internal sealed partial class CustomerOrderService
                 db.OrderLines.Add(line);
             }
 
+            if (Overwrites(line, price.UnitId, price.Price))
+            {
+                if (!mayChangePrice)
+                {
+                    return new PostingFailure(PostingFailureCode.Forbidden, PriceChangeForbiddenMessage, price.Index, PostingFailure.LineField(price.Index, "unitPrice"));
+                }
+
+                db.OrderEvents.Add(OrderHistory.Entry(
+                    await company.GetCompanyIdAsync(cancellationToken), orderId, OrderEventKind.HeaderChanged, user.UserId, clock.GetUtcNow(), price.ProductId,
+                    note: PriceNote(PriceOf(line), price.Price)));
+            }
+
             line.EnteredQuantity = line.EnteredUnitId == price.UnitId ? line.EnteredQuantity : null;
             line.EnteredUnitId = price.UnitId;
             SetPrice(line, price.Price);
         }
+
+        return null;
     }
 
     private static IEnumerable<object?> HashOf(IReadOnlyList<OperationLine>? lines) =>
