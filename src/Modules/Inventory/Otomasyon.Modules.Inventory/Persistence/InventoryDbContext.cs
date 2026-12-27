@@ -200,6 +200,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
         });
 
         PutawayModel.Configure(builder);
+        PickingModel.Configure(builder);
+        SaleModel.Configure(builder);
 
         builder.Entity<CountSession>(count =>
         {
@@ -422,6 +424,16 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             if (entry.Entity is CustomerOrderEvent && entry.State is EntityState.Modified or EntityState.Deleted)
             {
                 throw new InvalidOperationException("The history of an order cannot be changed or deleted.");
+            }
+
+            if (entry.Entity is DeliveryNote && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new InvalidOperationException("A delivery slip cannot be changed or deleted; undoing its movement marks it cancelled.");
+            }
+
+            if (entry.Entity is SalePriceCorrection && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new InvalidOperationException("A sale price correction cannot be changed or deleted; write a new one instead.");
             }
         }
     }
