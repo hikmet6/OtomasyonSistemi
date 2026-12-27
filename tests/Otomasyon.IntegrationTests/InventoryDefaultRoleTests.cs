@@ -59,6 +59,10 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         var definition = Assert.Single(definitions);
         Assert.Equal([StartingRoles.BranchManager, StartingRoles.Sales], definition.DefaultRoles!);
         Assert.Equal(1, factory.Services.GetServices<PermissionDefinition>().Count(d => d.Key == InventoryPermissions.CostView && d.DefaultRoles is not { Count: > 0 }));
+        // T2-04, K26: changing a written price is one more permission, the branch manager's.
+        var change = Assert.Single(factory.Services.GetServices<PermissionDefinition>(), d => d.Key == InventoryPermissions.PriceChange);
+        Assert.Equal(("Stok", "Satış Fiyatı", "Değiştir"), (change.Module, change.Feature, change.Action));
+        Assert.Equal([StartingRoles.BranchManager], change.DefaultRoles!);
     }
 
     /// <summary>The starting roles of the issue 11 keys (brief, "İzin anahtarları"): every key once, under module "Stok".</summary>

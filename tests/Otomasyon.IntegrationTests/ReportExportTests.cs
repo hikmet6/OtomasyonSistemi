@@ -326,7 +326,7 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
         public IEnumerable<object?> Values(string header) => Rows.Select(r => r[Headers.IndexOf(header)]);
     }
 
-    private static async Task<(List<string[]> Rows, string? Name)> FileAsync(HttpClient client, string key, string query)
+    internal static async Task<(List<string[]> Rows, string? Name)> FileAsync(HttpClient client, string key, string query)
     {
         using var response = await client.GetAsync($"/api/excel/exports/{key}?{query}", Ct);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{key}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
@@ -340,7 +340,7 @@ public sealed class ReportExportTests(OtomasyonApiFactory factory) : IClassFixtu
         return index;
     }
 
-    private static IEnumerable<string> Column(List<string[]> rows, string header)
+    internal static IEnumerable<string> Column(List<string[]> rows, string header)
     {
         var index = Index(rows, header);
         return [.. rows.Skip(1).Select(r => r[index])];

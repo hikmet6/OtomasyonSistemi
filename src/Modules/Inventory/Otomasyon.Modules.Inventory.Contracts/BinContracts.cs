@@ -172,6 +172,12 @@ public static class InventoryPermissions
     /// <summary>The sale price (list price and line price); the same key the catalog checks for the list price.</summary>
     public const string PriceView = "Inventory.Price.View";
 
+    /// <summary>
+    /// T2-04, K26 (owner answer S29): changes or removes a sale price that was already written, on an open order and on a
+    /// written sale; <see cref="PriceView"/> is needed too. Filling an empty price needs only the view permission.
+    /// </summary>
+    public const string PriceChange = "Inventory.Price.Change";
+
     /// <summary>Stok Giriş › Alış girişi (Receipt, with a supplier).</summary>
     public const string StockEntryCreate = "Inventory.StockEntry.Create";
 

@@ -1,0 +1,53 @@
+namespace Otomasyon.Modules.Inventory.Contracts;
+
+/// <summary>
+/// One write of a written sale's price (Fiyat düzeltmesi, T2-04 K25), per base unit: the price written, the one it replaced
+/// (empty when there was none or the lines had different ones), why, and who wrote it when. Only added, never changed.
+/// </summary>
+public sealed record SalePriceChange(
+    int Sequence,
+    decimal UnitPrice,
+    string Currency,
+    decimal? Rate,
+    decimal? PreviousUnitPrice,
+    string? PreviousCurrency,
+    decimal? PreviousRate,
+    string? Note,
+    DateTimeOffset CreatedAt,
+    string? CreatedByName);
+
+/// <summary>
+/// A price the ledger lines of a sale were written with, per the unit they were entered in, and how much (in base units) was
+/// sold at it. More than one of them means one form named the product at different prices.
+/// </summary>
+public sealed record SaleWrittenPrice(decimal? UnitPrice, string? Currency, decimal? Rate, string UnitName, decimal Quantity);
+
+/// <summary>
+/// The sale price of a product of a sale or a delivery as it stands (<c>GET /api/stock/movements/{id}/sale-price/{productId}</c>),
+/// per base unit: the latest correction, else the price it was written with (empty when none was entered or the lines differ,
+/// <see cref="Written"/> then names them). <see cref="Sequence"/> is the number of corrections; a write sends it back, so two
+/// writes from the same price end in one change and one conflict. <see cref="CanWrite"/>: the caller may write now.
+/// <see cref="Units"/> are the units a price may be written per, the base unit first.
+/// </summary>
+public sealed record SalePriceDetail(
+    Guid MovementId,
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    decimal Quantity,
+    string BaseUnitName,
+    decimal? UnitPrice,
+    string? Currency,
+    decimal? Rate,
+    int Sequence,
+    bool CanWrite,
+    IReadOnlyList<SaleWrittenPrice> Written,
+    IReadOnlyList<SalePriceChange> History,
+    IReadOnlyList<ProductFormUnit> Units);
+
+/// <summary>
+/// Writes the sale price of a product of a written sale, per <see cref="UnitId"/> (the base unit when empty); never empty (0 is
+/// a price). It is kept per base unit. <see cref="Sequence"/> is the one the caller read.
+/// </summary>
+public sealed record SetSalePriceRequest(
+    int Sequence, decimal? UnitPrice, Guid? UnitId = null, string? Currency = null, decimal? Rate = null, string? Note = null);

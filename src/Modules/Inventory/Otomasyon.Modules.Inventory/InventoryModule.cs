@@ -41,6 +41,7 @@ public static class InventoryModule
         services.AddScoped<Operations.CustomerOrderService>();
         services.AddScoped<Counts.CountService>();
         services.AddScoped<Costs.CostService>();
+        services.AddScoped<Operations.SalePriceService>();
         services.AddScoped<Receiving.ReceiptService>();
         services.AddScoped<StockPicker>();
         services.AddScoped<IStockPosting, StockPosting>();
@@ -73,6 +74,11 @@ public static class InventoryModule
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.PriceView, "Stok", "Satış Fiyatı", "Görüntüle",
             "Stok kartlarının liste fiyatını görür; izin yoksa fiyat boş döner", [StartingRoles.BranchManager, StartingRoles.Sales]));
+        // T2-04, K26 (owner answer S29): an empty price is filled with Price.View; changing a written one is this.
+        services.AddSingleton(new PermissionDefinition(
+            InventoryPermissions.PriceChange, "Stok", "Satış Fiyatı", "Değiştir",
+            "Açık siparişte ve yazılmış satışta girilmiş satış fiyatını değiştirir (her değişiklik kim, ne zaman ve eski değerle saklanır); Görüntüle izni de gerekir",
+            [StartingRoles.BranchManager]));
         // Owner ruling S6: no starting role sees the purchase cost; the administrator has it like every permission.
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.CostView, "Stok", "Alış Maliyeti", "Görüntüle",
@@ -178,6 +184,7 @@ public static class InventoryModule
         Operations.MovementReversalEndpoints.Map(api);
         Counts.CountEndpoints.Map(api);
         Costs.CostEndpoints.Map(api);
+        Operations.SalePriceEndpoints.Map(api);
         Receiving.ReceiptEndpoints.Map(api);
         Putaway.PutawayEndpoints.Map(api);
         DeliveryNoteEndpoints.Map(api);

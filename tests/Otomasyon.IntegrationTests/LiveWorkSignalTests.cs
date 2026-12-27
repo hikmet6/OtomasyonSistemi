@@ -87,6 +87,23 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task A_corrected_sale_price_sends_stock_with_its_card_and_location_and_no_price()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 2);
+        var sale = await world.SellAsync(product.Id, "A-01", 1, (await world.Admin.CreatePartyAsync(isSupplier: false)).Id);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Stock && s.ProductIds.Contains(product.Id) && s.BranchIds.Contains(world.Branch.Id), async () =>
+        {
+            using var written = await world.Admin.PostAsJsonAsync(
+                $"/api/stock/movements/{sale.MovementId}/sale-price/{product.Id}", new SetSalePriceRequest(0, 5m), Ct);
+            Assert.Equal(HttpStatusCode.OK, written.StatusCode);
+        });
+    }
+
+    [Fact]
     public async Task Every_step_of_a_count_sends_counts_with_the_count()
     {
         var (world, admin) = await WorldAsync("A-01", "A-02", "A-03");

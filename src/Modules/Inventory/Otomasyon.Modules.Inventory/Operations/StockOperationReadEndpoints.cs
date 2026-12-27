@@ -47,17 +47,21 @@ internal static class StockOperationReadEndpoints
     /// The newest priced line of a sale or a delivery of the product to the customer, leaving out a movement that was
     /// reversed and one made at a location the caller may not see (review 11, M3: the brief scopes every read to the
     /// caller's locations). The price is per the unit the line was entered in; the quantity adds up the movement's lines
-    /// of that price and unit (the smart pick may split one form line) in base units and turns them into that unit.
+    /// of that price and unit (the smart pick may split one form line) in base units and turns them into that unit. A sale
+    /// whose price was written or corrected later (T2-04, K25) answers with the price that stands, for all its lines of the
+    /// product: per the unit they were entered in, per base unit when they were entered in different ones.
     /// </summary>
     private static async Task<IResult> LastSalePriceAsync(
         Guid partyId, Guid productId, InventoryDbContext db, IProductCatalog catalog, BinAccess access, CancellationToken cancellationToken)
     {
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
+        var corrections = db.SalePriceCorrections.AsNoTracking();
         var last = await (
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
             join b in db.Bins on l.FromBinId equals b.Id
-            where m.PartyId == partyId && l.ProductId == productId && l.UnitPrice != null
+            where m.PartyId == partyId && l.ProductId == productId
+                && (l.UnitPrice != null || corrections.Any(c => c.MovementId == m.Id && c.ProductId == productId))
                 && (m.Kind == MovementKind.Sale || m.Kind == MovementKind.Deliver)
                 && visible.Contains(b.BranchId)
                 && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)
@@ -69,17 +73,25 @@ internal static class StockOperationReadEndpoints
             return Results.Ok(new LastSalePriceResult(null));
         }
 
-        var baseQuantity = await db.StockMovementLines.AsNoTracking()
-            .Where(l => l.MovementId == last.MovementId && l.ProductId == productId && l.UnitPrice == last.UnitPrice
-                && l.PriceCurrency == last.PriceCurrency && l.EnteredUnitId == last.EnteredUnitId)
-            .SumAsync(l => l.Quantity, cancellationToken);
+        var corrected = await corrections
+            .Where(c => c.MovementId == last.MovementId && c.ProductId == productId)
+            .OrderByDescending(c => c.Sequence)
+            .FirstOrDefaultAsync(cancellationToken);
+        var lines = await db.StockMovementLines.AsNoTracking()
+            .Where(l => l.MovementId == last.MovementId && l.ProductId == productId
+                && (corrected != null || (l.UnitPrice == last.UnitPrice && l.PriceCurrency == last.PriceCurrency && l.EnteredUnitId == last.EnteredUnitId)))
+            .Select(l => new { l.Quantity, l.EnteredUnitId })
+            .ToListAsync(cancellationToken);
         var baseUnitId = (await catalog.FindAsync(productId, cancellationToken))?.BaseUnitId;
-        var unitId = last.EnteredUnitId ?? baseUnitId;
-        var factor = last.EnteredUnitId is { } entered && entered != baseUnitId
+        var unitId = lines.Select(l => l.EnteredUnitId ?? baseUnitId).Distinct().ToList() is [var one] ? one : baseUnitId;
+        var factor = unitId is { } entered && entered != baseUnitId
             ? await catalog.GetUnitFactorAsync(productId, entered, cancellationToken) ?? 1m
             : 1m;
-        return Results.Ok(new LastSalePriceResult(new LastSalePrice(
-            last.UnitPrice!.Value, last.PriceCurrency ?? CurrencyRules.Default, last.PriceRate, unitId, IstanbulDate.Of(last.CreatedAt),
-            Math.Round(baseQuantity / factor, 3))));
+        var quantity = Math.Round(lines.Sum(l => l.Quantity) / factor, 3);
+        var date = IstanbulDate.Of(last.CreatedAt);
+        return Results.Ok(new LastSalePriceResult(corrected is null
+            ? new LastSalePrice(last.UnitPrice!.Value, last.PriceCurrency ?? CurrencyRules.Default, last.PriceRate, unitId, date, quantity)
+            : new LastSalePrice(
+                Math.Round(corrected.UnitPrice * factor, 4, MidpointRounding.AwayFromZero), corrected.Currency, corrected.Rate, unitId, date, quantity)));
     }
 }

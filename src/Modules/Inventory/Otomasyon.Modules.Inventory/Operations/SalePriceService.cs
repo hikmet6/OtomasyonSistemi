@@ -1,0 +1,215 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.SharedKernel;
+
+namespace Otomasyon.Modules.Inventory.Operations;
+
+/// <summary>What a price write changed, for the live signal: the card and the location of the sale.</summary>
+internal sealed record SalePriceWritten(SalePriceDetail Detail, Guid BranchId);
+
+/// <summary>
+/// The price of a written sale or delivery (T2-04, K25, owner answer S29), per movement and product. The ledger never changes;
+/// a write adds a correction with the next sequence, and the price that stands is the latest one. The caller must see (read)
+/// or operate at (write) the location of the movement.
+/// </summary>
+internal sealed class SalePriceService(
+    InventoryDbContext db,
+    BinAccess access,
+    StockOperations operations,
+    IProductCatalog catalog,
+    ICurrentUser user,
+    IUserDirectory users,
+    ICompanyDirectory company,
+    TimeProvider clock)
+{
+    /// <summary>A sale the caller asked about: its movement, the lines of the product and the price that stands.</summary>
+    private sealed record Sale(Guid MovementId, Guid ProductId, Guid BranchId, bool Reversed, IReadOnlyList<Line> Lines, SaleProductPrice Price);
+
+    private sealed record Line(decimal Quantity, decimal? EnteredQuantity, Guid? EnteredUnitId, decimal? UnitPrice, string? Currency, decimal? Rate);
+
+    public async Task<(SalePriceDetail? Value, OperationProblem? Problem)> ReadAsync(Guid movementId, Guid productId, CancellationToken cancellationToken)
+    {
+        var (sale, problem) = await FindAsync(movementId, productId, access.CanViewAsync, cancellationToken);
+        return problem is not null ? (null, problem) : (await DetailAsync(sale!, cancellationToken), null);
+    }
+
+    /// <summary>
+    /// Writes the price: (1) never empty, by the currency rules; (2) the sale (404) where the caller operates (403), not
+    /// reversed (400); (3) a unit of the card, the price turned into one per base unit; (4) the sequence the caller read must
+    /// still stand (409); (5) the permission for an empty or a written price (403); (6) the correction added, the unique
+    /// sequence turning a concurrent write of the same sequence into a conflict.
+    /// </summary>
+    public async Task<(SalePriceWritten? Value, OperationProblem? Problem)> WriteAsync(
+        Guid movementId, Guid productId, SetSalePriceRequest request, CancellationToken cancellationToken)
+    {
+        if (request.UnitPrice is not { } unitPrice)
+        {
+            return (null, OperationProblem.Invalid("unitPrice", SalePriceRules.RequiredMessage));
+        }
+
+        if (CurrencyRules.Check(unitPrice, request.Currency, request.Rate) is { } wrong)
+        {
+            return (null, OperationProblem.Invalid(wrong.Field, wrong.Message));
+        }
+
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        if (note?.Length > SalePriceRules.NoteLength)
+        {
+            return (null, OperationProblem.Invalid("note", $"Not en çok {SalePriceRules.NoteLength} karakter olabilir."));
+        }
+
+        var (sale, problem) = await FindAsync(movementId, productId, access.CanOperateAsync, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
+        if (sale!.Reversed)
+        {
+            return (null, OperationProblem.Invalid("movementId", SalePriceRules.ReversedMessage));
+        }
+
+        var units = await catalog.GetUnitsAsync(productId, cancellationToken);
+        var factor = request.UnitId is { } unitId ? units.FirstOrDefault(u => u.UnitId == unitId)?.Factor : 1m;
+        if (factor is not { } perUnit)
+        {
+            return (null, OperationProblem.Invalid("unitId", "Bu birim stok kartında yok."));
+        }
+
+        var current = sale.Price.Current;
+        if (current.Sequence != request.Sequence)
+        {
+            return (null, new OperationProblem(StatusCodes.Status409Conflict, SalePriceRules.StaleMessage, "sequence"));
+        }
+
+        if (!await MayWriteAsync(sale.Price))
+        {
+            return (null, new OperationProblem(StatusCodes.Status403Forbidden, SalePriceRules.ChangeForbiddenMessage));
+        }
+
+        var had = current.UnitPrice is not null;
+        db.SalePriceCorrections.Add(new SalePriceCorrection
+        {
+            Id = Guid.CreateVersion7(),
+            CompanyId = await company.GetCompanyIdAsync(cancellationToken),
+            MovementId = movementId,
+            ProductId = productId,
+            Sequence = current.Sequence + 1,
+            UnitPrice = SalePriceRules.ToBase(unitPrice, perUnit),
+            Currency = CurrencyRules.Normalize(request.Currency),
+            Rate = request.Rate,
+            PreviousUnitPrice = current.UnitPrice,
+            PreviousCurrency = had ? current.Currency ?? CurrencyRules.Default : null,
+            PreviousRate = had ? current.Rate : null,
+            EnteredFactor = SplitFactor(sale.Lines, units),
+            Note = note,
+            CreatedAt = clock.GetUtcNow(),
+            CreatedBy = user.UserId,
+        });
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, SaleModel.PriceSequenceIndex))
+        {
+            db.ChangeTracker.Clear();
+            return (null, new OperationProblem(StatusCodes.Status409Conflict, SalePriceRules.StaleMessage, "sequence"));
+        }
+
+        db.ChangeTracker.Clear();
+        (sale, problem) = await FindAsync(movementId, productId, access.CanOperateAsync, cancellationToken);
+        return problem is not null ? (null, problem) : (new SalePriceWritten(await DetailAsync(sale!, cancellationToken), sale!.BranchId), null);
+    }
+
+    /// <summary>
+    /// The unit of the lines the ledger split over balances: they name it but not how many of it, so the reports need its
+    /// size. The base unit needs none, and neither do lines that say their entered quantity.
+    /// </summary>
+    private static decimal? SplitFactor(IEnumerable<Line> lines, IReadOnlyList<ProductUnitInfo> units)
+    {
+        var factors = lines.Where(l => l.EnteredUnitId is not null && l.EnteredQuantity is null or 0m)
+            .Select(l => units.FirstOrDefault(u => u.UnitId == l.EnteredUnitId && !u.IsBase)?.Factor)
+            .OfType<decimal>()
+            .Distinct()
+            .ToList();
+        return factors is [var only] ? only : null;
+    }
+
+    private async Task<(Sale? Sale, OperationProblem? Problem)> FindAsync(
+        Guid movementId, Guid productId, Func<Guid, CancellationToken, Task<bool>> allowed, CancellationToken cancellationToken)
+    {
+        var movement = await db.StockMovements.AsNoTracking()
+            .Where(m => m.Id == movementId)
+            .Select(m => new { m.Kind, m.BranchId, Reversed = db.StockMovements.Any(r => r.ReversesMovementId == m.Id) })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (movement is null)
+        {
+            return (null, new OperationProblem(StatusCodes.Status404NotFound, SalePriceRules.NotFoundMessage));
+        }
+
+        if (movement.BranchId is not { } branchId || !await allowed(branchId, cancellationToken))
+        {
+            return (null, new OperationProblem(StatusCodes.Status403Forbidden, SalePriceRules.NoAccessMessage));
+        }
+
+        if (!SalePriceRules.Corrects(movement.Kind))
+        {
+            return (null, OperationProblem.Invalid("movementId", SalePriceRules.NotASaleMessage));
+        }
+
+        var lines = await db.StockMovementLines.AsNoTracking()
+            .Where(l => l.MovementId == movementId && l.ProductId == productId)
+            .OrderBy(l => l.LineNo)
+            .Select(l => new Line(l.Quantity, l.EnteredQuantity, l.EnteredUnitId, l.UnitPrice, l.PriceCurrency, l.PriceRate))
+            .ToListAsync(cancellationToken);
+        if (lines.Count == 0)
+        {
+            return (null, new OperationProblem(StatusCodes.Status404NotFound, SalePriceRules.NotFoundMessage));
+        }
+
+        var prices = await SalePriceReader.ReadAsync(db, catalog, [movementId], cancellationToken);
+        return (new Sale(movementId, productId, branchId, movement.Reversed, lines, prices.Of(movementId, productId)), null);
+    }
+
+    private async Task<bool> MayWriteAsync(SaleProductPrice price) =>
+        SalePriceRules.MayWrite(price.HasPrice, await operations.MayAsync(InventoryPermissions.PriceView), await operations.MayAsync(InventoryPermissions.PriceChange));
+
+    private async Task<SalePriceDetail> DetailAsync(Sale sale, CancellationToken cancellationToken)
+    {
+        var product = await catalog.FindAsync(sale.ProductId, cancellationToken);
+        var units = await catalog.GetUnitsAsync(sale.ProductId, cancellationToken);
+        var baseUnit = units.FirstOrDefault(u => u.IsBase);
+        var unitNames = await catalog.GetUnitNamesAsync([.. sale.Lines.Select(l => l.EnteredUnitId).OfType<Guid>().Distinct()], cancellationToken);
+        var names = await users.FindManyAsync([.. sale.Price.Corrections.Select(c => c.CreatedBy).OfType<Guid>().Distinct()], cancellationToken);
+        var current = sale.Price.Current;
+        return new SalePriceDetail(
+            sale.MovementId,
+            sale.ProductId,
+            product?.InternalCode ?? string.Empty,
+            product?.Designation ?? string.Empty,
+            sale.Lines.Sum(l => l.Quantity),
+            baseUnit?.Name ?? string.Empty,
+            current.UnitPrice,
+            current.UnitPrice is null ? null : current.Currency ?? CurrencyRules.Default,
+            current.Rate,
+            current.Sequence,
+            !sale.Reversed && await MayWriteAsync(sale.Price) && await access.CanOperateAsync(sale.BranchId, cancellationToken),
+            [.. sale.Lines
+                .GroupBy(l => (l.UnitPrice, l.Currency, l.Rate, Unit: l.EnteredUnitId ?? baseUnit?.UnitId))
+                .Select(g => new SaleWrittenPrice(
+                    g.Key.UnitPrice,
+                    g.Key.UnitPrice is null ? null : g.Key.Currency ?? CurrencyRules.Default,
+                    g.Key.Rate,
+                    g.Key.Unit is { } unit ? unitNames.GetValueOrDefault(unit) ?? baseUnit?.Name ?? string.Empty : string.Empty,
+                    g.Sum(l => l.Quantity)))],
+            [.. sale.Price.Corrections.OrderByDescending(c => c.Sequence).Select(c => new SalePriceChange(
+                c.Sequence, c.UnitPrice, c.Currency, c.Rate, c.PreviousUnitPrice, c.PreviousCurrency, c.PreviousRate, c.Note, c.CreatedAt,
+                c.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null))],
+            [.. units.OrderByDescending(u => u.IsBase).ThenBy(u => u.Factor).Select(u => new ProductFormUnit(u.UnitId, u.Name, u.Factor))]);
+    }
+}

@@ -1,9 +1,11 @@
+using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Reporting.Persistence;
@@ -162,10 +164,10 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
     }
 
     [Fact]
-    public async Task The_movement_lines_view_corrects_the_price_of_exactly_the_purchase_kinds()
+    public async Task The_movement_lines_view_corrects_the_price_of_exactly_the_purchase_kinds_and_the_sales_to_a_customer()
     {
-        // The view keeps its own copy of MovementTexts.PriceIsPurchase (K13, review T2-01 engine M-4): a new purchase kind
-        // must reach the SQL too.
+        // The view keeps its own copy of MovementTexts.PriceIsPurchase (K13, review T2-01 engine M-4) and of
+        // SalePriceRules.Corrects (T2-04, K25): a new kind must reach the SQL too.
         using var client = factory.CreateClient();
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
@@ -174,10 +176,40 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
             .SingleAsync(Ct);
         var purchase = Enum.GetValues<MovementKind>().Where(MovementTexts.PriceIsPurchase).Select(k => (int)k).Order().ToList();
 
-        var lists = System.Text.RegularExpressions.Regex.Matches(definition, @"m\.\[Kind\] IN \(([0-9, ]+)\)");
+        var sale = Enum.GetValues<MovementKind>().Where(SalePriceRules.Corrects).Select(k => (int)k).Order().ToList();
 
-        Assert.Equal(3, lists.Count);
-        Assert.All(lists, list => Assert.Equal(purchase, list.Groups[1].Value.Split(',').Select(k => int.Parse(k.Trim(), System.Globalization.CultureInfo.InvariantCulture)).Order()));
+        var lists = System.Text.RegularExpressions.Regex.Matches(definition, @"m\.\[Kind\] IN \(([0-9, ]+)\)")
+            .Select(list => list.Groups[1].Value.Split(',').Select(k => int.Parse(k.Trim(), System.Globalization.CultureInfo.InvariantCulture)).Order().ToList())
+            .ToList();
+
+        Assert.Equal(3, lists.Count(list => list.SequenceEqual(purchase)));
+        Assert.Equal(1, lists.Count(list => list.SequenceEqual(sale)));
+        Assert.Equal(4, lists.Count);
+        // The report shows a sale price on exactly these kinds and on an internal use, which has no correction.
+        Assert.Equal(sale, Enum.GetValues<MovementKind>().Where(MovementTexts.PriceIsSale).Except([MovementKind.InternalUse]).Select(k => (int)k).Order());
+    }
+
+    [Fact]
+    public async Task The_sale_price_view_goes_back_to_the_written_price_and_up_again()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "AA01", 5);
+        var sale = await world.SellAsync(product.Id, "AA01", 1, (await world.Admin.CreatePartyAsync(isSupplier: false)).Id, 20m);
+        using var corrected = await world.Admin.PostAsJsonAsync(
+            $"/api/stock/movements/{sale.MovementId}/sale-price/{product.Id}", new SetSalePriceRequest(0, 21), Ct);
+        Assert.Equal(System.Net.HttpStatusCode.OK, corrected.StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        Task<decimal?> Price() => db.MovementLines.Where(l => l.MovementId == sale.MovementId).Select(l => l.UnitPrice).SingleAsync(Ct);
+
+        var up = await Price();
+        await migrator.MigrateAsync(db.Database.GetMigrations().Single(m => m.EndsWith("_AddCustomerOrderViews", StringComparison.Ordinal)), Ct);
+        var down = await Price();
+        await migrator.MigrateAsync(cancellationToken: Ct);
+
+        Assert.Equal((21m, 20m, 21m), (up, down, await Price()));
     }
 
     [Fact]
