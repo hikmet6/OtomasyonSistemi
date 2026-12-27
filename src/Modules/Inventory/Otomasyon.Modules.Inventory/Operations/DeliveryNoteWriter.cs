@@ -1,0 +1,36 @@
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
+
+namespace Otomasyon.Modules.Inventory.Operations;
+
+/// <summary>
+/// The document step that writes the slip of a delivery or a counter sale with its movement (T2-04, K13): both stand or
+/// neither does. The code is drawn once, when the posting is about to write, so a deadlock retry keeps it; an attempt that
+/// fails afterwards leaves a gap in the series (it is no legal document).
+/// </summary>
+internal static class DeliveryNoteWriter
+{
+    public static PostingDocumentHeader Step(
+        Guid companyId, Guid branchId, Guid partyId, Guid? orderId, string? receivedBy, Guid? userId, TimeProvider clock)
+    {
+        string? code = null;
+        return PostingDocumentHeader.ForMovement(async (db, movementId, cancellationToken) =>
+        {
+            code ??= await db.NextDeliveryNoteCodeAsync(cancellationToken);
+            db.DeliveryNotes.Add(new DeliveryNote
+            {
+                Id = Guid.CreateVersion7(),
+                CompanyId = companyId,
+                Code = code,
+                BranchId = branchId,
+                PartyId = partyId,
+                OrderId = orderId,
+                MovementId = movementId,
+                ReceivedBy = DeliveryNoteRules.ReceivedBy(receivedBy),
+                CreatedAt = clock.GetUtcNow(),
+                CreatedBy = userId,
+            });
+            return null;
+        });
+    }
+}

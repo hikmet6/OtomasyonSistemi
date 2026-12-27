@@ -76,7 +76,8 @@ internal sealed partial class StockOperations(
     ICurrentUser user,
     IHttpContextAccessor http,
     IAuthorizationService authorization,
-    ICompanyDirectory company)
+    ICompanyDirectory company,
+    TimeProvider clock)
 {
     public const string NotCustomerMessage = "Müşteri olarak işaretli bir cari seçin.";
 
@@ -120,7 +121,31 @@ internal sealed partial class StockOperations(
     public async Task<OperationOutcome> PostAsync(PreparedOperation prepared, CancellationToken cancellationToken)
     {
         var outcome = await posting.PostAsync(prepared.Request, prepared.Actor, cancellationToken);
-        return outcome.Posted is { } posted ? ToResult(posted) : FromFailure(outcome.Failure!);
+        if (outcome.Posted is not { } posted)
+        {
+            return FromFailure(outcome.Failure!);
+        }
+
+        var result = ToResult(posted);
+        if (!SalePriceRules.Corrects(prepared.Request.Kind))
+        {
+            return result;
+        }
+
+        // Read back rather than remembered: the same form sent again did not run the step and names the first slip.
+        var note = await db.DeliveryNotes.AsNoTracking().Where(n => n.MovementId == posted.MovementId)
+            .Select(n => new { n.Id, n.Code }).SingleOrDefaultAsync(cancellationToken);
+        return note is null ? result : result with { DeliveryNoteId = note.Id, DeliveryNoteCode = note.Code };
+    }
+
+    /// <summary>
+    /// What a form carries that its movement does not keep, as one text for the key's hash. A single part reads as it always
+    /// did, so the forms written before there were several still match.
+    /// </summary>
+    public static string? Fingerprint(params string?[] parts)
+    {
+        var present = parts.Where(p => p is not null).ToList();
+        return present.Count == 0 ? null : string.Join(';', present);
     }
 
     /// <summary>
@@ -138,6 +163,14 @@ internal sealed partial class StockOperations(
         if (OperationRules.Check(spec, request) is { } shape)
         {
             return (null, OperationProblem.Invalid(shape));
+        }
+
+        // Deliver comes only from the order's own endpoint; a slip says who took the goods, nothing else does (T2-04, K15).
+        var hasSlip = SalePriceRules.Corrects(spec.Kind);
+        var receivedBy = DeliveryNoteRules.ReceivedBy(request.ReceivedBy);
+        if ((receivedBy is not null && !hasSlip ? DeliveryNoteRules.NotASaleMessage : DeliveryNoteRules.CheckReceivedBy(receivedBy)) is { } receiver)
+        {
+            return (null, OperationProblem.Invalid("receivedBy", receiver));
         }
 
         string? reasonText = null;
@@ -259,8 +292,15 @@ internal sealed partial class StockOperations(
             document,
             request.Note,
             // The reason counts by its id: its text is what the key recorded on a replay (R1), so another reason under the
-            // key still differs.
-            Fingerprint: request.ReasonId is { } chosen ? "reason:" + chosen.ToString("N") : null,
+            // key still differs. Who took the goods stands on the slip only.
+            Fingerprint: Fingerprint(
+                request.ReasonId is { } chosen ? "reason:" + chosen.ToString("N") : null,
+                receivedBy is null ? null : "receivedBy:" + receivedBy),
+            NewDocument: hasSlip
+                ? DeliveryNoteWriter.Step(
+                    await company.GetCompanyIdAsync(cancellationToken), branch.Id, request.PartyId!.Value, document.IsNone ? null : document.Id,
+                    receivedBy, user.UserId, clock)
+                : null,
             OverrideAllocation: request.OverrideAllocation);
         var mayOverride = request.OverrideAllocation && await MayAsync(InventoryPermissions.AllocationOverride);
         return (new PreparedOperation(postingRequest, new PostingActor(user.UserId ?? Guid.Empty, mayRecordPrice, mayRecordCost, mayOverride), branch.Id), null);

@@ -1,0 +1,62 @@
+namespace Otomasyon.Modules.Inventory.Contracts;
+
+/// <summary>Permission keys of the delivery slips (Stok › Teslim Fişi).</summary>
+public static class DeliveryNotePermissions
+{
+    /// <summary>The slips and their detail at the locations the user may see, and printing them.</summary>
+    public const string View = "Inventory.DeliveryNotes.View";
+
+    /// <summary>The slips as Excel; with <see cref="View"/>.</summary>
+    public const string Export = "Inventory.DeliveryNotes.Export";
+}
+
+/// <summary>
+/// A delivery slip (Teslim fişi, <c>TF-000001</c>; T2-04, K13) in a list: over one delivery of an order or one sale at the
+/// counter (<see cref="OrderId"/> empty). <see cref="IsCancelled"/>: its movement was reversed; the slip and its number stay.
+/// </summary>
+public sealed record DeliveryNoteItem(
+    Guid Id,
+    string Code,
+    Guid BranchId,
+    string BranchCode,
+    Guid PartyId,
+    string PartyCode,
+    string PartyName,
+    Guid? OrderId,
+    string? OrderCode,
+    Guid MovementId,
+    string? ReceivedBy,
+    DateTimeOffset CreatedAt,
+    string? CreatedByName,
+    bool IsCancelled,
+    int ProductCount);
+
+public sealed record DeliveryNoteList(int Total, IReadOnlyList<DeliveryNoteItem> Items);
+
+/// <summary>
+/// A product of a slip, read from the ledger: the quantity in base units and, when every line was entered in one other unit,
+/// in that unit. The price is the sale price that stands (K25), per base unit, and only there for a user who may see prices.
+/// </summary>
+public sealed record DeliveryNoteLine(
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    string Name,
+    string BrandName,
+    decimal Quantity,
+    string BaseUnitName,
+    decimal? EnteredQuantity,
+    string? EnteredUnitName)
+{
+    public decimal? UnitPrice { get; init; }
+
+    public string? Currency { get; init; }
+
+    public decimal? Rate { get; init; }
+
+    /// <summary>The product was sold at more than one price in this slip and none has replaced them.</summary>
+    public bool HasMixedPrices { get; init; }
+}
+
+/// <summary>A slip with its products; <see cref="CancelledAt"/> is when its movement was reversed.</summary>
+public sealed record DeliveryNoteDetail(DeliveryNoteItem Header, string BranchName, DateTimeOffset? CancelledAt, IReadOnlyList<DeliveryNoteLine> Lines);

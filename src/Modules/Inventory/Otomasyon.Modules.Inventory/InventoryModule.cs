@@ -7,6 +7,7 @@ using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Putaway;
 using Otomasyon.Modules.Inventory.Stock;
@@ -50,6 +51,7 @@ public static class InventoryModule
         services.AddScoped<IBranchCreatedHandler>(provider => provider.GetRequiredService<BinAreaProvisioner>());
         services.AddScoped<IBinUsage, BinUsage>();
         services.AddPutaway();
+        services.AddDeliveryNotes();
 
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.BinsView, "Stok", "Raflar", "Görüntüle",
@@ -178,6 +180,7 @@ public static class InventoryModule
         Costs.CostEndpoints.Map(api);
         Receiving.ReceiptEndpoints.Map(api);
         Putaway.PutawayEndpoints.Map(api);
+        DeliveryNoteEndpoints.Map(api);
 
         // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).
         if (api.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())

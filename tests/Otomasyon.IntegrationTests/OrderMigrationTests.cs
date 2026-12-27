@@ -181,6 +181,9 @@ public sealed class OrderMigrationTests(OtomasyonApiFactory factory) : IClassFix
         await using var scope = factory.Services.CreateAsyncScope();
         var inventory = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         var reporting = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        // Deliveries write a slip since T2-04 and a database of before then has none, so the later migration may go down.
+        await inventory.Database.ExecuteSqlRawAsync(
+            "DISABLE TRIGGER ALL ON inventory.DeliveryNotes; DELETE FROM inventory.DeliveryNotes; ENABLE TRIGGER ALL ON inventory.DeliveryNotes;", Ct);
         await reporting.GetService<IMigrator>().MigrateAsync(Ending(reporting, "_AddPutawayDocumentView"), Ct);
         await inventory.GetService<IMigrator>().MigrateAsync(Ending(inventory, "_AddPutaway"), Ct);
     }

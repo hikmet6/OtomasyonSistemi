@@ -39,6 +39,7 @@ internal sealed partial class CustomerOrderService(
     ICompanyDirectory company,
     BinAccess access,
     IUserDirectory users,
+    DeliveryNoteService notes,
     ICurrentUser user,
     TimeProvider clock)
 {

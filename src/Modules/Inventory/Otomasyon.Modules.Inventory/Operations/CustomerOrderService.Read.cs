@@ -240,6 +240,7 @@ internal sealed partial class CustomerOrderService
                     e.Kind, e.CreatedAt, e.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null,
                     e.ProductId, product?.InternalCode, product?.Designation, e.PreviousQuantity, e.Quantity, e.MovementId, e.Note);
             })],
+            DeliveryNotes = await notes.OfOrderAsync(order.Id, cancellationToken),
         };
     }
 

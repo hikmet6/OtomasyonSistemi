@@ -46,7 +46,10 @@ internal sealed partial class CustomerOrderService
             [.. wanted.Select(l => l is null ? null! : new OperationLine(l.ProductId, l.Quantity, UnitPrice: l.UnitPrice, Currency: l.Currency, Rate: l.Rate))],
             reservation!.BranchId,
             reservation.PartyId,
-            Note: request.Note);
+            Note: request.Note)
+        {
+            ReceivedBy = request.ReceivedBy,
+        };
         return await PostAsync(reservation, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken);
     }
 
@@ -216,7 +219,10 @@ internal sealed partial class CustomerOrderService
         }
 
         var posting = wholeRest
-            ? prepared.Value! with { Request = prepared.Value!.Request with { Fingerprint = WholeRestFingerprint } }
+            ? prepared.Value! with
+            {
+                Request = prepared.Value!.Request with { Fingerprint = StockOperations.Fingerprint(WholeRestFingerprint, prepared.Value!.Request.Fingerprint) },
+            }
             : prepared.Value!;
         var outcome = await operations.PostAsync(posting, cancellationToken);
         return outcome.Problem is { } failure ? failure : await AnsweredAsync(order.Id, outcome.Result!, created: false, cancellationToken);

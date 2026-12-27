@@ -106,11 +106,19 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         { InventoryPermissions.AllocationOverride, [StartingRoles.BranchManager] },
     };
 
+    /// <summary>T2-04, K22: everyone sees and prints the delivery slips, the branch manager exports them.</summary>
+    public static TheoryData<string, string[]> DeliveryNoteRoles => new()
+    {
+        { DeliveryNotePermissions.View, [StartingRoles.BranchManager, StartingRoles.Sales, StartingRoles.Warehouse] },
+        { DeliveryNotePermissions.Export, [StartingRoles.BranchManager] },
+    };
+
     [Theory]
     [MemberData(nameof(OperationRoles))]
     [MemberData(nameof(CountRoles))]
     [MemberData(nameof(ReportRoles))]
     [MemberData(nameof(OrderRoles))]
+    [MemberData(nameof(DeliveryNoteRoles))]
     public async Task Each_operation_permission_reaches_exactly_its_starting_roles_on_every_channel(string key, string[] roles)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

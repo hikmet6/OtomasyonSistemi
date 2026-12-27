@@ -35,14 +35,25 @@ public sealed record StockOperationRequest(
     Guid? SupplierId = null,
     Guid? ReasonId = null,
     string? Note = null,
-    bool OverrideAllocation = false);
+    bool OverrideAllocation = false)
+{
+    /// <summary>"Teslim alan", for the slip of a sale only (T2-04, K15); a delivery has its own on <see cref="DeliverOrderRequest"/>.</summary>
+    public string? ReceivedBy { get; init; }
+}
 
 /// <summary>One ledger line as written, in base units; a request line may become several (the smart pick splits it). No price.</summary>
 public sealed record OperationResultLine(
     int LineNo, Guid ProductId, decimal Quantity, Guid? FromBinId, Guid? ToBinId, Guid BatchId, Guid? FromConditionId, Guid? ToConditionId);
 
 /// <summary>What a stock operation wrote; <see cref="AlreadyPosted"/> when the same form was sent before. Never carries a price or cost.</summary>
-public sealed record StockOperationResult(Guid MovementId, bool AlreadyPosted, IReadOnlyList<OperationResultLine> Lines);
+public sealed record StockOperationResult(Guid MovementId, bool AlreadyPosted, IReadOnlyList<OperationResultLine> Lines)
+{
+    /// <summary>The delivery slip of a sale or a delivery (T2-04, K13); null for any other operation and for one written before slips.</summary>
+    public Guid? DeliveryNoteId { get; init; }
+
+    /// <summary><c>TF-000001</c>; the same for the same form sent again.</summary>
+    public string? DeliveryNoteCode { get; init; }
+}
 
 /// <summary>
 /// Which operation a reason (Gerekçe) is offered for. The numbers are stored; never renumber them. <see cref="Reversal"/>
@@ -140,7 +151,11 @@ public sealed record AddOrderLinesRequest(string? IdempotencyKey, IReadOnlyList<
 public sealed record DeliverLine(Guid ProductId, decimal Quantity, decimal? UnitPrice = null, string? Currency = null, decimal? Rate = null);
 
 /// <summary>Delivers the goods in Ayrılanlar: <see cref="Lines"/> null delivers everything that is left.</summary>
-public sealed record DeliverOrderRequest(string? IdempotencyKey, IReadOnlyList<DeliverLine>? Lines = null, string? Note = null);
+public sealed record DeliverOrderRequest(string? IdempotencyKey, IReadOnlyList<DeliverLine>? Lines = null, string? Note = null)
+{
+    /// <summary>"Teslim alan", when it is written; it stands on the slip and does not change later (T2-04, K15).</summary>
+    public string? ReceivedBy { get; init; }
+}
 
 /// <summary>How much of a product goes back to a shelf (base units); <see cref="ToBinId"/> empty means the suggested shelf.</summary>
 public sealed record ReturnLine(Guid ProductId, decimal Quantity, Guid? ToBinId = null);
@@ -250,6 +265,9 @@ public sealed record OrderDetail(OrderListItem Header, IReadOnlyList<OrderLine> 
 {
     /// <summary>What happened to the document besides its stock movements, the newest first; empty for reservations opened before T2-03.</summary>
     public IReadOnlyList<OrderHistoryEntry> History { get; init; } = [];
+
+    /// <summary>The delivery slips of the document, the newest first (T2-04); empty for a user who may not see slips.</summary>
+    public IReadOnlyList<DeliveryNoteItem> DeliveryNotes { get; init; } = [];
 }
 
 /// <summary>
