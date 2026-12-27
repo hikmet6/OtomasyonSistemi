@@ -167,14 +167,15 @@ internal sealed partial class CustomerOrderService
     private static void Add(OrderWork work, WantedLine wanted)
     {
         var line = work.LineOf(wanted.Product.Id);
-        var sameUnit = line.Quantity is null || line.EnteredUnitId == wanted.UnitId;
-        line.EnteredQuantity = sameUnit && wanted.Entered is { } entered ? (line.Quantity is null ? 0m : line.EnteredQuantity ?? 0m) + entered : null;
+        // What was typed so far; nothing on a new line or one that was taken off the order, null when it says no whole number of units.
+        var typed = line.Quantity is null or 0m ? 0m : line.EnteredUnitId == wanted.UnitId ? line.EnteredQuantity : null;
         // The unit stays the one its price is for, unless a new price comes with another unit.
         if (wanted.Price is not null || line.UnitPrice is null)
         {
             line.EnteredUnitId = wanted.UnitId;
         }
 
+        line.EnteredQuantity = line.EnteredUnitId == wanted.UnitId ? typed + wanted.Entered : null;
         line.Quantity = (line.Quantity ?? 0m) + wanted.Quantity;
         SetPrice(line, wanted.Price);
     }
@@ -302,7 +303,7 @@ internal sealed partial class CustomerOrderService
             {
                 Index = same.First().Index,
                 Quantity = same.Sum(w => w.Quantity),
-                Entered = same.All(w => w.UnitId == last.UnitId) ? same.Sum(w => w.Entered) : null,
+                Entered = same.All(w => w.UnitId == last.UnitId && w.Entered is not null) ? same.Sum(w => w.Entered) : null,
             };
     }
 

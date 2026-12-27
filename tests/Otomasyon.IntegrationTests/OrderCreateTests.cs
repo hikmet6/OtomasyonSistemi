@@ -191,6 +191,44 @@ public sealed class OrderCreateTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task What_was_typed_is_kept_only_while_it_says_the_whole_quantity()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var box = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Koli"));
+        var (boxed, plain, mixed) = (await world.BearingAsync(units: [new ProductUnit(box.Id, 12)]), await world.BearingAsync(), await world.BearingAsync(units: [new ProductUnit(box.Id, 12)]));
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        var order = (await world.Admin.ReservedAsync(OrderTestData.Order(world, customer.Id,
+            new OperationLine(boxed.Id, 5, UnitId: box.Id), new OperationLine(plain.Id, 4), new OperationLine(plain.Id, 6),
+            new OperationLine(mixed.Id, 1, UnitId: box.Id), new OperationLine(mixed.Id, 3)))).Order;
+        async Task<(decimal?, decimal?)> KeptAsync(Guid productId)
+        {
+            var line = await world.OrderLineAsync(order.Header.Id, productId);
+            return (line.Quantity, line.EnteredQuantity);
+        }
+
+        async Task AddBoxesAsync(decimal boxes) => order = (await world.Admin.ActedAsync(order.Header.Id, "lines",
+            new AddOrderLinesRequest(StockOperationTestData.NewKey(), [new OperationLine(boxed.Id, boxes, UnitId: box.Id)]) { Version = order.Header.Version })).Order;
+
+        Assert.Equal((60m, 5m), await KeptAsync(boxed.Id));
+        Assert.Equal((10m, null), await KeptAsync(plain.Id));
+        Assert.Equal((15m, null), await KeptAsync(mixed.Id));
+        await AddBoxesAsync(1);
+        Assert.Equal((72m, 6m), await KeptAsync(boxed.Id));
+
+        // Changed in pieces, it is no number of boxes any more, and two boxes more do not make it one.
+        order = (await world.Admin.ActedAsync(order.Header.Id, "quantities",
+            new ChangeOrderQuantitiesRequest(StockOperationTestData.NewKey(), order.Header.Version, [new OrderQuantity(boxed.Id, 50)]))).Order;
+        await AddBoxesAsync(2);
+        Assert.Equal((74m, null), await KeptAsync(boxed.Id));
+
+        // Taken off the order and ordered again: the line starts over.
+        order = (await world.Admin.ActedAsync(order.Header.Id, "quantities",
+            new ChangeOrderQuantitiesRequest(StockOperationTestData.NewKey(), order.Header.Version, [new OrderQuantity(boxed.Id, 0)]))).Order;
+        await AddBoxesAsync(3);
+        Assert.Equal((36m, 3m), await KeptAsync(boxed.Id));
+    }
+
+    [Fact]
     public async Task A_reservation_keeps_the_price_agreed_and_hashes_as_before_without_one()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
