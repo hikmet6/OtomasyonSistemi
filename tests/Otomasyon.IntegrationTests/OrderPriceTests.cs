@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -162,6 +164,29 @@ public sealed class OrderPriceTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal((false, true, 9m), (written.Replayed, again.Replayed, again.Order.Lines[0].UnitPrice));
         Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (old.StatusCode, reused.StatusCode));
         Assert.Single((await world.EventsAsync(order.Header.Id)), e => e.Kind == OrderEventKind.HeaderChanged);
+    }
+
+    /// <summary>A line written before the base unit was left out keeps its id (engine review 2, E-11).</summary>
+    [Theory]
+    [InlineData(CustomerOrderType.Order)]
+    [InlineData(CustomerOrderType.Reservation)]
+    public async Task A_stored_price_per_base_unit_is_the_same_price_when_it_names_the_unit(CustomerOrderType type)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 20);
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        using var seller = await world.OperatorAsync(Seller);
+        var line = new OperationLine(product.Id, 1, UnitPrice: 10);
+        var id = (await seller.ReservedAsync(type == CustomerOrderType.Order
+            ? OrderTestData.Order(world, customer.Id, line) : StockOperationTestData.Reservation(world, customer.Id, line))).Order.Header.Id;
+        await world.InventoryAsync(db => db.OrderLines.Where(l => l.OrderId == id).ExecuteUpdateAsync(s => s.SetProperty(l => l.EnteredUnitId, world.Piece.Id), Ct));
+
+        foreach (var sent in new[] { line, line with { UnitId = world.Piece.Id } })
+        {
+            var added = await seller.ActedAsync(id, "lines", new AddOrderLinesRequest(Key, [sent]) { Version = (await world.Admin.ReservationAsync(id)).Header.Version });
+            Assert.DoesNotContain(added.Order.History, h => h.Kind == OrderEventKind.HeaderChanged);
+        }
     }
 
     /// <summary>The base unit named by its id is the base unit (engine review, E-5): the same price per piece is the same price.</summary>

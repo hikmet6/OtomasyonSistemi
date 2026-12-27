@@ -27,7 +27,7 @@ public sealed class UndoneReturnTests(OtomasyonApiFactory factory) : IClassFixtu
         return (world, product.Id, order, back.Operation!.MovementId);
     }
 
-    private static async Task PickAsync(StockWorld world, Guid order, Guid product)
+    private static async Task<Guid> PickAsync(StockWorld world, Guid order, Guid product, decimal quantity = 10)
     {
         if ((await world.Admin.ReservationAsync(order)).OpenPickList is { } open)
         {
@@ -36,7 +36,8 @@ public sealed class UndoneReturnTests(OtomasyonApiFactory factory) : IClassFixtu
         }
 
         var list = await world.Admin.PickListOpenedAsync(order);
-        await world.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines.Single(l => l.ProductId == product).Id, world.Bin("A-01").Id, 10));
+        return (await world.Admin.PickedAsync(
+            list.Header.Id, new PickLineRequest(list.Lines.Single(l => l.ProductId == product).Id, world.Bin("A-01").Id, quantity))).Operation.MovementId;
     }
 
     private static async Task<(HttpStatusCode Status, string Text)> ReverseAsync(StockWorld world, Guid movement)
@@ -122,6 +123,92 @@ public sealed class UndoneReturnTests(OtomasyonApiFactory factory) : IClassFixtu
 
         var line = await LineAsync(world, order, product);
         Assert.Equal((10m, 10m), (line.Quantity, line.Remaining));
+        await world.AssertOrderHoldsAsync(order, product);
+    }
+
+    /// <summary>An order of ten, all picked, lowered to six with four taken back; the return's movement.</summary>
+    private async Task<(StockWorld World, Guid Product, Guid Order, Guid Return)> LoweredAsync()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = (await world.BearingAsync()).Id;
+        await world.ReceiveAsync(product, "A-01", 10);
+        var order = (await world.OrderedAsync((product, 10))).Header.Id;
+        await PickAsync(world, order, product);
+        return (world, product, order, await LowerAsync(world, order, product, 6, 4));
+    }
+
+    private static async Task<Guid> LowerAsync(StockWorld world, Guid order, Guid product, decimal quantity, decimal back)
+    {
+        var version = (await world.Admin.ReservationAsync(order)).Header.Version;
+        return (await world.Admin.ActedAsync(order, "quantities", new ChangeOrderQuantitiesRequest(
+            Key, version, [new OrderQuantity(product, quantity)], [new ReturnLine(product, back, world.Bin("A-01").Id)]))).Operation!.MovementId;
+    }
+
+    /// <summary>Engine review 2, E-9: the undone ones count too, so the order they are undone in does not matter.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Two_lowerings_are_undone_in_either_order(bool oldestFirst)
+    {
+        var (world, product, order, first) = await LoweredAsync();
+        var second = await LowerAsync(world, order, product, 3, 3);
+
+        foreach (var movement in oldestFirst ? new[] { first, second } : [second, first])
+        {
+            var (status, text) = await ReverseAsync(world, movement);
+            Assert.True(status == HttpStatusCode.OK, text);
+        }
+
+        var line = await LineAsync(world, order, product);
+        Assert.Equal((10m, 10m), (line.Quantity, line.Remaining));
+        await world.AssertOrderHoldsAsync(order, product);
+    }
+
+    [Fact]
+    public async Task A_lowering_and_the_cancellation_after_it_are_undone_oldest_first()
+    {
+        var (world, product, order, lowering) = await LoweredAsync();
+        var version = (await world.Admin.ReservationAsync(order)).Header.Version;
+        var cancellation = (await world.Admin.ActedAsync(order, "cancel", new CancelOrderRequest(Key, version))).Operation!.MovementId;
+
+        Assert.Equal(HttpStatusCode.OK, (await ReverseAsync(world, lowering)).Status);
+        var (status, text) = await ReverseAsync(world, cancellation);
+        Assert.True(status == HttpStatusCode.OK, text);
+
+        var line = await LineAsync(world, order, product);
+        Assert.Equal((10m, 10m), (line.Quantity, line.Remaining));
+        await world.AssertOrderHoldsAsync(order, product);
+    }
+
+    /// <summary>Engine review 2, E-10: within the limit, but the goods were replaced from the shelf already.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Goods_replaced_from_the_shelf_do_not_come_back_as_well(bool delivered)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = (await world.BearingAsync()).Id;
+        await world.ReceiveAsync(product, "A-01", 20);
+        var order = (await world.OrderedAsync((product, 10))).Header.Id;
+        await PickAsync(world, order, product, 6);
+        var back = (await world.Admin.ActedAsync(order, "return", new ReturnOrderRequest(Key, [new ReturnLine(product, 6, world.Bin("A-01").Id)]))).Operation!.MovementId;
+        var version = (await world.Admin.ReservationAsync(order)).Header.Version;
+        await world.Admin.ActedAsync(order, "quantities", new ChangeOrderQuantitiesRequest(Key, version, [new OrderQuantity(product, 4)]));
+        var taking = delivered
+            ? (await world.Admin.ActedAsync(order, "deliver", new DeliverOrderRequest(Key, [new DeliverLine(product, 4) { FromBinId = world.Bin("A-01").Id }]))).Operation!.MovementId
+            : await PickAsync(world, order, product, 4);
+
+        var (status, text) = await ReverseAsync(world, back);
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Contains("bu arada teslim edildi", System.Text.RegularExpressions.Regex.Unescape(text), StringComparison.Ordinal);
+        Assert.Equal(4m, (await LineAsync(world, order, product)).Quantity);
+
+        // Once that taking is undone nothing is given twice.
+        Assert.Equal(HttpStatusCode.OK, (await ReverseAsync(world, taking)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await ReverseAsync(world, back)).Status);
+        var line = await LineAsync(world, order, product);
+        Assert.Equal((6m, 6m), (line.Quantity, line.Remaining));
         await world.AssertOrderHoldsAsync(order, product);
     }
 

@@ -34,6 +34,8 @@ internal sealed partial class CustomerOrderService
     {
         /// <summary>The unit as the form named it, for the body under its key; <see cref="UnitId"/> is null for the base unit.</summary>
         public Guid? SentUnitId { get; init; }
+
+        public Guid? BaseUnitId { get; init; }
     }
 
     /// <summary>An operation found the order with a product it had not locked; the attempt starts over with it.</summary>
@@ -156,7 +158,7 @@ internal sealed partial class CustomerOrderService
                 foreach (var line in wanted!)
                 {
                     var before = work.Lines.GetValueOrDefault(line.Product.Id)?.Quantity;
-                    if (Overwrites(work.Lines.GetValueOrDefault(line.Product.Id), line.UnitId, line.Price))
+                    if (Overwrites(work.Lines.GetValueOrDefault(line.Product.Id), line.UnitId, line.Product.BaseUnitId, line.Price))
                     {
                         if (!mayChangePrice)
                         {
@@ -197,9 +199,10 @@ internal sealed partial class CustomerOrderService
         SetPrice(line, wanted.Price);
     }
 
-    /// <summary>Whether a price written while adding a product would replace another one the line has (K26); one per another unit is another price.</summary>
-    private static bool Overwrites(CustomerOrderLine? line, Guid? unitId, LinePrice? price) =>
-        line is not null && price is not null && PriceOf(line) is { } old && (line.EnteredUnitId != unitId || old != price);
+    /// <summary>Whether a price written while adding a product would replace another one the line has (K26); one per another unit is another price. A line may name the base unit by its id, a form's unit is null then.</summary>
+    private static bool Overwrites(CustomerOrderLine? line, Guid? unitId, Guid? baseUnitId, LinePrice? price) =>
+        line is not null && price is not null && PriceOf(line) is { } old
+        && ((line.EnteredUnitId == baseUnitId ? null : line.EnteredUnitId) != unitId || old != price);
 
     private static void SetPrice(CustomerOrderLine line, LinePrice? price)
     {
@@ -350,9 +353,7 @@ internal sealed partial class CustomerOrderService
         var prices = new List<AgreedPrice>();
         if (await operations.MayAsync(InventoryPermissions.PriceView))
         {
-            var products = lines.Any(l => l?.UnitId is not null)
-                ? await catalog.FindManyAsync([.. lines.Where(l => l?.UnitId is not null).Select(l => l.ProductId).Distinct()], cancellationToken)
-                : null;
+            var products = await catalog.FindManyAsync([.. lines.Where(l => l?.UnitPrice is not null).Select(l => l.ProductId).Distinct()], cancellationToken);
             for (var i = 0; i < lines.Count; i++)
             {
                 if (lines[i] is not { UnitPrice: { } unitPrice } line)
@@ -365,8 +366,12 @@ internal sealed partial class CustomerOrderService
                     return (lines, prices, OperationProblem.Invalid($"lines[{i}].{wrong.Field}", wrong.Message));
                 }
 
-                var unitId = products?.GetValueOrDefault(line.ProductId)?.BaseUnitId == line.UnitId ? null : line.UnitId;
-                prices.Add(new AgreedPrice(i, line.ProductId, unitId, new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate)) { SentUnitId = line.UnitId });
+                var baseUnitId = products.GetValueOrDefault(line.ProductId)?.BaseUnitId;
+                prices.Add(new AgreedPrice(
+                    i, line.ProductId, line.UnitId == baseUnitId ? null : line.UnitId, new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate))
+                {
+                    SentUnitId = line.UnitId, BaseUnitId = baseUnitId,
+                });
             }
         }
 
@@ -404,7 +409,7 @@ internal sealed partial class CustomerOrderService
                 db.OrderLines.Add(line);
             }
 
-            if (Overwrites(line, price.UnitId, price.Price))
+            if (Overwrites(line, price.UnitId, price.BaseUnitId, price.Price))
             {
                 if (!mayChangePrice)
                 {

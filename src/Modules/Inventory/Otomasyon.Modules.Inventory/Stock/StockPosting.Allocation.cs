@@ -259,12 +259,10 @@ internal sealed partial class StockPosting
                 // the order wants at least what it holds, but never more than when those goods went back (E-1): the rest was
                 // given to it another way since, and would be given twice. (A posting forward is held to the quantity by OrderTake.)
                 if (original is not null
-                    && await WantedAtAsync(order.Id, productId, original, quantity, cancellationToken) is var wanted && delivered + there > wanted)
+                    && await RefusedRaiseAsync(order.Id, productId, original, quantity, delivered + there, cancellationToken) is { } refusal)
                 {
                     return new PostingFailure(
-                        PostingFailureCode.Conflict,
-                        $"Geri alınamıyor: siparişin malı bu arada teslim edildi ya da yeniden toplandı. Bu hareket yazıldığında {Amount(wanted)} isteniyordu, geri alma siparişi {Amount(delivered + there)} yapardı. Önce o teslimi ya da toplamayı geri alın.",
-                        movement.Lines.Select((l, i) => (l.ProductId, Index: i)).First(l => l.ProductId == productId).Index);
+                        PostingFailureCode.Conflict, refusal, movement.Lines.Select((l, i) => (l.ProductId, Index: i)).First(l => l.ProductId == productId).Index);
                 }
 
                 (var before, quantity) = (row?.Quantity, delivered + there);
@@ -312,30 +310,50 @@ internal sealed partial class StockPosting
     private sealed record UndoneMovement(Guid Id, MovementKind Kind, DateTimeOffset CreatedAt);
 
     /// <summary>
-    /// What the order wanted of a product when a movement of it was written: the quantity before the first change of it since
-    /// (the change made together with the movement included), and at least what it held and had been given then, which is all a
-    /// reservation has to say.
+    /// Why undoing a movement may not raise the order's quantity to <paramref name="raised"/>, or null when it may: goods of the
+    /// product were taken from the shelf for the order since, and that stands, so they would be given twice (E-10); or it never
+    /// wanted that much when this movement, or one of it already undone, was written (E-1, E-9: whichever is undone first).
     /// </summary>
-    private async Task<decimal> WantedAtAsync(Guid orderId, Guid productId, UndoneMovement written, decimal now, CancellationToken cancellationToken)
+    private async Task<string?> RefusedRaiseAsync(
+        Guid orderId, Guid productId, UndoneMovement original, decimal now, decimal raised, CancellationToken cancellationToken)
     {
-        var change = await db.OrderEvents.AsNoTracking()
-            .Where(e => e.OrderId == orderId && e.ProductId == productId
-                && (e.Kind == OrderEventKind.QuantityChanged || e.Kind == OrderEventKind.LinesAdded)
-                && (e.MovementId == written.Id || e.CreatedAt > written.CreatedAt))
-            .OrderBy(e => e.CreatedAt).ThenBy(e => e.PreviousQuantity)
-            .Select(e => new { e.PreviousQuantity })
-            .FirstOrDefaultAsync(cancellationToken);
-        var had = await (
+        var lines = await (
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
             join o in db.StockMovements on m.ReversesMovementId equals (Guid?)o.Id into originals
             from o in originals.DefaultIfEmpty()
-            where (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder) && m.DocumentId == orderId
-                && l.ProductId == productId && m.CreatedAt < written.CreatedAt
-            select (l.ToDocumentId == orderId ? l.Quantity : 0m) - (l.FromDocumentId == orderId ? l.Quantity : 0m)
-                + (m.Kind == MovementKind.Deliver ? l.Quantity : o.Kind == MovementKind.Deliver ? -l.Quantity : 0m))
-            .SumAsync(cancellationToken);
-        return Math.Max(change is null ? now : change.PreviousQuantity ?? 0m, had);
+            where (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder) && m.DocumentId == orderId && l.ProductId == productId
+            select new
+            {
+                m.Id, m.Kind, m.CreatedAt, m.ReversesMovementId, UndoneKind = (MovementKind?)o.Kind, l.Quantity,
+                IsFromOrder = l.FromDocumentId == orderId, IsToOrder = l.ToDocumentId == orderId,
+            }).ToListAsync(cancellationToken);
+        var undone = lines.Select(l => l.ReversesMovementId).OfType<Guid>().ToHashSet();
+        if (lines.Any(l => l.CreatedAt > original.CreatedAt && l.Kind is MovementKind.Pick or MovementKind.Deliver && !l.IsFromOrder && !undone.Contains(l.Id)))
+        {
+            return $"Geri alınamıyor: siparişin malı bu arada teslim edildi ya da yeniden toplandı; geri alma siparişi {Amount(now)} yerine {Amount(raised)} yapardı. Önce o teslimi ya da toplamayı geri alın.";
+        }
+
+        var changes = await db.OrderEvents.AsNoTracking()
+            .Where(e => e.OrderId == orderId && e.ProductId == productId && (e.Kind == OrderEventKind.QuantityChanged || e.Kind == OrderEventKind.LinesAdded))
+            .OrderBy(e => e.CreatedAt).ThenBy(e => e.PreviousQuantity)
+            .Select(e => new { e.MovementId, e.CreatedAt, e.PreviousQuantity })
+            .ToListAsync(cancellationToken);
+        var most = lines.Where(l => undone.Contains(l.Id)).Select(l => (l.Id, l.CreatedAt)).Append((original.Id, original.CreatedAt)).Distinct()
+            .Max(m => WantedAt(m.Id, m.CreatedAt));
+        return raised > most
+            ? $"Geri alınamıyor: sipariş bu üründen en çok {Amount(most)} istemişti, geri alma siparişi {Amount(raised)} yapardı."
+            : null;
+
+        // The quantity before the first change since that movement (the change made together with it included), and at least what
+        // the document held and had been given then, which is all a reservation has to say.
+        decimal WantedAt(Guid id, DateTimeOffset at)
+        {
+            var change = changes.FirstOrDefault(e => e.MovementId == id || e.CreatedAt > at);
+            var had = lines.Where(l => l.CreatedAt < at).Sum(l => (l.IsToOrder ? l.Quantity : 0m) - (l.IsFromOrder ? l.Quantity : 0m)
+                + (l.Kind == MovementKind.Deliver ? l.Quantity : l.UndoneKind == MovementKind.Deliver ? -l.Quantity : 0m));
+            return Math.Max(change is null ? now : change.PreviousQuantity ?? 0m, had);
+        }
     }
 
     private async Task RaiseAsync(

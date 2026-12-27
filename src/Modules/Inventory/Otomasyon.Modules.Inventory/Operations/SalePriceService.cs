@@ -92,6 +92,13 @@ internal sealed class SalePriceService(
             return (null, new OperationProblem(StatusCodes.Status403Forbidden, SalePriceRules.ChangeForbiddenMessage));
         }
 
+        var wanted = new SalePrice(SalePriceRules.ToBase(unitPrice, perUnit), CurrencyRules.Normalize(request.Currency), request.Rate, current.Sequence);
+        if (current with { Currency = CurrencyRules.Normalize(current.Currency) } == wanted)
+        {
+            // The price that stands already: answered as if written, without a row that says nothing changed.
+            return (new SalePriceWritten(await DetailAsync(sale, cancellationToken), sale.BranchId), null);
+        }
+
         var had = current.UnitPrice is not null;
         db.SalePriceCorrections.Add(new SalePriceCorrection
         {
@@ -100,9 +107,9 @@ internal sealed class SalePriceService(
             MovementId = movementId,
             ProductId = productId,
             Sequence = current.Sequence + 1,
-            UnitPrice = SalePriceRules.ToBase(unitPrice, perUnit),
-            Currency = CurrencyRules.Normalize(request.Currency),
-            Rate = request.Rate,
+            UnitPrice = wanted.UnitPrice!.Value,
+            Currency = wanted.Currency!,
+            Rate = wanted.Rate,
             PreviousUnitPrice = current.UnitPrice,
             PreviousCurrency = had ? current.Currency ?? CurrencyRules.Default : null,
             PreviousRate = had ? current.Rate : null,

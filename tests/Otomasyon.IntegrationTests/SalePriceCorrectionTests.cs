@@ -105,6 +105,23 @@ public sealed class SalePriceCorrectionTests(OtomasyonApiFactory factory) : ICla
         Assert.Contains(SalePriceRules.ChangeForbiddenMessage, await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
     }
 
+    /// <summary>The same price once more is answered as if it were written and leaves no row (screens review, P-12).</summary>
+    [Fact]
+    public async Task An_equal_price_writes_no_correction()
+    {
+        var (world, product, box, customer) = await StockedAsync();
+        var sale = await SellAsync(world, customer, new OperationLine(product.Id, 1, box, UnitPrice: 1000));
+
+        var same = await WrittenAsync(world.Admin, sale.MovementId, product.Id, new SetSalePriceRequest(0, 1000, box, Note: "aynı"));
+        var other = await WrittenAsync(world.Admin, sale.MovementId, product.Id, new SetSalePriceRequest(0, 1000, box, "USD", 40));
+        var again = await WrittenAsync(world.Admin, sale.MovementId, product.Id, new SetSalePriceRequest(1, 1000, box, "usd", 40));
+        var rate = await WrittenAsync(world.Admin, sale.MovementId, product.Id, new SetSalePriceRequest(1, 1000, box, "USD", 41));
+
+        Assert.Equal((0, 83.3333m), (same.Sequence, same.UnitPrice));
+        Assert.Empty(same.History);
+        Assert.Equal((1, 1, 2), (other.Sequence, again.Sequence, rate.Sequence));
+    }
+
     [Fact]
     public async Task What_cannot_be_a_price_or_is_no_sale_is_refused()
     {
