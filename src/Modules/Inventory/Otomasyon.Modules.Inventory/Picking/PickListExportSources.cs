@@ -8,7 +8,7 @@ namespace Otomasyon.Modules.Inventory.Picking;
 /// "Excel'e aktar" for the pick lists (T2-04, K24): the list (one row per list) and the detailed list, read through the
 /// screen's own service (same filters: <c>branchId</c>, <c>state</c>, <c>orderId</c>, <c>q</c>; same location access).
 /// </summary>
-internal sealed class PickListExportSource(PickListService lists) : IExportSource
+internal sealed class PickListExportSource(PickListService lists, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "toplama-listeleri";
 
@@ -33,12 +33,25 @@ internal sealed class PickListExportSource(PickListService lists) : IExportSourc
 
     public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
-        var page = InventoryExport.Checked(await lists.ListAsync(Filter(context, skip, take), cancellationToken));
-        return [.. page.Items.Select(l => (IReadOnlyList<object?>)
-        [
-            l.Code, l.SourceCode, l.PartyName, l.BranchCode, OrderTexts.PriorityName(l.Priority), l.DeliveryDate, l.CreatedAt, l.CreatedByName,
-            PickStateTexts.Of(l.IsOpen, l.CloseKind), l.ClosedAt, l.CloseReason, l.LineCount, l.Planned, l.Picked, l.Remaining, l.Note,
-        ])];
+        await RepairAsync(lists, context, skip, take, cancellationToken);
+        return await snapshot.PageAsync(take, async () =>
+        {
+            var page = InventoryExport.Checked(await lists.ListAsync(Filter(context, skip, take), cancellationToken));
+            return [.. page.Items.Select(l => (IReadOnlyList<object?>)
+            [
+                l.Code, l.SourceCode, l.PartyName, l.BranchCode, OrderTexts.PriorityName(l.Priority), l.DeliveryDate, l.CreatedAt, l.CreatedByName,
+                PickStateTexts.Of(l.IsOpen, l.CloseKind), l.ClosedAt, l.CloseReason, l.LineCount, l.Planned, l.Picked, l.Remaining, l.Note,
+            ])];
+        }, cancellationToken);
+    }
+
+    /// <summary>The states are put right before the first page: the snapshot itself writes nothing, so it can hold nobody up.</summary>
+    internal static async Task RepairAsync(PickListService lists, ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    {
+        if (skip == 0 && await lists.RepairFilteredAsync(Filter(context, skip, take), cancellationToken) is { } problem)
+        {
+            throw new ExportRefusedException(problem.Status, problem.Message, problem.Field ?? "filter");
+        }
     }
 
     internal static PickListService.Filter Filter(ExportContext context, int skip, int take) =>
@@ -46,7 +59,7 @@ internal sealed class PickListExportSource(PickListService lists) : IExportSourc
 }
 
 /// <summary>Toplama Listeleri, Ayrıntılı Liste: one row per list line.</summary>
-internal sealed class PickListLineExportSource(PickListService lists) : IExportSource
+internal sealed class PickListLineExportSource(PickListService lists, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "toplama-satirlari";
 
@@ -70,12 +83,16 @@ internal sealed class PickListLineExportSource(PickListService lists) : IExportS
 
     public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
-        var page = InventoryExport.Checked(await lists.LinesAsync(PickListExportSource.Filter(context, skip, take), cancellationToken));
-        return [.. page.Items.Select(l => (IReadOnlyList<object?>)
-        [
-            l.Code, l.SourceCode, l.PartyName, l.BranchCode, l.CreatedAt, PickStateTexts.Of(l.IsOpen, l.CloseKind), l.InternalCode, l.Designation,
-            l.ConditionName, l.SuggestedBinCode, l.Planned, l.Picked, l.Remaining,
-        ])];
+        await PickListExportSource.RepairAsync(lists, context, skip, take, cancellationToken);
+        return await snapshot.PageAsync(take, async () =>
+        {
+            var page = InventoryExport.Checked(await lists.LinesAsync(PickListExportSource.Filter(context, skip, take), cancellationToken));
+            return [.. page.Items.Select(l => (IReadOnlyList<object?>)
+            [
+                l.Code, l.SourceCode, l.PartyName, l.BranchCode, l.CreatedAt, PickStateTexts.Of(l.IsOpen, l.CloseKind), l.InternalCode, l.Designation,
+                l.ConditionName, l.SuggestedBinCode, l.Planned, l.Picked, l.Remaining,
+            ])];
+        }, cancellationToken);
     }
 }
 
@@ -83,7 +100,7 @@ internal sealed class PickListLineExportSource(PickListService lists) : IExportS
 /// Gidecekler (T2-04, K24): a row for each product a document waits with, with the screen's filters (<c>branchId</c>,
 /// <c>partyId</c>, <c>includeReserved</c>, <c>q</c>). The screen pages documents, so the rows are read whole.
 /// </summary>
-internal sealed class OutgoingExportSource(CustomerOrderService orders) : ListExportSource
+internal sealed class OutgoingExportSource(CustomerOrderService orders, InventoryExportSnapshot snapshot) : ListExportSource
 {
     public override string Key => "gidecekler";
 
@@ -103,7 +120,7 @@ internal sealed class OutgoingExportSource(CustomerOrderService orders) : ListEx
         ]);
 
     protected override Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        InventoryExport.EveryPageAsync(async (skip, take) =>
+        snapshot.EveryPageAsync(async (skip, take) =>
         {
             var page = InventoryExport.Checked(await orders.OutgoingAsync(
                 context.Id("branchId"), context.Id("partyId"), context.Flag("includeReserved") ?? false, context.Text("q"), skip, take, cancellationToken));
@@ -112,5 +129,5 @@ internal sealed class OutgoingExportSource(CustomerOrderService orders) : ListEx
                 o.Code, OrderTexts.TypeName(o.Type), o.PartyName, o.BranchCode, OrderTexts.PriorityName(o.Priority), o.DeliveryDate,
                 l.InternalCode, l.Designation, l.Outgoing, l.Reserved, l.BaseUnitName,
             ])));
-        });
+        }, cancellationToken);
 }

@@ -129,7 +129,12 @@ internal sealed partial class PickListService
             query = PickSources.WithCode(db, query, filter.Q.Trim().ToUpperInvariant());
         }
 
-        await RepairAsync(query, cancellationToken);
+        // An export repairs before its snapshot (RepairFilteredAsync); a write in it would hold the lists until the file is done.
+        if (db.Database.CurrentTransaction is null)
+        {
+            await RepairAsync(query, cancellationToken);
+        }
+
         query = wanted switch
         {
             "open" => query.Where(l => l.ClosedAt == null),
@@ -138,6 +143,10 @@ internal sealed partial class PickListService
         };
         return (query, null);
     }
+
+    /// <summary>Puts the states of the filtered lists right, for an export that reads them in a snapshot afterwards.</summary>
+    internal async Task<OperationProblem?> RepairFilteredAsync(Filter filter, CancellationToken cancellationToken) =>
+        (await FilteredAsync(filter, cancellationToken)).Problem;
 
     /// <summary>
     /// The lists as the screens show them, read in a fixed number of queries whatever their count; with

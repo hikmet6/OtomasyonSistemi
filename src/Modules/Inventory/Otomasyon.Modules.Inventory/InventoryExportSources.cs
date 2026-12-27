@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Excel;
@@ -26,27 +27,6 @@ internal static class InventoryExport
         where T : class =>
         answer.Problem is { } problem ? throw new ExportRefusedException(problem.Status, problem.Message, problem.Field ?? "filter") : answer.Value!;
 
-    /// <summary>
-    /// The rows of a screen that pages documents, when the file has a row for each of their products: every page, until the
-    /// documents end or the file would be too long (the engine refuses it then).
-    /// </summary>
-    public static async Task<IReadOnlyList<IReadOnlyList<object?>>> EveryPageAsync(
-        Func<int, int, Task<(int Documents, IEnumerable<IReadOnlyList<object?>> Rows)>> read)
-    {
-        var rows = new List<IReadOnlyList<object?>>();
-        for (var skip = 0; rows.Count <= ExcelLimits.MaxRows; skip += ServicePage)
-        {
-            var (documents, page) = await read(skip, ServicePage);
-            rows.AddRange(page);
-            if (documents < ServicePage)
-            {
-                break;
-            }
-        }
-
-        return rows;
-    }
-
     public static string StatusText(CountStatus status) => status switch
     {
         CountStatus.Counting => "Sayılıyor",
@@ -54,6 +34,68 @@ internal static class InventoryExport
         CountStatus.Approved => "Onaylandı",
         _ => status.ToString(),
     };
+}
+
+/// <summary>
+/// One SNAPSHOT transaction around all the pages of one export (engine review of T2-04, E-2), as the reports' exports read
+/// theirs (ADR 0013): a slip or a list written meanwhile moves no row to another page, so none is in the file twice and none
+/// is missing. Readers take no locks, so nothing waits for the export; it ends after the last page, or with the request.
+/// </summary>
+internal sealed class InventoryExportSnapshot(InventoryDbContext db)
+{
+    /// <summary>One page of a source the engine reads page by page.</summary>
+    public async Task<IReadOnlyList<IReadOnlyList<object?>>> PageAsync(
+        int take, Func<Task<IReadOnlyList<IReadOnlyList<object?>>>> read, CancellationToken cancellationToken)
+    {
+        await BeginAsync(cancellationToken);
+        var page = await read();
+        if (page.Count < take)
+        {
+            await EndAsync(cancellationToken);
+        }
+
+        return page;
+    }
+
+    /// <summary>
+    /// The rows of a screen that pages documents, when the file has a row for each of their products: every page, until the
+    /// documents end or the file would be too long (the engine refuses it then).
+    /// </summary>
+    public async Task<IReadOnlyList<IReadOnlyList<object?>>> EveryPageAsync(
+        Func<int, int, Task<(int Documents, IEnumerable<IReadOnlyList<object?>> Rows)>> read, CancellationToken cancellationToken)
+    {
+        await BeginAsync(cancellationToken);
+        var rows = new List<IReadOnlyList<object?>>();
+        for (var skip = 0; rows.Count <= ExcelLimits.MaxRows; skip += InventoryExport.ServicePage)
+        {
+            var (documents, page) = await read(skip, InventoryExport.ServicePage);
+            rows.AddRange(page);
+            if (documents < InventoryExport.ServicePage)
+            {
+                break;
+            }
+        }
+
+        await EndAsync(cancellationToken);
+        return rows;
+    }
+
+    private async Task BeginAsync(CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            await db.Database.BeginTransactionAsync(IsolationLevel.Snapshot, cancellationToken);
+        }
+    }
+
+    private async Task EndAsync(CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is { } transaction)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            await transaction.DisposeAsync();
+        }
+    }
 }
 
 /// <summary>

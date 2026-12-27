@@ -155,6 +155,7 @@ public static class InventoryModule
             "Mal kabul ve uyuşmazlık listelerini Excel dosyası olarak indirir", manager);
         services.AddScoped<IImportTemplate, BinImportTemplate>();
         services.AddScoped<IImportTemplate, OpeningStockImportTemplate>();
+        services.AddScoped<InventoryExportSnapshot>();
         services.AddScoped<IExportSource, BinExportSource>();
         services.AddScoped<IExportSource, BranchExportSource>();
         services.AddScoped<IExportSource, OrderExportSource>();

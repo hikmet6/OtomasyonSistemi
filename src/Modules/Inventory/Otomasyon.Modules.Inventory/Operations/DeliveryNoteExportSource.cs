@@ -8,7 +8,7 @@ namespace Otomasyon.Modules.Inventory.Operations;
 /// <c>partyId</c>, <c>orderId</c>, <c>source</c>, <c>q</c>, <c>from</c>, <c>to</c>). The price is the one that stands and
 /// its columns are not in the file without the price permission. The screen pages slips, so the rows are read whole.
 /// </summary>
-internal sealed class DeliveryNoteExportSource(DeliveryNoteService notes) : ListExportSource
+internal sealed class DeliveryNoteExportSource(DeliveryNoteService notes, InventoryExportSnapshot snapshot) : ListExportSource
 {
     public override string Key => "teslim-fisleri";
 
@@ -32,7 +32,7 @@ internal sealed class DeliveryNoteExportSource(DeliveryNoteService notes) : List
         ]);
 
     protected override Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        InventoryExport.EveryPageAsync(async (skip, take) =>
+        snapshot.EveryPageAsync(async (skip, take) =>
         {
             var page = InventoryExport.Checked(await notes.WithLinesAsync(
                 new DeliveryNoteFilter(
@@ -45,5 +45,5 @@ internal sealed class DeliveryNoteExportSource(DeliveryNoteService notes) : List
                 n.Note.BranchCode, n.Note.PartyCode, n.Note.PartyName, n.Note.OrderCode, n.Note.ReceivedBy, n.Note.CreatedByName,
                 l.InternalCode, l.Designation, l.BrandName, l.Quantity, l.BaseUnitName, l.UnitPrice, l.Currency, l.Rate,
             ])));
-        });
+        }, cancellationToken);
 }
