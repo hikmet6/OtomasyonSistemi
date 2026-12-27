@@ -315,7 +315,10 @@ else
         await SuggestAsync(line);
     }
 
-    /// <summary>The shelves the smart pick would take the line from; an answer for an older state of the line is dropped.</summary>
+    /// <summary>
+    /// The shelves the smart pick would take the line from; an answer for an older state of the line is dropped. The answer
+    /// goes on to other locations when this one has too little, an exit does not (T2-04, P-23).
+    /// </summary>
     private async Task SuggestAsync(OperationLineModel line)
     {
         var asked = line.NextVersion();
@@ -328,7 +331,7 @@ else
         var result = await Operations.SuggestAsync(product.ProductId, line.BaseQuantity.Value, branch.BranchId);
         if (line.IsCurrent(asked))
         {
-            line.Suggestions = result.Value ?? [];
+            line.Suggestions = [.. (result.Value ?? []).Where(s => s.BranchId == branch.BranchId)];
         }
     }
 

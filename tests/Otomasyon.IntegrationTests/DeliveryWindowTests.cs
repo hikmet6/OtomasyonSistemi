@@ -38,6 +38,66 @@ public sealed class DeliveryWindowTests
         Assert.Equal([(ShelfA.Id, 3m), (ShelfB.Id, 2m)], window.Taken(0));
     }
 
+    /// <summary>The suggestions go on to other locations when the order's own has too little (P-23); a delivery takes none from there.</summary>
+    [Fact]
+    public async Task A_shelf_of_another_location_is_never_filled_in()
+    {
+        var away = Suggest(ShelfA with { Id = Guid.NewGuid() }, 3) with { BranchId = Guid.NewGuid() };
+        await using var window = await Window.OpenAsync([Line("A", 5, allocated: 5)], [Suggest(ShelfB, 2), away]);
+        await window.Screen.ClickAsync("Teslim et");
+        Assert.Equal([(ShelfB.Id, 2m)], window.Taken(0));
+
+        await using var none = await Window.OpenAsync([Line("A", 5, allocated: 5)], [away]);
+        Assert.True(none.Screen.Button("Teslim et").Disabled);
+        Assert.Contains("Raf seçin.", await none.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>P-27: a long order does not wait for its products one after another, nor ask for all of them at once.</summary>
+    [Fact]
+    public async Task Shelves_are_read_a_few_products_at_a_time()
+    {
+        var gate = new TaskCompletionSource();
+        var (open, most) = (0, 0);
+        var opening = Window.OpenAsync([.. Enumerable.Range(1, 9).Select(i => Line("P" + i, 5, allocated: 5))], async _ =>
+        {
+            most = Math.Max(most, ++open);
+            await gate.Task;
+            open--;
+            return [Suggest(ShelfA, 5)];
+        });
+        gate.SetResult();
+        await using var window = await opening;
+
+        await window.ReadyAsync();
+        Assert.Equal(4, most);
+        await window.Screen.ClickAsync("Teslim et");
+        Assert.Equal(Enumerable.Repeat(((Guid?)ShelfA.Id, 5m), 9), window.Taken(0));
+    }
+
+    [Fact]
+    public async Task A_quantity_changed_before_the_shelves_answered_is_asked_again()
+    {
+        var gate = new TaskCompletionSource();
+        List<decimal> asked = [];
+        await using var window = await Window.OpenAsync([Line("A", 5, allocated: 5)], async wanted =>
+        {
+            asked.Add(wanted);
+            await (asked.Count == 1 ? gate.Task : Task.CompletedTask);
+            return [Suggest(ShelfA, 1), Suggest(ShelfB, wanted - 1)];
+        });
+        await window.Screen.TypeAsync("Teslim (Adet)", "3");
+        await window.Screen.RunAsync(() =>
+        {
+            gate.SetResult();
+            return Task.CompletedTask;
+        });
+
+        await window.ReadyAsync();
+        Assert.Equal([5m, 3m], asked);
+        await window.Screen.ClickAsync("Teslim et");
+        Assert.Equal([(ShelfA.Id, 1m), (ShelfB.Id, 2m)], window.Taken(0));
+    }
+
     [Fact]
     public async Task The_suggested_shelf_can_be_changed_and_without_one_the_window_asks()
     {
@@ -78,8 +138,8 @@ public sealed class DeliveryWindowTests
 
         // A row that already empties AA01 leaves AA02, and never more than was asked for.
         var row = new DeliverRow(line, fromShelf: true) { Bin = ShelfA, Quantity = 4 };
-        Assert.Equal([("AA02", 3m)], DeliverRow.Places(3, [Suggest(ShelfA, 4), Suggest(ShelfB, 3)], [row], "DEPO").Select(p => (p.Bin.Code, p.Quantity)));
-        Assert.Equal([("AA02", 1m)], DeliverRow.Places(1, [Suggest(ShelfB, 5)], [row], "DEPO").Select(p => (p.Bin.Code, p.Quantity)));
+        Assert.Equal([("AA02", 3m)], DeliverRow.Places(3, [Suggest(ShelfA, 4), Suggest(ShelfB, 3)], [row], Branch, "DEPO").Select(p => (p.Bin.Code, p.Quantity)));
+        Assert.Equal([("AA02", 1m)], DeliverRow.Places(1, [Suggest(ShelfB, 5)], [row], Branch, "DEPO").Select(p => (p.Bin.Code, p.Quantity)));
     }
 
     [Fact]
@@ -182,7 +242,7 @@ public sealed class DeliveryWindowTests
         private readonly OrderDetail order;
         private Microsoft.AspNetCore.Components.Web.HtmlRendering.HtmlRootComponent root;
 
-        private Window(OrderLine[] lines, PickSuggestionInfo[] suggestions)
+        private Window(OrderLine[] lines, Func<decimal, Task<PickSuggestionInfo[]>> suggest)
         {
             order = new OrderDetail(
                 new OrderListItem(Guid.NewGuid(), "MS-000042", CustomerOrderType.Order, DocumentKind.CustomerOrder, Branch, "DEPO", Guid.NewGuid(), "C-1", "Çelik Makina",
@@ -196,7 +256,7 @@ public sealed class DeliveryWindowTests
                     await Gate;
                     return Answer is { } refused ? ApiResult<OrderOperationResult>.Failed(refused) : ApiResult<OrderOperationResult>.Success(new OrderOperationResult(order, null));
                 }));
-                services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<PickSuggestionInfo>>.Success(suggestions))));
+                services.AddSingleton(Fake.Of<IStockOperationsClient>(async (_, args) => ApiResult<IReadOnlyList<PickSuggestionInfo>>.Success(await suggest((decimal)args[1]!))));
                 services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => throw new NotSupportedException(name)));
             });
         }
@@ -210,9 +270,12 @@ public sealed class DeliveryWindowTests
 
         public Task Gate { get; set; } = Task.CompletedTask;
 
-        public static async Task<Window> OpenAsync(OrderLine[] lines, PickSuggestionInfo[] suggestions)
+        public static Task<Window> OpenAsync(OrderLine[] lines, PickSuggestionInfo[] suggestions) => OpenAsync(lines, _ => Task.FromResult(suggestions));
+
+        /// <summary><paramref name="suggest"/>: what the smart pick answers for a quantity; the window is open before it has.</summary>
+        public static async Task<Window> OpenAsync(OrderLine[] lines, Func<decimal, Task<PickSuggestionInfo[]>> suggest)
         {
-            var window = new Window(lines, suggestions);
+            var window = new Window(lines, suggest);
             window.root = await window.Screen.ShowAsync<MudDialogProvider>([]);
             await window.Screen.RunAsync(() => window.Screen.Service<IDialogService>().ShowAsync<DeliverOrderDialog>(
                 "Teslim et", new DialogParameters { ["Order"] = window.order }, new DialogOptions { CloseOnEscapeKey = true }));
@@ -220,6 +283,15 @@ public sealed class DeliveryWindowTests
         }
 
         public IEnumerable<(Guid?, decimal)> Taken(int send) => Sent[send].Lines!.Select(l => (l.FromBinId, l.Quantity));
+
+        /// <summary>Waits until every shelf row has its answer, so the window can be sent.</summary>
+        public async Task ReadyAsync()
+        {
+            for (var i = 0; i < 100 && Screen.Button("Teslim et").Disabled; i++)
+            {
+                await Task.Delay(20);
+            }
+        }
 
         public Task<string> HtmlAsync() => Screen.HtmlAsync(root);
 

@@ -74,6 +74,9 @@
 
     private static readonly string[] shownElsewhere = ["receivedBy", "note"];
 
+    /// <summary>How many products' shelves are asked for at the same time as the window opens (P-27).</summary>
+    private const int ReadsAtOnce = 4;
+
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
 
@@ -109,33 +112,53 @@
         rows = DeliverRow.For(Order);
         shelfLines = [.. Order.Lines.Where(l => DeliverRow.MayTakeFromShelf(Order, l))];
         opened = MudDialog.Options;
-        foreach (var row in rows.Where(r => r.FromShelf).ToList())
+        var waiting = new Queue<IGrouping<Guid, DeliverRow>>(rows.Where(r => r.FromShelf).GroupBy(r => r.Line.ProductId));
+        await Task.WhenAll(Enumerable.Range(0, ReadsAtOnce).Select(_ => ReadAsync()));
+
+        // Rows of one product go one after another: the second takes what the first leaves on the shelves.
+        async Task ReadAsync()
         {
-            await SuggestShelvesAsync(row);
+            while (waiting.TryDequeue(out var product))
+            {
+                foreach (var row in product)
+                {
+                    await SuggestShelvesAsync(row);
+                    StateHasChanged();
+                }
+            }
         }
     }
 
     /// <summary>
     /// Fills a shelf row with where the smart pick would take it from, one row per shelf, so the window can be sent as it
-    /// opens. What the user did to the row meanwhile stays; without a suggestion the shelf is asked as before.
+    /// opens. What the user did to the row meanwhile stays, and another quantity is asked for again; without a suggestion the
+    /// shelf is asked as before.
     /// </summary>
     private async Task SuggestShelvesAsync(DeliverRow row)
     {
-        if (row.Quantity is not { } wanted || wanted <= 0)
+        while (!busy && row.Bin is null && row.Quantity is { } wanted && wanted > 0)
         {
+            var others = rows.Where(r => r != row && r.FromShelf && r.Bin is not null && r.Line.ProductId == row.Line.ProductId).ToList();
+            var result = await Operations.SuggestAsync(row.Line.ProductId, wanted + others.Sum(r => r.Quantity ?? 0m), Order.Header.BranchId);
+            var at = rows.IndexOf(row);
+            if (busy || at < 0 || row.Bin is not null)
+            {
+                return;
+            }
+
+            if (row.Quantity != wanted)
+            {
+                continue;
+            }
+
+            if (DeliverRow.Places(wanted, result.Value ?? [], others, Order.Header.BranchId, Order.Header.BranchCode) is { Count: > 0 } places)
+            {
+                (row.Bin, row.Quantity) = (places[0].Bin, OperationTexts.Plain(places[0].Quantity));
+                rows.InsertRange(at + 1, places.Skip(1).Select(p => new DeliverRow(row.Line, fromShelf: true) { Bin = p.Bin, Quantity = OperationTexts.Plain(p.Quantity) }));
+            }
+
             return;
         }
-
-        var others = rows.Where(r => r != row && r.FromShelf && r.Bin is not null && r.Line.ProductId == row.Line.ProductId).ToList();
-        var result = await Operations.SuggestAsync(row.Line.ProductId, wanted + others.Sum(r => r.Quantity ?? 0m), Order.Header.BranchId);
-        var at = rows.IndexOf(row);
-        if (busy || at < 0 || row.Bin is not null || row.Quantity != wanted || DeliverRow.Places(wanted, result.Value ?? [], others, Order.Header.BranchCode) is not { Count: > 0 } places)
-        {
-            return;
-        }
-
-        (row.Bin, row.Quantity) = (places[0].Bin, OperationTexts.Plain(places[0].Quantity));
-        rows.InsertRange(at + 1, places.Skip(1).Select(p => new DeliverRow(row.Line, fromShelf: true) { Bin = p.Bin, Quantity = OperationTexts.Plain(p.Quantity) }));
     }
 
     /// <summary>A shelf row under the product's own: what the order still takes beyond the shelves already named, as far as it is there.</summary>

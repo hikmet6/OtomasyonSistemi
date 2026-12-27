@@ -48,20 +48,21 @@ public sealed class DeliverRow(OrderLine line, bool fromShelf = false)
 
     /// <summary>
     /// The shelves the smart pick names for <paramref name="wanted"/> of a product, each with how much: what it would take,
-    /// less what the window's other rows already take there (T2-04, P-14).
+    /// less what the window's other rows already take there (T2-04, P-14). Only shelves of the order's own location: the
+    /// suggestions go on to other locations, a delivery does not (P-23).
     /// </summary>
     public static IReadOnlyList<(BinInfo Bin, decimal Quantity)> Places(
-        decimal wanted, IEnumerable<PickSuggestionInfo> suggestions, IEnumerable<DeliverRow> named, string branchCode)
+        decimal wanted, IEnumerable<PickSuggestionInfo> suggestions, IEnumerable<DeliverRow> named, Guid branchId, string branchCode)
     {
         var taken = named.Where(r => r is { FromShelf: true, Bin: not null }).GroupBy(r => r.Bin!.Id).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity ?? 0m));
         var places = new List<(BinInfo Bin, decimal Quantity)>();
-        foreach (var shelf in suggestions.GroupBy(s => s.BinId))
+        foreach (var shelf in suggestions.Where(s => s.BranchId == branchId).GroupBy(s => s.BinId))
         {
             var take = Math.Min(wanted, shelf.Sum(s => s.Take) - taken.GetValueOrDefault(shelf.Key));
             if (take > 0)
             {
                 wanted -= take;
-                places.Add((PickingScreen.BinOf(shelf.Key, shelf.First().BinCode, shelf.First().BranchId, branchCode), take));
+                places.Add((PickingScreen.BinOf(shelf.Key, shelf.First().BinCode, branchId, branchCode), take));
             }
         }
 

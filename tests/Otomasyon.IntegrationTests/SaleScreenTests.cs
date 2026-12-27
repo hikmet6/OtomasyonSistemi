@@ -194,6 +194,24 @@ public sealed class SaleScreenTests
         Assert.Equal((Ayse.Id, "Mehmet Usta", 120m), (desk.Sent[^1].PartyId, desk.Sent[^1].ReceivedBy, desk.Sent[^1].Lines[0].UnitPrice));
     }
 
+    /// <summary>A sale takes from its own location; the goods of another one are neither shown nor counted (P-23).</summary>
+    [Fact]
+    public async Task Stok_cikis_suggests_no_shelf_of_another_location()
+    {
+        await using var desk = await DeskAsync<StockExitPage>();
+        desk.Suggestions =
+        [
+            new(ShelfA.Id, "AA01", Branch, Guid.NewGuid(), Condition, default, 1.5m, 1.5m),
+            new(Guid.NewGuid(), "ZZ99", Guid.NewGuid(), Guid.NewGuid(), Condition, default, 0.5m, 7),
+        ];
+        await StartAsync(desk, quick: false);
+
+        var html = await desk.HtmlAsync();
+        Assert.Contains("AA01", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZ99", html, StringComparison.Ordinal);
+        Assert.Contains("Önerilen raflarda 1,5 Adet var; 2 istendi.", html, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_written_sale_does_not_come_back_with_its_tab()
     {
@@ -330,7 +348,7 @@ public sealed class SaleScreenTests
             {
                 nameof(IStockOperationsClient.GetFormAsync) => Of(Form((Guid)args[0]!)),
                 nameof(IStockOperationsClient.GetReasonsAsync) => Of<IReadOnlyList<StockReasonInfo>>([]),
-                nameof(IStockOperationsClient.SuggestAsync) => Of<IReadOnlyList<PickSuggestionInfo>>([]),
+                nameof(IStockOperationsClient.SuggestAsync) => Of(Suggestions),
                 nameof(IStockOperationsClient.GetLastSalePriceAsync) => Of(new LastSalePriceResult(null)),
                 nameof(IStockOperationsClient.PostAsync) => Post((StockOperationRequest)args[1]!),
                 _ => throw new NotSupportedException(name),
@@ -345,6 +363,9 @@ public sealed class SaleScreenTests
 
         /// <summary>The sales sent to the server, written or refused.</summary>
         public List<StockOperationRequest> Sent { get; } = [];
+
+        /// <summary>Where the smart pick would take a line from.</summary>
+        public IReadOnlyList<PickSuggestionInfo> Suggestions { get; set; } = [];
 
         /// <summary>What the server answers a sale with; null writes it.</summary>
         public string? Refusal { get; set; }
