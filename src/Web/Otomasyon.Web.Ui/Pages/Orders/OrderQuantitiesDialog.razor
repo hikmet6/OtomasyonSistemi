@@ -16,9 +16,9 @@
                 <MudGrid Spacing="2">
                     <MudItem xs="12" sm="5">
                         <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"İstenen ({row.Line.BaseUnitName})")" Immediate="true"
-                                         Min="@(mayLower ? 0m : row.Line.Quantity ?? 0m)" Max="@(mayRaise ? 999_999_999m : row.Line.Quantity ?? 0m)"
                                          HideSpinButtons="true" Culture="OperationTexts.Turkish" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                         Error="@(SentError(row, "quantity") is not null)" ErrorText="@SentError(row, "quantity")" />
+                                         HelperText="0 yazarsanız ürün siparişten çıkar"
+                                         Error="@(QuantityError(row) is not null)" ErrorText="@QuantityError(row)" />
                     </MudItem>
                     @if (row.Return > 0)
                     {
@@ -36,7 +36,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || !rows.Any(r => r.Changed))" OnClick="SendAsync">Miktarları kaydet</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || !rows.Any(r => r.Changed) || rows.Any(r => r.Problem(mayRaise, mayLower) is not null))" OnClick="SendAsync">Miktarları kaydet</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -73,7 +73,8 @@
         rows = [.. Order.Lines.Select(l => new OrderQuantityRow(l))];
     }
 
-    private string? SentError(OrderQuantityRow row, string field) => failure is null ? null : OperationTexts.LineError(failure, sent.IndexOf(row), field);
+    private string? QuantityError(OrderQuantityRow row) =>
+        row.Problem(mayRaise, mayLower) ?? (failure is null ? null : OperationTexts.LineError(failure, sent.IndexOf(row), "quantity"));
 
     private string? ReturnError(OrderQuantityRow row, string field) => failure is null ? null : OperationTexts.LineError(failure, returned.IndexOf(row), field);
 
@@ -98,7 +99,7 @@
         }
         else
         {
-            failure = result;
+            failure = OrderScreen.ForDialog(result);
         }
     }
 }

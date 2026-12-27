@@ -11,7 +11,7 @@
             <MudPaper Outlined="true" Class="pa-2 mb-2 op-line">
                 <MudGrid Spacing="2">
                     <MudItem xs="12">
-                        <ProductPicker @bind-Value="line.Product" BranchId="Order.Header.BranchId" AutoFocus="index == 0"
+                        <ProductPicker @bind-Value="line.Product" BranchId="current.Header.BranchId" AutoFocus="index == 0"
                                        Error="@OperationTexts.LineError(failure, index, "productId")" />
                     </MudItem>
                     <MudItem xs="12" sm="6">
@@ -28,7 +28,7 @@
                     {
                         <MudItem xs="12" sm="6">
                             <BinPicker Value="line.FromBin" ValueChanged="bin => { line.FromBin = bin; line.ChooseBin = bin is not null; }"
-                                       BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Label="Kaynak raf" AllowInactive="true"
+                                       BranchId="current.Header.BranchId" BranchCode="@current.Header.BranchCode" Label="Kaynak raf" AllowInactive="true"
                                        HelperText="Boş bırakılırsa önerilen raftan alınır" Error="@OperationTexts.LineError(failure, index, "fromBinId")" />
                         </MudItem>
                     }
@@ -57,6 +57,9 @@
     [Parameter]
     public OrderDetail Order { get; set; } = null!;
 
+    /// <summary>The order as last read: the one the dialog was opened with, or read again after someone changed it.</summary>
+    private OrderDetail current = null!;
+
     private readonly IdempotencyKeyHolder keys = new();
     private readonly AllocationOverride past = new();
     private readonly List<OperationLineModel> lines = [new()];
@@ -64,9 +67,11 @@
     private bool busy;
     private bool canPrice;
 
-    private bool IsOrder => Order.Header.Type == CustomerOrderType.Order;
+    private bool IsOrder => current.Header.Type == CustomerOrderType.Order;
 
     private OperationLineModel? ShortLine => failure is { Available: not null } f && OperationTexts.ShortLine(f) is var i && i < lines.Count ? lines[i] : null;
+
+    protected override void OnInitialized() => current = Order;
 
     protected override async Task OnInitializedAsync() => canPrice = (await AuthState).User.HasPermission(InventoryPermissions.PriceView);
 
@@ -77,11 +82,19 @@
             return;
         }
 
-        var request = new AddOrderLinesRequest(null, [.. lines.Select(l => l.ToOrderLine(canPrice))]) { Version = IsOrder ? Order.Header.Version : null };
+        var request = new AddOrderLinesRequest(null, [.. lines.Select(l => l.ToOrderLine(canPrice))]) { Version = IsOrder ? current.Header.Version : null };
         request = request with { OverrideAllocation = past.For(request, pastAllocation) };
         busy = true;
         failure = null;
-        var result = await Orders.AddLinesAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        var result = await Orders.AddLinesAsync(current.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        if (!result.Succeeded && OrderScreen.IsChanged(result))
+        {
+            // The lines stay; the next send carries the version read now.
+            await ReadAgainAsync();
+            busy = false;
+            return;
+        }
+
         busy = false;
         if (result.Succeeded)
         {
@@ -91,6 +104,19 @@
         {
             failure = result;
             past.Refused(request with { OverrideAllocation = false }, result);
+        }
+    }
+
+    private async Task ReadAgainAsync()
+    {
+        (current, failure) = OrderScreen.AfterChange(current, await Orders.GetAsync(current.Header.Id));
+        if (IsOrder)
+        {
+            // An order takes nothing from a shelf; a reservation turned into one meanwhile has its shelves left out.
+            foreach (var line in lines)
+            {
+                (line.FromBin, line.ChooseBin) = (null, false);
+            }
         }
     }
 }

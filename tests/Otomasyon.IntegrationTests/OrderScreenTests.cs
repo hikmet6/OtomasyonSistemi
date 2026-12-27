@@ -71,6 +71,75 @@ public sealed class OrderScreenTests
         Assert.Equal(expected, OrderScreen.HistoryText(new OrderHistoryEntry(kind, DateTimeOffset.UnixEpoch, null, Guid.NewGuid(), "R-1", "6204 ZZ", previous, quantity, null, note)));
 
     [Fact]
+    public void A_quantity_box_says_what_is_wrong_with_it_and_an_empty_one_is_not_passed_over()
+    {
+        var row = new OrderQuantityRow(Line(8, delivered: 1));
+        string? Problem(decimal? quantity, bool mayRaise = true, bool mayLower = true)
+        {
+            row.Quantity = quantity;
+            return row.Problem(mayRaise, mayLower);
+        }
+
+        Assert.Equal(OrderQuantityRow.EmptyMessage, Problem(null));
+        Assert.Equal(OrderQuantityRow.NegativeMessage, Problem(-1));
+        Assert.Null(Problem(0));
+        Assert.Null(Problem(8, mayRaise: false, mayLower: false));
+        Assert.Null(Problem(12, mayLower: false));
+        Assert.Null(Problem(3, mayRaise: false));
+        Assert.Equal(OrderTexts.RaiseForbidden, Problem(12, mayRaise: false));
+        Assert.Equal(OrderTexts.LowerForbidden, Problem(1, mayLower: false)); // the first digit of 12
+    }
+
+    [Fact]
+    public void An_order_changed_meanwhile_is_reopened_by_a_dialog()
+    {
+        var changed = new ApiResult { Errors = ["x"], Fields = new Dictionary<string, IReadOnlyList<string>> { ["version"] = ["Sipariş değişti, yenileyin."] } };
+        var other = new ApiResult { Errors = ["Kapandı"], Fields = new Dictionary<string, IReadOnlyList<string>> { ["reservation"] = ["Kapandı"] } };
+
+        Assert.Equal((true, false), (OrderScreen.IsChanged(changed), OrderScreen.IsChanged(other)));
+        Assert.Equal([OrderScreen.ReopenMessage], OperationTexts.OtherErrors(OrderScreen.ForDialog(changed), []));
+        Assert.Same(other, OrderScreen.ForDialog(other));
+    }
+
+    [Fact]
+    public void Lines_typed_for_an_order_changed_meanwhile_go_with_what_is_read_again()
+    {
+        var shown = Order(Line(1));
+        var fresh = shown with { Header = shown.Header with { Version = [9] } };
+
+        Assert.Equal((fresh, OrderScreen.ResendMessage), After(shown, ApiResult<OrderDetail>.Success(fresh)));
+
+        // A reservation someone turned into an order: the same lines, without their shelves.
+        var reservation = shown with { Header = shown.Header with { Type = CustomerOrderType.Reservation } };
+        Assert.Equal((fresh, OrderScreen.ConvertedMessage), After(reservation, ApiResult<OrderDetail>.Success(fresh)));
+
+        var closed = fresh with { Header = fresh.Header with { IsOpen = false } };
+        Assert.Equal((closed, OrderScreen.ClosedMeanwhileMessage), After(shown, ApiResult<OrderDetail>.Success(closed)));
+
+        // Not read: the old version stays, so the next send is refused and read again.
+        Assert.Equal((shown, OrderScreen.NotReadMessage), After(shown, ApiResult<OrderDetail>.Failed(["Sunucu yok."])));
+
+        static (OrderDetail, string) After(OrderDetail before, ApiResult<OrderDetail> read)
+        {
+            var (order, failure) = OrderScreen.AfterChange(before, read);
+            return (order, failure.Errors[0]);
+        }
+    }
+
+    [Fact]
+    public void Other_locations_are_named_whenever_nothing_here_can_be_sold()
+    {
+        var (here, there, empty) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        BranchStockLevels Level(Guid branch, decimal available, decimal allocated = 0) => new(branch, available, 0, 0, 0, 0, 0, []) { Allocated = allocated };
+        ProductStockLevels Levels(params BranchStockLevels[] branches) => new(Guid.NewGuid(), branches);
+        List<Guid> Others(ProductStockLevels levels) => [.. OperationTexts.OtherLocations(levels, here).Select(b => b.BranchId)];
+
+        Assert.Equal([there], Others(Levels(Level(there, 4), Level(empty, 0))));
+        Assert.Equal([there], Others(Levels(Level(here, 0, 5), Level(there, 4), Level(empty, 0, 2))));
+        Assert.Empty(Others(Levels(Level(here, 1), Level(there, 4))));
+    }
+
+    [Fact]
     public void An_agreed_price_names_its_unit_and_goes_only_with_the_permission()
     {
         Assert.Equal("120,00 TL / Koli", OrderScreen.PriceText(Line(1) with { UnitPrice = 120, Currency = "TRY", PriceUnitName = "Koli" }));

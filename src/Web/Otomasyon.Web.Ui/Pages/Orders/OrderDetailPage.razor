@@ -178,35 +178,35 @@
             <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
                 @if (held && auth.User.HasPermission(InventoryPermissions.ReservationsDeliver))
                 {
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" OnClick="DeliverAsync">Teslim et</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="busy" OnClick="DeliverAsync">Teslim et</MudButton>
                 }
                 @if (held && mayCancel)
                 {
-                    <MudButton Variant="Variant.Outlined" Color="@(isOrder ? Color.Default : Color.Error)" Class="op-action" StartIcon="@Icons.Material.Filled.Undo" OnClick="ReturnAsync">@ReturnTitle</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="@(isOrder ? Color.Default : Color.Error)" Class="op-action" StartIcon="@Icons.Material.Filled.Undo" Disabled="busy" OnClick="ReturnAsync">@ReturnTitle</MudButton>
                 }
                 @if (auth.User.HasPermission(InventoryPermissions.ReservationsExtend) && header.ExpiresAt is { } last && ReservationDates.Extension(last, Today) is not null)
                 {
-                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Event" OnClick="ExtendAsync">Süre uzat</MudButton>
+                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Event" Disabled="busy" OnClick="ExtendAsync">Süre uzat</MudButton>
                 }
                 @if (mayCreate)
                 {
-                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Ürün ekle</MudButton>
+                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Add" Disabled="busy" OnClick="AddAsync">Ürün ekle</MudButton>
                 }
                 @if (isOrder && (mayCreate || mayCancel))
                 {
-                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Tune" OnClick="QuantitiesAsync">Miktarları değiştir</MudButton>
+                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Tune" Disabled="busy" OnClick="QuantitiesAsync">Miktarları değiştir</MudButton>
                 }
                 @if (mayCreate)
                 {
-                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Edit" OnClick="EditAsync">Bilgileri düzenle</MudButton>
+                    <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Edit" Disabled="busy" OnClick="EditAsync">Bilgileri düzenle</MudButton>
                 }
                 @if (!isOrder && mayCreate)
                 {
-                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="ConvertAsync">Siparişe dönüştür</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SwapHoriz" Disabled="busy" OnClick="ConvertAsync">Siparişe dönüştür</MudButton>
                 }
                 @if (isOrder && mayCancel)
                 {
-                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Cancel" OnClick="CancelAsync">Siparişi iptal et</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Cancel" Disabled="busy" OnClick="CancelAsync">Siparişi iptal et</MudButton>
                 }
             </MudStack>
         </AuthorizeView>

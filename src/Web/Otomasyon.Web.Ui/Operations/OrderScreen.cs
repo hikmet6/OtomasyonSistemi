@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.Web.Ui.Operations;
@@ -46,6 +47,34 @@ public static class OrderScreen
         return (product is null ? text : $"{product}: {text}") + (string.IsNullOrEmpty(entry.Note) ? string.Empty : $" · {entry.Note}");
     }
 
+    public const string ReopenMessage = "Sipariş değişti; pencereyi kapatıp yeniden açın.";
+
+    public const string ResendMessage = "Sipariş bu arada değişti. Yazdığınız satırlar duruyor; kontrol edip yeniden gönderin.";
+
+    public const string ConvertedMessage =
+        "Bu ayırma bu arada siparişe dönüştürüldü: ürünler raftan alınmaz, olan tahsis edilir, kalanı bekler. Yazdığınız satırlar duruyor; kontrol edip yeniden gönderin.";
+
+    public const string ClosedMeanwhileMessage = "Bu belge bu arada kapandı; ürün eklenemez.";
+
+    public const string NotReadMessage = "Sipariş bu arada değişti ama yeniden okunamadı; bir daha gönderin.";
+
+    /// <summary>Whether a refusal says that the order is not the one the form was opened with any more.</summary>
+    public static bool IsChanged(ApiResult result) => result.Fields.ContainsKey("version");
+
+    /// <summary>
+    /// A refusal as a dialog shows it: one made from the order as it was cannot be sent again (review T2-03 platform M-1), so
+    /// it says to open it again; the page reads the order when the dialog closes.
+    /// </summary>
+    public static ApiResult ForDialog(ApiResult refusal) => IsChanged(refusal) ? ApiResult.Failed([ReopenMessage]) : refusal;
+
+    /// <summary>"Ürün ekle" after such a refusal: the order it goes on with, and what the user is told before sending again.</summary>
+    public static (OrderDetail Order, ApiResult Failure) AfterChange(OrderDetail shown, ApiResult<OrderDetail> read) =>
+        read.Value is not { } now ? (shown, ApiResult.Failed([NotReadMessage]))
+        : (now, ApiResult.Failed([
+            !now.Header.IsOpen ? ClosedMeanwhileMessage
+            : now.Header.Type != shown.Header.Type ? ConvertedMessage
+            : ResendMessage]));
+
     private static string Change(OrderHistoryEntry entry) => entry.Previous is { } previous
         ? $"{SearchNames.Number(previous)} → {SearchNames.Number(entry.Quantity ?? 0m)}"
         : SearchNames.Number(entry.Quantity ?? 0m);
@@ -67,6 +96,21 @@ public sealed class OrderQuantityRow(OrderLine line)
     public BinInfo? ToBin { get; set; }
 
     public bool Changed => Quantity is { } wanted && wanted != before;
+
+    public const string EmptyMessage = "Miktar yazın; ürünü siparişten çıkarmak için 0.";
+
+    public const string NegativeMessage = "Miktar eksi olamaz.";
+
+    /// <summary>
+    /// What is wrong with the box, shown under it: an empty one is not passed over, and a digit typed is never rewritten
+    /// for a user who may only raise or only lower (review T2-03 platform M-2, M-3).
+    /// </summary>
+    public string? Problem(bool mayRaise, bool mayLower) =>
+        Quantity is not { } wanted ? EmptyMessage
+        : wanted < 0 ? NegativeMessage
+        : wanted > before && !mayRaise ? OrderTexts.RaiseForbidden
+        : wanted < before && !mayLower ? OrderTexts.LowerForbidden
+        : null;
 
     /// <summary>What must leave Ayrılanlar for the quantity asked.</summary>
     public decimal Return => Changed ? Math.Clamp(Line.Delivered + Line.Remaining - Quantity!.Value, 0m, Line.Remaining) : 0m;
