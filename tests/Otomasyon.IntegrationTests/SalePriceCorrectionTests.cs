@@ -194,6 +194,38 @@ public sealed class SalePriceCorrectionTests(OtomasyonApiFactory factory) : ICla
         Assert.Equal((1200m, (Guid?)box.Id, 2m), (last.UnitPrice, last.UnitId, last.Quantity));
     }
 
+    /// <summary>
+    /// Lines in two units, both split, say neither of them how large their unit is (engine review, E-6): the price is then shown
+    /// per base unit and the line names no other unit; a line that says its quantity keeps its own.
+    /// </summary>
+    [Fact]
+    public async Task A_price_corrected_over_two_split_units_is_read_with_the_unit_it_is_for()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var (box, pallet) = (await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Koli")), await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Palet")));
+        var product = await world.BearingAsync(units: [new ProductUnit(box.Id, 12), new ProductUnit(pallet.Id, 48)]);
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        foreach (var (bin, first, second) in new[] { ("AA01", 5m, 7m), ("AA02", 20m, 40m) })
+        {
+            await world.ReceiveAsync(product.Id, bin, first, OrderTestData.Today.AddDays(-20));
+            await world.ReceiveAsync(product.Id, bin, second, OrderTestData.Today.AddDays(-10));
+        }
+
+        var sale = await SellAsync(world, customer.Id,
+            new OperationLine(product.Id, 1, box.Id, FromBinId: world.Bin("AA01").Id, UnitPrice: 120),
+            new OperationLine(product.Id, 1, pallet.Id, FromBinId: world.Bin("AA02").Id, UnitPrice: 480),
+            new OperationLine(product.Id, 1, box.Id, FromBinId: world.Bin("AA02").Id, UnitPrice: 120));
+        async Task<List<MovementLineRow>> LinesAsync() => [.. (await world.Admin.MovementAsync(sale.MovementId)).Lines.OrderBy(l => l.LineNo)];
+        Assert.Equal([120m, 120m, 480m, 480m, 120m], (await LinesAsync()).Select(l => l.SalePrice!.Amount));
+
+        await WrittenAsync(world.Admin, sale.MovementId, product.Id, new SetSalePriceRequest(0, 9));
+
+        var lines = await LinesAsync();
+        Assert.Equal([null, null, null, null, box.Name], lines.Select(l => l.EnteredUnit));
+        Assert.Equal([9m, 9m, 9m, 9m, 108m], lines.Select(l => l.SalePrice!.Amount));
+        Assert.All(lines[..4], l => Assert.EndsWith(world.Piece.Name, l.QuantityText, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Every_reader_shows_the_price_that_stands()
     {

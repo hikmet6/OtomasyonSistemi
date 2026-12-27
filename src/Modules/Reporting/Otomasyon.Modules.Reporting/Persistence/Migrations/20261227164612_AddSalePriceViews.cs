@@ -8,8 +8,9 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
     /// T2-04, K25: the reports read the sale price that stands. A line of a sale or a delivery (kinds 3 and 13) whose price was
     /// corrected (Inventory's <c>SalePriceCorrections</c>, append-only, per base unit) shows the latest correction per entered
     /// unit. The unit's size is the line's own (<c>Quantity / EnteredQuantity</c>); a line split over balances names its unit
-    /// but not how many of it, and then the correction's <c>EnteredFactor</c> says it. The purchase side is as
-    /// <c>AddCostCorrectionViews</c> left it, and Down restores that view.
+    /// but not how many of it, and then the correction's <c>EnteredFactor</c> says it. Without one (such lines in several units)
+    /// the line shows the price per base unit and names no other unit. The purchase side is as <c>AddCostCorrectionViews</c>
+    /// left it, and Down restores that view.
     /// </summary>
     public partial class AddSalePriceViews : Migration
     {
@@ -21,7 +22,10 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                 (SELECT d.[Code] FROM [reporting].[Documents] AS d WHERE d.[Kind] = m.[DocumentKind] AND d.[Id] = m.[DocumentId]) AS [DocumentCode],
                 m.[ReversesMovementId],
                 (SELECT rv.[Id] FROM [inventory].[StockMovements] AS rv WHERE rv.[ReversesMovementId] = m.[Id]) AS [ReversedByMovementId],
-                l.[ProductId], l.[Quantity], l.[EnteredUnitId], l.[EnteredQuantity],
+                l.[ProductId], l.[Quantity],
+                CASE WHEN sc.[UnitPrice] IS NOT NULL AND sc.[EnteredFactor] IS NULL AND COALESCE(l.[EnteredQuantity], 0) = 0
+                    THEN NULL ELSE l.[EnteredUnitId] END AS [EnteredUnitId],
+                l.[EnteredQuantity],
                 m.[BranchId],
                 l.[FromBinId], fb.[Code] AS [FromBinCode], CAST(fb.[Kind] AS tinyint) AS [FromBinKind],
                 l.[FromConditionId], fc.[Name] AS [FromConditionName], fc.[IsUnspecified] AS [FromConditionUnspecified],

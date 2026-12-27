@@ -128,16 +128,17 @@ internal sealed class SalePriceService(
 
     /// <summary>
     /// The unit of the lines the ledger split over balances: they name it but not how many of it, so the reports need its
-    /// size. The base unit needs none, and neither do lines that say their entered quantity.
+    /// size. The base unit needs none, and neither do lines that say their entered quantity. Several such units have no one
+    /// size: the reports then show the price per base unit (E-6).
     /// </summary>
     private static decimal? SplitFactor(IEnumerable<Line> lines, IReadOnlyList<ProductUnitInfo> units)
     {
-        var factors = lines.Where(l => l.EnteredUnitId is not null && l.EnteredQuantity is null or 0m)
-            .Select(l => units.FirstOrDefault(u => u.UnitId == l.EnteredUnitId && !u.IsBase)?.Factor)
-            .OfType<decimal>()
+        var split = lines.Where(l => l.EnteredUnitId is not null && l.EnteredQuantity is null or 0m)
+            .Select(l => l.EnteredUnitId)
             .Distinct()
+            .Where(id => !units.Any(u => u.IsBase && u.UnitId == id))
             .ToList();
-        return factors is [var only] ? only : null;
+        return split is [var only] ? units.FirstOrDefault(u => u.UnitId == only)?.Factor : null;
     }
 
     private async Task<(Sale? Sale, OperationProblem? Problem)> FindAsync(
