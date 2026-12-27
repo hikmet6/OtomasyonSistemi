@@ -144,6 +144,8 @@ internal sealed partial class CustomerOrderService
         }
 
         var row = await db.CustomerOrders.SingleAsync(r => r.Id == id, cancellationToken);
+        // The version the rules were checked against: anything changed since then refuses the save.
+        db.Entry(row).Property(r => r.RowVersion).OriginalValue = reservation.RowVersion;
         row.ExpiresAt = request.ExpiresAt;
         row.Note = note ?? row.Note;
         try

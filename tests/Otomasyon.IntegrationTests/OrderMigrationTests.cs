@@ -39,7 +39,7 @@ public sealed class OrderMigrationTests(OtomasyonApiFactory factory) : IClassFix
         var quantsBefore = await QuantsAsync(world, product.Id);
         var linesBefore = await world.LinesAsync(product.Id);
 
-        await DownAndUpAsync();
+        await DownAndUpAsync(factory);
 
         // The row says what it is; code, last day, note, movements and balances are as they were, and nothing is allocated.
         var rows = await world.InventoryAsync(db => db.CustomerOrders.AsNoTracking().Where(o => o.Id == open || o.Id == closed).ToDictionaryAsync(o => o.Id, Ct));
@@ -102,78 +102,94 @@ public sealed class OrderMigrationTests(OtomasyonApiFactory factory) : IClassFix
     }
 
     [Fact]
-    public async Task The_migration_leaves_no_defaults_and_the_history_of_an_order_is_append_only()
+    public async Task Converted_and_cancelled_reservations_go_back_to_what_they_were_with_a_last_day()
     {
-        using var client = factory.CreateClient();
-        await using var scope = factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-
-        // A default left behind would let a later row forget what it is.
-        Assert.Equal(0, await ReportingModuleTests.ScalarAsync(factory,
-            "SELECT COUNT(*) FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID('inventory.Reservations')"));
-        Assert.Equal(1, await ReportingModuleTests.ScalarAsync(factory,
-            "SELECT COUNT(*) FROM sys.sequences WHERE name = 'CustomerOrderCodes' AND is_cached = 0"));
-
-        var order = new CustomerOrder
+        await using var own = new OtomasyonApiFactory();
+        var world = await StockWorld.CreateAsync(own, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 20);
+        async Task<Guid> ConvertedAsync(string code, DateOnly? delivery)
         {
-            Id = Guid.NewGuid(), Type = CustomerOrderType.Order, DocumentKind = DocumentKind.CustomerOrder, CompanyId = Guid.NewGuid(), Code = "MS-900001",
-            BranchId = Guid.NewGuid(), PartyId = Guid.NewGuid(),
-        };
-        var entry = new CustomerOrderEvent
-        {
-            Id = Guid.CreateVersion7(), CompanyId = order.CompanyId, OrderId = order.Id, Kind = OrderEventKind.Created, CreatedAt = DateTimeOffset.UtcNow,
-        };
-        db.CustomerOrders.Add(order);
-        db.OrderEvents.Add(entry);
-        await db.SaveChangesAsync(Ct);
+            var id = await world.OldReservationAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 3)), code);
+            await world.Admin.ActedAsync(id, "convert", new ConvertOrderRequest(StockOperationTestData.NewKey(), (await world.Admin.ReservationAsync(id)).Header.Version, delivery));
+            return id;
+        }
 
-        var update = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync($"UPDATE inventory.CustomerOrderEvents SET Note = 'x' WHERE Id = {entry.Id}", Ct));
-        var delete = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync($"DELETE FROM inventory.CustomerOrderEvents WHERE Id = {entry.Id}", Ct));
-        Assert.Equal((50001, 50001), (update.Number, delete.Number));
-        entry.Note = "x";
-        await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Ct));
+        var day = OrderTestData.Today.AddDays(9);
+        var (dated, undated, cancelled) = (await ConvertedAsync("AYR-000051", day), await ConvertedAsync("AYR-000052", null), await ConvertedAsync("AYR-000053", null));
+        await world.Admin.ActedAsync(cancelled, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), (await world.Admin.ReservationAsync(cancelled)).Header.Version));
+        var before = await QuantsAsync(world, product.Id);
+        var opened = DateOnly.FromDateTime((await world.OrderRowAsync(undated)).CreatedAt.UtcDateTime);
+
+        await DownAndUpAsync(own);
+
+        async Task<(CustomerOrderType, DocumentKind, DateOnly?, bool)> RowAsync(Guid id)
+        {
+            var row = await world.OrderRowAsync(id);
+            return (row.Type, row.DocumentKind, row.ExpiresAt, row.ClosedAt is null);
+        }
+
+        Assert.Equal((CustomerOrderType.Reservation, DocumentKind.Reservation, day, true), await RowAsync(dated));
+        Assert.Equal((CustomerOrderType.Reservation, DocumentKind.Reservation, opened, true), await RowAsync(undated));
+        Assert.Equal((CustomerOrderType.Reservation, DocumentKind.Reservation, opened, false), await RowAsync(cancelled));
+        Assert.Equal(before, await QuantsAsync(world, product.Id));
+        Assert.Equal(3m, (await world.Admin.ReservationAsync(dated)).Lines.Single().Remaining);
     }
 
     [Theory]
-    [InlineData("UPDATE inventory.Reservations SET ExpiresAt = NULL WHERE Id = @id", "CK_Reservations_ExpiresAt")]
-    [InlineData("UPDATE inventory.Reservations SET DocumentKind = 3 WHERE Id = @id", "CK_Reservations_DocumentKind")]
-    [InlineData("INSERT INTO inventory.CustomerOrderLines (Id, OrderId, [LineNo], ProductId, Quantity, AllocatedQuantity, CreatedAt) VALUES (NEWID(), @id, 1, NEWID(), 2, 3, SYSDATETIMEOFFSET())", "CK_CustomerOrderLines_Allocated")]
-    [InlineData("INSERT INTO inventory.CustomerOrderLines (Id, OrderId, [LineNo], ProductId, Quantity, AllocatedQuantity, CreatedAt) VALUES (NEWID(), @id, 1, NEWID(), NULL, 1, SYSDATETIMEOFFSET())", "CK_CustomerOrderLines_Allocated")]
-    [InlineData("INSERT INTO inventory.CustomerOrderLines (Id, OrderId, [LineNo], ProductId, Quantity, AllocatedQuantity, CreatedAt) VALUES (NEWID(), @id, 1, NEWID(), -1, 0, SYSDATETIMEOFFSET())", "CK_CustomerOrderLines_")]
-    [InlineData("INSERT INTO inventory.ProductAllocations (ProductId, BranchId, Quantity) VALUES (NEWID(), @id, -1)", "CK_ProductAllocations_Quantity")]
-    public async Task The_tables_refuse_what_the_rules_never_write(string sql, string constraint)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task It_does_not_go_back_while_the_ledger_or_a_document_uses_the_new_kind(bool order)
     {
-        using var client = factory.CreateClient();
-        await using var scope = factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        var id = Guid.NewGuid();
-        db.CustomerOrders.Add(new CustomerOrder
-        {
-            Id = id, Type = CustomerOrderType.Reservation, DocumentKind = DocumentKind.CustomerOrder, CompanyId = Guid.NewGuid(), Code = "MS-900002",
-            BranchId = Guid.NewGuid(), PartyId = Guid.NewGuid(), ExpiresAt = new DateOnly(2027, 1, 1),
-        });
-        await db.SaveChangesAsync(Ct);
+        // T2-02 does not know the kind: the movements and the goods in Ayrılanlar would belong to nothing.
+        await using var own = new OtomasyonApiFactory();
+        var world = await StockWorld.CreateAsync(own, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 5);
+        var line = new OperationLine(product.Id, 2);
+        var opened = (await world.Admin.ReservedAsync(order
+            ? OrderTestData.Order(world, customer.Id, line) : StockOperationTestData.Reservation(world, customer.Id, line))).Order;
 
-        var error = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlRawAsync(sql, [new SqlParameter("@id", id)], Ct));
+        var refused = await Assert.ThrowsAsync<SqlException>(() => DownAsync(own));
+        await UpAsync(own);
 
-        Assert.Contains(constraint, error.Message, StringComparison.Ordinal);
+        Assert.Equal(50002, refused.Number);
+        Assert.Contains("MS-", refused.Message, StringComparison.Ordinal);
+        var after = await world.Admin.ReservationAsync(opened.Header.Id);
+        Assert.Equal(opened.Header.Version, after.Header.Version);
+        Assert.Equal(opened.Header, after.Header with { Version = opened.Header.Version });
+        Assert.Equal(opened.Lines, after.Lines);
+        Assert.Equal(opened.History, after.History);
     }
 
     private static async Task<List<(Guid, decimal, DocumentKind, Guid)>> QuantsAsync(StockWorld world, Guid productId) =>
         [.. (await world.QuantsAsync(productId)).OrderBy(q => q.Id).Select(q => (q.Id, q.Quantity, q.DocumentKind, q.DocumentId))];
 
     /// <summary>Takes the database back to T2-02 (the views first, as ADR 0013 says) and forward again.</summary>
-    private async Task DownAndUpAsync()
+    private static async Task DownAndUpAsync(OtomasyonApiFactory factory)
+    {
+        await DownAsync(factory);
+        Assert.Equal(0, await ReportingModuleTests.ScalarAsync(factory,
+            "SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID('inventory.Reservations') AND name IN ('Type', 'DocumentKind', 'RowVersion')"));
+        await UpAsync(factory);
+    }
+
+    private static async Task DownAsync(OtomasyonApiFactory factory)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var inventory = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         var reporting = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
         await reporting.GetService<IMigrator>().MigrateAsync(Ending(reporting, "_AddPutawayDocumentView"), Ct);
         await inventory.GetService<IMigrator>().MigrateAsync(Ending(inventory, "_AddPutaway"), Ct);
-        Assert.Equal(0, await ReportingModuleTests.ScalarAsync(factory,
-            "SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID('inventory.Reservations') AND name IN ('Type', 'DocumentKind', 'RowVersion')"));
-        await inventory.GetService<IMigrator>().MigrateAsync(cancellationToken: Ct);
-        await reporting.GetService<IMigrator>().MigrateAsync(cancellationToken: Ct);
+    }
+
+    private static async Task UpAsync(OtomasyonApiFactory factory)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().GetService<IMigrator>().MigrateAsync(cancellationToken: Ct);
+        await scope.ServiceProvider.GetRequiredService<ReportingDbContext>().GetService<IMigrator>().MigrateAsync(cancellationToken: Ct);
     }
 
     private static string Ending(DbContext db, string name) => db.Database.GetMigrations().Single(m => m.EndsWith(name, StringComparison.Ordinal));

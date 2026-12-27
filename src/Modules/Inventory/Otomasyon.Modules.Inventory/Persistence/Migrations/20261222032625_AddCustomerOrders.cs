@@ -9,7 +9,7 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
     /// T2-03: the reservations table becomes the customer orders' (K1, K6). It only adds: every existing row says that it is
     /// a reservation, that the ledger names it by the kind Reservation and that its priority is normal; its code, last
     /// day, movements and balances are untouched, and no line, allocation or history is made up for it. Going back drops
-    /// what the new columns and tables hold.
+    /// what the new columns and tables hold, and is refused once a document was written under the kind CustomerOrder.
     /// </summary>
     public partial class AddCustomerOrders : Migration
     {
@@ -190,7 +190,7 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                 name: "CK_Reservations_ExpiresAt",
                 schema: "inventory",
                 table: "Reservations",
-                sql: "[Type] <> 1 OR [ExpiresAt] IS NOT NULL");
+                sql: "([Type] = 1 AND [ExpiresAt] IS NOT NULL) OR ([Type] <> 1 AND [ExpiresAt] IS NULL)");
 
             migrationBuilder.CreateIndex(
                 name: "IX_CustomerOrderEvents_CompanyId_IdempotencyKey",
@@ -228,6 +228,9 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // The version before knows only the kind Reservation: movements and goods under the new kind would belong to nothing.
+            migrationBuilder.Sql("IF EXISTS (SELECT 1 FROM [inventory].[Reservations] WHERE [DocumentKind] = 2) THROW 50002, N'MS- numaralı sipariş ya da ayırma var; bu sürümden geri dönülmez, yedekten dönün.', 1;");
+
             migrationBuilder.Sql("DROP TRIGGER IF EXISTS [inventory].[TR_CustomerOrderEvents_Immutable];");
 
             migrationBuilder.DropTable(

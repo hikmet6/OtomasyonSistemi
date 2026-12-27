@@ -40,7 +40,7 @@ internal static class OrderModel
             order.ToTable("Reservations", t =>
             {
                 t.HasCheckConstraint("CK_Reservations_DocumentKind", "[DocumentKind] IN (1, 2)");
-                t.HasCheckConstraint("CK_Reservations_ExpiresAt", "[Type] <> 1 OR [ExpiresAt] IS NOT NULL");
+                t.HasCheckConstraint("CK_Reservations_ExpiresAt", "([Type] = 1 AND [ExpiresAt] IS NOT NULL) OR ([Type] <> 1 AND [ExpiresAt] IS NULL)");
             });
             order.HasKey(o => o.Id);
             order.Ignore(o => o.Document);
