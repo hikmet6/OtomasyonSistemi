@@ -100,7 +100,7 @@ internal sealed partial class CustomerOrderService(
             return OperationProblem.Invalid("expiresAt", wrong);
         }
 
-        var (formLines, prices, wrongPrice) = await TakePricesAsync(request.Lines);
+        var (formLines, prices, wrongPrice) = await TakePricesAsync(request.Lines, cancellationToken);
         if (wrongPrice is not null)
         {
             return wrongPrice;
@@ -203,7 +203,7 @@ internal sealed partial class CustomerOrderService(
             return problem;
         }
 
-        var (formLines, prices, wrongPrice) = await TakePricesAsync(request.Lines);
+        var (formLines, prices, wrongPrice) = await TakePricesAsync(request.Lines, cancellationToken);
         if (wrongPrice is not null)
         {
             return wrongPrice;

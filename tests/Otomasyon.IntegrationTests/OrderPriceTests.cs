@@ -164,6 +164,32 @@ public sealed class OrderPriceTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Single((await world.EventsAsync(order.Header.Id)), e => e.Kind == OrderEventKind.HeaderChanged);
     }
 
+    /// <summary>The base unit named by its id is the base unit (engine review, E-5): the same price per piece is the same price.</summary>
+    [Theory]
+    [InlineData(CustomerOrderType.Order)]
+    [InlineData(CustomerOrderType.Reservation)]
+    public async Task A_price_per_base_unit_is_the_same_with_and_without_the_units_id(CustomerOrderType type)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 20);
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        using var seller = await world.OperatorAsync(Seller);
+        var plain = new OperationLine(product.Id, 1, UnitPrice: 10);
+        var named = plain with { UnitId = world.Piece.Id };
+        foreach (var (first, second) in new[] { (plain, named), (named, plain) })
+        {
+            var form = type == CustomerOrderType.Order ? OrderTestData.Order(world, customer.Id, first) : StockOperationTestData.Reservation(world, customer.Id, first);
+            var created = (await seller.ReservedAsync(form)).Order;
+            Assert.True((await seller.ReservedAsync(form)).Replayed);
+
+            var added = await seller.ActedAsync(created.Header.Id, "lines", new AddOrderLinesRequest(Key, [second]) { Version = created.Header.Version });
+
+            Assert.Equal((10m, world.Piece.Name), (added.Order.Lines[0].UnitPrice, added.Order.Lines[0].PriceUnitName));
+            Assert.DoesNotContain(added.Order.History, h => h.Kind == OrderEventKind.HeaderChanged);
+        }
+    }
+
     [Theory]
     [InlineData(CustomerOrderType.Order)]
     [InlineData(CustomerOrderType.Reservation)]

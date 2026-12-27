@@ -30,7 +30,11 @@ internal sealed partial class CustomerOrderService
     private sealed record WantedLine(int Index, ProductInfo Product, decimal Quantity, Guid? UnitId, decimal? Entered, LinePrice? Price);
 
     /// <summary>The price agreed for a reservation's product, per the unit of the line it came with.</summary>
-    private sealed record AgreedPrice(int Index, Guid ProductId, Guid? UnitId, LinePrice Price);
+    private sealed record AgreedPrice(int Index, Guid ProductId, Guid? UnitId, LinePrice Price)
+    {
+        /// <summary>The unit as the form named it, for the body under its key; <see cref="UnitId"/> is null for the base unit.</summary>
+        public Guid? SentUnitId { get; init; }
+    }
 
     /// <summary>An operation found the order with a product it had not locked; the attempt starts over with it.</summary>
     private sealed class OrderMoved : Exception;
@@ -335,7 +339,8 @@ internal sealed partial class CustomerOrderService
     /// Takes the prices off a reservation's lines: they are kept with the document, not on the Reserve movement. Dropped
     /// without a word for a user who may not record prices, like everywhere.
     /// </summary>
-    private async Task<(IReadOnlyList<OperationLine> Lines, List<AgreedPrice> Prices, OperationProblem? Problem)> TakePricesAsync(IReadOnlyList<OperationLine>? lines)
+    private async Task<(IReadOnlyList<OperationLine> Lines, List<AgreedPrice> Prices, OperationProblem? Problem)> TakePricesAsync(
+        IReadOnlyList<OperationLine>? lines, CancellationToken cancellationToken)
     {
         if (lines is null || lines.All(l => l is null || (l.UnitPrice is null && l.Currency is null && l.Rate is null)))
         {
@@ -345,6 +350,9 @@ internal sealed partial class CustomerOrderService
         var prices = new List<AgreedPrice>();
         if (await operations.MayAsync(InventoryPermissions.PriceView))
         {
+            var products = lines.Any(l => l?.UnitId is not null)
+                ? await catalog.FindManyAsync([.. lines.Where(l => l?.UnitId is not null).Select(l => l.ProductId).Distinct()], cancellationToken)
+                : null;
             for (var i = 0; i < lines.Count; i++)
             {
                 if (lines[i] is not { UnitPrice: { } unitPrice } line)
@@ -357,7 +365,8 @@ internal sealed partial class CustomerOrderService
                     return (lines, prices, OperationProblem.Invalid($"lines[{i}].{wrong.Field}", wrong.Message));
                 }
 
-                prices.Add(new AgreedPrice(i, line.ProductId, line.UnitId, new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate)));
+                var unitId = products?.GetValueOrDefault(line.ProductId)?.BaseUnitId == line.UnitId ? null : line.UnitId;
+                prices.Add(new AgreedPrice(i, line.ProductId, unitId, new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate)) { SentUnitId = line.UnitId });
             }
         }
 
@@ -368,7 +377,7 @@ internal sealed partial class CustomerOrderService
     private static string? PriceFingerprint(List<AgreedPrice> prices) => prices.Count == 0
         ? null
         : "prices:" + string.Join(';', prices.Select(p => string.Create(
-            CultureInfo.InvariantCulture, $"{p.ProductId:N},{p.UnitId:N},{p.Price.UnitPrice:0.####},{p.Price.Currency},{p.Price.Rate:0.######}")));
+            CultureInfo.InvariantCulture, $"{p.ProductId:N},{p.SentUnitId:N},{p.Price.UnitPrice:0.####},{p.Price.Currency},{p.Price.Rate:0.######}")));
 
     /// <summary>
     /// Keeps the agreed prices of a reservation: a line without a quantity (its quantities are the ledger's, K3). One that
