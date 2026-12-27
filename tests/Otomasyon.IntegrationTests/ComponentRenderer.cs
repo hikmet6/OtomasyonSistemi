@@ -1,0 +1,121 @@
+#pragma warning disable BL0006 // The render tree is the only way to send an event to a drawn component without a browser.
+using System.Net;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
+using Microsoft.AspNetCore.Components.RenderTree;
+using Microsoft.AspNetCore.Components.Web.HtmlRendering;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.JSInterop;
+using MudBlazor.Services;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// Draws one component without a browser and sends it the events a browser would (focus, typing), for what depends on how
+/// the control library behaves and not on our own code alone. Scripts answer nothing.
+/// </summary>
+internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
+{
+    private readonly ServiceProvider services;
+    private readonly HashSet<int> components = [];
+
+    private ComponentRenderer(ServiceProvider services)
+        : base(services, NullLoggerFactory.Instance)
+    {
+        this.services = services;
+        ElementReferenceContext = new WebElementReferenceContext(services.GetRequiredService<IJSRuntime>());
+    }
+
+    /// <summary>A renderer with the control library's services and those the component asks for.</summary>
+    public static ComponentRenderer Create(Action<IServiceCollection>? add = null)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMudServices();
+        services.AddSingleton<IJSRuntime, NoScripts>();
+        services.AddSingleton<NavigationManager, NoNavigation>();
+        add?.Invoke(services);
+        return new ComponentRenderer(services.BuildServiceProvider());
+    }
+
+    public Task<HtmlRootComponent> ShowAsync<T>(Dictionary<string, object?> parameters) where T : IComponent => Dispatcher.InvokeAsync(async () =>
+    {
+        var root = BeginRenderingComponent(typeof(T), ParameterView.FromDictionary(parameters));
+        await root.QuiescenceTask;
+        return root;
+    });
+
+    public Task<string> HtmlAsync(HtmlRootComponent root) => Dispatcher.InvokeAsync(() => WebUtility.HtmlDecode(root.ToHtmlString()));
+
+    public T Service<T>() where T : notnull => services.GetRequiredService<T>();
+
+    /// <summary>Runs on the renderer's own thread, as every call into a drawn component must.</summary>
+    public Task RunAsync(Func<Task> work) => Dispatcher.InvokeAsync(work);
+
+    /// <summary>Sends an event to every input box that listens for it.</summary>
+    public Task SendAsync(string name, EventArgs args) => Dispatcher.InvokeAsync(async () =>
+    {
+        foreach (var handler in Handlers(name).ToList())
+        {
+            await DispatchEventAsync(handler, null, args);
+        }
+    });
+
+    private IEnumerable<ulong> Handlers(string name)
+    {
+        foreach (var id in components.Order().ToList())
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            string? element = null;
+            for (var i = 0; i < frames.Count; i++)
+            {
+                var frame = frames.Array[i];
+                if (frame.FrameType == RenderTreeFrameType.Element)
+                {
+                    element = frame.ElementName;
+                }
+                else if (element == "input" && frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == name && frame.AttributeEventHandlerId != 0)
+                {
+                    yield return frame.AttributeEventHandlerId;
+                }
+            }
+        }
+    }
+
+    // Which components are drawn, to find their event handlers.
+    protected override Task UpdateDisplayAsync(in RenderBatch renderBatch)
+    {
+        for (var i = 0; i < renderBatch.UpdatedComponents.Count; i++)
+        {
+            components.Add(renderBatch.UpdatedComponents.Array[i].ComponentId);
+        }
+
+        for (var i = 0; i < renderBatch.DisposedComponentIDs.Count; i++)
+        {
+            components.Remove(renderBatch.DisposedComponentIDs.Array[i]);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    protected override void HandleException(Exception exception) => throw new InvalidOperationException("The component failed.", exception);
+
+    public new async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await services.DisposeAsync();
+    }
+
+    private sealed class NoScripts : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult<TValue>(default!);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => ValueTask.FromResult<TValue>(default!);
+    }
+
+    private sealed class NoNavigation : NavigationManager
+    {
+        public NoNavigation() => Initialize("https://localhost/", "https://localhost/");
+    }
+}

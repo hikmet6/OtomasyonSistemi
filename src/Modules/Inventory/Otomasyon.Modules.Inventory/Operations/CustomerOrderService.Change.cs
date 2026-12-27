@@ -103,7 +103,7 @@ internal sealed partial class CustomerOrderService
                 return new OperationProblem(
                     StatusCodes.Status400BadRequest,
                     quantity < delivered
-                        ? $"{Amount(delivered)} teslim edildi; miktar bunun altına inemez."
+                        ? OrderTexts.BelowDelivered(Amount(delivered))
                         : $"{Amount(bound - delivered)} Ayrılanlar'da; miktarı {Amount(quantity)} yapmak için {Amount(bound - quantity)} rafa geri alın.",
                     $"lines[{index}].quantity",
                     bound);

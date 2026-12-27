@@ -118,6 +118,9 @@ public static class OrderTexts
 
     public const string LowerForbidden = "Sipariş miktarını azaltma yetkiniz yok.";
 
+    /// <summary>What left the location already stays wanted; <paramref name="delivered"/> is the amount as written.</summary>
+    public static string BelowDelivered(string delivered) => $"{delivered} teslim edildi; miktar bunun altına inemez.";
+
     public static string TypeName(CustomerOrderType type) => type == CustomerOrderType.Reservation ? "Ayırma" : "Sipariş";
 
     public static string PriorityName(OrderPriority priority) => priority == OrderPriority.Urgent ? "Acil" : "Normal";

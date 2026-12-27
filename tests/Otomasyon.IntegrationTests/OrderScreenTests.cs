@@ -1,3 +1,4 @@
+using MudBlazor;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
@@ -41,13 +42,13 @@ public sealed class OrderScreenTests
     {
         var (untouched, more, less, below) = (Line(5), Line(5, held: 3), Line(8, delivered: 1, held: 4, allocated: 2), Line(4, delivered: 3, held: 1));
         var shelf = new BinInfo(Guid.NewGuid(), Guid.NewGuid(), "M", BinKind.Shelf, "A-01", null, true, true);
-        List<OrderQuantityRow> rows = [new(untouched), new(more) { Quantity = 9 }, new(less) { Quantity = 2, ToBin = shelf }, new(below) { Quantity = 1 }];
+        List<OrderQuantityRow> rows = [new(untouched), new(more) { Quantity = 9 }, new(less) { Quantity = 2, ToBin = shelf }, new(below) { Quantity = 3 }];
 
         var request = OrderQuantityRow.Request(Order(untouched, more, less, below), rows);
 
         Assert.Equal([1, 2], request.Version);
-        Assert.Equal([(more.ProductId, 9m), (less.ProductId, 2m), (below.ProductId, 1m)], request.Lines.Select(l => (l.ProductId, l.Quantity)));
-        // 1 delivered and 4 held against 2 wanted: three go back. Below the delivered only what lies there can.
+        Assert.Equal([(more.ProductId, 9m), (less.ProductId, 2m), (below.ProductId, 3m)], request.Lines.Select(l => (l.ProductId, l.Quantity)));
+        // 1 delivered and 4 held against 2 wanted: three go back. Down to the delivered: all that lies there.
         Assert.Equal([new ReturnLine(less.ProductId, 3, shelf.Id), new ReturnLine(below.ProductId, 1)], request.Returns);
         Assert.Empty(OrderQuantityRow.Request(Order(more), [new(more) { Quantity = null }]).Lines);
     }
@@ -80,15 +81,62 @@ public sealed class OrderScreenTests
             return row.Problem(mayRaise, mayLower);
         }
 
-        Assert.Equal(OrderQuantityRow.EmptyMessage, Problem(null));
+        Assert.Equal("Miktar yazın; en az 1 (teslim edilen).", Problem(null));
+        Assert.Equal("En az 1: teslim edilen miktar", row.Help);
         Assert.Equal(OrderQuantityRow.NegativeMessage, Problem(-1));
-        Assert.Null(Problem(0));
+        Assert.Equal(OrderTexts.BelowDelivered("1"), Problem(0));
+        var untouched = new OrderQuantityRow(Line(8)) { Quantity = null };
+        Assert.Equal((OrderQuantityRow.EmptyMessage, OrderQuantityRow.RemoveHelp), (untouched.Problem(true, true), untouched.Help));
+        untouched.Quantity = 0;
+        Assert.Null(untouched.Problem(true, true));
         Assert.Null(Problem(8, mayRaise: false, mayLower: false));
         Assert.Null(Problem(12, mayLower: false));
         Assert.Null(Problem(3, mayRaise: false));
         Assert.Equal(OrderTexts.RaiseForbidden, Problem(12, mayRaise: false));
         Assert.Equal(OrderTexts.LowerForbidden, Problem(1, mayLower: false)); // the first digit of 12
     }
+
+    [Fact]
+    public void A_quantity_box_does_not_go_below_what_is_delivered_nor_ask_for_a_shelf_then()
+    {
+        // Polish round, P-6: 3 delivered and 2 in Ayrılanlar of 8 wanted.
+        var row = new OrderQuantityRow(Line(8, delivered: 3, held: 2)) { Quantity = 2 };
+
+        Assert.Equal("3 teslim edildi; miktar bunun altına inemez.", row.Problem(mayRaise: true, mayLower: true));
+        Assert.Equal(OrderTexts.LowerForbidden, row.Problem(mayRaise: true, mayLower: false));
+        Assert.Equal(0, row.Return);
+        row.Quantity = -1;
+        Assert.Equal(0, row.Return);
+
+        row.Quantity = 3;
+        Assert.Null(row.Problem(mayRaise: true, mayLower: true));
+        Assert.Equal(2, row.Return);
+    }
+
+    [Fact]
+    public void Adding_a_product_says_what_the_document_already_wants_of_it()
+    {
+        // Polish round, N-1: after a lost answer the same lines could be added twice unseen.
+        var (wanted, taken) = (Line(2.5m), Line(0));
+        var order = Order(wanted, taken);
+
+        Assert.Equal("Siparişte zaten 2,5 Adet var; bu miktar üstüne eklenir.", OrderScreen.AlreadyWanted(order, wanted.ProductId));
+        Assert.Null(OrderScreen.AlreadyWanted(order, taken.ProductId));
+        Assert.Null(OrderScreen.AlreadyWanted(order, Guid.NewGuid()));
+        Assert.Null(OrderScreen.AlreadyWanted(order, null));
+
+        // An Ayırma keeps no quantity of its own: what lies in Ayrılanlar for it.
+        var held = Line(0, held: 4) with { Quantity = null };
+        var reservation = Order(held) with { Header = order.Header with { Type = CustomerOrderType.Reservation } };
+        Assert.Equal("Ayırmada zaten 4 Adet var; bu miktar üstüne eklenir.", OrderScreen.AlreadyWanted(reservation, held.ProductId));
+    }
+
+    [Theory]
+    [InlineData(null, Color.Default)]
+    [InlineData(0, Color.Default)]
+    [InlineData(1, Color.Error)]
+    public void A_counter_is_coloured_only_when_it_counts_something(int? count, Color expected) =>
+        Assert.Equal(expected, OrderScreen.CounterColor(count, Color.Error));
 
     [Fact]
     public void An_order_changed_meanwhile_is_reopened_by_a_dialog()

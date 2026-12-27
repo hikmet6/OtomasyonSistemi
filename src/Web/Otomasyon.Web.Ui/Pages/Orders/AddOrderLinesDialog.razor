@@ -13,6 +13,10 @@
                     <MudItem xs="12">
                         <ProductPicker @bind-Value="line.Product" BranchId="current.Header.BranchId" AutoFocus="index == 0"
                                        Error="@OperationTexts.LineError(failure, index, "productId")" />
+                        @if (OrderScreen.AlreadyWanted(shown, line.Product?.ProductId) is { } already)
+                        {
+                            <MudText Typo="Typo.caption" Class="d-block">@already</MudText>
+                        }
                     </MudItem>
                     <MudItem xs="12" sm="6">
                         <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
@@ -60,6 +64,12 @@
     /// <summary>The order as last read: the one the dialog was opened with, or read again after someone changed it.</summary>
     private OrderDetail current = null!;
 
+    /// <summary>
+    /// The order the texts speak of. After a lost answer it is read again for them alone: the next send keeps the version of
+    /// <see cref="current"/>, and with it its idempotency key, so lines that did arrive are not added a second time.
+    /// </summary>
+    private OrderDetail shown = null!;
+
     private readonly IdempotencyKeyHolder keys = new();
     private readonly AllocationOverride past = new();
     private readonly List<OperationLineModel> lines = [new()];
@@ -71,7 +81,7 @@
 
     private OperationLineModel? ShortLine => failure is { Available: not null } f && OperationTexts.ShortLine(f) is var i && i < lines.Count ? lines[i] : null;
 
-    protected override void OnInitialized() => current = Order;
+    protected override void OnInitialized() => current = shown = Order;
 
     protected override async Task OnInitializedAsync() => canPrice = (await AuthState).User.HasPermission(InventoryPermissions.PriceView);
 
@@ -104,12 +114,17 @@
         {
             failure = result;
             past.Refused(request with { OverrideAllocation = false }, result);
+            if (result.NoAnswer && (await Orders.GetAsync(current.Header.Id)).Value is { } now)
+            {
+                shown = now;
+            }
         }
     }
 
     private async Task ReadAgainAsync()
     {
         (current, failure) = OrderScreen.AfterChange(current, await Orders.GetAsync(current.Header.Id));
+        shown = current;
         if (IsOrder)
         {
             // An order takes nothing from a shelf; a reservation turned into one meanwhile has its shelves left out.

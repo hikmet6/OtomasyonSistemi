@@ -1,3 +1,4 @@
+using MudBlazor;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Search;
@@ -75,6 +76,23 @@ public static class OrderScreen
             : now.Header.Type != shown.Header.Type ? ConvertedMessage
             : ResendMessage]));
 
+    /// <summary>
+    /// What the document already wants of a product typed into "Ürün ekle", so lines whose answer was lost are not added
+    /// twice unseen (polish round, N-1); null when it is not on it. An old Ayırma keeps no quantity: what it still holds.
+    /// </summary>
+    public static string? AlreadyWanted(OrderDetail order, Guid? productId)
+    {
+        if (order.Lines.FirstOrDefault(l => l.ProductId == productId) is not { } line || (line.Quantity ?? line.Remaining) is not (> 0 and var wanted))
+        {
+            return null;
+        }
+
+        return $"{(order.Header.Type == CustomerOrderType.Order ? "Siparişte" : "Ayırmada")} zaten {SearchNames.Number(wanted)} {line.BaseUnitName} var; bu miktar üstüne eklenir.";
+    }
+
+    /// <summary>The colour of a counter chip: its own only when it counts something (polish round, P-7).</summary>
+    public static Color CounterColor(int? count, Color color) => count > 0 ? color : Color.Default;
+
     private static string Change(OrderHistoryEntry entry) => entry.Previous is { } previous
         ? $"{SearchNames.Number(previous)} → {SearchNames.Number(entry.Quantity ?? 0m)}"
         : SearchNames.Number(entry.Quantity ?? 0m);
@@ -83,7 +101,7 @@ public static class OrderScreen
 /// <summary>
 /// One product of "Miktarları değiştir" as the user fills it (K14): the whole quantity it should want. Below what is
 /// delivered and lies in Ayrılanlar the difference goes back to a shelf in the same operation, which the dialog says and
-/// asks the shelf for; the API refuses less than what is delivered.
+/// asks the shelf for; less than what is delivered cannot be asked.
 /// </summary>
 public sealed class OrderQuantityRow(OrderLine line)
 {
@@ -99,21 +117,27 @@ public sealed class OrderQuantityRow(OrderLine line)
 
     public const string EmptyMessage = "Miktar yazın; ürünü siparişten çıkarmak için 0.";
 
+    public const string RemoveHelp = "0 yazarsanız ürün siparişten çıkar";
+
     public const string NegativeMessage = "Miktar eksi olamaz.";
+
+    /// <summary>What the box takes at least: 0 takes the product off the order, unless some of it was delivered (P-6).</summary>
+    public string Help => Line.Delivered > 0 ? $"En az {SearchNames.Number(Line.Delivered)}: teslim edilen miktar" : RemoveHelp;
 
     /// <summary>
     /// What is wrong with the box, shown under it: an empty one is not passed over, and a digit typed is never rewritten
     /// for a user who may only raise or only lower (review T2-03 platform M-2, M-3).
     /// </summary>
     public string? Problem(bool mayRaise, bool mayLower) =>
-        Quantity is not { } wanted ? EmptyMessage
+        Quantity is not { } wanted ? (Line.Delivered > 0 ? $"Miktar yazın; en az {SearchNames.Number(Line.Delivered)} (teslim edilen)." : EmptyMessage)
         : wanted < 0 ? NegativeMessage
         : wanted > before && !mayRaise ? OrderTexts.RaiseForbidden
         : wanted < before && !mayLower ? OrderTexts.LowerForbidden
+        : wanted < before && wanted < Line.Delivered ? OrderTexts.BelowDelivered(SearchNames.Number(Line.Delivered))
         : null;
 
-    /// <summary>What must leave Ayrılanlar for the quantity asked.</summary>
-    public decimal Return => Changed ? Math.Clamp(Line.Delivered + Line.Remaining - Quantity!.Value, 0m, Line.Remaining) : 0m;
+    /// <summary>What must leave Ayrılanlar for the quantity asked; nothing for one that cannot be sent (below what is delivered).</summary>
+    public decimal Return => Changed && Quantity >= Line.Delivered ? Math.Clamp(Line.Delivered + Line.Remaining - Quantity!.Value, 0m, Line.Remaining) : 0m;
 
     /// <summary>Only the products whose quantity changed, so a quantity someone else changed meanwhile is not set back.</summary>
     public static ChangeOrderQuantitiesRequest Request(OrderDetail order, IReadOnlyList<OrderQuantityRow> rows)
