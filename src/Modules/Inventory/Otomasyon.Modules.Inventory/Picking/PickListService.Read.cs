@@ -260,15 +260,14 @@ internal sealed partial class PickListService
     {
         var places = new Dictionary<Guid, (decimal, IReadOnlyList<PickPlace>)>();
         var short_ = new List<(PickListLine Line, decimal Remaining, List<PickCandidate> Pool)>();
+        var shelves = await picker.OnShelvesAsync(branchId, [.. lines.Select(l => l.Line.ProductId).Distinct()], cancellationToken);
         foreach (var product in lines.GroupBy(l => l.Line.ProductId))
         {
-            var filter = new CandidateFilter(product.Key, [branchId], [BinKind.Shelf, BinKind.Incoming], DocumentRef.None);
-            var there = await picker.CandidatesAsync(filter, cancellationToken);
-            var pool = PickOrder.Sort(await picker.CandidatesAsync(filter with { SkipCountLocked = true }, cancellationToken), branchId).ToList();
+            var pool = PickOrder.Sort(shelves[product.Key].Where(g => !g.InCount).Select(g => g.Candidate), branchId).ToList();
             foreach (var (line, remaining) in product)
             {
                 bool AtSuggested(PickCandidate c) => c.BinId == line.SuggestedBinId && c.ConditionId == line.ConditionId;
-                var onSuggested = there.Where(AtSuggested).Sum(c => c.Quantity);
+                var onSuggested = shelves[product.Key].Select(g => g.Candidate).Where(AtSuggested).Sum(c => c.Quantity);
                 places[line.Id] = (onSuggested, []);
                 if (remaining <= 0)
                 {

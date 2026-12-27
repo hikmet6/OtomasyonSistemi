@@ -237,16 +237,16 @@ internal sealed partial class PickListService(
     private async Task<IReadOnlyList<PlannedPick>> PlanAsync(PickSource source, CancellationToken cancellationToken)
     {
         var standard = await db.StorageConditions.AsNoTracking().OrderByDescending(c => c.IsDefault).ThenBy(c => c.Priority).Select(c => c.Id).FirstAsync(cancellationToken);
+        var shelves = await picker.OnShelvesAsync(source.BranchId, [.. source.Allocated.Select(a => a.Key)], cancellationToken);
         var wants = new List<PickWant>(source.Allocated.Count);
         foreach (var (productId, quantity) in source.Allocated)
         {
-            var filter = new CandidateFilter(productId, [source.BranchId], [BinKind.Shelf, BinKind.Incoming], DocumentRef.None);
-            var usable = PickOrder.Allocate(PickOrder.Sort(await picker.CandidatesAsync(filter with { SkipCountLocked = true }, cancellationToken), source.BranchId), quantity);
+            var usable = PickOrder.Allocate(PickOrder.Sort(shelves[productId].Where(g => !g.InCount).Select(g => g.Candidate), source.BranchId), quantity);
             var uncovered = standard;
             if (usable.Sum(p => p.Take) < quantity)
             {
                 var taken = usable.Select(p => p.Candidate.QuantId).ToHashSet();
-                uncovered = PickOrder.Sort(await picker.CandidatesAsync(filter, cancellationToken), source.BranchId)
+                uncovered = PickOrder.Sort(shelves[productId].Select(g => g.Candidate), source.BranchId)
                     .Where(c => !taken.Contains(c.QuantId)).Select(c => (Guid?)c.ConditionId).FirstOrDefault() ?? standard;
             }
 

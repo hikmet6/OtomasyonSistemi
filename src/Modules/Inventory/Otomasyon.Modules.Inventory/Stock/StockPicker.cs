@@ -8,6 +8,9 @@ namespace Otomasyon.Modules.Inventory.Stock;
 internal sealed record PickSuggestion(
     Guid BranchId, Guid BinId, string BinCode, BinKind BinKind, Guid BatchId, Guid ConditionId, DateOnly ReceiptDate, decimal Take, decimal Available);
 
+/// <summary>Goods on a shelf or in Gelenler and whether the place is in a count, when nothing may be taken from it.</summary>
+internal sealed record ShelfGoods(PickCandidate Candidate, bool InCount);
+
 /// <summary>What the candidates of a source are filtered by; an empty dimension is not filtered.</summary>
 internal sealed record CandidateFilter(
     Guid ProductId,
@@ -78,6 +81,32 @@ internal sealed class StockPicker(InventoryDbContext db)
         return [.. rows.Select(r => new PickCandidate(
             r.Id, r.ProductId, r.BranchId, r.BinId, r.BinKind, r.SortKey, r.Code, r.BatchId, r.ReceiptDate, r.ConditionId, r.Priority, r.Quantity,
             new DocumentRef(r.DocumentKind, r.DocumentId)))];
+    }
+
+    /// <summary>
+    /// The free goods of many products on the shelves and in Gelenler of one location, read in one query (a pick list may have
+    /// 500 products), each with whether its place is in a count.
+    /// </summary>
+    public async Task<ILookup<Guid, ShelfGoods>> OnShelvesAsync(Guid branchId, IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken)
+    {
+        var rows = await (
+            from q in db.StockQuants.AsNoTracking()
+            join b in db.Bins on q.BinId equals b.Id
+            join bt in db.Batches on q.BatchId equals bt.Id
+            join c in db.StorageConditions on q.ConditionId equals c.Id
+            where productIds.Contains(q.ProductId) && q.Quantity > 0 && q.BranchId == branchId
+                && (q.BinKind == BinKind.Shelf || q.BinKind == BinKind.Incoming)
+                && q.DocumentKind == DocumentRef.None.Kind && q.DocumentId == DocumentRef.None.Id
+            select new
+            {
+                q.Id, q.ProductId, q.BinId, q.BinKind, b.SortKey, b.Code, q.BatchId, bt.ReceiptDate, q.ConditionId, c.Priority, q.Quantity,
+                InCount = b.CountLockId != null,
+            }).ToListAsync(cancellationToken);
+        return rows.ToLookup(r => r.ProductId, r => new ShelfGoods(
+            new PickCandidate(
+                r.Id, r.ProductId, branchId, r.BinId, r.BinKind, r.SortKey, r.Code, r.BatchId, r.ReceiptDate, r.ConditionId, r.Priority, r.Quantity,
+                DocumentRef.None),
+            r.InCount));
     }
 
     /// <summary>

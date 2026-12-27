@@ -397,4 +397,33 @@ public sealed class PickingListTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal((manager, sales, warehouse, true),
             (Has(StartingRoles.BranchManager), Has(StartingRoles.Sales), Has(StartingRoles.Warehouse), Has(StartingRoles.Administrator)));
     }
+
+    /// <summary>An order may have 500 products: opening, reading and picking read their places in one go (engine review, E-7).</summary>
+    [Fact]
+    public async Task A_list_is_opened_read_and_picked_in_as_many_queries_whatever_its_length()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02");
+        async Task<(int Open, int Read, int Pick)> CommandsAsync(int products)
+        {
+            var ids = new List<Guid>();
+            for (var i = 0; i < products; i++)
+            {
+                var product = (await world.BearingAsync()).Id;
+                await world.ReceiveAsync(product, "A-01", 2);
+                await world.ReceiveAsync(product, "A-02", 3);
+                ids.Add(product);
+            }
+
+            var order = (await world.OrderedAsync([.. ids.Select(id => (id, 5m))])).Header.Id;
+            using var counter = new CommandCounter(factory, "InventoryDbContext");
+            var list = await world.Admin.PickListOpenedAsync(order);
+            var opened = counter.Count;
+            Assert.Equal(products * 2, (await world.Admin.PickListAsync(list.Header.Id)).Lines.Count);
+            var read = counter.Count - opened;
+            await world.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, list.Lines[0].SuggestedBinId!.Value, 1));
+            return (opened, read, counter.Count - opened - read);
+        }
+
+        Assert.Equal(await CommandsAsync(2), await CommandsAsync(8));
+    }
 }
