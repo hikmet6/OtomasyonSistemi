@@ -112,7 +112,10 @@ internal sealed partial class StockPosting
         HeldAllocations held, StockMovement movement, PostingContext context, MovementHeader header, PostingActor actor,
         IReadOnlyList<PlannedLine> lines, CancellationToken cancellationToken)
     {
-        await SettleOrderAsync(held, movement, context, actor, cancellationToken);
+        if (await SettleOrderAsync(held, movement, context, actor, cancellationToken) is { } beyond)
+        {
+            return beyond;
+        }
 
         // Only an allocated product can be short; with none, a posting reads nothing more.
         var watched = held.Allocated.Where(a => a.Value > 0).Select(a => a.Key).ToList();
@@ -201,18 +204,19 @@ internal sealed partial class StockPosting
     /// Brings a Sipariş into step with a movement under it (K10.1, K14, K15): goods back on the shelves are allocated to it
     /// again, those of an undone delivery straight from a shelf too (T2-04, K18), goods it took from them use its allocation up, goods that came back to a cancelled order open it again, and it
     /// is open or closed by <see cref="OrderClosure"/>. A reservation has nothing to settle: its state is its balance.
+    /// Undoing a movement is refused when the order would have to want more than it did when that movement was written.
     /// </summary>
-    private async Task SettleOrderAsync(
+    private async Task<PostingFailure?> SettleOrderAsync(
         HeldAllocations held, StockMovement movement, PostingContext context, PostingActor actor, CancellationToken cancellationToken)
     {
         if (!CustomerOrderService.IsOrder(movement.DocumentKind)
             || await AllocationStore.LockOrderAsync(db, movement.DocumentId, cancellationToken) is not { Type: CustomerOrderType.Order } order)
         {
-            return;
+            return null;
         }
 
-        var undone = movement.ReversesMovementId is { } reversed
-            ? await db.StockMovements.AsNoTracking().Where(m => m.Id == reversed).Select(m => (MovementKind?)m.Kind).SingleAsync(cancellationToken)
+        var original = movement.ReversesMovementId is { } reversed
+            ? await db.StockMovements.AsNoTracking().Where(m => m.Id == reversed).Select(m => new UndoneMovement(m.Id, m.Kind, m.CreatedAt)).SingleAsync(cancellationToken)
             : null;
         var returned = new Dictionary<Guid, decimal>();
         var taken = new Dictionary<Guid, decimal>();
@@ -224,7 +228,7 @@ internal sealed partial class StockPosting
                 taken[line.ProductId] = taken.GetValueOrDefault(line.ProductId) + line.Quantity;
             }
             else if (held.IsAvailable(line.ToBinId)
-                && (line.FromDocumentId == order.Id || OrderRules.UndoneDeliveryReturns(undone, held.Kinds[line.ToBinId!.Value])))
+                && (line.FromDocumentId == order.Id || OrderRules.UndoneDeliveryReturns(original?.Kind, held.Kinds[line.ToBinId!.Value])))
             {
                 returned[line.ProductId] = returned.GetValueOrDefault(line.ProductId) + line.Quantity;
             }
@@ -252,7 +256,17 @@ internal sealed partial class StockPosting
             if (delivered + there > quantity)
             {
                 // Goods an undone return brought back after the quantity was lowered, or to a product the order no longer had:
-                // the order wants at least what it holds.
+                // the order wants at least what it holds, but never more than when those goods went back (E-1): the rest was
+                // given to it another way since, and would be given twice. (A posting forward is held to the quantity by OrderTake.)
+                if (original is not null
+                    && await WantedAtAsync(order.Id, productId, original, quantity, cancellationToken) is var wanted && delivered + there > wanted)
+                {
+                    return new PostingFailure(
+                        PostingFailureCode.Conflict,
+                        $"Geri alınamıyor: siparişin malı bu arada teslim edildi ya da yeniden toplandı. Bu hareket yazıldığında {Amount(wanted)} isteniyordu, geri alma siparişi {Amount(delivered + there)} yapardı. Önce o teslimi ya da toplamayı geri alın.",
+                        movement.Lines.Select((l, i) => (l.ProductId, Index: i)).First(l => l.ProductId == productId).Index);
+                }
+
                 (var before, quantity) = (row?.Quantity, delivered + there);
                 await RaiseAsync(order.Id, row, productId, quantity, ++nextLine, actor, now, cancellationToken);
                 db.OrderEvents.Add(OrderHistory.Entry(
@@ -292,6 +306,36 @@ internal sealed partial class StockPosting
                 .SetProperty(o => o.UpdatedBy, user),
             cancellationToken);
         held.Changed = true;
+        return null;
+    }
+
+    private sealed record UndoneMovement(Guid Id, MovementKind Kind, DateTimeOffset CreatedAt);
+
+    /// <summary>
+    /// What the order wanted of a product when a movement of it was written: the quantity before the first change of it since
+    /// (the change made together with the movement included), and at least what it held and had been given then, which is all a
+    /// reservation has to say.
+    /// </summary>
+    private async Task<decimal> WantedAtAsync(Guid orderId, Guid productId, UndoneMovement written, decimal now, CancellationToken cancellationToken)
+    {
+        var change = await db.OrderEvents.AsNoTracking()
+            .Where(e => e.OrderId == orderId && e.ProductId == productId
+                && (e.Kind == OrderEventKind.QuantityChanged || e.Kind == OrderEventKind.LinesAdded)
+                && (e.MovementId == written.Id || e.CreatedAt > written.CreatedAt))
+            .OrderBy(e => e.CreatedAt).ThenBy(e => e.PreviousQuantity)
+            .Select(e => new { e.PreviousQuantity })
+            .FirstOrDefaultAsync(cancellationToken);
+        var had = await (
+            from l in db.StockMovementLines.AsNoTracking()
+            join m in db.StockMovements on l.MovementId equals m.Id
+            join o in db.StockMovements on m.ReversesMovementId equals (Guid?)o.Id into originals
+            from o in originals.DefaultIfEmpty()
+            where (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder) && m.DocumentId == orderId
+                && l.ProductId == productId && m.CreatedAt < written.CreatedAt
+            select (l.ToDocumentId == orderId ? l.Quantity : 0m) - (l.FromDocumentId == orderId ? l.Quantity : 0m)
+                + (m.Kind == MovementKind.Deliver ? l.Quantity : o.Kind == MovementKind.Deliver ? -l.Quantity : 0m))
+            .SumAsync(cancellationToken);
+        return Math.Max(change is null ? now : change.PreviousQuantity ?? 0m, had);
     }
 
     private async Task RaiseAsync(
