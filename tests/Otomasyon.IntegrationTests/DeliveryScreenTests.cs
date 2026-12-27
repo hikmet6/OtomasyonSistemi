@@ -321,7 +321,7 @@ public sealed class DeliveryScreenTests
 
         Assert.True(screen.Button("Fiyatı kaydet").Disabled);
         Assert.Contains("value=\"48,5\"", await screen.HtmlAsync(root), StringComparison.Ordinal);
-        await screen.RunAsync(() => screen.Parts<MudNumericField<decimal?>>()[0].ValueChanged.InvokeAsync(8.5m));
+        await screen.TypeAsync("Yeni fiyat", "8,5");
         Assert.False(screen.Button("Fiyatı kaydet").Disabled);
 
         Assert.False(SalePriceScreen.IsChanged(sale, 9.00m, null, "EUR", 48.5m));
@@ -334,6 +334,64 @@ public sealed class DeliveryScreenTests
         Assert.True(SalePriceScreen.IsChanged(empty, 0, null, "TRY", null));
         Assert.False(SalePriceScreen.IsChanged(sale with { Currency = "TRY", Rate = null }, 9, null, "TRY", 48.5m)); // liras have no rate
         Assert.Equal("48.5", new OrderPriceRow(Line("A", 1) with { UnitPrice = 9, Currency = "EUR", Rate = 48.500000m }).Rate!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>The same shape on "Yeni sipariş": the location is chosen in a part of the page, and saving waits for it (B-9).</summary>
+    [Fact]
+    public async Task A_location_chosen_on_a_new_order_makes_it_saveable()
+    {
+        await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.ReservationsCreate], services =>
+        {
+            services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name switch
+            {
+                nameof(IInventoryClient.GetBinBranchesAsync) => ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Branch, "DEPO", "Merkez Depo", true, 2, 2), new(Guid.NewGuid(), "M2", "Mağaza", true, 2, 2)]),
+                nameof(IInventoryClient.GetStorageConditionsAsync) => ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]),
+                nameof(IInventoryClient.GetBinsAsync) => ApiResult<IReadOnlyList<BinInfo>>.Success([]),
+                _ => throw new NotSupportedException(name),
+            })));
+            services.AddSingleton(Fake.Of<IStockClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<IOrdersClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<Otomasyon.Web.Ui.Parties.IPartiesClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<Otomasyon.Modules.Identity.Contracts.CurrentDeviceResponse>.Failed(["okunamadı"]))));
+        });
+        await screen.ShowAsync<NewOrderPage>([]);
+        Assert.True(Save().Disabled);
+
+        await screen.RunAsync(() => screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(Branch));
+
+        Assert.False(Save().Disabled);
+
+        MudButton Save() => screen.Parts<MudButton>().Single(b => b.Class?.Contains("op-save", StringComparison.Ordinal) == true);
+    }
+
+    /// <summary>
+    /// The price typed in the box reaches the window's button (browser check B-9). The value goes through the box: set in the
+    /// row it would hide that the box writes into the row without telling the window.
+    /// </summary>
+    [Fact]
+    public async Task A_price_typed_in_fiyat_duzenle_can_be_saved()
+    {
+        var sent = new List<ChangeOrderPricesRequest>();
+        var order = Order(CustomerOrderType.Order, Line("A", 5) with { UnitPrice = 80, Currency = "TRY" }, Line("B", 5));
+        await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.PriceView, InventoryPermissions.ReservationsCreate, InventoryPermissions.PriceChange], services =>
+            services.AddSingleton(Fake.Of<IOrdersClient>((_, args) =>
+            {
+                sent.Add((ChangeOrderPricesRequest)args[1]!);
+                return Task.FromResult<object>(ApiResult<OrderOperationResult>.Success(new OrderOperationResult(order, null)));
+            })));
+        await screen.ShowAsync<MudDialogProvider>([]);
+        await screen.RunAsync(() => screen.Service<IDialogService>().ShowAsync<OrderPricesDialog>("Fiyat düzenle", new DialogParameters { ["Order"] = order }));
+        Assert.True(screen.Button("Fiyatları kaydet").Disabled);
+
+        await screen.TypeAsync("Fiyat (1 Adet)", "83,5");
+        Assert.False(screen.Button("Fiyatları kaydet").Disabled);
+        await screen.TypeAsync("Fiyat (1 Adet)", "80");
+        Assert.True(screen.Button("Fiyatları kaydet").Disabled); // as it was: nothing to save
+
+        await screen.TypeAsync("Fiyat (1 Adet)", "83,5");
+        await screen.ClickAsync("Fiyatları kaydet");
+        Assert.Equal((order.Lines[0].ProductId, (decimal?)83.5m), (Assert.Single(sent).Lines![0].ProductId, sent[0].Lines![0].UnitPrice));
     }
 
     [Fact]

@@ -121,6 +121,60 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
             : RunAsync(() => button.OnClick.InvokeAsync(new MouseEventArgs()));
     }
 
+    /// <summary>
+    /// Types into the box a label names and leaves it, through the events of its input element. A test about what a page does
+    /// with a typed value goes this way: a value set in the page's own row object would not show that the page was never told
+    /// (T2-04, B-9).
+    /// </summary>
+    public Task TypeAsync(string label, string text, int nth = 0) => Dispatcher.InvokeAsync(async () =>
+    {
+        foreach (var (name, args) in new (string, EventArgs)[]
+            { ("onfocus", new FocusEventArgs()), ("oninput", new ChangeEventArgs { Value = text }), ("onchange", new ChangeEventArgs { Value = text }), ("onblur", new FocusEventArgs()) })
+        {
+            // Each event draws again, and a new drawing may have new handlers.
+            if (InputHandler(BoxId(label, nth), name) is { } handler)
+            {
+                await DispatchEventAsync(handler, null, args);
+            }
+        }
+    });
+
+    /// <summary>The nth number or text box whose label begins with <paramref name="label"/>.</summary>
+    private int BoxId(string label, int nth) => components.Order()
+        .SelectMany(id => Frames(id))
+        .Where(f => f is { FrameType: RenderTreeFrameType.Component, Component: { } part } && part.GetType() is { IsGenericType: true } type
+            && (type.GetGenericTypeDefinition() == typeof(MudNumericField<>) || type.GetGenericTypeDefinition() == typeof(MudTextField<>))
+            && type.GetProperty("Label")!.GetValue(part) is string said && said.StartsWith(label, StringComparison.Ordinal))
+        .Select(f => (int?)f.ComponentId).ElementAtOrDefault(nth) ?? throw new InvalidOperationException($"No box says \"{label}\".");
+
+    private ulong? InputHandler(int component, string name)
+    {
+        string? element = null;
+        foreach (var frame in Frames(component))
+        {
+            if (frame.FrameType == RenderTreeFrameType.Element)
+            {
+                element = frame.ElementName;
+            }
+            else if (element == "input" && frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == name && frame.AttributeEventHandlerId != 0)
+            {
+                return frame.AttributeEventHandlerId;
+            }
+            else if (frame.FrameType == RenderTreeFrameType.Component && InputHandler(frame.ComponentId, name) is { } inner)
+            {
+                return inner;
+            }
+        }
+
+        return null;
+    }
+
+    private List<RenderTreeFrame> Frames(int component)
+    {
+        var frames = GetCurrentRenderTreeFrames(component);
+        return [.. frames.Array.Take(frames.Count)];
+    }
+
     private static string TextOf(RenderFragment? content)
     {
         if (content is null)

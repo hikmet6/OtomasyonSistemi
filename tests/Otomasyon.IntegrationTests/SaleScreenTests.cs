@@ -387,8 +387,7 @@ public sealed class SaleScreenTests
 
         public Task CustomerAsync(PartyListItem? customer) => Screen.RunAsync(() => Screen.Parts<PartyPicker>().Single().ValueChanged.InvokeAsync(customer));
 
-        public Task ReceiverAsync(string name) => Screen.RunAsync(() =>
-            Screen.Parts<MudTextField<string>>().Single(t => t.Label?.StartsWith("Teslim alan", StringComparison.Ordinal) == true).ValueChanged.InvokeAsync(name));
+        public Task ReceiverAsync(string name) => Screen.TypeAsync("Teslim alan", name);
 
         public Task TabAsync(int index) => Screen.RunAsync(() => Screen.Parts<MudTabs>().Single().ActivePanelIndexChanged.InvokeAsync(index));
 
@@ -398,12 +397,16 @@ public sealed class SaleScreenTests
             return (line.UnitPrice, line.Currency, line.Rate);
         }
 
-        public Task PriceAsync(decimal price, string currency, decimal? rate) => Screen.RunAsync(() =>
+        /// <summary>Types the price in its boxes, as the user does.</summary>
+        public async Task PriceAsync(decimal price, string currency, decimal? rate)
         {
-            var line = Screen.Parts<LinePriceFields>().Single().Line;
-            (line.UnitPrice, line.Currency, line.Rate) = (price, currency, rate);
-            return Task.CompletedTask;
-        });
+            await Screen.TypeAsync("Fiyat", price.ToString(OperationTexts.Turkish));
+            await Screen.RunAsync(() => Screen.Parts<MudSelect<string>>().Single(s => s.Label == "Para birimi").ValueChanged.InvokeAsync(currency));
+            if (rate is { } known)
+            {
+                await Screen.TypeAsync("Kur", known.ToString(OperationTexts.Turkish));
+            }
+        }
 
         public async Task SellAsync(BinContentRow row, PartyListItem customer, decimal price, string currency = "TRY", decimal? rate = null, string? receiver = null)
         {

@@ -20,7 +20,7 @@
         <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" @bind-Value="customer" Error="@OperationTexts.FieldError(failure, "partyId")" />
     </MudItem>
     <MudItem xs="12" sm="6">
-        <OperationLocationSelect Session="session" Disabled="busy" />
+        <OperationLocationSelect Session="session" OnChanged="StateHasChanged" Disabled="busy" />
     </MudItem>
     <MudItem xs="6" sm="3">
         <MudSelect T="OrderPriority" @bind-Value="priority" Label="Öncelik" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -61,7 +61,7 @@
             @if (canPrice)
             {
                 <MudItem xs="12" sm="6" md="3">
-                    <LinePriceFields Line="line" Failure="failure" Index="index" />
+                    <LinePriceFields Line="line" Changed="StateHasChanged" Failure="failure" Index="index" />
                 </MudItem>
             }
             @if (lines.Count > 1)

@@ -52,6 +52,21 @@ public sealed class DeliveryWindowTests
     }
 
     [Fact]
+    public async Task A_quantity_typed_in_the_window_decides_whether_it_can_be_sent_and_goes_out()
+    {
+        await using var window = await Window.OpenAsync([Line("A", 5, allocated: 5)], []);
+        Assert.True(window.Screen.Button("Teslim et").Disabled); // no shelf
+        await window.Screen.TypeAsync("Teslim (Adet)", "0");
+        Assert.False(window.Screen.Button("Teslim et").Disabled); // nothing is taken, so no shelf is missing
+        await window.Screen.TypeAsync("Teslim (Adet)", "4");
+        Assert.True(window.Screen.Button("Teslim et").Disabled);
+
+        await window.BinAsync(0, ShelfB);
+        await window.Screen.ClickAsync("Teslim et");
+        Assert.Equal([(ShelfB.Id, 4m)], window.Taken(0));
+    }
+
+    [Fact]
     public async Task Raftan_ver_names_the_shelves_the_other_rows_leave()
     {
         var line = Line("A", 9, outgoing: 2, allocated: 7);
@@ -210,8 +225,7 @@ public sealed class DeliveryWindowTests
 
         public Task BinAsync(int row, BinInfo bin) => Screen.RunAsync(() => Screen.Parts<BinPicker>()[row].ValueChanged.InvokeAsync(bin));
 
-        public Task ReceiverAsync(string name) => Screen.RunAsync(() =>
-            Screen.Parts<MudTextField<string>>().Single(t => t.Label?.StartsWith("Teslim alan", StringComparison.Ordinal) == true).ValueChanged.InvokeAsync(name));
+        public Task ReceiverAsync(string name) => Screen.TypeAsync("Teslim alan", name);
 
         /// <summary>Esc, as the control library's key listener hands it to the window.</summary>
         public Task EscapeAsync() => HandleAsync("HandleEscapeAsync");

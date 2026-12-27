@@ -2,11 +2,11 @@
    unit chosen, as the ledger keeps prices; "Son satış" under it when the customer bought the product before. It may stay
    empty. Only for a user who may see prices: the page leaves it out for the others. *@
 <MudStack Row="true" Spacing="1">
-    <MudNumericField T="decimal?" @bind-Value="Line.UnitPrice" Label="@(Label ?? PriceLabel)" Min="0" HideSpinButtons="true"
+    <MudNumericField T="decimal?" @bind-Value="Line.UnitPrice" @bind-Value:after="Changed.InvokeAsync" Label="@(Label ?? PriceLabel)" Min="0" HideSpinButtons="true"
                      Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled"
                      Error="@(OperationTexts.LineError(Failure, Index, "unitPrice") is not null)" ErrorText="@OperationTexts.LineError(Failure, Index, "unitPrice")"
                      Validation="@FieldMessage.Keep(() => OperationTexts.LineError(Failure, Index, "unitPrice"))" />
-    <MudSelect T="string" @bind-Value="Line.Currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" Class="op-currency" Disabled="Disabled">
+    <MudSelect T="string" @bind-Value="Line.Currency" @bind-Value:after="Changed.InvokeAsync" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" Class="op-currency" Disabled="Disabled">
         @foreach (var currency in OperationTexts.Currencies)
         {
             <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
@@ -15,7 +15,7 @@
 </MudStack>
 @if (Line.Currency != OperationTexts.DefaultCurrency)
 {
-    <MudNumericField T="decimal?" @bind-Value="Line.Rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
+    <MudNumericField T="decimal?" @bind-Value="Line.Rate" @bind-Value:after="Changed.InvokeAsync" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
                      Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled"
                      Error="@(OperationTexts.LineError(Failure, Index, "rate") is not null)" ErrorText="@OperationTexts.LineError(Failure, Index, "rate")"
                      Validation="@FieldMessage.Keep(() => OperationTexts.LineError(Failure, Index, "rate"))" />
@@ -28,6 +28,13 @@
 @code {
     [Parameter, EditorRequired]
     public IPricedLine Line { get; set; } = null!;
+
+    /// <summary>
+    /// The boxes write into <see cref="Line"/>, which the page around them does not notice by itself: without this its buttons
+    /// would keep the state they had before the typing (T2-04, B-9). Required, so no page forgets it.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public EventCallback Changed { get; set; }
 
     [Parameter]
     public ApiResult? Failure { get; set; }
