@@ -4,11 +4,14 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
+using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.RenderTree;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
+using MudBlazor;
 using MudBlazor.Services;
 using Otomasyon.Web.Ui;
 using Otomasyon.Web.Ui.Auth;
@@ -75,6 +78,63 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
             await DispatchEventAsync(handler, null, args);
         }
     });
+
+    /// <summary>The drawn components of one type in the order they were drawn: a test raises what the user would (a customer chosen, a tab opened).</summary>
+    public IReadOnlyList<T> Parts<T>() where T : IComponent
+    {
+        var found = new List<T>();
+        foreach (var id in components.Order())
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            for (var i = 0; i < frames.Count; i++)
+            {
+                if (frames.Array[i] is { FrameType: RenderTreeFrameType.Component, Component: T part })
+                {
+                    found.Add(part);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The one button that says exactly <paramref name="text"/>.</summary>
+    public MudButton Button(string text) => Parts<MudButton>().Single(b => TextOf(b.ChildContent).Trim() == text);
+
+    /// <summary>Taps the one row (a paper the page listens to) that names <paramref name="text"/>.</summary>
+    public Task TapAsync(string text)
+    {
+        var row = Parts<MudPaper>().Single(p => p.UserAttributes.ContainsKey("onclick") && TextOf(p.ChildContent).Contains(text, StringComparison.Ordinal));
+        return RunAsync(() => ((EventCallback<MouseEventArgs>)row.UserAttributes["onclick"]!).InvokeAsync(new MouseEventArgs()));
+    }
+
+    /// <summary>Presses a button as the user can: one that is not enabled fails the test.</summary>
+    public Task ClickAsync(string text)
+    {
+        var button = Button(text);
+        return button.Disabled
+            ? throw new InvalidOperationException($"The button \"{text}\" is disabled.")
+            : RunAsync(() => button.OnClick.InvokeAsync(new MouseEventArgs()));
+    }
+
+    private static string TextOf(RenderFragment? content)
+    {
+        if (content is null)
+        {
+            return string.Empty;
+        }
+
+        using var tree = new RenderTreeBuilder();
+        content(tree);
+        var frames = tree.GetFrames();
+        return string.Concat(frames.Array.Take(frames.Count).Select(f => f.FrameType switch
+        {
+            RenderTreeFrameType.Text => f.TextContent,
+            RenderTreeFrameType.Markup => f.MarkupContent,
+            RenderTreeFrameType.Attribute when f.AttributeValue is RenderFragment inner => TextOf(inner),
+            _ => string.Empty,
+        }));
+    }
 
     private IEnumerable<ulong> Handlers(string name)
     {

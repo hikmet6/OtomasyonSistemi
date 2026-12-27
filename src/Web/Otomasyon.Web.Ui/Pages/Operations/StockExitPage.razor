@@ -111,7 +111,7 @@ else
                     @if (tab is ExitTab.Sale or ExitTab.Reserve && canPrice)
                     {
                         <MudItem xs="12" sm="6" md="3">
-                            <LinePriceFields Line="line" Failure="failure" Index="index" Label="Birim fiyat" />
+                            <LinePriceFields Line="line" Failure="failure" Index="index" />
                         </MudItem>
                     }
                     <MudItem xs="12">
@@ -232,11 +232,16 @@ else
         wasteReasons = tabs.Contains(ExitTab.Waste) ? await session.ReasonsAsync(StockReasonScope.Waste) : [];
     }
 
+    /// <summary>An unsaved form goes along to the other tab; one that was saved does not come back to be written again (T2-04, P-1).</summary>
     private async Task TabChangedAsync(int index)
     {
         tab = tabs[index];
+        if (saved is not null)
+        {
+            NewForm();
+        }
+
         failure = null;
-        saved = null;
         await LastPricesAsync();
     }
 
@@ -250,8 +255,15 @@ else
         }
     }
 
+    /// <summary>The prices and the receiver are the customer's; what was typed before any customer was chosen is for the one chosen now.</summary>
     private async Task CustomerChangedAsync(PartyListItem? value)
     {
+        if (customer is not null && customer.Id != value?.Id)
+        {
+            lines.ForEach(l => l.ClearPrice());
+            receivedBy = null;
+        }
+
         customer = value;
         await LastPricesAsync();
     }
@@ -264,6 +276,11 @@ else
     {
         var asked = line.ProductRead.Start();
         line.PriceRead.Start();
+        if (line.Product is not null && line.Product.ProductId != form?.ProductId)
+        {
+            line.ClearPrice();
+        }
+
         line.Product = form;
         line.UnitId = null;
         line.FromBin = null;

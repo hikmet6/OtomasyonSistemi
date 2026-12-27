@@ -123,6 +123,9 @@ public sealed class OperationLineModel : IPricedLine
         ? written
         : written with { UnitPrice = UnitPrice, Currency = Currency, Rate = Currency == OperationTexts.DefaultCurrency ? null : Rate };
 
+    /// <summary>The price typed was agreed for one product and one customer: with another of either it goes (T2-04, P-2).</summary>
+    public void ClearPrice() => (UnitPrice, Currency, Rate) = (null, OperationTexts.DefaultCurrency, null);
+
     /// <summary>
     /// Reads "Son satış" for the customer; without one there is nothing to ask. An answer for an older customer or product is
     /// dropped, so the hint always names the customer on the form (review 11, M2). For a user who may see prices only.

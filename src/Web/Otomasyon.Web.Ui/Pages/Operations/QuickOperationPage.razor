@@ -22,7 +22,7 @@
 else
 {
     <MudStack Spacing="2" Class="op-quick">
-        <OperationLocationSelect Session="session" OnChanged="ResetBin" Disabled="busy" />
+        <OperationLocationSelect Session="session" OnChanged="LocationChanged" Disabled="busy" />
 
         <MudText Typo="Typo.h6">1) Raf</MudText>
         <div class="scan-field">
@@ -72,7 +72,7 @@ else
             }
             else
             {
-                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="ClearProduct">Başka ürün seç</MudButton>
+                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="ClearProduct" Disabled="busy">Başka ürün seç</MudButton>
                 @if (chosenRowChanged)
                 {
                     <MudText Typo="Typo.caption" Color="Color.Warning">@LiveTexts.RowChanged</MudText>
@@ -109,7 +109,7 @@ else
                 {
                     @if (act is QuickAction.Sale or QuickAction.Reserve)
                     {
-                        <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync" Error="@OperationTexts.FieldError(failure, "partyId")" />
+                        <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync" Disabled="busy" Error="@OperationTexts.FieldError(failure, "partyId")" />
                     }
                     @if (act == QuickAction.Sale)
                     {
@@ -187,6 +187,7 @@ else
     private LiveRefresher? live;
     private readonly LatestRead rowRead = new();
     private readonly LatestRead shelfRead = new();
+    private readonly LatestRead binRead = new();
     private OperationLineModel line = new();
     private QuickAction? chosenAction;
     private PartyListItem? customer;
@@ -258,10 +259,20 @@ else
         return LoadBinAsync();
     }
 
-    /// <summary>The shelf of a code or a label (Raf Sorgula's reading and messages); a label of another location the user may operate at moves the form there.</summary>
+    /// <summary>
+    /// The shelf of a code or a label (Raf Sorgula's reading and messages); a label of another location the user may operate at
+    /// moves the form there. Another shelf starts the form over, and so does one that is not read: a line never leaves with
+    /// the batch chosen on the shelf before (T2-04, P-3). The same shelf read again leaves the line as it is.
+    /// </summary>
     private async Task LoadBinAsync()
     {
-        saved = null;
+        if (busy)
+        {
+            return;
+        }
+
+        var asked = binRead.Start();
+        (saved, written) = (null, null);
         var (label, error) = BinInput.Read(binText, session.Branch?.Code);
         if (error == BinInput.OtherLocation && BinLabel.TryParse(binText, out var branchCode, out _)
             && session.Branches.FirstOrDefault(b => b.Code == branchCode) is { } other)
@@ -272,13 +283,20 @@ else
 
         if (label is null)
         {
+            loadingBin = false;
             binError = error;
+            ResetBin();
             return;
         }
 
         binError = null;
         loadingBin = true;
         var found = await Inventory.ResolveBinAsync(label);
+        if (!binRead.IsLatest(asked))
+        {
+            return;
+        }
+
         if (!found.Succeeded)
         {
             loadingBin = false;
@@ -293,16 +311,22 @@ else
             {
                 loadingBin = false;
                 binError = "Bu lokasyonda işlem yetkiniz yok.";
+                ResetBin();
                 return;
             }
 
             await session.ChooseAsync(found.Value.BranchId);
         }
 
+        if (bin?.Id != found.Value.Id)
+        {
+            ResetBin();
+        }
+
         bin = found.Value;
         binText = OperationTexts.BinName(bin);
         await LoadRowsAsync();
-        loadingBin = false;
+        loadingBin = !binRead.IsLatest(asked);
     }
 
     private async Task LoadRowsAsync()
@@ -359,6 +383,14 @@ else
 
     public void Dispose() => live?.Dispose();
 
+    private void LocationChanged()
+    {
+        binRead.Start();
+        loadingBin = false;
+        (binText, binError, saved, written) = (string.Empty, null, null, null);
+        ResetBin();
+    }
+
     private void ResetBin()
     {
         bin = null;
@@ -372,10 +404,20 @@ else
     /// </summary>
     private async Task ChooseRowAsync(BinContentRow row)
     {
+        if (busy)
+        {
+            return;
+        }
+
+        if (row == chosenRow && line.Product is not null)
+        {
+            chosenRowChanged = false;
+            return;
+        }
+
         var asked = rowRead.Start();
         chosenRow = row;
-        chosenRowChanged = false;
-        line = new OperationLineModel();
+        ForgetLine();
         var form = await Operations.GetFormAsync(row.ProductId);
         if (!rowRead.IsLatest(asked))
         {
@@ -399,7 +441,7 @@ else
     {
         rowRead.Start();
         chosenRow = null;
-        chosenRowChanged = false;
+        ForgetLine();
         line = new OperationLineModel { Product = form, FromBin = bin };
         return LastPriceAsync();
     }
@@ -408,10 +450,16 @@ else
     {
         rowRead.Start();
         chosenRow = null;
+        chosenAction = null;
+        ForgetLine();
+    }
+
+    /// <summary>What was typed for one product, and what the server said about it, never goes on to the next (T2-04, P-2).</summary>
+    private void ForgetLine()
+    {
         chosenRowChanged = false;
         line = new OperationLineModel();
-        chosenAction = null;
-        failure = null;
+        (receivedBy, reasonId, note, failure) = (null, null, null, null);
     }
 
     private Task ChooseActionAsync(QuickAction action)
@@ -421,13 +469,20 @@ else
         return LastPriceAsync();
     }
 
+    /// <summary>The price and the receiver are the customer's; what was typed before any customer was chosen is for the one chosen now.</summary>
     private Task CustomerChangedAsync(PartyListItem? value)
     {
+        if (customer is not null && customer.Id != value?.Id)
+        {
+            line.ClearPrice();
+            receivedBy = null;
+        }
+
         customer = value;
         return LastPriceAsync();
     }
 
-    /// <summary>"Son satış" of a sale, as on Stok Çıkış. The action stands after a save, so the next product asks as well.</summary>
+    /// <summary>"Son satış" of a sale, as on Stok Çıkış; asked again when the action, the customer or the product changes.</summary>
     private Task LastPriceAsync() => line.ReadLastPriceAsync(Operations, canPrice && chosenAction == QuickAction.Sale ? customer?.Id : null);
 
     private async Task SaveAsync(bool pastAllocation)
@@ -441,7 +496,7 @@ else
             FromBinId: bin.Id, FromBatchId: line.FromBatchId, FromConditionId: line.FromConditionId,
             ToBinId: action == QuickAction.Move ? line.ToBin?.Id : null);
         busy = true;
-        (failure, written) = (null, null);
+        (failure, saved, written) = (null, null, null);
         if (action == QuickAction.Reserve)
         {
             var request = new CreateOrderRequest(null, bin.BranchId, customer?.Id ?? Guid.Empty, null, null, [source]);
@@ -482,14 +537,12 @@ else
             return;
         }
 
-        // Back to the shelf: what it now holds, ready for the next product.
+        // Back to the shelf: what it now holds, ready for the next product and the next customer.
         keys.Succeeded();
         past.Succeeded();
         saved = $"{NameOf(action)} · {product.Designation} · {OperationTexts.Summary(written, session.BinCode, session.Lookups, _ => line.BaseUnitName)}";
         ClearProduct();
-        reasonId = null;
-        note = null;
-        receivedBy = null;
+        customer = null;
         await LoadRowsAsync();
     }
 }
