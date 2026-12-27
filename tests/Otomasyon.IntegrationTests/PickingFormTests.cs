@@ -51,12 +51,26 @@ public sealed class PickingFormTests
     public async Task Goods_with_a_lot_are_named_by_their_batch()
     {
         await using var shop = new Shop();
+        shop.Rows = [shop.Rows[0], shop.Rows[1] with { LotNo = "L-7" }];
         shop.Line = shop.Line with { LotNo = "L-7", BatchId = shop.Rows[1].BatchId };
+        await shop.OpenAsync();
+        await shop.Screen.ClickAsync("Topla", first: false);
+        Assert.Contains("Lot L-7", await shop.HtmlAsync(), StringComparison.Ordinal);
+        await shop.PickAsync();
+
+        Assert.Equal((Guid?)shop.Rows[1].BatchId, shop.Taken(0).Batch);
+    }
+
+    /// <summary>The card allows lot numbers, these goods have none: any of them may go, from two batches when it must (P-4).</summary>
+    [Fact]
+    public async Task Goods_without_a_lot_are_not_named_though_the_product_may_have_lots()
+    {
+        await using var shop = new Shop { AllowsLot = true };
         await shop.OpenAsync();
         await shop.Screen.ClickAsync("Topla", first: false);
         await shop.PickAsync();
 
-        Assert.Equal((Guid?)shop.Rows[1].BatchId, shop.Taken(0).Batch);
+        Assert.Equal((Listed.Id, 4m, (Guid?)null, (Guid?)Boxed), shop.Taken(0));
     }
 
     [Fact]
@@ -120,6 +134,105 @@ public sealed class PickingFormTests
         await shop.Screen.ClickAsync("Topla", first: false);
         await shop.PickAsync();
         Assert.NotEqual(shop.Sent[1].IdempotencyKey, shop.Sent[2].IdempotencyKey);
+    }
+
+    /// <summary>
+    /// The write did arrive and emptied the row that was tapped (P-22): the shelf read again would choose another row, and the
+    /// repeat would be another picking. Until the outcome is known the very same request goes.
+    /// </summary>
+    [Fact]
+    public async Task A_lost_answer_is_repeated_as_it_was_sent_though_the_tapped_row_is_gone()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.Screen.ClickAsync("Topla", first: false);
+        await shop.TapAsync(shop.Rows[0]);
+        await shop.TypeAsync(2);
+        shop.Answer = _ => Refused("Sunucuya ulaşılamadı.") with { NoAnswer = true };
+        await shop.PickAsync();
+
+        var tapped = shop.Rows[0];
+        shop.Rows = [shop.Rows[1]];
+        shop.Line = shop.Line with { Remaining = 2, Picked = 8 };
+        await shop.SignalAsync(() => shop.Shown!.Lines[0].Remaining == 2);
+        Assert.Equal(tapped, shop.Screen.Parts<BinRowPicker>().Single().Value); // still what the repeat takes
+        shop.Answer = null;
+        await shop.PickAsync();
+
+        Assert.Equal((tapped.BatchId, 2m), (shop.Taken(1).Batch!.Value, shop.Taken(1).Quantity));
+        Assert.Equal(shop.Sent[0], shop.Sent[1] with { Lines = shop.Sent[0].Lines });
+        Assert.Equal(shop.Taken(0), shop.Taken(1));
+    }
+
+    [Fact]
+    public async Task What_the_user_changes_after_a_lost_answer_is_another_picking_from_the_shelf_as_it_is()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.Screen.ClickAsync("Topla", first: false);
+        await shop.TapAsync(shop.Rows[0]);
+        shop.Answer = _ => Refused("Sunucuya ulaşılamadı.") with { NoAnswer = true };
+        await shop.PickAsync();
+        shop.Rows = [shop.Rows[1]];
+        shop.Line = shop.Line with { Remaining = 3 };
+        await shop.SignalAsync(() => shop.Shown!.Lines[0].Remaining == 3);
+
+        await shop.TypeAsync(1);
+
+        Assert.Equal(shop.Rows[0], shop.Screen.Parts<BinRowPicker>().Single().Value); // read again now
+        shop.Answer = null;
+        await shop.PickAsync();
+        Assert.NotEqual(shop.Sent[0].IdempotencyKey, shop.Sent[1].IdempotencyKey);
+        Assert.Equal((Listed.Id, 1m, (Guid?)null, (Guid?)Boxed), shop.Taken(1));
+    }
+
+    /// <summary>A shelf read that is overtaken by another shelf or product never answers into the new one (P-25).</summary>
+    [Fact]
+    public async Task The_shelf_left_behind_no_longer_chooses_goods()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.Screen.ClickAsync("Topla", first: false);
+        var left = shop.Screen.Parts<BinRowPicker>().Single();
+        var late = new TaskCompletionSource();
+        shop.ShelfGate = late.Task;
+        shop.Rows = [shop.Rows[1]];
+        var reading = shop.Screen.RunAsync(left.ReloadAsync);
+
+        shop.ShelfGate = Task.CompletedTask;
+        shop.Rows = [Goods(9, 5, Open)];
+        await shop.Screen.RunAsync(() => shop.Screen.Parts<BinPicker>()[0].ValueChanged.InvokeAsync(Other));
+        var chosen = shop.Screen.Parts<BinRowPicker>().Single();
+        Assert.NotSame(left, chosen);
+        Assert.Equal(shop.Rows[0], chosen.Value);
+        late.SetResult();
+        await reading;
+
+        Assert.Equal(shop.Rows[0], shop.Screen.Parts<BinRowPicker>().Single().Value);
+    }
+
+    /// <summary>Without the shelf's stock nobody knows which goods were taken there, so nothing goes out (P-26).</summary>
+    [Fact]
+    public async Task The_paper_form_does_not_send_a_row_whose_shelf_could_not_be_read()
+    {
+        await using var shop = new Shop();
+        shop.OnOther = [Goods(3, 5, Open), Goods(4, 5, Boxed)];
+        shop.StockFails = true;
+        await shop.OpenAsync();
+        await shop.Screen.ClickAsync("Toplananları gir");
+        await shop.PaperBinAsync(0, Other);
+        await shop.PaperQuantityAsync(0, 4);
+        Assert.Contains("Raftaki mal okunamadı", await shop.HtmlAsync(), StringComparison.Ordinal);
+        await shop.Screen.ClickAsync("Toplananları kaydet");
+        Assert.Empty(shop.Sent);
+
+        // Saving reads the shelf again; now it can ask which goods.
+        shop.StockFails = false;
+        await shop.Screen.ClickAsync("Toplananları kaydet");
+        Assert.Empty(shop.Sent);
+        var html = await shop.HtmlAsync();
+        Assert.DoesNotContain("Raftaki mal okunamadı", html, StringComparison.Ordinal);
+        Assert.Contains("Muhafazayı seçin.", html, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -271,15 +384,16 @@ public sealed class PickingFormTests
                     _ => throw new NotSupportedException(name),
                 })));
                 services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(
-                    ApiResult<ProductStockForm>.Success(new(Product, "RLM-1", "6205", true, Guid.NewGuid(), "Adet", false, [], true, false)))));
+                    ApiResult<ProductStockForm>.Success(new(Product, "RLM-1", "6205", true, Guid.NewGuid(), "Adet", false, [], true, AllowsLot)))));
                 services.AddSingleton(Fake.Of<ISearchClient>((name, _) => throw new NotSupportedException(name)));
-                services.AddSingleton(Fake.Of<IStockClient>((name, _) => Task.FromResult<object>(name switch
+                services.AddSingleton(Fake.Of<IStockClient>(async (name, _) => name switch
                 {
-                    nameof(IStockClient.GetBinContentsAsync) => ApiResult<BinContents>.Success(new BinContents(Listed, Rows.Count, Rows)),
+                    nameof(IStockClient.GetBinContentsAsync) => await ShelfAsync(),
+                    nameof(IStockClient.GetProductStockAsync) when StockFails => ApiResult<ProductStockDetail>.Failed(["Sunucuya ulaşılamadı."]),
                     nameof(IStockClient.GetProductStockAsync) => ApiResult<ProductStockDetail>.Success(new ProductStockDetail(Product, new ProductStockLevels(Product, []),
                         [.. Rows.Select(r => Stock(r, Listed)), .. OnOther.Select(r => Stock(r, Other))])),
                     _ => throw new NotSupportedException(name),
-                })));
+                }));
             });
         }
 
@@ -300,6 +414,13 @@ public sealed class PickingFormTests
 
         public Task Gate { get; set; } = Task.CompletedTask;
 
+        /// <summary>Holds a reading of the shelf; the rows are those of when it was asked.</summary>
+        public Task ShelfGate { get; set; } = Task.CompletedTask;
+
+        public bool AllowsLot { get; init; }
+
+        public bool StockFails { get; set; }
+
         /// <summary>The list as the server gave it last.</summary>
         public PickListDetail? Shown { get; private set; }
 
@@ -313,6 +434,13 @@ public sealed class PickingFormTests
 
         private static ProductStockRow Stock(BinContentRow row, BinInfo bin) =>
             new(Branch, bin.Id, bin.Code, bin.Kind, row.BatchId, row.ReceiptDate, row.ConditionId, row.Quantity, row.Document);
+
+        private async Task<object> ShelfAsync()
+        {
+            var rows = Rows;
+            await ShelfGate;
+            return ApiResult<BinContents>.Success(new BinContents(Listed, rows.Count, rows));
+        }
 
         private PickListDetail List() => new(
             new PickListItem(Guid.Empty, "TL-000007", Branch, "DEPO", new DocumentRef(DocumentKind.CustomerOrder, Order), "MS-000042", "Çelik Makina", null,

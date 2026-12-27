@@ -115,10 +115,11 @@
                 }
                 @if (bin is not null)
                 {
-                    <BinRowPicker @ref="shelf" @key="(bin.Id, chosen.Id)" Bin="bin" ProductId="chosen.ProductId" Value="goods" ValueChanged="GoodsShown" OnTapped="() => tapped = true" Lookups="lookups"
+                    <BinRowPicker @ref="shelf" @key="(bin.Id, chosen.Id, shelfTurn)" Bin="bin" ProductId="chosen.ProductId" Value="goods" ValueChanged="GoodsShown" OnTapped="TappedAsync" Lookups="lookups"
+                                  Held="@(busy || unanswered is not null)"
                                   Suggest="rows => PickingScreen.RowFor(rows, PickingScreen.StopAt(chosen, bin.Id))" />
                 }
-                <QuantityField Form="product" Quantity="quantity" QuantityChanged="Typed" UnitId="unitId" UnitIdChanged="UnitTyped" Large="true" OnEnter="() => PickAsync(false)"
+                <QuantityField Form="product" Quantity="quantity" QuantityChanged="TypedAsync" UnitId="unitId" UnitIdChanged="UnitTypedAsync" Large="true" OnEnter="() => PickAsync(false)"
                                Error="@OperationTexts.LineError(failure, 0, "quantity")" Disabled="busy" />
             }
             <OperationErrorBand Failure="failure" LineFields="lineFields" Requested="quantity" Unit="@current?.BaseUnitName" OnOverride="() => PickAsync(true)" />
@@ -162,6 +163,16 @@
     private ApiResult? failure;
     private bool busy;
     private int productTurn;
+
+    /// <summary>Counts the goods pickers of the panel: each choice of a shelf, a line or a product gets one of its own.</summary>
+    private int shelfTurn;
+
+    /// <summary>
+    /// The picking whose answer was lost, as it was sent. It may have been written, so "Topla" sends this very request until it
+    /// is answered: built again from the screen it could name other goods and be written twice (P-22). What the user changes
+    /// makes it another picking.
+    /// </summary>
+    private PickRequest? unanswered;
 
     private bool MayPick => detail is { CanPick: true, Header.IsOpen: true };
 
@@ -220,7 +231,7 @@
         }
 
         candidates = [.. value.Lines.Where(l => l.ProductId == product.ProductId)];
-        current = current is { } chosen ? candidates.FirstOrDefault(l => l.Id == chosen.Id) : null;
+        current = current is { } chosen ? candidates.FirstOrDefault(l => l.Id == chosen.Id) ?? (unanswered is null ? null : chosen) : null;
         if (current is { } line && !typed && !busy && failure is null)
         {
             quantity = Ready(PickingScreen.StopAt(line, bin?.Id));
@@ -230,13 +241,22 @@
     private void Reset()
     {
         (product, current, goods, quantity, unitId, productError, failure) = (null, null, null, null, null, null, null);
-        (candidates, typed, tapped) = ([], false, false);
+        (candidates, typed, unanswered) = ([], false, null);
         productTurn++;
+        AnotherShelf();
+    }
+
+    /// <summary>The goods are chosen anew: the picker of before is gone, whatever it still reads.</summary>
+    private void AnotherShelf()
+    {
+        (goods, tapped, shelf) = (null, false, null);
+        shelfTurn++;
     }
 
     private void BinChosen(BinInfo? value)
     {
-        (bin, goods, tapped, failure) = (value, null, false, null);
+        (bin, failure, unanswered) = (value, null, null);
+        AnotherShelf();
         if (current is not { } line || value is null)
         {
             return;
@@ -269,7 +289,8 @@
     {
         if (candidates.FirstOrDefault(l => l.Id == lineId) is { } line)
         {
-            (goods, tapped) = (null, false);
+            unanswered = null;
+            AnotherShelf();
             Choose(PickingScreen.StopAt(line, bin?.Id));
         }
     }
@@ -288,9 +309,34 @@
 
     private static decimal? Ready(PickStop stop) => stop.Quantity > 0 ? OperationTexts.Plain(stop.Quantity) : null;
 
-    private void Typed(decimal? value) => (quantity, typed) = (value, true);
+    private Task TypedAsync(decimal? value)
+    {
+        (quantity, typed) = (value, true);
+        return AnotherPickingAsync();
+    }
 
-    private void UnitTyped(Guid? value) => (unitId, typed) = (value, true);
+    private Task UnitTypedAsync(Guid? value)
+    {
+        (unitId, typed) = (value, true);
+        return AnotherPickingAsync();
+    }
+
+    private Task TappedAsync()
+    {
+        tapped = true;
+        return AnotherPickingAsync();
+    }
+
+    /// <summary>The user changed what a lost answer was about: the next "Topla" is another picking, from the shelf as it is now.</summary>
+    private async Task AnotherPickingAsync()
+    {
+        if (unanswered is not null)
+        {
+            unanswered = null;
+            StateHasChanged(); // lets the shelf go before it is read
+            await (shelf?.ReloadAsync() ?? Task.CompletedTask);
+        }
+    }
 
     private void GoodsShown(BinContentRow? value) => (goods, tapped) = (value, false);
 
@@ -334,16 +380,18 @@
             return;
         }
 
-        var request = new PickRequest(null, [new PickLineRequest(
-            line.Id, bin.Id, quantity.Value, PickingScreen.BatchOf(line, goods, tapped, product?.AllowsLotNumber == true), goods?.ConditionId ?? line.ConditionId, unitId)]);
-        request = request with { OverrideAllocation = past.For(request, pastAllocation) };
+        var picked = unanswered ?? new PickRequest(null, [new PickLineRequest(
+            line.Id, bin.Id, quantity.Value, PickingScreen.BatchOf(goods, tapped), goods?.ConditionId ?? line.ConditionId, unitId)]);
+        var request = picked with { OverrideAllocation = past.For(picked, pastAllocation) };
         (busy, failure) = (true, null);
         var result = await Picking.PickAsync(shown.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
+        unanswered = result.NoAnswer ? picked : null;
         if (!result.Succeeded)
         {
             failure = result;
-            past.Refused(request with { OverrideAllocation = false }, result);
+            past.Refused(picked, result);
+            StateHasChanged(); // an answered refusal lets the shelf go before it is read again
             await RefusedAsync(result);
             return;
         }

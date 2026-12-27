@@ -21,6 +21,9 @@ public sealed class PaperRow(PickStop stop, BinInfo? bin)
 
     public decimal? Quantity { get; set; }
 
+    /// <summary>What the shelf holds could not be read, so nobody knows which goods were taken there; the row is not sent (P-26).</summary>
+    public string? ReadError { get; private set; }
+
     /// <summary>The conditions in which another shelf than the paper's holds the product; the paper says nothing about them.</summary>
     public IReadOnlyList<Guid> Conditions { get; private set; } = [];
 
@@ -39,11 +42,13 @@ public sealed class PaperRow(PickStop stop, BinInfo? bin)
     public Guid? SentCondition => !Elsewhere ? Stop.ConditionId : AsksCondition ? ConditionId : null;
 
     /// <summary>Another shelf was named: its conditions are known once <see cref="Holds"/> is called.</summary>
-    public void TakeFrom(BinInfo? shelf) => (Bin, Conditions, ConditionId) = (shelf, [], null);
+    public void TakeFrom(BinInfo? shelf) => (Bin, Conditions, ConditionId, ReadError) = (shelf, [], null, null);
 
     /// <summary>What the product's stock says about the shelf of the row; goods under a document are not taken from.</summary>
     public void Holds(IEnumerable<ProductStockRow> stock) =>
-        Conditions = [.. stock.Where(r => r.BinId == Bin?.Id && r.Document.IsNone && r.Quantity > 0).Select(r => r.ConditionId).Distinct()];
+        (Conditions, ReadError) = ([.. stock.Where(r => r.BinId == Bin?.Id && r.Document.IsNone && r.Quantity > 0).Select(r => r.ConditionId).Distinct()], null);
+
+    public void NotRead(string error) => ReadError = $"{PickingTexts.ShelfNotRead} {error}";
 
     /// <summary>Added by "başka raftan": it can be taken away again.</summary>
     public bool Extra { get; private init; }
@@ -141,12 +146,7 @@ public static class PickingScreen
     /// The batch a send of the panel names. Without one the shelf gives its oldest goods of the condition, from two batches
     /// when it must, so a batch goes only when the worker tapped a row or the goods have a lot number to follow.
     /// </summary>
-    public static Guid? BatchOf(PickListLineInfo line, BinContentRow? goods, bool tapped, bool allowsLot) =>
-        goods is not null && (tapped || allowsLot
-            || (line.LotNo is not null && goods.BatchId == line.BatchId)
-            || line.Current.Any(p => p.LotNo is not null && p.BatchId == goods.BatchId))
-            ? goods.BatchId
-            : null;
+    public static Guid? BatchOf(BinContentRow? goods, bool tapped) => goods is not null && (tapped || goods.LotNo is { Length: > 0 }) ? goods.BatchId : null;
 
     private static PickStop NothingLeft(PickListLineInfo line) =>
         new(line, line.SuggestedBinId, line.SuggestedBinCode, line.BatchId, line.ReceiptDate, line.LotNo, line.ConditionId, line.ConditionName, 0, false);
@@ -175,6 +175,7 @@ public static class PickingScreen
     }
 
     private static string? ProblemOf(PaperRow row) => row.Bin is null ? PickingTexts.ChooseShelf + "."
+        : row.ReadError is { } unread ? unread
         : row.AsksCondition && row.ConditionId is null ? PickingTexts.ChooseCondition
         : null;
 

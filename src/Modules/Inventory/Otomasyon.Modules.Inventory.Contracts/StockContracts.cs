@@ -209,6 +209,9 @@ public sealed record BinContentRow(
     /// </summary>
     public string? DocumentCode { get; init; }
 
+    /// <summary>The lot number of the goods, when their batch has one: who picks them has to name that batch.</summary>
+    public string? LotNo { get; init; }
+
     /// <summary>
     /// How much of the product is allocated to orders in the whole location ("bu lokasyonda 3 tahsisli"), on rows of a shelf
     /// or Gelenler; an allocation names no shelf. Zero elsewhere.

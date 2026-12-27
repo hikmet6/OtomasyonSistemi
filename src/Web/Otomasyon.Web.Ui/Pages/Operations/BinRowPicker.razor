@@ -1,4 +1,5 @@
 @inject IStockClient Stock
+@implements IDisposable
 
 @* What a bin holds, to choose the batch and condition a line takes (issue 11: Raf Taşı, Raf Düzelt, Muhafaza Değiştir).
    With a product given, only its rows; choosing a row of another product hands that product over. *@
@@ -25,6 +26,10 @@
                     <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@Lookups.ConditionName(row.ConditionId)</MudChip>
                         <MudText Typo="Typo.caption">Giriş @OperationTexts.Date(row.ReceiptDate)</MudText>
+                        @if (row.LotNo is { Length: > 0 } lot)
+                        {
+                            <MudText Typo="Typo.caption">· Lot @lot</MudText>
+                        }
                         @if (SearchNames.DocumentText(row.Document, row.DocumentCode) is { Length: > 0 } document)
                         {
                             <MudText Typo="Typo.caption">· @document</MudText>
@@ -52,6 +57,14 @@
     private readonly LatestRead read = new();
     private bool loading;
     private string? error;
+    private bool disposed;
+
+    /// <summary>
+    /// What was chosen here is on its way to the server, or its answer was lost: the rows stay as they are, so what the screen
+    /// shows is what goes out again (T2-04, P-22). The page reads the bin again when that is over.
+    /// </summary>
+    [Parameter]
+    public bool Held { get; set; }
 
     [Parameter]
     public BinInfo? Bin { get; set; }
@@ -111,20 +124,27 @@
         await SuggestAsync();
     }
 
+    /// <summary>A shelf that is no longer on the screen chooses nothing any more, also when its answer is still on the way (T2-04, P-25).</summary>
+    public void Dispose()
+    {
+        disposed = true;
+        read.Start();
+    }
+
     /// <summary>
     /// Reads the bin again after something may have changed it (a refusal, a live signal): its rows stay until the new ones
     /// are in, and a chosen row that is still there stays chosen.
     /// </summary>
     public async Task ReloadAsync()
     {
-        if (Bin is not { } bin || loading)
+        if (Bin is not { } bin || loading || disposed || Held)
         {
             return;
         }
 
         var asked = read.Start();
         var page = await Stock.GetBinContentsAsync(bin.Id, 0, Take);
-        if (!read.IsLatest(asked) || !page.Succeeded)
+        if (!read.IsLatest(asked) || !page.Succeeded || Held)
         {
             return;
         }

@@ -61,7 +61,7 @@ internal static class StockReadEndpoints
             from q in db.StockQuants.AsNoTracking()
             join b in db.Batches on q.BatchId equals b.Id
             where q.BinId == binId && q.Quantity > 0
-            select new { q.ProductId, q.BatchId, b.ReceiptDate, q.ConditionId, q.Quantity, q.DocumentKind, q.DocumentId })
+            select new { q.ProductId, q.BatchId, b.ReceiptDate, b.LotNo, q.ConditionId, q.Quantity, q.DocumentKind, q.DocumentId })
             .ToListAsync(cancellationToken);
         var receiptIds = balances.Where(b => b.DocumentKind == DocumentKind.GoodsReceipt).Select(b => b.DocumentId).Distinct().ToList();
         var receiptCodes = receiptIds.Count == 0 ? [] : await db.GoodsReceipts.AsNoTracking()
@@ -85,6 +85,7 @@ internal static class StockReadEndpoints
                     new DocumentRef(b.DocumentKind, b.DocumentId))
                 {
                     DocumentCode = receiptCodes.GetValueOrDefault(b.DocumentId) ?? orderCodes.GetValueOrDefault(b.DocumentId),
+                    LotNo = b.LotNo,
                     AllocatedAtBranch = allocated.GetValueOrDefault(b.ProductId),
                 };
             })

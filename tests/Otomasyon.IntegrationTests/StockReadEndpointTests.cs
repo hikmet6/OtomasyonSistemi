@@ -34,6 +34,20 @@ public sealed class StockReadEndpointTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal([expected[1]], page.Rows.Select(r => (r.ProductId, r.ReceiptDate)));
     }
 
+    /// <summary>A lot number is a batch the picker has to name; goods without one say so with nothing (T2-04, P-4).</summary>
+    [Fact]
+    public async Task A_bin_names_the_lot_of_goods_that_have_one()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 2, new DateOnly(2026, 1, 1), lot: "L-42");
+        await world.ReceiveAsync(product.Id, "A-01", 1, new DateOnly(2026, 3, 1));
+
+        var bin = await world.Admin.GetFromJsonAsync<BinContents>($"/api/stock/bins/{world.Bin("A-01").Id}/contents", Ct);
+
+        Assert.Equal(["L-42", null], bin!.Rows.Select(r => r.LotNo));
+    }
+
     [Fact]
     public async Task An_area_opens_like_a_bin_with_its_documents()
     {
