@@ -251,6 +251,30 @@ public sealed class SaleScreenTests
         Assert.Contains("1 Adet)", await desk.HtmlAsync(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_sale_takes_its_price_the_same_way_on_both_screens_and_never_from_who_may_not_see_prices(bool quick)
+    {
+        var save = quick ? "Sat · kaydet" : "Kaydet";
+        await using var desk = quick ? await DeskAsync<QuickOperationPage>() : await DeskAsync<StockExitPage>();
+        await StartAsync(desk, quick);
+        await desk.CustomerAsync(Ayse);
+        await desk.PriceAsync(120, "EUR", 48);
+        await desk.Screen.ClickAsync(save);
+        var priced = Assert.Single(desk.Sent).Lines[0];
+        Assert.Equal((First.ProductId, 2m, (decimal?)120m, "EUR", (decimal?)48m), (priced.ProductId, priced.Quantity, priced.UnitPrice, priced.Currency, priced.Rate));
+
+        string[] unpriced = [.. seller.Where(p => p != InventoryPermissions.PriceView)];
+        await using var blind = quick ? await DeskAsync<QuickOperationPage>(unpriced) : await DeskAsync<StockExitPage>(unpriced);
+        await StartAsync(blind, quick);
+        await blind.CustomerAsync(Ayse);
+        Assert.Empty(blind.Screen.Parts<LinePriceFields>());
+        await blind.Screen.ClickAsync(save);
+        var plain = Assert.Single(blind.Sent).Lines[0];
+        Assert.Equal((2m, null, null, null), (plain.Quantity, plain.UnitPrice, plain.Currency, plain.Rate));
+    }
+
     /// <summary>A product and a quantity on the sale form, no customer yet.</summary>
     private static async Task StartAsync(Desk desk, bool quick, bool scan = true)
     {
@@ -272,9 +296,9 @@ public sealed class SaleScreenTests
         }
     }
 
-    private static async Task<Desk> DeskAsync<TPage>() where TPage : Microsoft.AspNetCore.Components.IComponent
+    private static async Task<Desk> DeskAsync<TPage>(string[]? permissions = null) where TPage : Microsoft.AspNetCore.Components.IComponent
     {
-        var desk = new Desk();
+        var desk = new Desk(permissions ?? seller);
         await desk.OpenAsync<TPage>();
         return desk;
     }
@@ -284,7 +308,7 @@ public sealed class SaleScreenTests
     {
         private Microsoft.AspNetCore.Components.Web.HtmlRendering.HtmlRootComponent root;
 
-        public Desk() => Screen = ComponentRenderer.CreateFor(seller, services =>
+        public Desk(string[] permissions) => Screen = ComponentRenderer.CreateFor(permissions, services =>
         {
             services.AddSingleton(Fake.Of<IInventoryClient>((name, args) => Task.FromResult<object>(name switch
             {

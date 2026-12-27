@@ -107,7 +107,7 @@ public sealed class DeliveryScreenTests
     }
 
     [Fact]
-    public void A_sale_line_takes_its_price_the_same_way_on_both_sale_screens()
+    public void A_sale_line_carries_its_price_only_for_who_may_see_prices_and_a_rate_only_with_a_foreign_currency()
     {
         var line = new OperationLineModel { Quantity = 2, UnitPrice = 10, Currency = "EUR", Rate = 48 };
         var plain = new OperationLine(Guid.NewGuid(), 2);
@@ -250,7 +250,7 @@ public sealed class DeliveryScreenTests
     [Fact]
     public async Task The_order_page_tells_the_areas_apart_and_lists_its_slips()
     {
-        var order = Order(CustomerOrderType.Order, Line("A", 10, reserved: 2, outgoing: 3, allocated: 1)) with { DeliveryNotes = [Note(cancelled: true, receivedBy: "Mehmet Usta").Header] };
+        var order = Order(CustomerOrderType.Order, Line("A", 10, delivered: 1, reserved: 2, outgoing: 3, allocated: 0.5m)) with { DeliveryNotes = [Note(cancelled: true, receivedBy: "Mehmet Usta").Header] };
         await using var screen = ComponentRenderer.CreateFor(
             [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver, InventoryPermissions.ReservationsCreate, InventoryPermissions.PriceView, PickListPermissions.Execute, DeliveryNotePermissions.View],
             services =>
@@ -265,6 +265,12 @@ public sealed class DeliveryScreenTests
 
         Assert.All(["Ayrılanlar", "Gidecekler", "Toplama listesi aç", "Teslim et", "Fiyat düzenle", "Teslim fişleri", "TF-000012", "Mehmet Usta", "İptal edildi"],
             text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.Equal(["10 Adet", "1", "2", "3", "0,5"], new[] { "İstenen", "Teslim edilen", "Ayrılanlar", "Gidecekler", "Tahsisli" }.Select(area => Cell(html, area)));
+
+        // The text of the only line's cell under a heading.
+        static string Cell(string html, string heading) => System.Text.RegularExpressions.Regex.Replace(
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, $"<td[^>]*data-label=\"{heading}\"[^>]*>(.*?)</td>", System.Text.RegularExpressions.RegexOptions.Singleline)).Groups[1].Value,
+            "<[^>]*>", string.Empty).Trim();
     }
 
     [Fact]
@@ -272,17 +278,25 @@ public sealed class DeliveryScreenTests
     {
         var waiting = new OutgoingOrder(Guid.NewGuid(), "MS-000042", CustomerOrderType.Order, Branch, "DEPO", Guid.NewGuid(), "Çelik Makina", OrderPriority.Urgent, null, 3, 2,
             [new OutgoingLine(Guid.NewGuid(), "RLM-1", "6205 ZZ", "Adet", 3, 2)]);
+        var operates = true;
 
         var seller = await PageAsync(InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver);
         Assert.All(["MS-000042", "Çelik Makina", "6205 ZZ", "3 Adet", "Acil", "Teslim et"], text => Assert.Contains(text, seller, StringComparison.Ordinal));
         Assert.DoesNotContain("Teslim et", await PageAsync(InventoryPermissions.ReservationsView), StringComparison.Ordinal);
+
+        // With the permission, but only allowed to look at the order's location.
+        operates = false;
+        var onlooker = await PageAsync(InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver);
+        Assert.Contains("MS-000042", onlooker, StringComparison.Ordinal);
+        Assert.DoesNotContain("Teslim et", onlooker, StringComparison.Ordinal);
 
         async Task<string> PageAsync(params string[] permissions)
         {
             await using var screen = ComponentRenderer.CreateFor(permissions, services =>
             {
                 services.AddSingleton(Fake.Of<IOrdersClient>((_, _) => Task.FromResult<object>(ApiResult<OutgoingOrderPage>.Success(new OutgoingOrderPage(1, [waiting])))));
-                services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["okunamadı"]))));
+                services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(
+                    ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new BinBranchSummary(Branch, "DEPO", "Merkez Depo", operates, 2, 2)]))));
                 services.AddSingleton(Fake.Of<Otomasyon.Web.Ui.Parties.IPartiesClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<Otomasyon.Web.Ui.Excel.IExcelClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<Otomasyon.Web.Ui.Excel.IFileDownloader>((name, _) => throw new NotSupportedException(name)));
