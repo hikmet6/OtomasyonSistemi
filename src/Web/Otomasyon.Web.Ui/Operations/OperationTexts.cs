@@ -117,6 +117,10 @@ public static partial class OperationTexts
         : result.Fields.Count == 0 ? result.Errors
         : [.. result.Fields.Where(f => !boxes.Contains(f.Key)).SelectMany(f => f.Value)];
 
+    /// <summary>The other locations that can sell the product, named when this one has nothing to sell, allocated goods or not.</summary>
+    public static IEnumerable<BranchStockLevels> OtherLocations(ProductStockLevels levels, Guid here) =>
+        levels.Branches.Any(b => b.BranchId == here && b.Available > 0) ? [] : levels.Branches.Where(b => b.BranchId != here && b.Available > 0);
+
     /// <summary>The first message of a line field (<c>lines[0].toBinId</c>).</summary>
     public static string? LineError(ApiResult? result, int line, string field) => FieldError(result, $"lines[{line}].{field}");
 

@@ -23,7 +23,7 @@ else
         <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
             @if (available > 0 || allocated > 0 || incoming > 0)
             {
-                <MudText Typo="Typo.body2"><b>@(BranchId is null ? "Toplam" : "Satılabilir") @SearchNames.AvailableText(available, allocated, incoming, Card.UnitSymbol)</b></MudText>
+                <MudText Typo="Typo.body2"><b>@(BranchId is null ? "Toplam satılabilir" : "Satılabilir") @SearchNames.AvailableText(available, allocated, incoming, Card.UnitSymbol)</b></MudText>
             }
             else
             {
