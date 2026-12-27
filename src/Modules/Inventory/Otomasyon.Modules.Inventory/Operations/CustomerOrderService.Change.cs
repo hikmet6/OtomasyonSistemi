@@ -18,9 +18,9 @@ internal sealed partial class CustomerOrderService
 
     public const string RaisedAndReturnedMessage = "Miktarı artırılan ürün aynı işlemde rafa geri alınamaz.";
 
-    public const string RaiseForbiddenMessage = "Sipariş miktarını artırma yetkiniz yok.";
+    public const string RaiseForbiddenMessage = OrderTexts.RaiseForbidden;
 
-    public const string LowerForbiddenMessage = "Sipariş miktarını azaltma yetkiniz yok.";
+    public const string LowerForbiddenMessage = OrderTexts.LowerForbidden;
 
     /// <summary>A quantity asked for, checked against its card.</summary>
     private sealed record WantedQuantity(int Index, ProductInfo Product, decimal Quantity);
@@ -267,7 +267,7 @@ internal sealed partial class CustomerOrderService
                 var changes = new List<string>(3);
                 if (header.Priority != request.Priority)
                 {
-                    changes.Add($"Öncelik: {PriorityName(header.Priority)} → {PriorityName(request.Priority)}");
+                    changes.Add($"Öncelik: {OrderTexts.PriorityName(header.Priority)} → {OrderTexts.PriorityName(request.Priority)}");
                 }
 
                 if (header.DeliveryDate != request.DeliveryDate)
@@ -294,8 +294,7 @@ internal sealed partial class CustomerOrderService
 
     public const string PriorityMessage = "Öncelik Normal ya da Acil olmalı.";
 
-    private static string PriorityName(OrderPriority priority) => priority == OrderPriority.Urgent ? "Acil" : "Normal";
-
+    /// <summary>A date as the history writes it.</summary>
     private static string Day(DateOnly? day) => day?.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture) ?? "yok";
 
     /// <summary>

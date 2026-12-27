@@ -114,6 +114,10 @@ public static class OrderTexts
 
     public const string Cancelled = "İptal edildi";
 
+    public const string RaiseForbidden = "Sipariş miktarını artırma yetkiniz yok.";
+
+    public const string LowerForbidden = "Sipariş miktarını azaltma yetkiniz yok.";
+
     public static string TypeName(CustomerOrderType type) => type == CustomerOrderType.Reservation ? "Ayırma" : "Sipariş";
 
     public static string PriorityName(OrderPriority priority) => priority == OrderPriority.Urgent ? "Acil" : "Normal";

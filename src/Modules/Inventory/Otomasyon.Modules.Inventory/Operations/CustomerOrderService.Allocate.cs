@@ -1,4 +1,3 @@
-using System.Globalization;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Orders;
 
@@ -54,7 +53,7 @@ internal sealed partial class CustomerOrderService
                     }
 
                     work.Record(OrderEventKind.Converted, note: work.Order.ExpiresAt is { } last
-                        ? "Son gün: " + last.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)
+                        ? "Son gün: " + Day(last)
                         : null);
                     foreach (var productId in work.Goods.Keys.Where(p => work.Bound(p) > 0).Order())
                     {
