@@ -95,7 +95,8 @@ internal sealed partial class TransferService
 
     /// <summary>
     /// The transfer as it stands. What was sent and taken over is the ledger's and what waits or is on the way the balances';
-    /// what lies in the sender's Gidecekler is the sender's stock, so who sees only the other end does not get it (K15).
+    /// what lies in the sender's Gidecekler is the sender's stock and the pick list its work, so who sees only the other end
+    /// gets neither (K15).
     /// </summary>
     private async Task<TransferDetail> ReadDetailAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -136,7 +137,10 @@ internal sealed partial class TransferService
             })],
             transfer.CancelledAt,
             transfer.CancelledBy is { } by ? (await users.FindManyAsync([by], cancellationToken)).GetValueOrDefault(by)?.FullName : null,
-            transfer.CancelReason);
+            transfer.CancelReason)
+        {
+            OpenPickList = atSource ? await pickLists.OpenForScreenAsync(new DocumentRef(DocumentKind.Transfer, id), cancellationToken) : null,
+        };
     }
 
     /// <summary>The transfers as a list shows them, in a fixed number of queries.</summary>

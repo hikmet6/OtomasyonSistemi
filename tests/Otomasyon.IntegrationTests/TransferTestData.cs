@@ -100,6 +100,19 @@ internal static class TransferCalls
     public static async Task<TransferDetail> TransferAsync(this HttpClient client, Guid id) =>
         (await client.GetFromJsonAsync<TransferDetail>($"/api/transfers/{id}", Ct))!;
 
+    public static Task<HttpResponseMessage> OpenTransferListAsync(this HttpClient client, Guid transferId, string? key = null) =>
+        client.PostAsJsonAsync("/api/picking", new OpenPickListRequest(key ?? StockOperationTestData.NewKey(), TransferId: transferId), Ct);
+
+    /// <summary>Opens a pick list for a transfer and fails the test unless it was written.</summary>
+    public static async Task<PickListDetail> TransferListOpenedAsync(this HttpClient client, Guid transferId, string? key = null)
+    {
+        using var response = await client.OpenTransferListAsync(transferId, key);
+        return await PickingTestData.ReadAsync<PickListDetail>(response);
+    }
+
+    public static Task<HttpResponseMessage> ReturnTransferAsync(this HttpClient client, Guid id, ReturnTransferRequest form) =>
+        client.PostAsJsonAsync($"/api/transfers/{id}/return", form, Ct);
+
     public static Task<HttpResponseMessage> CancelTransferAsync(this HttpClient client, Guid id, string? reason) =>
         client.PostAsJsonAsync($"/api/transfers/{id}/cancel", new CancelTransferRequest(reason), Ct);
 }

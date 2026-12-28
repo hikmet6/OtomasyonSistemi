@@ -222,7 +222,7 @@ public static class ShelfMissTexts
 /// <summary>
 /// A row of the Bulunamayanlar report (T2-05, K14): one mark with the quantities of that moment, in base units.
 /// <see cref="Counted"/> and <see cref="CountSystem"/> are what the count that closed the task found of the same product and
-/// condition; null while there is none.
+/// condition; null while there is none. The source is the document the goods were picked for, an order or a transfer.
 /// </summary>
 public sealed record MissingRow(
     Guid Id,
@@ -239,8 +239,8 @@ public sealed record MissingRow(
     decimal Missing,
     decimal Picked,
     decimal System,
-    Guid OrderId,
-    string OrderCode,
+    DocumentRef SourceDocument,
+    string SourceCode,
     Guid ListId,
     string ListCode,
     string? ByName,

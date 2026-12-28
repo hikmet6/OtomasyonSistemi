@@ -13,12 +13,15 @@ using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
 
-/// <summary>What a transfer endpoint answers: the transfer as it stands, or why nothing was written.</summary>
+/// <summary>What a transfer endpoint answers: the transfer as it stands, with what a stock step wrote, or why nothing was written.</summary>
 internal sealed record TransferOutcome(TransferDetail? Value, OperationProblem? Problem, bool Created = false)
 {
+    public StockOperationResult? Operation { get; init; }
+
     public static implicit operator TransferOutcome(OperationProblem problem) => new(null, problem);
 
     public IResult ToHttp() => Problem is { } problem ? problem.ToHttp()
+        : Operation is { } operation ? Results.Ok(new TransferOperationResult(Value!, operation))
         : Created ? Results.Created($"/api/transfers/{Value!.Header.Id}", Value)
         : Results.Ok(Value);
 }
@@ -30,6 +33,8 @@ internal sealed record TransferOutcome(TransferDetail? Value, OperationProblem? 
 /// </summary>
 internal sealed partial class TransferService(
     InventoryDbContext db,
+    StockOperations operations,
+    PickListService pickLists,
     IProductCatalog catalog,
     IBranchDirectory branches,
     ICompanyDirectory company,
@@ -53,6 +58,8 @@ internal sealed partial class TransferService(
     public const string LeftMessage = "Yola çıkmış transfer iptal edilmez.";
 
     public const string ReturnFirstMessage = "Bu transferin malı Gidecekler'de; önce rafa geri alın.";
+
+    public const string NotPreparingMessage = "Transfer artık hazırlanmıyor; malı rafa geri alınmaz.";
 
     private const string BranchNotFoundMessage = "Lokasyon bulunamadı.";
 
@@ -131,8 +138,9 @@ internal sealed partial class TransferService(
 
     /// <summary>
     /// İptal (K13b): with a reason, while nothing has left and nothing of it lies in Gidecekler. The header is changed first,
-    /// which is the lock a picking waits for (K7); then the goods are looked for: one written before it is seen, one that waits
-    /// finds the transfer cancelled. The same cancelling sent again is answered as it stands.
+    /// which is the lock a picking waits for (K7), and its open pick list closes after it; then the goods are looked for: one
+    /// written before it is seen, one that waits finds the transfer cancelled. The same cancelling sent again is answered as it
+    /// stands.
     /// </summary>
     public async Task<TransferOutcome> CancelAsync(Guid id, CancelTransferRequest request, CancellationToken cancellationToken)
     {
@@ -175,6 +183,7 @@ internal sealed partial class TransferService(
                     : Conflict(CancelledMessage);
             }
 
+            await PickSources.CloseListsAsync(db, new DocumentRef(DocumentKind.Transfer, id), now, ct);
             return await db.StockQuants.AnyAsync(
                 q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.BinKind == BinKind.Outgoing && q.Quantity > 0, ct)
                 ? Conflict(ReturnFirstMessage)

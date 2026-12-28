@@ -65,7 +65,7 @@ internal static partial class LiveFilters
 
     /// <summary>
     /// Live signals of the pick list endpoints (T2-04, K23): the list, and after a picking its order too, whose goods and
-    /// allocation it changed. The engine sent Stock with the movement.
+    /// allocation it changed, or its transfer, to both ends (T2-06). The engine sent Stock with the movement.
     /// </summary>
     public static TBuilder PublishesPicking<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder =>
@@ -80,8 +80,10 @@ internal static partial class LiveFilters
                 Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [header.BranchId], header.Id));
                 if (picked is not null)
                 {
-                    Publish(context.HttpContext, new LiveSignal(
-                        LiveTopic.Reservations, [.. list.Lines.Select(l => l.ProductId).Distinct()], [], [header.BranchId], header.SourceDocument.Id));
+                    Guid[] products = [.. list.Lines.Select(l => l.ProductId).Distinct()];
+                    Publish(context.HttpContext, header.TargetBranchId is { } target
+                        ? new LiveSignal(LiveTopic.Transfers, products, [], [header.BranchId, target], header.SourceDocument.Id)
+                        : new LiveSignal(LiveTopic.Reservations, products, [], [header.BranchId], header.SourceDocument.Id));
                 }
             }
 
@@ -92,16 +94,25 @@ internal static partial class LiveFilters
     /// Live signals of the transfer endpoints (T2-06): the transfer with its products, to both of its ends. The engine sent
     /// Stock with the movement, if there was one.
     /// </summary>
-    public static TBuilder PublishesTransfer<TBuilder>(this TBuilder builder)
+    /// <param name="builder">The endpoint.</param>
+    /// <param name="closesPickList">The write closes the transfer's open pick list with it (K13b): Picking too, with the transfer.</param>
+    public static TBuilder PublishesTransfer<TBuilder>(this TBuilder builder, bool closesPickList = false)
         where TBuilder : IEndpointConventionBuilder =>
         builder.AddEndpointFilter(async (context, next) =>
         {
             var result = await next(context);
-            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: TransferDetail transfer })
+            var transfer = result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: var value }
+                ? value as TransferDetail ?? (value as TransferOperationResult)?.Transfer
+                : null;
+            if (transfer is not null)
             {
                 var header = transfer.Header;
                 Publish(context.HttpContext, new LiveSignal(
                     LiveTopic.Transfers, [.. transfer.Lines.Select(l => l.ProductId)], [], [header.SourceBranchId, header.TargetBranchId], header.Id));
+                if (closesPickList)
+                {
+                    Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [header.SourceBranchId], header.Id));
+                }
             }
 
             return result;

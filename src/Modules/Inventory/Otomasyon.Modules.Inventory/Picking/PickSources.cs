@@ -3,6 +3,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Inventory.Transfers;
 
 namespace Otomasyon.Modules.Inventory.Picking;
 
@@ -19,14 +20,26 @@ internal sealed record PickSource(
     DateOnly? DeliveryDate,
     OrderPriority Priority,
     IReadOnlyDictionary<Guid, decimal> Allocated,
-    IReadOnlyDictionary<Guid, decimal> Takeable);
+    IReadOnlyDictionary<Guid, decimal> Takeable)
+{
+    /// <summary>Where the goods go, for a transfer; it has no customer.</summary>
+    public Guid? TargetBranchId { get; init; }
+}
 
 /// <summary>
-/// The one place that tells the kinds of source documents apart (T2-04, K3): today customer orders under their two ledger
-/// kinds; a transfer adds its case in each switch (issue 06).
+/// The one place that tells the kinds of source documents apart (T2-04, K3): customer orders under their two ledger kinds,
+/// and transfers (T2-06, K10).
 /// </summary>
 internal static class PickSources
 {
+    public const string TransferClosedMessage = "Bu transfer artık hazırlanmıyor; malı toplanmaz.";
+
+    public const string TransferPickedMessage = "Bu transferin istediği malın hepsi Gidecekler'de; toplanacak mal yok.";
+
+    public const string TransferOverMessage = "Transferin istediğinden fazlası toplanmaz.";
+
+    public const string NotInTransferMessage = "Bu ürün bu transferde yok.";
+
     /// <summary>The documents as they stand now; one that does not exist is left out. A fixed number of queries per kind.</summary>
     public static async Task<Dictionary<DocumentRef, PickSource>> ReadAsync(
         InventoryDbContext db, IReadOnlyCollection<DocumentRef> documents, CancellationToken cancellationToken)
@@ -38,6 +51,7 @@ internal static class PickSources
             var found = kind.Key switch
             {
                 DocumentKind.Reservation or DocumentKind.CustomerOrder => await OrdersAsync(db, ids, cancellationToken),
+                DocumentKind.Transfer => await TransfersAsync(db, ids, cancellationToken),
                 _ => throw Unknown(kind.Key),
             };
             foreach (var source in found)
@@ -57,6 +71,7 @@ internal static class PickSources
         InventoryDbContext db, DocumentRef source, IReadOnlyList<OrderTakeLine> lines, CancellationToken cancellationToken) => source.Kind switch
         {
             DocumentKind.Reservation or DocumentKind.CustomerOrder => OrderTake.CheckAsync(db, source.Id, lines, delivers: false, cancellationToken),
+            DocumentKind.Transfer => CheckTransferAsync(db, source.Id, lines, cancellationToken),
             _ => throw Unknown(source.Kind),
         };
 
@@ -64,19 +79,33 @@ internal static class PickSources
     public static IQueryable<PickList> WithCode(InventoryDbContext db, IQueryable<PickList> lists, string code)
     {
         IQueryable<CustomerOrder> orders = db.CustomerOrders;
+        IQueryable<Transfer> transfers = db.Transfers;
         return lists.Where(l => l.Code.Contains(code)
             || ((l.SourceDocumentKind == DocumentKind.Reservation || l.SourceDocumentKind == DocumentKind.CustomerOrder)
-                && orders.Any(o => o.Id == l.SourceDocumentId && o.Code.Contains(code))));
+                && orders.Any(o => o.Id == l.SourceDocumentId && o.Code.Contains(code)))
+            || (l.SourceDocumentKind == DocumentKind.Transfer && transfers.Any(t => t.Id == l.SourceDocumentId && t.Code.Contains(code))));
+    }
+
+    /// <summary>The lists of one document; an order's under either of its kinds.</summary>
+    public static IQueryable<PickList> Of(IQueryable<PickList> lists, DocumentRef source)
+    {
+        var id = source.Id;
+        return source.Kind switch
+        {
+            DocumentKind.Reservation or DocumentKind.CustomerOrder => lists.Where(l => l.SourceDocumentId == id
+                && (l.SourceDocumentKind == DocumentKind.Reservation || l.SourceDocumentKind == DocumentKind.CustomerOrder)),
+            DocumentKind.Transfer => lists.Where(l => l.SourceDocumentId == id && l.SourceDocumentKind == DocumentKind.Transfer),
+            _ => throw Unknown(source.Kind),
+        };
     }
 
     /// <summary>
-    /// Closes the open list of an order in the transaction that cancels it (K19): it is the system's closing, so it names no
-    /// user, and a picking that waits for the order finds both closed.
+    /// Closes the open list of a document in the transaction that cancels it (K19; T2-06, K13b): it is the system's closing, so
+    /// it names no user, and a picking that waits for the document finds both closed.
     /// </summary>
-    public static Task CloseListsAsync(InventoryDbContext db, CustomerOrder order, DateTimeOffset now, CancellationToken cancellationToken) =>
-        db.PickLists
-            .Where(l => l.ClosedAt == null && l.SourceDocumentId == order.Id
-                && (l.SourceDocumentKind == DocumentKind.Reservation || l.SourceDocumentKind == DocumentKind.CustomerOrder))
+    public static Task CloseListsAsync(InventoryDbContext db, DocumentRef source, DateTimeOffset now, CancellationToken cancellationToken) =>
+        Of(db.PickLists, source)
+            .Where(l => l.ClosedAt == null)
             .ExecuteUpdateAsync(
                 set => set.SetProperty(l => l.ClosedAt, now).SetProperty(l => l.CloseKind, PickCloseKind.SourceDone)
                     .SetProperty(l => l.UpdatedAt, now).SetProperty(l => l.UpdatedBy, (Guid?)null),
@@ -105,6 +134,79 @@ internal static class PickSources
                     return OrderRules.Takeable(l.Quantity, there.Delivered, there.Held, !open);
                 }));
         })];
+    }
+
+    /// <summary>
+    /// A transfer has nothing allocated: what a list plans and what it still takes is what was asked for less what lies in
+    /// Gidecekler for it, while it is being prepared. Nothing has left it then.
+    /// </summary>
+    private static async Task<List<PickSource>> TransfersAsync(InventoryDbContext db, List<Guid> ids, CancellationToken cancellationToken)
+    {
+        var transfers = await db.Transfers.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(cancellationToken);
+        var lines = (await db.TransferLines.AsNoTracking().Where(l => ids.Contains(l.TransferId)).ToListAsync(cancellationToken)).ToLookup(l => l.TransferId);
+        var outgoing = await db.StockQuants.AsNoTracking()
+            .Where(q => q.DocumentKind == DocumentKind.Transfer && ids.Contains(q.DocumentId) && q.BinKind == BinKind.Outgoing && q.Quantity > 0)
+            .GroupBy(q => new { q.DocumentId, q.ProductId })
+            .Select(g => new { g.Key.DocumentId, g.Key.ProductId, Quantity = g.Sum(q => q.Quantity) })
+            .ToDictionaryAsync(g => (g.DocumentId, g.ProductId), g => g.Quantity, cancellationToken);
+        return [.. transfers.Select(transfer =>
+        {
+            var open = transfer.Status == TransferStatus.Preparing;
+            var left = lines[transfer.Id].OrderBy(l => l.LineNo)
+                .Select(l => (l.ProductId, Quantity: open ? Math.Max(0m, l.Quantity - outgoing.GetValueOrDefault((transfer.Id, l.ProductId))) : 0m)).ToList();
+            return new PickSource(
+                new DocumentRef(DocumentKind.Transfer, transfer.Id),
+                transfer.SourceBranchId,
+                PartyId: null,
+                transfer.Code,
+                open,
+                DeliveryDate: null,
+                OrderPriority.Normal,
+                left.Where(l => l.Quantity > 0).ToDictionary(l => l.ProductId, l => l.Quantity),
+                left.ToDictionary(l => l.ProductId, l => l.Quantity))
+            {
+                TargetBranchId = transfer.TargetBranchId,
+            };
+        })];
+    }
+
+    /// <summary>
+    /// Holds a picking against a transfer (T2-06, K10), as <see cref="OrderTake.CheckAsync"/> does against an order: the
+    /// transfer is locked while it is being prepared; what lies in Gidecekler for it already counts this movement.
+    /// </summary>
+    private static async Task<PostingFailure?> CheckTransferAsync(
+        InventoryDbContext db, Guid transferId, IReadOnlyList<OrderTakeLine> lines, CancellationToken cancellationToken)
+    {
+        if (!await TransferRules.LockPreparingAsync(db, transferId, cancellationToken))
+        {
+            return new PostingFailure(PostingFailureCode.Conflict, TransferClosedMessage);
+        }
+
+        var wanted = await db.TransferLines.AsNoTracking().Where(l => l.TransferId == transferId)
+            .ToDictionaryAsync(l => l.ProductId, l => l.Quantity, cancellationToken);
+        var outgoing = await db.StockQuants.AsNoTracking()
+            .Where(q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == transferId && q.BinKind == BinKind.Outgoing && q.Quantity > 0)
+            .GroupBy(q => q.ProductId)
+            .Select(g => new { g.Key, Quantity = g.Sum(q => q.Quantity) })
+            .ToDictionaryAsync(g => g.Key, g => g.Quantity, cancellationToken);
+        var asked = lines.GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var productId = lines[i].ProductId;
+            if (!wanted.TryGetValue(productId, out var quantity))
+            {
+                return PostingFailure.Invalid(PostingFailure.LineField(i, "productId"), NotInTransferMessage, i);
+            }
+
+            var over = outgoing.GetValueOrDefault(productId) - quantity;
+            if (over > 0)
+            {
+                return new PostingFailure(
+                    PostingFailureCode.Conflict, TransferOverMessage, i, PostingFailure.LineField(i, "quantity"), Math.Max(0m, asked[productId] - over));
+            }
+        }
+
+        return null;
     }
 
     private static NotSupportedException Unknown(DocumentKind kind) => new($"No pick list is opened for {kind}.");

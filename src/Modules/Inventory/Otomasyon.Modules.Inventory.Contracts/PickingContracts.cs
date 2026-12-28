@@ -35,7 +35,7 @@ public static class PickListPermissions
     /// <summary>The lists and their detail, on screen and on paper, at the locations the user may see.</summary>
     public const string View = "Inventory.PickList.View";
 
-    /// <summary>Opens a list for an order, picks its lines, closes it (İşlem access at the location).</summary>
+    /// <summary>Opens a list for an order or a transfer, picks its lines, closes it (İşlem access at the location).</summary>
     public const string Execute = "Inventory.PickList.Execute";
 
     /// <summary>The lists (Liste and Ayrıntılı Liste) and Gidecekler as Excel; with the right to see them.</summary>
@@ -43,14 +43,16 @@ public static class PickListPermissions
 }
 
 /// <summary>
-/// Opens a pick list for what an order has allocated (T2-04, K4). The key is required: the list's id is made from it, so the
-/// same form sent again finds the same list.
+/// Opens a pick list for what an order has allocated (T2-04, K4) or for what a transfer still asks for (T2-06, K10): exactly
+/// one of the two is named. The key is required: the list's id is made from it, so the same form sent again finds the same
+/// list.
 /// </summary>
-public sealed record OpenPickListRequest(string? IdempotencyKey, Guid OrderId, string? Note = null);
+public sealed record OpenPickListRequest(string? IdempotencyKey, Guid? OrderId = null, string? Note = null, Guid? TransferId = null);
 
 /// <summary>
 /// A pick list in a list: open while <see cref="CloseKind"/> is empty; the totals are in base units. The source is the document
-/// the goods are picked for, today a customer order.
+/// the goods are picked for, a customer order or a transfer; <see cref="PartyName"/> is the customer, or "→ code" of the
+/// location a transfer goes to.
 /// </summary>
 public sealed record PickListItem(
     Guid Id,
@@ -72,7 +74,11 @@ public sealed record PickListItem(
     decimal Planned,
     decimal Picked,
     decimal Remaining,
-    string? Note);
+    string? Note)
+{
+    /// <summary>The location a transfer's goods go to; null for an order.</summary>
+    public Guid? TargetBranchId { get; init; }
+}
 
 public sealed record PickListPage(int Total, IReadOnlyList<PickListItem> Items);
 
@@ -187,7 +193,7 @@ public sealed record PickLineRequest(
     Guid LineId, Guid FromBinId, decimal Quantity, Guid? BatchId = null, Guid? ConditionId = null, Guid? UnitId = null);
 
 /// <summary>
-/// Topla: one movement from the shelves into Gidecekler under the order. The phone sends one line, the paper list many. With
+/// Topla: one movement from the shelves into Gidecekler under the list's document. The phone sends one line, the paper list many. With
 /// <see cref="OverrideAllocation"/> goods allocated to other orders are taken too (its own permission).
 /// </summary>
 public sealed record PickRequest(string? IdempotencyKey, IReadOnlyList<PickLineRequest>? Lines, bool OverrideAllocation = false);
@@ -198,7 +204,7 @@ public sealed record PickResult(PickListDetail List, StockOperationResult Operat
 /// <summary>Listeyi kapat: what was picked stays in Gidecekler, the rest stays on the shelves; the reason is required.</summary>
 public sealed record ClosePickListRequest(string? Reason);
 
-/// <summary>The open pick list of an order, for its screen.</summary>
+/// <summary>The open pick list of an order or a transfer, for its screen.</summary>
 public sealed record OpenPickList(Guid Id, string Code);
 
 /// <summary>A product of a document that waits for delivery: how much was picked into Gidecekler and how much lies in Ayrılanlar.</summary>

@@ -46,7 +46,7 @@ public sealed class MissingReportTests(OtomasyonApiFactory factory) : IClassFixt
         Assert.Equal((world.Branch.Code, "AA01", product.InternalCode, line.BrandName, "Kutulu", line.BaseUnitName),
             (open.BranchCode, open.BinCode, open.InternalCode, open.BrandName, open.ConditionName, open.BaseUnitName));
         Assert.Equal((true, 5m, 2m, 8m), (open.IsShort, open.Missing, open.Picked, open.System));
-        Assert.Equal((list.Header.SourceDocument.Id, list.Header.SourceCode, list.Header.Id, list.Header.Code), (open.OrderId, open.OrderCode, open.ListId, open.ListCode));
+        Assert.Equal((list.Header.SourceDocument, list.Header.SourceCode, list.Header.Id, list.Header.Code), (open.SourceDocument, open.SourceCode, open.ListId, open.ListCode));
         Assert.NotNull(open.ByName);
         Assert.Equal((ShelfMissState.Open, null, null, null, null), (open.State, open.CountId, open.CountCode, open.Counted, open.CountSystem));
 
@@ -229,7 +229,7 @@ public sealed class MissingReportTests(OtomasyonApiFactory factory) : IClassFixt
     {
         var asked = new List<MissingQuery>();
         var row = new MissingRow(Guid.NewGuid(), new DateTimeOffset(2026, 12, 28, 6, 5, 0, TimeSpan.Zero), "DEPO", "AA01", Guid.NewGuid(), "RLM-1", "6205 ZZ", "SKF", "Kutulu", "Adet",
-            true, 5, 2, 8, Guid.NewGuid(), "MS-000042", Guid.NewGuid(), "TL-000007", "Ayşe", ShelfMissState.Counted, Guid.NewGuid(), "SAY-000012", 3, 8);
+            true, 5, 2, 8, new DocumentRef(DocumentKind.CustomerOrder, Guid.NewGuid()), "MS-000042", Guid.NewGuid(), "TL-000007", "Ayşe", ShelfMissState.Counted, Guid.NewGuid(), "SAY-000012", 3, 8);
         await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.CountsDifferences, InventoryPermissions.CountsView, InventoryPermissions.BinsExport], services =>
         {
             services.AddSingleton<ILiveTransport>(new FakeLiveTransport());

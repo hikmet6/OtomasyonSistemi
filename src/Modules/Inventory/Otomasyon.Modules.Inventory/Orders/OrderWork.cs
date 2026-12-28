@@ -155,7 +155,7 @@ internal sealed class OrderWork
         if (Order.CancelledAt == form.At)
         {
             // Nothing is picked for a cancelled order (T2-04, K19); its list's row comes after the header in the lock order.
-            await PickSources.CloseListsAsync(db, Order, form.At, cancellationToken);
+            await PickSources.CloseListsAsync(db, Order.Document, form.At, cancellationToken);
         }
 
         foreach (var (productId, change) in changes.OrderBy(c => c.Key))

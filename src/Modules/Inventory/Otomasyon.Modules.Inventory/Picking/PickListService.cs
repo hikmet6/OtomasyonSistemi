@@ -7,6 +7,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Inventory.Transfers;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.SharedKernel;
@@ -32,10 +33,10 @@ internal sealed record PickOutcome<T>(T? Value, OperationProblem? Problem, bool 
 }
 
 /// <summary>
-/// Toplama listesi (T2-04): opened for what an order has allocated, with one stored suggestion per line; it writes, holds and
-/// locks no stock. Its id comes from the form's key, so the same form sent again finds the same list. Picking
-/// (<see cref="PickAsync"/>) moves goods into Gidecekler under the order, wherever the worker found them; the state is repaired
-/// against the ledger and the order whenever the list is read (ADR 0009).
+/// Toplama listesi (T2-04): opened for what an order has allocated or a transfer still asks for (T2-06), with one stored
+/// suggestion per line; it writes, holds and locks no stock. Its id comes from the form's key, so the same form sent again
+/// finds the same list. Picking (<see cref="PickAsync"/>) moves goods into Gidecekler under that document, wherever the
+/// worker found them; the state is repaired against the ledger and the document whenever the list is read (ADR 0009).
 /// </summary>
 internal sealed partial class PickListService(
     InventoryDbContext db,
@@ -61,12 +62,15 @@ internal sealed partial class PickListService(
 
     public const string OrdersOnlyMessage = "Toplama listesi yalnız sipariş için açılır; ayırmanın malı zaten ayrılmıştır.";
 
+    public const string OneSourceMessage = "Toplama listesi bir sipariş ya da bir transfer için açılır.";
+
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
     /// <summary>
-    /// Opens a list (K1, K4): (1) its id from the key, and a list already there is answered as it stands; (2) the order exists,
-    /// is an open Sipariş and the caller may operate at its location; (3) it has no other open list (409 with that list);
-    /// (4) what it has allocated is planned over the shelves in the smart pick's order, bins in a count left out; what they do
+    /// Opens a list (K1, K4; T2-06, K10): (1) its id from the key, and a list already there is answered as it stands; (2) the
+    /// order exists and is an open Sipariş, or the transfer exists and is being prepared, and the caller may operate at its
+    /// (sending) location; (3) it has no other open list (409 with that list); (4) what the order has allocated or the
+    /// transfer still wants is planned over the shelves in the smart pick's order, bins in a count left out; what they do
     /// not cover becomes a line without a shelf; (5) the header and lines are written together. Of two forms at once the
     /// unique indexes let one through.
     /// </summary>
@@ -77,6 +81,12 @@ internal sealed partial class PickListService(
             return wrongKey;
         }
 
+        if (request.OrderId is null == request.TransferId is null)
+        {
+            return OperationProblem.Invalid("orderId", OneSourceMessage);
+        }
+
+        var sourceId = request.OrderId ?? request.TransferId!.Value;
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
         if (note?.Length > PickRules.NoteLength)
         {
@@ -85,42 +95,34 @@ internal sealed partial class PickListService(
 
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var id = PickRules.IdFor(companyId, request.IdempotencyKey!);
-        if (await ExistingAsync(id, request.OrderId, cancellationToken) is { } existing)
+        if (await ExistingAsync(id, sourceId, cancellationToken) is { } existing)
         {
             return existing;
         }
 
-        var order = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == request.OrderId, cancellationToken);
-        if (order is null)
+        var (document, problem) = request.OrderId is not null ? await OrderAsync(sourceId, cancellationToken) : await TransferAsync(sourceId, cancellationToken);
+        if (problem is not null)
         {
-            return new OperationProblem(StatusCodes.Status404NotFound, CustomerOrderService.NotFoundMessage);
+            return problem;
         }
 
-        if (!await access.CanOperateAsync(order.BranchId, cancellationToken))
-        {
-            return new OperationProblem(StatusCodes.Status403Forbidden, NoOperateMessage);
-        }
-
-        if (order.Type != CustomerOrderType.Order)
-        {
-            return OperationProblem.Invalid("orderId", OrdersOnlyMessage);
-        }
-
-        var source = (await PickSources.ReadAsync(db, [order.Document], cancellationToken))[order.Document];
+        var forTransfer = document.Kind == DocumentKind.Transfer;
+        var field = forTransfer ? "transferId" : "orderId";
+        var source = (await PickSources.ReadAsync(db, [document], cancellationToken))[document];
         if (!source.IsOpen)
         {
-            return OperationProblem.Invalid("orderId", SourceClosedMessage);
+            return OperationProblem.Invalid(field, forTransfer ? PickSources.TransferClosedMessage : SourceClosedMessage);
         }
 
-        if (await OpenOfAsync(order.Id, cancellationToken) is { } open)
+        if (await OpenOfAsync(document, cancellationToken) is { } open)
         {
             // A concurrent send of the same key may have opened it since the look by key above.
-            return open.Id == id ? (await ExistingAsync(id, order.Id, cancellationToken))! : AlreadyOpen(open);
+            return open.Id == id ? (await ExistingAsync(id, sourceId, cancellationToken))! : AlreadyOpen(open, forTransfer);
         }
 
         if (source.Allocated.Count == 0)
         {
-            return OperationProblem.Invalid("orderId", PickRules.NothingAllocatedMessage);
+            return OperationProblem.Invalid(field, forTransfer ? PickSources.TransferPickedMessage : PickRules.NothingAllocatedMessage);
         }
 
         var planned = await PlanAsync(source, cancellationToken);
@@ -153,16 +155,35 @@ internal sealed partial class PickListService(
         catch (DbUpdateException exception) when (
             ApiProblems.IsUniqueViolation(exception, PickingModel.PrimaryKey) || ApiProblems.IsUniqueViolation(exception, PickingModel.OpenSourceIndex))
         {
-            // A concurrent send of the same key won (answer with its list), or another form opened the order's list first.
+            // A concurrent send of the same key won (answer with its list), or another form opened the document's list first.
             db.ChangeTracker.Clear();
-            return await ExistingAsync(id, order.Id, cancellationToken)
-                ?? (await OpenOfAsync(order.Id, cancellationToken) is { } winner
-                    ? AlreadyOpen(winner)
+            return await ExistingAsync(id, sourceId, cancellationToken)
+                ?? (await OpenOfAsync(document, cancellationToken) is { } winner
+                    ? AlreadyOpen(winner, forTransfer)
                     : new OperationProblem(StatusCodes.Status409Conflict, StockPosting.BusyMessage));
         }
 
         db.ChangeTracker.Clear();
         return new PickOutcome<PickListDetail>(await ReadDetailAsync(id, cancellationToken), null, Created: true);
+    }
+
+    /// <summary>The order a list is asked for, once the caller may open one there.</summary>
+    private async Task<(DocumentRef Document, OperationProblem? Problem)> OrderAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var order = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
+        return order is null ? (default, new OperationProblem(StatusCodes.Status404NotFound, CustomerOrderService.NotFoundMessage))
+            : !await access.CanOperateAsync(order.BranchId, cancellationToken) ? (default, new OperationProblem(StatusCodes.Status403Forbidden, NoOperateMessage))
+            : order.Type != CustomerOrderType.Order ? (default, OperationProblem.Invalid("orderId", OrdersOnlyMessage))
+            : (order.Document, null);
+    }
+
+    /// <summary>The transfer a list is asked for, once the caller works at the location that sends it.</summary>
+    private async Task<(DocumentRef Document, OperationProblem? Problem)> TransferAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var transfer = await db.Transfers.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
+        return transfer is null ? (default, new OperationProblem(StatusCodes.Status404NotFound, TransferService.NotFoundMessage))
+            : !await access.CanOperateAsync(transfer.SourceBranchId, cancellationToken) ? (default, new OperationProblem(StatusCodes.Status403Forbidden, NoOperateMessage))
+            : (new DocumentRef(DocumentKind.Transfer, id), null);
     }
 
     /// <summary>
@@ -212,26 +233,26 @@ internal sealed partial class PickListService(
             : new PickOutcome<PickListDetail>(after, null);
     }
 
-    /// <summary>The open list of an order as it stands after a repair; null when it has none.</summary>
-    public async Task<OpenPickList?> OpenOfAsync(Guid orderId, CancellationToken cancellationToken)
+    /// <summary>The open list of an order or a transfer as it stands after a repair; null when it has none.</summary>
+    public async Task<OpenPickList?> OpenOfAsync(DocumentRef source, CancellationToken cancellationToken)
     {
-        await RepairAsync(db.PickLists.Where(l => l.SourceDocumentId == orderId), cancellationToken);
-        return await db.PickLists.AsNoTracking()
-            .Where(l => l.SourceDocumentId == orderId && l.ClosedAt == null
-                && (l.SourceDocumentKind == DocumentKind.Reservation || l.SourceDocumentKind == DocumentKind.CustomerOrder))
+        await RepairAsync(PickSources.Of(db.PickLists, source), cancellationToken);
+        return await PickSources.Of(db.PickLists.AsNoTracking(), source)
+            .Where(l => l.ClosedAt == null)
             .Select(l => new OpenPickList(l.Id, l.Code))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    /// <summary>The open list of an order for its screen; null for a user who may not see pick lists.</summary>
-    public async Task<OpenPickList?> OpenForScreenAsync(Guid orderId, CancellationToken cancellationToken) =>
-        await operations.MayAsync(PickListPermissions.View) ? await OpenOfAsync(orderId, cancellationToken) : null;
+    /// <summary>The open list of an order or a transfer for its screen; null for a user who may not see pick lists.</summary>
+    public async Task<OpenPickList?> OpenForScreenAsync(DocumentRef source, CancellationToken cancellationToken) =>
+        await operations.MayAsync(PickListPermissions.View) ? await OpenOfAsync(source, cancellationToken) : null;
 
-    private static PickOutcome<PickListDetail> AlreadyOpen(OpenPickList list) =>
-        new(null, new OperationProblem(StatusCodes.Status409Conflict, $"Bu siparişin açık toplama listesi var: {list.Code}")) { List = list };
+    private static PickOutcome<PickListDetail> AlreadyOpen(OpenPickList list, bool forTransfer) =>
+        new(null, new OperationProblem(
+            StatusCodes.Status409Conflict, $"Bu {(forTransfer ? "transferin" : "siparişin")} açık toplama listesi var: {list.Code}")) { List = list };
 
     /// <summary>
-    /// The lines of a new list: each product's allocated quantity over the shelves and Gelenler of the location in the pick
+    /// The lines of a new list: each product's quantity (allocated, or still wanted by a transfer) over the shelves and Gelenler of the location in the pick
     /// order. What no usable shelf covers takes the condition it lies in (a shelf in a count) or the default one.
     /// </summary>
     private async Task<IReadOnlyList<PlannedPick>> PlanAsync(PickSource source, CancellationToken cancellationToken)
@@ -266,9 +287,9 @@ internal sealed partial class PickListService(
 
     /// <summary>
     /// The list a key already opened, answered as it stands (403 at a location the caller may not see); 409 when the form
-    /// names another order, so the key was not that form's; null when none.
+    /// names another document, so the key was not that form's; null when none.
     /// </summary>
-    private async Task<PickOutcome<PickListDetail>?> ExistingAsync(Guid id, Guid orderId, CancellationToken cancellationToken)
+    private async Task<PickOutcome<PickListDetail>?> ExistingAsync(Guid id, Guid sourceId, CancellationToken cancellationToken)
     {
         var list = await db.PickLists.AsNoTracking().SingleOrDefaultAsync(l => l.Id == id, cancellationToken);
         if (list is null)
@@ -281,7 +302,7 @@ internal sealed partial class PickListService(
             return new OperationProblem(StatusCodes.Status403Forbidden, NoAccessMessage);
         }
 
-        if (list.SourceDocumentId != orderId)
+        if (list.SourceDocumentId != sourceId)
         {
             return new OperationProblem(StatusCodes.Status409Conflict, StockPosting.KeyReusedMessage, "idempotencyKey");
         }

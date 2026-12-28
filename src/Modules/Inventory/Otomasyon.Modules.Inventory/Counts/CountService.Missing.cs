@@ -109,7 +109,7 @@ internal sealed partial class CountService
             })
             .ToListAsync(cancellationToken);
 
-        var orders = await PickSources.ReadAsync(db, [.. page.Select(p => new DocumentRef(p.List.SourceDocumentKind, p.List.SourceDocumentId)).Distinct()], cancellationToken);
+        var sources = await PickSources.ReadAsync(db, [.. page.Select(p => new DocumentRef(p.List.SourceDocumentKind, p.List.SourceDocumentId)).Distinct()], cancellationToken);
         var products = await catalog.FindManyAsync([.. page.Select(p => p.Miss.ProductId).Distinct()], cancellationToken);
         var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
         var brands = await catalog.GetBrandNamesAsync([.. products.Values.Select(p => p.BrandId).Distinct()], cancellationToken);
@@ -135,8 +135,8 @@ internal sealed partial class CountService
                 p.Miss.MissingQuantity,
                 p.Miss.PickedQuantity,
                 p.Miss.SystemQuantity,
-                p.List.SourceDocumentId,
-                orders.GetValueOrDefault(new DocumentRef(p.List.SourceDocumentKind, p.List.SourceDocumentId))?.Code ?? string.Empty,
+                new DocumentRef(p.List.SourceDocumentKind, p.List.SourceDocumentId),
+                sources.GetValueOrDefault(new DocumentRef(p.List.SourceDocumentKind, p.List.SourceDocumentId))?.Code ?? string.Empty,
                 p.Miss.PickListId,
                 p.List.Code,
                 p.Miss.CreatedBy is { } by && names.TryGetValue(by, out var name) ? name.FullName : null,

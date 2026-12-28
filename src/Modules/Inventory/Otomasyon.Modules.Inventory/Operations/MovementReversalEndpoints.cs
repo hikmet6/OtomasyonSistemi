@@ -20,7 +20,8 @@ namespace Otomasyon.Modules.Inventory.Operations;
 /// the goods are still where the movement left them and no shelf of it is being counted (409). No key: the reversal's
 /// unique index makes a second send "already reversed". A reversal under a reservation repairs the
 /// reservation's open or closed state and its pick lists (T2-04), and one of a shelving its putaway list's. A goods receipt movement is refused (400): its receipt undoes it.
-/// So is a transfer's step (T2-06, K3), by the engine: the transfer's screen puts it right.
+/// So is a transfer's step (T2-06, K3), by the engine: the transfer's screen puts it right. Its picking is undone here, which
+/// repairs its pick lists.
 /// </summary>
 internal static class MovementReversalEndpoints
 {
@@ -101,6 +102,19 @@ internal static class MovementReversalEndpoints
             // review 17 engine I-1). The stock part went out with the posting.
             LiveFilters.Publish(http, new LiveSignal(LiveTopic.Reservations, [], [], [], document.DocumentId));
             LiveFilters.Publish(http, new LiveSignal(LiveTopic.Picking, [], [], [], document.DocumentId));
+        }
+        else if (document.DocumentKind == DocumentKind.Transfer)
+        {
+            await pickLists.RepairAfterReversalAsync(document.DocumentId, id, cancellationToken);
+            var ends = await db.Transfers.AsNoTracking()
+                .Where(t => t.Id == document.DocumentId)
+                .Select(t => new { t.SourceBranchId, t.TargetBranchId })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (ends is not null)
+            {
+                LiveFilters.Publish(http, new LiveSignal(LiveTopic.Transfers, [], [], [ends.SourceBranchId, ends.TargetBranchId], document.DocumentId));
+                LiveFilters.Publish(http, new LiveSignal(LiveTopic.Picking, [], [], [ends.SourceBranchId], document.DocumentId));
+            }
         }
         else if (document.DocumentKind == DocumentKind.PutawayList)
         {

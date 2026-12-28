@@ -13,7 +13,7 @@
     {
         <h1>Toplama listesi @header.Code</h1>
         <div class="a4-facts">
-            <div>Sipariş: <b>@header.SourceCode</b></div>
+            <div>@(header.TargetBranchId is null ? "Sipariş" : "Transfer"): <b>@header.SourceCode</b></div>
             <div>Müşteri: <b>@header.PartyName</b></div>
             <div>Teslim tarihi: <b>@OperationTexts.Date(header.DeliveryDate)</b></div>
             <div>Öncelik: <b>@OrderTexts.PriorityName(header.Priority)</b></div>

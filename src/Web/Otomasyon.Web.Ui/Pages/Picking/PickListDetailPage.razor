@@ -50,12 +50,19 @@
     <MudPaper Outlined="true" Class="pa-3 mb-3">
         <MudGrid Spacing="2">
             <MudItem xs="12" sm="4">
-                <MudText Typo="Typo.caption">Sipariş</MudText>
+                <MudText Typo="Typo.caption">@(header.TargetBranchId is null ? "Sipariş" : "Transfer")</MudText>
                 <MudText>
-                    <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)">
-                        <Authorized><MudLink Href="@($"/siparisler/{header.SourceDocument.Id}")" Class="doc-code">@header.SourceCode</MudLink></Authorized>
-                        <NotAuthorized><span class="doc-code">@header.SourceCode</span></NotAuthorized>
-                    </AuthorizeView>
+                    @if (header.TargetBranchId is null)
+                    {
+                        <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)">
+                            <Authorized><MudLink Href="@($"/siparisler/{header.SourceDocument.Id}")" Class="doc-code">@header.SourceCode</MudLink></Authorized>
+                            <NotAuthorized><span class="doc-code">@header.SourceCode</span></NotAuthorized>
+                        </AuthorizeView>
+                    }
+                    else
+                    {
+                        <span class="doc-code">@header.SourceCode</span>
+                    }
                     · @header.PartyName
                 </MudText>
             </MudItem>

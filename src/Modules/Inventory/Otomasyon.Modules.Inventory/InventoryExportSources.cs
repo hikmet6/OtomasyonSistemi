@@ -331,7 +331,7 @@ internal sealed class MissingExportSource(CountService counts, InventoryExportSn
             new ExcelColumn("Tarih", ExcelColumnKind.Date), new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code), new ExcelColumn("Raf kodu", ExcelColumnKind.Code),
             new ExcelColumn("İç kod", ExcelColumnKind.Code), new ExcelColumn("Tam kod", ExcelColumnKind.Code), new ExcelColumn("Marka"), new ExcelColumn("Muhafaza"),
             new ExcelColumn("Birim"), new ExcelColumn("Sonuç"), new ExcelColumn("Eksik", ExcelColumnKind.Number), new ExcelColumn("Toplanan", ExcelColumnKind.Number),
-            new ExcelColumn("Sistem", ExcelColumnKind.Number), new ExcelColumn("Sipariş no", ExcelColumnKind.Code), new ExcelColumn("Liste no", ExcelColumnKind.Code),
+            new ExcelColumn("Sistem", ExcelColumnKind.Number), new ExcelColumn("Belge no", ExcelColumnKind.Code), new ExcelColumn("Liste no", ExcelColumnKind.Code),
             new ExcelColumn("İşaretleyen"), new ExcelColumn("Görev durumu"), new ExcelColumn("Sayım no", ExcelColumnKind.Code),
             new ExcelColumn("Sayımda sayılan", ExcelColumnKind.Number), new ExcelColumn("Sayımda sistem", ExcelColumnKind.Number),
         ]);
@@ -346,7 +346,7 @@ internal sealed class MissingExportSource(CountService counts, InventoryExportSn
             return [.. list.Items.Select(m => (IReadOnlyList<object?>)
             [
                 m.At, m.BranchCode, m.BinCode, m.InternalCode, m.Designation, m.BrandName, m.ConditionName, m.BaseUnitName, ShelfMissTexts.Name(m.IsShort),
-                m.Missing, m.Picked, m.System, m.OrderCode, m.ListCode, m.ByName, ShelfMissTexts.Of(m.State), m.CountCode, m.Counted, m.CountSystem,
+                m.Missing, m.Picked, m.System, m.SourceCode, m.ListCode, m.ByName, ShelfMissTexts.Of(m.State), m.CountCode, m.Counted, m.CountSystem,
             ])];
         }, cancellationToken);
     }

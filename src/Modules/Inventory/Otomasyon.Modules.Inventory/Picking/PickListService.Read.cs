@@ -242,7 +242,9 @@ internal sealed partial class PickListService
                 branchCodes.GetValueOrDefault(list.BranchId) ?? string.Empty,
                 SourceOf(list),
                 source?.Code ?? string.Empty,
-                source?.PartyId is { } partyId ? partyNames.GetValueOrDefault(partyId)?.Name ?? string.Empty : string.Empty,
+                source?.PartyId is { } partyId ? partyNames.GetValueOrDefault(partyId)?.Name ?? string.Empty
+                    : source?.TargetBranchId is { } target ? "→ " + branchCodes.GetValueOrDefault(target)
+                    : string.Empty,
                 source?.DeliveryDate,
                 source?.Priority ?? OrderPriority.Normal,
                 list.CreatedAt,
@@ -256,7 +258,10 @@ internal sealed partial class PickListService
                 built.Sum(l => l.Picked),
                 // Two lines of a product share what the order still takes of it.
                 built.GroupBy(l => l.ProductId).Sum(g => Math.Min(g.Sum(l => l.Remaining), TakeableOf(g.Key))),
-                list.Note);
+                list.Note)
+            {
+                TargetBranchId = source?.TargetBranchId,
+            };
             views.Add(new PickListDetail(header, built, CanPick: false));
         }
 

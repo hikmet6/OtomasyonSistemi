@@ -23,7 +23,7 @@ internal sealed class PickListExportSource(PickListService lists, InventoryExpor
     public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ExportColumn>>(
         [
-            new ExcelColumn("Liste no", ExcelColumnKind.Code), new ExcelColumn("Sipariş no", ExcelColumnKind.Code), new ExcelColumn("Müşteri"),
+            new ExcelColumn("Liste no", ExcelColumnKind.Code), new ExcelColumn("Belge no", ExcelColumnKind.Code), new ExcelColumn("Müşteri"),
             new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code), new ExcelColumn("Öncelik"), new ExcelColumn("Teslim tarihi", ExcelColumnKind.Date),
             new ExcelColumn("Tarih", ExcelColumnKind.Date), new ExcelColumn("Açan"), new ExcelColumn("Durum"),
             new ExcelColumn("Kapanış", ExcelColumnKind.Date), new ExcelColumn("Kapanış gerekçesi"),
@@ -74,7 +74,7 @@ internal sealed class PickListLineExportSource(PickListService lists, InventoryE
     public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ExportColumn>>(
         [
-            new ExcelColumn("Liste no", ExcelColumnKind.Code), new ExcelColumn("Sipariş no", ExcelColumnKind.Code), new ExcelColumn("Müşteri"),
+            new ExcelColumn("Liste no", ExcelColumnKind.Code), new ExcelColumn("Belge no", ExcelColumnKind.Code), new ExcelColumn("Müşteri"),
             new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code), new ExcelColumn("Tarih", ExcelColumnKind.Date), new ExcelColumn("Durum"),
             new ExcelColumn("Ürün kodu", ExcelColumnKind.Code), new ExcelColumn("Tanım"), new ExcelColumn("Muhafaza"),
             new ExcelColumn("Önerilen raf", ExcelColumnKind.Code), new ExcelColumn("Planlanan", ExcelColumnKind.Number),

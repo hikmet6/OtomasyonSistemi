@@ -91,4 +91,34 @@ public sealed record TransferDetail(
     IReadOnlyList<TransferLineInfo> Lines,
     DateTimeOffset? CancelledAt,
     string? CancelledByName,
-    string? CancelReason);
+    string? CancelReason)
+{
+    /// <summary>Its open pick list; null when it has none and for who may not see the sender's pick lists (K15).</summary>
+    public OpenPickList? OpenPickList { get; init; }
+}
+
+/// <summary>How much of a product (base units) goes back to which shelf or Gelenler of the sending location.</summary>
+public sealed record TransferReturnLine(Guid ProductId, decimal Quantity, Guid ToBinId);
+
+/// <summary>Rafa geri al (T2-06, K11): goods of a transfer that has not left go from Gidecekler back to a shelf.</summary>
+public sealed record ReturnTransferRequest(string? IdempotencyKey, IReadOnlyList<TransferReturnLine>? Lines, string? Note = null);
+
+/// <summary>What a stock step of a transfer wrote and the transfer as it now stands.</summary>
+public sealed record TransferOperationResult(TransferDetail Transfer, StockOperationResult Operation);
+
+/// <summary>A product and condition of a transfer in Gidecekler, in base units.</summary>
+public sealed record OutgoingTransferLine(
+    Guid ProductId, string InternalCode, string Designation, string BaseUnitName, Guid ConditionId, string ConditionName, decimal Quantity);
+
+/// <summary>A transfer whose picked goods wait for the vehicle in the sender's Gidecekler (Gidecekler ve Teslim, T2-06 K11).</summary>
+public sealed record OutgoingTransfer(
+    Guid TransferId,
+    string Code,
+    Guid SourceBranchId,
+    string SourceBranchCode,
+    Guid TargetBranchId,
+    string TargetBranchCode,
+    decimal Outgoing,
+    IReadOnlyList<OutgoingTransferLine> Lines);
+
+public sealed record OutgoingTransferPage(int Total, IReadOnlyList<OutgoingTransfer> Items);

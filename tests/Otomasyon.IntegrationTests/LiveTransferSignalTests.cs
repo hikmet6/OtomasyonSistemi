@@ -37,4 +37,38 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
             Assert.Equal(new[] { route.Source.Branch.Id, route.Target.Branch.Id }.Order(), s.BranchIds.Order());
         });
     }
+
+    /// <summary>K10, K11: what changes the goods in Gidecekler tells both ends of the transfer, and whoever watches the pick list.</summary>
+    [Fact]
+    public async Task Picking_undoing_it_and_a_return_name_the_transfer_and_cancelling_its_list_too()
+    {
+        var admin = await factory.AdministratorAsync();
+        var route = await TransferRoute.CreateAsync(factory, admin.Http);
+        var (http, shelf) = (admin.Http, route.Source.Bin("A-01").Id);
+        var product = await route.Source.BearingAsync();
+        await route.Source.ReceiveAsync(product.Id, "A-01", 5);
+        var id = (await route.OpenedAsync(new TransferProduct(product.Id, 4))).Header.Id;
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        Func<LiveSignal, bool> transfer = s => s.Topic == LiveTopic.Transfers && s.DocumentId == id
+            && s.TouchesBranch(route.Source.Branch.Id) && s.TouchesBranch(route.Target.Branch.Id);
+        Func<LiveSignal, bool> picking(Guid document) => s => s.Topic == LiveTopic.Picking && s.DocumentId == document && s.TouchesBranch(route.Source.Branch.Id);
+
+        var list = await http.TransferListOpenedAsync(id);
+        PickResult? picked = null;
+        async Task PickAsync(decimal quantity) => picked = await http.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, shelf, quantity));
+        await listener.WaitForNewAsync(transfer, () => listener.WaitForNewAsync(picking(list.Header.Id), () => PickAsync(4)));
+        await listener.WaitForNewAsync(transfer, () => listener.WaitForNewAsync(picking(id), () => route.Source.ReverseByApiAsync(picked!.Operation.MovementId)));
+        await PickAsync(1);
+        await listener.WaitForNewAsync(transfer, async () =>
+        {
+            using var returned = await http.ReturnTransferAsync(id, new ReturnTransferRequest(StockOperationTestData.NewKey(), [new TransferReturnLine(product.Id, 1, shelf)]));
+            Assert.Equal(HttpStatusCode.OK, returned.StatusCode);
+        });
+        await listener.WaitForNewAsync(transfer, () => listener.WaitForNewAsync(picking(id), async () =>
+        {
+            using var cancelled = await http.CancelTransferAsync(id, "Vazgeçildi");
+            Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        }));
+        Assert.DoesNotContain(listener.Received, s => s.Topic == LiveTopic.Reservations);
+    }
 }

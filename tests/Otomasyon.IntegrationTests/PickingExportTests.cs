@@ -38,7 +38,7 @@ public sealed class PickingExportTests(OtomasyonApiFactory factory) : IClassFixt
 
         Assert.StartsWith("Toplama listeleri ", name, StringComparison.Ordinal);
         Assert.Equal([open.Header.Code, closed.Header.Code], Column(lists, "Liste no"));
-        Assert.Equal([second.Header.Code, first.Header.Code], Column(lists, "Sipariş no"));
+        Assert.Equal([second.Header.Code, first.Header.Code], Column(lists, "Belge no"));
         Assert.Equal(["Açık", "Kapatıldı"], Column(lists, "Durum"));
         Assert.Equal(["", "Yarın"], Column(lists, "Kapanış gerekçesi"));
         Assert.Equal(["0", "1"], Column(lists, "Toplanan"));

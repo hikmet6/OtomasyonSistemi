@@ -54,7 +54,7 @@
                   OnRowClick="args => Open(args.Item!.ListId)" RowClass="search-stock">
             <HeaderContent>
                 <MudTh>Liste</MudTh>
-                <MudTh>Sipariş</MudTh>
+                <MudTh>Belge</MudTh>
                 <MudTh>Lokasyon</MudTh>
                 <MudTh>Raf</MudTh>
                 <MudTh>Ürün</MudTh>
@@ -65,7 +65,7 @@
             </HeaderContent>
             <RowTemplate>
                 <MudTd DataLabel="Liste"><div class="cell-value"><b class="doc-code">@context.Code</b>@(context.IsOpen ? string.Empty : $" · {PickStateTexts.Of(false, context.CloseKind)}")</div></MudTd>
-                <MudTd DataLabel="Sipariş"><div class="cell-value"><span class="doc-code">@context.SourceCode</span> · @context.PartyName</div></MudTd>
+                <MudTd DataLabel="Belge"><div class="cell-value"><span class="doc-code">@context.SourceCode</span> · @context.PartyName</div></MudTd>
                 <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
                 <MudTd DataLabel="Raf">@PickingTexts.PlaceName(context.SuggestedBinCode)</MudTd>
                 <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
@@ -85,7 +85,7 @@
                   OnRowClick="args => Open(args.Item!.Id)" RowClass="search-stock">
             <HeaderContent>
                 <MudTh>Liste</MudTh>
-                <MudTh>Sipariş</MudTh>
+                <MudTh>Belge</MudTh>
                 <MudTh>Müşteri</MudTh>
                 <MudTh>Lokasyon</MudTh>
                 <MudTh>Teslim tarihi</MudTh>
@@ -98,7 +98,7 @@
             </HeaderContent>
             <RowTemplate>
                 <MudTd DataLabel="Liste"><b class="doc-code">@context.Code</b></MudTd>
-                <MudTd DataLabel="Sipariş">
+                <MudTd DataLabel="Belge">
                     <div class="cell-value">
                         <span class="doc-code">@context.SourceCode</span>
                         @if (context.Priority == OrderPriority.Urgent && context.IsOpen)

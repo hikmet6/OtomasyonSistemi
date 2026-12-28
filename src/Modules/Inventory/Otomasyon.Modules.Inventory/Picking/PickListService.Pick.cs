@@ -26,7 +26,7 @@ internal sealed partial class PickListService
 
     /// <summary>
     /// Topla (K5 to K9): one movement from the shelves named into Gidecekler under the source document. The document step
-    /// locks the order, then the list's row, and holds the picking against both under those locks: the order takes no more
+    /// locks the document, then the list's row, and holds the picking against both under those locks: the document takes no more
     /// than it wants, a line no more than it planned. The same key sent again answers from the movement it wrote.
     /// </summary>
     public async Task<PickOutcome<PickResult>> PickAsync(Guid id, PickRequest request, CancellationToken cancellationToken)
@@ -209,7 +209,7 @@ internal sealed partial class PickListService
     }
 
     /// <summary>
-    /// The document step of a picking, in the posting's transaction (K7, K11): the order is locked and holds the picking
+    /// The document step of a picking, in the posting's transaction (K7, K11): the order or transfer is locked and holds the picking
     /// against what it wants; then the list's row is updated while it is open (none updated = closed), what its lines picked is
     /// summed again under that lock and held to the plan, and the picking is written down line by line.
     /// </summary>

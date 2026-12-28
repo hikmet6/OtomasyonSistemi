@@ -6,7 +6,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Picking;
 
-/// <summary>Toplama listeleri (T2-04): open a list for an order, read and list them, pick its lines, close it.</summary>
+/// <summary>Toplama listeleri (T2-04): open a list for an order or a transfer, read and list them, pick its lines, close it.</summary>
 internal static class PickListEndpoints
 {
     public static void Map(IEndpointRouteBuilder api)

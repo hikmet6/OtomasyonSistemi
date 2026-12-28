@@ -1,10 +1,13 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
 
-/// <summary>The transfer rules that need no database (T2-06).</summary>
+/// <summary>What the steps of a transfer share (T2-06): its id, its code and the lock on its header.</summary>
 internal static class TransferRules
 {
     public const int CodeLength = 20;
@@ -20,4 +23,13 @@ internal static class TransferRules
     }
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"TR-{number:D6}");
+
+    /// <summary>
+    /// Locks the header for the rest of the transaction (K7) if the transfer is still being prepared; false when it is not. The
+    /// update changes nothing: it waits for a cancelling or a departure in progress and then sees what that one wrote.
+    /// </summary>
+    public static async Task<bool> LockPreparingAsync(InventoryDbContext db, Guid id, CancellationToken cancellationToken) =>
+        await db.Transfers
+            .Where(t => t.Id == id && t.Status == TransferStatus.Preparing)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.Status, TransferStatus.Preparing), cancellationToken) == 1;
 }

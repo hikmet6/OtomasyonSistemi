@@ -18,7 +18,7 @@ internal static class PickListRegistration
         Define(services, PickListPermissions.View, "Görüntüle",
             "Toplama listelerini ve ayrıntısını erişebildiği lokasyonlarda görür, listeyi yazdırır", [.. StartingRoles.NonAdministrators]);
         Define(services, PickListPermissions.Execute, "Topla",
-            "Siparişe tahsisli mal için toplama listesi açar, malı raftan Gidecekler'e alır, listeyi gerekçeyle kapatır (İşlem erişimi olan lokasyonda)",
+            "Siparişe tahsisli mal ve transfer için toplama listesi açar, malı raftan Gidecekler'e alır, listeyi gerekçeyle kapatır (İşlem erişimi olan lokasyonda)",
             [StartingRoles.BranchManager, StartingRoles.Warehouse]);
         Define(services, PickListPermissions.Export, "Excel'e aktar",
             "Toplama listelerini (liste ve ayrıntılı liste) ve Gidecekler'i Excel dosyası olarak indirir", [StartingRoles.BranchManager]);

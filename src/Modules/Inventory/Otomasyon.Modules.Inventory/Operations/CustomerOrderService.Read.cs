@@ -257,7 +257,7 @@ internal sealed partial class CustomerOrderService
                     IsPriceNote(e) && !pricesVisible ? null : e.Note);
             })],
             DeliveryNotes = await notes.OfOrderAsync(order.Id, cancellationToken),
-            OpenPickList = isOrder ? await pickLists.OpenForScreenAsync(order.Id, cancellationToken) : null,
+            OpenPickList = isOrder ? await pickLists.OpenForScreenAsync(order.Document, cancellationToken) : null,
         };
     }
 
