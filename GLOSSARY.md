@@ -203,7 +203,7 @@ Belgedeki miktarla sayılan miktar arasındaki eksik, fazla ya da hasarlı fark;
 Bir **Mal Kabul**'ün partileriyle **Gelenler**'e giren maldan orada hiç kalmaması. Saklanmaz, türetilir (`ShelvingState`) ve **Raflama Listesi**'ne bakmaz: mal satışla ya da başka yoldan çıkınca da görünür.
 
 **Toplama Listesi** (Pick list):
-Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağını öneren ve çalışanın değiştirebildiği liste; koduyla (`TL-000001`) anılır. Stok yazmaz, ayırmaz, kilitlemez. Bugün yalnız **Sipariş**'in **Tahsis**li miktarı için açılır; siparişin aynı anda tek açık listesi olur. Kapanış türleri (`PickCloseKind`): bütün satırlar toplandı, gerekçeyle "Listeyi kapat" (yeniden açılmaz), ya da alınacak bir şey kalmadı.
+Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağını öneren ve çalışanın değiştirebildiği liste; koduyla (`TL-000001`) anılır. Stok yazmaz, ayırmaz, kilitlemez. Bugün yalnız **Sipariş**'in **Tahsis**li miktarı için açılır; siparişin aynı anda tek açık listesi olur. Kapanış türleri (`PickCloseKind`): bütün satırlar toplandı, gerekçeyle "Listeyi kapat" (yeniden açılmaz), ya da alınacak bir şey kalmadı. Satırında mal rafta yoksa **Bulunamadı işareti** konur.
 _Avoid_: picklist
 
 **Toplama** (Pick, `MovementKind.Pick`):
@@ -251,10 +251,17 @@ _Avoid_: envanter (sayım anlamında)
 **Sayım Farkı** (Count difference):
 Bir **Sayım**da ürün ve muhafaza durumu başına sayılan ile sistem miktarı arasındaki fark (sayılan − sistem); "Eksik 2" ya da "Fazla 1" diye yazılır. Onaylanmadıkça stoğu değiştirmez. Eksik, **Parti**lerden akıllı seçim sırasıyla düşer; fazla, tedarikçisiz yeni bir **Parti** açar. Onaylanan farklar Sayım Farkları raporunda görünür.
 
-**Sayım Görevi** (Count task):
-Toplamada "bulunamadı" gibi bir durumdan sonra bir **Raf**ın sayılması için açılan iş.
+**Sayım Görevi** (Count task, `CountTask`):
+Toplamada **Bulunamadı işareti** konan bir **Raf**ın sayılması için açılan iş; rafta tek açık görev olur. Açık görevi olan **Raf** her öneride sona düşer. Kapanış türleri (`CountTaskCloseKind`): sayıldı (rafın onaylanan her **Sayım**ı), geri alındı (canlı işaret kalmadı), raf pasife alındı. Elle kapatılmaz. **Sayım** değildir: rafı kilitlemez.
+
+**Bulunamadı işareti** (Shelf miss, `ShelfMiss`):
+Toplarken malın **Raf**ta olmadığını söyleyen kayıt; stoğu değiştirmez. O raftan mal alındıysa **Eksik**, alınmadıysa **Bulunamadı** diye görünür.
+_Avoid_: eksik bildirimi, stok düzeltme
 
 ## Raporlar
+
+**Bulunamayanlar** (Missing report):
+Her **Bulunamadı işareti**nin, **Sayım Görevi**nin durumu ve sayımın bulduğuyla listesi (`/sayim/bulunamayanlar`).
 
 **Hareket Geçmişi** (Movement history):
 **Hareket**'lerin ürün, raf, lokasyon, belge, kullanıcı, cari, tür ve tarihe göre süzülen listesi (`/hareketler`); her satır kim, ne zaman, hangi belgeyle, nereden nereye sorusunu yanıtlar. **Liste** hareket başına, **Ayrıntılı Liste** kalem başına bir satırdır; "Geri al" buradan yapılır.
@@ -297,7 +304,7 @@ Kullanıcının kutucuktaki yıldızla ana sayfaya sabitlediği ekran ya da rapo
 _Avoid_: yer imi, sık kullanılan
 
 **Bekleyen İşler** (Pending work):
-Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, toplanacak sipariş, teslim bekleyen mal, açık ve onay bekleyen sayım, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
+Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, toplanacak sipariş, teslim bekleyen mal, açık ve onay bekleyen sayım, sayımı başlamamış **Sayım Görevi**, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
 _Avoid_: görev listesi, bildirim
 
 **Canlı Güncelleme** (Live update):

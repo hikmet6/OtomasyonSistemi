@@ -45,3 +45,5 @@ Blocked by: 02, 04
 **2026-12-27 — 04'ten devir (ADR 0017, 0018).**
 - Toplama listesi aynı tablolarla açılır (`SourceDocumentKind` = transfer, `PickSources`'a yeni kaynak); toplama, transfer belgesiyle `Pick` hareketidir. Transfer tahsisi aşamaz (politika hazır).
 - Gidecekler'den rafa dönüş (`Unreserve`, kaynak Gidecekler) transfer için de kullanılabilir. "Araç çıktı" yeni hareket türü ister.
+
+**2026-12-28 — 05'ten devir (ADR 0019).** Liste kaynağı `PickSources`'a eklenince "Bulunamadı", sayım görevi ve öneri sırası kendiliğinden çalışır; kaynak türüne bağlı bir şey yazılmadı. Bulunamayanlar'daki "Sipariş no" sütunu kaynak belgenin kodunu taşımalıdır.

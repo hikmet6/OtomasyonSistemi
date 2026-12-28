@@ -29,3 +29,5 @@ Blocked by: 04, 08
 **2026-12-27 — 04'ten devir (ADR 0017, 0018).**
 - Dağıtımdaki satış yine teslimdir (`Deliver` + teslim fişi) ve araç dönünce yazılır (S20).
 - "Rafa geri alınacaklar", Gidecekler'den `Unreserve` üstüne kurulur.
+
+**2026-12-28 — 05'ten devir (ADR 0019).** Yeni bir öneri yeri açılırsa sıra `PickOrder.Sort`'tan geçmelidir.

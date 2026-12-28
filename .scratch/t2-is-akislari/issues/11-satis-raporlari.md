@@ -36,3 +36,5 @@ Blocked by: 01, 04, 05, T1-15
 - Ters hareket satırı fiyat taşımaz; asıl hareketin geçerli fiyatıyla düşülür.
 - Fiş kodu `DeliveryNotes.MovementId` ile bağlanır. 27.12.2026 öncesi satış ve teslimin fişi yoktur.
 - Fatura aşaması `DeliveryNotes.Id`'ye bağlanır ve geçerli fiyatı okur; faturalanan fiyatın dondurulması orada eklenir.
+
+**2026-12-28 — 05'ten devir (ADR 0019).** Bulunamayanlar raporu hazırdır (`/sayim/bulunamayanlar`); yeniden yazılmaz.

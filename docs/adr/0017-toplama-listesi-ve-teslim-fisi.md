@@ -15,6 +15,7 @@ T2 issue 04: sipariş raf, parti ve muhafaza seçmez (ADR 0016); seçim toplarke
 - **Kapanış** (`PickCloseKind`): `Completed = 1` bütün satırlar toplandı; `Manual = 2` gerekçeyle "Listeyi kapat"; `SourceDone = 3` kaynak kapandı ya da listeden alınacak bir şey kalmadı. İptal edilen siparişin listesi aynı transaction'da kapanır. Kapalı listede toplanan mal Gidecekler'de kalır.
 - **Toplama geri alınınca** sistemin kapattığı liste yeniden açılır (kaynağın başka açık listesi yoksa). **Elle kapatılan liste kapalı kalır.** Durum okurken onarılır (ADR 0009).
 - **Gidecekler'den rafa dönüş** yeni bir tür değildir: sipariş belgesiyle `Unreserve`, kaynağı Gidecekler ya da Ayrılanlar.
+- **"Bulunamadı"** (T2-05, ADR 0019) satırı ve listeyi değiştirmez: ayrı kayıttır ve rafa sayım görevi açar. Görevi açık raf her öneride sona düşer, işaretleyen satıra bir daha önerilmez.
 
 ## Teslim fişi
 

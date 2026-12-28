@@ -42,4 +42,4 @@ Issue 12 raf bazlı döngüsel sayımı kurar. Bir sayım bir raftır (`inventor
 - Sayanın ürün araması stok göstermez (`ProductPicker` şubesiz). Arama yanıtı yine de şube başına kullanılabilir stoğu taşır; `Stock.View` izni olan sayan bunu tarayıcı araçlarında görebilir. Bu, Raf Sorgula gibi bilinen bir sınırdır.
 - Sayım Farkları raporu (`GET /api/counts/differences`) `CountResults`'tan okunur. Hareketin ters çevrilmesi sonucu değiştirmez: sonuç, onay anının kaydıdır.
 - Rezervasyon iptalinde önerilen dönüş rafı kilitli rafı atlar; mal Gelenler'e döner.
-- **T2:** Dönemsel tam sayım (çok raflı oturum), Sayım Görevi ile Gelenler ve Hasarlı sayımı aynı `CountSession` başlığını genişletir. `DocumentKind` sayıları saklıdır.
+- **T2:** Dönemsel tam sayım (çok raflı oturum) ile Gelenler ve Hasarlı sayımı aynı `CountSession` başlığını genişletir. Sayım Görevi genişletmez: kendi tablosu vardır ve onaylanan sayım onu kapatır (ADR 0019). `DocumentKind` sayıları saklıdır.
