@@ -103,7 +103,8 @@ internal sealed partial class StockPosting
                 source.ConditionId,
                 // A release within Hasarlı takes from the receipt's balance of the target bin itself: the document keeps them apart.
                 ExcludeBinId: target is not null && kind is not (MovementKind.ConditionChange or MovementKind.ReceiptRelease) ? target.BinId : null,
-                SkipCountLocked: binId is null);
+                SkipCountLocked: binId is null,
+                BroughtBy: source.BroughtBy);
             var candidates = (await picker.CandidatesAsync(filter, cancellationToken))
                 .Select(c => c with { Quantity = c.Quantity - used.GetValueOrDefault(c.QuantId) })
                 .Where(c => c.Quantity > 0)
@@ -111,7 +112,7 @@ internal sealed partial class StockPosting
             var available = candidates.Sum(c => c.Quantity);
             if (available < line.Quantity)
             {
-                var where = binId is { } named && context.Bins.TryGetValue(named, out var bin) ? $"{bin.Code} rafında" : "Bu lokasyonda";
+                var where = !source.BroughtBy.IsNone ? "Kaynak belgenin malından" : binId is { } named && context.Bins.TryGetValue(named, out var bin) ? $"{bin.Code} rafında" : "Bu lokasyonda";
                 return new PostingFailure(
                     PostingFailureCode.InsufficientStock, $"{where} {Amount(available)} var, {Amount(line.Quantity)} istendi.", line.Index,
                     Field("quantity"), available);

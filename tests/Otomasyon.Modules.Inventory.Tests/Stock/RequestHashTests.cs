@@ -48,6 +48,8 @@ public sealed class RequestHashTests
             Request with { Lines = [Request.Lines[0] with { Batch = new NewBatch(new DateOnly(2026, 12, 1), "L1", Guid.NewGuid()) }, Request.Lines[1]] },
             Request with { Lines = [Request.Lines[0] with { Price = new LinePrice(5m) }, Request.Lines[1]] },
             Request with { Lines = [Request.Lines[0] with { From = new StockSource(BinId: Bin) }, Request.Lines[1]] },
+            Request with { Lines = [Request.Lines[0] with { From = new StockSource(BinId: Bin, BroughtBy: new DocumentRef(DocumentKind.GoodsReceipt, Bin)) }, Request.Lines[1]] },
+            Request with { Lines = [Request.Lines[0] with { From = new StockSource(BinId: Bin, Document: new DocumentRef(DocumentKind.GoodsReceipt, Bin)) }, Request.Lines[1]] },
         ];
 
         Assert.All(changed, request => Assert.NotEqual(baseline, RequestHash.Compute(request)));

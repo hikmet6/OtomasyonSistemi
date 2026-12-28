@@ -73,10 +73,12 @@ public sealed record TransferIncomingLine(Guid ProductId, decimal Quantity, Guid
 
 /// <summary>
 /// Depoya gönder (T2-06, K19): opens a transfer and writes its goods from Gelenler to Gidecekler, together and without a pick
-/// list. Goods allocated to orders need <see cref="OverrideAllocation"/> and its permission. Refused, it opens nothing.
+/// list. Goods allocated to orders need <see cref="OverrideAllocation"/> and its permission. With a
+/// <see cref="SourceDocument"/> only the goods it brought are taken, as a putaway list for it does. Refused, it opens nothing.
 /// </summary>
 public sealed record SendIncomingRequest(
-    string? IdempotencyKey, Guid SourceBranchId, Guid TargetBranchId, IReadOnlyList<TransferIncomingLine>? Lines, string? Note = null, bool OverrideAllocation = false);
+    string? IdempotencyKey, Guid SourceBranchId, Guid TargetBranchId, IReadOnlyList<TransferIncomingLine>? Lines, string? Note = null, bool OverrideAllocation = false,
+    DocumentRef? SourceDocument = null);
 
 /// <summary>Cancels a transfer nothing of which has left; its goods in Gidecekler go back to a shelf first (K13b).</summary>
 public sealed record CancelTransferRequest(string? Reason);

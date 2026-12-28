@@ -238,12 +238,13 @@ public static class TransferSteps
 
     /// <summary>"Depoya gönder" (K19): the transfer it opened, or why there is none.</summary>
     public static async Task<SendingOutcome> SendIncomingAsync(
-        this IDialogService dialogs, string step, Guid sourceBranchId, IReadOnlyList<GoodsToSend> lines, Guid? targetBranchId = null, string? note = null)
+        this IDialogService dialogs, string step, Guid sourceBranchId, IReadOnlyList<GoodsToSend> lines, Guid? targetBranchId = null, string? note = null,
+        DocumentRef? source = null)
     {
         var outcome = new SendingOutcome();
         var parameters = new DialogParameters<SendIncomingDialog>
         {
-            { d => d.Outcome, outcome },
+            { d => d.Outcome, outcome }, { d => d.SourceDocument, source },
             { d => d.Step, step }, { d => d.SourceBranchId, sourceBranchId }, { d => d.Lines, lines }, { d => d.TargetBranchId, targetBranchId }, { d => d.Note, note },
         };
         var dialog = await dialogs.ShowAsync<SendIncomingDialog>(step, parameters, options);

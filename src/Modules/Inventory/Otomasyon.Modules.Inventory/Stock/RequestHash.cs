@@ -37,6 +37,12 @@ internal static class RequestHash
             {
                 text.Append("F:").Append(from.BranchId?.ToString("N")).Append(',').Append(from.BinId?.ToString("N")).Append(',')
                     .Append(from.BatchId?.ToString("N")).Append(',').Append(from.ConditionId?.ToString("N")).Append(',').Append(Document(from.Document));
+
+                // Only a source that names it adds this, so every other hash stays as it was.
+                if (!from.BroughtBy.IsNone)
+                {
+                    text.Append(",S:").Append(Document(from.BroughtBy));
+                }
             }
 
             text.Append('|');

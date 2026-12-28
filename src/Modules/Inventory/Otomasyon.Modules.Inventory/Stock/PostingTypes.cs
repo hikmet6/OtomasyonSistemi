@@ -87,13 +87,17 @@ internal sealed record PostingLine(
     NewBatch? Batch = null,
     LinePrice? Price = null);
 
-/// <summary>Where goods go out from. Empty dimensions are filled by the smart pick (location, condition, receipt date, bin).</summary>
+/// <summary>
+/// Where goods go out from. Empty dimensions are filled by the smart pick (location, condition, receipt date, bin).
+/// <see cref="Document"/> is the document that holds the goods now; <see cref="BroughtBy"/> keeps to the batches one brought.
+/// </summary>
 internal sealed record StockSource(
     Guid? BranchId = null,
     Guid? BinId = null,
     Guid? BatchId = null,
     Guid? ConditionId = null,
-    DocumentRef Document = default);
+    DocumentRef Document = default,
+    DocumentRef BroughtBy = default);
 
 /// <summary>Where goods go to: a bin, the condition (an entry's default when empty; a move keeps the source's) and the document of a document area.</summary>
 internal sealed record StockTarget(Guid BinId, Guid? ConditionId = null, DocumentRef Document = default);

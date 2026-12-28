@@ -4,6 +4,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Picking;
+using Otomasyon.Modules.Inventory.Putaway;
 using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
@@ -29,6 +30,12 @@ internal sealed partial class TransferService
         if (note?.Length > TransferLimits.NoteLength)
         {
             return OperationProblem.Invalid("note", $"Not en çok {TransferLimits.NoteLength} karakter olabilir.");
+        }
+
+        var source = request.SourceDocument ?? DocumentRef.None;
+        if (!source.IsNone && (source.Id == Guid.Empty || source.Kind is DocumentKind.None or DocumentKind.PutawayList || !Enum.IsDefined(source.Kind)))
+        {
+            return OperationProblem.Invalid("sourceDocument", PutawayService.SourceMessage);
         }
 
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
@@ -76,7 +83,7 @@ internal sealed partial class TransferService
             MovementKind.Pick,
             [.. request.Lines!.Select(l => new PostingLine(
                 l.ProductId, l.Quantity, l.UnitId,
-                From: new StockSource(BinId: incoming, ConditionId: l.ConditionId),
+                From: new StockSource(BinId: incoming, ConditionId: l.ConditionId, BroughtBy: source),
                 To: new StockTarget(outgoing, Document: document)))],
             request.IdempotencyKey,
             Document: document,

@@ -102,6 +102,50 @@ public sealed class TransferIncomingTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(before + 1, Number((await WrittenAsync(route, Form(route, ok))).Transfer.Header.Code));
     }
 
+    /// <summary>
+    /// S-6: from one receipt's list only the goods that receipt brought go on, though an older batch lies in Gelenler too; the
+    /// same form is answered again, and its key does not fit another receipt.
+    /// </summary>
+    [Fact]
+    public async Task Goods_of_one_receipt_go_on_without_touching_anothers()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var (world, admin) = (route.Source, route.Source.Admin);
+        var product = (await world.BearingAsync()).Id;
+        var (mine, other) = (new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid()), new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid()));
+        await world.ReceiveIntoIncomingAsync(product, 5, world.Boxed, new DateOnly(2026, 11, 1), other);
+        await world.ReceiveIntoIncomingAsync(product, 9, world.Boxed, new DateOnly(2026, 11, 2));
+        await world.ReceiveIntoIncomingAsync(product, 2, world.Boxed, new DateOnly(2026, 12, 1), mine);
+        await world.ReceiveIntoIncomingAsync(product, 2, world.Boxed, new DateOnly(2026, 12, 2), mine);
+        var form = Form(route, new TransferIncomingLine(product, 4, ConditionId: world.Boxed)) with { SourceDocument = mine };
+
+        Assert.Equal((HttpStatusCode.Conflict, "Kaynak belgenin malından 4 var, 5 istendi."),
+            await RefusedAsync(admin.SendIncomingAsync(form with { Lines = [new(product, 5, ConditionId: world.Boxed)] })));
+        foreach (var wrong in new[] { new DocumentRef(DocumentKind.GoodsReceipt, Guid.Empty), new DocumentRef(DocumentKind.None, Guid.NewGuid()), new DocumentRef(DocumentKind.PutawayList, Guid.NewGuid()) })
+        {
+            Assert.Equal((HttpStatusCode.BadRequest, "Kaynak belge geçersiz."), await RefusedAsync(admin.SendIncomingAsync(form with { SourceDocument = wrong })));
+        }
+
+        var sent = await WrittenAsync(route, form);
+        var batches = new List<DocumentRef>();
+        foreach (var line in sent.Operation.Lines)
+        {
+            var batch = await world.BatchAsync(line.BatchId);
+            batches.Add(new DocumentRef(batch.SourceDocumentKind, batch.SourceDocumentId));
+        }
+
+        Assert.Equal([mine, mine], batches);
+        Assert.Equal(14m, await world.QuantityAsync(product, BinAreas.IncomingCode));
+        var again = await WrittenAsync(route, form);
+        Assert.Equal((sent.Operation.MovementId, true), (again.Operation.MovementId, again.Operation.AlreadyPosted));
+        foreach (var changed in new DocumentRef?[] { other, null })
+        {
+            Assert.Equal((HttpStatusCode.Conflict, StockPosting.KeyReusedMessage), await RefusedAsync(admin.SendIncomingAsync(form with { SourceDocument = changed })));
+        }
+
+        await world.AssertLedgerMatchesBalancesAsync(product);
+    }
+
     /// <summary>F-8: goods allocated to orders stay unless one who may goes past them; then the order gives way and nothing else is needed.</summary>
     [Fact]
     public async Task Allocated_goods_go_on_only_past_the_orders_and_with_the_permission()

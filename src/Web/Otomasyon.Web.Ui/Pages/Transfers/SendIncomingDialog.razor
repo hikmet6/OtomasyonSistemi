@@ -60,6 +60,10 @@
     [Parameter]
     public string? Note { get; set; }
 
+    /// <summary>The document whose goods the page lists: only what it brought is sent.</summary>
+    [Parameter]
+    public DocumentRef? SourceDocument { get; set; }
+
     [Parameter]
     public IReadOnlyList<GoodsToSend> Lines { get; set; } = [];
 
@@ -106,7 +110,7 @@
             return;
         }
 
-        var plain = new SendIncomingRequest(null, SourceBranchId, target, [.. Lines.Select(l => l.Line)], string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        var plain = new SendIncomingRequest(null, SourceBranchId, target, [.. Lines.Select(l => l.Line)], string.IsNullOrWhiteSpace(note) ? null : note.Trim(), SourceDocument: SourceDocument);
         kept ??= plain with { IdempotencyKey = Guid.NewGuid().ToString("N"), OverrideAllocation = past.For(plain, pastAllocation) };
         (busy, failure) = (true, null);
         Outcome.Sending();

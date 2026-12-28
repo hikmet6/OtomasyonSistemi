@@ -1006,6 +1006,19 @@ public sealed class TransferScreenTests
         Assert.Equal($"https://localhost/transferler/{shop.Now.Header.Id}", shop.Address);
     }
 
+    /// <summary>S-6: the list of one receipt sends on only what that receipt brought, as "Listeyi aç" shelves only that.</summary>
+    [Fact]
+    public async Task One_receipts_list_sends_on_only_its_own_goods()
+    {
+        await using var shop = new Shop(PutawayPermissions.Perform, TransferPermissions.Create);
+        var receipt = Guid.NewGuid();
+        shop.Screen.Service<NavigationManager>().NavigateTo($"/raflama/yeni?kaynakTuru=4&kaynakNo={receipt}");
+        await shop.ShowAsync<Otomasyon.Web.Ui.Pages.Putaway.NewPutawayPage>();
+        await shop.WindowOfAsync("Depoya gönder");
+        await shop.ConfirmAsync("Depoya gönder");
+        Assert.Equal(new DocumentRef(DocumentKind.GoodsReceipt, receipt), Assert.IsType<SendIncomingRequest>(shop.Sent[0]).SourceDocument);
+    }
+
     /// <summary>
     /// S-1: a lost sending that is given up may have been written. The page says so, reads Gelenler again and asks for the
     /// quantities of what was sent anew, so nothing goes twice by one more press; the other rows keep what was typed.

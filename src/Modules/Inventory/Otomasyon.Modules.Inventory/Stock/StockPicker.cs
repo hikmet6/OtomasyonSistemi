@@ -21,7 +21,8 @@ internal sealed record CandidateFilter(
     Guid? BatchId = null,
     Guid? ConditionId = null,
     Guid? ExcludeBinId = null,
-    bool SkipCountLocked = false);
+    bool SkipCountLocked = false,
+    DocumentRef BroughtBy = default);
 
 /// <summary>
 /// Reads the balances goods can be taken from, each with whether its shelf waits for a count (read without a lock: it only
@@ -55,6 +56,11 @@ internal sealed class StockPicker(InventoryDbContext db)
         if (filter.BatchId is { } batchId)
         {
             query = query.Where(x => x.q.BatchId == batchId);
+        }
+
+        if (!filter.BroughtBy.IsNone)
+        {
+            query = query.Where(x => x.bt.SourceDocumentKind == filter.BroughtBy.Kind && x.bt.SourceDocumentId == filter.BroughtBy.Id);
         }
 
         if (filter.ConditionId is { } conditionId)

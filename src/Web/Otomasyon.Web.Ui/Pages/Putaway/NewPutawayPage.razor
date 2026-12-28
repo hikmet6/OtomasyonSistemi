@@ -222,7 +222,7 @@ else if (rows.Count > 0)
         List<Row> going = [.. rows.Where(r => r.Picked && r.Quantity > 0)];
         var outcome = await Dialogs.SendIncomingAsync(TransferTexts.SendIncoming, branch, [.. going.Select(r => new GoodsToSend(
             new TransferIncomingLine(r.Item.ProductId, r.Quantity!.Value, ConditionId: r.Item.ConditionId),
-            $"{SearchNames.Number(r.Quantity!.Value)} {r.Item.BaseUnitName} · {r.Item.Designation} {r.Item.InternalCode} · {r.Item.ConditionName}"))]);
+            $"{SearchNames.Number(r.Quantity!.Value)} {r.Item.BaseUnitName} · {r.Item.Designation} {r.Item.InternalCode} · {r.Item.ConditionName}"))], source: source.IsNone ? null : source);
         if (disposed)
         {
             return;
