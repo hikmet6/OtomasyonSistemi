@@ -67,9 +67,10 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // The version before knows neither the reports nor the movements that decide on missing goods (22, 23).
             migrationBuilder.Sql(
-                "IF EXISTS (SELECT 1 FROM [inventory].[TransferSurpluses]) " +
-                "THROW 50006, N'Fazla mal bildirimi var; bu sürümden geri dönülmez, yedekten dönün.', 1;");
+                "IF EXISTS (SELECT 1 FROM [inventory].[TransferSurpluses]) OR EXISTS (SELECT 1 FROM [inventory].[StockMovements] WHERE [Kind] IN (22, 23)) " +
+                "THROW 50006, N'Fazla mal bildirimi, gönderende kalan ya da kayıp mal kaydı var; bu sürümden geri dönülmez, yedekten dönün.', 1;");
 
             migrationBuilder.DropTable(
                 name: "TransferSurpluses",

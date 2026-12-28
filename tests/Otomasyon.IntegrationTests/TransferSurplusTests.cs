@@ -345,7 +345,23 @@ public sealed class TransferSurplusTests(OtomasyonApiFactory factory) : IClassFi
     }
 
     [Fact]
-    public async Task The_table_keeps_its_numbers_and_the_migration_goes_back_only_while_there_is_no_report()
+    public async Task The_table_keeps_its_numbers_and_the_migration_goes_back_only_while_there_is_no_report() =>
+        await GoesBackOnlyBeforeAsync(async route => await ReportedAsync(route, (await route.ReadAsync()).Lines[0].ProductId, 1));
+
+    /// <summary>G-2: the version before knows neither kind of movement, with or without a report.</summary>
+    [Theory]
+    [InlineData(MovementKind.TransferLoss)]
+    [InlineData(MovementKind.TransferReturn)]
+    public async Task The_migration_does_not_go_back_over_missing_goods_decided_on(MovementKind kind) => await GoesBackOnlyBeforeAsync(async route =>
+    {
+        var (admin, id, goods) = (route.Source.Admin, route.Document.Id, (await route.ReadAsync()).Goods[0]);
+        using var response = kind == MovementKind.TransferLoss
+            ? await admin.LoseTransferAsync(id, new LoseTransferRequest(Key, [new(goods.ProductId, goods.ConditionId, 1)], "Yolda düşmüş"))
+            : await admin.KeepTransferAsync(id, new KeepTransferRequest(Key, [new(goods.ProductId, goods.ConditionId, 1, route.Source.Bin("A-01").Id)], "Araca binmemiş"));
+        Assert.True(response.IsSuccessStatusCode);
+    });
+
+    private static async Task GoesBackOnlyBeforeAsync(Func<TransferRoute, Task> writtenAsync)
     {
         Assert.Equal([("Open", 1), ("Added", 2), ("Rejected", 3)], Enum.GetValues<TransferSurplusState>().Select(s => (s.ToString(), (int)s)));
         await using var own = new OtomasyonApiFactory();
@@ -357,10 +373,13 @@ public sealed class TransferSurplusTests(OtomasyonApiFactory factory) : IClassFi
         route = route.For(await route.OpenedAsync(new TransferProduct(product, 1)));
         await route.PickedAsync(product, 1, receive: true);
         await route.Source.Admin.DispatchedAsync(route.Document.Id);
-        await ReportedAsync(route, product, 1);
+        await writtenAsync(route);
+        var reports = await ReportsAsync();
 
         var refused = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => TransferTableTests.MigrateAsync(own, "_AddDispatchSlips"));
         Assert.Equal(50006, refused.Number);
-        Assert.Equal(1, await route.Source.InventoryAsync(db => db.TransferSurpluses.CountAsync(Ct)));
+        Assert.Equal(reports, await ReportsAsync());
+
+        Task<int> ReportsAsync() => route.Source.InventoryAsync(db => db.TransferSurpluses.CountAsync(Ct));
     }
 }
