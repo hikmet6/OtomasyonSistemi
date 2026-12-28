@@ -129,7 +129,8 @@
 
         if (await Dialogs.ShowStepAsync<DispatchTransferDialog>(TransferTexts.Dispatch, read.Value!) is { } written)
         {
-            Snackbar.Add($"{written.Transfer.Header.Code}: araç çıktı; mal yolda{(written.AlreadyPosted ? " (bu işlem daha önce kaydedilmişti)" : string.Empty)}.", Severity.Success);
+            Snackbar.Add(TransferTexts.WithSlip(
+                $"{written.Transfer.Header.Code}: araç çıktı; mal yolda{(written.AlreadyPosted ? " (bu işlem daha önce kaydedilmişti)" : string.Empty)}.", written.Slip), Severity.Success);
         }
 
         await LoadAsync();

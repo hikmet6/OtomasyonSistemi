@@ -1,0 +1,22 @@
+@* The number of the order or transfer a pick list or a mark belongs to (T2-06, step 7): it opens the document for who may open
+   it and is plain text for the others. A tap on it does not open the row it stands in. *@
+<AuthorizeView Context="viewer">
+    <Authorized>
+        @if (ReportTexts.OpenableLink(MovementTexts.DocumentLink(Document.Kind, Document.Id), viewer.User) is { } address)
+        {
+            <span @onclick:stopPropagation="true"><MudLink Href="@address" Class="doc-code touch-link">@Code</MudLink></span>
+        }
+        else
+        {
+            <span class="doc-code">@Code</span>
+        }
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Code { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public DocumentRef Document { get; set; }
+}

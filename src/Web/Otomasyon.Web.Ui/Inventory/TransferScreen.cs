@@ -20,6 +20,14 @@ public static class TransferTexts
 
     public const string Resend = "Yeniden gönder";
 
+    public const string PrintSlip = "Sevk fişini yazdır";
+
+    /// <summary>The A4 page of a dispatch slip.</summary>
+    public static string SlipAddress(Guid transferId, Guid slipId) => $"/transferler/{transferId}/sevk-fisi/{slipId}/yazdir";
+
+    /// <summary>What is said of a written step, with the number of the slip it wrote.</summary>
+    public static string WithSlip(string said, DispatchSlipItem? slip) => slip is null ? said : $"{said} Sevk fişi: {slip.Code}.";
+
     /// <summary>What a window says while its request's answer is unknown.</summary>
     public const string Lost = "Yanıt gelmedi; işlem kaydedilmiş olabilir. \"Yeniden gönder\" onayladığınız işlemi aynen gönderir, iki kez yazılmaz.";
 

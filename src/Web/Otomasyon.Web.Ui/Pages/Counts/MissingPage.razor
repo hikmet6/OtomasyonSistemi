@@ -90,8 +90,7 @@
         <MudTd DataLabel="Sistem">@SearchNames.Number(context.System)</MudTd>
         <MudTd DataLabel="Belge">
             <div class="cell-value">
-                @Document(context.SourceCode, $"/siparisler/{context.SourceDocument.Id}",
-                    mayOpenOrders && context.SourceDocument.Kind is DocumentKind.Reservation or DocumentKind.CustomerOrder)
+                <div><DocumentCodeLink Code="@context.SourceCode" Document="context.SourceDocument" /></div>
                 @Document(context.ListCode, $"/toplama/{context.ListId}", mayOpenLists)
             </div>
         </MudTd>
@@ -133,7 +132,6 @@
     private List<MissingRow> items = [];
     private int total;
     private ShelfMissState? state;
-    private bool mayOpenOrders;
     private bool mayOpenLists;
     private bool mayOpenCounts;
     private bool loading = true;
@@ -151,7 +149,6 @@
         // A mark, its taking back and a count that closes the task are all signals of the counts (T2-05, K13).
         live = new LiveRefresher(Live, [LiveTopic.Counts], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
         var user = (await AuthState).User;
-        mayOpenOrders = user.HasPermission(InventoryPermissions.ReservationsView);
         mayOpenLists = user.HasPermission(PickListPermissions.View);
         mayOpenCounts = user.HasPermission(InventoryPermissions.CountsView);
         var list = await Inventory.GetBinBranchesAsync();
@@ -220,7 +217,7 @@
         ReadAgainIfAsked();
     }
 
-    /// <summary>The code of an order, a list or a count: a link for a user who may open its page, plain text for another.</summary>
+    /// <summary>The code of a list or a count: a link for a user who may open its page, plain text for another.</summary>
     private static RenderFragment Document(string number, string address, bool mayOpen) => mayOpen
         ? @<div><MudLink Href="@address" Class="doc-code touch-link">@number</MudLink></div>
         : @<div class="doc-code">@number</div>;

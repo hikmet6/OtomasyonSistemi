@@ -7,6 +7,7 @@ using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Pages.Picking;
+using Otomasyon.Web.Ui.Reports;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
@@ -292,6 +293,43 @@ public sealed class PickingScreenTests
         Assert.All(["Liste, sipariş ya da transfer no", "TL-, MS- ya da TR-", "Liste, siparişin ya da transferin ekranından açılır."], text => Assert.Contains(text, html, StringComparison.Ordinal));
     }
 
+    /// <summary>T2-06, step 7: the document of a list opens from the lists, in both modes, for who may open that document.</summary>
+    [Theory]
+    [InlineData(TransferPermissions.View, false, true)]
+    [InlineData(InventoryPermissions.ReservationsView, true, false)]
+    [InlineData(PickListPermissions.View, false, false)]
+    public async Task The_lists_lead_to_their_order_or_transfer(string permission, bool opensOrder, bool opensTransfer)
+    {
+        var order = Detail(Line("AA10", 4, 9)).Header;
+        var transfer = OfTransfer(Detail(Line("AA10", 4, 9))).Header;
+        PickListLineRow Row(PickListItem list) => new(
+            list.Id, list.Code, list.BranchId, list.BranchCode, true, null, list.CreatedAt, list.SourceCode, list.PartyName, Guid.NewGuid(), "RLM-1", "6205", "Kutulu", "AA10", 4, 0, 4)
+            { SourceDocument = list.SourceDocument };
+        await using var screen = ComponentRenderer.CreateFor([PickListPermissions.View, permission], services =>
+        {
+            services.AddSingleton(Fake.Of<IPickingClient>((name, _) => Task.FromResult<object>(name == nameof(IPickingClient.ListAsync)
+                ? ApiResult<PickListPage>.Success(new PickListPage(2, [order, transfer]))
+                : ApiResult<PickListLinePage>.Success(new PickListLinePage(2, [Row(order), Row(transfer)])))));
+            services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BinBranchSummary>>.Success([]))));
+            services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<Otomasyon.Modules.Identity.Contracts.CurrentDeviceResponse>.Failed(["Cihaz yok."]))));
+            services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
+        });
+        var page = await screen.ShowAsync<PickListsPage>([]);
+
+        await AssertLinksAsync();
+        await screen.RunAsync(() => screen.Parts<ListModeSwitch>().Single().DetailedChanged.InvokeAsync(true));
+        await AssertLinksAsync();
+
+        async Task AssertLinksAsync()
+        {
+            var html = await screen.HtmlAsync(page);
+            Assert.All(["MS-000042", "TR-000042"], text => Assert.Contains(text, html, StringComparison.Ordinal));
+            Assert.Equal((opensOrder, opensTransfer),
+                (html.Contains($"/siparisler/{OrderId}", StringComparison.Ordinal), html.Contains($"/transferler/{OrderId}", StringComparison.Ordinal)));
+        }
+    }
+
     [Fact]
     public async Task The_line_list_says_when_the_suggestion_changed_and_what_was_taken_from_where()
     {
@@ -334,6 +372,9 @@ public sealed class PickingScreenTests
         var transfer = await PageAsync(OfTransfer(detail));
         Assert.Contains("TR-000042", transfer, StringComparison.Ordinal);
         Assert.DoesNotContain("Teslim tarihi", transfer, StringComparison.Ordinal);
+        Assert.DoesNotContain("/transferler/", transfer, StringComparison.Ordinal); // no right to open it
+        Assert.Contains($"/transferler/{OrderId}", await PageAsync(OfTransfer(detail), TransferPermissions.View), StringComparison.Ordinal);
+        Assert.Contains($"/siparisler/{OrderId}", await PageAsync(detail, InventoryPermissions.ReservationsView), StringComparison.Ordinal);
         Assert.All(["Toplama Listeleri", "Yazdır", "Toplananları gir", "Listeyi kapat"], text => Assert.Matches($"<(a|button)[^>]*touch-target[^>]*>(<[^>]*>|\\s)*(<svg.*?</svg>)?(<[^>]*>|\\s)*{text}", picker));
 
         var reader = await PageAsync(detail with { CanPick = false });
@@ -345,9 +386,9 @@ public sealed class PickingScreenTests
         Assert.DoesNotContain("Alınan raf", closed, StringComparison.Ordinal);
         Assert.DoesNotContain(">Bulunamadı<", closed, StringComparison.Ordinal);
 
-        static async Task<string> PageAsync(PickListDetail shown)
+        static async Task<string> PageAsync(PickListDetail shown, params string[] permissions)
         {
-            await using var screen = ComponentRenderer.CreateFor([PickListPermissions.View], services =>
+            await using var screen = ComponentRenderer.CreateFor([PickListPermissions.View, .. permissions], services =>
             {
                 services.AddSingleton(Fake.Of<IPickingClient>((_, _) => Task.FromResult<object>(ApiResult<PickListDetail>.Success(shown))));
                 services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]))));

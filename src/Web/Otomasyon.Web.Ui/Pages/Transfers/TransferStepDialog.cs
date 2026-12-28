@@ -9,8 +9,11 @@ using Otomasyon.Web.Ui.Operations;
 
 namespace Otomasyon.Web.Ui.Pages.Transfers;
 
-/// <summary>What a step's window closes with: the transfer as it now stands, and whether the server had written it before.</summary>
-public sealed record TransferStepDone(TransferDetail Transfer, bool AlreadyPosted = false);
+/// <summary>
+/// What a step's window closes with: the transfer as it now stands, whether the server had written it before, and the dispatch
+/// slip of "Araç çıktı".
+/// </summary>
+public sealed record TransferStepDone(TransferDetail Transfer, bool AlreadyPosted = false, DispatchSlipItem? Slip = null);
 
 /// <summary>
 /// What the windows of a transfer's steps share (T2-06): Araç çıktı, Teslim al, Rafa geri al, İptal. A confirmed request whose
@@ -159,7 +162,8 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
     {
         if (Lost && IsDone(kept!, latest))
         {
-            Close(new TransferStepDone(latest));
+            // Only "Araç çıktı" and a cancellation end by what the transfer shows; the vehicle leaves once, so its slip is the only one.
+            Close(new TransferStepDone(latest, Slip: latest.Slips is [var only] ? only : null));
         }
     }
 
@@ -171,7 +175,7 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
 
     /// <summary>A stock step's answer as the window closes with it.</summary>
     protected static ApiResult<TransferStepDone> Done(ApiResult<TransferOperationResult> result) => result.Succeeded
-        ? ApiResult<TransferStepDone>.Success(new TransferStepDone(result.Value!.Transfer, result.Value.Operation.AlreadyPosted))
+        ? ApiResult<TransferStepDone>.Success(new TransferStepDone(result.Value!.Transfer, result.Value.Operation.AlreadyPosted, result.Value.Slip))
         : ApiResult<TransferStepDone>.Failed(result);
 }
 

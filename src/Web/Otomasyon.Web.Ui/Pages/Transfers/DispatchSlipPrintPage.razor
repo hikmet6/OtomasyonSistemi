@@ -1,0 +1,68 @@
+@page "/transferler/{TransferId:guid}/sevk-fisi/{Id:guid}/yazdir"
+@layout PrintLayout
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + TransferPermissions.View)]
+@inject ITransfersClient Transfers
+
+@* The A4 dispatch slip (T2-06, S29, S31): what left with one vehicle, from where to where, with two lines to sign. Both sides
+   print it, so neither a shelf of the sender nor a price is on it. *@
+<PageTitle>Sevk fişi @slip?.Code</PageTitle>
+
+<A4Page BackHref="@($"/transferler/{TransferId}")" BackText="Transfere dön" Ready="slip is not null" Error="@error">
+    @if (slip is { } shown)
+    {
+        <div class="slip-company"><b>@shown.CompanyName</b></div>
+        <h1>Sevk fişi @shown.Code</h1>
+        <div class="a4-facts">
+            <div>Transfer: <b>@shown.TransferCode</b></div>
+            <div>Tarih: <b>@OperationTexts.Time(shown.CreatedAt)</b></div>
+            <div>Nereden: <b>@shown.SourceBranchName</b> (@shown.SourceBranchCode)</div>
+            <div>Nereye: <b>@shown.TargetBranchName</b> (@shown.TargetBranchCode)</div>
+        </div>
+        <table>
+            <thead>
+                @* Repeats on every page of the paper, so a loose sheet still names its slip. *@
+                <tr class="a4-running"><th colspan="6">Sevk fişi @shown.Code · @shown.TransferCode · @TransferTexts.Route(shown.SourceBranchCode, shown.TargetBranchCode)</th></tr>
+                <tr><th>İç kod</th><th>Ürün</th><th>Marka</th><th>Lot</th><th>Muhafaza</th><th>Miktar</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var line in shown.Lines)
+                {
+                    <tr>
+                        <td class="a4-keep">@line.InternalCode</td>
+                        <td><b>@line.Designation</b> @SalePriceScreen.NameBeside(line.Designation, line.Name)</td>
+                        <td>@line.BrandName</td>
+                        <td>@line.LotNo</td>
+                        <td>@line.ConditionName</td>
+                        <td class="a4-number">@SearchNames.Number(line.Quantity) @line.BaseUnitName</td>
+                    </tr>
+                }
+                <tr class="a4-plain">
+                    <td colspan="6">
+                        <div class="slip-signs">
+                            <div><span>Teslim eden</span><b class="slip-name">@shown.CreatedByName</b><div class="slip-sign">İmza</div></div>
+                            <div><span>Teslim alan</span><b class="slip-name"></b><div class="slip-sign">İmza</div></div>
+                        </div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    }
+</A4Page>
+
+@code {
+    [Parameter]
+    public Guid TransferId { get; set; }
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private DispatchSlip? slip;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var result = await Transfers.GetSlipAsync(TransferId, Id);
+        slip = result.Value;
+        error = result.Succeeded ? null : result.ErrorText;
+    }
+}

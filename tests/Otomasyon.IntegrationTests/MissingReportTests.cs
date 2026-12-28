@@ -230,7 +230,8 @@ public sealed class MissingReportTests(OtomasyonApiFactory factory) : IClassFixt
         var asked = new List<MissingQuery>();
         var row = new MissingRow(Guid.NewGuid(), new DateTimeOffset(2026, 12, 28, 6, 5, 0, TimeSpan.Zero), "DEPO", "AA01", Guid.NewGuid(), "RLM-1", "6205 ZZ", "SKF", "Kutulu", "Adet",
             true, 5, 2, 8, new DocumentRef(DocumentKind.CustomerOrder, Guid.NewGuid()), "MS-000042", Guid.NewGuid(), "TL-000007", "Ayşe", ShelfMissState.Counted, Guid.NewGuid(), "SAY-000012", 3, 8);
-        await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.CountsDifferences, InventoryPermissions.CountsView, InventoryPermissions.BinsExport], services =>
+        var transfer = new DocumentRef(DocumentKind.Transfer, Guid.NewGuid());
+        await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.CountsDifferences, InventoryPermissions.CountsView, InventoryPermissions.BinsExport, TransferPermissions.View], services =>
         {
             services.AddSingleton<ILiveTransport>(new FakeLiveTransport());
             services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
@@ -239,7 +240,7 @@ public sealed class MissingReportTests(OtomasyonApiFactory factory) : IClassFixt
             {
                 Assert.Equal(nameof(ICountsClient.GetMissingAsync), name);
                 asked.Add((MissingQuery)args[0]!);
-                return Task.FromResult<object>(ApiResult<MissingList>.Success(new(2, [row, row with { State = ShelfMissState.Open, IsShort = false, CountId = null, CountCode = null, Counted = null, CountSystem = null }])));
+                return Task.FromResult<object>(ApiResult<MissingList>.Success(new(2, [row, row with { SourceDocument = transfer, SourceCode = "TR-000004", State = ShelfMissState.Open, IsShort = false, CountId = null, CountCode = null, Counted = null, CountSystem = null }])));
             }));
             services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BinBranchSummary>>.Success([]))));
             services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Aygıt yok."]))));
@@ -251,6 +252,7 @@ public sealed class MissingReportTests(OtomasyonApiFactory factory) : IClassFixt
             text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.Contains($"/sayim/{row.CountId}", html, StringComparison.Ordinal);
         Assert.DoesNotContain("/siparisler/", html, StringComparison.Ordinal); // no right to open the order
+        Assert.Contains($"/transferler/{transfer.Id}", html, StringComparison.Ordinal);
 
         await screen.RunAsync(() => screen.Parts<MudSelect<ShelfMissState?>>().Single().ValueChanged.InvokeAsync(ShelfMissState.Open));
         Assert.Equal([null, ShelfMissState.Open], asked.Select(q => q.State));

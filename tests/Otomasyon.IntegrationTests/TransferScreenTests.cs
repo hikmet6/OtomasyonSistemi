@@ -41,8 +41,10 @@ public sealed class TransferScreenTests
     /// <summary>A transfer of ten bearings and four tins; seven bearings (two of them opened) are picked.</summary>
     private static TransferDetail Picked() => Of(TransferStatus.Preparing, outgoing: 1, sent: 0, received: 0);
 
-    /// <summary>The same goods on their way.</summary>
-    private static TransferDetail OnTheWay() => Of(TransferStatus.OnTheWay, outgoing: 0, sent: 1, received: 0);
+    private static readonly DispatchSlipItem Slip = new(Guid.NewGuid(), "SF-000001", new DateTimeOffset(2026, 12, 28, 6, 5, 0, TimeSpan.Zero));
+
+    /// <summary>The same goods on their way, with the vehicle's slip.</summary>
+    private static TransferDetail OnTheWay() => Of(TransferStatus.OnTheWay, outgoing: 0, sent: 1, received: 0) with { Slips = [Slip] };
 
     private static TransferDetail Of(TransferStatus status, int outgoing, int sent, int received)
     {
@@ -79,7 +81,45 @@ public sealed class TransferScreenTests
         await shop.OpenAsync();
 
         Assert.Equal(offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal), Steps.Where(s => shop.Screen.Buttons(s).Count > 0).Order(StringComparer.Ordinal));
-        Assert.DoesNotContain("Sevk fişi", await shop.HtmlAsync(), StringComparison.Ordinal); // its number is not decided yet (D-8)
+        Assert.Equal(shop.Now.Slips.Count, shop.Screen.Buttons("Sevk fişini yazdır").Count); // none before a vehicle left
+    }
+
+    /// <summary>S31, K15: a slip stands on the page with its number and its print page, for the receiver as for the sender.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Both_sides_see_the_slip_and_print_it(bool sender)
+    {
+        await using var shop = new Shop(TransferPermissions.View);
+        shop.Now = OnTheWay() with { CanSend = sender, CanPick = sender, CanReceive = !sender };
+        await shop.OpenAsync();
+
+        Assert.Contains("SF-000001", await shop.HtmlAsync(), StringComparison.Ordinal);
+        var print = Assert.Single(shop.Screen.Buttons("Sevk fişini yazdır"));
+        Assert.Equal($"/transferler/{shop.Now.Header.Id}/sevk-fisi/{Slip.Id}/yazdir", print.Href);
+        Assert.Contains("touch-target", print.Class, StringComparison.Ordinal);
+    }
+
+    /// <summary>S29, S31: the paper names the company, both numbers, both locations and what left, has two lines to sign, and no price.</summary>
+    [Fact]
+    public async Task The_dispatch_slip_says_what_left_from_where_to_where()
+    {
+        await using var shop = new Shop(TransferPermissions.View);
+        await shop.ShowAsync<DispatchSlipPrintPage>(new()
+        {
+            [nameof(DispatchSlipPrintPage.TransferId)] = shop.Now.Header.Id, [nameof(DispatchSlipPrintPage.Id)] = Slip.Id,
+        });
+        var paper = await shop.HtmlAsync();
+
+        Assert.All(
+            ["Rulman Ticaret A.Ş.", "Sevk fişi SF-000001", "TR-000007", "28.12.2026 09:05", "Merkez Depo", "DEPO", "Çarşı Mağaza", "MAĞAZA", "RLM-1", "6205", "SKF", "L-7", "Kutulu",
+                "7 Adet", "Teslim eden", "Ayşe", "Teslim alan", "İmza", $"/transferler/{shop.Now.Header.Id}\""],
+            text => Assert.Contains(text, paper, StringComparison.Ordinal));
+        Assert.All(["Fiyat", "Tutar", "Raf", " TL"], text => Assert.DoesNotContain(text, paper, StringComparison.Ordinal));
+        // The head of the table repeats on every page of the paper, and the signatures are in the table, so that their page has it too.
+        Assert.Contains("Sevk fişi SF-000001 · TR-000007 · DEPO → MAĞAZA",
+            paper[paper.IndexOf("<thead>", StringComparison.Ordinal)..paper.IndexOf("</thead>", StringComparison.Ordinal)], StringComparison.Ordinal);
+        Assert.InRange(paper.IndexOf("İmza", StringComparison.Ordinal), 0, paper.IndexOf("</table>", StringComparison.Ordinal));
     }
 
     /// <summary>P-11, B-4: "Alan" is a place of the warehouse, so the receiving location is "Teslim alan"; the way back is 44 px high.</summary>
@@ -142,8 +182,9 @@ public sealed class TransferScreenTests
         await shop.ConfirmAsync("Araç çıktı");
 
         Assert.Equal([new(Bearing, Boxed, 5), new(Bearing, Open, 2)], Assert.IsType<DispatchTransferRequest>(Assert.Single(shop.Sent)).Lines!);
-        Assert.Equal(["Araç çıktı; mal yolda."], shop.Said);
+        Assert.Equal(["Araç çıktı; mal yolda. Sevk fişi: SF-000001."], shop.Said);
         Assert.Single(shop.Screen.Buttons("Teslim al")); // the page shows the answer
+        Assert.Single(shop.Screen.Buttons("Sevk fişini yazdır"));
     }
 
     /// <summary>Somebody else pressed "Araç çıktı" first: the window says what the transfer is now and has nothing to send (P-5).</summary>
@@ -382,6 +423,7 @@ public sealed class TransferScreenTests
         Assert.Empty(shop.Screen.Buttons("Vazgeç"));
         Assert.Single(shop.Sent);
         Assert.Equal(after.Header.Status, shop.Shown.Header.Status);
+        Assert.Equal(step == "Araç çıktı", shop.Said[0].Contains("Sevk fişi: SF-000001.", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -611,7 +653,7 @@ public sealed class TransferScreenTests
         shop.Written = OnTheWay;
         await shop.ConfirmAsync("Araç çıktı");
 
-        Assert.Equal(["TR-000007: araç çıktı; mal yolda."], shop.Said);
+        Assert.Equal(["TR-000007: araç çıktı; mal yolda. Sevk fişi: SF-000001."], shop.Said);
         Assert.DoesNotContain("TR-000007", await shop.HtmlAsync(), StringComparison.Ordinal); // read again: none waits
     }
 
@@ -907,6 +949,11 @@ public sealed class TransferScreenTests
                     ReadCount++;
                     Shown = Now;
                     return ApiResult<TransferDetail>.Success(Now);
+                case nameof(ITransfersClient.GetSlipAsync):
+                    Assert.Equal([Now.Header.Id, Slip.Id], args);
+                    return ApiResult<DispatchSlip>.Success(new DispatchSlip(
+                        Slip.Id, Slip.Code, Slip.CreatedAt, "Ayşe", Now.Header.Code, "Rulman Ticaret A.Ş.", "DEPO", "Merkez Depo", "MAĞAZA", "Çarşı Mağaza",
+                        [new DispatchSlipLine("RLM-1", "6205", "Sabit bilyalı rulman", "SKF", "L-7", "Kutulu", 7, "Adet")]));
                 case nameof(ITransfersClient.ListAsync):
                     Queries.Add(((TransferQuery)args[0]!).ToQueryString());
                     return ApiResult<TransferPage>.Success(new TransferPage(1, [Now.Header]));
@@ -933,7 +980,10 @@ public sealed class TransferScreenTests
             Shown = Now;
             return plain
                 ? ApiResult<TransferDetail>.Success(Now)
-                : ApiResult<TransferOperationResult>.Success(new TransferOperationResult(Now, new StockOperationResult(Guid.NewGuid(), Posted, [])));
+                : ApiResult<TransferOperationResult>.Success(new TransferOperationResult(Now, new StockOperationResult(Guid.NewGuid(), Posted, []))
+                {
+                    Slip = name == nameof(ITransfersClient.DispatchAsync) ? Now.Slips.SingleOrDefault() : null,
+                });
         }
 
         public ValueTask DisposeAsync() => Screen.DisposeAsync();

@@ -52,17 +52,7 @@
             <MudItem xs="12" sm="4">
                 <MudText Typo="Typo.caption">@(PickingTexts.IsTransfers(header) ? "Transfer" : "Sipariş")</MudText>
                 <MudText>
-                    @if (!PickingTexts.IsTransfers(header))
-                    {
-                        <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)">
-                            <Authorized><MudLink Href="@($"/siparisler/{header.SourceDocument.Id}")" Class="doc-code">@header.SourceCode</MudLink></Authorized>
-                            <NotAuthorized><span class="doc-code">@header.SourceCode</span></NotAuthorized>
-                        </AuthorizeView>
-                    }
-                    else
-                    {
-                        <span class="doc-code">@header.SourceCode</span>
-                    }
+                    <DocumentCodeLink Code="@header.SourceCode" Document="header.SourceDocument" />
                     · @header.PartyName
                 </MudText>
             </MudItem>

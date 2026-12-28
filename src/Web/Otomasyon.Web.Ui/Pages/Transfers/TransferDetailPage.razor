@@ -36,7 +36,6 @@
             <MudChip T="string" Size="Size.Small" Color="Color.Warning">Eksik var</MudChip>
         }
         <MudSpacer />
-        @* "Sevk fişini yazdır" stands here once the slip has its number (S31). *@
         @if (send && TransferScreen.MayPick(shown))
         {
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout" Disabled="busy" OnClick="OpenPickListAsync">Toplama listesi aç</MudButton>
@@ -59,6 +58,16 @@
             @if (header.DispatchedAt is { } left)
             {
                 <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">@TransferTexts.Dispatch</MudText><MudText>@OperationTexts.Time(left)</MudText></MudItem>
+            }
+            @foreach (var slip in shown.Slips)
+            {
+                <MudItem xs="12" sm="6">
+                    <MudText Typo="Typo.caption">Sevk fişi</MudText>
+                    <div class="d-flex flex-wrap align-center" style="gap: 8px">
+                        <b class="doc-code">@slip.Code</b>
+                        <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Print" Href="@TransferTexts.SlipAddress(header.Id, slip.Id)">@TransferTexts.PrintSlip</MudButton>
+                    </div>
+                </MudItem>
             }
             @if (header.ReceivedAt is { } came)
             {
@@ -250,7 +259,7 @@
         if (written is not null)
         {
             Show(written.Transfer);
-            Snackbar.Add(written.AlreadyPosted ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", Severity.Success);
+            Snackbar.Add(TransferTexts.WithSlip(written.AlreadyPosted ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", written.Slip), Severity.Success);
         }
         else
         {
