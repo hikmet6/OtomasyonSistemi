@@ -24,7 +24,7 @@ internal sealed class TransferExportSource(TransferService transfers, InventoryE
         Task.FromResult<IReadOnlyList<ExportColumn>>(
         [
             new ExcelColumn("Transfer no", ExcelColumnKind.Code), new ExcelColumn("Gönderen lokasyon", ExcelColumnKind.Code),
-            new ExcelColumn("Alan lokasyon", ExcelColumnKind.Code), new ExcelColumn("Durum"), new ExcelColumn("Ürün sayısı", ExcelColumnKind.Integer),
+            new ExcelColumn("Teslim alan lokasyon", ExcelColumnKind.Code), new ExcelColumn("Durum"), new ExcelColumn("Ürün sayısı", ExcelColumnKind.Integer),
             new ExcelColumn("Açılış", ExcelColumnKind.Date), new ExcelColumn("Açan"), new ExcelColumn("Araç çıkışı", ExcelColumnKind.Date),
             new ExcelColumn("Teslim", ExcelColumnKind.Date), new ExcelColumn("Not"),
         ]);
@@ -71,7 +71,7 @@ internal sealed class TransferLineExportSource(TransferService transfers, Invent
         Task.FromResult<IReadOnlyList<ExportColumn>>(
         [
             new ExcelColumn("Transfer no", ExcelColumnKind.Code), new ExcelColumn("Gönderen lokasyon", ExcelColumnKind.Code),
-            new ExcelColumn("Alan lokasyon", ExcelColumnKind.Code), new ExcelColumn("Durum"), new ExcelColumn("Açılış", ExcelColumnKind.Date),
+            new ExcelColumn("Teslim alan lokasyon", ExcelColumnKind.Code), new ExcelColumn("Durum"), new ExcelColumn("Açılış", ExcelColumnKind.Date),
             new ExcelColumn("Araç çıkışı", ExcelColumnKind.Date), new ExcelColumn("Teslim", ExcelColumnKind.Date),
             new ExcelColumn("Ürün kodu", ExcelColumnKind.Code), new ExcelColumn("Tanım"), new ExcelColumn("Birim"),
             new ExcelColumn("İstenen", ExcelColumnKind.Number), new ExcelColumn("Toplanan", ExcelColumnKind.Number),

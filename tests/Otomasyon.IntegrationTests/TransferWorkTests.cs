@@ -174,11 +174,12 @@ public sealed class TransferWorkTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.StartsWith("Transferler ", name, StringComparison.Ordinal);
         Assert.Equal([waiting.Header.Code, (await route.ReadAsync()).Header.Code], Column(list, "Transfer no"));
         Assert.Equal(["Hazırlanıyor", "Yolda"], Column(list, "Durum"));
-        Assert.Equal(route.Target.Branch.Code, Column(list, "Alan lokasyon").Distinct().Single());
+        Assert.Equal(route.Target.Branch.Code, Column(list, "Teslim alan lokasyon").Distinct().Single());
         Assert.Equal(2, (await FileAsync(admin, "transferler", here + "&state=topick")).Rows.Count);
 
         var (lines, _) = await FileAsync(admin, "transfer-satirlari", here);
         Assert.Equal([second.InternalCode, first.InternalCode, second.InternalCode], Column(lines, "Ürün kodu"));
+        Assert.Equal(route.Target.Branch.Code, Column(lines, "Teslim alan lokasyon").Distinct().Single());
         foreach (var (column, figures) in new (string, string[])[]
         {
             ("İstenen", ["4", "10", "0"]), ("Toplanan", ["1", "9", "0"]), ("Gönderilen", ["0", "9", "3"]), ("Sonradan eklenen", ["0", "0", "3"]),
