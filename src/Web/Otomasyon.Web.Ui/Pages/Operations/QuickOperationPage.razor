@@ -6,6 +6,7 @@
 @inject IStockClient Stock
 @inject LocationPreference Location
 @inject LiveUpdates Live
+@inject UnreadNumbers Unread
 @implements IDisposable
 
 <PageTitle>Hızlı İşlem</PageTitle>
@@ -83,7 +84,7 @@ else
             {
                 <MudText Typo="Typo.subtitle1" Class="op-quick-product"><b>@product.Designation</b> · @product.InternalCode</MudText>
                 <MudText Typo="Typo.h6">3) Adet</MudText>
-                <QuantityField Form="product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId" Large="true"
+                <QuantityField @key="(line, 1)" Form="product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId" Large="true"
                                Error="@(OperationTexts.LineError(failure, 0, "quantity") ?? OperationTexts.LineError(failure, 0, "productId"))" />
 
                 <MudText Typo="Typo.h6">4) İşlem</MudText>
@@ -116,7 +117,7 @@ else
                         @* Both may stay empty and neither takes the focus: a sale without a price is as quick as before (T2-04, K21). *@
                         if (canPrice)
                         {
-                            <LinePriceFields Line="line" Changed="StateHasChanged" Failure="failure" Label="@($"Fiyat (isteğe bağlı, 1 {line.PriceUnit})")" Disabled="busy" />
+                            <LinePriceFields @key="(line, 2)" Line="line" Changed="StateHasChanged" Failure="failure" Label="@($"Fiyat (isteğe bağlı, 1 {line.PriceUnit})")" Disabled="busy" />
                         }
                         <MudTextField T="string" @bind-Value="receivedBy" Label="Teslim alan (isteğe bağlı)" MaxLength="100" Variant="Variant.Outlined" Disabled="busy"
                                       Error="@(OperationTexts.FieldError(failure, "receivedBy") is not null)" ErrorText="@OperationTexts.FieldError(failure, "receivedBy")" />
@@ -487,6 +488,11 @@ else
 
     private async Task SaveAsync(bool pastAllocation)
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || chosenAction is not { } action || bin is null || line.Product is not { } product)
         {
             return;

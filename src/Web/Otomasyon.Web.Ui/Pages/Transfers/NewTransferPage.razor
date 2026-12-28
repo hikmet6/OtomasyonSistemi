@@ -5,6 +5,7 @@
 @inject IOrganizationClient Organization
 @inject LocationPreference Location
 @inject NavigationManager Navigation
+@inject UnreadNumbers Unread
 @implements IDisposable
 
 @* Yeni transfer (T2-06, K9): from a location one may operate at to any other, products with their quantities. The product box
@@ -160,6 +161,11 @@
 
     private async Task OpenAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || !Complete)
         {
             return;

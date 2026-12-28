@@ -9,6 +9,10 @@ internal static class RepoFiles
 
     public static readonly string WebUi = Path.Combine(Root, "src", "Web", "Otomasyon.Web.Ui");
 
+    /// <summary>Every page, dialog and part of the shared UI.</summary>
+    public static IEnumerable<string> UiPages() => Directory.EnumerateFiles(WebUi, "*.razor", SearchOption.AllDirectories)
+        .Where(f => !f.Split(Path.DirectorySeparatorChar).Any(p => p is "bin" or "obj"));
+
     private static string FindRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

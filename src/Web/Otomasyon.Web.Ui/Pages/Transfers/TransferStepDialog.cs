@@ -40,6 +40,9 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
     private LiveUpdates Live { get; set; } = null!;
 
     [Inject]
+    private UnreadNumbers Unread { get; set; } = null!;
+
+    [Inject]
     private ISnackbar Snackbar { get; set; } = null!;
 
     [CascadingParameter]
@@ -93,6 +96,11 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
 
     protected async Task SubmitAsync()
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (Busy || closed)
         {
             return;

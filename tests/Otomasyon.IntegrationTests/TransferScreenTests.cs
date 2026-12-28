@@ -313,6 +313,25 @@ public sealed class TransferScreenTests
         Assert.Equal([new(Bearing, Boxed, 4), new(Bearing, Open, 2)], Assert.IsType<ReceiveTransferRequest>(shop.Sent[0]).Lines!);
     }
 
+    /// <summary>A-1, A-2: "Teslim al" does not leave out the goods whose count nobody could read; "Hepsi geldi" writes over it.</summary>
+    [Fact]
+    public async Task A_count_nobody_could_read_is_not_left_out_and_everything_came_writes_over_it()
+    {
+        await using var shop = new Shop { Now = OnTheWay() };
+        await shop.OpenAsync();
+        await shop.WindowOfAsync("Teslim al");
+        await shop.Screen.TypeAsync("Gelen", "5x");
+        await shop.Screen.TypeAsync("Gelen", "2", nth: 1);
+        await shop.ConfirmAsync("Teslim al");
+        Assert.Empty(shop.Sent);
+        Assert.Contains(TypedNumber.NotANumberMessage, await shop.WindowAsync(), StringComparison.Ordinal);
+
+        await shop.Screen.ClickAsync("Hepsi geldi");
+        Assert.DoesNotContain(TypedNumber.NotANumberMessage, await shop.WindowAsync(), StringComparison.Ordinal);
+        await shop.ConfirmAsync("Teslim al");
+        Assert.Equal([new(Bearing, Boxed, 5), new(Bearing, Open, 2)], Assert.IsType<ReceiveTransferRequest>(Assert.Single(shop.Sent)).Lines!);
+    }
+
     [Fact]
     public async Task Everything_came_keeps_what_was_counted()
     {

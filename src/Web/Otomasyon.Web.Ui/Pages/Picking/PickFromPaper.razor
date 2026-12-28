@@ -1,5 +1,6 @@
 @inject IPickingClient Picking
 @inject IStockClient Stock
+@inject UnreadNumbers Unread
 
 @* "Toplananları gir" (T2-04, K6, K21): the A4 list entered at once. The rows are the paper's, in its order and with its
    shelves; the quantities are typed from its boxes, another shelf takes a row of its own, and one send writes one movement.
@@ -168,6 +169,11 @@
 
     private async Task SendAsync(bool pastAllocation)
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         var filled = PickingScreen.Filled(rows);
         if (busy || reading > 0 || filled.Count == 0)
         {

@@ -6,6 +6,7 @@
 @inject ISnackbar Snackbar
 @inject LiveUpdates Live
 @inject IJSRuntime JS
+@inject UnreadNumbers Unread
 @implements IDisposable
 
 @* A putaway list (T2-02, K4, K11): per line the plan (suggested shelf, planned) apart from what was done (shelf by shelf,
@@ -99,7 +100,7 @@
                         <MudText Typo="Typo.body2" Class="mt-1 mb-1">
                             Kalan <b>@SearchNames.Number(chosen.Remaining) @chosen.BaseUnitName</b> · önerilen raf <b>@(PutawayScreen.ShelfToOffer(chosen) ?? "yok")</b>
                         </MudText>
-                        <QuantityField Form="product" @bind-Quantity="quantity" @bind-UnitId="unitId" Large="true" OnEnter="ShelveAsync"
+                        <QuantityField @key="(chosen.Id, productTurn)" Form="product" @bind-Quantity="quantity" @bind-UnitId="unitId" Large="true" OnEnter="ShelveAsync"
                                        Error="@OperationTexts.FieldError(failure, "quantity")" Disabled="busy" />
                     }
                     <OperationErrorBand Failure="failure" ShownElsewhere="scanFields" Requested="quantity" Unit="@current?.BaseUnitName" />
@@ -346,6 +347,11 @@
     /// </summary>
     private async Task ShelveAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || detail is not { } shown || bin is null || PutawayScreen.ShelfProblem(bin) is not null || current is not { } line || quantity is not > 0)
         {
             return;
@@ -390,6 +396,11 @@
 
     private async Task CloseAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         var dialog = await Dialogs.ShowAsync<ClosePutawayDialog>("Listeyi kapat", new DialogParameters { ["List"] = detail }, options);
         if (await dialog.Result is { Canceled: false, Data: PutawayDetail closed })
         {

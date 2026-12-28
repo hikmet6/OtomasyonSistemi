@@ -1,4 +1,5 @@
 @inject IOrdersClient Orders
+@inject UnreadNumbers Unread
 
 @* Ürün ekle (issue 11): more products into an open reservation, from the shelves of its location (the smart pick when no
    shelf is named), or into an order (T2-03), which moves nothing: what is free is set aside, the rest waits. *@
@@ -8,7 +9,7 @@
         {
             var index = i;
             var line = lines[index];
-            <MudPaper Outlined="true" Class="pa-2 mb-2 op-line">
+            <MudPaper @key="line" Outlined="true" Class="pa-2 mb-2 op-line">
                 <MudGrid Spacing="2">
                     <MudItem xs="12">
                         <ProductPicker @bind-Value="line.Product" BranchId="current.Header.BranchId" AutoFocus="index == 0"
@@ -87,6 +88,11 @@
 
     private async Task SendAsync(bool pastAllocation)
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (busy)
         {
             return;

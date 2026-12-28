@@ -1,4 +1,5 @@
 @inject ICatalogClient Client
+@inject UnreadNumbers Unread
 
 <MudDialog>
     <DialogContent>
@@ -175,6 +176,11 @@
     private async Task SaveAsync()
     {
         submitted = true;
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(code) || (IsVBelt && (structure is null || lengthType is null)))
         {
             return;

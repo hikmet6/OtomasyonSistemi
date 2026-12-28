@@ -3,6 +3,7 @@
 @inject IInventoryClient Inventory
 @inject IStockOperationsClient Operations
 @inject LocationPreference Location
+@inject UnreadNumbers Unread
 
 <PageTitle>Muhafaza Değiştir</PageTitle>
 
@@ -52,7 +53,7 @@ else
                 </MudSelect>
             </MudItem>
             <MudItem xs="12" sm="6" md="3">
-                <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId" Error="@OperationTexts.LineError(failure, 0, "quantity")" />
+                <QuantityField @key="line" Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId" Error="@OperationTexts.LineError(failure, 0, "quantity")" />
                 @if (row is { } chosen)
                 {
                     <MudText Typo="Typo.caption">Bu satırda @SearchNames.Number(chosen.Quantity) @line.BaseUnitName var.</MudText>
@@ -147,6 +148,11 @@ else
 
     private async Task SaveAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || session.Branch is not { } branch)
         {
             return;

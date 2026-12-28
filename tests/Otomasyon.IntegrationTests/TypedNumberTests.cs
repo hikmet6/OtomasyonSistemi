@@ -132,6 +132,131 @@ public sealed partial class TypedNumberTests
         Assert.Contains(TypedNumber.NotANumberMessage, await screen.HtmlAsync(root), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("₺12,5", 12.5)]
+    [InlineData("12,5 TL", 12.5)]
+    [InlineData("12,5TL", 12.5)]
+    [InlineData(" ₺ 1.500,50 ", 1500.5)]
+    [InlineData("7 tl", 7)]
+    [InlineData("-3,5 ₺", -3.5)]
+    public void The_sign_of_the_lira_and_the_spaces_around_a_number_are_read_away(string text, double expected) =>
+        Assert.Equal(expected.ToString(CultureInfo.InvariantCulture), Read(text));
+
+    /// <summary>The currency of a price is chosen beside it: a "$" read away here would be saved as lira.</summary>
+    [Theory]
+    [InlineData("$12,5")]
+    [InlineData("12 USD")]
+    [InlineData("€5")]
+    [InlineData("₺")]
+    [InlineData("TL")]
+    [InlineData("₺12 TL")]
+    public void The_sign_of_another_currency_is_not_read_away(string text) => Assert.Null(Read(text));
+
+    /// <summary>
+    /// T2-06, A-1: the text stays with its message when the box is left, and the page's own save is stopped. A price box tells
+    /// its page only when it is left, which is the same click as "Kaydet".
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_text_that_is_no_number_stays_in_the_box_and_stops_what_the_page_would_save(bool immediate)
+    {
+        await using var screen = ComponentRenderer.Create();
+        var root = await screen.ShowAsync<Page>(new() { ["Immediate"] = immediate });
+        var page = screen.Root<Page>();
+        var unread = screen.Service<UnreadNumbers>();
+        await screen.TypeAsync("Miktar", "7");
+        Assert.Equal((7m, false), (page.Quantity, await unread.StopAsync(null)));
+
+        await screen.TypeAsync("Miktar", "7,5x");
+
+        var html = await screen.HtmlAsync(root);
+        Assert.Equal("7,5x", BoxOf(html));
+        Assert.Contains(TypedNumber.NotANumberMessage, html, StringComparison.Ordinal);
+        Assert.Null(page.Quantity);
+        Assert.True(await unread.StopAsync(null));
+
+        await screen.TypeAsync("Miktar", "7,5");
+        html = await screen.HtmlAsync(root);
+        Assert.Equal(("7,5", 7.5m, false), (BoxOf(html), page.Quantity, await unread.StopAsync(null)));
+        Assert.DoesNotContain(TypedNumber.NotANumberMessage, html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_box_taken_off_the_page_or_switched_off_stops_nothing()
+    {
+        await using var screen = ComponentRenderer.Create();
+        await screen.ShowAsync<Page>([]);
+        var page = screen.Root<Page>();
+        var unread = screen.Service<UnreadNumbers>();
+        await screen.TypeAsync("Miktar", "x");
+        Assert.True(unread.Any(null));
+
+        await screen.RunAsync(() => page.ShowAsync(disabled: true));
+        Assert.False(unread.Any(null));
+        await screen.RunAsync(() => page.ShowAsync());
+        Assert.True(unread.Any(null));
+        await screen.RunAsync(() => page.ShowAsync(hidden: true));
+        Assert.False(unread.Any(null));
+    }
+
+    /// <summary>A-2: "Hepsi geldi" puts a number into the box, a new form has a new box; what was typed goes, and its message.</summary>
+    [Theory]
+    [InlineData(4, "4")]
+    [InlineData(null, "")]
+    public async Task What_the_page_puts_into_the_box_takes_the_message_of_the_old_text_with_it(int? value, string shown)
+    {
+        await using var screen = ComponentRenderer.Create();
+        var root = await screen.ShowAsync<Page>([]);
+        var unread = screen.Service<UnreadNumbers>();
+        await screen.TypeAsync("Miktar", "7,5x");
+
+        await screen.RunAsync(() => value is null ? screen.Root<Page>().NewFormAsync() : screen.Root<Page>().SetAsync(value));
+
+        var html = await screen.HtmlAsync(root);
+        Assert.Equal(shown, BoxOf(html));
+        Assert.DoesNotContain(TypedNumber.NotANumberMessage, html, StringComparison.Ordinal);
+        Assert.False(unread.Any(null));
+
+        await screen.LeaveBoxAsync("Miktar");
+        html = await screen.HtmlAsync(root);
+        Assert.Equal((shown, value), (BoxOf(html), (int?)screen.Root<Page>().Quantity));
+        Assert.DoesNotContain(TypedNumber.NotANumberMessage, html, StringComparison.Ordinal);
+    }
+
+    /// <summary>A page drawn again for another reason has said nothing about the box.</summary>
+    [Fact]
+    public async Task A_page_drawn_again_leaves_the_text_that_is_no_number()
+    {
+        await using var screen = ComponentRenderer.Create();
+        var root = await screen.ShowAsync<Page>([]);
+        await screen.TypeAsync("Miktar", "7,5x");
+
+        await screen.RunAsync(() => screen.Root<Page>().ShowAsync());
+
+        var html = await screen.HtmlAsync(root);
+        Assert.Equal("7,5x", BoxOf(html));
+        Assert.Contains(TypedNumber.NotANumberMessage, html, StringComparison.Ordinal);
+    }
+
+    /// <summary>A filter searches again when its box changes, and also when a text that gave no value becomes readable.</summary>
+    [Fact]
+    public async Task A_page_hears_of_a_text_that_becomes_unreadable_or_empty_without_a_new_value()
+    {
+        await using var screen = ComponentRenderer.Create();
+        await screen.ShowAsync<Page>(new() { ["Immediate"] = false });
+        var page = screen.Root<Page>();
+
+        await screen.TypeAsync("Miktar", "abc");
+        Assert.Equal((0, 1), (page.Told, page.Heard));
+        await screen.TypeAsync("Miktar", string.Empty);
+        Assert.Equal((0, 2), (page.Told, page.Heard));
+        await screen.TypeAsync("Miktar", "5");
+        Assert.Equal((1, 2), (page.Told, page.Heard));
+        await screen.TypeAsync("Miktar", "5x");
+        Assert.Equal((2, 2), (page.Told, page.Heard));
+    }
+
     [Fact]
     public async Task The_format_of_a_box_is_kept()
     {
@@ -146,8 +271,7 @@ public sealed partial class TypedNumberTests
     [Fact]
     public void Every_decimal_box_is_the_shared_one()
     {
-        var own = Directory.EnumerateFiles(RepoFiles.WebUi, "*.razor", SearchOption.AllDirectories)
-            .Where(f => !f.Split(Path.DirectorySeparatorChar).Any(p => p is "bin" or "obj"))
+        var own = RepoFiles.UiPages()
             .Where(f => DecimalBox().IsMatch(File.ReadAllText(f)))
             .Select(Path.GetFileName);
 
@@ -165,7 +289,31 @@ public sealed partial class TypedNumberTests
     /// <summary>A page that keeps what its box says and draws itself again, as every page does.</summary>
     private sealed class Page : ComponentBase
     {
+        private bool hidden;
+        private bool disabled;
+        private int turn;
+
+        [Parameter]
+        public bool Immediate { get; set; } = true;
+
         public decimal? Quantity { get; private set; }
+
+        public int Told { get; private set; }
+
+        public int Heard { get; private set; }
+
+        public Task ShowAsync(bool hidden = false, bool disabled = false)
+        {
+            (this.hidden, this.disabled) = (hidden, disabled);
+            StateHasChanged();
+            return Task.CompletedTask;
+        }
+
+        public Task NewFormAsync()
+        {
+            turn++;
+            return SetAsync(null);
+        }
 
         public Task SetAsync(decimal? value)
         {
@@ -176,10 +324,29 @@ public sealed partial class TypedNumberTests
 
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
-            builder.OpenComponent<QuantityField>(0);
-            builder.AddComponentParameter(1, nameof(QuantityField.Quantity), Quantity);
-            builder.AddComponentParameter(2, nameof(QuantityField.QuantityChanged), EventCallback.Factory.Create<decimal?>(this, q => Quantity = q));
-            builder.CloseComponent();
+            if (hidden)
+            {
+                return;
+            }
+
+            if (Immediate)
+            {
+                builder.OpenComponent<QuantityField>(0);
+                builder.SetKey(turn);
+                builder.AddComponentParameter(1, nameof(QuantityField.Quantity), Quantity);
+                builder.AddComponentParameter(2, nameof(QuantityField.QuantityChanged), EventCallback.Factory.Create<decimal?>(this, q => Quantity = q));
+                builder.AddComponentParameter(3, nameof(QuantityField.Disabled), disabled);
+                builder.CloseComponent();
+            }
+            else
+            {
+                builder.OpenComponent<NumberBox>(4);
+                builder.AddComponentParameter(5, "Label", "Miktar");
+                builder.AddComponentParameter(6, "Value", Quantity);
+                builder.AddComponentParameter(7, "ValueChanged", EventCallback.Factory.Create<decimal?>(this, q => (Quantity, Told) = (q, Told + 1)));
+                builder.AddComponentParameter(8, nameof(NumberBox.ReadabilityChanged), EventCallback.Factory.Create(this, () => Heard++));
+                builder.CloseComponent();
+            }
         }
     }
 }

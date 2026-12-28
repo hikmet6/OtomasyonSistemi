@@ -7,6 +7,7 @@
 @inject ISnackbar Snackbar
 @inject IScrollManager Scroll
 @inject LiveUpdates Live
+@inject UnreadNumbers Unread
 @implements IDisposable
 
 @* A pick list (T2-04, K6, K8, K21). On a phone: read the shelf, read the product, the quantity comes ready, Topla. Without a
@@ -123,7 +124,7 @@
                                   Held="@(busy || unanswered is not null)"
                                   Suggest="rows => PickingScreen.RowFor(rows, PickingScreen.StopAt(chosen, bin.Id))" />
                 }
-                <QuantityField Form="product" Quantity="quantity" QuantityChanged="TypedAsync" UnitId="unitId" UnitIdChanged="UnitTypedAsync" Large="true" OnEnter="() => PickAsync(false)"
+                <QuantityField @key="(chosen.Id, productTurn)" Form="product" Quantity="quantity" QuantityChanged="TypedAsync" UnitId="unitId" UnitIdChanged="UnitTypedAsync" Large="true" OnEnter="() => PickAsync(false)"
                                Error="@OperationTexts.LineError(failure, 0, "quantity")" Disabled="busy" />
             }
             <OperationErrorBand Failure="failure" LineFields="lineFields" Requested="quantity" Unit="@current?.BaseUnitName" OnOverride="() => PickAsync(true)" />
@@ -404,6 +405,11 @@
     /// </summary>
     private async Task PickAsync(bool pastAllocation)
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || detail is not { } shown || bin is null || current is not { } line || quantity is not > 0)
         {
             return;
@@ -456,6 +462,11 @@
     /// </summary>
     private async Task MarkAsync(PickListLineInfo line, string binCode, MarkMissingRequest request)
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || asking || detail is not { } shown)
         {
             return;
@@ -584,6 +595,11 @@
     /// <summary>"Geri al" of a mark: written again it changes nothing, so a lost answer needs no key.</summary>
     private async Task WithdrawAsync(ShelfMissInfo miss)
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || detail is not { } shown)
         {
             return;
@@ -649,6 +665,11 @@
 
     private async Task CloseAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         var dialog = await Dialogs.ShowAsync<ClosePickListDialog>("Listeyi kapat", new DialogParameters { ["List"] = detail }, options);
         if (await dialog.Result is { Canceled: false, Data: PickListDetail closed })
         {

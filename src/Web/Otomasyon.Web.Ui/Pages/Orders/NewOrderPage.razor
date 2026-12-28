@@ -7,6 +7,7 @@
 @inject LocationPreference Location
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
+@inject UnreadNumbers Unread
 @implements IDisposable
 
 @* Yeni sipariş (T2-03): who wants what, by when. Nothing moves: what is free is set aside on its shelf (Tahsisli) and the
@@ -45,7 +46,7 @@
 {
     var index = i;
     var line = lines[index];
-    <MudPaper Outlined="true" Class="pa-2 mb-2 op-line">
+    <MudPaper @key="line" Outlined="true" Class="pa-2 mb-2 op-line">
         <MudGrid Spacing="2">
             <MudItem xs="12" md="6">
                 <ProductPicker Value="line.Product" ValueChanged="form => ProductChosenAsync(line, form)" BranchId="session.Branch?.BranchId"
@@ -154,6 +155,11 @@
 
     private async Task SaveAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || session.Branch is not { } branch)
         {
             return;

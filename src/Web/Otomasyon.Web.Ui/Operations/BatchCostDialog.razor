@@ -1,4 +1,5 @@
 @inject IStockClient Stock
+@inject UnreadNumbers Unread
 
 @* Fiyat düzeltmesi (T2-01, K10): a batch's purchase price per base unit, its history (who, when, old, new), and a new price
    for whoever may write it now: an empty price with the cost permission, a written one only with Inventory.Cost.Change.
@@ -140,6 +141,11 @@
 
     private async Task SendAsync()
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (busy || detail is not { } shown)
         {
             return;

@@ -15,6 +15,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         services.AddScoped<Inventory.LabelPrintSelection>();
         services.AddScoped<Search.LocationPreference>();
+        services.AddScoped<Operations.UnreadNumbers>();
         services.AddScoped<Favorites.FavoritesState>();
         services.AddScoped<Pending.PendingWork>();
         services.TryAddScoped<Live.ILiveTransport, Live.NullLiveTransport>();

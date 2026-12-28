@@ -1,4 +1,5 @@
 @inject IOrdersClient Orders
+@inject UnreadNumbers Unread
 
 @* Rafa geri al (issue 11; an order's goods stay set aside for it on the shelf, T2-03): per product how much goes back and to which shelf; empty is the suggested shelf
    (where the goods were last taken from; Gelenler when it is passive). *@
@@ -77,6 +78,11 @@
 
     private async Task SendAsync()
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (busy)
         {
             return;

@@ -4,6 +4,7 @@
 @inject IInventoryClient Inventory
 @inject LocationPreference Location
 @inject NavigationManager Navigation
+@inject UnreadNumbers Unread
 @implements IDisposable
 
 @* Yeni raflama listesi (T2-02, K2): what lies in a location's Gelenler (only what a source document brought, with
@@ -55,7 +56,7 @@ else if (rows.Count > 0)
     {
         var index = rows.IndexOf(row);
         var item = row.Item;
-        <MudPaper Outlined="true" Class="pa-2 mb-2">
+        <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
             <MudGrid Spacing="1" Class="align-center">
                 <MudItem xs="12" sm="6">
                     <MudCheckBox T="bool" @bind-Value="row.Picked" Disabled="@(busy || item.Available <= 0)">
@@ -187,6 +188,11 @@ else if (rows.Count > 0)
 
     private async Task OpenAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || branchId is not { } branch)
         {
             return;

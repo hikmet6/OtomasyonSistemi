@@ -11,6 +11,7 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject LiveUpdates Live
+@inject UnreadNumbers Unread
 
 <PageTitle>Ürün Ara</PageTitle>
 
@@ -68,12 +69,12 @@
             }
             <MudText Typo="Typo.caption">Ölçü (mm)</MudText>
             <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
-                <NumberBox Value="bore" ValueChanged="v => SetSizeAsync(v, outer, width)" Label="İç çap d" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" />
-                <NumberBox Value="outer" ValueChanged="v => SetSizeAsync(bore, v, width)" Label="Dış çap D" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" />
-                <NumberBox Value="width" ValueChanged="v => SetSizeAsync(bore, outer, v)" Label="Genişlik B" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" />
+                <NumberBox @key="(sizeTurn, 'd')" Value="bore" ValueChanged="v => SetSizeAsync(v, outer, width)" Label="İç çap d" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" ReadabilityChanged="RunAsync" />
+                <NumberBox @key="(sizeTurn, 'D')" Value="outer" ValueChanged="v => SetSizeAsync(bore, v, width)" Label="Dış çap D" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" ReadabilityChanged="RunAsync" />
+                <NumberBox @key="(sizeTurn, 'B')" Value="width" ValueChanged="v => SetSizeAsync(bore, outer, v)" Label="Genişlik B" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" ReadabilityChanged="RunAsync" />
                 @if (SizeGiven || classes.Count > 0 || brandId is not null)
                 {
                     <MudButton Variant="Variant.Text" OnClick="ClearFiltersAsync">Süzgeçleri temizle</MudButton>
@@ -191,6 +192,9 @@ else
     private bool ready;
     private LiveRefresher? live;
     private int searches;
+
+    /// <summary>New size boxes for each "Süzgeçleri temizle": an unread text cannot be emptied from here.</summary>
+    private int sizeTurn;
     private bool listChanged;
     private bool readAgain;
 
@@ -354,6 +358,8 @@ else
         classes.Clear();
         brandId = null;
         (bore, outer, width) = (null, null, null);
+        sizeTurn++;
+        Unread.Forget(null);
         await RunAsync();
     }
 
@@ -366,6 +372,13 @@ else
         searches++;
         listChanged = false;
         readAgain = false;
+        if (Unread.Any(null))
+        {
+            // Without the size nobody can read, the answer would be that of another question.
+            (answer, groups, error, busy) = (null, [], $"Ölçü: {TypedNumber.NotANumberMessage}", false);
+            return;
+        }
+
         if (text.Trim().Length == 0 && !SizeGiven && brandId is null)
         {
             (answer, groups, error, busy) = (null, [], null, false);

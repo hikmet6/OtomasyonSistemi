@@ -1,5 +1,6 @@
 @inject ICountsClient Counts
 @inject IStockOperationsClient Operations
+@inject UnreadNumbers Unread
 
 @* Changes a counted line (issue 12): the quantity, its unit and, on a card that tracks it, the condition. *@
 <MudDialog>
@@ -62,6 +63,11 @@
 
     private async Task SendAsync()
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         busy = true;
         var result = await Counts.ChangeLineAsync(CountId, Line.LineId,
             new ChangeCountLineRequest(quantity!.Value, unitId, form is { TracksStorageCondition: true } ? conditionId : null));

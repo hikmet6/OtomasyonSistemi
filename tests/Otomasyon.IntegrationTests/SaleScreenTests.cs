@@ -55,6 +55,25 @@ public sealed class SaleScreenTests
         Assert.NotEqual(desk.Sent[0].IdempotencyKey, next.IdempotencyKey);
     }
 
+    /// <summary>T2-06, A-1: a price box tells its page only when it is left, by the click on "Sat · kaydet" itself; that click sells nothing.</summary>
+    [Fact]
+    public async Task A_sale_is_not_written_without_the_price_nobody_could_read_and_the_next_product_starts_empty()
+    {
+        await using var desk = await DeskAsync<QuickOperationPage>();
+        await desk.ScanAsync("AA01");
+        await desk.SellAsync(First, Ayse, price: 120);
+        await desk.Screen.TypeAsync("Fiyat", "120 lira");
+        await desk.Screen.ClickAsync("Sat · kaydet");
+        Assert.Empty(desk.Sent);
+        Assert.Contains(TypedNumber.NotANumberMessage, await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        await desk.ChooseAsync(Second);
+        await desk.QuantityAsync(1);
+        await desk.Screen.ClickAsync("Sat · kaydet");
+        Assert.Null(Assert.Single(desk.Sent).Lines[0].UnitPrice);
+        Assert.DoesNotContain(TypedNumber.NotANumberMessage, await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Another_product_of_the_shelf_takes_neither_the_price_nor_the_receiver_of_the_first()
     {

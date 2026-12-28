@@ -4,6 +4,7 @@
 @inject IStockOperationsClient Operations
 @inject IStockClient Stock
 @inject LocationPreference Location
+@inject UnreadNumbers Unread
 
 <PageTitle>Hasarlı / Bozuk</PageTitle>
 
@@ -39,7 +40,7 @@ else
                                AllowInactive="true" HelperText="Boş bırakılırsa önerilen raftan alınır" Error="@OperationTexts.LineError(markFailure, 0, "fromBinId")" />
                 </MudItem>
                 <MudItem xs="12" sm="6" md="3">
-                    <QuantityField Form="mark.Product" @bind-Quantity="mark.Quantity" @bind-UnitId="mark.UnitId" Error="@OperationTexts.LineError(markFailure, 0, "quantity")" />
+                    <QuantityField @key="mark" Form="mark.Product" @bind-Quantity="mark.Quantity" @bind-UnitId="mark.UnitId" Error="@OperationTexts.LineError(markFailure, 0, "quantity")" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
                     <MudSelect T="Guid?" @bind-Value="markReasonId" Label="Gerekçe (isteğe bağlı)" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
@@ -104,7 +105,7 @@ else
             {
                 <MudGrid Spacing="2" Class="mt-1">
                     <MudItem xs="12" sm="4">
-                        <QuantityField Form="action.Line.Product" @bind-Quantity="action.Line.Quantity" @bind-UnitId="action.Line.UnitId"
+                        <QuantityField @key="action.Line" Form="action.Line.Product" @bind-Quantity="action.Line.Quantity" @bind-UnitId="action.Line.UnitId"
                                        Error="@OperationTexts.LineError(action.Failure, 0, "quantity")" />
                     </MudItem>
                     @if (action.Kind == AreaAction.Waste)
@@ -272,6 +273,11 @@ else
 
     private async Task MarkAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || session.Branch is not { } branch)
         {
             return;
@@ -298,6 +304,11 @@ else
     /// <summary>Fire yaz takes the row's batch and condition out of Hasarlı; Rafa geri al puts them on a shelf.</summary>
     private async Task RunAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || active is not { } action || session.Branch is not { } branch || session.Area(BinKind.Damaged) is not { } area)
         {
             return;

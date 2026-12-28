@@ -1,4 +1,5 @@
 @inject IOrdersClient Orders
+@inject UnreadNumbers Unread
 
 @* Miktarları değiştir (T2-03, K14): the whole quantity each product should want. More is allocated as far as it is free;
    less frees what waits first, then what is allocated; below what lies in Ayrılanlar the difference goes back to a shelf
@@ -82,6 +83,11 @@
 
     private async Task SendAsync()
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (busy)
         {
             return;

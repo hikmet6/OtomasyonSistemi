@@ -1,5 +1,6 @@
 @inject IOrdersClient Orders
 @inject IStockOperationsClient Operations
+@inject UnreadNumbers Unread
 
 @* Teslim et (issue 11; T2-04): per product how much goes to the customer, all that lies ready by default. "Raftan ver" (K17)
    gives goods of a shelf nobody picked, for an order only, and comes with the shelves the smart pick names. No price is entered here (K16): the sale takes the document's,
@@ -196,6 +197,11 @@
 
     private async Task SendAsync(bool all, bool pastAllocation = false)
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (busy)
         {
             return;

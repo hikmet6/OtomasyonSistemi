@@ -3,6 +3,7 @@
 @inject IInventoryClient Inventory
 @inject IStockOperationsClient Operations
 @inject LocationPreference Location
+@inject UnreadNumbers Unread
 
 <PageTitle>Stok Giriş</PageTitle>
 
@@ -72,7 +73,7 @@ else
         {
             var index = i;
             var line = lines[index];
-            <MudPaper Outlined="true" Class="pa-2 mb-2 op-line">
+            <MudPaper @key="line" Outlined="true" Class="pa-2 mb-2 op-line">
                 <MudGrid Spacing="2">
                     <MudItem xs="12" md="5">
                         <ProductPicker Value="line.Product" ValueChanged="form => ProductChosen(line, form)" BranchId="session.Branch?.BranchId"
@@ -236,6 +237,11 @@ else
 
     private async Task SaveAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || session.Branch is not { } branch)
         {
             return;

@@ -2,6 +2,7 @@
 @inject IPartiesClient Parties
 @inject IOrganizationClient Organization
 @inject IEquivalenceClient Equivalence
+@inject UnreadNumbers Unread
 
 <MudDialog>
     <DialogContent>
@@ -204,7 +205,7 @@
             <MudText Typo="Typo.body2" Class="mb-1">Bir ek birimin kaç temel birim ettiği (ör. 1 koli = 12 adet).</MudText>
             @foreach (var row in unitRows)
             {
-                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
+                <MudStack @key="row" Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
                     <MudSelect T="Guid?" @bind-Value="row.UnitId" Label="Birim" Style="max-width: 220px"
                                Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var unit in Units.Where(u => u.Id != unitId))
@@ -225,7 +226,7 @@
             <MudText Typo="Typo.h6">Lokasyon bazlı min / maks</MudText>
             @foreach (var row in levelRows)
             {
-                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
+                <MudStack @key="row" Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
                     <MudSelect T="Guid?" @bind-Value="row.BranchId" Label="Lokasyon" Style="max-width: 240px"
                                Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var branch in branches)
@@ -588,6 +589,11 @@
     {
         AddBarcode(); // A typed but not yet added barcode is not lost.
         submitted = true;
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(designation) || categoryId is null || brandId is not { } brand || unitId is not { } unit)
         {
             return;

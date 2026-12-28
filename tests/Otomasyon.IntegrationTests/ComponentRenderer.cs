@@ -41,6 +41,7 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddMudServices();
+        services.AddScoped<UnreadNumbers>();
         services.AddSingleton<IJSRuntime, NoScripts>();
         services.AddSingleton<NavigationManager, NoNavigation>();
         add?.Invoke(services);

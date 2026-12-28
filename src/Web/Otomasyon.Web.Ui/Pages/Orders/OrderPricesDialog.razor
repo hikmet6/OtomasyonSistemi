@@ -1,4 +1,5 @@
 @inject IOrdersClient Orders
+@inject UnreadNumbers Unread
 
 @* Fiyat düzenle (T2-04, K20): the prices of an open document by themselves, for the deliveries from now on. An empty price is
    filled by who writes orders, a written one is changed or taken off only with its own permission (K26). *@
@@ -67,6 +68,11 @@
 
     private async Task SendAsync()
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (busy)
         {
             return;

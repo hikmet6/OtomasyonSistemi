@@ -3,6 +3,7 @@
 @inject IInventoryClient Inventory
 @inject IStockOperationsClient Operations
 @inject LocationPreference Location
+@inject UnreadNumbers Unread
 
 <PageTitle>Raf Taşı / Düzelt</PageTitle>
 
@@ -58,7 +59,7 @@ else
                     <BinRowPicker Bin="line.FromBin" ProductId="line.Product?.ProductId" Value="row" ValueChanged="RowChosenAsync" Lookups="session.Lookups" />
                 </MudItem>
                 <MudItem xs="12" sm="6" md="4">
-                    <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
+                    <QuantityField @key="line" Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
                                    Error="@(OperationTexts.LineError(failure, 0, "quantity") ?? OperationTexts.LineError(failure, 0, "fromBatchId"))" />
                     @if (row is { } chosen)
                     {
@@ -200,6 +201,11 @@ else
 
     private async Task SaveAsync()
     {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy || session.Branch is not { } branch)
         {
             return;

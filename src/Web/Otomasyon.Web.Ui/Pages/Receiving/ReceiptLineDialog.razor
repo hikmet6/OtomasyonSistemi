@@ -2,6 +2,7 @@
 @inject IStockOperationsClient Operations
 @inject ICatalogClient Catalog
 @inject IDialogService Dialogs
+@inject UnreadNumbers Unread
 
 @* A receipt line (T2-01, K3..K5): the product, what the supplier's document says, and what was counted, sound and
    damaged, in the card's base unit. The storage condition and the lot only where the card keeps them; the purchase price
@@ -264,6 +265,11 @@
 
     private async Task SendAsync()
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (busy || ProductId is not { } productId || documentQuantity is not { } expected)
         {
             return;
