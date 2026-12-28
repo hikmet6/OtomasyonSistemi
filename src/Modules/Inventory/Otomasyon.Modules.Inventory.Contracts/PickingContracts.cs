@@ -119,7 +119,33 @@ public sealed record PickListLineInfo(
 {
     /// <summary>Whether a quantity in the base unit may have decimals, for the box it is typed in.</summary>
     public bool BaseUnitAllowsFraction { get; init; }
+
+    /// <summary>The "Bulunamadı" marks of the line that stand (T2-05), the oldest first; withdrawn ones are only in the report.</summary>
+    public IReadOnlyList<ShelfMissInfo> Misses { get; init; } = [];
 }
+
+/// <summary>
+/// A "Bulunamadı" mark of a line (T2-05): the shelf, what the line still had to pick then, and what became of the count it
+/// asked for. <see cref="IsShort"/>: the line had taken some of its goods from the shelf ("Eksik"). It can be withdrawn while
+/// <see cref="IsTaskOpen"/>; closed by a count, <see cref="CountCode"/> names it.
+/// </summary>
+public sealed record ShelfMissInfo(
+    Guid Id,
+    Guid BinId,
+    string BinCode,
+    bool IsShort,
+    decimal Missing,
+    DateTimeOffset At,
+    string? ByName,
+    bool IsTaskOpen,
+    CountTaskCloseKind? CloseKind = null,
+    string? CountCode = null);
+
+/// <summary>
+/// Bulunamadı (T2-05): the line's goods, in this condition, are not on this shelf of the list's location, or not enough of
+/// them. No quantity is sent: the server writes what the line has left. It moves no stock; the shelf gets a count task.
+/// </summary>
+public sealed record MarkMissingRequest(string? IdempotencyKey, Guid LineId, Guid BinId, Guid ConditionId, Guid? BatchId = null);
 
 /// <summary>A pick list with its lines in shelf order. <see cref="CanPick"/>: the caller may pick and close (permission and İşlem access).</summary>
 public sealed record PickListDetail(PickListItem Header, IReadOnlyList<PickListLineInfo> Lines, bool CanPick);

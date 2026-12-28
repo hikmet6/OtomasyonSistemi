@@ -20,6 +20,8 @@ internal static class PickListEndpoints
         api.MapGet("/picking/{id:guid}", DetailAsync).RequireAuthorization(view);
         api.MapPost("/picking/{id:guid}/pick", PickAsync).RequireAuthorization(execute).PublishesPicking();
         api.MapPost("/picking/{id:guid}/close", CloseAsync).RequireAuthorization(execute).PublishesPicking();
+        api.MapPost("/picking/{id:guid}/misses", MarkMissingAsync).RequireAuthorization(execute).PublishesShelfMiss();
+        api.MapPost("/picking/{id:guid}/misses/{missId:guid}/withdraw", WithdrawMissAsync).RequireAuthorization(execute).PublishesShelfMiss();
     }
 
     private static async Task<IResult> OpenAsync(OpenPickListRequest request, PickListService lists, CancellationToken cancellationToken) =>
@@ -50,4 +52,10 @@ internal static class PickListEndpoints
 
     private static async Task<IResult> CloseAsync(Guid id, ClosePickListRequest request, PickListService lists, CancellationToken cancellationToken) =>
         (await lists.CloseAsync(id, request, cancellationToken)).ToHttp(d => d.Header.Id);
+
+    private static async Task<IResult> MarkMissingAsync(Guid id, MarkMissingRequest request, PickListService lists, CancellationToken cancellationToken) =>
+        (await lists.MarkMissingAsync(id, request, cancellationToken)).ToHttp(d => d.Header.Id);
+
+    private static async Task<IResult> WithdrawMissAsync(Guid id, Guid missId, PickListService lists, CancellationToken cancellationToken) =>
+        (await lists.WithdrawMissAsync(id, missId, cancellationToken)).ToHttp(d => d.Header.Id);
 }

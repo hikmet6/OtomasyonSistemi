@@ -171,13 +171,18 @@ internal sealed partial class PickListService
         var conditions = await db.StorageConditions.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
         var branchCodes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
         var parts = detailed ? await PartsAsync(all, cancellationToken) : [];
+        var misses = (detailed ? await MissesAsync(ids, cancellationToken) : []).ToLookup(m => m.LineId);
         var partyNames = await parties.FindManyAsync([.. sources.Values.Select(s => s.PartyId).OfType<Guid>().Distinct()], cancellationToken);
         var binIds = all.Select(l => l.SuggestedBinId).OfType<Guid>().Union(parts.Values.SelectMany(p => p).Select(p => p.BinId)).ToList();
         var bins = await db.Bins.AsNoTracking().Where(b => binIds.Contains(b.Id)).Select(b => new { b.Id, b.Code, b.SortKey }).ToDictionaryAsync(b => b.Id, cancellationToken);
         var batchIds = all.Select(l => l.BatchId).OfType<Guid>().Union(parts.Values.SelectMany(p => p).Select(p => p.BatchId)).ToList();
         var batches = await BatchesAsync(batchIds, cancellationToken);
         var names = await users.FindManyAsync(
-            [.. lists.Select(l => l.CreatedBy).Concat(parts.Values.SelectMany(p => p).Select(p => p.By)).OfType<Guid>().Distinct()], cancellationToken);
+            [
+                .. lists.Select(l => l.CreatedBy).Concat(parts.Values.SelectMany(p => p).Select(p => p.By))
+                    .Concat(misses.SelectMany(m => m).Select(m => m.By)).OfType<Guid>().Distinct(),
+            ],
+            cancellationToken);
         string? NameOf(Guid? id) => id is { } known && names.TryGetValue(known, out var name) ? name.FullName : null;
 
         var views = new List<PickListDetail>(lists.Count);
@@ -223,6 +228,8 @@ internal sealed partial class PickListService
                         conditions.GetValueOrDefault(p.ConditionId) ?? string.Empty, p.Quantity, p.At, NameOf(p.By), p.IsReversed))])
                 {
                     BaseUnitAllowsFraction = product?.BaseUnitAllowsFraction == true,
+                    Misses = [.. misses[line.Id].Select(m => new ShelfMissInfo(
+                        m.Id, m.BinId, m.BinCode, ShelfMissRules.IsShort(m.Picked), m.Missing, m.At, NameOf(m.By), m.IsTaskOpen, m.CloseKind, m.CountCode))],
                 };
             }).ToList();
             var header = new PickListItem(

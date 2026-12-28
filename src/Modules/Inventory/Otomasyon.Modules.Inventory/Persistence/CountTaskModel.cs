@@ -11,6 +11,9 @@ internal static class CountTaskModel
     /// <summary>One live mark per line in a task (K1).</summary>
     public const string LiveMissIndex = "IX_ShelfMisses_LiveLine";
 
+    /// <summary>A key marks once (K3).</summary>
+    public const string MissPrimaryKey = "PK_ShelfMisses";
+
     public static void Configure(ModelBuilder builder)
     {
         builder.Entity<CountTask>(task =>
@@ -29,7 +32,7 @@ internal static class CountTaskModel
         {
             miss.ToTable("ShelfMisses", t => t.HasCheckConstraint(
                 "CK_ShelfMisses_Quantities", "[MissingQuantity] > 0 AND [PickedQuantity] >= 0 AND [SystemQuantity] > 0"));
-            miss.HasKey(m => m.Id);
+            miss.HasKey(m => m.Id).HasName(MissPrimaryKey);
             miss.Property(m => m.Id).ValueGeneratedNever();
             miss.Property(m => m.MissingQuantity).HasPrecision(18, 3);
             miss.Property(m => m.PickedQuantity).HasPrecision(18, 3);

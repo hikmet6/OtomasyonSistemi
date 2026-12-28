@@ -244,6 +244,30 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         await listener.WaitForNewAsync(Of(LiveTopic.Picking, order), () => http.ActedAsync(order, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), version)));
     }
 
+    /// <summary>T2-05, K13: the order the shelves are suggested in changes on every list there, so no list is named.</summary>
+    [Fact]
+    public async Task A_mark_and_its_withdrawal_send_picking_without_a_document_and_counts()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 5);
+        var list = await world.ListedAsync((product.Id, 4));
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        Func<LiveTopic, Func<LiveSignal, bool>> sent = topic => s => s.Topic == topic && s.DocumentId is null && s.BranchIds.SequenceEqual([world.Branch.Id]);
+        PickListDetail? marked = null;
+
+        // What the setup sent is still on its way.
+        await Task.Delay(LiveListener.Quiet, Ct);
+        var stock = listener.Received.Count(s => s.Topic == LiveTopic.Stock);
+
+        await listener.WaitForNewAsync(sent(LiveTopic.Counts), () => listener.WaitForNewAsync(sent(LiveTopic.Picking), async () =>
+            marked = await world.Admin.MarkedMissingAsync(list.Header.Id, list.Lines[0], world.Bin("A-01").Id)));
+        await listener.WaitForNewAsync(sent(LiveTopic.Counts), () => listener.WaitForNewAsync(sent(LiveTopic.Picking), () =>
+            world.Admin.WithdrawnMissAsync(list.Header.Id, marked!.Lines[0].Misses.Single().Id)));
+        await Task.Delay(LiveListener.Quiet, Ct);
+        Assert.Equal(stock, listener.Received.Count(s => s.Topic == LiveTopic.Stock));
+    }
+
     [Fact]
     public async Task A_refused_picking_sends_nothing()
     {

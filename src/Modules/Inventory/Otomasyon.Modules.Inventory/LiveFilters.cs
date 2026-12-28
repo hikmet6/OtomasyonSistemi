@@ -88,6 +88,24 @@ internal static partial class LiveFilters
             return result;
         });
 
+    /// <summary>
+    /// Live signals of a "Bulunamadı" mark and its withdrawal (T2-05, K13): the location's pick lists, none of them by name,
+    /// since every list there may be sent to another shelf now; and the counts, whose tasks changed.
+    /// </summary>
+    public static TBuilder PublishesShelfMiss<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.AddEndpointFilter(async (context, next) =>
+        {
+            var result = await next(context);
+            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: PickListDetail list })
+            {
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [list.Header.BranchId]));
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Counts, [], [], [list.Header.BranchId]));
+            }
+
+            return result;
+        });
+
     private static Guid? DocumentOf(HttpContext http, object? result) =>
         http.Request.RouteValues.TryGetValue("id", out var id) && Guid.TryParse(id?.ToString(), out var routed) ? routed
         : result switch

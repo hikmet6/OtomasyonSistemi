@@ -45,6 +45,30 @@ internal static class PickingTestData
     public static Task<HttpResponseMessage> ClosePickListAsync(this HttpClient client, Guid id, string? reason) =>
         client.PostAsJsonAsync($"/api/picking/{id}/close", new ClosePickListRequest(reason), Ct);
 
+    /// <summary>"Bulunamadı" (T2-05): a line's goods are not on a shelf, in the line's condition unless another is named.</summary>
+    public static Task<HttpResponseMessage> MarkMissingAsync(this HttpClient client, Guid listId, PickListLineInfo line, Guid binId, string? key = null, Guid? conditionId = null) =>
+        client.PostAsJsonAsync($"/api/picking/{listId}/misses", new MarkMissingRequest(key ?? Key, line.Id, binId, conditionId ?? line.ConditionId, line.BatchId), Ct);
+
+    /// <summary>Marks a line and fails the test unless it was written; the list as it stands after.</summary>
+    public static async Task<PickListDetail> MarkedMissingAsync(this HttpClient client, Guid listId, PickListLineInfo line, Guid binId, string? key = null)
+    {
+        using var response = await client.MarkMissingAsync(listId, line, binId, key);
+        return await ReadAsync<PickListDetail>(response);
+    }
+
+    public static Task<HttpResponseMessage> WithdrawMissAsync(this HttpClient client, Guid listId, Guid missId) =>
+        client.PostAsync($"/api/picking/{listId}/misses/{missId}/withdraw", null, Ct);
+
+    public static async Task<PickListDetail> WithdrawnMissAsync(this HttpClient client, Guid listId, Guid missId)
+    {
+        using var response = await client.WithdrawMissAsync(listId, missId);
+        return await ReadAsync<PickListDetail>(response);
+    }
+
+    /// <summary>An order over these lines with its open pick list.</summary>
+    public static async Task<PickListDetail> ListedAsync(this StockWorld world, params (Guid ProductId, decimal Quantity)[] lines) =>
+        await world.Admin.PickListOpenedAsync((await world.OrderedAsync(lines)).Header.Id);
+
     public static async Task<T> ReadAsync<T>(HttpResponseMessage response)
     {
         var text = await response.Content.ReadAsStringAsync(Ct);

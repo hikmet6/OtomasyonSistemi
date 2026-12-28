@@ -33,7 +33,7 @@ internal sealed partial class CountService
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // The shelf first, then the count (the order every count step takes): postings into it finish before the shelf
         // is compared, and none starts until this commits.
-        await HoldShelfAsync(db, count.BinId, cancellationToken);
+        await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
         if (!await HoldCountingAsync(id, cancellationToken))
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -252,7 +252,7 @@ internal sealed partial class CountService
         {
             // Nothing differs any more (goods came in meanwhile while entries were allowed): close without a movement.
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            await HoldShelfAsync(db, count.BinId, cancellationToken);
+            await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
             if (await CloseAsync(db, cancellationToken) is { } refused)
             {
                 await transaction.RollbackAsync(cancellationToken);
@@ -350,7 +350,7 @@ internal sealed partial class CountService
 
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            await HoldShelfAsync(db, count.BinId, cancellationToken);
+            await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
             // Only the state it was in when the caller's right was checked: a count that moved on meanwhile is read again.
             var cancelled = await db.CountSessions.Where(c => c.Id == id && c.Status == count.Status).ExecuteUpdateAsync(
                 set => set
@@ -475,14 +475,6 @@ internal sealed partial class CountService
                 e.CreatedAt);
         })];
     }
-
-    /// <summary>
-    /// Takes the shelf's row exclusively for the transaction: it waits for postings that share-lock it and holds new ones
-    /// off, so the shelf does not change while a count step compares or closes. Every count step takes the shelf before the count.
-    /// </summary>
-    private static async Task HoldShelfAsync(InventoryDbContext context, Guid binId, CancellationToken cancellationToken) =>
-        await context.Database.SqlQueryRaw<Guid>(
-            "SELECT Id AS [Value] FROM inventory.Bins WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE Id = {0}", binId).ToListAsync(cancellationToken);
 
     /// <summary>The results of a closed count, per key that is not zero on both sides.</summary>
     private static async Task WriteResultsAsync(InventoryDbContext context, Guid id, IReadOnlyList<CountComparison> rows, CancellationToken cancellationToken)
