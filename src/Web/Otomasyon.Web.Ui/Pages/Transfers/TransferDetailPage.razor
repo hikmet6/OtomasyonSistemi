@@ -146,6 +146,7 @@
     private string? error;
     private bool busy;
     private LiveRefresher? live;
+    private bool disposed;
 
     /// <summary>
     /// The "Toplama listesi aç" whose answer was lost, as it was sent: pressed again the same request goes, and a read that
@@ -160,7 +161,17 @@
     protected override void OnInitialized() =>
         live = new LiveRefresher(Live, [LiveTopic.Transfers], s => TransferScreen.Concerns(s, Id, detail), () => InvokeAsync(ReloadSilentlyAsync));
 
-    public void Dispose() => live?.Dispose();
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    /// <summary>
+    /// The page was left while an answer was on its way, or shows another transfer by now: the answer neither moves the user, nor
+    /// opens a window, nor speaks (P-4).
+    /// </summary>
+    private bool Left(Guid asked) => disposed || asked != Id;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -169,9 +180,15 @@
             return;
         }
 
-        mayPick = (await AuthState).User.HasPermission(PickListPermissions.Execute);
-        var result = await Transfers.GetAsync(Id);
+        var asked = Id;
         TakeLostList();
+        mayPick = (await AuthState).User.HasPermission(PickListPermissions.Execute);
+        var result = await Transfers.GetAsync(asked);
+        if (Left(asked))
+        {
+            return;
+        }
+
         detail = result.Value;
         error = result.Succeeded ? null : result.ErrorText;
     }
@@ -181,7 +198,7 @@
     {
         var asked = Id;
         var result = await Transfers.GetAsync(asked);
-        if (result.Succeeded && asked == Id)
+        if (result.Succeeded && !Left(asked))
         {
             error = null;
             Show(result.Value!);
@@ -214,9 +231,15 @@
             return;
         }
 
+        var asked = Id;
         busy = true;
-        var read = await Transfers.GetAsync(Id);
+        var read = await Transfers.GetAsync(asked);
         busy = false;
+        if (Left(asked))
+        {
+            return;
+        }
+
         if (!read.Succeeded)
         {
             Snackbar.Add(read.ErrorText, Severity.Warning);
@@ -224,7 +247,13 @@
         }
 
         Show(read.Value!);
-        if (await Dialogs.ShowStepAsync<TDialog>(title, read.Value!) is { } written)
+        var written = await Dialogs.ShowStepAsync<TDialog>(title, read.Value!);
+        if (Left(asked))
+        {
+            return;
+        }
+
+        if (written is not null)
         {
             Show(written.Transfer);
             Snackbar.Add(written.AlreadyPosted ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", Severity.Success);
@@ -243,11 +272,17 @@
             return;
         }
 
+        var asked = Id;
         var request = lostList ?? new OpenPickListRequest(Guid.NewGuid().ToString("N"), TransferId: Id);
         TakeLostList();
         busy = true;
         var result = await Picking.OpenAsync(request);
         busy = false;
+        if (Left(asked))
+        {
+            return;
+        }
+
         if (result.NoAnswer)
         {
             // The live read may have brought the list before its own answer failed.

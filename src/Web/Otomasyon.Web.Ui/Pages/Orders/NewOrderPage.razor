@@ -7,6 +7,7 @@
 @inject LocationPreference Location
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
+@implements IDisposable
 
 @* Yeni sipariş (T2-03): who wants what, by when. Nothing moves: what is free is set aside on its shelf (Tahsisli) and the
    rest waits, which each line says before saving. Goods that go into Ayrılanlar at once are "Müşteri için ayır". *@
@@ -104,6 +105,11 @@
     private ApiResult? failure;
     private bool busy;
 
+    // The page was left: an answer still on its way neither moves the user nor speaks (T2-06, P-4).
+    private bool disposed;
+
+    public void Dispose() => disposed = true;
+
     private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
 
     protected override async Task OnInitializedAsync()
@@ -164,6 +170,11 @@
         };
         var result = await Orders.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
+        if (disposed)
+        {
+            return;
+        }
+
         if (!result.Succeeded)
         {
             failure = result;

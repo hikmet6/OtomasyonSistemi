@@ -4,6 +4,7 @@
 @inject IInventoryClient Inventory
 @inject LocationPreference Location
 @inject NavigationManager Navigation
+@implements IDisposable
 
 @* Yeni raflama listesi (T2-02, K2): what lies in a location's Gelenler (only what a source document brought, with
    ?kaynakTuru=&kaynakNo=, at &lokasyon=), less what open lists already plan; pick the lines and the quantities, then open. The same form
@@ -112,6 +113,11 @@ else if (rows.Count > 0)
     private bool loading = true;
     private bool busy;
 
+    // The page was left: an answer still on its way does not move the user (T2-06, P-4).
+    private bool disposed;
+
+    public void Dispose() => disposed = true;
+
     private sealed class Row(IncomingItem item)
     {
         public IncomingItem Item { get; } = item;
@@ -194,6 +200,11 @@ else if (rows.Count > 0)
         failure = null;
         var result = await Putaway.OpenAsync(request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
+        if (disposed)
+        {
+            return;
+        }
+
         if (result.Succeeded)
         {
             keys.Succeeded();

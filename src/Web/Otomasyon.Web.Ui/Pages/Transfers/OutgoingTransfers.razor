@@ -83,7 +83,14 @@
     protected override void OnInitialized() =>
         live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, BranchId), () => InvokeAsync(ReloadSilentlyAsync));
 
-    public void Dispose() => live?.Dispose();
+    // The page was left: an answer still on its way neither opens a window nor speaks (P-4).
+    private bool disposed;
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
 
     protected override Task OnParametersSetAsync()
     {
@@ -109,6 +116,11 @@
         opening = true;
         var read = await Transfers.GetAsync(row.TransferId);
         opening = false;
+        if (disposed)
+        {
+            return;
+        }
+
         if (!read.Succeeded)
         {
             Snackbar.Add(read.ErrorText, Severity.Warning);

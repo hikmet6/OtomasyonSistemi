@@ -216,7 +216,19 @@
 
     private LiveRefresher? live;
 
-    public void Dispose() => live?.Dispose();
+    private bool disposed;
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    /// <summary>
+    /// The page was left while an answer was on its way, or shows another count by now: the answer neither moves the user, nor asks,
+    /// nor speaks (T2-06, P-4).
+    /// </summary>
+    private bool Left(Guid asked) => disposed || asked != Id;
 
     /// <summary>The live read: like <see cref="LoadAsync"/>, but a failed read keeps the screen without an error.</summary>
     private async Task ReloadSilentlyAsync()
@@ -423,7 +435,14 @@
         }
 
         busy = true;
+        var asked = Id;
         var shelves = await Counts.GetUncountedAsync(new UncountedQuery(shown.Header.BranchId));
+        if (Left(asked))
+        {
+            busy = false;
+            return;
+        }
+
         var next = shelves.Value is { } list ? CountFlow.NextShelf(list.Items, shown.Header.BinCode) : null;
         if (next is null)
         {
@@ -434,6 +453,11 @@
 
         var (started, refused) = await starter.AskAndStartAsync(shown.Header.BranchId, next.BinId, next.Code);
         busy = false;
+        if (Left(asked))
+        {
+            return;
+        }
+
         if (refused is not null)
         {
             Snackbar.Add(refused, Severity.Error);

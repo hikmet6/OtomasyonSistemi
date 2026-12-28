@@ -180,7 +180,14 @@
         await LoadAsync();
     }
 
-    public void Dispose() => live?.Dispose();
+    // The page was left: an answer still on its way opens no window (T2-06, P-4).
+    private bool disposed;
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
 
     private async Task BranchChangedAsync(Guid? value)
     {
@@ -228,6 +235,11 @@
         (error, delivered, written) = (null, null, null);
         var order = await Orders.GetAsync(row.OrderId);
         opening = false;
+        if (disposed)
+        {
+            return;
+        }
+
         if (order.Value is not { } shown)
         {
             error = order.ErrorText;

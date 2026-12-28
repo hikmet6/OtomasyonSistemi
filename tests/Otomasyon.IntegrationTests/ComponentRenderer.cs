@@ -63,6 +63,18 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         return root;
     });
 
+    /// <summary>The drawn page itself, to give it other parameters as the router does.</summary>
+    public T Root<T>() where T : IComponent => (T)GetComponentState(IdOf<T>()).Component;
+
+    /// <summary>The page is left: it is taken away and disposed, whatever it still waits for.</summary>
+    public Task LeaveAsync<T>() where T : IComponent => RunAsync(() =>
+    {
+        RemoveRootComponent(IdOf<T>());
+        return Task.CompletedTask;
+    });
+
+    private int IdOf<T>() => components.Single(id => GetComponentState(id).Component is T);
+
     public Task<string> HtmlAsync(HtmlRootComponent root) => Dispatcher.InvokeAsync(() => WebUtility.HtmlDecode(root.ToHtmlString()));
 
     public T Service<T>() where T : notnull => services.GetRequiredService<T>();

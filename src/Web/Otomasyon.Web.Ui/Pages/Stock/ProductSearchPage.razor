@@ -300,8 +300,9 @@ else
             return;
         }
 
-        // Something else typed while the code was resolved: that text's search stands (review 08 platform N4).
-        if (text != value)
+        // Something else typed while the code was resolved: that text's search stands (review 08 platform N4). Nor does the
+        // answer move a user who left the page meanwhile (T2-06, P-4).
+        if (text != value || disposed)
         {
             return;
         }
@@ -313,7 +314,7 @@ else
         }
 
         await RunAsync();
-        if (resolved is { Kind: SearchResolveKind.Product } && answer?.Resolved?.Cards is [var only] && resolved.ProductIds.Contains(only.Id))
+        if (!disposed && resolved is { Kind: SearchResolveKind.Product } && answer?.Resolved?.Cards is [var only] && resolved.ProductIds.Contains(only.Id))
         {
             await OpenAsync(only);
         }
@@ -491,8 +492,11 @@ else
         }
     }
 
+    private bool disposed;
+
     public void Dispose()
     {
+        disposed = true;
         live?.Dispose();
         running?.Cancel();
         running?.Dispose();

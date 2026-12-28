@@ -340,7 +340,14 @@
         }
     }
 
-    public void Dispose() => live?.Dispose();
+    // The page was left: a count started meanwhile does not move the user (T2-06, P-4).
+    private bool disposed;
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
 
     private async Task MoreAsync()
     {
@@ -393,7 +400,7 @@
         var (started, refused) = await starter.AskAndStartAsync(branch, binId, binCode);
         busy = false;
         error = refused;
-        if (started is not null)
+        if (started is not null && !disposed)
         {
             Navigation.NavigateTo($"/sayim/{started.Header.Id}");
         }

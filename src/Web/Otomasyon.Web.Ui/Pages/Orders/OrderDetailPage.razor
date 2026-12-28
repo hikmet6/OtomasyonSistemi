@@ -328,7 +328,19 @@
         || (detail is { Header: { Type: CustomerOrderType.Order, IsOpen: true } header } shown
             && LiveMatch.Concerns(signal, header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId)));
 
-    public void Dispose() => live?.Dispose();
+    private bool disposed;
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    /// <summary>
+    /// The page was left while an answer was on its way, or shows another order by now: the answer neither moves the user nor
+    /// speaks (T2-06, P-4).
+    /// </summary>
+    private bool Left(Guid asked) => disposed || asked != Id;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -384,8 +396,14 @@
 
         busy = true;
         var request = new AllocateOrderRequest(null, shown.Header.Version);
-        var result = await Orders.AllocateAsync(Id, request with { IdempotencyKey = allocateKeys.KeyFor(request) });
+        var asked = Id;
+        var result = await Orders.AllocateAsync(asked, request with { IdempotencyKey = allocateKeys.KeyFor(request) });
         busy = false;
+        if (Left(asked))
+        {
+            return;
+        }
+
         if (!result.Succeeded)
         {
             Snackbar.Add(result.ErrorText, Severity.Warning);
@@ -411,8 +429,14 @@
 
         busy = true;
         var request = new OpenPickListRequest(null, shown.Header.Id);
+        var asked = Id;
         var result = await Picking.OpenAsync(request with { IdempotencyKey = pickListKeys.KeyFor(request) });
         busy = false;
+        if (Left(asked))
+        {
+            return;
+        }
+
         if (!result.Succeeded)
         {
             Snackbar.Add(result.ErrorText, Severity.Warning);
