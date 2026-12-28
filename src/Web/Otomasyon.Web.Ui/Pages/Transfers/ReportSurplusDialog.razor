@@ -1,0 +1,41 @@
+@inherits TransferStepDialog<ReportSurplusRequest>
+
+@* Fazla mal bildir (T2-06, K18): the receiver has more than was sent, or something else. It moves nothing: the sender adds the
+   goods to the transfer or rejects the report. The product box shows no stock (K15). *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">Gönderilenden fazla ya da listede olmayan malı bildirin. Stok değişmez; @Transfer.Header.SourceBranchCode sevke ekleyince mal yolda görünür ve teslim alırsınız.</MudText>
+        <ProductPicker Value="product" ValueChanged="value => (product, unitId) = (value, null)" Disabled="Held" Error="@Problem("productId")" />
+        @if (product is { } card)
+        {
+            <div class="mt-2">
+                <QuantityField Form="card" @bind-Quantity="quantity" @bind-UnitId="unitId" Label="Fazla miktar" Error="@(Problem("quantity") ?? Problem("unitId"))" Disabled="Held" />
+            </div>
+        }
+        <MudTextField T="string" @bind-Value="note" Label="Not (isteğe bağlı)" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" Disabled="Held" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" ShownElsewhere="shownElsewhere" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || product is null || quantity is not > 0)" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.ReportSurplus)</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] shownElsewhere = ["productId", "quantity", "unitId"];
+
+    private ProductStockForm? product;
+    private decimal? quantity;
+    private Guid? unitId;
+    private string? note;
+
+    protected override string Step => TransferTexts.ReportSurplus;
+
+    private string? Problem(string field) => OperationTexts.FieldError(Failure, field);
+
+    protected override ReportSurplusRequest? Compose(string key) => product is null || quantity is not > 0 ? null
+        : new ReportSurplusRequest(key, product.ProductId, quantity.Value, unitId, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+
+    protected override async Task<ApiResult<TransferStepDone>> SendAsync(ReportSurplusRequest request) =>
+        Done(await Transfers.ReportSurplusAsync(Transfer.Header.Id, request));
+}

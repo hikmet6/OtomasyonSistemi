@@ -75,6 +75,41 @@ internal sealed class TransferDispatchSlip
     public Guid? CreatedBy { get; set; }
 }
 
+/// <summary>
+/// Goods the receiver reports that nobody sent (Fazla mal, T2-06 K5, K18): more of a product, or something else. It moves
+/// nothing by itself; the sender adds the goods to the transfer, once, or rejects the report with a reason.
+/// <see cref="Id"/> is made from the form's key (<c>TransferRules.SurplusIdFor</c>). Never deleted.
+/// </summary>
+internal sealed class TransferSurplus
+{
+    public Guid Id { get; set; }
+
+    public Guid TransferId { get; set; }
+
+    public Guid ProductId { get; set; }
+
+    /// <summary>In base units.</summary>
+    public decimal Quantity { get; set; }
+
+    public string? Note { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid? CreatedBy { get; set; }
+
+    public TransferSurplusState State { get; set; }
+
+    public DateTimeOffset? ResolvedAt { get; set; }
+
+    public Guid? ResolvedBy { get; set; }
+
+    /// <summary>Why it was rejected.</summary>
+    public string? ResolveReason { get; set; }
+
+    /// <summary>The movement of "Sevke ekle", which has a slip of its own.</summary>
+    public Guid? MovementId { get; set; }
+}
+
 /// <summary>A line of a transfer: how much of a product was asked for, in base units. One line per product, written once.</summary>
 internal sealed class TransferLine
 {

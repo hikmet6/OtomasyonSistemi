@@ -312,7 +312,7 @@ internal sealed partial class PickListService(
         return PickRules.Plan(wants);
     }
 
-    private static OperationProblem? CheckKey(string? key) =>
+    internal static OperationProblem? CheckKey(string? key) =>
         string.IsNullOrWhiteSpace(key) ? OperationProblem.Invalid("idempotencyKey", PickRules.KeyRequiredMessage)
         : key.Length > MovementRules.KeyLength ? OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.")
         : null;

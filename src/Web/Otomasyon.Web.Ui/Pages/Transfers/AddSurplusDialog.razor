@@ -1,0 +1,53 @@
+@inherits TransferStepDialog<AddSurplusRequest>
+
+@* Sevke ekle (T2-06, K18): the reported goods left with the vehicle, so they leave the stock of the sending location now, with a
+   slip of their own (S31). Goods allocated to orders are asked about like in any other exit (T2-03). *@
+<MudDialog>
+    <DialogContent>
+        <SurplusGoods Surplus="Surplus" />
+        <MudText Typo="Typo.body2" Class="mb-2">Mal @Transfer.Header.SourceBranchCode stoğundan düşer, yola yazılır ve yeni sevk fişi alır; @Transfer.Header.TargetBranchCode teslim alır. Bu karar geri alınamaz.</MudText>
+        <BinPicker @bind-Value="bin" BranchId="Transfer.Header.SourceBranchId" BranchCode="@Transfer.Header.SourceBranchCode" Label="Hangi raftan (isteğe bağlı)"
+                   HelperText="@(bin is null ? "Boş bırakırsanız raf kendiliğinden seçilir." : null)" Error="@(OperationTexts.LineError(Failure, 0, "fromBinId") ?? OperationTexts.LineError(Failure, 0, "from"))" Disabled="Held" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" OnOverride="OverrideAsync" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="Busy" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.AddSurplus)</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] lineFields = ["fromBinId", "from"];
+
+    private readonly AllocationOverride past = new();
+    private AddSurplusRequest? plain;
+    private BinInfo? bin;
+    private bool pastAllocation;
+
+    [Parameter, EditorRequired]
+    public TransferSurplusInfo Surplus { get; set; } = null!;
+
+    protected override string Step => TransferTexts.AddSurplus;
+
+    protected override AddSurplusRequest? Compose(string key)
+    {
+        plain = new AddSurplusRequest(null, bin?.Id);
+        return plain with { IdempotencyKey = key, OverrideAllocation = past.For(plain, pastAllocation) };
+    }
+
+    private async Task OverrideAsync()
+    {
+        pastAllocation = true;
+        await SubmitAsync();
+        pastAllocation = false;
+    }
+
+    protected override void Follow(TransferDetail now)
+    {
+        base.Follow(now);
+        past.Refused(plain!, Failure!);
+    }
+
+    protected override async Task<ApiResult<TransferStepDone>> SendAsync(AddSurplusRequest request) =>
+        Done(await Transfers.AddSurplusAsync(Transfer.Header.Id, Surplus.Id, request));
+}

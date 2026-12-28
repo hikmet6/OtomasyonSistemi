@@ -36,11 +36,8 @@
     // Without a key: the server takes the same reason of the same user again as done.
     protected override CancelTransferRequest? Compose(string key) => string.IsNullOrWhiteSpace(reason) ? null : new CancelTransferRequest(reason.Trim());
 
-    protected override async Task<ApiResult<TransferStepDone>> SendAsync(CancelTransferRequest request)
-    {
-        var result = await Transfers.CancelAsync(Transfer.Header.Id, request);
-        return result.Succeeded ? ApiResult<TransferStepDone>.Success(new TransferStepDone(result.Value!)) : ApiResult<TransferStepDone>.Failed(result);
-    }
+    protected override async Task<ApiResult<TransferStepDone>> SendAsync(CancelTransferRequest request) =>
+        Done(await Transfers.CancelAsync(Transfer.Header.Id, request));
 
     protected override bool IsDone(CancelTransferRequest sent, TransferDetail now) => now.Header.Status == TransferStatus.Cancelled;
 }

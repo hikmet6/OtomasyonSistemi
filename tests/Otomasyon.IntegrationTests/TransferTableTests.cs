@@ -169,7 +169,7 @@ public sealed class TransferTableTests(OtomasyonApiFactory factory) : IClassFixt
     private static Task<int> TablesAsync(OtomasyonApiFactory factory) =>
         ReportingModuleTests.ScalarAsync(factory, "SELECT COUNT(*) FROM sys.tables WHERE name IN ('Transfers', 'TransferLines')");
 
-    private static async Task MigrateAsync(OtomasyonApiFactory factory, string? ending)
+    internal static async Task MigrateAsync(OtomasyonApiFactory factory, string? ending)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();

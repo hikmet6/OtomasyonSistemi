@@ -1,0 +1,14 @@
+@* What a report of surplus goods names (T2-06, K18): how much of which product, who wrote it and what was noted. *@
+<div class="mb-2">
+    <div>@SearchNames.Number(Surplus.Quantity) @Surplus.BaseUnitName · <b>@Surplus.Designation</b> <span class="mud-text-secondary">@Surplus.InternalCode</span></div>
+    <div class="mud-text-secondary">Bildiren: @OperationTexts.Time(Surplus.ReportedAt) @Surplus.ReportedByName</div>
+    @if (Surplus.Note is { Length: > 0 } note)
+    {
+        <div>Not: @note</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public TransferSurplusInfo Surplus { get; set; } = null!;
+}

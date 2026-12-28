@@ -201,14 +201,14 @@ internal sealed partial class TransferService
 
     /// <summary>Posts a step and answers with the transfer as it stands; <paramref name="reword"/> puts a refusal in the step's own words.</summary>
     private async Task<TransferOutcome> PostStepAsync(
-        Guid id, PostingRequest request, CancellationToken cancellationToken, Func<PostingFailure, OperationProblem?> reword)
+        Guid id, PostingRequest request, CancellationToken cancellationToken, Func<PostingFailure, OperationProblem?> reword, bool mayOverrideAllocation = false)
     {
         if (user.UserId is not { } userId)
         {
             return new OperationProblem(StatusCodes.Status401Unauthorized, "Oturum gerekli.");
         }
 
-        var outcome = await stock.PostAsync(request, new PostingActor(userId), cancellationToken);
+        var outcome = await stock.PostAsync(request, new PostingActor(userId, MayOverrideAllocation: mayOverrideAllocation), cancellationToken);
         return outcome.Failure is { } failure
             ? reword(failure) ?? StockOperations.FromFailure(failure)
             : new TransferOutcome(await ReadDetailAsync(id, cancellationToken), null) { Operation = StockOperations.ToResult(outcome.Posted!) };

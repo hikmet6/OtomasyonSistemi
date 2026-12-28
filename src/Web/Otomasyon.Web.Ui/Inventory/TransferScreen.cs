@@ -20,6 +20,19 @@ public static class TransferTexts
 
     public const string Lose = "Kayıp yaz";
 
+    public const string ReportSurplus = "Fazla mal bildir";
+
+    public const string AddSurplus = "Sevke ekle";
+
+    public const string RejectSurplus = "Reddet";
+
+    public static string SurplusState(TransferSurplusState state) => state switch
+    {
+        TransferSurplusState.Open => "Karar bekliyor",
+        TransferSurplusState.Added => "Sevke eklendi",
+        _ => "Reddedildi",
+    };
+
     /// <summary>What a closed transfer says when nothing of it arrived; its table says where the goods are (K6).</summary>
     public const string NothingArrived = "Gönderilen malın hiçbiri teslim alınmadı: gönderende kaldı ya da kayıp yazıldı.";
 
@@ -101,6 +114,13 @@ public static class TransferScreen
     /// <summary>Goods are on the way that the caller may decide on: they stayed at the sender, or are lost (K17).</summary>
     public static bool MayResolve(TransferDetail transfer) =>
         transfer is { CanResolve: true, Header.Status: TransferStatus.OnTheWay } && transfer.Goods.Any(g => g.OnTheWay > 0);
+
+    /// <summary>Goods nobody sent can be reported: a vehicle arrived, or is about to (K18).</summary>
+    public static bool MayReport(TransferDetail transfer) =>
+        transfer is { CanReceive: true, Header.Status: TransferStatus.OnTheWay or TransferStatus.Received };
+
+    /// <summary>What was picked of a product: what lies in Gidecekler and what left, but for surplus goods, which were never picked.</summary>
+    public static decimal Picked(TransferLineInfo line) => (line.InOutgoing ?? 0) + line.Sent - line.Added;
 
     /// <summary>The transfer is closed and none of what was sent arrived.</summary>
     public static bool NothingArrived(TransferDetail transfer) =>

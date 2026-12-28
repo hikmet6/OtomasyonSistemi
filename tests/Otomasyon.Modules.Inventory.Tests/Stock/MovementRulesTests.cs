@@ -343,7 +343,9 @@ public sealed class MovementRulesTests
 
     [Theory]
     [InlineData(MovementKind.TransferDispatch, BinKind.Outgoing, BinKind.InTransit, true)]
-    [InlineData(MovementKind.TransferDispatch, BinKind.Shelf, BinKind.InTransit, false)]
+    [InlineData(MovementKind.TransferDispatch, BinKind.Shelf, BinKind.InTransit, true)] // surplus goods, K18
+    [InlineData(MovementKind.TransferDispatch, BinKind.Incoming, BinKind.InTransit, true)]
+    [InlineData(MovementKind.TransferDispatch, BinKind.Damaged, BinKind.InTransit, false)]
     [InlineData(MovementKind.TransferDispatch, BinKind.Reserved, BinKind.InTransit, false)]
     [InlineData(MovementKind.TransferDispatch, BinKind.Outgoing, BinKind.Incoming, false)]
     [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Incoming, true)]
@@ -366,6 +368,7 @@ public sealed class MovementRulesTests
         Assert.Equal([MovementKind.TransferReceipt], Enum.GetValues<MovementKind>().Where(MovementRules.CrossesBranches));
         Assert.Equal((20, 21), ((int)MovementKind.TransferDispatch, (int)MovementKind.TransferReceipt));
         Assert.Equal([BinKind.Outgoing], MovementRules.AutoSourceKinds(MovementKind.TransferDispatch, Transfer()));
+        Assert.Equal([BinKind.Shelf, BinKind.Incoming], MovementRules.AutoSourceKinds(MovementKind.TransferDispatch, DocumentRef.None));
         Assert.Equal([BinKind.InTransit], MovementRules.AutoSourceKinds(MovementKind.TransferReceipt, Transfer()));
     }
 
@@ -402,6 +405,12 @@ public sealed class MovementRulesTests
         if (kind == MovementKind.TransferDispatch)
         {
             Assert.Equal(("lines[0].to", MovementRules.OwnTransferMessage), Refused(kind, line with { To = line.To! with { Document = Transfer() } }, transfer));
+            // Surplus goods come from a shelf, under no document yet (K18).
+            Assert.Null(MovementRules.CheckShape(new PostingRequest(kind, [line with { From = line.From! with { Document = DocumentRef.None } }], Document: transfer)));
+        }
+        else
+        {
+            Assert.Equal(("lines[0].from", MovementRules.OwnTransferMessage), Refused(kind, line with { From = line.From! with { Document = DocumentRef.None } }, transfer));
         }
     }
 

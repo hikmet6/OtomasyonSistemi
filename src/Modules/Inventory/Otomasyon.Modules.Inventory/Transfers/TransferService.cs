@@ -88,14 +88,9 @@ internal sealed partial class TransferService(
     /// </summary>
     public async Task<TransferOutcome> OpenAsync(OpenTransferRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        if (PickListService.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
-            return OperationProblem.Invalid("idempotencyKey", PickRules.KeyRequiredMessage);
-        }
-
-        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
-        {
-            return OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.");
+            return wrongKey;
         }
 
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
@@ -105,7 +100,7 @@ internal sealed partial class TransferService(
         }
 
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
-        var id = TransferRules.IdFor(companyId, request.IdempotencyKey);
+        var id = TransferRules.IdFor(companyId, request.IdempotencyKey!);
         var written = await db.Transfers.AsNoTracking().AnyAsync(t => t.Id == id, cancellationToken);
         if (!written && await CheckBranchesAsync(request, cancellationToken) is { } wrongBranch)
         {

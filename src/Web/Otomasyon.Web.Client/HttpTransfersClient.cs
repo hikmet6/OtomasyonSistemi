@@ -37,6 +37,15 @@ internal sealed class HttpTransfersClient(HttpClient http) : ITransfersClient
     public Task<ApiResult<TransferOperationResult>> LoseAsync(Guid id, LoseTransferRequest request) =>
         api.SendAsync<TransferOperationResult>(HttpMethod.Post, $"api/transfers/{id}/lose", request);
 
+    public Task<ApiResult<TransferDetail>> ReportSurplusAsync(Guid id, ReportSurplusRequest request) =>
+        api.SendAsync<TransferDetail>(HttpMethod.Post, $"api/transfers/{id}/surpluses", request);
+
+    public Task<ApiResult<TransferOperationResult>> AddSurplusAsync(Guid id, Guid surplusId, AddSurplusRequest request) =>
+        api.SendAsync<TransferOperationResult>(HttpMethod.Post, $"api/transfers/{id}/surpluses/{surplusId}/add", request);
+
+    public Task<ApiResult<TransferDetail>> RejectSurplusAsync(Guid id, Guid surplusId, RejectSurplusRequest request) =>
+        api.SendAsync<TransferDetail>(HttpMethod.Post, $"api/transfers/{id}/surpluses/{surplusId}/reject", request);
+
     public Task<ApiResult<TransferDetail>> CancelAsync(Guid id, CancelTransferRequest request) =>
         api.SendAsync<TransferDetail>(HttpMethod.Post, $"api/transfers/{id}/cancel", request);
 }

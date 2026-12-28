@@ -44,7 +44,8 @@ internal static class MovementRules
         MovementKind.Deliver => [BinKind.Shelf, BinKind.Incoming, BinKind.Outgoing, BinKind.Reserved],
         MovementKind.CountAdjustment => [BinKind.Shelf],
         MovementKind.ReceiptRelease or MovementKind.SupplierReturn => [BinKind.Damaged],
-        MovementKind.TransferDispatch => [BinKind.Outgoing],
+        // What was picked leaves from Gidecekler; surplus goods added afterwards were never picked and leave from where they lay.
+        MovementKind.TransferDispatch => [BinKind.Shelf, BinKind.Incoming, BinKind.Outgoing],
         MovementKind.TransferReceipt or MovementKind.TransferReturn or MovementKind.TransferLoss => [BinKind.InTransit],
         _ => [],
     };
@@ -121,13 +122,13 @@ internal static class MovementRules
     /// <summary>
     /// Whether a movement of the kind may take goods out of shelves and Gelenler together, so the posting must hold the
     /// allocation rows of its products (K9). Named are the kinds that never do: entries, moves within the two, and a
-    /// transfer's goods once they were picked. A kind
+    /// transfer's goods once they left. A kind
     /// not named here, a later one included, takes the lock.
     /// </summary>
     public static bool MayLowerAvailable(MovementKind kind) =>
         kind is not (MovementKind.Receipt or MovementKind.OpeningBalance or MovementKind.GoodsReceipt or MovementKind.ReceiptRelease
             or MovementKind.SupplierReturn or MovementKind.RestoreFromDamaged or MovementKind.Unreserve
-            or MovementKind.TransferDispatch or MovementKind.TransferReceipt or MovementKind.TransferReturn or MovementKind.TransferLoss
+            or MovementKind.TransferReceipt or MovementKind.TransferReturn or MovementKind.TransferLoss
             or MovementKind.Move or MovementKind.Correction or MovementKind.ConditionChange);
 
     /// <summary>
@@ -227,10 +228,11 @@ internal static class MovementRules
         : request.Document.Kind != DocumentKind.Transfer || request.Document.Id == Guid.Empty ? PostingFailure.Invalid("document", TransferRequiredMessage)
         : null;
 
-    /// <summary>Every side of the line that lies in a document area carries the movement's own transfer.</summary>
+    /// <summary>Every side of the line that lies in a document area carries the movement's own transfer; goods from a shelf carry none.</summary>
     private static PostingFailure? CheckTransferLine(MovementKind kind, DocumentRef transfer, PostingLine line, int index)
     {
-        if (line.From is { } source && SourceKinds(kind).All(HoldsDocuments) && source.Document != transfer)
+        if (line.From is { } source && source.Document != transfer
+            && (SourceKinds(kind).All(HoldsDocuments) || (IsTransferKind(kind) && !source.Document.IsNone)))
         {
             return PostingFailure.Invalid(PostingFailure.LineField(index, "from"), OwnTransferMessage, index);
         }

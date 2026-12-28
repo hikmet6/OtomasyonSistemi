@@ -16,11 +16,12 @@ internal static class TransferRules
     /// The transfer id of a form's key: the first 16 bytes of SHA-256("transfer:" + company + ":" + key), so the same form sent
     /// again finds the same transfer.
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"transfer:{companyId:D}:{key}"));
-        return new Guid(hash.AsSpan(0, 16));
-    }
+    public static Guid IdFor(Guid companyId, string key) => Hashed($"transfer:{companyId:D}:{key}");
+
+    /// <summary>The id of a report of surplus goods, made from its form's key in the same way.</summary>
+    public static Guid SurplusIdFor(Guid companyId, string key) => Hashed($"transfer-surplus:{companyId:D}:{key}");
+
+    private static Guid Hashed(string text) => new(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16));
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"TR-{number:D6}");
 

@@ -16,6 +16,19 @@ public enum TransferStatus
     Cancelled = 4,
 }
 
+/// <summary>Where a report of surplus goods (T2-06, K18) stands. The numbers are stored; never renumber them.</summary>
+public enum TransferSurplusState
+{
+    /// <summary>The sender has not decided yet.</summary>
+    Open = 1,
+
+    /// <summary>Sevke eklendi: the goods joined the transfer.</summary>
+    Added = 2,
+
+    /// <summary>Reddedildi, with a reason.</summary>
+    Rejected = 3,
+}
+
 /// <summary>Permission keys of the transfers (Stok › Transfer, T2-06 K16). Picking for one is <see cref="PickListPermissions.Execute"/>.</summary>
 public static class TransferPermissions
 {
@@ -25,10 +38,10 @@ public static class TransferPermissions
     /// <summary>Opens and cancels a transfer, takes its goods back to a shelf, sends the vehicle (İşlem access at the sending location).</summary>
     public const string Create = "Inventory.Transfers.Create";
 
-    /// <summary>Takes the goods over (İşlem access at the receiving location).</summary>
+    /// <summary>Takes the goods over and reports surplus ones (İşlem access at the receiving location).</summary>
     public const string Receive = "Inventory.Transfers.Receive";
 
-    /// <summary>Decides on goods that did not arrive: they stayed at the sender, or are lost (İşlem access at the sending location).</summary>
+    /// <summary>Decides on goods that did not arrive (they stayed at the sender, or are lost) and on surplus ones (İşlem access at the sending location).</summary>
     public const string Resolve = "Inventory.Transfers.Resolve";
 }
 
@@ -94,6 +107,9 @@ public sealed record TransferLineInfo(
 
     /// <summary>What was sent and, as was decided, is lost.</summary>
     public decimal Lost { get; init; }
+
+    /// <summary>The part of <see cref="Sent"/> that was not picked: surplus goods added after the vehicle left (K18).</summary>
+    public decimal Added { get; init; }
 }
 
 public sealed record TransferDetail(
@@ -124,12 +140,35 @@ public sealed record TransferDetail(
     /// <summary>The caller may take the goods over (permission and İşlem access at the receiving location).</summary>
     public bool CanReceive { get; init; }
 
-    /// <summary>The caller may decide on goods that did not arrive (permission and İşlem access at the sending location).</summary>
+    /// <summary>The caller may decide on goods that did not arrive and on surplus ones (permission and İşlem access at the sending location).</summary>
     public bool CanResolve { get; init; }
+
+    /// <summary>Reports of surplus goods, the newest first; both sides see where each stands and why (K18).</summary>
+    public IReadOnlyList<TransferSurplusInfo> Surpluses { get; init; } = [];
 
     /// <summary>Hareketler: every vehicle that left, every arrival and every decision, the newest first; both sides see them (K17).</summary>
     public IReadOnlyList<TransferStep> Steps { get; init; } = [];
 }
+
+/// <summary>
+/// Goods the receiver reported that nobody sent (K18), in base units, with what the sender decided: the slip of the goods it
+/// added, or why it rejected the report.
+/// </summary>
+public sealed record TransferSurplusInfo(
+    Guid Id,
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    string BaseUnitName,
+    decimal Quantity,
+    string? Note,
+    DateTimeOffset ReportedAt,
+    string? ReportedByName,
+    TransferSurplusState State,
+    DateTimeOffset? ResolvedAt,
+    string? ResolvedByName,
+    string? Reason,
+    string? SlipCode);
 
 /// <summary>A movement of a transfer after its goods were picked: what was done, by whom, when and why. Never undone.</summary>
 public sealed record TransferStep(
@@ -137,7 +176,7 @@ public sealed record TransferStep(
 
 /// <summary>
 /// A product and condition of a <see cref="TransferStep"/>, in base units. <see cref="Place"/> is the sender's shelf or area
-/// goods that stayed there were put on; null for who does not see the sending location (K15).
+/// goods that stayed there were put on, or surplus goods were taken from; null for who does not see the sending location (K15).
 /// </summary>
 public sealed record TransferStepLine(
     string InternalCode, string Designation, string BaseUnitName, string ConditionName, decimal Quantity, string? Place);
@@ -183,6 +222,21 @@ public sealed record TransferKeptLine(Guid ProductId, Guid ConditionId, decimal 
 /// <summary>Kayıp (T2-06, K17): goods on the way that will not be found leave the stock. Never undone, so it says why.</summary>
 public sealed record LoseTransferRequest(string? IdempotencyKey, IReadOnlyList<TransferGoodsLine>? Lines, string? Reason);
 
+/// <summary>
+/// Fazla mal bildir (T2-06, K18): the receiver has more of a product than was sent, or a product nobody sent, in the unit named
+/// or in the card's base unit. It moves nothing; the sender decides.
+/// </summary>
+public sealed record ReportSurplusRequest(string? IdempotencyKey, Guid ProductId, decimal Quantity, Guid? UnitId = null, string? Note = null);
+
+/// <summary>
+/// Sevke ekle (T2-06, K18): all of the reported quantity leaves the sender's shelf named, or whichever the smart pick chooses.
+/// Goods allocated to orders need <see cref="OverrideAllocation"/> and its permission.
+/// </summary>
+public sealed record AddSurplusRequest(string? IdempotencyKey, Guid? FromBinId = null, bool OverrideAllocation = false);
+
+/// <summary>Reddet (T2-06, K18): the reported goods are not the sender's to add; the receiver reads why.</summary>
+public sealed record RejectSurplusRequest(string? Reason);
+
 /// <summary>How much of a product (base units) goes back to which shelf or Gelenler of the sending location.</summary>
 public sealed record TransferReturnLine(Guid ProductId, decimal Quantity, Guid ToBinId);
 
@@ -192,7 +246,7 @@ public sealed record ReturnTransferRequest(string? IdempotencyKey, IReadOnlyList
 /// <summary>What a stock step of a transfer wrote and the transfer as it now stands.</summary>
 public sealed record TransferOperationResult(TransferDetail Transfer, StockOperationResult Operation)
 {
-    /// <summary>The dispatch slip "Araç çıktı" wrote; null for the other steps.</summary>
+    /// <summary>The dispatch slip "Araç çıktı" or "Sevke ekle" wrote; null for the other steps.</summary>
     public DispatchSlipItem? Slip { get; init; }
 }
 

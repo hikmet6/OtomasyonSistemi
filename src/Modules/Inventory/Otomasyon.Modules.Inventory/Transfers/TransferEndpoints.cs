@@ -8,7 +8,7 @@ namespace Otomasyon.Modules.Inventory.Transfers;
 
 /// <summary>
 /// Transferler (T2-06): open one, list and read them, take picked goods back to a shelf, send them, take them over, decide on
-/// those that did not arrive, cancel one, read a dispatch slip.
+/// those that did not arrive, report goods nobody sent and decide on them, cancel one, read a dispatch slip.
 /// </summary>
 internal static class TransferEndpoints
 {
@@ -29,6 +29,9 @@ internal static class TransferEndpoints
         api.MapPost("/transfers/{id:guid}/receive", ReceiveAsync).RequireAuthorization(receive).PublishesTransfer();
         api.MapPost("/transfers/{id:guid}/keep", KeepAsync).RequireAuthorization(resolve).PublishesTransfer();
         api.MapPost("/transfers/{id:guid}/lose", LoseAsync).RequireAuthorization(resolve).PublishesTransfer();
+        api.MapPost("/transfers/{id:guid}/surpluses", ReportSurplusAsync).RequireAuthorization(receive).PublishesTransfer();
+        api.MapPost("/transfers/{id:guid}/surpluses/{surplusId:guid}/add", AddSurplusAsync).RequireAuthorization(resolve).PublishesTransfer();
+        api.MapPost("/transfers/{id:guid}/surpluses/{surplusId:guid}/reject", RejectSurplusAsync).RequireAuthorization(resolve).PublishesTransfer();
         api.MapPost("/transfers/{id:guid}/cancel", CancelAsync).RequireAuthorization(create).PublishesTransfer(changesPicking: true);
     }
 
@@ -76,6 +79,17 @@ internal static class TransferEndpoints
 
     private static async Task<IResult> LoseAsync(Guid id, LoseTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>
         (await transfers.LoseAsync(id, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> ReportSurplusAsync(Guid id, ReportSurplusRequest request, TransferService transfers, CancellationToken cancellationToken) =>
+        (await transfers.ReportSurplusAsync(id, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> AddSurplusAsync(
+        Guid id, Guid surplusId, AddSurplusRequest request, TransferService transfers, CancellationToken cancellationToken) =>
+        (await transfers.AddSurplusAsync(id, surplusId, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> RejectSurplusAsync(
+        Guid id, Guid surplusId, RejectSurplusRequest request, TransferService transfers, CancellationToken cancellationToken) =>
+        (await transfers.RejectSurplusAsync(id, surplusId, request, cancellationToken)).ToHttp();
 
     private static async Task<IResult> CancelAsync(Guid id, CancelTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>
         (await transfers.CancelAsync(id, request, cancellationToken)).ToHttp();

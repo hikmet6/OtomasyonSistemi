@@ -101,15 +101,23 @@ internal sealed partial class TransferService
     private async Task<TransferDetail> ReadDetailAsync(Guid id, CancellationToken cancellationToken)
     {
         var transfer = await db.Transfers.AsNoTracking().SingleAsync(t => t.Id == id, cancellationToken);
-        var lines = await db.TransferLines.AsNoTracking().Where(l => l.TransferId == id).OrderBy(l => l.LineNo).ToListAsync(cancellationToken);
         var moved = await MovedAsync(id, cancellationToken);
+        var surpluses = await db.TransferSurpluses.AsNoTracking().Where(s => s.TransferId == id)
+            .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id).ToListAsync(cancellationToken);
+        var slips = await db.TransferDispatchSlips.AsNoTracking().Where(s => s.TransferId == id)
+            .ToDictionaryAsync(s => s.MovementId, s => s.Code, cancellationToken);
+        var lines = await db.TransferLines.AsNoTracking().Where(l => l.TransferId == id).OrderBy(l => l.LineNo)
+            .Select(l => new Wanted(l.ProductId, l.Quantity)).ToListAsync(cancellationToken);
+
+        // Something else than was asked for, added to the transfer afterwards, stands under it with nothing asked for (K18).
+        lines.AddRange(moved.OrderBy(m => m.At).Select(m => m.ProductId).Distinct().Except(lines.Select(l => l.ProductId)).ToList().Select(p => new Wanted(p, 0)));
         var there = await db.StockQuants.AsNoTracking()
             .Where(q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.Quantity > 0)
             .GroupBy(q => new { q.ProductId, q.ConditionId, q.BinKind })
             .Select(g => new { g.Key.ProductId, g.Key.ConditionId, g.Key.BinKind, Quantity = g.Sum(q => q.Quantity) })
             .ToListAsync(cancellationToken);
         var conditions = await db.StorageConditions.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
-        var products = await catalog.FindManyAsync([.. lines.Select(l => l.ProductId)], cancellationToken);
+        var products = await catalog.FindManyAsync([.. lines.Select(l => l.ProductId).Union(surpluses.Select(s => s.ProductId))], cancellationToken);
         var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
         var atSource = await access.CanViewAsync(transfer.SourceBranchId, cancellationToken);
         var operatesSource = await access.CanOperateAsync(transfer.SourceBranchId, cancellationToken);
@@ -141,6 +149,7 @@ internal sealed partial class TransferService
                 {
                     Kept = Moved(MovementKind.TransferReturn, l.ProductId),
                     Lost = Moved(MovementKind.TransferLoss, l.ProductId),
+                    Added = moved.Where(m => m.AddedLater && m.ProductId == l.ProductId).Sum(m => m.Quantity),
                 };
             })],
             transfer.CancelledAt,
@@ -166,7 +175,8 @@ internal sealed partial class TransferService
             CanSend = operatesSource && await operations.MayAsync(TransferPermissions.Create),
             CanPick = operatesSource && await operations.MayAsync(PickListPermissions.Execute),
             CanResolve = operatesSource && await operations.MayAsync(TransferPermissions.Resolve),
-            Steps = await StepsAsync(id, moved, products, units, conditions, atSource, cancellationToken),
+            Surpluses = await SurplusesAsync(surpluses, products, units, slips, cancellationToken),
+            Steps = await StepsAsync(moved, slips, products, units, conditions, atSource, cancellationToken),
             CanReceive = await access.CanOperateAsync(transfer.TargetBranchId, cancellationToken) && await operations.MayAsync(TransferPermissions.Receive),
             OpenPickList = atSource ? await pickLists.OpenForScreenAsync(new DocumentRef(DocumentKind.Transfer, id), cancellationToken) : null,
         };

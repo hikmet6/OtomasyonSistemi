@@ -152,6 +152,16 @@ internal static class TransferCalls
     public static Task<HttpResponseMessage> LoseTransferAsync(this HttpClient client, Guid id, LoseTransferRequest form) =>
         client.PostAsJsonAsync($"/api/transfers/{id}/lose", form, Ct);
 
+    /// <summary>"Fazla mal bildir", "Sevke ekle" and "Reddet".</summary>
+    public static Task<HttpResponseMessage> ReportSurplusAsync(this HttpClient client, Guid id, ReportSurplusRequest form) =>
+        client.PostAsJsonAsync($"/api/transfers/{id}/surpluses", form, Ct);
+
+    public static Task<HttpResponseMessage> AddSurplusAsync(this HttpClient client, Guid id, Guid surplusId, AddSurplusRequest form) =>
+        client.PostAsJsonAsync($"/api/transfers/{id}/surpluses/{surplusId}/add", form, Ct);
+
+    public static Task<HttpResponseMessage> RejectSurplusAsync(this HttpClient client, Guid id, Guid surplusId, string? reason) =>
+        client.PostAsJsonAsync($"/api/transfers/{id}/surpluses/{surplusId}/reject", new RejectSurplusRequest(reason), Ct);
+
     public static Task<HttpResponseMessage> CancelTransferAsync(this HttpClient client, Guid id, string? reason) =>
         client.PostAsJsonAsync($"/api/transfers/{id}/cancel", new CancelTransferRequest(reason), Ct);
 }

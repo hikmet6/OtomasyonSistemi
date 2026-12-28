@@ -17,10 +17,10 @@ internal static class TransferRegistration
             "Transfer açar, iptal eder, toplanan malı rafa geri alır ve aracı yola çıkarır (gönderen lokasyonda İşlem erişimiyle)",
             [StartingRoles.BranchManager, StartingRoles.Warehouse]);
         Define(services, TransferPermissions.Receive, "Teslim al",
-            "Gelen transferin malını teslim alır (teslim alan lokasyonda İşlem erişimiyle)",
+            "Gelen transferin malını teslim alır, fazla gelen malı bildirir (teslim alan lokasyonda İşlem erişimiyle)",
             [StartingRoles.BranchManager, StartingRoles.Warehouse, StartingRoles.Sales]);
         Define(services, TransferPermissions.Resolve, "Farkı karara bağla",
-            "Yolda eksik kalan malı \"gönderende kalmış\" ya da \"kayıp\" diye yazar (gönderen lokasyonda İşlem erişimiyle)",
+            "Yolda eksik kalan malı \"gönderende kalmış\" ya da \"kayıp\" diye yazar; fazla gelen malı sevke ekler ya da reddeder (gönderen lokasyonda İşlem erişimiyle)",
             [StartingRoles.BranchManager]);
         return services;
     }

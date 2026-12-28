@@ -11,7 +11,7 @@ namespace Otomasyon.Web.Ui.Pages.Transfers;
 
 /// <summary>
 /// What a step's window closes with: the transfer as it now stands, whether the server had written it before, and the dispatch
-/// slip of "Araç çıktı".
+/// slip of "Araç çıktı" or "Sevke ekle".
 /// </summary>
 public sealed record TransferStepDone(TransferDetail Transfer, bool AlreadyPosted = false, DispatchSlipItem? Slip = null);
 
@@ -181,6 +181,11 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
         MudDialog.Close(DialogResult.Ok(done));
     }
 
+    /// <summary>The answer of a step that moves nothing, as the window closes with it.</summary>
+    protected static ApiResult<TransferStepDone> Done(ApiResult<TransferDetail> result) => result.Succeeded
+        ? ApiResult<TransferStepDone>.Success(new TransferStepDone(result.Value!))
+        : ApiResult<TransferStepDone>.Failed(result);
+
     /// <summary>A stock step's answer as the window closes with it.</summary>
     protected static ApiResult<TransferStepDone> Done(ApiResult<TransferOperationResult> result) => result.Succeeded
         ? ApiResult<TransferStepDone>.Success(new TransferStepDone(result.Value!.Transfer, result.Value.Operation.AlreadyPosted, result.Value.Slip))
@@ -193,10 +198,16 @@ public static class TransferSteps
     private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
 
     /// <summary>What the step wrote; null when the window was closed without it.</summary>
-    public static async Task<TransferStepDone?> ShowStepAsync<TDialog>(this IDialogService dialogs, string title, TransferDetail transfer)
+    public static async Task<TransferStepDone?> ShowStepAsync<TDialog>(
+        this IDialogService dialogs, string title, TransferDetail transfer, TransferSurplusInfo? surplus = null)
         where TDialog : IComponent
     {
         var parameters = new DialogParameters { ["Transfer"] = transfer };
+        if (surplus is not null)
+        {
+            parameters.Add("Surplus", surplus);
+        }
+
         var dialog = await dialogs.ShowAsync<TDialog>($"{title} · {transfer.Header.Code}", parameters, options);
         return await dialog.Result is { Canceled: false, Data: TransferStepDone done } ? done : null;
     }

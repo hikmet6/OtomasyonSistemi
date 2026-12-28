@@ -1,0 +1,55 @@
+@* Fazla mal of a transfer (T2-06, K18): each report with where it stands. The sender decides on an open one; the receiver reads
+   the slip of what was added, or why it was rejected. *@
+@if (Transfer.Surpluses.Count > 0)
+{
+    <MudText Typo="Typo.h6" Class="mb-1">Fazla mal</MudText>
+    @foreach (var surplus in Transfer.Surpluses)
+    {
+        <MudPaper @key="surplus.Id" Outlined="true" Class="pa-2 mb-2">
+            <MudChip T="string" Size="Size.Small" Color="@ColorOf(surplus.State)" Class="ml-0">@TransferTexts.SurplusState(surplus.State)</MudChip>
+            <SurplusGoods Surplus="surplus" />
+            @if (surplus.State != TransferSurplusState.Open)
+            {
+                <div>
+                    @TransferTexts.SurplusState(surplus.State): @(surplus.ResolvedAt is { } at ? OperationTexts.Time(at) : null) @surplus.ResolvedByName
+                    @if (surplus.SlipCode is { } slip)
+                    {
+                        <span> · </span><span class="doc-code">@slip</span>
+                    }
+                </div>
+            }
+            @if (surplus.Reason is { Length: > 0 } reason)
+            {
+                <div>Gerekçe: @reason</div>
+            }
+            @if (surplus.State == TransferSurplusState.Open && Transfer.CanResolve)
+            {
+                <div class="d-flex flex-wrap" style="gap: 8px">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="Disabled" OnClick="() => OnAdd.InvokeAsync(surplus)">@TransferTexts.AddSurplus</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="touch-target" StartIcon="@Icons.Material.Filled.Close" Disabled="Disabled" OnClick="() => OnReject.InvokeAsync(surplus)">@TransferTexts.RejectSurplus</MudButton>
+                </div>
+            }
+        </MudPaper>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public TransferDetail Transfer { get; set; } = null!;
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public EventCallback<TransferSurplusInfo> OnAdd { get; set; }
+
+    [Parameter]
+    public EventCallback<TransferSurplusInfo> OnReject { get; set; }
+
+    private static Color ColorOf(TransferSurplusState state) => state switch
+    {
+        TransferSurplusState.Open => Color.Warning,
+        TransferSurplusState.Added => Color.Success,
+        _ => Color.Default,
+    };
+}

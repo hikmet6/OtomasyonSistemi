@@ -39,6 +39,13 @@ public sealed class TransferClientTests(OtomasyonApiFactory factory) : IClassFix
         var came = await client.ReceiveAsync(id, lost.Value.Transfer.Arrival());
         Assert.Equal(TransferStatus.Received, came.Value!.Transfer.Header.Status);
 
+        var first = (await client.ReportSurplusAsync(id, new(StockOperationTestData.NewKey(), product.Id, 1))).Value!.Surpluses[0];
+        var second = (await client.ReportSurplusAsync(id, new(StockOperationTestData.NewKey(), product.Id, 1, Note: "Bir daha"))).Value!.Surpluses[0];
+        Assert.Equal(TransferSurplusState.Rejected, (await client.RejectSurplusAsync(id, second.Id, new("Bizden çıkmadı"))).Value!.Surpluses[0].State);
+        var added = await client.AddSurplusAsync(id, first.Id, new(StockOperationTestData.NewKey(), route.Source.Bin("A-02").Id));
+        Assert.Equal((TransferStatus.OnTheWay, true), (added.Value!.Transfer.Header.Status, added.Value.Slip is not null));
+        Assert.Equal(TransferStatus.Received, (await client.ReceiveAsync(id, added.Value.Transfer.Arrival())).Value!.Transfer.Header.Status);
+
         var other = (await client.OpenAsync(route.Form(new TransferProduct(product.Id, 1)))).Value!;
         Assert.Equal(TransferStatus.Cancelled, (await client.CancelAsync(other.Header.Id, new("Vazgeçildi"))).Value!.Header.Status);
 

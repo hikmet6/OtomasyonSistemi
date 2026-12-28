@@ -83,6 +83,15 @@ public interface ITransfersClient
     /// <summary>"Kayıp": goods on the way leave the stock.</summary>
     Task<ApiResult<TransferOperationResult>> LoseAsync(Guid id, LoseTransferRequest request);
 
+    /// <summary>"Fazla mal bildir": the receiver has goods nobody sent; nothing moves.</summary>
+    Task<ApiResult<TransferDetail>> ReportSurplusAsync(Guid id, ReportSurplusRequest request);
+
+    /// <summary>"Sevke ekle": the reported goods leave the sender with a slip of their own.</summary>
+    Task<ApiResult<TransferOperationResult>> AddSurplusAsync(Guid id, Guid surplusId, AddSurplusRequest request);
+
+    /// <summary>"Reddet": the reported goods are not the sender's; the same reason sent again is answered as done.</summary>
+    Task<ApiResult<TransferDetail>> RejectSurplusAsync(Guid id, Guid surplusId, RejectSurplusRequest request);
+
     /// <summary>Cancelled again with the same reason after a lost answer it changes nothing, so it has no key.</summary>
     Task<ApiResult<TransferDetail>> CancelAsync(Guid id, CancelTransferRequest request);
 }

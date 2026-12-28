@@ -8,9 +8,9 @@
 @inject LiveUpdates Live
 @implements IDisposable
 
-@* A transfer (T2-06, K9-K13b, K17): its products with what was asked for, picked, sent, taken over and is still on the way. The
+@* A transfer (T2-06, K9-K13b, K17, K18): its products with what was asked for, picked, sent, taken over and is still on the way. The
    sender opens the pick list, takes goods back to a shelf, sends the vehicle and cancels; the receiver takes the goods over;
-   what did not arrive is decided on by the sender. "Hareketler" says what became of the goods.
+   what did not arrive is decided on by the sender, and so is what the receiver reports to be too much. "Hareketler" says what became of the goods.
    Each step has its own window, which keeps a request whose answer was lost (TransferStepDialog). *@
 <PageTitle>Transfer @detail?.Header.Code</PageTitle>
 
@@ -49,6 +49,10 @@
         {
             <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Undo" Disabled="busy" OnClick="KeepAsync">@TransferTexts.Keep</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="touch-target" StartIcon="@Icons.Material.Filled.ReportProblem" Disabled="busy" OnClick="LoseAsync">@TransferTexts.Lose</MudButton>
+        }
+        @if (TransferScreen.MayReport(shown))
+        {
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.AddBox" Disabled="busy" OnClick="ReportSurplusAsync">@TransferTexts.ReportSurplus</MudButton>
         }
         @if (shown is { CanSend: true, Header.Status: TransferStatus.Preparing })
         {
@@ -132,8 +136,7 @@
             <MudTd DataLabel="İstenen"><div class="cell-value">@SearchNames.Number(context.Quantity) @context.BaseUnitName</div></MudTd>
             @if (picked)
             {
-                @* What left was picked too, though it lies in Gidecekler no more. *@
-                <MudTd DataLabel="Toplanan">@SearchNames.Number((context.InOutgoing ?? 0) + context.Sent)</MudTd>
+                <MudTd DataLabel="Toplanan">@SearchNames.Number(TransferScreen.Picked(context))</MudTd>
             }
             <MudTd DataLabel="Gönderilen">@SearchNames.Number(context.Sent)</MudTd>
             <MudTd DataLabel="Teslim alınan">@SearchNames.Number(context.Received)</MudTd>
@@ -149,6 +152,7 @@
         </RowTemplate>
     </MudTable>
 
+    <TransferSurplusList Transfer="shown" Disabled="busy" OnAdd="AddSurplusAsync" OnReject="RejectSurplusAsync" />
     <TransferStepList Steps="shown.Steps" />
 
     @* The one step that brings the transfer on stands alone at the bottom, wide on a phone. *@
@@ -257,11 +261,17 @@
 
     private Task LoseAsync() => StepAsync<LoseTransferDialog>(TransferTexts.Lose, "Mal kayıp yazıldı");
 
+    private Task ReportSurplusAsync() => StepAsync<ReportSurplusDialog>(TransferTexts.ReportSurplus, "Fazla mal gönderene bildirildi");
+
+    private Task AddSurplusAsync(TransferSurplusInfo surplus) => StepAsync<AddSurplusDialog>(TransferTexts.AddSurplus, "Mal sevke eklendi; yolda", surplus);
+
+    private Task RejectSurplusAsync(TransferSurplusInfo surplus) => StepAsync<RejectSurplusDialog>(TransferTexts.RejectSurplus, "Fazla mal bildirimi reddedildi", surplus);
+
     /// <summary>
     /// A step's window over the transfer as it is now: read first, so that what a request given up after a lost answer may have
     /// written is seen before the next one is typed.
     /// </summary>
-    private async Task StepAsync<TDialog>(string title, string done) where TDialog : IComponent
+    private async Task StepAsync<TDialog>(string title, string done, TransferSurplusInfo? surplus = null) where TDialog : IComponent
     {
         if (busy)
         {
@@ -284,7 +294,7 @@
         }
 
         Show(read.Value!);
-        var written = await Dialogs.ShowStepAsync<TDialog>(title, read.Value!);
+        var written = await Dialogs.ShowStepAsync<TDialog>(title, read.Value!, surplus);
         if (Left(asked))
         {
             return;

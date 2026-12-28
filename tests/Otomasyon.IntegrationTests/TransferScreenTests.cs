@@ -36,7 +36,8 @@ public sealed class TransferScreenTests
     private static readonly Guid Open = Guid.NewGuid();
     private static readonly BinInfo Shelf = new(Guid.NewGuid(), Source, "DEPO", BinKind.Shelf, "AA01", null, true, true);
 
-    private static readonly string[] Steps = ["Toplama listesi aç", "Rafa geri al", "Araç çıktı", "Transferi iptal et", "Teslim al", "Gönderende kalmış", "Kayıp yaz"];
+    private static readonly string[] Steps = ["Toplama listesi aç", "Rafa geri al", "Araç çıktı", "Transferi iptal et", "Teslim al", "Gönderende kalmış", "Kayıp yaz",
+        "Fazla mal bildir", "Sevke ekle", "Reddet"];
 
     /// <summary>A transfer of ten bearings and four tins; seven bearings (two of them opened) are picked.</summary>
     private static TransferDetail Picked() => Of(TransferStatus.Preparing, outgoing: 1, sent: 0, received: 0);
@@ -69,9 +70,10 @@ public sealed class TransferScreenTests
     [InlineData(TransferStatus.Preparing, true, false, true, "Rafa geri al,Araç çıktı,Transferi iptal et")]
     [InlineData(TransferStatus.Preparing, false, true, true, "Toplama listesi aç")]
     [InlineData(TransferStatus.Preparing, false, false, true, "")]
-    [InlineData(TransferStatus.OnTheWay, true, true, true, "Teslim al")]
+    [InlineData(TransferStatus.OnTheWay, true, true, true, "Teslim al,Fazla mal bildir")]
     [InlineData(TransferStatus.OnTheWay, true, true, false, "")]
-    [InlineData(TransferStatus.Received, true, true, true, "")]
+    [InlineData(TransferStatus.Received, true, true, true, "Fazla mal bildir")]
+    [InlineData(TransferStatus.Received, true, true, false, "")]
     [InlineData(TransferStatus.Cancelled, true, true, true, "")]
     public async Task Each_side_is_offered_its_own_steps(TransferStatus status, bool sends, bool picks, bool receives, string offered)
     {
@@ -87,9 +89,9 @@ public sealed class TransferScreenTests
     /// <summary>K17: the sender decides on what is on the way, whoever takes goods over; once nothing is, there is nothing to decide.</summary>
     [Theory]
     [InlineData(TransferStatus.OnTheWay, true, false, "Gönderende kalmış,Kayıp yaz")]
-    [InlineData(TransferStatus.OnTheWay, true, true, "Teslim al,Gönderende kalmış,Kayıp yaz")]
-    [InlineData(TransferStatus.OnTheWay, false, true, "Teslim al")]
-    [InlineData(TransferStatus.Received, true, true, "")]
+    [InlineData(TransferStatus.OnTheWay, true, true, "Teslim al,Gönderende kalmış,Kayıp yaz,Fazla mal bildir")]
+    [InlineData(TransferStatus.OnTheWay, false, true, "Teslim al,Fazla mal bildir")]
+    [InlineData(TransferStatus.Received, true, false, "")]
     public async Task Who_may_decide_is_offered_the_decisions(TransferStatus status, bool resolves, bool receives, string offered)
     {
         await using var shop = new Shop();
@@ -168,6 +170,94 @@ public sealed class TransferScreenTests
         html = await shop.HtmlAsync();
         Assert.All(["Gönderende kalan", "Kayıp", TransferTexts.NothingArrived], text => Assert.DoesNotContain(text, html, StringComparison.Ordinal));
     }
+
+    /// <summary>K18: an open report waits for the sender, on a closed transfer too; one that was decided on says how, to both.</summary>
+    [Theory]
+    [InlineData(TransferSurplusState.Open, true, "Sevke ekle,Reddet")]
+    [InlineData(TransferSurplusState.Open, false, "")]
+    [InlineData(TransferSurplusState.Added, true, "")]
+    [InlineData(TransferSurplusState.Rejected, true, "")]
+    public async Task A_report_of_surplus_goods_stands_with_its_state(TransferSurplusState state, bool resolves, string offered)
+    {
+        await using var shop = new Shop();
+        shop.Now = Of(TransferStatus.Received, outgoing: 0, sent: 1, received: 1) with
+        {
+            CanReceive = false,
+            CanResolve = resolves,
+            Surpluses = [Surplus(state) with { Reason = state == TransferSurplusState.Rejected ? "Bizden çıkmadı" : null, SlipCode = state == TransferSurplusState.Added ? "SF-000002" : null }],
+        };
+        await shop.OpenAsync();
+        var html = System.Net.WebUtility.HtmlDecode(await shop.HtmlAsync());
+
+        Assert.Equal(offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal), Steps.Where(s => shop.Screen.Buttons(s).Count > 0).Order(StringComparer.Ordinal));
+        Assert.All(["Fazla mal", "2 Kutu", "LGMT 2", "Kutuda fazlaydı", TransferTexts.SurplusState(state)], text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.Equal((state == TransferSurplusState.Rejected, state == TransferSurplusState.Added),
+            (html.Contains("Gerekçe: Bizden çıkmadı", StringComparison.Ordinal), html.Contains("SF-000002", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Surplus_goods_are_reported_by_product_and_quantity_without_the_senders_stock()
+    {
+        await using var shop = new Shop { Now = Of(TransferStatus.Received, outgoing: 0, sent: 1, received: 1) };
+        await shop.OpenAsync();
+        await shop.WindowOfAsync("Fazla mal bildir");
+        Assert.Null(Assert.Single(shop.Screen.Parts<ProductPicker>()).BranchId); // no stock is shown (K15)
+        await shop.AddAsync(Grease);
+        Assert.True(shop.Screen.Button("Fazla mal bildir", first: false).Disabled);
+        await shop.Screen.TypeAsync("Fazla miktar", "2");
+        await shop.Screen.TypeAsync("Not (isteğe bağlı)", " Kutuda fazlaydı ");
+        await shop.ConfirmAsync("Fazla mal bildir");
+
+        var sent = Assert.IsType<ReportSurplusRequest>(Assert.Single(shop.Sent));
+        Assert.Equal((Grease, 2m, "Kutuda fazlaydı"), (sent.ProductId, sent.Quantity, sent.Note));
+        Assert.Equal(["Fazla mal gönderene bildirildi."], shop.Said);
+    }
+
+    /// <summary>K18, T2-03: goods allocated to orders are asked about; the confirmed request is the refused one with the flag.</summary>
+    [Fact]
+    public async Task Surplus_goods_allocated_to_orders_leave_only_after_a_confirmation()
+    {
+        await using var shop = new Shop(TransferPermissions.View, TransferPermissions.Resolve, InventoryPermissions.AllocationOverride);
+        shop.Now = Of(TransferStatus.Received, outgoing: 0, sent: 1, received: 1) with { CanResolve = true, Surpluses = [Surplus(TransferSurplusState.Open)] };
+        await shop.OpenAsync();
+        await shop.WindowOfAsync("Sevke ekle");
+        await shop.BinAsync(Shelf);
+        shop.Answer = new ApiResult { Errors = ["Bu üründen 4 siparişlere tahsisli."], Orders = [new AllocatedOrder(Guid.NewGuid(), "SP-000009", 4)] };
+        await shop.ConfirmAsync("Sevke ekle");
+        Assert.Contains("SP-000009", await shop.WindowAsync(), StringComparison.Ordinal);
+
+        shop.Answer = null;
+        var asking = shop.Screen.ClickAsync("Tahsisi aşarak devam et");
+        await shop.UntilAsync(() => shop.Screen.Buttons("Tahsisi aş").Count == 1);
+        await shop.Screen.ClickAsync("Tahsisi aş");
+        await asking;
+
+        Assert.Equal([(Shelf.Id, false), (Shelf.Id, true)], shop.Sent.Cast<AddSurplusRequest>().Select(s => (s.FromBinId!.Value, s.OverrideAllocation)));
+        Assert.Equal(["Mal sevke eklendi; yolda."], shop.Said);
+    }
+
+    [Fact]
+    public async Task A_report_is_rejected_with_a_reason()
+    {
+        await using var shop = new Shop();
+        shop.Now = OnTheWay() with { CanResolve = true, Surpluses = [Surplus(TransferSurplusState.Open)] };
+        await shop.OpenAsync();
+        await shop.WindowOfAsync("Reddet");
+        Assert.True(shop.Screen.Button("Reddet", first: false).Disabled);
+        await shop.Screen.TypeAsync("Gerekçe", " Bizden çıkmadı ");
+        await shop.ConfirmAsync("Reddet");
+
+        Assert.Equal("Bizden çıkmadı", Assert.IsType<RejectSurplusRequest>(Assert.Single(shop.Sent)).Reason);
+    }
+
+    /// <summary>Surplus goods were never picked, so "Toplanan" does not count them.</summary>
+    [Fact]
+    public void What_was_picked_leaves_out_what_was_added_afterwards() =>
+        Assert.Equal(7m, TransferScreen.Picked(OnTheWay().Lines[0] with { Sent = 9, Added = 2 }));
+
+    private static TransferSurplusInfo Surplus(TransferSurplusState state) => new(
+        Guid.NewGuid(), Grease, "GRS-1", "LGMT 2", "Kutu", 2, "Kutuda fazlaydı", DateTimeOffset.UnixEpoch, "Veli", state,
+        state == TransferSurplusState.Open ? null : DateTimeOffset.UnixEpoch, state == TransferSurplusState.Open ? null : "Ayşe", null, null);
 
     /// <summary>S31, K15: a slip stands on the page with its number and its print page, for the receiver as for the sender.</summary>
     [Theory]
@@ -482,7 +572,8 @@ public sealed class TransferScreenTests
         Assert.Single(shop.Sent);
     }
 
-    public static TheoryData<string, int?, bool> LostSteps => Lost("Araç çıktı", "Teslim al", "Rafa geri al", "Transferi iptal et", "Gönderende kalmış", "Kayıp yaz");
+    public static TheoryData<string, int?, bool> LostSteps => Lost("Araç çıktı", "Teslim al", "Rafa geri al", "Transferi iptal et", "Gönderende kalmış", "Kayıp yaz",
+        "Fazla mal bildir", "Sevke ekle", "Reddet");
 
     private static TheoryData<string, int?, bool> Lost(params string[] steps) => new(
         from step in steps
@@ -494,7 +585,7 @@ public sealed class TransferScreenTests
     public static TheoryData<string, int?, bool> OnceSteps => Lost("Araç çıktı", "Transferi iptal et");
 
     /// <summary>Goods can come, or go back, any number of times: the figures do not say whose step they show.</summary>
-    public static TheoryData<string, int?, bool> RepeatedSteps => Lost("Teslim al", "Rafa geri al", "Gönderende kalmış", "Kayıp yaz");
+    public static TheoryData<string, int?, bool> RepeatedSteps => Lost("Teslim al", "Rafa geri al", "Gönderende kalmış", "Kayıp yaz", "Sevke ekle");
 
     /// <summary>The server wrote the step and its answer was lost: the transfer read live shows it, before the loss or after it.</summary>
     [Theory]
@@ -861,7 +952,7 @@ public sealed class TransferScreenTests
         : new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
 
     /// <summary>The transfer after another device's step: one opened bearing more was picked, or came.</summary>
-    private static TransferDetail Elsewhere(string step, TransferDetail now) => step is "Teslim al" or "Gönderende kalmış" or "Kayıp yaz"
+    private static TransferDetail Elsewhere(string step, TransferDetail now) => step is not ("Araç çıktı" or "Rafa geri al" or "Transferi iptal et")
         ? now with { Goods = [now.Goods[0], now.Goods[1] with { Received = 1, OnTheWay = 1 }] }
         : now with
         {
@@ -966,9 +1057,9 @@ public sealed class TransferScreenTests
         {
             Now = step switch
             {
-                "Teslim al" or "Gönderende kalmış" or "Kayıp yaz" => OnTheWay() with { CanResolve = true },
+                "Araç çıktı" or "Rafa geri al" => Picked(),
                 "Transferi iptal et" => Of(TransferStatus.Preparing, outgoing: 0, sent: 0, received: 0),
-                _ => Picked(),
+                _ => OnTheWay() with { CanResolve = true, Surpluses = [Surplus(TransferSurplusState.Open)] },
             };
             Now = Now with { Goods = [.. Now.Goods.Select(g => g with { BaseUnitAllowsFraction = Fractions })] };
             await OpenAsync();
@@ -991,6 +1082,19 @@ public sealed class TransferScreenTests
                     await Screen.TypeAsync("Gerekçe", "Yolda düşmüş");
                     await Screen.TypeAsync("Kayıp (", "3");
                     return Now with { Lines = [Now.Lines[0] with { Lost = 3, OnTheWay = 4 }, Now.Lines[1]], Goods = [Now.Goods[0] with { OnTheWay = 2 }, Now.Goods[1]] };
+                case "Fazla mal bildir":
+                    await AddAsync(Bearing);
+                    await Screen.TypeAsync("Fazla miktar", "3");
+                    return Now with { Surpluses = [Surplus(TransferSurplusState.Open), .. Now.Surpluses] };
+                case "Sevke ekle":
+                    return Now with
+                    {
+                        Surpluses = [Now.Surpluses[0] with { State = TransferSurplusState.Added }],
+                        Goods = [Now.Goods[0] with { Sent = 7, OnTheWay = 7 }, Now.Goods[1]],
+                    };
+                case "Reddet":
+                    await Screen.TypeAsync("Gerekçe", "Bizden çıkmadı");
+                    return Now with { Surpluses = [Now.Surpluses[0] with { State = TransferSurplusState.Rejected, Reason = "Bizden çıkmadı" }] };
                 case "Rafa geri al":
                     await BinAsync(Shelf);
                     await Screen.TypeAsync("Geri", "2");
@@ -1081,7 +1185,8 @@ public sealed class TransferScreenTests
 
             Sent.Add(args[^1]!);
             await Gate;
-            var plain = name is nameof(ITransfersClient.OpenAsync) or nameof(ITransfersClient.CancelAsync);
+            var plain = name is nameof(ITransfersClient.OpenAsync) or nameof(ITransfersClient.CancelAsync) or nameof(ITransfersClient.ReportSurplusAsync)
+                or nameof(ITransfersClient.RejectSurplusAsync);
             if (Answer is { } refused)
             {
                 return plain ? ApiResult<TransferDetail>.Failed(refused) : ApiResult<TransferOperationResult>.Failed(refused);

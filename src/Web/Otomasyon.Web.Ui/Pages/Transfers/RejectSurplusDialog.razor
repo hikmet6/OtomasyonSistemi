@@ -1,0 +1,30 @@
+@inherits TransferStepDialog<RejectSurplusRequest>
+
+@* Reddet (T2-06, K18): the reported goods did not come from here. The receiver reads the reason; no stock changes. *@
+<MudDialog>
+    <DialogContent>
+        <SurplusGoods Surplus="Surplus" />
+        <MudText Typo="Typo.body2" Class="mb-2">Stok değişmez; @Transfer.Header.TargetBranchCode gerekçeyi görür. Bu karar geri alınamaz.</MudText>
+        <DecisionReason @bind-Value="reason" Error="@OperationTexts.FieldError(Failure, "reason")" Disabled="Held" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" ShownElsewhere="DecisionReason.Field" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Error" Variant="Variant.Filled" Disabled="@(Busy || string.IsNullOrWhiteSpace(reason))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.RejectSurplus)</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private string? reason;
+
+    [Parameter, EditorRequired]
+    public TransferSurplusInfo Surplus { get; set; } = null!;
+
+    protected override string Step => TransferTexts.RejectSurplus;
+
+    // Without a key, like a cancelling: the server takes the same reason of the same user again as done.
+    protected override RejectSurplusRequest? Compose(string key) => string.IsNullOrWhiteSpace(reason) ? null : new RejectSurplusRequest(reason.Trim());
+
+    protected override async Task<ApiResult<TransferStepDone>> SendAsync(RejectSurplusRequest request) =>
+        Done(await Transfers.RejectSurplusAsync(Transfer.Header.Id, Surplus.Id, request));
+}

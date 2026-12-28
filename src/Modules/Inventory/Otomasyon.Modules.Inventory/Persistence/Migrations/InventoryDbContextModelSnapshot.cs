@@ -1957,6 +1957,63 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.TransferSurplus", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("MovementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("ResolveReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ResolvedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("State")
+                        .HasColumnType("tinyint");
+
+                    b.Property<Guid>("TransferId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id")
+                        .HasName("PK_TransferSurpluses");
+
+                    b.HasIndex("MovementId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_TransferSurpluses_MovementId")
+                        .HasFilter("[MovementId] IS NOT NULL");
+
+                    b.HasIndex("TransferId", "State");
+
+                    b.ToTable("TransferSurpluses", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_TransferSurpluses_Quantity", "[Quantity] > 0");
+                        });
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.BatchCostCorrection", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Inventory.Persistence.Batch", null)
@@ -2254,6 +2311,20 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.TransferLine", b =>
                 {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Transfer", null)
+                        .WithMany()
+                        .HasForeignKey("TransferId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.TransferSurplus", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.StockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("MovementId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Otomasyon.Modules.Inventory.Persistence.Transfer", null)
                         .WithMany()
                         .HasForeignKey("TransferId")
