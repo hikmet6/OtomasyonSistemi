@@ -18,10 +18,13 @@ internal sealed record TransferOutcome(TransferDetail? Value, OperationProblem? 
 {
     public StockOperationResult? Operation { get; init; }
 
+    /// <summary>The dispatch slip of "Araç çıktı".</summary>
+    public DispatchSlipItem? Slip { get; init; }
+
     public static implicit operator TransferOutcome(OperationProblem problem) => new(null, problem);
 
     public IResult ToHttp() => Problem is { } problem ? problem.ToHttp()
-        : Operation is { } operation ? Results.Ok(new TransferOperationResult(Value!, operation))
+        : Operation is { } operation ? Results.Ok(new TransferOperationResult(Value!, operation) { Slip = Slip })
         : Created ? Results.Created($"/api/transfers/{Value!.Header.Id}", Value)
         : Results.Ok(Value);
 }
@@ -69,6 +72,8 @@ internal sealed partial class TransferService(
     public const string NothingOnTheWayMessage = "Bu transferin yolda malı yok.";
 
     public const string NoReceiveMessage = "Bu lokasyonda transfer teslim alma yetkiniz yok.";
+
+    public const string SlipNotFoundMessage = "Sevk fişi bulunamadı.";
 
     private const string BranchNotFoundMessage = "Lokasyon bulunamadı.";
 

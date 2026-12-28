@@ -16,7 +16,7 @@ internal sealed partial class TransferService
 
     /// <summary>
     /// Araç çıktı (K12): all of the transfer's goods in Gidecekler go to the sender's Yoldaki, the transfer is on the way and
-    /// its open pick list closes, together. The form names what the screen showed (K8); when Gidecekler holds less, or
+    /// its open pick list closes, and the vehicle's dispatch slip gets its number (S31), together. The form names what the screen showed (K8); when Gidecekler holds less, or
     /// anything is left there, nothing is written.
     /// </summary>
     public Task<TransferOutcome> DispatchAsync(Guid id, DispatchTransferRequest request, CancellationToken cancellationToken) =>
@@ -51,10 +51,11 @@ internal sealed partial class TransferService
                 To: new StockTarget(onTheWay, Document: document)))],
             request.IdempotencyKey,
             Document: document,
-            NewDocument: new PostingDocumentHeader((context, ct) => LeaveAsync(context, document, ct)));
-        return await PostStepAsync(
+            NewDocument: new PostingDocumentHeader((context, ct) => LeaveAsync(context, document, ct)) { FinishAsync = WriteSlip(transfer) });
+        var outcome = await PostStepAsync(
             id, posting, cancellationToken,
             failure => failure.Code == PostingFailureCode.InsufficientStock ? Conflict(OutgoingChangedMessage) : null);
+        return outcome.Operation is { } written ? outcome with { Slip = await SlipOfAsync(written.MovementId, cancellationToken) } : outcome;
     }
 
     /// <summary>The document step of "Araç çıktı" (K7): the header, which is the lock, then the pick list, then what is left in Gidecekler.</summary>

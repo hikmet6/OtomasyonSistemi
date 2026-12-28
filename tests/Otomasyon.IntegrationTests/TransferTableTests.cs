@@ -27,6 +27,9 @@ public sealed class TransferTableTests(OtomasyonApiFactory factory) : IClassFixt
     private static TransferLine Line(Transfer transfer, Guid product, int no = 1, decimal quantity = 1) =>
         new() { Id = Guid.CreateVersion7(), TransferId = transfer.Id, LineNo = no, ProductId = product, Quantity = quantity };
 
+    private static TransferDispatchSlip Slip(string code, Transfer transfer, Guid movement) =>
+        new() { Id = Guid.CreateVersion7(), CompanyId = Company, Code = code, TransferId = transfer.Id, MovementId = movement };
+
     private async Task<string?> SaveAsync(params object[] rows)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -62,8 +65,55 @@ public sealed class TransferTableTests(OtomasyonApiFactory factory) : IClassFixt
             [("Preparing", 1), ("OnTheWay", 2), ("Received", 3), ("Cancelled", 4)],
             Enum.GetValues<TransferStatus>().Select(s => (s.ToString(), (int)s)));
         Assert.Equal(1, await ReportingModuleTests.ScalarAsync(factory, "SELECT COUNT(*) FROM sys.sequences WHERE name = 'TransferCodes' AND is_cached = 0"));
+        Assert.Equal(1, await ReportingModuleTests.ScalarAsync(factory, "SELECT COUNT(*) FROM sys.sequences WHERE name = 'DispatchSlipCodes' AND is_cached = 0"));
         await using var scope = factory.Services.CreateAsyncScope();
-        Assert.Equal("TR-000001", await scope.ServiceProvider.GetRequiredService<InventoryDbContext>().NextTransferCodeAsync(Ct));
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        Assert.Equal(("TR-000001", "SF-000001"), (await db.NextTransferCodeAsync(Ct), await db.NextDispatchSlipCodeAsync(Ct)));
+    }
+
+    [Fact]
+    public async Task A_movement_has_one_dispatch_slip_and_a_slip_is_never_changed_or_deleted()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var product = await route.Source.BearingAsync();
+        var (first, second) = (await route.Source.ReceiveAsync(product.Id, "A-01", 1), await route.Source.ReceiveAsync(product.Id, "A-01", 1));
+        var transfer = Row("TR-900011");
+        Assert.Null(await SaveAsync(transfer, Slip("SF-900001", transfer, first.MovementId)));
+
+        Assert.Contains(TransferModel.SlipMovementIndex, await SaveAsync(Slip("SF-900002", transfer, first.MovementId)), StringComparison.Ordinal);
+        Assert.Contains(TransferModel.SlipCodeIndex, await SaveAsync(Slip("SF-900001", transfer, second.MovementId)), StringComparison.Ordinal);
+        await route.Source.InventoryAsync(async db =>
+        {
+            var update = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync($"UPDATE inventory.TransferDispatchSlips SET Code = 'x' WHERE TransferId = {transfer.Id}", Ct));
+            var delete = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync($"DELETE FROM inventory.TransferDispatchSlips WHERE TransferId = {transfer.Id}", Ct));
+            Assert.Equal((50001, 50001), (update.Number, delete.Number));
+            (await db.TransferDispatchSlips.SingleAsync(s => s.TransferId == transfer.Id, Ct)).Code = "x";
+            return await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Ct));
+        });
+    }
+
+    /// <summary>Transfers that left before the slips stay without one; once a slip is written its number is not given up again.</summary>
+    [Fact]
+    public async Task The_slips_come_to_transfers_that_have_left_and_go_back_only_while_none_is_written()
+    {
+        await using var own = new OtomasyonApiFactory();
+        var route = await TransferRoute.CreateAsync(own);
+        var product = await route.Source.BearingAsync();
+        route = route.For(await route.OpenedAsync(new TransferProduct(product.Id, 2)));
+        await route.OnTheWayAsync(product.Id, 1);
+
+        await MigrateAsync(own, "_AddTransfers");
+        Assert.Equal(0, await SlipTablesAsync());
+        await MigrateAsync(own, null);
+        Assert.Equal((1, 0), (await SlipTablesAsync(), await route.Source.InventoryAsync(db => db.TransferDispatchSlips.CountAsync(Ct))));
+
+        await route.PickedAsync(product.Id, 1, receive: true);
+        await route.Source.Admin.DispatchedAsync(route.Document.Id);
+        var refused = await Assert.ThrowsAsync<SqlException>(() => MigrateAsync(own, "_AddTransfers"));
+
+        Assert.Equal((50005, 1), (refused.Number, await SlipTablesAsync()));
+
+        Task<int> SlipTablesAsync() => ReportingModuleTests.ScalarAsync(own, "SELECT COUNT(*) FROM sys.tables WHERE name = 'TransferDispatchSlips'");
     }
 
     [Fact]

@@ -439,6 +439,11 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
                 throw new InvalidOperationException("A delivery slip cannot be changed or deleted; undoing its movement marks it cancelled.");
             }
 
+            if (entry.Entity is TransferDispatchSlip && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new InvalidOperationException("A dispatch slip cannot be changed or deleted; it went with the vehicle.");
+            }
+
             if (entry.Entity is SalePriceCorrection && entry.State is EntityState.Modified or EntityState.Deleted)
             {
                 throw new InvalidOperationException("A sale price correction cannot be changed or deleted; write a new one instead.");

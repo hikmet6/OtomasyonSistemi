@@ -18,9 +18,21 @@ internal static class TransferModel
     /// <summary>The transfer code numbers (<c>TR-000001</c>).</summary>
     public const string CodeSequence = "TransferCodes";
 
+    /// <summary>One slip code per company.</summary>
+    public const string SlipCodeIndex = "IX_TransferDispatchSlips_CompanyId_Code";
+
+    /// <summary>One slip per movement: a repeated or doubled "Araç çıktı" never writes a second.</summary>
+    public const string SlipMovementIndex = "IX_TransferDispatchSlips_MovementId";
+
+    /// <summary>The dispatch slip numbers (<c>SF-000001</c>).</summary>
+    public const string SlipCodeSequence = "DispatchSlipCodes";
+
+    public const string SlipsTrigger = "TR_TransferDispatchSlips_Immutable";
+
     public static void Configure(ModelBuilder builder)
     {
         builder.HasSequence<long>(CodeSequence, InventoryDbContext.Schema).StartsAt(1).IncrementsBy(1);
+        builder.HasSequence<long>(SlipCodeSequence, InventoryDbContext.Schema).StartsAt(1).IncrementsBy(1);
 
         builder.Entity<Transfer>(transfer =>
         {
@@ -46,16 +58,34 @@ internal static class TransferModel
             line.HasOne<Transfer>().WithMany().HasForeignKey(l => l.TransferId).OnDelete(DeleteBehavior.Restrict);
             line.HasIndex(l => new { l.TransferId, l.ProductId }).IsUnique().HasDatabaseName(LineProductIndex);
         });
+
+        builder.Entity<TransferDispatchSlip>(slip =>
+        {
+            slip.ToTable("TransferDispatchSlips", t => t.HasTrigger(SlipsTrigger));
+            slip.HasKey(s => s.Id);
+            slip.Property(s => s.Id).ValueGeneratedNever();
+            slip.Property(s => s.Code).HasMaxLength(TransferRules.CodeLength).IsRequired();
+            slip.HasOne<Transfer>().WithMany().HasForeignKey(s => s.TransferId).OnDelete(DeleteBehavior.Restrict);
+            slip.HasOne<StockMovement>().WithMany().HasForeignKey(s => s.MovementId).OnDelete(DeleteBehavior.Restrict);
+            slip.HasIndex(s => new { s.CompanyId, s.Code }).IsUnique().HasDatabaseName(SlipCodeIndex);
+            slip.HasIndex(s => s.MovementId).IsUnique().HasDatabaseName(SlipMovementIndex);
+        });
     }
 
     /// <summary>The next transfer number (<c>TR-000001</c>), like the other codes.</summary>
     public static async Task<string> NextTransferCodeAsync(this InventoryDbContext db, CancellationToken cancellationToken) =>
         TransferRules.CodeFor(await db.NextValueAsync(CodeSequence, cancellationToken));
 
+    /// <summary>The next dispatch slip number (<c>SF-000001</c>). An attempt that fails after it leaves a gap: the slip is no legal document.</summary>
+    public static async Task<string> NextDispatchSlipCodeAsync(this InventoryDbContext db, CancellationToken cancellationToken) =>
+        TransferRules.SlipCodeFor(await db.NextValueAsync(SlipCodeSequence, cancellationToken));
+
     extension(InventoryDbContext db)
     {
         public DbSet<Transfer> Transfers => db.Set<Transfer>();
 
         public DbSet<TransferLine> TransferLines => db.Set<TransferLine>();
+
+        public DbSet<TransferDispatchSlip> TransferDispatchSlips => db.Set<TransferDispatchSlip>();
     }
 }

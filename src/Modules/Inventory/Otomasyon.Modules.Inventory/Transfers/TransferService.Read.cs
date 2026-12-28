@@ -165,6 +165,7 @@ internal sealed partial class TransferService
                     Moved(MovementKind.TransferReceipt, l.ProductId, g.ConditionId),
                     There(BinKind.InTransit, l.ProductId, g.ConditionId)))
                 .OrderBy(g => g.ConditionName, StringComparer.Ordinal))],
+            Slips = await SlipsAsync(id, cancellationToken),
             CanSend = operatesSource && await operations.MayAsync(TransferPermissions.Create),
             CanPick = operatesSource && await operations.MayAsync(PickListPermissions.Execute),
             CanReceive = await access.CanOperateAsync(transfer.TargetBranchId, cancellationToken) && await operations.MayAsync(TransferPermissions.Receive),

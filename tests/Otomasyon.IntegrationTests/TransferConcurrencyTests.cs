@@ -97,6 +97,7 @@ public sealed class TransferConcurrencyTests(OtomasyonApiFactory factory) : ICla
     [Fact]
     public async Task Two_vehicles_do_not_take_the_same_goods()
     {
+        var slips = new List<string>();
         var shared = await TransferRoute.CreateAsync(factory);
         for (var round = 0; round < Rounds; round++)
         {
@@ -109,7 +110,12 @@ public sealed class TransferConcurrencyTests(OtomasyonApiFactory factory) : ICla
 
             Assert.Equal(1, await SucceededAsync(responses));
             Assert.Equal((0m, 4m), (await route.AtSourceAsync(product, BinKind.Outgoing), await route.AtSourceAsync(product, BinKind.InTransit)));
+            slips.Add(Assert.Single((await route.ReadAsync()).Slips).Code);
         }
+
+        // One slip each, and the vehicle that did not leave used up no number: the series has no gap.
+        var numbers = slips.Select(c => int.Parse(c[3..], System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        Assert.Equal(Enumerable.Range(numbers[0], Rounds), numbers);
     }
 
     /// <summary>Two people take over different products at once: each sees the other's under the header's lock, so the last one closes the transfer.</summary>

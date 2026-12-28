@@ -19,6 +19,9 @@ internal sealed class HttpTransfersClient(HttpClient http) : ITransfersClient
 
     public Task<ApiResult<TransferDetail>> GetAsync(Guid id) => api.GetAsync<TransferDetail>($"api/transfers/{id}", notFound: "Transfer bulunamadı.");
 
+    public Task<ApiResult<DispatchSlip>> GetSlipAsync(Guid id, Guid slipId) =>
+        api.GetAsync<DispatchSlip>($"api/transfers/{id}/slips/{slipId}", notFound: "Sevk fişi bulunamadı.");
+
     public Task<ApiResult<TransferOperationResult>> ReturnAsync(Guid id, ReturnTransferRequest request) =>
         api.SendAsync<TransferOperationResult>(HttpMethod.Post, $"api/transfers/{id}/return", request);
 

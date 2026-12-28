@@ -51,6 +51,30 @@ internal sealed class Transfer : IAuditable
     public Guid? UpdatedBy { get; set; }
 }
 
+/// <summary>
+/// A dispatch slip (Sevk fişi, T2-06 K5, owner answer S31): the numbered paper that goes with the vehicle, one for every
+/// "Araç çıktı"; the transfer keeps its own number. A thin record over that movement: what left is the ledger's. Only added,
+/// never changed.
+/// </summary>
+internal sealed class TransferDispatchSlip
+{
+    public Guid Id { get; set; }
+
+    public Guid CompanyId { get; set; }
+
+    /// <summary><c>SF-000001</c>; one series for every location, from the <c>DispatchSlipCodes</c> sequence.</summary>
+    public string Code { get; set; } = string.Empty;
+
+    public Guid TransferId { get; set; }
+
+    /// <summary>The movement of "Araç çıktı"; each has exactly one slip.</summary>
+    public Guid MovementId { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid? CreatedBy { get; set; }
+}
+
 /// <summary>A line of a transfer: how much of a product was asked for, in base units. One line per product, written once.</summary>
 internal sealed class TransferLine
 {

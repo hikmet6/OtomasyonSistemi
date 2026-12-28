@@ -180,7 +180,11 @@ public sealed record PickListLineRow(
     string? SuggestedBinCode,
     decimal Planned,
     decimal Picked,
-    decimal Remaining);
+    decimal Remaining)
+{
+    /// <summary>The order or transfer the list was opened for; <see cref="SourceCode"/> is its number.</summary>
+    public DocumentRef SourceDocument { get; init; }
+}
 
 public sealed record PickListLinePage(int Total, IReadOnlyList<PickListLineRow> Items);
 

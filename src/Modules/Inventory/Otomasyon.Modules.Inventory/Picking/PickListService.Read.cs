@@ -63,7 +63,8 @@ internal sealed partial class PickListService
             var line = views[k.ListId].Lines.Single(l => l.LineNo == k.LineNo);
             return new PickListLineRow(
                 header.Id, header.Code, header.BranchId, header.BranchCode, header.IsOpen, header.CloseKind, header.CreatedAt, header.SourceCode, header.PartyName,
-                line.ProductId, line.InternalCode, line.Designation, line.ConditionName, line.SuggestedBinCode, line.Planned, line.Picked, line.Remaining);
+                line.ProductId, line.InternalCode, line.Designation, line.ConditionName, line.SuggestedBinCode, line.Planned, line.Picked, line.Remaining)
+            { SourceDocument = header.SourceDocument };
         })]), null);
     }
 

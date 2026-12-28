@@ -65,6 +65,9 @@ public interface ITransfersClient
 
     Task<ApiResult<TransferDetail>> GetAsync(Guid id);
 
+    /// <summary>A dispatch slip of the transfer, as it is printed.</summary>
+    Task<ApiResult<DispatchSlip>> GetSlipAsync(Guid id, Guid slipId);
+
     /// <summary>"Rafa geri al" of picked goods, while the vehicle has not left.</summary>
     Task<ApiResult<TransferOperationResult>> ReturnAsync(Guid id, ReturnTransferRequest request);
 

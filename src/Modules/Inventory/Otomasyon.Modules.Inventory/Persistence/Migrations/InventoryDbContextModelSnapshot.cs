@@ -29,6 +29,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
             modelBuilder.HasSequence("DeliveryNoteCodes", "inventory");
 
+            modelBuilder.HasSequence("DispatchSlipCodes", "inventory");
+
             modelBuilder.HasSequence("PickListCodes", "inventory");
 
             modelBuilder.HasSequence("PutawayCodes", "inventory");
@@ -1880,6 +1882,51 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.TransferDispatchSlip", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("MovementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TransferId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MovementId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_TransferDispatchSlips_MovementId");
+
+                    b.HasIndex("TransferId");
+
+                    b.HasIndex("CompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("IX_TransferDispatchSlips_CompanyId_Code");
+
+                    b.ToTable("TransferDispatchSlips", "inventory", t =>
+                        {
+                            t.HasTrigger("TR_TransferDispatchSlips_Immutable");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.TransferLine", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2186,6 +2233,21 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.HasOne("Otomasyon.Modules.Inventory.Persistence.StorageCondition", null)
                         .WithMany()
                         .HasForeignKey("ConditionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.TransferDispatchSlip", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.StockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("MovementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Transfer", null)
+                        .WithMany()
+                        .HasForeignKey("TransferId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

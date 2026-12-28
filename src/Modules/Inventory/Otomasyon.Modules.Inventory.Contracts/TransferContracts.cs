@@ -99,6 +99,12 @@ public sealed record TransferDetail(
     /// <summary>What waits in Gidecekler, was sent, came and is on the way, by product and condition: what "Araç çıktı" and "Teslim al" name.</summary>
     public IReadOnlyList<TransferGoods> Goods { get; init; } = [];
 
+    /// <summary>
+    /// Its dispatch slips, the newest first; both sides see them. Empty before a vehicle left, and for one that left before
+    /// slips were written.
+    /// </summary>
+    public IReadOnlyList<DispatchSlipItem> Slips { get; init; } = [];
+
     /// <summary>The caller may do the sender's steps (permission and İşlem access at the sending location).</summary>
     public bool CanSend { get; init; }
 
@@ -145,7 +151,42 @@ public sealed record TransferReturnLine(Guid ProductId, decimal Quantity, Guid T
 public sealed record ReturnTransferRequest(string? IdempotencyKey, IReadOnlyList<TransferReturnLine>? Lines, string? Note = null);
 
 /// <summary>What a stock step of a transfer wrote and the transfer as it now stands.</summary>
-public sealed record TransferOperationResult(TransferDetail Transfer, StockOperationResult Operation);
+public sealed record TransferOperationResult(TransferDetail Transfer, StockOperationResult Operation)
+{
+    /// <summary>The dispatch slip "Araç çıktı" wrote; null for the other steps.</summary>
+    public DispatchSlipItem? Slip { get; init; }
+}
+
+/// <summary>A dispatch slip (Sevk fişi, S31) by its number, <c>SF-000001</c>.</summary>
+public sealed record DispatchSlipItem(Guid Id, string Code, DateTimeOffset CreatedAt);
+
+/// <summary>
+/// A dispatch slip as it is printed: what left with one vehicle, from where to where. Both sides may read it, so it names
+/// neither a shelf of the sender nor a price, cost or supplier (K15).
+/// </summary>
+public sealed record DispatchSlip(
+    Guid Id,
+    string Code,
+    DateTimeOffset CreatedAt,
+    string? CreatedByName,
+    string TransferCode,
+    string CompanyName,
+    string SourceBranchCode,
+    string SourceBranchName,
+    string TargetBranchCode,
+    string TargetBranchName,
+    IReadOnlyList<DispatchSlipLine> Lines);
+
+/// <summary>What left of a product in one lot and storage condition, in base units.</summary>
+public sealed record DispatchSlipLine(
+    string InternalCode,
+    string Designation,
+    string Name,
+    string BrandName,
+    string? LotNo,
+    string ConditionName,
+    decimal Quantity,
+    string BaseUnitName);
 
 /// <summary>A product and condition of a transfer in Gidecekler, in base units.</summary>
 public sealed record OutgoingTransferLine(

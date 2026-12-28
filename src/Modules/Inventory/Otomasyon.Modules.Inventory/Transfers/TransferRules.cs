@@ -24,6 +24,9 @@ internal static class TransferRules
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"TR-{number:D6}");
 
+    /// <summary>The number of a dispatch slip (S31).</summary>
+    public static string SlipCodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"SF-{number:D6}");
+
     /// <summary>
     /// Locks the header for the rest of the transaction (K7) if the transfer is still being prepared; false when it is not. The
     /// update changes nothing: it waits for a cancelling or a departure in progress and then sees what that one wrote.

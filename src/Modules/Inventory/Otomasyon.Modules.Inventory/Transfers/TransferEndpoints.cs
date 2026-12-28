@@ -6,7 +6,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
 
-/// <summary>Transferler (T2-06): open one, list and read them, take picked goods back to a shelf, send them, take them over, cancel one.</summary>
+/// <summary>Transferler (T2-06): open one, list and read them, take picked goods back to a shelf, send them, take them over, cancel one, read a dispatch slip.</summary>
 internal static class TransferEndpoints
 {
     public static void Map(IEndpointRouteBuilder api)
@@ -19,6 +19,7 @@ internal static class TransferEndpoints
         api.MapGet("/transfers", ListAsync).RequireAuthorization(view);
         api.MapGet("/transfers/outgoing", OutgoingAsync).RequireAuthorization(view);
         api.MapGet("/transfers/{id:guid}", DetailAsync).RequireAuthorization(view);
+        api.MapGet("/transfers/{id:guid}/slips/{slipId:guid}", SlipAsync).RequireAuthorization(view);
         api.MapPost("/transfers/{id:guid}/return", ReturnAsync).RequireAuthorization(create).PublishesTransfer(changesPicking: true);
         api.MapPost("/transfers/{id:guid}/dispatch", DispatchAsync).RequireAuthorization(create).PublishesTransfer(changesPicking: true);
         api.MapPost("/transfers/{id:guid}/receive", ReceiveAsync).RequireAuthorization(receive).PublishesTransfer();
@@ -39,6 +40,12 @@ internal static class TransferEndpoints
     {
         var (detail, problem) = await transfers.DetailAsync(id, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> SlipAsync(Guid id, Guid slipId, TransferService transfers, CancellationToken cancellationToken)
+    {
+        var (slip, problem) = await transfers.SlipAsync(id, slipId, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(slip);
     }
 
     private static async Task<IResult> OutgoingAsync(

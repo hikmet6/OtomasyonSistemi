@@ -29,6 +29,9 @@ public sealed class TransferClientTests(OtomasyonApiFactory factory) : IClassFix
         var read = (await client.GetAsync(id)).Value!;
         var left = await client.DispatchAsync(id, new(StockOperationTestData.NewKey(), TransferScreen.Leaving(read)));
         Assert.True(TransferScreen.MayReceive(left.Value!.Transfer));
+        var slip = (await client.GetSlipAsync(id, left.Value.Slip!.Id)).Value!;
+        Assert.Equal((left.Value.Slip.Code, 4m), (slip.Code, Assert.Single(slip.Lines).Quantity));
+        Assert.Equal("Sevk fişi bulunamadı.", (await client.GetSlipAsync(id, Guid.NewGuid())).ErrorText);
         var came = await client.ReceiveAsync(id, left.Value.Transfer.Arrival());
         Assert.Equal(TransferStatus.Received, came.Value!.Transfer.Header.Status);
 
