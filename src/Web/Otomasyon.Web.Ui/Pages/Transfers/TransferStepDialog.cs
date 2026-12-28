@@ -36,6 +36,9 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
     [Inject]
     private LiveUpdates Live { get; set; } = null!;
 
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = null!;
+
     [CascadingParameter]
     protected IMudDialogInstance MudDialog { get; set; } = null!;
 
@@ -51,6 +54,12 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
 
     /// <summary>Nothing in the window can be changed: it is sending, or what it sent may have been written.</summary>
     protected bool Held => Busy || kept is not null;
+
+    /// <summary>The transfer as it was read last, live reads included; what the window sends is composed from <see cref="Transfer"/>.</summary>
+    protected TransferDetail Latest => latest;
+
+    /// <summary>The step as its button says it.</summary>
+    protected abstract string Step { get; }
 
     /// <summary>The request the window stands for, with a new key; null while something is missing.</summary>
     protected abstract TRequest? Compose(string key);
@@ -103,6 +112,7 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
         Busy = false;
         if (closed)
         {
+            SayWithoutWindow(result);
             return;
         }
 
@@ -122,6 +132,15 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
             await MudDialog.HoldAsync(held: false, opened);
             await ReadAsync();
             Follow(latest);
+        }
+    }
+
+    /// <summary>The user went to another page meanwhile and the window went with it: what was not written, or may not have been, is said anyway.</summary>
+    private void SayWithoutWindow(ApiResult result)
+    {
+        if (!result.Succeeded)
+        {
+            Snackbar.Add(result.NoAnswer ? TransferTexts.LostElsewhere(Transfer.Header.Code, Step) : TransferTexts.RefusedElsewhere(Transfer.Header.Code, Step, result.ErrorText), Severity.Warning);
         }
     }
 

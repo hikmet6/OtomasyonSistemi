@@ -3,17 +3,21 @@
 @* Transferi iptal et (T2-06, K13b): only before anything left and with nothing in Gidecekler; the document stays with its reason. *@
 <MudDialog>
     <DialogContent>
-        <MudText Typo="Typo.body2" Class="mb-3">
-            @Transfer.Header.Code iptal edilir ve açık toplama listesi kapanır.
-            @(Transfer.Lines.Any(l => l.InOutgoing > 0) ? "Gidecekler'deki malı önce rafa geri alın." : string.Empty)
-        </MudText>
-        <MudTextField T="string" @bind-Value="reason" Label="Gerekçe" Immediate="true" MaxLength="TransferLimits.ReasonLength" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held"
-                      Error="@(ReasonError is not null)" ErrorText="@ReasonError" Validation="@FieldMessage.Keep(() => ReasonError)" />
+        @if (Blocked)
+        {
+            <MudAlert Severity="Severity.Warning">Önce Gidecekler'deki malı rafa geri alın.</MudAlert>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">@Transfer.Header.Code iptal edilir@(Latest.OpenPickList is { } open ? $", açık toplama listesi {open.Code} kapanır" : string.Empty).</MudText>
+            <MudTextField T="string" @bind-Value="reason" Label="Gerekçe" Immediate="true" MaxLength="TransferLimits.ReasonLength" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held"
+                          Error="@(ReasonError is not null)" ErrorText="@ReasonError" Validation="@FieldMessage.Keep(() => ReasonError)" />
+        }
         <TransferStepNotice Failure="Failure" Lost="Lost" ShownElsewhere="shownElsewhere" />
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Class="touch-target" Color="Color.Error" Variant="Variant.Filled" Disabled="@(Busy || string.IsNullOrWhiteSpace(reason))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Cancel)</MudButton>
+        <MudButton Class="touch-target" Color="Color.Error" Variant="Variant.Filled" Disabled="@(Busy || Blocked || string.IsNullOrWhiteSpace(reason))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Cancel)</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -21,6 +25,11 @@
     private static readonly string[] shownElsewhere = ["reason"];
 
     private string? reason;
+
+    // A request on its way, or whose answer was lost, keeps the window as it was confirmed.
+    private bool Blocked => !Held && Latest.Lines.Any(l => l.InOutgoing > 0);
+
+    protected override string Step => TransferTexts.Cancel;
 
     private string? ReasonError => OperationTexts.FieldError(Failure, "reason");
 

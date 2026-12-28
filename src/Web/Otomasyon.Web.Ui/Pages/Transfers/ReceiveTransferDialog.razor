@@ -1,7 +1,7 @@
 @inherits TransferStepDialog<ReceiveTransferRequest>
 
 @* Teslim al (T2-06, K13): what is on the way, by product and condition. The boxes come empty with what was sent and what is
-   left beside them, so the goods are counted; "Hepsi geldi" fills them. A part may come: the rest stays on the way. *@
+   left beside them, so the goods are counted; "Hepsi geldi" fills the empty ones. A part may come: the rest stays on the way. *@
 <MudDialog>
     <DialogContent>
         <div class="d-flex flex-wrap align-center mb-2" style="gap: 8px">
@@ -48,7 +48,9 @@
         rows = [.. Transfer.Goods.Where(g => g.OnTheWay > 0).Select(g => new Row(g))];
     }
 
-    private void AllCame() => rows.ForEach(r => r.Quantity = OperationTexts.Plain(r.Goods.OnTheWay));
+    protected override string Step => TransferTexts.Receive;
+
+    private void AllCame() => rows.ForEach(r => r.Quantity ??= OperationTexts.Plain(r.Goods.OnTheWay));
 
     private string? LineError(Row row) => Failure is null ? null : OperationTexts.LineError(Failure, sent.IndexOf(row), "quantity");
 

@@ -60,7 +60,7 @@
 }
 
 <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2 mb-2" Disabled="Held" />
-<TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" />
+<TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" RowOf="line => line < sent.Count ? rows.IndexOf(sent[line]) : line" />
 <div class="count-bar">
     @if (Lost)
     {
@@ -80,6 +80,9 @@
     private Guid? sourceId;
     private Guid? targetId;
     private readonly List<Row> rows = [];
+
+    /// <summary>The rows the last send carried, in the order the API counts its line errors: a row may be taken away after a refusal.</summary>
+    private List<Row> sent = [];
     private string? note;
     private string? productError;
     private string? error;
@@ -153,8 +156,7 @@
 
     private string? FieldError(string field) => OperationTexts.FieldError(failure, field);
 
-    // Every row is sent, so the API's line is the row.
-    private string? LineError(Row row, string field) => OperationTexts.LineError(failure, rows.IndexOf(row), field);
+    private string? LineError(Row row, string field) => OperationTexts.LineError(failure, sent.IndexOf(row), field);
 
     private async Task OpenAsync()
     {
@@ -163,9 +165,14 @@
             return;
         }
 
-        kept ??= new OpenTransferRequest(
-            Guid.NewGuid().ToString("N"), sourceId!.Value, targetId!.Value, [.. rows.Select(r => new TransferProduct(r.Product.ProductId, r.Quantity!.Value, r.UnitId))],
-            string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        if (kept is null)
+        {
+            sent = [.. rows];
+            kept = new OpenTransferRequest(
+                Guid.NewGuid().ToString("N"), sourceId!.Value, targetId!.Value, [.. sent.Select(r => new TransferProduct(r.Product.ProductId, r.Quantity!.Value, r.UnitId))],
+                string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        }
+
         (busy, failure) = (true, null);
         var result = await Transfers.OpenAsync(kept);
         busy = false;

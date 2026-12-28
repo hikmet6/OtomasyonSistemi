@@ -1,36 +1,51 @@
 @inherits TransferStepDialog<DispatchTransferRequest>
 
 @* Araç çıktı (T2-06, K12): everything of the transfer in Gidecekler leaves, exactly as shown here. What was asked for and not
-   picked is named first: it will not be sent. *@
+   picked is named first: it will not be sent. Once somebody else sent or cancelled the transfer only its state is shown. *@
 <MudDialog>
     <DialogContent>
-        <MudText Typo="Typo.body2" Class="mb-2"><b>@TransferTexts.Route(Transfer.Header.SourceBranchCode, Transfer.Header.TargetBranchCode)</b> · Gidecekler'deki şu mal yola çıkar:</MudText>
-        @foreach (var goods in Transfer.Goods.Where(g => g.InOutgoing > 0))
+        @if (Over)
         {
-            <MudPaper Outlined="true" Class="pa-2 mb-2 d-flex align-center" Style="gap: 8px">
-                <div class="flex-grow-1"><b>@goods.Designation</b> <span class="mud-text-secondary">@goods.InternalCode · @goods.ConditionName</span></div>
-                <div class="count-line-quantity"><b>@SearchNames.Number(goods.InOutgoing!.Value)</b> @goods.BaseUnitName</div>
-            </MudPaper>
+            <MudAlert Severity="Severity.Info" Class="mb-2">@TransferTexts.NotPreparing(Latest.Header.Status)</MudAlert>
         }
-        @if (TransferScreen.Shortfalls(Transfer) is { Count: > 0 } less)
+        else
         {
-            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
-                @foreach (var line in less)
-                {
-                    <div>@TransferTexts.Shortfall(line)</div>
-                }
-                <div>Kalan gönderilmeyecek.</div>
-            </MudAlert>
+            <MudText Typo="Typo.body2" Class="mb-2"><b>@TransferTexts.Route(Transfer.Header.SourceBranchCode, Transfer.Header.TargetBranchCode)</b> · Gidecekler'deki şu mal yola çıkar:</MudText>
+            @foreach (var goods in Transfer.Goods.Where(g => g.InOutgoing > 0))
+            {
+                <MudPaper Outlined="true" Class="pa-2 mb-2 d-flex align-center" Style="gap: 8px">
+                    <div class="flex-grow-1"><b>@goods.Designation</b> <span class="mud-text-secondary">@goods.InternalCode · @goods.ConditionName</span></div>
+                    <div class="count-line-quantity"><b>@SearchNames.Number(goods.InOutgoing!.Value)</b> @goods.BaseUnitName</div>
+                </MudPaper>
+            }
+            @if (TransferScreen.Shortfalls(Transfer) is { Count: > 0 } less)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+                    @foreach (var line in less)
+                    {
+                        <div>@TransferTexts.Shortfall(line)</div>
+                    }
+                    <div>Kalan gönderilmeyecek.</div>
+                </MudAlert>
+            }
         }
         <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" />
     </DialogContent>
     <DialogActions>
-        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || TransferScreen.Leaving(Transfer).Count == 0)" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Dispatch)</MudButton>
+        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">@(Over ? "Kapat" : "Vazgeç")</MudButton>
+        @if (!Over)
+        {
+            <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || TransferScreen.Leaving(Transfer).Count == 0)" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Dispatch)</MudButton>
+        }
     </DialogActions>
 </MudDialog>
 
 @code {
+    // A request on its way, or whose answer was lost, keeps the window as it was confirmed.
+    private bool Over => !Held && Latest.Header.Status != TransferStatus.Preparing;
+
+    protected override string Step => TransferTexts.Dispatch;
+
     protected override DispatchTransferRequest? Compose(string key) =>
         TransferScreen.Leaving(Transfer) is { Count: > 0 } lines ? new DispatchTransferRequest(key, lines) : null;
 

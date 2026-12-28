@@ -39,6 +39,8 @@
 
     private string? note;
 
+    protected override string Step => TransferTexts.Return;
+
     private sealed class Row(TransferLineInfo line)
     {
         public TransferLineInfo Line { get; set; } = line;

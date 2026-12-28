@@ -26,6 +26,15 @@ public static class TransferTexts
     /// <summary>What it says besides when the transfer's figures moved meanwhile, by this request or by another step.</summary>
     public const string Moved = "Miktarlar değişti; yeniden gönderince önceki işleminiz yazıldıysa iki kez yazılmaz.";
 
+    /// <summary>What is said of a refused step whose window is gone, because the user went to another page meanwhile.</summary>
+    public static string RefusedElsewhere(string code, string step, string reason) => $"{code} · {step} kaydedilmedi: {reason}";
+
+    /// <summary>The same for a step whose answer was lost.</summary>
+    public static string LostElsewhere(string code, string step) => $"{code} · {step} için yanıt gelmedi; kaydedilmiş olabilir. Transferi açıp bakın.";
+
+    /// <summary>The window of "Araç çıktı" once the transfer is not being prepared any more.</summary>
+    public static string NotPreparing(TransferStatus status) => $"Transfer artık hazırlanmıyor: {StatusName(status)}.";
+
     public static string StatusName(TransferStatus status) => status switch
     {
         TransferStatus.Preparing => "Hazırlanıyor",
