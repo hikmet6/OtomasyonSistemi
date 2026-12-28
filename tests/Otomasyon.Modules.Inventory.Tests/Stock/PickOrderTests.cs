@@ -49,6 +49,18 @@ public sealed class PickOrderTests
         Assert.Equal([picked, setAside], PickOrder.Sort([setAside, picked], Here));
     }
 
+    /// <summary>T2-05, K7: the whole shelf goes last at its location, whatever lies on it, but it is still there when nothing else is.</summary>
+    [Fact]
+    public void A_shelf_waiting_for_its_count_goes_last_at_its_location_whatever_the_condition_or_date()
+    {
+        var pending = Candidate("AA01", priority: 1, received: Today.AddYears(-1)) with { CountPending = true };
+        var boxedNew = Candidate("ZZ99", priority: 6, received: Today);
+        var incoming = Candidate(BinAreas.IncomingCode, received: Today, kind: BinKind.Incoming);
+        var elsewhere = Candidate("AA01", priority: 1, received: Today.AddYears(-2), branch: There);
+
+        Assert.Equal([boxedNew, incoming, pending, elsewhere], PickOrder.Sort([elsewhere, pending, incoming, boxedNew], Here));
+    }
+
     [Fact]
     public void Then_bins_go_in_natural_code_order()
     {

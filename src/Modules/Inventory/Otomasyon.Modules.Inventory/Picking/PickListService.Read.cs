@@ -192,14 +192,15 @@ internal sealed partial class PickListService
             decimal TakeableOf(Guid productId) => source?.Takeable.GetValueOrDefault(productId) ?? 0m;
             var states = lines[list.Id].OrderBy(l => l.LineNo)
                 .Select(l => (Line: l, Remaining: PickRules.Remaining(l.PlannedQuantity, picked.GetValueOrDefault(l.Id), TakeableOf(l.ProductId)))).ToList();
-            var places = detailed ? await PlacesAsync(list.BranchId, states, conditions, cancellationToken) : [];
+            var setAside = misses.SelectMany(g => g).Where(m => m.IsTaskOpen).ToLookup(m => m.LineId, m => m.BinId);
+            var places = detailed ? await PlacesAsync(list.BranchId, states, setAside, conditions, cancellationToken) : [];
             var built = states.Select(state =>
             {
                 var line = state.Line;
                 var product = products.GetValueOrDefault(line.ProductId);
                 var bin = line.SuggestedBinId is { } binId ? bins.GetValueOrDefault(binId) : null;
                 var batch = line.BatchId is { } batchId ? batches.GetValueOrDefault(batchId) : null;
-                var (onSuggested, current) = places.GetValueOrDefault(line.Id, (0m, []));
+                var place = places.GetValueOrDefault(line.Id) ?? new Places(0m, [], false, false);
                 return new PickListLineInfo(
                     line.Id,
                     line.LineNo,
@@ -220,14 +221,16 @@ internal sealed partial class PickListService
                     line.PlannedQuantity,
                     picked.GetValueOrDefault(line.Id),
                     state.Remaining,
-                    onSuggested,
-                    current,
+                    place.OnSuggested,
+                    place.Current,
                     [.. (parts.GetValueOrDefault(line.Id) ?? []).Select(p => new PickedPart(
                         p.MovementId, p.BinId, bins.GetValueOrDefault(p.BinId)?.Code ?? string.Empty,
                         batches.GetValueOrDefault(p.BatchId)?.ReceiptDate ?? default, batches.GetValueOrDefault(p.BatchId)?.LotNo,
                         conditions.GetValueOrDefault(p.ConditionId) ?? string.Empty, p.Quantity, p.At, NameOf(p.By), p.IsReversed))])
                 {
                     BaseUnitAllowsFraction = product?.BaseUnitAllowsFraction == true,
+                    SuggestedCountPending = place.CountPending,
+                    SuggestedSetAside = place.SetAside,
                     Misses = [.. misses[line.Id].Select(m => new ShelfMissInfo(
                         m.Id, m.BinId, m.BinCode, ShelfMissRules.IsShort(m.Picked), m.Missing, m.At, NameOf(m.By), m.IsTaskOpen, m.CloseKind, m.CountCode))],
                 };
@@ -260,17 +263,24 @@ internal sealed partial class PickListService
         return views;
     }
 
+    /// <summary>What a line's suggested shelf holds now, the places to go instead, and whether that shelf waits for a count and this line asked for it.</summary>
+    private sealed record Places(decimal OnSuggested, IReadOnlyList<PickPlace> Current, bool CountPending, bool SetAside);
+
     /// <summary>
     /// What lies at each line's suggested shelf now (its product in its condition) and, where that does not cover what is
-    /// left or the shelf is in a count, the places that do, best first. What the other lines take from their own shelves is
-    /// set aside first, so two lines are not sent for the same goods.
+    /// left, the shelf is in a count or it waits for one (T2-05, K8), the places that do, best first. What the other lines
+    /// take from their own shelves is set aside first, so two lines are not sent for the same goods. A line is never sent to
+    /// a shelf it marked (<paramref name="setAside"/>) while the count is still to come.
     /// </summary>
-    private async Task<Dictionary<Guid, (decimal OnSuggested, IReadOnlyList<PickPlace> Current)>> PlacesAsync(
-        Guid branchId, IReadOnlyList<(PickListLine Line, decimal Remaining)> lines, IReadOnlyDictionary<Guid, string> conditions, CancellationToken cancellationToken)
+    private async Task<Dictionary<Guid, Places>> PlacesAsync(
+        Guid branchId, IReadOnlyList<(PickListLine Line, decimal Remaining)> lines, ILookup<Guid, Guid> setAside, IReadOnlyDictionary<Guid, string> conditions,
+        CancellationToken cancellationToken)
     {
-        var places = new Dictionary<Guid, (decimal, IReadOnlyList<PickPlace>)>();
+        var places = new Dictionary<Guid, Places>();
         var short_ = new List<(PickListLine Line, decimal Remaining, List<PickCandidate> Pool)>();
         var shelves = await picker.OnShelvesAsync(branchId, [.. lines.Select(l => l.Line.ProductId).Distinct()], cancellationToken);
+        var suggested = lines.Select(l => l.Line.SuggestedBinId).OfType<Guid>().Distinct().ToList();
+        var pending = await db.CountTasks.Where(t => suggested.Contains(t.BinId) && t.ClosedAt == null).Select(t => t.BinId).ToHashSetAsync(cancellationToken);
         foreach (var product in lines.GroupBy(l => l.Line.ProductId))
         {
             var pool = PickOrder.Sort(shelves[product.Key].Where(g => !g.InCount).Select(g => g.Candidate), branchId).ToList();
@@ -278,14 +288,15 @@ internal sealed partial class PickListService
             {
                 bool AtSuggested(PickCandidate c) => c.BinId == line.SuggestedBinId && c.ConditionId == line.ConditionId;
                 var onSuggested = shelves[product.Key].Select(g => g.Candidate).Where(AtSuggested).Sum(c => c.Quantity);
-                places[line.Id] = (onSuggested, []);
+                var waits = line.SuggestedBinId is { } bin && pending.Contains(bin);
+                places[line.Id] = new Places(onSuggested, [], waits, waits && setAside[line.Id].Contains(line.SuggestedBinId!.Value));
                 if (remaining <= 0)
                 {
                     continue;
                 }
 
                 var own = pool.Where(AtSuggested).OrderBy(c => c.BatchId == line.BatchId ? 0 : 1).ToList();
-                if (own.Sum(c => c.Quantity) >= remaining)
+                if (!waits && own.Sum(c => c.Quantity) >= remaining)
                 {
                     Take(pool, PickOrder.Allocate(own, remaining));
                 }
@@ -299,10 +310,13 @@ internal sealed partial class PickListService
         var batches = await BatchesAsync([.. short_.SelectMany(s => s.Pool).Select(c => c.BatchId).Distinct()], cancellationToken);
         foreach (var (line, remaining, pool) in short_)
         {
-            var taken = PickOrder.Allocate(pool, remaining);
-            places[line.Id] = (places[line.Id].Item1, [.. taken.Select(p => new PickPlace(
-                p.Candidate.BinId, p.Candidate.BinCode, p.Candidate.BatchId, p.Candidate.ReceiptDate, batches.GetValueOrDefault(p.Candidate.BatchId)?.LotNo,
-                p.Candidate.ConditionId, conditions.GetValueOrDefault(p.Candidate.ConditionId) ?? string.Empty, p.Take, p.Candidate.Quantity))]);
+            var taken = PickOrder.Allocate([.. pool.Where(c => !setAside[line.Id].Contains(c.BinId))], remaining);
+            places[line.Id] = places[line.Id] with
+            {
+                Current = [.. taken.Select(p => new PickPlace(
+                    p.Candidate.BinId, p.Candidate.BinCode, p.Candidate.BatchId, p.Candidate.ReceiptDate, batches.GetValueOrDefault(p.Candidate.BatchId)?.LotNo,
+                    p.Candidate.ConditionId, conditions.GetValueOrDefault(p.Candidate.ConditionId) ?? string.Empty, p.Take, p.Candidate.Quantity))],
+            };
             Take(pool, taken);
         }
 

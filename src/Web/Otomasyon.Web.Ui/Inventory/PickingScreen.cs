@@ -82,7 +82,9 @@ public static class PickingScreen
 
     /// <summary>
     /// Where what is left of a line is taken from now (K8): its suggested shelf while that covers it, else the places the API
-    /// names, best first, and a stop without a shelf for what no place has.
+    /// names, best first, and a stop without a shelf for what no place has. A shelf the line marked as "Bulunamadı" is never
+    /// a stop while it waits for its count (T2-05); one that another line marked is, when nothing else has the goods, and then
+    /// the suggestion did not change.
     /// </summary>
     public static IReadOnlyList<PickStop> StopsOf(PickListLineInfo line)
     {
@@ -91,16 +93,17 @@ public static class PickingScreen
             return [];
         }
 
-        if (line.Current.Count == 0 && line.SuggestedBinId is not null && line.OnSuggested >= line.Remaining)
+        if (line.Current.Count == 0 && !line.SuggestedSetAside && line.SuggestedBinId is not null && line.OnSuggested >= line.Remaining)
         {
             return [new PickStop(line, line.SuggestedBinId, line.SuggestedBinCode, line.BatchId, line.ReceiptDate, line.LotNo, line.ConditionId, line.ConditionName, line.Remaining, false)];
         }
 
-        var changed = line.SuggestedBinId is not null;
+        var missing = line.Remaining - line.Current.Sum(p => p.Take);
+        var stays = line.SuggestedCountPending && missing <= 0 && line.Current.All(p => p.BinId == line.SuggestedBinId);
+        var changed = line.SuggestedBinId is not null && !stays;
         var stops = line.Current
             .Select(p => new PickStop(line, p.BinId, p.BinCode, p.BatchId, p.ReceiptDate, p.LotNo, p.ConditionId, p.ConditionName, p.Take, changed))
             .ToList();
-        var missing = line.Remaining - stops.Sum(s => s.Quantity);
         return missing > 0
             ? [.. stops, new PickStop(line, null, null, null, null, null, line.ConditionId, line.ConditionName, missing, changed)]
             : stops;

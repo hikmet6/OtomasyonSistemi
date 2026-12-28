@@ -122,6 +122,12 @@ public sealed record PickListLineInfo(
 
     /// <summary>The "Bulunamadı" marks of the line that stand (T2-05), the oldest first; withdrawn ones are only in the report.</summary>
     public IReadOnlyList<ShelfMissInfo> Misses { get; init; } = [];
+
+    /// <summary>The suggested shelf waits for a count (T2-05, K8): other shelves go before it, and it stays only when none has the goods.</summary>
+    public bool SuggestedCountPending { get; init; }
+
+    /// <summary>This line marked its suggested shelf and the count is still to come: it is not sent there again.</summary>
+    public bool SuggestedSetAside { get; init; }
 }
 
 /// <summary>

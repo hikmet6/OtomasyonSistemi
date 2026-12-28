@@ -24,7 +24,8 @@ internal sealed record CandidateFilter(
     bool SkipCountLocked = false);
 
 /// <summary>
-/// Reads the balances goods can be taken from and orders them with <see cref="PickOrder"/>: the posting uses it for a
+/// Reads the balances goods can be taken from, each with whether its shelf waits for a count (read without a lock: it only
+/// orders, T2-05), and orders them with <see cref="PickOrder"/>: the posting uses it for a
 /// source that leaves dimensions open, and <see cref="SuggestAsync"/> shows the same order to a screen (issue 11),
 /// where the worker may pick another place.
 /// </summary>
@@ -71,16 +72,18 @@ internal sealed class StockPicker(InventoryDbContext db)
             query = query.Where(x => x.b.CountLockId == null);
         }
 
+        var tasks = db.CountTasks;
         var rows = await query
             .Select(x => new
             {
+                CountPending = tasks.Any(t => t.BinId == x.b.Id && t.ClosedAt == null),
                 x.q.Id, x.q.ProductId, x.q.BranchId, x.q.BinId, x.q.BinKind, x.b.SortKey, x.b.Code, x.q.BatchId, x.bt.ReceiptDate,
                 x.q.ConditionId, x.c.Priority, x.q.Quantity, x.q.DocumentKind, x.q.DocumentId,
             })
             .ToListAsync(cancellationToken);
         return [.. rows.Select(r => new PickCandidate(
             r.Id, r.ProductId, r.BranchId, r.BinId, r.BinKind, r.SortKey, r.Code, r.BatchId, r.ReceiptDate, r.ConditionId, r.Priority, r.Quantity,
-            new DocumentRef(r.DocumentKind, r.DocumentId)))];
+            new DocumentRef(r.DocumentKind, r.DocumentId), r.CountPending))];
     }
 
     /// <summary>
@@ -89,6 +92,7 @@ internal sealed class StockPicker(InventoryDbContext db)
     /// </summary>
     public async Task<ILookup<Guid, ShelfGoods>> OnShelvesAsync(Guid branchId, IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken)
     {
+        var tasks = db.CountTasks;
         var rows = await (
             from q in db.StockQuants.AsNoTracking()
             join b in db.Bins on q.BinId equals b.Id
@@ -100,12 +104,12 @@ internal sealed class StockPicker(InventoryDbContext db)
             select new
             {
                 q.Id, q.ProductId, q.BinId, q.BinKind, b.SortKey, b.Code, q.BatchId, bt.ReceiptDate, q.ConditionId, c.Priority, q.Quantity,
-                InCount = b.CountLockId != null,
+                InCount = b.CountLockId != null, CountPending = tasks.Any(t => t.BinId == b.Id && t.ClosedAt == null),
             }).ToListAsync(cancellationToken);
         return rows.ToLookup(r => r.ProductId, r => new ShelfGoods(
             new PickCandidate(
                 r.Id, r.ProductId, branchId, r.BinId, r.BinKind, r.SortKey, r.Code, r.BatchId, r.ReceiptDate, r.ConditionId, r.Priority, r.Quantity,
-                DocumentRef.None),
+                DocumentRef.None, r.CountPending),
             r.InCount));
     }
 

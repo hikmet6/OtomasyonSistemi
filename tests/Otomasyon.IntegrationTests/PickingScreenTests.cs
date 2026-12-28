@@ -66,6 +66,25 @@ public sealed class PickingScreenTests
         Assert.Empty(Stops(Line("AA01", 0, 9)));
     }
 
+    /// <summary>
+    /// T2-05, K8: the line that marked its shelf is never sent back there; another line is, when that is the only place, and
+    /// then the suggestion did not change.
+    /// </summary>
+    [Fact]
+    public void A_shelf_waiting_for_its_count_is_not_suggested_to_the_line_that_marked_it()
+    {
+        static List<(string?, decimal, bool)> Stops(PickListLineInfo line) => [.. PickingScreen.StopsOf(line).Select(s => (s.BinCode, s.Quantity, s.Changed))];
+        static PickPlace Same(PickListLineInfo line, decimal take) => Place(line.SuggestedBinCode!, take) with { BinId = line.SuggestedBinId!.Value };
+        var line = Line("AA01", 4, 9) with { SuggestedCountPending = true };
+
+        Assert.Equal([((string?)null, 4, true)], Stops(line with { SuggestedSetAside = true })); // "Raf seçin"
+        Assert.Equal([("AB02", 4, true)], Stops(line with { SuggestedSetAside = true, Current = [Place("AB02", 4)] }));
+        Assert.Equal([("AB02", 3, true), ("AA01", 1, true)], Stops(line with { Current = [Place("AB02", 3), Same(line, 1)] }));
+        Assert.Equal([("AA01", 4, false)], Stops(line with { Current = [Same(line, 4)] })); // the only place: "Sayım bekliyor"
+        Assert.Equal([("AA01", 3, true), (null, 1, true)], Stops(line with { Current = [Same(line, 3)] }));
+        Assert.Equal((null, 4m), (PickingScreen.StopAt(line with { SuggestedSetAside = true }, line.SuggestedBinId).BinId, 4m));
+    }
+
     [Fact]
     public void The_walk_goes_shelf_by_shelf_in_natural_order_and_the_lines_without_a_shelf_come_last()
     {

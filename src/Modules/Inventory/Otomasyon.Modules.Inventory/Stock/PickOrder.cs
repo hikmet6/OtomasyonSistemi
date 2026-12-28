@@ -16,13 +16,15 @@ internal sealed record PickCandidate(
     Guid ConditionId,
     int ConditionPriority,
     decimal Quantity,
-    DocumentRef Document);
+    DocumentRef Document,
+    bool CountPending = false);
 
 /// <summary>One balance the pick takes from and how much.</summary>
 internal sealed record Pick(PickCandidate Candidate, decimal Take);
 
 /// <summary>
-/// The smart pick order (plan §5, a suggestion, not a rule): the operating location first, then the storage condition
+/// The smart pick order (plan §5, a suggestion, not a rule): the operating location first, then the shelves that do not wait
+/// for a count before those that do (T2-05, K7: goods were not found there, so they come last, all of them), then the storage condition
 /// (a smaller priority first: open goods before boxed ones), then the receipt date (older first), then shelves before
 /// Gelenler, then bins in natural code order. Of a document's own areas Gidecekler is emptied before Ayrılanlar, whatever
 /// lies in them (T2-04, K12): what was picked leaves first. Codes compare ordinally, so the order is the same under every culture.
@@ -32,6 +34,7 @@ internal static class PickOrder
     public static IReadOnlyList<PickCandidate> Sort(IEnumerable<PickCandidate> candidates, Guid? preferredBranchId) =>
         [.. candidates
             .OrderBy(c => preferredBranchId is { } preferred && c.BranchId == preferred ? 0 : 1)
+            .ThenBy(c => c.CountPending)
             .ThenBy(c => AreaRank(c.BinKind))
             .ThenBy(c => c.ConditionPriority)
             .ThenBy(c => c.ReceiptDate)
