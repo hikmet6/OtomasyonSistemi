@@ -19,6 +19,19 @@ public enum CountStatus
     Cancelled = 4,
 }
 
+/// <summary>How a count task (Sayım görevi, T2-05) closed. The numbers are stored; never renumber them.</summary>
+public enum CountTaskCloseKind
+{
+    /// <summary>A count of the shelf was approved, or finished without a difference.</summary>
+    Counted = 1,
+
+    /// <summary>Its last "Bulunamadı" mark was withdrawn.</summary>
+    Withdrawn = 2,
+
+    /// <summary>The shelf was made inactive or deleted.</summary>
+    BinClosed = 3,
+}
+
 /// <summary>Opens a shelf count: the key makes the count's id, so the same form sent twice is one count.</summary>
 public sealed record StartCountRequest(string? IdempotencyKey, Guid BinId, string? Note = null);
 

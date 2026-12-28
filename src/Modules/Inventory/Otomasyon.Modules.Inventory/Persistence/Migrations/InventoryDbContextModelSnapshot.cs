@@ -406,6 +406,52 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.ToTable("CountSessions", "inventory");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CountTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BinId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte?>("CloseKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BinId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CountTasks_OpenBin")
+                        .HasFilter("[ClosedAt] IS NULL");
+
+                    b.HasIndex("CountId");
+
+                    b.HasIndex("BranchId", "ClosedAt");
+
+                    b.ToTable("CountTasks", "inventory");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CustomerOrder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1293,6 +1339,86 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.ShelfMiss", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BinId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ConditionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("MissingQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid>("PickListId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("PickedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("SystemQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("WithdrawnAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("WithdrawnBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId");
+
+                    b.HasIndex("BinId");
+
+                    b.HasIndex("ConditionId");
+
+                    b.HasIndex("LineId");
+
+                    b.HasIndex("PickListId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("CompanyId", "CreatedAt");
+
+                    b.HasIndex("TaskId", "LineId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ShelfMisses_LiveLine")
+                        .HasFilter("[WithdrawnAt] IS NULL");
+
+                    b.ToTable("ShelfMisses", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_ShelfMisses_Quantities", "[MissingQuantity] > 0 AND [PickedQuantity] >= 0 AND [SystemQuantity] > 0");
+                        });
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.StockMovement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1714,6 +1840,20 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CountTask", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Bin", null)
+                        .WithMany()
+                        .HasForeignKey("BinId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.CountSession", null)
+                        .WithMany()
+                        .HasForeignKey("CountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CustomerOrderEvent", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Inventory.Persistence.CustomerOrder", null)
@@ -1834,6 +1974,44 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.HasOne("Otomasyon.Modules.Inventory.Persistence.StockMovement", null)
                         .WithMany()
                         .HasForeignKey("MovementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.ShelfMiss", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Batch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Bin", null)
+                        .WithMany()
+                        .HasForeignKey("BinId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.StorageCondition", null)
+                        .WithMany()
+                        .HasForeignKey("ConditionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.PickListLine", null)
+                        .WithMany()
+                        .HasForeignKey("LineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.PickList", null)
+                        .WithMany()
+                        .HasForeignKey("PickListId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.CountTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

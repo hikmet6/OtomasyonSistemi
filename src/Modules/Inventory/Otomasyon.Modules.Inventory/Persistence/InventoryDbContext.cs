@@ -202,6 +202,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
         PutawayModel.Configure(builder);
         PickingModel.Configure(builder);
         SaleModel.Configure(builder);
+        CountTaskModel.Configure(builder);
 
         builder.Entity<CountSession>(count =>
         {
