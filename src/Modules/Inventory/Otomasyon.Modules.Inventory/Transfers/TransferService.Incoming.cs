@@ -54,8 +54,10 @@ internal sealed partial class TransferService
             return refused;
         }
 
-        // A transfer opened without goods under this key is another form's (the same form's own is answered by its movement).
-        if (!replaying && await db.Transfers.AsNoTracking().AnyAsync(t => t.Id == id, cancellationToken))
+        // A transfer under this key is another form's when it was opened without goods (the same form's own is answered by its
+        // movement) or from another location, whose areas would be looked for in vain.
+        var opened = await db.Transfers.AsNoTracking().Where(t => t.Id == id).Select(t => (Guid?)t.SourceBranchId).SingleOrDefaultAsync(cancellationToken);
+        if (opened is { } from && (!replaying || from != request.SourceBranchId))
         {
             return new OperationProblem(StatusCodes.Status409Conflict, StockPosting.KeyReusedMessage, "idempotencyKey");
         }

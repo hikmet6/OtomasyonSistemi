@@ -221,7 +221,11 @@ public sealed class TransferIncomingTests(OtomasyonApiFactory factory) : IClassF
 
             Assert.Equal((results[0].Transfer.Header.Code, results[0].Operation.MovementId), (results[1].Transfer.Header.Code, results[1].Operation.MovementId));
             Assert.Equal((round + 1, 2m), (await OpenedAsync(route), await route.Source.QuantityAsync(product, BinAreas.IncomingCode)));
-            foreach (var other in new[] { form with { TargetBranchId = route.Source.Branch.Id }, form with { Note = "Başka" }, form with { Lines = [new(product, 1)] } })
+            foreach (var other in new[]
+            {
+                form with { TargetBranchId = route.Source.Branch.Id }, form with { Note = "Başka" }, form with { Lines = [new(product, 1)] },
+                form with { SourceBranchId = Guid.Empty }, form with { SourceBranchId = Guid.NewGuid() }, form with { SourceBranchId = route.Target.Branch.Id },
+            })
             {
                 Assert.Equal((HttpStatusCode.Conflict, StockPosting.KeyReusedMessage), await RefusedAsync(admin.SendIncomingAsync(other)));
             }
