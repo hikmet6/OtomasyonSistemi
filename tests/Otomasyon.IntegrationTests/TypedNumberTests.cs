@@ -281,7 +281,7 @@ public sealed partial class TypedNumberTests
     {
         var sizes = Boxes().Where(b => SizeOrRate().IsMatch(b.Box)).ToList();
 
-        Assert.True(sizes.Count >= 15, $"{sizes.Count} rate and size boxes were found.");
+        Assert.True(sizes.Count >= 23, $"{sizes.Count} rate and size boxes were found.");
         Assert.Empty(sizes.Where(b => !b.Box.Contains("DotIsDecimal=\"true\"", StringComparison.Ordinal)).Select(b => $"{b.File}: {b.Box.Split('\n')[0].Trim()}"));
         Assert.Empty(Boxes().Except(sizes).Where(b => b.Box.Contains("DotIsDecimal=\"true\"", StringComparison.Ordinal)).Select(b => $"{b.File}: {b.Box.Split('\n')[0].Trim()}"));
     }
@@ -321,7 +321,7 @@ public sealed partial class TypedNumberTests
     [GeneratedRegex(" value=\"([^\"]*)\"")]
     private static partial Regex BoxValue();
 
-    [GeneratedRegex("""<MudNumericField\b[^>]*\bT="decimal\??"[^>]*>""")]
+    [GeneratedRegex("""<MudNumericField\b[^>]*\bT="(decimal|double|float)\??"[^>]*>""")]
     private static partial Regex DecimalBox();
 
     /// <summary>A page that keeps what its box says and draws itself again, as every page does.</summary>

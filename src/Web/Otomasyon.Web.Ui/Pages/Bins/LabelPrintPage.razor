@@ -3,9 +3,11 @@
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.BinsPrintLabels)]
 @using System.Text.Json
 @using Microsoft.JSInterop
+@using Otomasyon.Web.Ui.Operations
 @inject IInventoryClient Client
 @inject LabelPrintSelection Selection
 @inject IJSRuntime JS
+@inject UnreadNumbers Unread
 
 <PageTitle>Etiket Yazdır</PageTitle>
 
@@ -21,7 +23,7 @@
             <MudText Typo="Typo.body1"><b>@LabelCount</b> etiket · <b>@Pages.Count</b> sayfa</MudText>
         }
         <MudButton Class="touch-target" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print"
-                   Disabled="@(labels.Count == 0 || settings.Problem() is not null)" OnClick="PrintAsync">Yazdır</MudButton>
+                   Disabled="@(labels.Count == 0 || Problem is not null)" OnClick="PrintAsync">Yazdır</MudButton>
     </MudStack>
 
     @if (Selection.Bins.Count == 0)
@@ -76,10 +78,10 @@
             }
             else
             {
-                <MudNumericField T="double" @bind-Value="settings.RollWidthMm" @bind-Value:after="SaveAsync" Label="Genişlik (mm)"
-                                 Min="15" Max="210" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
-                <MudNumericField T="double" @bind-Value="settings.RollHeightMm" @bind-Value:after="SaveAsync" Label="Yükseklik (mm)"
-                                 Min="15" Max="297" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
+                <NumberBox Value="Size(settings.RollWidthMm)" ValueChanged="size => SizeAsync(() => settings.RollWidthMm = Mm(size))" ReadabilityChanged="SaveAsync" Label="Genişlik (mm)"
+                           DotIsDecimal="true" Placeholder="0" Min="15" Max="210" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
+                <NumberBox Value="Size(settings.RollHeightMm)" ValueChanged="size => SizeAsync(() => settings.RollHeightMm = Mm(size))" ReadabilityChanged="SaveAsync" Label="Yükseklik (mm)"
+                           DotIsDecimal="true" Placeholder="0" Min="15" Max="297" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
             }
 
             <MudNumericField T="int" @bind-Value="settings.Copies" @bind-Value:after="SaveAsync" Label="Her raftan kopya"
@@ -96,22 +98,22 @@
                                  Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 100px" />
                 <MudNumericField T="int" @bind-Value="settings.CustomRows" @bind-Value:after="SaveAsync" Label="Satır" Min="1" Max="20"
                                  Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 100px" />
-                <MudNumericField T="double" @bind-Value="settings.CustomWidthMm" @bind-Value:after="SaveAsync" Label="Etiket genişliği"
-                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
-                <MudNumericField T="double" @bind-Value="settings.CustomHeightMm" @bind-Value:after="SaveAsync" Label="Etiket yüksekliği"
-                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
-                <MudNumericField T="double" @bind-Value="settings.CustomLeftMm" @bind-Value:after="SaveAsync" Label="Sol boşluk"
-                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 120px" />
-                <MudNumericField T="double" @bind-Value="settings.CustomTopMm" @bind-Value:after="SaveAsync" Label="Üst boşluk"
-                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 120px" />
-                <MudNumericField T="double" @bind-Value="settings.CustomColumnGapMm" @bind-Value:after="SaveAsync" Label="Sütun aralığı"
-                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 130px" />
-                <MudNumericField T="double" @bind-Value="settings.CustomRowGapMm" @bind-Value:after="SaveAsync" Label="Satır aralığı"
-                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 130px" />
+                <NumberBox Value="Size(settings.CustomWidthMm)" ValueChanged="size => SizeAsync(() => settings.CustomWidthMm = Mm(size))" ReadabilityChanged="SaveAsync" Label="Etiket genişliği"
+                           DotIsDecimal="true" Placeholder="0" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
+                <NumberBox Value="Size(settings.CustomHeightMm)" ValueChanged="size => SizeAsync(() => settings.CustomHeightMm = Mm(size))" ReadabilityChanged="SaveAsync" Label="Etiket yüksekliği"
+                           DotIsDecimal="true" Placeholder="0" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px" />
+                <NumberBox Value="Size(settings.CustomLeftMm)" ValueChanged="size => SizeAsync(() => settings.CustomLeftMm = Mm(size))" ReadabilityChanged="SaveAsync" Label="Sol boşluk"
+                           DotIsDecimal="true" Placeholder="0" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 120px" />
+                <NumberBox Value="Size(settings.CustomTopMm)" ValueChanged="size => SizeAsync(() => settings.CustomTopMm = Mm(size))" ReadabilityChanged="SaveAsync" Label="Üst boşluk"
+                           DotIsDecimal="true" Placeholder="0" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 120px" />
+                <NumberBox Value="Size(settings.CustomColumnGapMm)" ValueChanged="size => SizeAsync(() => settings.CustomColumnGapMm = Mm(size))" ReadabilityChanged="SaveAsync" Label="Sütun aralığı"
+                           DotIsDecimal="true" Placeholder="0" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 130px" />
+                <NumberBox Value="Size(settings.CustomRowGapMm)" ValueChanged="size => SizeAsync(() => settings.CustomRowGapMm = Mm(size))" ReadabilityChanged="SaveAsync" Label="Satır aralığı"
+                           DotIsDecimal="true" Placeholder="0" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 130px" />
             </MudStack>
         }
 
-        @if (settings.Problem() is { } problem)
+        @if (Problem is { } problem)
         {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@problem</MudAlert>
         }
@@ -123,7 +125,7 @@
     }
 </div>
 
-@if (labels.Count > 0 && settings.Problem() is null)
+@if (labels.Count > 0 && Problem is null)
 {
     <div class="label-preview">
         @foreach (var page in Pages)
@@ -180,6 +182,20 @@
     private double QrSize => LabelLayout.QrSizeMm(settings.LabelWidthMm, settings.LabelHeightMm);
 
     private double TextWidth => LabelLayout.TextWidthMm(settings.LabelWidthMm, settings.LabelHeightMm);
+
+    /// <summary>Why nothing can be printed, in Turkish; null when it can. A size nobody can read is no size of 0 mm (T2-06, A-1).</summary>
+    private string? Problem => Unread.Any(null) ? $"Ölçü: {TypedNumber.NotANumberMessage}" : settings.Problem();
+
+    /// <summary>A size as its box shows it: the settings keep 0 for none.</summary>
+    private static decimal? Size(double mm) => mm == 0 ? null : (decimal)mm;
+
+    private static double Mm(decimal? size) => (double)(size ?? 0);
+
+    private Task SizeAsync(Action set)
+    {
+        set();
+        return SaveAsync();
+    }
 
     private static string Mm(double value) => LabelPrintSettings.Mm(value);
 
@@ -278,8 +294,19 @@
         }
     }
 
-    private async Task SaveAsync() =>
-        await JS.InvokeVoidAsync("localStorage.setItem", LabelPrintSettings.StorageKey, JsonSerializer.Serialize(settings));
+    private async Task SaveAsync()
+    {
+        if (!Unread.Any(null))
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", LabelPrintSettings.StorageKey, JsonSerializer.Serialize(settings));
+        }
+    }
 
-    private async Task PrintAsync() => await JS.InvokeVoidAsync("print");
+    private async Task PrintAsync()
+    {
+        if (!await Unread.StopAsync(null))
+        {
+            await JS.InvokeVoidAsync("print");
+        }
+    }
 }
