@@ -1,7 +1,9 @@
 using System.Net;
+using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 using static Otomasyon.IntegrationTests.CountTestData;
 
 namespace Otomasyon.IntegrationTests;
@@ -67,11 +69,13 @@ public sealed class CountTaskConcurrencyTests(OtomasyonApiFactory factory) : ICl
     public async Task Two_people_on_one_line_leave_one_mark()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        using var picker = await world.OperatorAsync(PickingTestData.Picker);
+        using var colleague = await world.OperatorAsync(PickingTestData.Picker);
         for (var round = 0; round < Rounds; round++)
         {
             var (_, list) = await RoundAsync(world);
 
-            await StatusesAsync(await StartLine.RunAsync(4, _ => world.Admin.MarkMissingAsync(list.Header.Id, list.Lines[0], world.Bin("A-01").Id)));
+            await StatusesAsync(await StartLine.RunAsync(4, i => (i % 2 == 0 ? picker : colleague).MarkMissingAsync(list.Header.Id, list.Lines[0], world.Bin("A-01").Id)));
 
             var (tasks, misses) = await HoldsAsync(world);
             Assert.Equal(round + 1, tasks.Count);
@@ -97,21 +101,133 @@ public sealed class CountTaskConcurrencyTests(OtomasyonApiFactory factory) : ICl
         }
     }
 
+    /// <summary>A double tap of one worker, and in every other round the same key from two of them.</summary>
     [Fact]
     public async Task A_double_tap_with_one_key_is_one_mark()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        using var picker = await world.OperatorAsync(PickingTestData.Picker);
+        using var colleague = await world.OperatorAsync(PickingTestData.Picker);
         for (var round = 0; round < Rounds; round++)
         {
             var (_, list) = await RoundAsync(world);
             var key = Key;
 
-            await StatusesAsync(await StartLine.RunAsync(3, _ => world.Admin.MarkMissingAsync(list.Header.Id, list.Lines[0], world.Bin("A-01").Id, key)));
+            await StatusesAsync(await StartLine.RunAsync(4, i =>
+                (i % 2 == 0 || round % 2 == 0 ? picker : colleague).MarkMissingAsync(list.Header.Id, list.Lines[0], world.Bin("A-01").Id, key)));
 
             var (tasks, misses) = await HoldsAsync(world);
             Assert.Single(misses, m => m.PickListId == list.Header.Id);
             await ClearAsync(world, misses, tasks);
         }
+    }
+
+    /// <summary>One key for two shelves at once: each request holds another shelf's row, so only the key itself keeps them apart.</summary>
+    [Fact]
+    public async Task One_key_on_two_shelves_marks_one_of_them()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02");
+        for (var round = 0; round < Rounds; round++)
+        {
+            var (product, list) = await RoundAsync(world);
+            await world.ReceiveAsync(product, "A-02", 10);
+            var key = Key;
+
+            var statuses = await StatusesAsync(
+                await StartLine.RunAsync(2, i => world.Admin.MarkMissingAsync(list.Header.Id, list.Lines[0], world.Bin(i == 0 ? "A-01" : "A-02").Id, key)),
+                HttpStatusCode.Conflict);
+
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], statuses.Order());
+            var (tasks, misses) = await HoldsAsync(world);
+            Assert.Single(misses, m => m.PickListId == list.Header.Id);
+            Assert.Single(tasks, t => t.ClosedAt is null);
+            await ClearAsync(world, misses, tasks);
+        }
+    }
+
+    /// <summary>A mark is written before its list closes, or refused after: never on a list that was closed already.</summary>
+    [Fact]
+    public async Task A_mark_and_the_closing_of_its_list_come_one_after_the_other()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        for (var round = 0; round < Rounds; round++)
+        {
+            var (_, list) = await RoundAsync(world);
+            var id = list.Header.Id;
+
+            var statuses = await StatusesAsync(
+                await StartLine.RunAsync(2, i => i == 0
+                    ? world.Admin.MarkMissingAsync(id, list.Lines[0], world.Bin("A-01").Id)
+                    : world.Admin.ClosePickListAsync(id, "Bulunamadı")),
+                HttpStatusCode.Conflict);
+
+            Assert.Equal(HttpStatusCode.OK, statuses[1]);
+            var (tasks, misses) = await HoldsAsync(world);
+            Assert.Equal(statuses[0] == HttpStatusCode.OK ? 1 : 0, misses.Count(m => m.PickListId == id));
+            await ClearAsync(world, misses, tasks);
+        }
+    }
+
+    /// <summary>An inactive shelf is never left with an open task, whichever of the two came first (K6).</summary>
+    [Fact]
+    public async Task A_mark_and_its_shelf_made_inactive_leave_no_task_open_there()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02");
+        var shelf = world.Bin("A-01").Id;
+        Task<HttpResponseMessage> ActiveAsync(bool active) => world.Admin.PutAsJsonAsync($"/api/bins/{shelf}", new UpdateBinRequest("A-01", null, active), Ct);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var (product, list) = await RoundAsync(world);
+
+            // The shelf must be empty to be closed, so its goods leave in the same breath.
+            await StatusesAsync(
+                await StartLine.RunAsync(2, async i =>
+                {
+                    if (i == 0)
+                    {
+                        return await world.Admin.MarkMissingAsync(list.Header.Id, list.Lines[0], shelf);
+                    }
+
+                    await world.PostedAsync(new PostingRequest(MovementKind.Move,
+                        [new PostingLine(product, 10, From: new StockSource(BinId: shelf), To: new StockTarget(world.Bin("A-02").Id))]));
+                    return await ActiveAsync(false);
+                }),
+                HttpStatusCode.Conflict);
+
+            var (tasks, _) = await HoldsAsync(world);
+            Assert.False(await world.InventoryAsync(db => db.Bins.Where(b => b.Id == shelf).Select(b => b.IsActive).SingleAsync(Ct)));
+            Assert.DoesNotContain(tasks, t => t.ClosedAt is null);
+            using var opened = await ActiveAsync(true);
+            opened.EnsureSuccessStatusCode();
+        }
+    }
+
+    /// <summary>
+    /// The list's row is held shared while a mark is checked and written (E-4): a closing that is not committed yet is waited
+    /// for, and the mark then sees it. Read without the lock, the list would still look open.
+    /// </summary>
+    [Fact]
+    public async Task A_mark_waits_for_a_closing_that_is_under_way_and_then_sees_it()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var (_, list) = await RoundAsync(world);
+
+        var marking = await world.InventoryAsync(async db =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+            Assert.Equal(1, await db.PickLists.Where(l => l.Id == list.Header.Id).ExecuteUpdateAsync(
+                set => set.SetProperty(l => l.ClosedAt, DateTimeOffset.UtcNow).SetProperty(l => l.CloseKind, PickCloseKind.Manual).SetProperty(l => l.CloseReason, "Vazgeçildi"), Ct));
+            var sent = Task.Run(() => world.Admin.MarkMissingAsync(list.Header.Id, list.Lines[0], world.Bin("A-01").Id), Ct);
+            await Task.Delay(TimeSpan.FromSeconds(1.5), Ct);
+            Assert.False(sent.IsCompleted, "The mark did not wait for the closing.");
+            await transaction.CommitAsync(Ct);
+            return new { Sent = sent };
+        });
+
+        using var refused = await marking.Sent;
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("Liste kapalı.", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Empty((await HoldsAsync(world)).Misses);
     }
 
     [Fact]

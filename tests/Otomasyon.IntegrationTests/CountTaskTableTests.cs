@@ -21,6 +21,13 @@ public sealed class CountTaskTableTests(OtomasyonApiFactory factory) : IClassFix
         CloseKind = closed, ClosedAt = closed is null ? null : DateTimeOffset.UtcNow,
     };
 
+    private static ShelfMiss MissOf(CountTask task, PickListDetail list, bool withdrawn) => new()
+    {
+        Id = Guid.CreateVersion7(), CompanyId = task.CompanyId, TaskId = task.Id, PickListId = list.Header.Id, LineId = list.Lines[0].Id, BinId = task.BinId,
+        ProductId = list.Lines[0].ProductId, ConditionId = list.Lines[0].ConditionId, MissingQuantity = 2, SystemQuantity = 5, CreatedAt = DateTimeOffset.UtcNow,
+        WithdrawnAt = withdrawn ? DateTimeOffset.UtcNow : null,
+    };
+
     private static async Task<string> RefusedAsync(StockWorld world, object row) => await world.InventoryAsync(async db =>
     {
         db.Add(row);
@@ -52,12 +59,7 @@ public sealed class CountTaskTableTests(OtomasyonApiFactory factory) : IClassFix
         var list = await world.Admin.PickListOpenedAsync((await world.OrderedAsync((product.Id, 2))).Header.Id);
         var line = list.Lines.Single();
         var task = TaskOn(world.Bin("AA01").Id);
-        ShelfMiss Miss(bool withdrawn) => new()
-        {
-            Id = Guid.CreateVersion7(), CompanyId = task.CompanyId, TaskId = task.Id, PickListId = list.Header.Id, LineId = line.Id, BinId = task.BinId,
-            ProductId = product.Id, ConditionId = line.ConditionId, MissingQuantity = 2, SystemQuantity = 5, CreatedAt = DateTimeOffset.UtcNow,
-            WithdrawnAt = withdrawn ? DateTimeOffset.UtcNow : null,
-        };
+        ShelfMiss Miss(bool withdrawn) => MissOf(task, list, withdrawn);
         await world.InventoryAsync(async db =>
         {
             db.AddRange(task, Miss(true), Miss(true), Miss(false));
@@ -75,9 +77,10 @@ public sealed class CountTaskTableTests(OtomasyonApiFactory factory) : IClassFix
         var product = await world.BearingAsync();
         await world.ReceiveAsync(product.Id, "AA01", 5);
         var list = await world.Admin.PickListOpenedAsync((await world.OrderedAsync((product.Id, 2))).Header.Id);
+        var task = TaskOn(world.Bin("AA01").Id);
         await world.InventoryAsync(async db =>
         {
-            db.Add(TaskOn(world.Bin("AA01").Id));
+            db.AddRange(task, MissOf(task, list, withdrawn: false));
             return await db.SaveChangesAsync(Ct);
         });
 
