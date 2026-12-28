@@ -90,5 +90,9 @@ public sealed class CountingCatalogApiFactory : OtomasyonApiFactory
         {
             return inner.GetBrandNamesAsync(brandIds, cancellationToken);
         }
+
+        public Task<IReadOnlyList<ProductLevel>> ListLocationLevelsAsync(
+            IReadOnlyCollection<Guid> branchIds, string? text, CancellationToken cancellationToken = default) =>
+            inner.ListLocationLevelsAsync(branchIds, text, cancellationToken);
     }
 }

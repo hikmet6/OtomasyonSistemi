@@ -462,6 +462,24 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         Assert.InRange(listener.Received.Count(s => s.Topic == LiveTopic.Catalog) - before, 1, 4);
     }
 
+    /// <summary>T2-07: the replenishment pages follow a new min or max, on the card's screen and from the min/max file.</summary>
+    [Fact]
+    public async Task A_card_saved_with_only_another_level_sends_catalog()
+    {
+        var admin = await factory.AdministratorAsync();
+        var http = admin.Http;
+        var setup = await http.CreateSetupAsync();
+        var branch = await http.CreateBranchAsync();
+        var request = setup.ProductRequest("6204 " + Guid.NewGuid().ToString("N")[..4]) with { LocationLevels = [new(branch.Id, 1, 2)] };
+        var card = await http.CreateProductAsync(request);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Catalog && s.ProductIds.Contains(card.Id), () => Ok(http.PutAsJsonAsync(
+            $"/api/products/{card.Id}", request with { LocationLevels = [new(branch.Id, 1, 3)], RowVersion = card.RowVersion }, Ct)));
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Catalog && s.Wide, () => http.ImportAsync(
+            "min-maks", ExcelTestData.Xlsx(["İç kod", "Marka", "Tam kod", "Lokasyon kodu", "Min", "Maks"], [card.InternalCode, "", "", branch.Code, "1", "4"])));
+    }
+
     private static async Task Ok(Task<HttpResponseMessage> sending)
     {
         using var response = await sending;

@@ -123,4 +123,27 @@ internal sealed class ProductCatalog(CatalogDbContext db) : IProductCatalog
         brandIds.Count == 0
             ? new Dictionary<Guid, string>()
             : await db.Brands.AsNoTracking().Where(b => brandIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken);
+
+    public async Task<IReadOnlyList<ProductLevel>> ListLocationLevelsAsync(
+        IReadOnlyCollection<Guid> branchIds, string? text, CancellationToken cancellationToken = default)
+    {
+        if (branchIds.Count == 0)
+        {
+            return [];
+        }
+
+        var cards = db.Products.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            var normalized = CodeNormalizer.Normalize(text);
+            var upper = string.Concat(text.Trim().Select(CodeNormalizer.Upper));
+            cards = normalized.Length == 0
+                ? cards.Where(p => p.InternalCode.Contains(upper))
+                : cards.Where(p => p.InternalCode.Contains(upper) || p.NormalizedDesignation.Contains(normalized));
+        }
+
+        return await cards
+            .SelectMany(p => p.LocationLevels.Where(l => branchIds.Contains(l.BranchId)), (p, l) => new ProductLevel(p.Id, l.BranchId, l.Min, l.Max))
+            .ToListAsync(cancellationToken);
+    }
 }

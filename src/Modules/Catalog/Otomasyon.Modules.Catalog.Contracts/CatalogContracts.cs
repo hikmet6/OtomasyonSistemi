@@ -234,6 +234,9 @@ public sealed record ProductUnitInfo(Guid UnitId, string Name, decimal Factor, b
 /// <summary>The minimum and maximum stock wanted at a location; either can be left out.</summary>
 public sealed record LocationLevel(Guid BranchId, decimal? Min, decimal? Max);
 
+/// <summary>The minimum and maximum of a card at a location, in the card's base unit, as other modules read them (T2-07).</summary>
+public sealed record ProductLevel(Guid ProductId, Guid BranchId, decimal? Min, decimal? Max);
+
 /// <summary>A stock card (Stok Kartı). <paramref name="ListPrice"/> and <paramref name="Currency"/> are null unless the viewer may see prices.
 /// <paramref name="EquivalenceKey"/>, <paramref name="ParseStatus"/> and <paramref name="Affixes"/> are how the equivalence engine read its full code.</summary>
 public sealed record ProductSummary(
@@ -349,6 +352,13 @@ public interface IProductCatalog
 
     /// <summary>The names of these brands in one read (a report names the brand of each line, issue 15); unknown ids are left out.</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetBrandNamesAsync(IReadOnlyCollection<Guid> brandIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The min and max of every card at these locations (T2-07), in no order; those of passive cards too. With a
+    /// <paramref name="text"/> (at least two characters, which the caller checks) only the cards whose internal code or
+    /// normalized full code contains it.
+    /// </summary>
+    Task<IReadOnlyList<ProductLevel>> ListLocationLevelsAsync(IReadOnlyCollection<Guid> branchIds, string? text, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
