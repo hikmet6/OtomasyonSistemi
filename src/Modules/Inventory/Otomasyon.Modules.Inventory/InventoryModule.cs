@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
@@ -159,6 +160,7 @@ public static class InventoryModule
             "Mal kabul ve uyuşmazlık listelerini Excel dosyası olarak indirir", manager);
         services.AddScoped<IImportTemplate, BinImportTemplate>();
         services.AddScoped<IImportTemplate, OpeningStockImportTemplate>();
+        services.AddScoped<SnapshotReads<InventoryDbContext>>();
         services.AddScoped<InventoryExportSnapshot>();
         services.AddScoped<IExportSource, BinExportSource>();
         services.AddScoped<IExportSource, BranchExportSource>();

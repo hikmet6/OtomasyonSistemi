@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Reporting.Movements;
 using Otomasyon.Modules.Reporting.Persistence;
 using Otomasyon.Modules.Reporting.Stock;
@@ -30,6 +31,7 @@ public static class ReportingModule
         services.AddScoped<ReportAccess>();
         services.AddScoped<MovementQueries>();
         services.AddScoped<StockStatusQueries>();
+        services.AddScoped<SnapshotReads<ReportingDbContext>>();
         services.AddScoped<Excel.ExportSnapshot>();
         services.AddScoped<IExportSource, Excel.MovementExportSource>();
         services.AddScoped<IExportSource, Excel.MovementLineExportSource>();

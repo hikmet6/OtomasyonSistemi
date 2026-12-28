@@ -1,5 +1,4 @@
-using System.Data;
-using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Reporting.Persistence;
 
 namespace Otomasyon.Modules.Reporting.Excel;
@@ -13,23 +12,9 @@ namespace Otomasyon.Modules.Reporting.Excel;
 /// the last page, or with the request (the context is scoped to it). The database allows it from the
 /// <c>AllowSnapshotExports</c> migration on; the screens' reads keep the default isolation.
 /// </summary>
-internal sealed class ExportSnapshot(ReportingDbContext db)
+internal sealed class ExportSnapshot(SnapshotReads<ReportingDbContext> snapshot)
 {
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadAsync(
-        int take, Func<Task<IReadOnlyList<IReadOnlyList<object?>>>> read, CancellationToken cancellationToken)
-    {
-        if (db.Database.CurrentTransaction is null)
-        {
-            await db.Database.BeginTransactionAsync(IsolationLevel.Snapshot, cancellationToken);
-        }
-
-        var page = await ReportExport.CheckedAsync(read);
-        if (page.Count < take && db.Database.CurrentTransaction is { } transaction)
-        {
-            await transaction.CommitAsync(cancellationToken);
-            await transaction.DisposeAsync();
-        }
-
-        return page;
-    }
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadAsync(
+        int take, Func<Task<IReadOnlyList<IReadOnlyList<object?>>>> read, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, () => ReportExport.CheckedAsync(read), cancellationToken);
 }

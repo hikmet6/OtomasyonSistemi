@@ -1,7 +1,7 @@
-using System.Data;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Counts;
 using Otomasyon.Modules.Inventory.Operations;
@@ -42,78 +42,39 @@ internal static class InventoryExport
 /// is missing. Readers take no locks, so nothing waits for the export; it ends after the last page, or with the request.
 /// A screen whose one answer comes from several queries reads them the same way (<see cref="ReadAsync"/>, T2-07).
 /// </summary>
-internal sealed class InventoryExportSnapshot(InventoryDbContext db)
+internal sealed class InventoryExportSnapshot(SnapshotReads<InventoryDbContext> snapshot)
 {
     /// <summary>One page of a source the engine reads page by page.</summary>
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> PageAsync(
-        int take, Func<Task<IReadOnlyList<IReadOnlyList<object?>>>> read, CancellationToken cancellationToken)
-    {
-        await BeginAsync(cancellationToken);
-        var page = await read();
-        if (page.Count < take)
-        {
-            await EndAsync(cancellationToken);
-        }
-
-        return page;
-    }
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> PageAsync(
+        int take, Func<Task<IReadOnlyList<IReadOnlyList<object?>>>> read, CancellationToken cancellationToken) => snapshot.PageAsync(take, read, cancellationToken);
 
     /// <summary>
     /// The rows of a screen that pages documents, when the file has a row for each of their products: every page, until the
     /// documents end or the file would be too long (the engine refuses it then).
     /// </summary>
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> EveryPageAsync(
-        Func<int, int, Task<(int Documents, IEnumerable<IReadOnlyList<object?>> Rows)>> read, CancellationToken cancellationToken)
-    {
-        await BeginAsync(cancellationToken);
-        var rows = new List<IReadOnlyList<object?>>();
-        for (var skip = 0; rows.Count <= ExcelLimits.MaxRows; skip += InventoryExport.ServicePage)
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> EveryPageAsync(
+        Func<int, int, Task<(int Documents, IEnumerable<IReadOnlyList<object?>> Rows)>> read, CancellationToken cancellationToken) =>
+        snapshot.ReadAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
         {
-            var (documents, page) = await read(skip, InventoryExport.ServicePage);
-            rows.AddRange(page);
-            if (documents < InventoryExport.ServicePage)
+            var rows = new List<IReadOnlyList<object?>>();
+            for (var skip = 0; rows.Count <= ExcelLimits.MaxRows; skip += InventoryExport.ServicePage)
             {
-                break;
+                var (documents, page) = await read(skip, InventoryExport.ServicePage);
+                rows.AddRange(page);
+                if (documents < InventoryExport.ServicePage)
+                {
+                    break;
+                }
             }
-        }
 
-        await EndAsync(cancellationToken);
-        return rows;
-    }
+            return rows;
+        }, cancellationToken);
 
     /// <summary>
     /// One answer from several queries: goods that move between two places meanwhile are seen in one of them, never in both or in
     /// neither. Inside an export's snapshot it reads in that one.
     /// </summary>
-    public async Task<T> ReadAsync<T>(Func<Task<T>> read, CancellationToken cancellationToken)
-    {
-        if (db.Database.CurrentTransaction is not null)
-        {
-            return await read();
-        }
-
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Snapshot, cancellationToken);
-        var answer = await read();
-        await transaction.CommitAsync(cancellationToken);
-        return answer;
-    }
-
-    private async Task BeginAsync(CancellationToken cancellationToken)
-    {
-        if (db.Database.CurrentTransaction is null)
-        {
-            await db.Database.BeginTransactionAsync(IsolationLevel.Snapshot, cancellationToken);
-        }
-    }
-
-    private async Task EndAsync(CancellationToken cancellationToken)
-    {
-        if (db.Database.CurrentTransaction is { } transaction)
-        {
-            await transaction.CommitAsync(cancellationToken);
-            await transaction.DisposeAsync();
-        }
-    }
+    public Task<T> ReadAsync<T>(Func<Task<T>> read, CancellationToken cancellationToken) => snapshot.ReadAsync(read, cancellationToken);
 }
 
 /// <summary>
