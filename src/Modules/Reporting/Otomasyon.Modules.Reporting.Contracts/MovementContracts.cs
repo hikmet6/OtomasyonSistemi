@@ -74,6 +74,7 @@ public sealed record ReportPrice(decimal Amount, string Currency, decimal? Rate)
 /// One ledger line of Hareket Geçmişi's Ayrıntılı Liste and of a movement's detail (issue 15): the movement's who, when
 /// and document, the card, the quantity in base units and as entered (<see cref="QuantityText"/>: "2 Koli (= 24 Adet)"),
 /// and where from and where to (<see cref="Source"/> → <see cref="Target"/>: "AA01 · DEPO1 · Kutulu", "—" for none).
+/// The bin id of a side is null too when the caller may not see its location (the other end of a transfer).
 /// <see cref="PurchasePrice"/> is an entry's or opening's line price, for <c>Inventory.Cost.View</c> only;
 /// <see cref="SalePrice"/> a sale's, for <c>Inventory.Price.View</c> only; <see cref="UnitCost"/> the batch's cost, for
 /// <c>Inventory.Cost.View</c> only. None of them is ever written for anybody else,

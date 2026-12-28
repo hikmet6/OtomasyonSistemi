@@ -433,6 +433,10 @@ internal sealed class MovementQueries(
         var names = await NamesAsync(records.Select(l => l.CreatedBy), records.Select(l => l.PartyId), cancellationToken);
         var seesCost = await permissions.HasAsync(InventoryPermissions.CostView, cancellationToken);
         var seesPrice = await permissions.HasAsync(InventoryPermissions.PriceView, cancellationToken);
+        var scope = await access.ScopeAsync(null, cancellationToken);
+
+        // Who sees one of a transfer's two locations reads where the goods came from or went to, not the id of that place.
+        Guid? Seen(Guid? binId, Guid? branchId) => scope.All || (branchId is { } id && scope.Branches.Contains(id)) ? binId : null;
 
         return [.. records.Select(l =>
         {
@@ -472,9 +476,9 @@ internal sealed class MovementQueries(
                 l.EnteredQuantity,
                 enteredUnit,
                 MovementTexts.Quantity(l.Quantity, baseUnit, l.EnteredQuantity, enteredUnit),
-                l.FromBinId,
+                Seen(l.FromBinId, l.BranchId),
                 MovementTexts.Place(l.FromBinCode, l.FromBinKind, branch, l.FromConditionName, l.FromConditionUnspecified == true, l.FromDocumentKind, l.FromDocumentId, l.FromDocumentCode),
-                l.ToBinId,
+                Seen(l.ToBinId, l.ToBranchId ?? l.BranchId),
                 MovementTexts.Place(l.ToBinCode, l.ToBinKind, arrived ?? branch, l.ToConditionName, l.ToConditionUnspecified == true, l.ToDocumentKind, l.ToDocumentId, l.ToDocumentCode),
                 condition,
                 l.ReceiptDate,

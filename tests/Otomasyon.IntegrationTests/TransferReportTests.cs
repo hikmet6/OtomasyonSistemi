@@ -84,6 +84,23 @@ public sealed class TransferReportTests(OtomasyonApiFactory factory) : IClassFix
         Assert.False((await here.MovementAsync(sent)).CanReverse);
     }
 
+    /// <summary>E-5: the text names the sender's Yoldaki, but the id of a place goes only to who may see its location.</summary>
+    [Fact]
+    public async Task The_bin_of_a_side_is_named_by_id_only_to_who_sees_its_location()
+    {
+        var (route, code, _, _, _, _, taken) = await TakenOverAsync();
+        using var here = await route.Source.OperatorAsync(Reader);
+        using var there = await route.Target.OperatorAsync(Reader);
+        Guid? yolda = route.Source.Area(BinKind.InTransit).Id, gelenler = route.Target.Area(BinKind.Incoming).Id;
+
+        foreach (var (client, expected) in new (HttpClient, (Guid?, Guid?))[] { (here, (yolda, null)), (there, (null, gelenler)), (route.Source.Admin, (yolda, gelenler)) })
+        {
+            var listed = (await client.MovementLinesAsync($"?document={code}&kind=TransferReceipt")).Items;
+            var opened = (await client.MovementAsync(taken)).Lines;
+            Assert.Equal([expected, expected], new[] { Assert.Single(listed), Assert.Single(opened) }.Select(l => (l.FromBinId, l.ToBinId)));
+        }
+    }
+
     private static bool Pairs((Guid[] Rows, Guid[] Lines) one, (Guid[] Rows, Guid[] Lines) other) =>
         one.Rows.SequenceEqual(other.Rows) && one.Lines.SequenceEqual(other.Lines);
 
