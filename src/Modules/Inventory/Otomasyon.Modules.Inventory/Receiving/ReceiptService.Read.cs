@@ -5,6 +5,7 @@ using Otomasyon.Modules.Inventory.Costs;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Putaway;
 
 namespace Otomasyon.Modules.Inventory.Receiving;
 
@@ -52,7 +53,8 @@ internal sealed partial class ReceiptService
             .ToListAsync(cancellationToken);
         var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
         var suppliers = await parties.FindManyAsync([.. page.Select(p => p.Receipt.SupplierId).Distinct()], cancellationToken);
-        var shelving = await putaway.ShelvingStateAsync([.. page.Select(p => new DocumentRef(DocumentKind.GoodsReceipt, p.Receipt.Id))], cancellationToken);
+        var shelving = await putaway.ShelvingStateAsync(
+            [.. page.Select(p => new IncomingScope(p.Receipt.BranchId, new DocumentRef(DocumentKind.GoodsReceipt, p.Receipt.Id)))], cancellationToken);
         return (new ReceiptList(
             [.. page.Select(p => new ReceiptRow(
                 p.Receipt.Id,
@@ -201,7 +203,7 @@ internal sealed partial class ReceiptService
             .Where(m => m.Kind == MovementKind.GoodsReceipt && m.DocumentKind == DocumentKind.GoodsReceipt && m.DocumentId == id)
             .Select(m => (Guid?)m.Id)
             .FirstOrDefaultAsync(cancellationToken);
-        var shelving = await putaway.ShelvingStateAsync([source], cancellationToken);
+        var shelving = await putaway.ShelvingStateAsync([new IncomingScope(receipt.BranchId, source)], cancellationToken);
         var waitingOrders = receipt.Status != ReceiptStatus.Cancelled && await operations.MayAsync(InventoryPermissions.ReservationsView)
             ? await WaitingOrdersAsync(receipt.BranchId, [.. lines.Select(l => l.ProductId).Distinct()], cancellationToken)
             : [];

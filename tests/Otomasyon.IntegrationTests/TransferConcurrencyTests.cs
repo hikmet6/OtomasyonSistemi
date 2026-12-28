@@ -64,6 +64,77 @@ public sealed class TransferConcurrencyTests(OtomasyonApiFactory factory) : ICla
         }
     }
 
+    [Fact]
+    public async Task A_picking_and_the_vehicle_leaving_leave_nothing_behind_in_Gidecekler()
+    {
+        var shared = await TransferRoute.CreateAsync(factory);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var (route, product, list) = await RoundAsync(shared, 5, 5);
+            var admin = route.Source.Admin;
+            await route.PickedAsync(product, 2);
+            var departure = (await route.ReadAsync()).Departure();
+
+            var responses = await StartLine.RunAsync(2, async i =>
+            {
+                await Task.Delay((round % 2 == i ? 1 : 0) * round, Ct);
+                return i == 0
+                    ? await admin.PickAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Source.Bin("A-01").Id, 3))
+                    : await admin.DispatchTransferAsync(route.Document.Id, departure);
+            });
+
+            // The picking first: Gidecekler holds more than the form named. The vehicle first: the list is closed.
+            Assert.Equal(1, await SucceededAsync(responses));
+            var left = (await route.ReadAsync()).Header.Status == TransferStatus.OnTheWay;
+            Assert.Equal(left ? (0m, 2m) : (5m, 0m), (await route.AtSourceAsync(product, BinKind.Outgoing), await route.AtSourceAsync(product, BinKind.InTransit)));
+            await route.Source.AssertLedgerMatchesBalancesAsync(product);
+        }
+    }
+
+    [Fact]
+    public async Task Two_vehicles_do_not_take_the_same_goods()
+    {
+        var shared = await TransferRoute.CreateAsync(factory);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var (route, product, _) = await RoundAsync(shared, 5, 5);
+            await route.PickedAsync(product, 4);
+            var departure = (await route.ReadAsync()).Departure();
+
+            var responses = await StartLine.RunAsync(2, _ =>
+                route.Source.Admin.DispatchTransferAsync(route.Document.Id, departure with { IdempotencyKey = StockOperationTestData.NewKey() }));
+
+            Assert.Equal(1, await SucceededAsync(responses));
+            Assert.Equal((0m, 4m), (await route.AtSourceAsync(product, BinKind.Outgoing), await route.AtSourceAsync(product, BinKind.InTransit)));
+        }
+    }
+
+    /// <summary>Two people take over different products at once: each sees the other's under the header's lock, so the last one closes the transfer.</summary>
+    [Fact]
+    public async Task Two_arrivals_at_once_that_bring_everything_close_the_transfer()
+    {
+        var shared = await TransferRoute.CreateAsync(factory);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var (first, second) = ((await shared.Source.BearingAsync()).Id, (await shared.Source.BearingAsync()).Id);
+            var route = shared.For(await shared.OpenedAsync(new TransferProduct(first, 2), new TransferProduct(second, 3)));
+            await route.PickedAsync(first, 2, receive: true);
+            await route.PickedAsync(second, 3, receive: true);
+            var sent = (await route.Source.Admin.DispatchedAsync(route.Document.Id)).Transfer;
+
+            var responses = await StartLine.RunAsync(2, async i =>
+            {
+                await Task.Delay(i * (round % 5), Ct);
+                return await route.Source.Admin.ReceiveTransferAsync(route.Document.Id, new ReceiveTransferRequest(
+                    StockOperationTestData.NewKey(), [new TransferGoodsLine(sent.Goods[i].ProductId, sent.Goods[i].ConditionId, sent.Goods[i].OnTheWay)]));
+            });
+
+            Assert.Equal(2, await SucceededAsync(responses));
+            var header = (await route.ReadAsync()).Header;
+            Assert.Equal((TransferStatus.Received, true), (header.Status, header.ReceivedAt is not null));
+        }
+    }
+
     /// <summary>The header alone holds a picking and a return (K7): each waits for a change of it in progress and then sees it.</summary>
     [Fact]
     public async Task A_picking_and_a_return_wait_for_a_change_of_the_transfer_in_progress()

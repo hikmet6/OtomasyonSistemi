@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
-using Otomasyon.Modules.Inventory.Picking;
+
 using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
@@ -13,15 +13,8 @@ internal sealed partial class TransferService
     /// (an Unreserve under the transfer; batch and condition stay). They are wanted again, so a pick list may take them once
     /// more. The same form sent again is answered from the movement it wrote, whatever the transfer's state is by then.
     /// </summary>
-    public async Task<TransferOutcome> ReturnAsync(Guid id, ReturnTransferRequest request, CancellationToken cancellationToken)
-    {
-        var outcome = await TryReturnAsync(id, request, cancellationToken);
-        // The same form may have won between this one's look for its key and its refusal: looked up again, it is answered from
-        // what was written.
-        return outcome.Problem is not null && await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken) is not null
-            ? await TryReturnAsync(id, request, cancellationToken)
-            : outcome;
-    }
+    public Task<TransferOutcome> ReturnAsync(Guid id, ReturnTransferRequest request, CancellationToken cancellationToken) =>
+        AnsweredOnceAsync(request.IdempotencyKey, () => TryReturnAsync(id, request, cancellationToken), cancellationToken);
 
     private async Task<TransferOutcome> TryReturnAsync(Guid id, ReturnTransferRequest request, CancellationToken cancellationToken)
     {
@@ -31,34 +24,24 @@ internal sealed partial class TransferService
             return problem;
         }
 
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        var (replaying, wrong) = await CheckStepAsync(id, request.IdempotencyKey, request.Lines, MovementKind.Unreserve, cancellationToken);
+        if (wrong is not null)
         {
-            return OperationProblem.Invalid("idempotencyKey", PickRules.KeyRequiredMessage);
+            return wrong;
         }
 
-        if (request.Lines is not { Count: > 0 } || request.Lines.Any(l => l is null))
-        {
-            return OperationProblem.Invalid("lines", "En az bir satır girin.");
-        }
-
-        var document = new DocumentRef(DocumentKind.Transfer, id);
-        var keyed = await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken);
-        if (keyed is null && transfer!.Status != TransferStatus.Preparing)
+        if (!replaying && transfer!.Status != TransferStatus.Preparing)
         {
             return Conflict(NotPreparingMessage);
         }
 
-        if (keyed is not null && (keyed.Kind != MovementKind.Unreserve || new DocumentRef(keyed.DocumentKind, keyed.DocumentId) != document))
-        {
-            return new OperationProblem(StatusCodes.Status409Conflict, StockPosting.KeyReusedMessage, "idempotencyKey");
-        }
-
         var form = new StockOperationRequest(
             request.IdempotencyKey,
-            [.. request.Lines.Select(l => new OperationLine(l.ProductId, l.Quantity, ToBinId: l.ToBinId))],
+            [.. request.Lines!.Select(l => new OperationLine(l.ProductId, l.Quantity, ToBinId: l.ToBinId))],
             transfer!.SourceBranchId,
             Note: request.Note);
-        var prepared = await operations.PrepareAsync(OperationRules.For(StockOperation.Unreserve), form, document, cancellationToken, replaying: keyed is not null);
+        var prepared = await operations.PrepareAsync(
+            OperationRules.For(StockOperation.Unreserve), form, new DocumentRef(DocumentKind.Transfer, id), cancellationToken, replaying);
         if (prepared.Problem is { } invalid)
         {
             return invalid;

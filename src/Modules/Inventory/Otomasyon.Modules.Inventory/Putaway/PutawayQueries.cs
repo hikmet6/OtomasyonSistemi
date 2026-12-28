@@ -158,13 +158,16 @@ internal sealed class PutawayQueries(InventoryDbContext db)
     }
 
     /// <summary>
-    /// Raflandı (K7) of each document: whether its batches ever brought goods into Gelenler (by movements that stand: a
-    /// reversed one and a reversal do not count) and whether any of them is still there. Derived, so a shelving reversed
-    /// or goods released into Gelenler later make the document wait again by themselves.
+    /// Raflandı (K7) of each document at the location it belongs to: whether its batches ever brought goods into Gelenler
+    /// there (by movements that stand: a reversed one and a reversal do not count) and whether any of them is still there.
+    /// A transfer takes the same batch into another location's Gelenler, which is that location's to shelve (T2-06, D-7).
+    /// Derived, so a shelving reversed or goods released into Gelenler later make the document wait again by themselves.
     /// </summary>
-    public async Task<IReadOnlyDictionary<DocumentRef, ShelvingState>> ShelvingStateAsync(IReadOnlyCollection<DocumentRef> documents, CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<DocumentRef, ShelvingState>> ShelvingStateAsync(IReadOnlyCollection<IncomingScope> documents, CancellationToken cancellationToken)
     {
-        var result = documents.Distinct().ToDictionary(d => d, _ => ShelvingState.NothingToShelve);
+        var branchOf = documents.Distinct().ToDictionary(d => d.Source, d => d.BranchId);
+        var branchIds = branchOf.Values.Distinct().ToList();
+        var result = branchOf.Keys.ToDictionary(d => d, _ => ShelvingState.NothingToShelve);
         var batches = new List<(Guid Id, Guid ProductId, DocumentRef Document)>();
         foreach (var kind in result.Keys.Where(d => !d.IsNone).GroupBy(d => d.Kind))
         {
@@ -186,24 +189,26 @@ internal sealed class PutawayQueries(InventoryDbContext db)
         var batchIds = batches.Select(b => b.Id).ToList();
         var productIds = batches.Select(b => b.ProductId).Distinct().ToList();
         var held = await db.StockQuants.AsNoTracking()
-            .Where(q => productIds.Contains(q.ProductId) && batchIds.Contains(q.BatchId) && q.BinKind == BinKind.Incoming && q.Quantity > 0)
-            .GroupBy(q => q.BatchId)
-            .Select(g => new { BatchId = g.Key, Quantity = g.Sum(q => q.Quantity) })
-            .ToDictionaryAsync(g => g.BatchId, g => g.Quantity, cancellationToken);
+            .Where(q => branchIds.Contains(q.BranchId) && productIds.Contains(q.ProductId) && batchIds.Contains(q.BatchId)
+                && q.BinKind == BinKind.Incoming && q.Quantity > 0)
+            .GroupBy(q => new { q.BatchId, q.BranchId })
+            .Select(g => new { g.Key.BatchId, g.Key.BranchId, Quantity = g.Sum(q => q.Quantity) })
+            .ToDictionaryAsync(g => (g.BatchId, g.BranchId), g => g.Quantity, cancellationToken);
         var entered = await (
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
             join b in db.Bins on l.ToBinId equals b.Id
-            where productIds.Contains(l.ProductId) && batchIds.Contains(l.BatchId) && b.Kind == BinKind.Incoming
+            where productIds.Contains(l.ProductId) && batchIds.Contains(l.BatchId) && b.Kind == BinKind.Incoming && branchIds.Contains(b.BranchId)
                 && m.Kind != MovementKind.Reversal && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)
-            group l.Quantity by l.BatchId into g
-            select new { BatchId = g.Key, Quantity = g.Sum() })
-            .ToDictionaryAsync(g => g.BatchId, g => g.Quantity, cancellationToken);
+            group l.Quantity by new { l.BatchId, b.BranchId } into g
+            select new { g.Key.BatchId, g.Key.BranchId, Quantity = g.Sum() })
+            .ToDictionaryAsync(g => (g.BatchId, g.BranchId), g => g.Quantity, cancellationToken);
 
         foreach (var document in batches.GroupBy(b => b.Document))
         {
+            var branchId = branchOf[document.Key];
             result[document.Key] = PutawayRules.StateOf(
-                document.Sum(b => entered.GetValueOrDefault(b.Id)), document.Sum(b => held.GetValueOrDefault(b.Id)));
+                document.Sum(b => entered.GetValueOrDefault((b.Id, branchId))), document.Sum(b => held.GetValueOrDefault((b.Id, branchId))));
         }
 
         return result;

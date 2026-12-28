@@ -110,6 +110,37 @@ internal static class TransferCalls
         return await PickingTestData.ReadAsync<PickListDetail>(response);
     }
 
+    public static Task<HttpResponseMessage> DispatchTransferAsync(this HttpClient client, Guid id, DispatchTransferRequest form) =>
+        client.PostAsJsonAsync($"/api/transfers/{id}/dispatch", form, Ct);
+
+    public static Task<HttpResponseMessage> ReceiveTransferAsync(this HttpClient client, Guid id, ReceiveTransferRequest form) =>
+        client.PostAsJsonAsync($"/api/transfers/{id}/receive", form, Ct);
+
+    /// <summary>What the screen sends for "Araç çıktı": everything the transfer has in Gidecekler.</summary>
+    public static DispatchTransferRequest Departure(this TransferDetail transfer) => new(
+        StockOperationTestData.NewKey(),
+        [.. transfer.Goods.Where(g => g.InOutgoing > 0).Select(g => new TransferGoodsLine(g.ProductId, g.ConditionId, g.InOutgoing!.Value))]);
+
+    /// <summary>What the screen sends after "Hepsi geldi": everything that is on the way.</summary>
+    public static ReceiveTransferRequest Arrival(this TransferDetail transfer) => new(
+        StockOperationTestData.NewKey(),
+        [.. transfer.Goods.Where(g => g.OnTheWay > 0).Select(g => new TransferGoodsLine(g.ProductId, g.ConditionId, g.OnTheWay))]);
+
+    /// <summary>"Araç çıktı" with all that waits; fails the test unless it was written.</summary>
+    public static async Task<TransferOperationResult> DispatchedAsync(this HttpClient client, Guid id)
+    {
+        using var response = await client.DispatchTransferAsync(id, (await client.TransferAsync(id)).Departure());
+        return await PickingTestData.ReadAsync<TransferOperationResult>(response);
+    }
+
+    /// <summary>"Teslim al" with these lines, or all that is on the way; fails the test unless it was written.</summary>
+    public static async Task<TransferOperationResult> TakenOverAsync(this HttpClient client, Guid id, params TransferGoodsLine[] lines)
+    {
+        var form = (await client.TransferAsync(id)).Arrival();
+        using var response = await client.ReceiveTransferAsync(id, lines.Length == 0 ? form : form with { Lines = lines });
+        return await PickingTestData.ReadAsync<TransferOperationResult>(response);
+    }
+
     public static Task<HttpResponseMessage> ReturnTransferAsync(this HttpClient client, Guid id, ReturnTransferRequest form) =>
         client.PostAsJsonAsync($"/api/transfers/{id}/return", form, Ct);
 

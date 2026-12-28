@@ -34,6 +34,7 @@ internal sealed record TransferOutcome(TransferDetail? Value, OperationProblem? 
 internal sealed partial class TransferService(
     InventoryDbContext db,
     StockOperations operations,
+    IStockPosting stock,
     PickListService pickLists,
     IProductCatalog catalog,
     IBranchDirectory branches,
@@ -60,6 +61,14 @@ internal sealed partial class TransferService(
     public const string ReturnFirstMessage = "Bu transferin malı Gidecekler'de; önce rafa geri alın.";
 
     public const string NotPreparingMessage = "Transfer artık hazırlanmıyor; malı rafa geri alınmaz.";
+
+    public const string AlreadyLeftMessage = "Bu transfer hazırlanmıyor; araç çıkmış ya da transfer iptal edilmiş.";
+
+    public const string OutgoingChangedMessage = "Gidecekler değişti; yenileyip yeniden gönderin.";
+
+    public const string NothingOnTheWayMessage = "Bu transferin yolda malı yok.";
+
+    public const string NoReceiveMessage = "Bu lokasyonda transfer teslim alma yetkiniz yok.";
 
     private const string BranchNotFoundMessage = "Lokasyon bulunamadı.";
 

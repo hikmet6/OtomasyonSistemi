@@ -38,6 +38,29 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
         });
     }
 
+    /// <summary>K12, K13: the vehicle's departure tells both ends and closes the list for whoever watches it; so does each arrival.</summary>
+    [Fact]
+    public async Task The_vehicle_leaving_and_the_goods_arriving_tell_both_locations()
+    {
+        var admin = await factory.AdministratorAsync();
+        var route = await TransferRoute.CreateAsync(factory, admin.Http);
+        var http = admin.Http;
+        var product = await route.Source.BearingAsync();
+        await route.Source.ReceiveAsync(product.Id, "A-01", 5);
+        var id = (await route.OpenedAsync(new TransferProduct(product.Id, 5))).Header.Id;
+        var list = await http.TransferListOpenedAsync(id);
+        await http.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Source.Bin("A-01").Id, 4));
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        Func<LiveSignal, bool> both(LiveTopic topic) => s => s.Topic == topic
+            && s.TouchesBranch(route.Source.Branch.Id) && s.TouchesBranch(route.Target.Branch.Id) && s.TouchesProduct(product.Id);
+        Func<LiveSignal, bool> picking = s => s.Topic == LiveTopic.Picking && s.DocumentId == id && s.BranchIds.SequenceEqual([route.Source.Branch.Id]);
+
+        await listener.WaitForNewAsync(both(LiveTopic.Transfers), () => listener.WaitForNewAsync(picking, () => http.DispatchedAsync(id)));
+        var taken = new TransferGoodsLine(product.Id, (await http.TransferAsync(id)).Goods[0].ConditionId, 1);
+        await listener.WaitForNewAsync(both(LiveTopic.Transfers), () => listener.WaitForNewAsync(both(LiveTopic.Stock), () => http.TakenOverAsync(id, taken)));
+        await listener.WaitForNewAsync(both(LiveTopic.Transfers), () => http.TakenOverAsync(id));
+    }
+
     /// <summary>K10, K11: what changes the goods in Gidecekler tells both ends of the transfer, and whoever watches the pick list.</summary>
     [Fact]
     public async Task Picking_undoing_it_and_a_return_name_the_transfer_and_cancelling_its_list_too()

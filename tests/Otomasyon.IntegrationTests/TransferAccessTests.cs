@@ -63,7 +63,7 @@ public sealed class TransferAccessTests(OtomasyonApiFactory factory) : IClassFix
     {
         var route = await RouteAsync();
         var product = await route.Source.BearingAsync();
-        await route.OpenedAsync(new TransferProduct(product.Id, 4));
+        await route.For(await route.OpenedAsync(new TransferProduct(product.Id, 4))).PickedAsync(product.Id, 1, receive: true);
         var item = Assert.Single((await route.Source.Admin.TransfersAsync($"branchId={route.Source.Branch.Id}")).Items);
 
         foreach (var path in new[] { $"/api/transfers/{item.Id}", $"/api/transfers?branchId={route.Source.Branch.Id}" })
@@ -86,6 +86,53 @@ public sealed class TransferAccessTests(OtomasyonApiFactory factory) : IClassFix
                 Collect(property.Value, names);
             }
         }
+    }
+
+    /// <summary>K12, K13, K15: each end does its own step, and learns nothing of the other end's shelves from the answer.</summary>
+    [Fact]
+    public async Task The_sender_sends_the_vehicle_and_the_receiver_takes_the_goods_over()
+    {
+        var route = await RouteAsync();
+        var product = await route.Source.BearingAsync();
+        await route.Source.ReceiveAsync(product.Id, "A-01", 5);
+        route = route.For(await route.OpenedAsync(new TransferProduct(product.Id, 5)));
+        await route.PickedAsync(product.Id, 5);
+        var id = route.Document.Id;
+        string[] receiving = [TransferPermissions.View, TransferPermissions.Receive];
+        using var sender = await route.Source.OperatorAsync(Sender);
+        using var receiver = await route.Target.OperatorAsync(receiving);
+        using var senderReceiving = await route.Source.OperatorAsync(receiving);
+        using var receiverSending = await route.Target.OperatorAsync(Sender);
+        using var watcher = await route.Target.OperatorAsync(receiving, BranchAccessLevel.View);
+        using var viewer = await route.Source.OperatorAsync(Viewer);
+
+        (bool, bool) May(TransferDetail t) => (t.CanSend, t.CanReceive);
+        Assert.Equal((true, false), May(await sender.TransferAsync(id)));
+        Assert.Equal((false, true), May(await receiver.TransferAsync(id)));
+        foreach (var client in new[] { senderReceiving, receiverSending, watcher, viewer })
+        {
+            Assert.Equal((false, false), May(await client.TransferAsync(id)));
+        }
+
+        Assert.Empty((await receiver.TransferAsync(id)).Goods);
+        var departure = (await sender.TransferAsync(id)).Departure();
+        foreach (var client in new[] { receiver, receiverSending, viewer })
+        {
+            using var refused = await client.DispatchTransferAsync(id, departure);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        }
+
+        await sender.DispatchedAsync(id);
+        Assert.Null(Assert.Single((await receiver.TransferAsync(id)).Goods).InOutgoing);
+        var arrival = (await receiver.TransferAsync(id)).Arrival();
+        foreach (var client in new[] { sender, senderReceiving, receiverSending, watcher })
+        {
+            using var refused = await client.ReceiveTransferAsync(id, arrival);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        }
+
+        var taken = await receiver.TakenOverAsync(id);
+        Assert.All(taken.Operation.Lines, l => Assert.Equal(((Guid?)null, (Guid?)route.Target.Area(BinKind.Incoming).Id), (l.FromBinId, l.ToBinId)));
     }
 
     [Fact]

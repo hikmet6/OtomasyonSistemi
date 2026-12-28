@@ -68,7 +68,7 @@ public sealed class PutawayRepairTests(InventorySqlApiFactory factory) : IClassF
         factory.Sql.Rewrite(sql => sql.Replace(batches, $"{batches} WITH (INDEX([{PutawayModel.BatchSourceIndex}]))", StringComparison.Ordinal));
         try
         {
-            var states = await queries.ShelvingStateAsync([receipt], Ct);
+            var states = await queries.ShelvingStateAsync([new IncomingScope(world.Branch.Id, receipt)], Ct);
             Assert.Equal(ShelvingState.Waiting, states[receipt]);
             Assert.True(factory.Sql.Rewritten);
         }

@@ -95,7 +95,45 @@ public sealed record TransferDetail(
 {
     /// <summary>Its open pick list; null when it has none and for who may not see the sender's pick lists (K15).</summary>
     public OpenPickList? OpenPickList { get; init; }
+
+    /// <summary>What waits in Gidecekler, was sent, came and is on the way, by product and condition: what "Araç çıktı" and "Teslim al" name.</summary>
+    public IReadOnlyList<TransferGoods> Goods { get; init; } = [];
+
+    /// <summary>The caller may do the sender's steps (permission and İşlem access at the sending location).</summary>
+    public bool CanSend { get; init; }
+
+    /// <summary>The caller may take the goods over (permission and İşlem access at the receiving location).</summary>
+    public bool CanReceive { get; init; }
 }
+
+/// <summary>
+/// The goods of a transfer in one storage condition, in base units; <see cref="InOutgoing"/> is null for who does not see the
+/// sending location (K15).
+/// </summary>
+public sealed record TransferGoods(
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    string BaseUnitName,
+    bool BaseUnitAllowsFraction,
+    Guid ConditionId,
+    string ConditionName,
+    decimal? InOutgoing,
+    decimal Sent,
+    decimal Received,
+    decimal OnTheWay);
+
+/// <summary>How much of a product in one storage condition leaves or is taken over, in base units.</summary>
+public sealed record TransferGoodsLine(Guid ProductId, Guid ConditionId, decimal Quantity);
+
+/// <summary>
+/// Araç çıktı (T2-06, K12): all of the transfer's goods in Gidecekler leave. The lines are what the screen showed; when
+/// Gidecekler holds anything else by then, nothing is sent (409) and the screen reads it again.
+/// </summary>
+public sealed record DispatchTransferRequest(string? IdempotencyKey, IReadOnlyList<TransferGoodsLine>? Lines);
+
+/// <summary>Teslim al (T2-06, K13): what came, all of it or a part; the rest stays on the way and may be taken over later.</summary>
+public sealed record ReceiveTransferRequest(string? IdempotencyKey, IReadOnlyList<TransferGoodsLine>? Lines);
 
 /// <summary>How much of a product (base units) goes back to which shelf or Gelenler of the sending location.</summary>
 public sealed record TransferReturnLine(Guid ProductId, decimal Quantity, Guid ToBinId);

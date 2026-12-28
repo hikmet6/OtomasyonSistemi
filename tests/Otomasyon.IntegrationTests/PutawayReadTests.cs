@@ -134,16 +134,16 @@ public sealed class PutawayReadTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.True((await world.ReverseAsync(wrongReceipt.MovementId, "Yanlış giriş")).Succeeded);
         await world.ReceiveIntoIncomingAsync(product.Id, 5, world.Boxed, source: shelved);
 
-        var waiting = await StatesAsync(nothing, straightToShelf, undone, shelved);
+        var waiting = await StatesAsync(world, nothing, straightToShelf, undone, shelved);
         var list = await world.Admin.OpenedAsync(PutawayTestData.Open(world) with { SourceDocument = shelved });
         await world.Admin.ShelvedAsync(list.Header.Id, list.Lines[0].Id, world.Bin("AA01").Id, 3);
-        var partly = await StatesAsync(shelved);
+        var partly = await StatesAsync(world, shelved);
         // A plain Raf Taşı shelves as well: Raflandı does not look at the lists.
         var move = await world.PostedAsync(new PostingRequest(MovementKind.Move,
             [new PostingLine(product.Id, 2, From: new StockSource(BinId: world.Incoming()), To: new StockTarget(world.Bin("AA01").Id))]));
-        var done = await StatesAsync(shelved);
+        var done = await StatesAsync(world, shelved);
         Assert.True((await world.ReverseAsync(move.MovementId, "Yanlış raf")).Succeeded);
-        var back = await StatesAsync(shelved);
+        var back = await StatesAsync(world, shelved);
 
         Assert.Equal(
             [ShelvingState.NothingToShelve, ShelvingState.NothingToShelve, ShelvingState.NothingToShelve, ShelvingState.Waiting],
@@ -153,9 +153,9 @@ public sealed class PutawayReadTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(ShelvingState.Waiting, back[shelved]);
     }
 
-    private async Task<IReadOnlyDictionary<DocumentRef, ShelvingState>> StatesAsync(params DocumentRef[] documents)
+    private async Task<IReadOnlyDictionary<DocumentRef, ShelvingState>> StatesAsync(StockWorld world, params DocumentRef[] documents)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<PutawayQueries>().ShelvingStateAsync(documents, Ct);
+        return await scope.ServiceProvider.GetRequiredService<PutawayQueries>().ShelvingStateAsync([.. documents.Select(d => new IncomingScope(world.Branch.Id, d))], Ct);
     }
 }

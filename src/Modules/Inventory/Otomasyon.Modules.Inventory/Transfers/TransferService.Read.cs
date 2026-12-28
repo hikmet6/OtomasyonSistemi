@@ -107,17 +107,27 @@ internal sealed partial class TransferService
             join movement in db.StockMovements on line.MovementId equals movement.Id
             where movement.DocumentKind == DocumentKind.Transfer && movement.DocumentId == id
                 && (movement.Kind == MovementKind.TransferDispatch || movement.Kind == MovementKind.TransferReceipt)
-            group line.Quantity by new { line.ProductId, movement.Kind } into g
-            select new { g.Key.ProductId, g.Key.Kind, Quantity = g.Sum() })
-            .ToDictionaryAsync(g => (g.ProductId, g.Kind), g => g.Quantity, cancellationToken);
+            group line.Quantity by new { line.ProductId, ConditionId = line.FromConditionId!.Value, movement.Kind } into g
+            select new { g.Key.ProductId, g.Key.ConditionId, g.Key.Kind, Quantity = g.Sum() })
+            .ToListAsync(cancellationToken);
         var there = await db.StockQuants.AsNoTracking()
             .Where(q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.Quantity > 0)
-            .GroupBy(q => new { q.ProductId, q.BinKind })
-            .Select(g => new { g.Key.ProductId, g.Key.BinKind, Quantity = g.Sum(q => q.Quantity) })
-            .ToDictionaryAsync(g => (g.ProductId, g.BinKind), g => g.Quantity, cancellationToken);
+            .GroupBy(q => new { q.ProductId, q.ConditionId, q.BinKind })
+            .Select(g => new { g.Key.ProductId, g.Key.ConditionId, g.Key.BinKind, Quantity = g.Sum(q => q.Quantity) })
+            .ToListAsync(cancellationToken);
+        var conditions = await db.StorageConditions.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
         var products = await catalog.FindManyAsync([.. lines.Select(l => l.ProductId)], cancellationToken);
         var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
         var atSource = await access.CanViewAsync(transfer.SourceBranchId, cancellationToken);
+        decimal Moved(MovementKind kind, Guid productId, Guid? conditionId = null) => moved
+            .Where(m => m.Kind == kind && m.ProductId == productId && (conditionId == null || m.ConditionId == conditionId)).Sum(m => m.Quantity);
+        decimal There(BinKind area, Guid productId, Guid? conditionId = null) => there
+            .Where(q => q.BinKind == area && q.ProductId == productId && (conditionId == null || q.ConditionId == conditionId)).Sum(q => q.Quantity);
+
+        // A condition the receiver would see only because of Gidecekler is the sender's stock too, so it is left out for it.
+        var goods = there.Where(q => atSource || q.BinKind != BinKind.Outgoing).Select(q => (q.ProductId, q.ConditionId))
+            .Concat(moved.Select(m => (m.ProductId, m.ConditionId)))
+            .ToHashSet();
         return new TransferDetail(
             (await HeadersAsync([transfer], cancellationToken))[0],
             [.. lines.Select(l =>
@@ -130,15 +140,32 @@ internal sealed partial class TransferService
                     product?.BaseUnitId ?? Guid.Empty,
                     product is null ? string.Empty : units.GetValueOrDefault(product.BaseUnitId) ?? string.Empty,
                     l.Quantity,
-                    atSource ? there.GetValueOrDefault((l.ProductId, BinKind.Outgoing)) : null,
-                    moved.GetValueOrDefault((l.ProductId, MovementKind.TransferDispatch)),
-                    moved.GetValueOrDefault((l.ProductId, MovementKind.TransferReceipt)),
-                    there.GetValueOrDefault((l.ProductId, BinKind.InTransit)));
+                    atSource ? There(BinKind.Outgoing, l.ProductId) : null,
+                    Moved(MovementKind.TransferDispatch, l.ProductId),
+                    Moved(MovementKind.TransferReceipt, l.ProductId),
+                    There(BinKind.InTransit, l.ProductId));
             })],
             transfer.CancelledAt,
             transfer.CancelledBy is { } by ? (await users.FindManyAsync([by], cancellationToken)).GetValueOrDefault(by)?.FullName : null,
             transfer.CancelReason)
         {
+            Goods = [.. lines.SelectMany(l => goods
+                .Where(g => g.ProductId == l.ProductId && products.ContainsKey(l.ProductId))
+                .Select(g => new TransferGoods(
+                    l.ProductId,
+                    products[l.ProductId].InternalCode,
+                    products[l.ProductId].Designation,
+                    units.GetValueOrDefault(products[l.ProductId].BaseUnitId) ?? string.Empty,
+                    products[l.ProductId].BaseUnitAllowsFraction,
+                    g.ConditionId,
+                    conditions.GetValueOrDefault(g.ConditionId) ?? string.Empty,
+                    atSource ? There(BinKind.Outgoing, l.ProductId, g.ConditionId) : null,
+                    Moved(MovementKind.TransferDispatch, l.ProductId, g.ConditionId),
+                    Moved(MovementKind.TransferReceipt, l.ProductId, g.ConditionId),
+                    There(BinKind.InTransit, l.ProductId, g.ConditionId)))
+                .OrderBy(g => g.ConditionName, StringComparer.Ordinal))],
+            CanSend = await access.CanOperateAsync(transfer.SourceBranchId, cancellationToken) && await operations.MayAsync(TransferPermissions.Create),
+            CanReceive = await access.CanOperateAsync(transfer.TargetBranchId, cancellationToken) && await operations.MayAsync(TransferPermissions.Receive),
             OpenPickList = atSource ? await pickLists.OpenForScreenAsync(new DocumentRef(DocumentKind.Transfer, id), cancellationToken) : null,
         };
     }
