@@ -145,7 +145,10 @@ public sealed class CountTaskConcurrencyTests(OtomasyonApiFactory factory) : ICl
         }
     }
 
-    /// <summary>A mark is written before its list closes, or refused after: never on a list that was closed already.</summary>
+    /// <summary>
+    /// A mark and the closing of its list at once: neither fails or deadlocks, and the answer agrees with the data (a mark that
+    /// was accepted is there, a refused one is not). That the mark waits for the closing is the test below.
+    /// </summary>
     [Fact]
     public async Task A_mark_and_the_closing_of_its_list_come_one_after_the_other()
     {
@@ -168,7 +171,11 @@ public sealed class CountTaskConcurrencyTests(OtomasyonApiFactory factory) : ICl
         }
     }
 
-    /// <summary>An inactive shelf is never left with an open task, whichever of the two came first (K6).</summary>
+    /// <summary>
+    /// An inactive shelf is never left with an open task (K6): the one another line had opened before the round is closed with
+    /// the shelf, and a mark sent at the same moment opens no other. That mark comes after the goods have left in practice, and
+    /// is refused; the round does not depend on it.
+    /// </summary>
     [Fact]
     public async Task A_mark_and_its_shelf_made_inactive_leave_no_task_open_there()
     {
@@ -178,6 +185,8 @@ public sealed class CountTaskConcurrencyTests(OtomasyonApiFactory factory) : ICl
         for (var round = 0; round < Rounds; round++)
         {
             var (product, list) = await RoundAsync(world);
+            var (waiting, before) = await RoundAsync(world);
+            await world.Admin.MarkedMissingAsync(before.Header.Id, before.Lines[0], shelf);
 
             // The shelf must be empty to be closed, so its goods leave in the same breath.
             await StatusesAsync(
@@ -189,7 +198,7 @@ public sealed class CountTaskConcurrencyTests(OtomasyonApiFactory factory) : ICl
                     }
 
                     await world.PostedAsync(new PostingRequest(MovementKind.Move,
-                        [new PostingLine(product, 10, From: new StockSource(BinId: shelf), To: new StockTarget(world.Bin("A-02").Id))]));
+                        [.. new[] { product, waiting }.Select(p => new PostingLine(p, 10, From: new StockSource(BinId: shelf), To: new StockTarget(world.Bin("A-02").Id)))]));
                     return await ActiveAsync(false);
                 }),
                 HttpStatusCode.Conflict);
@@ -197,6 +206,7 @@ public sealed class CountTaskConcurrencyTests(OtomasyonApiFactory factory) : ICl
             var (tasks, _) = await HoldsAsync(world);
             Assert.False(await world.InventoryAsync(db => db.Bins.Where(b => b.Id == shelf).Select(b => b.IsActive).SingleAsync(Ct)));
             Assert.DoesNotContain(tasks, t => t.ClosedAt is null);
+            Assert.Equal(round + 1, tasks.Count(t => t.CloseKind == CountTaskCloseKind.BinClosed));
             using var opened = await ActiveAsync(true);
             opened.EnsureSuccessStatusCode();
         }
