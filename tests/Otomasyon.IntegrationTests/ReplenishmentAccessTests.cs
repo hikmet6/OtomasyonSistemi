@@ -11,6 +11,8 @@ public sealed class ReplenishmentAccessTests(OtomasyonApiFactory factory) : ICla
 {
     private static readonly string[] Both = [TransferPermissions.Create, InventoryPermissions.StockView];
 
+    private static readonly string[] Everything = [.. Both, TransferPermissions.View, InventoryPermissions.StockExport];
+
     private static async Task<HttpClient> UserAsync(TransferRoute route, string[] permissions, BranchAccessLevel? source, BranchAccessLevel? target)
     {
         List<UserBranchAccessEntry> access = [];
@@ -53,6 +55,21 @@ public sealed class ReplenishmentAccessTests(OtomasyonApiFactory factory) : ICla
 
         Assert.Equal((HttpStatusCode.Forbidden, null, TransferService.NoOperateMessage), await looking.RefusedAsync(url));
         Assert.Equal((HttpStatusCode.Forbidden, null, ReplenishmentService.NoTargetMessage), await blind.RefusedAsync(url));
+    }
+
+    [Fact]
+    public async Task The_report_shows_only_the_locations_the_caller_sees()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var card = await route.Source.LeveledAsync(route.Source.Branch.Id, 5, null);
+        await route.Source.SavedAgainAsync(card.Id, true, new(route.Source.Branch.Id, 5, null), new(route.Target.Branch.Id, 5, null));
+        using var user = await UserAsync(route, [InventoryPermissions.StockView], BranchAccessLevel.View, null);
+        using var nobody = await UserAsync(route, Everything.Where(p => p != InventoryPermissions.StockView).ToArray(), BranchAccessLevel.Operate, BranchAccessLevel.Operate);
+
+        var list = await user.MinMaxAsync();
+        Assert.Equal((route.Source.Branch.Id, 1, 1), (Assert.Single(list.Items).BranchId, list.Total, list.Below));
+        Assert.Equal((HttpStatusCode.Forbidden, null, ReplenishmentService.NoAccessMessage), await user.RefusedAsync($"/replenishment/levels?branchId={route.Target.Branch.Id}"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await nobody.RefusedAsync("/replenishment/levels")).Status);
     }
 
     [Fact]

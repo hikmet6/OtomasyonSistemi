@@ -23,6 +23,8 @@ internal static class ReplenishmentTestData
     public static string Url(Guid sourceBranchId, Guid targetBranchId, string? text = null) =>
         $"/replenishment?sourceBranchId={sourceBranchId}&targetBranchId={targetBranchId}" + (text is null ? string.Empty : "&q=" + Uri.EscapeDataString(text));
 
+    public static Task<MinMaxList> MinMaxAsync(this HttpClient client, string query = "") => client.ReportAsync<MinMaxList>("/replenishment/levels?" + query);
+
     /// <summary>A card in pieces, or in metres when <paramref name="fractional"/>, with a min and max at this location.</summary>
     public static Task<ProductSummary> LeveledAsync(
         this StockWorld world, Guid branchId, decimal? min, decimal? max, bool fractional = false, TrackingType tracking = TrackingType.None, string? designation = null) =>

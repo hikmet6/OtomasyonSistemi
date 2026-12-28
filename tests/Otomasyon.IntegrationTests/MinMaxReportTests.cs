@@ -1,0 +1,112 @@
+using System.Net;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Replenishment;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>Min Altı / Maks Üstü (T2-07, K9, K10): the same Eldeki as the suggestion, held against both levels.</summary>
+public sealed class MinMaxReportTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    /// <summary>A card with a min of 10 and a max of 20 at the location, and this much of it there.</summary>
+    private static async Task<Guid> HeldAsync(StockWorld world, string shelf, decimal quantity, decimal? min = 10, decimal? max = 20)
+    {
+        var product = (await world.LeveledAsync(world.Branch.Id, min, max)).Id;
+        if (quantity > 0)
+        {
+            await world.ReceiveAsync(product, shelf, quantity);
+        }
+
+        return product;
+    }
+
+    /// <summary>Example D.</summary>
+    [Fact]
+    public async Task Below_min_and_above_max_by_what_the_location_has()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var (depot, store) = (route.Source, route.Target);
+        var few = await HeldAsync(store, "B-01", 8);
+        var many = await HeldAsync(store, "B-01", 26);
+        await HeldAsync(store, "B-01", 10);
+        await HeldAsync(store, "B-01", 20);
+        await HeldAsync(store, "B-01", 0, min: null);
+
+        // 2 on the shelf, 5 asked for and 1 on the way: short by 2, and what is on the way is not at the sender.
+        var coming = await HeldAsync(store, "B-01", 2);
+        await depot.ReceiveAsync(coming, "A-01", 9);
+        var sent = route.For(await route.OpenedAsync(new TransferProduct(coming, 1)));
+        await sent.PickedAsync(coming, 1);
+        await depot.Admin.DispatchedAsync(sent.Document.Id);
+        await route.OpenedAsync(new TransferProduct(coming, 5));
+
+        var below = await depot.Admin.MinMaxAsync($"branchId={store.Branch.Id}&kind=below");
+        Assert.Equal((2, 2, 1), (below.Total, below.Below, below.Above));
+        Assert.Equal(new[] { few, coming }, below.Items.Select(r => r.ProductId)); // by internal code: in the order they were opened
+        Assert.Equal((8m, 0m, 0m, 8m, 10m, 20m, 2m), Numbers(below.Items[0]));
+        Assert.Equal((2m, 1m, 5m, 8m, 10m, 20m, 2m), Numbers(below.Items[1]));
+        Assert.Equal((store.Branch.Code, store.Brand.Name, store.Piece.Name, true),
+            (below.Items[0].BranchCode, below.Items[0].BrandName, below.Items[0].BaseUnitName, below.Items[0].IsActive));
+
+        var above = await depot.Admin.MinMaxAsync($"branchId={store.Branch.Id}&kind=above");
+        Assert.Equal((1, 2, 1), (above.Total, above.Below, above.Above));
+        Assert.Equal((many, (26m, 0m, 0m, 26m, 10m, 20m, 6m)), (Assert.Single(above.Items).ProductId, Numbers(above.Items[0])));
+
+        static (decimal, decimal, decimal, decimal, decimal?, decimal?, decimal) Numbers(MinMaxRow row) =>
+            (row.Available, row.OnTheWay, row.Requested, row.OnHand, row.Min, row.Max, row.Difference);
+    }
+
+    [Fact]
+    public async Task Passive_cards_only_show_above_max()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var level = new LocationLevel(world.Branch.Id, 10, 20);
+        var few = await HeldAsync(world, "A-01", 3);
+        var many = await HeldAsync(world, "A-01", 33);
+        await world.SavedAgainAsync(few, false, level);
+        await world.SavedAgainAsync(many, false, level);
+
+        var below = await world.Admin.MinMaxAsync($"branchId={world.Branch.Id}");
+        Assert.Equal((0, 0, 1), (below.Total, below.Below, below.Above));
+        Assert.Equal((many, false, 13m), Assert.Single((await world.Admin.MinMaxAsync($"branchId={world.Branch.Id}&kind=above")).Items) is { } row
+            ? (row.ProductId, row.IsActive, row.Difference) : default);
+    }
+
+    [Fact]
+    public async Task The_report_is_read_by_location_code_and_page()
+    {
+        var first = await StockWorld.CreateAsync(factory, true, "A-01");
+        var second = await StockWorld.CreateAsync(factory, first.Admin, true, "B-01");
+        var designation = "UCP " + Guid.NewGuid().ToString("N")[..6];
+        var card = await first.LeveledAsync(first.Branch.Id, 5, null, designation: designation);
+        await first.SavedAgainAsync(card.Id, true, new(first.Branch.Id, 5, null), new(second.Branch.Id, 7, null));
+        for (var i = 0; i < 3; i++)
+        {
+            await HeldAsync(first, "A-01", i);
+        }
+
+        // Every location the caller sees, by its code; the counts are those of the search.
+        var found = await first.Admin.MinMaxAsync("q=" + Uri.EscapeDataString(designation.ToLowerInvariant()));
+        Assert.Equal(new[] { first.Branch.Code, second.Branch.Code }.Order(StringComparer.Ordinal), found.Items.Select(r => r.BranchCode));
+        Assert.Equal((2, 2, 0), (found.Total, found.Below, found.Above));
+
+        var all = await first.Admin.MinMaxAsync($"branchId={first.Branch.Id}");
+        var page = await first.Admin.MinMaxAsync($"branchId={first.Branch.Id}&skip=1&take=2");
+        Assert.Equal((4, 4), (all.Items.Count, page.Total));
+        Assert.Equal(all.Items.Skip(1).Take(2), page.Items);
+        Assert.Equal(all.Items.Select(r => r.InternalCode).Order(StringComparer.Ordinal), all.Items.Select(r => r.InternalCode));
+    }
+
+    [Theory]
+    [InlineData("kind=yarim", "kind")]
+    [InlineData("q=a", "q")]
+    [InlineData("skip=-1", "skip")]
+    [InlineData("take=0", "take")]
+    [InlineData("take=201", "take")]
+    public async Task A_wrong_filter_is_refused_at_its_field(string query, string field)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var refused = await admin.RefusedAsync("/replenishment/levels?" + query);
+        Assert.Equal((HttpStatusCode.BadRequest, field), (refused.Status, refused.Field));
+    }
+}

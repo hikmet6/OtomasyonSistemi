@@ -6,6 +6,7 @@ using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Inventory.Transfers;
+using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Replenishment;
 
@@ -13,8 +14,8 @@ namespace Otomasyon.Modules.Inventory.Replenishment;
 /// What the min and max of the cards say about the locations (T2-07): worked out on every read from the levels of the catalog,
 /// the stock and the open transfers. It writes nothing; a transfer is opened by <see cref="TransferService"/>.
 /// </summary>
-internal sealed class ReplenishmentService(
-    InventoryDbContext db, StockAvailability stock, TransferService transfers, IProductCatalog catalog, BinAccess access)
+internal sealed partial class ReplenishmentService(
+    InventoryDbContext db, StockAvailability stock, TransferService transfers, IProductCatalog catalog, IBranchDirectory branches, BinAccess access)
 {
     public const string NoTargetMessage = "Teslim alan lokasyona erişiminiz yok.";
 
