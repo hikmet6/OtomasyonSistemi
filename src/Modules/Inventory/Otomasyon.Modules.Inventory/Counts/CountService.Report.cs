@@ -24,9 +24,9 @@ internal sealed partial class CountService
             return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
         }
 
-        if (from > to)
+        if (IstanbulDate.CheckRange(from, to) is { } wrongDays)
         {
-            return (null, OperationProblem.Invalid("to", "Bitiş tarihi başlangıçtan önce olamaz."));
+            return (null, wrongDays);
         }
 
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();

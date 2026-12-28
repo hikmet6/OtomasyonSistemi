@@ -108,11 +108,52 @@ public sealed class MissingReportTests(OtomasyonApiFactory factory) : IClassFixt
         Assert.Equal(0, (await ReportAsync(world.Admin, at + $"&from={Day(1)}")).Total);
         Assert.Equal(0, (await ReportAsync(world.Admin, at + $"&to={Day(-1)}")).Total);
 
+        // 21:30 in UTC is half past midnight in Istanbul: the mark belongs to the next day (E-5).
+        await world.InventoryAsync(db => db.ShelfMisses.Where(m => m.ProductId == products[0]).ExecuteUpdateAsync(
+            set => set.SetProperty(m => m.CreatedAt, new DateTimeOffset(2026, 3, 10, 21, 30, 0, TimeSpan.Zero)), Ct));
+        Assert.Equal(["AA01"], await BinsAsync("&from=2026-03-11&to=2026-03-11"));
+        Assert.Empty(await BinsAsync("&from=2026-03-10&to=2026-03-10"));
+
         foreach (var (query, field) in new[] { ("&state=belki", "state"), ($"&from={Day(1)}&to={Day(0)}", "to"), ("&take=0", "take"), ("&skip=-1", "skip") })
         {
             using var refused = await world.Admin.GetAsync("/api/counts/missing" + at + query, Ct);
             Assert.Equal(field, (await StockOperationTestData.FieldErrorAsync(refused)).Field);
         }
+    }
+
+    /// <summary>The marks are those of the company that asks (E-6); its index begins with it.</summary>
+    [Fact]
+    public async Task A_mark_of_another_company_is_not_reported()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var grease = await world.GreaseAsync();
+        await world.ReceiveAsync(grease.Id, "AA01", 3);
+        var list = await world.ListedAsync((grease.Id, 1));
+        await world.Admin.MarkedMissingAsync(list.Header.Id, list.Lines[0], world.Bin("AA01").Id);
+        await world.InventoryAsync(db => db.ShelfMisses.Where(m => m.ProductId == grease.Id).ExecuteUpdateAsync(set => set.SetProperty(m => m.CompanyId, Guid.NewGuid()), Ct));
+
+        Assert.Equal(0, (await ReportAsync(world.Admin, $"?branchId={world.Branch.Id}")).Total);
+    }
+
+    /// <summary>A date no calendar of the business has is refused on its box, not answered with a server error (E-3); both reports.</summary>
+    [Theory]
+    [InlineData("counts/missing")]
+    [InlineData("counts/differences")]
+    [InlineData("excel/exports/bulunamayanlar")]
+    [InlineData("excel/exports/sayim-farklari")]
+    public async Task A_date_out_of_range_is_refused_on_its_field(string report)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        foreach (var (field, day) in new[] { ("to", "9999-12-31"), ("from", "9999-12-31"), ("from", "0001-01-01"), ("to", "0001-01-01"), ("to", "2101-01-01"), ("from", "1999-12-31") })
+        {
+            using var refused = await admin.GetAsync($"/api/{report}?{field}={day}", Ct);
+            Assert.True(refused.StatusCode == HttpStatusCode.BadRequest, $"{field}={day}: {refused.StatusCode}");
+            var error = await StockOperationTestData.FieldErrorAsync(refused);
+            Assert.Equal((field, "Tarih 01.01.2000 ile 31.12.2100 arasında olmalı."), (error.Field, error.Message));
+        }
+
+        using var edges = await admin.GetAsync($"/api/{report}?from=2000-01-01&to=2100-12-31", Ct);
+        Assert.Equal(HttpStatusCode.OK, edges.StatusCode);
     }
 
     /// <summary>A mark taken back while others keep the task open stays "Geri alındı" when the shelf is counted.</summary>

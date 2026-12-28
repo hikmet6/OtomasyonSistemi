@@ -35,9 +35,9 @@ internal sealed partial class CountService
             return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
         }
 
-        if (from > to)
+        if (IstanbulDate.CheckRange(from, to) is { } wrongDays)
         {
-            return (null, OperationProblem.Invalid("to", "Bitiş tarihi başlangıçtan önce olamaz."));
+            return (null, wrongDays);
         }
 
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
@@ -46,10 +46,11 @@ internal sealed partial class CountService
             return (null, new OperationProblem(StatusCodes.Status403Forbidden, CountRules.NoAccessMessage));
         }
 
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var query =
             from m in db.ShelfMisses.AsNoTracking()
             join t in db.CountTasks.AsNoTracking() on m.TaskId equals t.Id
-            where visible.Contains(t.BranchId)
+            where m.CompanyId == companyId && visible.Contains(t.BranchId)
             select new { Miss = m, Task = t };
         if (branchId is { } branch)
         {
