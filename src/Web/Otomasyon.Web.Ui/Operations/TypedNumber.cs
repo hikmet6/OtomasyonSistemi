@@ -17,7 +17,10 @@ public static class TypedNumber
     /// to three digits that do not begin with a zero, then groups of exactly three (<c>1.234.567,5</c>). The sign of the lira
     /// before or after it is read away; that of another currency is not, because the currency is chosen beside the box.
     /// </summary>
-    public static bool TryRead(string text, out decimal value)
+    /// <param name="text">What was typed.</param>
+    /// <param name="value">The number it says.</param>
+    /// <param name="dotIsDecimal">For a rate or a size, which nobody writes in groups of thousands: a single dot is the decimal separator.</param>
+    public static bool TryRead(string text, out decimal value, bool dotIsDecimal = false)
     {
         value = 0;
         text = WithoutLira(text.Trim());
@@ -32,7 +35,7 @@ public static class TypedNumber
             whole = whole[..^1];
         }
 
-        if (IsGrouped(unsigned))
+        if (IsGrouped(unsigned) && !(dotIsDecimal && comma < 0 && unsigned.Count(c => c == '.') == 1))
         {
             text = whole.Replace(".", string.Empty, StringComparison.Ordinal) + (comma < 0 ? string.Empty : text[comma..]);
         }

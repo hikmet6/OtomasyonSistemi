@@ -32,6 +32,10 @@ public sealed class NumberBox : MudNumericField<decimal?>
     [Parameter]
     public EventCallback ReadabilityChanged { get; set; }
 
+    /// <summary>A rate or a size: a single dot is always the decimal separator there, "48.125" is 48,125 (T2-06, A-4).</summary>
+    [Parameter]
+    public bool DotIsDecimal { get; set; }
+
     /// <summary>The user cannot mend what stands in a box that is switched off, and its page does not use it.</summary>
     internal bool IsUnread => typed is not null && !Disabled && !IsReadable(typed);
 
@@ -72,7 +76,7 @@ public sealed class NumberBox : MudNumericField<decimal?>
     /// is typing stays as it is while it says the value; the box shows how it was read when it is left.
     /// </summary>
     protected override Task UpdateTextPropertyAsync(bool updateValue) =>
-        typed is { Length: > 0 } text && (TypedNumber.TryRead(text, out var read) ? read : (decimal?)null) == ReadValue
+        typed is { Length: > 0 } text && (TypedNumber.TryRead(text, out var read, DotIsDecimal) ? read : (decimal?)null) == ReadValue
             ? Task.CompletedTask
             : base.UpdateTextPropertyAsync(updateValue);
 
@@ -108,6 +112,6 @@ public sealed class NumberBox : MudNumericField<decimal?>
         public string? Convert(decimal? input) => input?.ToString(box.GetFormat(), OperationTexts.Turkish);
 
         public decimal? ConvertBack(string? input) =>
-            string.IsNullOrWhiteSpace(input) ? null : TypedNumber.TryRead(input, out var value) ? value : throw new ConversionException(TypedNumber.NotANumberMessage);
+            string.IsNullOrWhiteSpace(input) ? null : TypedNumber.TryRead(input, out var value, box.DotIsDecimal) ? value : throw new ConversionException(TypedNumber.NotANumberMessage);
     }
 }

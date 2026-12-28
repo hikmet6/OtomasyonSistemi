@@ -36,11 +36,11 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="6" sm="3">
-                    <NumberBox @bind-Value="topWidth" Label="Üst genişlik (mm)" Min="0" HideSpinButtons="true"
+                    <NumberBox @bind-Value="topWidth" Label="Üst genişlik (mm)" DotIsDecimal="true" Min="0" HideSpinButtons="true"
                                HelperText="@(IsVBelt ? "Ölçü aramasında kullanılır" : null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 <MudItem xs="6" sm="3">
-                    <NumberBox @bind-Value="height" Label="Yükseklik (mm)" Min="0" HideSpinButtons="true"
+                    <NumberBox @bind-Value="height" Label="Yükseklik (mm)" DotIsDecimal="true" Min="0" HideSpinButtons="true"
                                Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 @if (IsVBelt)
@@ -56,11 +56,11 @@
                         </MudSelect>
                     </MudItem>
                     <MudItem xs="6" sm="2">
-                        <NumberBox @bind-Value="effectiveOffset" Label="Lw − Li (mm)" HideSpinButtons="true"
+                        <NumberBox @bind-Value="effectiveOffset" Label="Lw − Li (mm)" DotIsDecimal="true" HideSpinButtons="true"
                                    Disabled="@(locked && Profile!.EffectiveOffsetMm is not null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     </MudItem>
                     <MudItem xs="6" sm="2">
-                        <NumberBox @bind-Value="outerOffset" Label="La − Li (mm)" HideSpinButtons="true"
+                        <NumberBox @bind-Value="outerOffset" Label="La − Li (mm)" DotIsDecimal="true" HideSpinButtons="true"
                                    Disabled="@(locked && Profile!.OuterOffsetMm is not null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     </MudItem>
                 }

@@ -70,11 +70,11 @@
             <MudText Typo="Typo.caption">Ölçü (mm)</MudText>
             <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
                 <NumberBox @key="(sizeTurn, 'd')" Value="bore" ValueChanged="v => SetSizeAsync(v, outer, width)" Label="İç çap d" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" ReadabilityChanged="RunAsync" />
+                           Margin="Margin.Dense" DotIsDecimal="true" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" ReadabilityChanged="RunAsync" />
                 <NumberBox @key="(sizeTurn, 'D')" Value="outer" ValueChanged="v => SetSizeAsync(bore, v, width)" Label="Dış çap D" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" ReadabilityChanged="RunAsync" />
+                           Margin="Margin.Dense" DotIsDecimal="true" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" ReadabilityChanged="RunAsync" />
                 <NumberBox @key="(sizeTurn, 'B')" Value="width" ValueChanged="v => SetSizeAsync(bore, outer, v)" Label="Genişlik B" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" ReadabilityChanged="RunAsync" />
+                           Margin="Margin.Dense" DotIsDecimal="true" Min="0" HideSpinButtons="true" Immediate="false" Class="search-size" ReadabilityChanged="RunAsync" />
                 @if (SizeGiven || classes.Count > 0 || brandId is not null)
                 {
                     <MudButton Variant="Variant.Text" OnClick="ClearFiltersAsync">Süzgeçleri temizle</MudButton>

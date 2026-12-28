@@ -257,6 +257,44 @@ public sealed partial class TypedNumberTests
         Assert.Equal((2, 2), (page.Told, page.Heard));
     }
 
+    /// <summary>A-4: nobody writes a rate or a size with a thousands dot; with two of them there is no other reading.</summary>
+    [Theory]
+    [InlineData("48.125", 48.125)]
+    [InlineData("12.700", 12.7)]
+    [InlineData("99.1", 99.1)]
+    [InlineData("48,125", 48.125)]
+    [InlineData("1.234,5", 1234.5)]
+    [InlineData("1.234.567", 1234567)]
+    public async Task In_a_rate_or_a_size_a_single_dot_is_the_decimal_separator(string text, double expected)
+    {
+        await using var screen = ComponentRenderer.Create();
+        await screen.ShowAsync<Page>(new() { ["Immediate"] = false, ["DotIsDecimal"] = true });
+
+        await screen.TypeAsync("Miktar", text);
+
+        Assert.Equal((decimal)expected, screen.Root<Page>().Quantity);
+    }
+
+    /// <summary>Every box that is labelled as a rate or measured in millimetres reads its dot that way.</summary>
+    [Fact]
+    public void Every_rate_and_size_box_takes_the_dot_as_the_decimal_separator()
+    {
+        var sizes = Boxes().Where(b => SizeOrRate().IsMatch(b.Box)).ToList();
+
+        Assert.True(sizes.Count >= 15, $"{sizes.Count} rate and size boxes were found.");
+        Assert.Empty(sizes.Where(b => !b.Box.Contains("DotIsDecimal=\"true\"", StringComparison.Ordinal)).Select(b => $"{b.File}: {b.Box.Split('\n')[0].Trim()}"));
+        Assert.Empty(Boxes().Except(sizes).Where(b => b.Box.Contains("DotIsDecimal=\"true\"", StringComparison.Ordinal)).Select(b => $"{b.File}: {b.Box.Split('\n')[0].Trim()}"));
+    }
+
+    private static IEnumerable<(string File, string Box)> Boxes() => RepoFiles.UiPages()
+        .SelectMany(f => NumberBoxes().Matches(File.ReadAllText(f)).Select(m => (Path.GetFileName(f), m.Value)));
+
+    [GeneratedRegex("<NumberBox.*?/>", RegexOptions.Singleline)]
+    private static partial Regex NumberBoxes();
+
+    [GeneratedRegex("Label=\"(Kur|[^\"]*\\(mm\\)|İç çap|Dış çap|Genişlik B|Etiket genişliği|Etiket yüksekliği|Sol boşluk|Üst boşluk|Sütun aralığı|Satır aralığı|@Label\\(attribute\\)|En az|En çok)")]
+    private static partial Regex SizeOrRate();
+
     [Fact]
     public async Task The_format_of_a_box_is_kept()
     {
@@ -295,6 +333,9 @@ public sealed partial class TypedNumberTests
 
         [Parameter]
         public bool Immediate { get; set; } = true;
+
+        [Parameter]
+        public bool DotIsDecimal { get; set; }
 
         public decimal? Quantity { get; private set; }
 
@@ -344,6 +385,7 @@ public sealed partial class TypedNumberTests
                 builder.AddComponentParameter(5, "Label", "Miktar");
                 builder.AddComponentParameter(6, "Value", Quantity);
                 builder.AddComponentParameter(7, "ValueChanged", EventCallback.Factory.Create<decimal?>(this, q => (Quantity, Told) = (q, Told + 1)));
+                builder.AddComponentParameter(9, nameof(NumberBox.DotIsDecimal), DotIsDecimal);
                 builder.AddComponentParameter(8, nameof(NumberBox.ReadabilityChanged), EventCallback.Factory.Create(this, () => Heard++));
                 builder.CloseComponent();
             }

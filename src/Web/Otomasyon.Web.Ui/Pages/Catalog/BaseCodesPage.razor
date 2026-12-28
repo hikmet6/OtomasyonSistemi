@@ -42,9 +42,9 @@
             </MudSelect>
             @if (attributeId is not null)
             {
-                <NumberBox @key="(attributeId, 1)" Value="min" ValueChanged="OnMinChangedAsync" ReadabilityChanged="LoadAsync" Label="En az" HideSpinButtons="true"
+                <NumberBox @key="(attributeId, 1)" Value="min" ValueChanged="OnMinChangedAsync" ReadabilityChanged="LoadAsync" Label="En az" DotIsDecimal="true" HideSpinButtons="true"
                            Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
-                <NumberBox @key="(attributeId, 2)" Value="max" ValueChanged="OnMaxChangedAsync" ReadabilityChanged="LoadAsync" Label="En çok" HideSpinButtons="true"
+                <NumberBox @key="(attributeId, 2)" Value="max" ValueChanged="OnMaxChangedAsync" ReadabilityChanged="LoadAsync" Label="En çok" DotIsDecimal="true" HideSpinButtons="true"
                            Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
             }
         }

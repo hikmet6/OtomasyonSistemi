@@ -87,7 +87,7 @@
                 @if (currency != "TRY")
                 {
                     <MudItem xs="6" sm="4">
-                        <NumberBox @bind-Value="rate" Label="Kur" Min="0" HideSpinButtons="true"
+                        <NumberBox @bind-Value="rate" Label="Kur" DotIsDecimal="true" Min="0" HideSpinButtons="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
                                    Validation="@FieldMessage.Keep(() => Field("rate"))" />
                     </MudItem>

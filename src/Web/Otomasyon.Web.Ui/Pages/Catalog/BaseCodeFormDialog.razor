@@ -42,7 +42,7 @@
                         var row = values[attribute.Id];
                         if (attribute.ValueType == AttributeValueType.Number)
                         {
-                            <NumberBox @bind-Value="row.Number" Label="@Label(attribute)" HideSpinButtons="true"
+                            <NumberBox @bind-Value="row.Number" Label="@Label(attribute)" DotIsDecimal="true" HideSpinButtons="true"
                                        HelperText="@(attribute.IncludedInBaseCode ? "Ana kodu oluşturan özellik" : null)"
                                        Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
                         }

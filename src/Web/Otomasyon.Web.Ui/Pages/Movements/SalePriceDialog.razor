@@ -79,7 +79,7 @@
                     @if (currency != OperationTexts.DefaultCurrency)
                     {
                         <MudItem xs="12" sm="4">
-                            <NumberBox @bind-Value="rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true"
+                            <NumberBox @bind-Value="rate" Label="Kur (isteğe bağlı)" DotIsDecimal="true" Min="0" HideSpinButtons="true"
                                        Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
                                        Validation="@FieldMessage.Keep(() => Field("rate"))" />
                         </MudItem>

@@ -15,7 +15,7 @@
 </MudStack>
 @if (Line.Currency != OperationTexts.DefaultCurrency)
 {
-    <NumberBox @bind-Value="Line.Rate" @bind-Value:after="Changed.InvokeAsync" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true"
+    <NumberBox @bind-Value="Line.Rate" @bind-Value:after="Changed.InvokeAsync" Label="Kur (isteğe bağlı)" DotIsDecimal="true" Min="0" HideSpinButtons="true"
                Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled"
                Error="@(OperationTexts.LineError(Failure, Index, "rate") is not null)" ErrorText="@OperationTexts.LineError(Failure, Index, "rate")"
                Validation="@FieldMessage.Keep(() => OperationTexts.LineError(Failure, Index, "rate"))" />
