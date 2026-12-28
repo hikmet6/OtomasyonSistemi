@@ -1,6 +1,8 @@
+@using Otomasyon.Web.Ui.Operations
 @inject IExcelClient Excel
 @inject IFileDownloader Downloader
 @inject ISnackbar Snackbar
+@inject UnreadNumbers Unread
 
 @* "Excel'e aktar" (issue 13): hidden without the list's export permission and on a phone (the file is a computer's
    work, fix round M5); disabled while the file is made. The file holds what the screen's filters show (Query). *@
@@ -58,6 +60,12 @@
 
     private async Task ExportAsync()
     {
+        // A filter nobody can read is no empty filter: the file would answer another question than the screen (A-1).
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
         if (busy)
         {
             return;

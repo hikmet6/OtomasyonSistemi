@@ -146,9 +146,15 @@ public sealed partial class UnreadNumberTests
     {
         var (category, bore, outer) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         List<decimal?> asked = [];
-        await using var screen = ComponentRenderer.CreateFor([CatalogPermissions.ProductsView], services =>
+        List<string?> files = [];
+        await using var screen = ComponentRenderer.CreateFor([CatalogPermissions.ProductsView, CatalogPermissions.ProductsExport], services =>
         {
-            services.AddSingleton(DispatchProxy.Create<IExcelClient, FieldMessageTests.NoCalls>());
+            services.AddCascadingValue(_ => Breakpoint.Lg); // a file is a computer's work: a phone shows no button for it
+            services.AddSingleton(Fake.Of<IExcelClient>((_, args) =>
+            {
+                files.Add((string?)args[1]);
+                return Task.FromResult<object>(ApiResult<ExcelFile>.Failed(["Dosya yok."]));
+            }));
             services.AddSingleton(DispatchProxy.Create<IFileDownloader, FieldMessageTests.NoCalls>());
             services.AddSingleton(Fake.Of<ICatalogClient>((name, args) => Task.FromResult<object>(name switch
             {
@@ -173,6 +179,15 @@ public sealed partial class UnreadNumberTests
         await screen.TypeAsync("En az", "20mm");
         Assert.Equal(before, asked.Count);
         Assert.Contains($"Ölçü: {TypedNumber.NotANumberMessage}", await screen.HtmlAsync(root), StringComparison.Ordinal);
+
+        // S-5: nor would the file; with the size read again it is made for it.
+        await screen.ClickAsync("Excel'e aktar");
+        Assert.Empty(files);
+        await screen.TypeAsync("En az", "20");
+        await screen.ClickAsync("Excel'e aktar");
+        Assert.Contains("min=20", Assert.Single(files), StringComparison.Ordinal);
+        await screen.TypeAsync("En az", "20mm");
+        before = asked.Count;
 
         await screen.RunAsync(() => Select("Ölçü").ValueChanged.InvokeAsync(outer));
         var html = await screen.HtmlAsync(root);
