@@ -62,6 +62,79 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
         await listener.WaitForNewAsync(both(LiveTopic.Transfers), () => http.TakenOverAsync(id));
     }
 
+    /// <summary>
+    /// K17-K19: goods sent on from Gelenler, what is decided on missing goods, and a surplus report with its answer tell both ends;
+    /// each of them refused tells nobody.
+    /// </summary>
+    [Fact]
+    public async Task Sending_on_deciding_and_reporting_tell_both_locations_and_refused_nobody()
+    {
+        var admin = await factory.AdministratorAsync();
+        var route = await TransferRoute.CreateAsync(factory, admin.Http);
+        var (http, world, product) = (admin.Http, route.Source, (await route.Source.BearingAsync()).Id);
+        await world.ReceiveIntoIncomingAsync(product, 10);
+        await world.ReceiveAsync(product, "A-01", 10);
+        await world.WriteOrderAsync(product, 20, 20);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        static string NewKey() => StockOperationTestData.NewKey();
+
+        var form = new SendIncomingRequest(NewKey(), world.Branch.Id, route.Target.Branch.Id, [new(product, 5)]);
+        var id = Guid.Empty;
+        await StepAsync(true, () => http.SendIncomingAsync(form), async () =>
+        {
+            var response = await http.SendIncomingAsync(form with { OverrideAllocation = true });
+            id = (await PickingTestData.ReadAsync<TransferOperationResult>(response)).Transfer.Header.Id;
+            return response;
+        });
+        var condition = (await http.DispatchedAsync(id)).Transfer.Goods[0].ConditionId;
+        await StepAsync(true,
+            () => http.LoseTransferAsync(id, new LoseTransferRequest(NewKey(), [new(product, condition, 99)], "Yok")),
+            () => http.LoseTransferAsync(id, new LoseTransferRequest(NewKey(), [new(product, condition, 1)], "Yok")));
+        await StepAsync(true,
+            () => http.KeepTransferAsync(id, new KeepTransferRequest(NewKey(), [new(product, condition, 99, world.Bin("A-02").Id)], "Kaldı")),
+            () => http.KeepTransferAsync(id, new KeepTransferRequest(NewKey(), [new(product, condition, 1, world.Bin("A-02").Id)], "Kaldı")));
+
+        async Task<Guid> ReportedAsync()
+        {
+            await StepAsync(false,
+                () => http.ReportSurplusAsync(id, new ReportSurplusRequest(NewKey(), product, 0)), () => http.ReportSurplusAsync(id, new ReportSurplusRequest(NewKey(), product, 1)));
+            return (await http.TransferAsync(id)).Surpluses.Single(s => s.State == TransferSurplusState.Open).Id;
+        }
+
+        var added = await ReportedAsync();
+        await StepAsync(true,
+            () => http.AddSurplusAsync(id, added, new AddSurplusRequest(NewKey(), world.Area(BinKind.Damaged).Id)), () => http.AddSurplusAsync(id, added, new AddSurplusRequest(NewKey())));
+        var rejected = await ReportedAsync();
+        await StepAsync(false, () => http.RejectSurplusAsync(id, rejected, null), () => http.RejectSurplusAsync(id, rejected, "Bizim değil"));
+
+        // Whatever a step writes, its signals name this transfer and touch both ends; one that moves goods tells the stock's screens too.
+        async Task StepAsync(bool moves, Func<Task<HttpResponseMessage>> refusedAsync, Func<Task<HttpResponseMessage>> writtenAsync)
+        {
+            await Task.Delay(LiveListener.Quiet, TestContext.Current.CancellationToken);
+            var before = listener.Received.Count;
+            using (var refused = await refusedAsync())
+            {
+                Assert.True(refused.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict, refused.StatusCode.ToString());
+            }
+
+            await Task.Delay(LiveListener.Quiet, TestContext.Current.CancellationToken);
+            Assert.Equal(before, listener.Received.Count);
+
+            using (var written = await writtenAsync())
+            {
+                Assert.True(written.IsSuccessStatusCode, written.StatusCode.ToString());
+            }
+
+            await Task.Delay(LiveListener.Quiet, TestContext.Current.CancellationToken);
+            var told = listener.Received.Skip(before).ToList();
+            var transfer = Assert.Single(told, s => s.Topic == LiveTopic.Transfers);
+            Assert.Equal((id, false), (transfer.DocumentId!.Value, transfer.Wide));
+            Assert.Equal([product], transfer.ProductIds);
+            Assert.Equal(new[] { world.Branch.Id, route.Target.Branch.Id }.Order(), transfer.BranchIds.Order());
+            Assert.Equal(moves, told.Any(s => s.Topic == LiveTopic.Stock && s.TouchesBranch(world.Branch.Id) && s.TouchesProduct(product)));
+        }
+    }
+
     /// <summary>K10, K11: what changes the goods in Gidecekler tells both ends of the transfer, and whoever watches the pick list.</summary>
     [Fact]
     public async Task Picking_undoing_it_and_a_return_name_the_transfer_and_cancelling_its_list_too()
