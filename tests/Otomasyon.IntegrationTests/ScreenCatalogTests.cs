@@ -82,6 +82,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         ("hareketler", [InventoryPermissions.MovementsView]),
         ("stok-durumu", [InventoryPermissions.StockView]),
         ("raf-icerigi", [InventoryPermissions.StockView]),
+        ("min-maks-raporu", [InventoryPermissions.StockView]),
         ("urun-kartlari", [CatalogPermissions.ProductsView]),
         ("ana-kodlar", [CatalogPermissions.ProductsView]),
         ("stok-giris", [InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.StockEntryAdjust]),
@@ -182,10 +183,10 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
     }
 
     [Fact]
-    public void The_reports_are_those_of_issue_15_and_12_the_discrepancies_of_t2_01_and_what_was_not_found_of_t2_05()
+    public void The_reports_are_those_of_issue_15_and_12_the_discrepancies_of_t2_01_what_was_not_found_of_t2_05_and_the_levels_of_t2_07()
     {
         Assert.Equal(
-            ["bulunamayanlar", "hareketler", "raf-icerigi", "sayim-farklar", "stok-durumu", "uyusmazliklar"],
+            ["bulunamayanlar", "hareketler", "min-maks-raporu", "raf-icerigi", "sayim-farklar", "stok-durumu", "uyusmazliklar"],
             ScreenCatalog.All.Where(e => e.Kind == ScreenKind.Report).Select(e => e.Key).Order(StringComparer.Ordinal));
     }
 
@@ -230,7 +231,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         Assert.Contains("stok-durumu", onComputer);
         Assert.DoesNotContain("urun-ara", onComputer);
         Assert.DoesNotContain("stok-durumu", onPhone);
-        Assert.Equal(["stok-durumu", "raf-icerigi", "muhafaza-durumlari", "gerekceler"], onComputer);
+        Assert.Equal(["stok-durumu", "raf-icerigi", "min-maks-raporu", "muhafaza-durumlari", "gerekceler"], onComputer);
     }
 
 

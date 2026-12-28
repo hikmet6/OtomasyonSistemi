@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 
@@ -13,7 +14,8 @@ namespace Otomasyon.Modules.Inventory.Replenishment;
 /// </summary>
 internal static class ReplenishmentEndpoints
 {
-    public static IServiceCollection AddReplenishment(this IServiceCollection services) => services.AddScoped<ReplenishmentService>();
+    public static IServiceCollection AddReplenishment(this IServiceCollection services) =>
+        services.AddScoped<ReplenishmentService>().AddScoped<IExportSource, MinMaxExportSource>();
 
     public static void Map(IEndpointRouteBuilder api)
     {

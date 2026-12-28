@@ -1,0 +1,227 @@
+@page "/min-maks-raporu"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.StockView)]
+@inject IReplenishmentClient Replenishment
+@inject IStockClient Stock
+@inject LocationPreference Location
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Min Altı / Maks Üstü (T2-07, K9): the cards outside their levels at a location or at every one, by what the location has
+   and what open transfers bring to it (Eldeki). A passive card is only ever too much, and says so. *@
+<PageTitle>@ReplenishmentTexts.ReportTitle</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">@ReplenishmentTexts.ReportTitle</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="min-alti-maks-ustu" Permission="@InventoryPermissions.StockExport" Query="ExportQuery" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4">
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon"
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+            @foreach (var branch in branches)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="@ReplenishmentTexts.CodeLabel" Clearable="true" MaxLength="100"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+</MudGrid>
+
+<FacetChips T="MinMaxKind" Selected="kind" SelectedChanged="KindChangedAsync" Class="mb-2">
+    <FacetChip T="MinMaxKind" Value="MinMaxKind.Below">Min altı@(Count(below))</FacetChip>
+    <FacetChip T="MinMaxKind" Value="MinMaxKind.Above">Maks üstü@(Count(above))</FacetChip>
+</FacetChips>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+
+<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+<MudTable Items="items" Loading="loading" Dense="true" T="MinMaxRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells">
+    <HeaderContent>
+        <MudTh>Lokasyon</MudTh>
+        <MudTh>Ürün</MudTh>
+        <MudTh>Satılabilir</MudTh>
+        <MudTh>Yolda</MudTh>
+        <MudTh>İstenen</MudTh>
+        <MudTh>Eldeki</MudTh>
+        <MudTh>Min</MudTh>
+        <MudTh>Maks</MudTh>
+        <MudTh>Fark</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+        <MudTd DataLabel="Ürün">
+            <div class="cell-value">
+                <b>@context.Designation</b> @context.BrandName <span class="mud-text-secondary doc-code">@context.InternalCode</span>
+                @if (!context.IsActive)
+                {
+                    <MudChip T="string" Size="Size.Small">Pasif</MudChip>
+                }
+            </div>
+        </MudTd>
+        <MudTd DataLabel="Satılabilir">@SearchNames.Number(context.Available)</MudTd>
+        <MudTd DataLabel="Yolda">@SearchNames.Number(context.OnTheWay)</MudTd>
+        <MudTd DataLabel="İstenen">@SearchNames.Number(context.Requested)</MudTd>
+        <MudTd DataLabel="Eldeki"><b>@SearchNames.Number(context.OnHand)</b></MudTd>
+        <MudTd DataLabel="Min">@ReplenishmentTexts.Level(context.Min)</MudTd>
+        <MudTd DataLabel="Maks">@ReplenishmentTexts.Level(context.Max)</MudTd>
+        <MudTd DataLabel="Fark"><div class="cell-value"><b>@SearchNames.Number(context.Difference)</b> @context.BaseUnitName</div></MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>@(kind == MinMaxKind.Below ? "Min altında ürün yok." : "Maks üstünde ürün yok.")</MudText>
+    </NoRecordsContent>
+</MudTable>
+@if (items.Count < total)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+}
+
+@code {
+    /// <summary>The location another page asks for (İkmal Önerisi, for the cards its sender has nothing of).</summary>
+    [SupplyParameterFromQuery(Name = "lokasyon")]
+    public Guid? Lokasyon { get; set; }
+
+    private const int PageSize = 50;
+
+    private IReadOnlyList<StockBranchSummary> branches = [];
+    private Guid? branchId;
+    private string? text;
+    private MinMaxKind kind = MinMaxKind.Below;
+    private List<MinMaxRow> items = [];
+    private int total;
+    private int? below;
+    private int? above;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
+    private LiveRefresher? live;
+
+    private MinMaxQuery Query(int skip) => new(kind, branchId, string.IsNullOrWhiteSpace(text) ? null : text.Trim(), skip, PageSize);
+
+    /// <summary>The list's current filters for "Excel'e aktar".</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("branchId", branchId), ("kind", Query(0).KindName), ("q", text));
+
+    private static string Count(int? rows) => rows is { } known ? $" ({known})" : string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        live = new LiveRefresher(Live, ReplenishmentTexts.Topics, s => ReplenishmentTexts.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
+        branches = (await Stock.GetStockBranchesAsync()).Value ?? [];
+        branchId = Lokasyon is { } asked && branches.Any(b => b.BranchId == asked) ? asked : await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task TextChangedAsync(string? value)
+    {
+        text = value;
+        await LoadAsync();
+    }
+
+    private async Task KindChangedAsync(MinMaxKind value)
+    {
+        kind = value;
+        await LoadAsync();
+    }
+
+    private void Show(MinMaxList? page)
+    {
+        items = [.. page?.Items ?? []];
+        (total, below, above) = (page?.Total ?? 0, page?.Below, page?.Above);
+    }
+
+    /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        listChanged = false;
+        reload.Loading();
+        var page = await Replenishment.GetLevelsAsync(Query(0));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        error = page.Succeeded ? null : page.ErrorText;
+        Show(page.Value);
+        ReadAgainIfAsked();
+    }
+
+    /// <summary>The live read (ADR 0014): the first page again under the same filters, or the bar once "Daha fazla" brought more.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        switch (reload.Next(loading, items.Count))
+        {
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
+        }
+
+        var (mine, shown) = (generation, items.Count);
+        var page = await Replenishment.GetLevelsAsync(Query(0));
+        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
+        {
+            error = null;
+            Show(page.Value);
+        }
+
+        StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        loading = true;
+        var page = await Replenishment.GetLevelsAsync(Query(items.Count));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            items.AddRange(page.Value!.Items);
+            (total, below, above) = (page.Value.Total, page.Value.Below, page.Value.Above);
+        }
+        else
+        {
+            error = page.ErrorText;
+        }
+
+        ReadAgainIfAsked();
+    }
+}

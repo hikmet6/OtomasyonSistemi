@@ -60,6 +60,8 @@ public static class ScreenCatalog
             has => has(InventoryPermissions.StockView)),
         new("raf-icerigi", "Raf İçeriği", "/raf-icerigi", Icons.Material.Filled.ViewList, ScreenGroup.Stok, ScreenKind.Report,
             has => has(InventoryPermissions.StockView)),
+        new("min-maks-raporu", ReplenishmentTexts.ReportTitle, "/min-maks-raporu", Icons.Material.Filled.Tune, ScreenGroup.Stok, ScreenKind.Report,
+            has => has(InventoryPermissions.StockView)),
         new("urun-kartlari", "Ürün Kartları", "/urun-kartlari", Icons.Material.Filled.QrCode2, ScreenGroup.Stok, ScreenKind.Screen,
             has => has(CatalogPermissions.ProductsView)),
         new("ana-kodlar", "Ana Kodlar", "/ana-kodlar", Icons.Material.Filled.Tag, ScreenGroup.Stok, ScreenKind.Screen,

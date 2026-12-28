@@ -52,6 +52,7 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
         ("teslim-fisleri", DeliveryNotePermissions.Export, DeliveryNotePermissions.View),
         ("transferler", TransferPermissions.Export, TransferPermissions.View),
         ("transfer-satirlari", TransferPermissions.Export, TransferPermissions.View),
+        ("min-alti-maks-ustu", InventoryPermissions.StockExport, InventoryPermissions.StockView),
     ];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

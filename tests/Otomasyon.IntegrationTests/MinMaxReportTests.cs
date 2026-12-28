@@ -1,7 +1,8 @@
+using System.Globalization;
 using System.Net;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.Modules.Inventory.Replenishment;
+using static Otomasyon.IntegrationTests.ReportExportTests;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -95,6 +96,48 @@ public sealed class MinMaxReportTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal((4, 4), (all.Items.Count, page.Total));
         Assert.Equal(all.Items.Skip(1).Take(2), page.Items);
         Assert.Equal(all.Items.Select(r => r.InternalCode).Order(StringComparer.Ordinal), all.Items.Select(r => r.InternalCode));
+    }
+
+    /// <summary>K10: the file holds every row of the chosen kind under the screen's filters, for the holder of the stock files' permission.</summary>
+    [Fact]
+    public async Task The_file_has_the_screens_rows()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        foreach (var quantity in new[] { 3, 8, 26 })
+        {
+            await HeldAsync(world, "A-01", quantity);
+        }
+
+        var passive = await HeldAsync(world, "A-01", 40);
+        await world.SavedAgainAsync(passive, false, new LocationLevel(world.Branch.Id, 10, 20));
+        foreach (var kind in new[] { "below", "above" })
+        {
+            var filter = $"branchId={world.Branch.Id}&kind={kind}";
+            var shown = await world.Admin.MinMaxAsync(filter);
+            var (file, name) = await FileAsync(world.Admin, "min-alti-maks-ustu", filter);
+
+            Assert.StartsWith("Min Altı - Maks Üstü ", name, StringComparison.Ordinal);
+            Assert.Equal(
+                ["Lokasyon", "İç kod", "Marka", "Tam kod", "Satılabilir", "Yolda", "İstenen", "Eldeki", "Min", "Maks", "Fark", "Birim", "Aktif"], file[0]);
+            Assert.Equal(2, shown.Items.Count);
+            Assert.Equal(shown.Items.Select(r => r.InternalCode), Column(file, "İç kod"));
+            Assert.Equal(shown.Items.Select(r => r.Designation), Column(file, "Tam kod"));
+            Assert.Equal(shown.Items.Select(r => Text(r.OnHand)), Column(file, "Eldeki"));
+            Assert.Equal(shown.Items.Select(r => Text(r.Difference)), Column(file, "Fark"));
+            Assert.Equal(shown.Items.Select(r => r.IsActive ? "Evet" : "Hayır"), Column(file, "Aktif"));
+        }
+
+        var narrow = (await world.Admin.MinMaxAsync($"branchId={world.Branch.Id}")).Items[1];
+        Assert.Equal([narrow.InternalCode], Column((await FileAsync(world.Admin, "min-alti-maks-ustu", $"branchId={world.Branch.Id}&q={narrow.InternalCode}")).Rows, "İç kod"));
+
+        using var viewer = await world.OperatorAsync([InventoryPermissions.StockView]);
+        using var elsewhere = await world.OperatorAsync([InventoryPermissions.StockView, InventoryPermissions.StockExport]);
+        var other = await StockWorld.CreateAsync(factory, world.Admin, true, "B-01");
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.RefusedAsync("/excel/exports/min-alti-maks-ustu")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await elsewhere.RefusedAsync($"/excel/exports/min-alti-maks-ustu?branchId={other.Branch.Id}")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await elsewhere.RefusedAsync("/excel/exports/min-alti-maks-ustu?kind=yarim")).Status);
+
+        static string Text(decimal value) => value.ToString("0.###", CultureInfo.InvariantCulture);
     }
 
     [Theory]
