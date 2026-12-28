@@ -104,6 +104,25 @@ public sealed class CountPendingOrderTests(OtomasyonApiFactory factory) : IClass
         Assert.All(after.Lines, l => Assert.Equal((0, false, false), (l.Current.Count, l.SuggestedCountPending, l.SuggestedSetAside)));
     }
 
+    /// <summary>The line that marked the shelf has fewer places to go, so it is served before one that may still go there (E-1).</summary>
+    [Fact]
+    public async Task The_line_that_marked_gets_the_other_shelf_before_a_line_that_does_not_need_it()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var product = (await world.BearingAsync()).Id;
+        await world.ReceiveAsync(product, "AA01", 5, Today.AddDays(-30));
+        await world.ReceiveAsync(product, "AA01", 3, Today.AddDays(-20));
+        await world.ReceiveAsync(product, "AA02", 3, Today);
+        var list = await world.ListedAsync((product, 8));
+        Assert.Equal([("AA01", 5m), ("AA01", 3m)], list.Lines.Select(l => (l.SuggestedBinCode!, l.Planned)));
+
+        var marked = await world.Admin.MarkedMissingAsync(list.Header.Id, list.Lines[1], world.Bin("AA01").Id);
+
+        Assert.Equal([("AA02", 3m)], Current(marked.Lines[1]));
+        Assert.Equal(["AA01"], Current(marked.Lines[0]).Select(c => c.Item1).Distinct());
+        Assert.Equal(5m, Current(marked.Lines[0]).Sum(c => c.Item2));
+    }
+
     /// <summary>A place that is not the suggested one can be marked too, and is not named again to that line.</summary>
     [Fact]
     public async Task A_place_named_instead_is_left_out_too_once_the_line_marked_it()

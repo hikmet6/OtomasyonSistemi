@@ -270,7 +270,8 @@ internal sealed partial class PickListService
     /// What lies at each line's suggested shelf now (its product in its condition) and, where that does not cover what is
     /// left, the shelf is in a count or it waits for one (T2-05, K8), the places that do, best first. What the other lines
     /// take from their own shelves is set aside first, so two lines are not sent for the same goods. A line is never sent to
-    /// a shelf it marked (<paramref name="setAside"/>) while the count is still to come.
+    /// a shelf it marked (<paramref name="setAside"/>) while the count is still to come, so it chooses before a line that may
+    /// still go there.
     /// </summary>
     private async Task<Dictionary<Guid, Places>> PlacesAsync(
         Guid branchId, IReadOnlyList<(PickListLine Line, decimal Remaining)> lines, ILookup<Guid, Guid> setAside, IReadOnlyDictionary<Guid, string> conditions,
@@ -308,7 +309,7 @@ internal sealed partial class PickListService
         }
 
         var batches = await BatchesAsync([.. short_.SelectMany(s => s.Pool).Select(c => c.BatchId).Distinct()], cancellationToken);
-        foreach (var (line, remaining, pool) in short_)
+        foreach (var (line, remaining, pool) in short_.OrderBy(s => setAside[s.Line.Id].Any() ? 0 : 1))
         {
             var taken = PickOrder.Allocate([.. pool.Where(c => !setAside[line.Id].Contains(c.BinId))], remaining);
             places[line.Id] = places[line.Id] with

@@ -156,6 +156,13 @@ internal sealed partial class PickListService
             return new OperationProblem(StatusCodes.Status409Conflict, PickRules.ClosedMessage, "list");
         }
 
+        // The line's live mark in the shelf's open task is the answer, whatever is left of the line or the shelf by now (E-2).
+        var task = await db.CountTasks.AsNoTracking().SingleOrDefaultAsync(t => t.BinId == miss.BinId && t.ClosedAt == null, cancellationToken);
+        if (task is not null && await db.ShelfMisses.AnyAsync(m => m.TaskId == task.Id && m.LineId == miss.LineId && m.WithdrawnAt == null, cancellationToken))
+        {
+            return null;
+        }
+
         var line = lines.Single(l => l.Id == miss.LineId);
         var source = (await PickSources.ReadAsync(db, [SourceOf(list)], cancellationToken)).GetValueOrDefault(SourceOf(list));
         var picked = await PickedAsync(db, [list.Id], cancellationToken);
@@ -176,7 +183,6 @@ internal sealed partial class PickListService
         miss.PickedQuantity = ((await PartsAsync(lines, cancellationToken)).GetValueOrDefault(line.Id) ?? [])
             .Where(p => p.BinId == miss.BinId && !p.IsReversed).Sum(p => p.Quantity);
         miss.CreatedAt = clock.GetUtcNow();
-        var task = await db.CountTasks.AsNoTracking().SingleOrDefaultAsync(t => t.BinId == miss.BinId && t.ClosedAt == null, cancellationToken);
         if (task is null)
         {
             task = new CountTask
@@ -189,10 +195,6 @@ internal sealed partial class PickListService
                 CreatedBy = miss.CreatedBy,
             };
             db.CountTasks.Add(task);
-        }
-        else if (await db.ShelfMisses.AnyAsync(m => m.TaskId == task.Id && m.LineId == miss.LineId && m.WithdrawnAt == null, cancellationToken))
-        {
-            return null;
         }
 
         miss.TaskId = task.Id;

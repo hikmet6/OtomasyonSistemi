@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.IntegrationTests;
@@ -135,6 +136,38 @@ public sealed class ShelfMissTests(OtomasyonApiFactory factory) : IClassFixture<
         Assert.Equal(CountTaskCloseKind.Withdrawn, (await TasksAsync(world)).Single().CloseKind);
         await world.Admin.MarkedMissingAsync(second.Header.Id, second.Lines[0], world.Bin("AA01").Id);
         Assert.Equal(2, (await TasksAsync(world)).Count);
+    }
+
+    /// <summary>
+    /// The line's mark is the answer whatever became of the goods since (E-2, K3): they were moved away, or the line has
+    /// nothing left.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_second_mark_finds_the_first_though_the_shelf_or_the_line_has_nothing_left(bool moved)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var (product, other) = (await world.BearingAsync(), await world.BearingAsync());
+        await world.ReceiveAsync(product.Id, "AA01", 5);
+        await world.ReceiveAsync(other.Id, "AA02", 5);
+        var list = await world.ListedAsync((product.Id, 5), (other.Id, 1));
+        var line = list.Lines.Single(l => l.ProductId == product.Id);
+        var first = await world.Admin.MarkedMissingAsync(list.Header.Id, line, world.Bin("AA01").Id);
+        if (moved)
+        {
+            await world.PostedAsync(new PostingRequest(MovementKind.Move,
+                [new PostingLine(product.Id, 5, From: new StockSource(BinId: world.Bin("AA01").Id), To: new StockTarget(world.Bin("AA02").Id))]));
+        }
+        else
+        {
+            await world.Admin.PickedAsync(list.Header.Id, new PickLineRequest(line.Id, world.Bin("AA01").Id, 5));
+        }
+
+        var again = await world.Admin.MarkedMissingAsync(list.Header.Id, line, world.Bin("AA01").Id);
+
+        Assert.Equal(first.Lines.Single(l => l.Id == line.Id).Misses.Single(), again.Lines.Single(l => l.Id == line.Id).Misses.Single());
+        Assert.Equal(1, await world.InventoryAsync(db => db.ShelfMisses.CountAsync(m => m.LineId == line.Id, Ct)));
     }
 
     [Fact]
