@@ -103,10 +103,12 @@ internal sealed partial class TransferService
             "ontheway" => query.Where(t => t.Status == TransferStatus.OnTheWay),
             "closed" => query.Where(t => t.Status == TransferStatus.Received || t.Status == TransferStatus.Cancelled),
 
-            // Something of what was asked for is not in Gidecekler yet, and something is: a half-picked transfer is both.
+            // Something of what was asked for is not in Gidecekler yet, and something is: a half-picked transfer is both. A bound
+            // one is picked as far as it has goods allocated (T2-08, K10): what was cut from it nobody can pick.
             ToPickState => query.Where(t => t.Status == TransferStatus.Preparing && working.Contains(t.SourceBranchId)
-                && lines.Any(l => l.TransferId == t.Id
-                    && l.Quantity > goods.Where(q => q.DocumentId == t.Id && q.ProductId == l.ProductId && q.BinKind == BinKind.Outgoing).Sum(q => q.Quantity))),
+                && lines.Any(l => l.TransferId == t.Id && (t.OrderId != null
+                    ? l.AllocatedQuantity > 0
+                    : l.Quantity > goods.Where(q => q.DocumentId == t.Id && q.ProductId == l.ProductId && q.BinKind == BinKind.Outgoing).Sum(q => q.Quantity)))),
             AwaitingVehicleState => query.Where(t => t.Status == TransferStatus.Preparing && working.Contains(t.SourceBranchId)
                 && goods.Any(q => q.DocumentId == t.Id && q.BinKind == BinKind.Outgoing)),
 

@@ -45,6 +45,16 @@ internal static class OrderFetchTestData
         return (order, bound, product);
     }
 
+    /// <summary>An urgent order at the shop, for this day.</summary>
+    public static async Task<OrderDetail> UrgentAsync(this TransferRoute route, Guid product, decimal quantity, DateOnly? day = null)
+    {
+        var customer = await route.Target.Admin.CreatePartyAsync(isSupplier: false);
+        return (await route.Target.Admin.ReservedAsync(OrderTestData.Order(route.Target, customer.Id, new OperationLine(product, quantity)) with
+        {
+            Priority = OrderPriority.Urgent, DeliveryDate = day,
+        })).Order;
+    }
+
     /// <summary>The order as the shop reads it.</summary>
     public static Task<OrderDetail> OrderAsync(this TransferRoute route, OrderDetail order) => route.Target.Admin.ReservationAsync(order.Header.Id);
 

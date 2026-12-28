@@ -66,8 +66,12 @@ public static class OrderLimits
     public const int NoteLength = 500;
 }
 
-/// <summary>An order that has goods of a product allocated: in the 409 of an operation that would have taken them (its <c>orders</c>).</summary>
-public sealed record AllocatedOrder(Guid Id, string Code, decimal Quantity);
+/// <summary>
+/// An order that has goods of a product allocated: in the 409 of an operation that would have taken them (its <c>orders</c>).
+/// Goods an order has fetched from the location are named by the transfer that fetches them (T2-08):
+/// <paramref name="DocumentKind"/> tells which of the two <paramref name="Id"/> is.
+/// </summary>
+public sealed record AllocatedOrder(Guid Id, string Code, decimal Quantity, DocumentKind DocumentKind = DocumentKind.CustomerOrder);
 
 /// <summary>What an order should want of a product from now on, in base units (the whole quantity, not the difference).</summary>
 public sealed record OrderQuantity(Guid ProductId, decimal Quantity);

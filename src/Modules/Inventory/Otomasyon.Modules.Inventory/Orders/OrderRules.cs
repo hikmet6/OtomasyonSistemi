@@ -79,9 +79,15 @@ internal static class OrderClosure
             : lines.Count > 0 && lines.All(l => l.Delivered >= l.Quantity && l.Held <= 0);
 }
 
-/// <summary>What one open order has allocated of a product at a location, with what trimming orders it by.</summary>
+/// <summary>
+/// What one open order has allocated of a product at a location, with what trimming orders it by: on its own line, or through
+/// <see cref="TransferId"/>, a transfer that fetches it from there and whose <see cref="Code"/> it goes by (T2-08).
+/// </summary>
 internal sealed record AllocationShare(
-    Guid OrderId, string Code, OrderPriority Priority, DateOnly? DeliveryDate, DateTimeOffset CreatedAt, decimal Allocated);
+    Guid OrderId, string Code, OrderPriority Priority, DateOnly? DeliveryDate, DateTimeOffset CreatedAt, decimal Allocated)
+{
+    public Guid? TransferId { get; init; }
+}
 
 /// <summary>A share cut down to <see cref="Left"/>.</summary>
 internal sealed record AllocationCut(AllocationShare Share, decimal Left);
@@ -96,7 +102,9 @@ internal static class AllocationTrim
         shares.OrderBy(s => s.Priority)
             .ThenByDescending(s => s.DeliveryDate ?? DateOnly.MaxValue)
             .ThenByDescending(s => s.CreatedAt)
-            .ThenByDescending(s => s.OrderId);
+            .ThenByDescending(s => s.OrderId)
+            // Two transfers of one order: the newer one.
+            .ThenByDescending(s => s.Code, StringComparer.Ordinal);
 
     public static List<AllocationCut> Cut(IEnumerable<AllocationShare> shares, decimal shortage)
     {

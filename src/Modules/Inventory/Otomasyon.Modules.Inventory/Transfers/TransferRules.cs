@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
@@ -39,10 +40,34 @@ internal static class TransferRules
 
     /// <summary>
     /// Locks the header for the rest of the transaction (K7) if the transfer is still being prepared; false when it is not. The
-    /// update changes nothing: it waits for a cancelling or a departure in progress and then sees what that one wrote.
+    /// update changes nothing: it waits for a cancelling or a departure in progress and then sees what that one wrote. The
+    /// header of the order a transfer is bound to comes right after it (T2-08, K6), before the pick list.
     /// </summary>
-    public static async Task<bool> LockPreparingAsync(InventoryDbContext db, Guid id, CancellationToken cancellationToken) =>
-        await db.Transfers
+    public static async Task<bool> LockPreparingAsync(InventoryDbContext db, Guid id, CancellationToken cancellationToken)
+    {
+        if (await db.Transfers
             .Where(t => t.Id == id && t.Status == TransferStatus.Preparing)
-            .ExecuteUpdateAsync(set => set.SetProperty(t => t.Status, TransferStatus.Preparing), cancellationToken) == 1;
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.Status, TransferStatus.Preparing), cancellationToken) != 1)
+        {
+            return false;
+        }
+
+        if (await BoundToAsync(db, id, cancellationToken) is { } orderId)
+        {
+            await AllocationStore.LockOrderAsync(db, orderId, cancellationToken);
+        }
+
+        return true;
+    }
+
+    /// <summary>The order a transfer is bound to; written once, so it is read without a lock. Null for any other transfer.</summary>
+    public static Task<Guid?> BoundToAsync(InventoryDbContext db, Guid id, CancellationToken cancellationToken) =>
+        db.Transfers.Where(t => t.Id == id).Select(t => t.OrderId).SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>The transfer's header locked until the transaction ends, as last committed; null when there is none.</summary>
+    public static Task<Transfer?> LockAsync(InventoryDbContext db, Guid id, CancellationToken cancellationToken) =>
+        db.Transfers
+            .FromSql($"SELECT * FROM inventory.Transfers WITH (UPDLOCK, ROWLOCK) WHERE Id = {id}")
+            .AsNoTracking()
+            .SingleOrDefaultAsync(cancellationToken);
 }

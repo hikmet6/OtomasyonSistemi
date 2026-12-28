@@ -19,9 +19,9 @@
                     Tahsisli siparişler:
                     @foreach (var order in failure.Orders)
                     {
-                        @if (seesOrders)
+                        @if (order.DocumentKind == DocumentKind.Transfer ? seesTransfers : seesOrders)
                         {
-                            <MudLink Href="@($"/siparisler/{order.Id}")" Target="_blank" Class="mr-2">@order.Code (@SearchNames.Number(order.Quantity))</MudLink>
+                            <MudLink Href="@MovementTexts.DocumentLink(order.DocumentKind, order.Id)" Target="_blank" Class="mr-2">@order.Code (@SearchNames.Number(order.Quantity))</MudLink>
                         }
                         else
                         {
@@ -48,6 +48,7 @@
 
     private bool mayOverride;
     private bool seesOrders;
+    private bool seesTransfers;
 
     [Parameter]
     public ApiResult? Failure { get; set; }
@@ -89,6 +90,7 @@
             var user = (await AuthState).User;
             mayOverride = user.HasPermission(InventoryPermissions.AllocationOverride);
             seesOrders = user.HasPermission(InventoryPermissions.ReservationsView);
+            seesTransfers = user.HasPermission(TransferPermissions.View);
         }
     }
 

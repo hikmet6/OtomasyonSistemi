@@ -155,7 +155,8 @@ internal static class PickSources
 
     /// <summary>
     /// A transfer has nothing allocated: what a list plans and what it still takes is what was asked for less what lies in
-    /// Gidecekler for it, while it is being prepared. Nothing has left it then.
+    /// Gidecekler for it, while it is being prepared. Nothing has left it then. One that fetches goods for an order (T2-08) has:
+    /// that is what is picked, as urgent as the order is.
     /// </summary>
     private static async Task<List<PickSource>> TransfersAsync(InventoryDbContext db, List<Guid> ids, CancellationToken cancellationToken)
     {
@@ -166,19 +167,25 @@ internal static class PickSources
             .GroupBy(q => new { q.DocumentId, q.ProductId })
             .Select(g => new { g.Key.DocumentId, g.Key.ProductId, Quantity = g.Sum(q => q.Quantity) })
             .ToDictionaryAsync(g => (g.DocumentId, g.ProductId), g => g.Quantity, cancellationToken);
+        var orderIds = transfers.Select(t => t.OrderId).OfType<Guid>().Distinct().ToList();
+        var orders = orderIds.Count == 0 ? [] : await db.CustomerOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id))
+            .Select(o => new { o.Id, o.Priority, o.DeliveryDate }).ToDictionaryAsync(o => o.Id, cancellationToken);
         return [.. transfers.Select(transfer =>
         {
             var open = transfer.Status == TransferStatus.Preparing;
+            var order = transfer.OrderId is { } orderId ? orders[orderId] : null;
             var left = lines[transfer.Id].OrderBy(l => l.LineNo)
-                .Select(l => (l.ProductId, Quantity: open ? TransferRules.Unpicked(l.Quantity, outgoing.GetValueOrDefault((transfer.Id, l.ProductId))) : 0m)).ToList();
+                .Select(l => (l.ProductId, Quantity: !open ? 0m
+                    : order is not null ? l.AllocatedQuantity
+                    : TransferRules.Unpicked(l.Quantity, outgoing.GetValueOrDefault((transfer.Id, l.ProductId))))).ToList();
             return new PickSource(
                 new DocumentRef(DocumentKind.Transfer, transfer.Id),
                 transfer.SourceBranchId,
                 PartyId: null,
                 transfer.Code,
                 open,
-                DeliveryDate: null,
-                OrderPriority.Normal,
+                order?.DeliveryDate,
+                order?.Priority ?? OrderPriority.Normal,
                 left.Where(l => l.Quantity > 0).ToDictionary(l => l.ProductId, l => l.Quantity),
                 left.ToDictionary(l => l.ProductId, l => l.Quantity))
             {
@@ -189,7 +196,8 @@ internal static class PickSources
 
     /// <summary>
     /// Holds a picking against a transfer (T2-06, K10), as <see cref="OrderTake.CheckAsync"/> does against an order: the
-    /// transfer is locked while it is being prepared; what lies in Gidecekler for it already counts this movement.
+    /// transfer is locked while it is being prepared; what lies in Gidecekler for it already counts this movement. How much a
+    /// bound transfer still takes is what it has allocated, and the engine holds the picking to that (T2-08, K3).
     /// </summary>
     private static async Task<PostingFailure?> CheckTransferAsync(
         InventoryDbContext db, Guid transferId, IReadOnlyList<OrderTakeLine> lines, CancellationToken cancellationToken)
@@ -199,6 +207,7 @@ internal static class PickSources
             return new PostingFailure(PostingFailureCode.Conflict, TransferClosedMessage);
         }
 
+        var bound = await TransferRules.BoundToAsync(db, transferId, cancellationToken) is not null;
         var wanted = await db.TransferLines.AsNoTracking().Where(l => l.TransferId == transferId)
             .ToDictionaryAsync(l => l.ProductId, l => l.Quantity, cancellationToken);
         var outgoing = await db.StockQuants.AsNoTracking()
@@ -216,7 +225,7 @@ internal static class PickSources
             }
 
             var over = outgoing.GetValueOrDefault(productId) - quantity;
-            if (over > 0)
+            if (over > 0 && !bound)
             {
                 return new PostingFailure(
                     PostingFailureCode.Conflict, TransferOverMessage, i, PostingFailure.LineField(i, "quantity"), Math.Max(0m, asked[productId] - over));

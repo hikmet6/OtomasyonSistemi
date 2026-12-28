@@ -75,6 +75,8 @@ internal sealed partial class StockPosting
                     return shortage;
                 }
 
+                await LockHeadersAsync(held, header, context, cancellationToken);
+
                 // The document step is written first, in this transaction: it stands only with its movement, and a refusal
                 // of its own ends the posting (the transaction is rolled back when it is disposed).
                 var movementId = Guid.CreateVersion7();
