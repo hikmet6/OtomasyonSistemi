@@ -1,0 +1,32 @@
+@* Hareketler of a transfer (T2-06, K17): what left, came, stayed or was lost; who wrote it, when, how much and why. The shelf
+   goods that stayed were put on comes only to who sees the sending location. *@
+@if (Steps.Count > 0)
+{
+    <MudText Typo="Typo.h6" Class="mb-1">Hareketler</MudText>
+    @foreach (var step in Steps)
+    {
+        <MudPaper Outlined="true" Class="pa-2 mb-2">
+            <div class="d-flex flex-wrap align-center" style="gap: 4px 12px">
+                <b>@TransferTexts.StepName(step.Kind)</b>
+                @if (step.SlipCode is { } slip)
+                {
+                    <span class="doc-code">@slip</span>
+                }
+                <span class="mud-text-secondary">@OperationTexts.Time(step.At) @step.ByName</span>
+            </div>
+            @foreach (var line in step.Lines)
+            {
+                <div>@SearchNames.Number(line.Quantity) @line.BaseUnitName · <b>@line.Designation</b> <span class="mud-text-secondary">@line.InternalCode · @line.ConditionName</span>@(line.Place is { } place ? $" · {place}" : string.Empty)</div>
+            }
+            @if (step.Reason is { Length: > 0 } reason)
+            {
+                <div>Gerekçe: @reason</div>
+            }
+        </MudPaper>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<TransferStep> Steps { get; set; } = [];
+}

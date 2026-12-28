@@ -6,7 +6,10 @@ using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
 
-/// <summary>Transferler (T2-06): open one, list and read them, take picked goods back to a shelf, send them, take them over, cancel one, read a dispatch slip.</summary>
+/// <summary>
+/// Transferler (T2-06): open one, list and read them, take picked goods back to a shelf, send them, take them over, decide on
+/// those that did not arrive, cancel one, read a dispatch slip.
+/// </summary>
 internal static class TransferEndpoints
 {
     public static void Map(IEndpointRouteBuilder api)
@@ -14,6 +17,7 @@ internal static class TransferEndpoints
         var view = PermissionPolicy.For(TransferPermissions.View);
         var create = PermissionPolicy.For(TransferPermissions.Create);
         var receive = PermissionPolicy.For(TransferPermissions.Receive);
+        var resolve = PermissionPolicy.For(TransferPermissions.Resolve);
 
         api.MapPost("/transfers", OpenAsync).RequireAuthorization(create).PublishesTransfer();
         api.MapGet("/transfers", ListAsync).RequireAuthorization(view);
@@ -23,6 +27,8 @@ internal static class TransferEndpoints
         api.MapPost("/transfers/{id:guid}/return", ReturnAsync).RequireAuthorization(create).PublishesTransfer(changesPicking: true);
         api.MapPost("/transfers/{id:guid}/dispatch", DispatchAsync).RequireAuthorization(create).PublishesTransfer(changesPicking: true);
         api.MapPost("/transfers/{id:guid}/receive", ReceiveAsync).RequireAuthorization(receive).PublishesTransfer();
+        api.MapPost("/transfers/{id:guid}/keep", KeepAsync).RequireAuthorization(resolve).PublishesTransfer();
+        api.MapPost("/transfers/{id:guid}/lose", LoseAsync).RequireAuthorization(resolve).PublishesTransfer();
         api.MapPost("/transfers/{id:guid}/cancel", CancelAsync).RequireAuthorization(create).PublishesTransfer(changesPicking: true);
     }
 
@@ -64,6 +70,12 @@ internal static class TransferEndpoints
 
     private static async Task<IResult> ReceiveAsync(Guid id, ReceiveTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>
         (await transfers.ReceiveAsync(id, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> KeepAsync(Guid id, KeepTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>
+        (await transfers.KeepAsync(id, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> LoseAsync(Guid id, LoseTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>
+        (await transfers.LoseAsync(id, request, cancellationToken)).ToHttp();
 
     private static async Task<IResult> CancelAsync(Guid id, CancelTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>
         (await transfers.CancelAsync(id, request, cancellationToken)).ToHttp();

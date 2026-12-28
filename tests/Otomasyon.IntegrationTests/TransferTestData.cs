@@ -144,6 +144,14 @@ internal static class TransferCalls
     public static Task<HttpResponseMessage> ReturnTransferAsync(this HttpClient client, Guid id, ReturnTransferRequest form) =>
         client.PostAsJsonAsync($"/api/transfers/{id}/return", form, Ct);
 
+    /// <summary>"Gönderende kalmış".</summary>
+    public static Task<HttpResponseMessage> KeepTransferAsync(this HttpClient client, Guid id, KeepTransferRequest form) =>
+        client.PostAsJsonAsync($"/api/transfers/{id}/keep", form, Ct);
+
+    /// <summary>"Kayıp".</summary>
+    public static Task<HttpResponseMessage> LoseTransferAsync(this HttpClient client, Guid id, LoseTransferRequest form) =>
+        client.PostAsJsonAsync($"/api/transfers/{id}/lose", form, Ct);
+
     public static Task<HttpResponseMessage> CancelTransferAsync(this HttpClient client, Guid id, string? reason) =>
         client.PostAsJsonAsync($"/api/transfers/{id}/cancel", new CancelTransferRequest(reason), Ct);
 }

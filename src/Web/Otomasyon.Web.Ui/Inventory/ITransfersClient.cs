@@ -77,6 +77,12 @@ public interface ITransfersClient
     /// <summary>"Teslim al".</summary>
     Task<ApiResult<TransferOperationResult>> ReceiveAsync(Guid id, ReceiveTransferRequest request);
 
+    /// <summary>"Gönderende kalmış": goods on the way lie at the sender after all.</summary>
+    Task<ApiResult<TransferOperationResult>> KeepAsync(Guid id, KeepTransferRequest request);
+
+    /// <summary>"Kayıp": goods on the way leave the stock.</summary>
+    Task<ApiResult<TransferOperationResult>> LoseAsync(Guid id, LoseTransferRequest request);
+
     /// <summary>Cancelled again with the same reason after a lost answer it changes nothing, so it has no key.</summary>
     Task<ApiResult<TransferDetail>> CancelAsync(Guid id, CancelTransferRequest request);
 }

@@ -73,6 +73,8 @@ internal sealed partial class TransferService(
 
     public const string NoReceiveMessage = "Bu lokasyonda transfer teslim alma yetkiniz yok.";
 
+    public const string NoResolveMessage = "Yolda eksik kalan mala malı gönderen lokasyon karar verir; orada yetkiniz yok.";
+
     public const string SlipNotFoundMessage = "Sevk fişi bulunamadı.";
 
     private const string BranchNotFoundMessage = "Lokasyon bulunamadı.";

@@ -45,7 +45,7 @@ internal static class MovementRules
         MovementKind.CountAdjustment => [BinKind.Shelf],
         MovementKind.ReceiptRelease or MovementKind.SupplierReturn => [BinKind.Damaged],
         MovementKind.TransferDispatch => [BinKind.Outgoing],
-        MovementKind.TransferReceipt => [BinKind.InTransit],
+        MovementKind.TransferReceipt or MovementKind.TransferReturn or MovementKind.TransferLoss => [BinKind.InTransit],
         _ => [],
     };
 
@@ -53,7 +53,7 @@ internal static class MovementRules
     public static IReadOnlyList<BinKind> TargetKinds(MovementKind kind) => kind switch
     {
         MovementKind.Receipt or MovementKind.Move or MovementKind.Correction or MovementKind.RestoreFromDamaged
-            or MovementKind.Unreserve => ShelfOrIncoming,
+            or MovementKind.Unreserve or MovementKind.TransferReturn => ShelfOrIncoming,
         MovementKind.OpeningBalance or MovementKind.CountAdjustment => [BinKind.Shelf],
         MovementKind.ConditionChange => [BinKind.Shelf, BinKind.Incoming, BinKind.Damaged],
         MovementKind.MarkDamaged => [BinKind.Damaged],
@@ -66,7 +66,8 @@ internal static class MovementRules
     };
 
     public static bool RequiresReason(MovementKind kind) =>
-        kind is MovementKind.Waste or MovementKind.Correction or MovementKind.CountAdjustment or MovementKind.Reversal;
+        kind is MovementKind.Waste or MovementKind.Correction or MovementKind.CountAdjustment or MovementKind.Reversal
+            or MovementKind.TransferReturn or MovementKind.TransferLoss;
 
     /// <summary>Whether the line makes stock out of nothing: an entry, an opening balance or a count surplus.</summary>
     public static bool CreatesStock(MovementKind kind, PostingLine line) =>
@@ -86,7 +87,8 @@ internal static class MovementRules
     public static bool CrossesBranches(MovementKind kind) => kind == MovementKind.TransferReceipt;
 
     /// <summary>The kinds only a transfer has (T2-06).</summary>
-    public static bool IsTransferKind(MovementKind kind) => kind is MovementKind.TransferDispatch or MovementKind.TransferReceipt;
+    public static bool IsTransferKind(MovementKind kind) =>
+        kind is MovementKind.TransferDispatch or MovementKind.TransferReceipt or MovementKind.TransferReturn or MovementKind.TransferLoss;
 
     /// <summary>Whether a movement of the kind may be under a transfer (K3): its own kinds, its picking and its way back to a shelf.</summary>
     private static bool TakesTransfer(MovementKind kind) => IsTransferKind(kind) || kind is MovementKind.Pick or MovementKind.Unreserve;
@@ -125,7 +127,7 @@ internal static class MovementRules
     public static bool MayLowerAvailable(MovementKind kind) =>
         kind is not (MovementKind.Receipt or MovementKind.OpeningBalance or MovementKind.GoodsReceipt or MovementKind.ReceiptRelease
             or MovementKind.SupplierReturn or MovementKind.RestoreFromDamaged or MovementKind.Unreserve
-            or MovementKind.TransferDispatch or MovementKind.TransferReceipt
+            or MovementKind.TransferDispatch or MovementKind.TransferReceipt or MovementKind.TransferReturn or MovementKind.TransferLoss
             or MovementKind.Move or MovementKind.Correction or MovementKind.ConditionChange);
 
     /// <summary>

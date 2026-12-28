@@ -16,6 +16,13 @@ public static class TransferTexts
 
     public const string Return = "Rafa geri al";
 
+    public const string Keep = "Gönderende kalmış";
+
+    public const string Lose = "Kayıp yaz";
+
+    /// <summary>What a closed transfer says when nothing of it arrived; its table says where the goods are (K6).</summary>
+    public const string NothingArrived = "Gönderilen malın hiçbiri teslim alınmadı: gönderende kaldı ya da kayıp yazıldı.";
+
     public const string Cancel = "Transferi iptal et";
 
     public const string Resend = "Yeniden gönder";
@@ -51,6 +58,16 @@ public static class TransferTexts
         _ => "İptal edildi",
     };
 
+    /// <summary>A movement of the transfer as its own page names it.</summary>
+    public static string StepName(MovementKind kind) => kind switch
+    {
+        MovementKind.TransferDispatch => Dispatch,
+        MovementKind.TransferReceipt => "Teslim alındı",
+        MovementKind.TransferReturn => Keep,
+        MovementKind.TransferLoss => "Kayıp",
+        _ => MovementTexts.KindName(kind),
+    };
+
     /// <summary>From where to where, as every transfer screen writes it.</summary>
     public static string Route(string source, string target) => $"{source} → {target}";
 
@@ -80,6 +97,14 @@ public static class TransferScreen
 
     public static bool MayReceive(TransferDetail transfer) =>
         transfer is { CanReceive: true, Header.Status: TransferStatus.OnTheWay } && transfer.Goods.Any(g => g.OnTheWay > 0);
+
+    /// <summary>Goods are on the way that the caller may decide on: they stayed at the sender, or are lost (K17).</summary>
+    public static bool MayResolve(TransferDetail transfer) =>
+        transfer is { CanResolve: true, Header.Status: TransferStatus.OnTheWay } && transfer.Goods.Any(g => g.OnTheWay > 0);
+
+    /// <summary>The transfer is closed and none of what was sent arrived.</summary>
+    public static bool NothingArrived(TransferDetail transfer) =>
+        transfer.Header.Status == TransferStatus.Received && transfer.Lines.All(l => l.Received == 0);
 
     /// <summary>A pick list can be opened: none is open and something of what was asked for is not picked yet (K10).</summary>
     public static bool MayPick(TransferDetail transfer) =>

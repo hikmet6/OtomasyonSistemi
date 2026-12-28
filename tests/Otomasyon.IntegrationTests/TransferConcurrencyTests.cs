@@ -144,6 +144,79 @@ public sealed class TransferConcurrencyTests(OtomasyonApiFactory factory) : ICla
         }
     }
 
+    /// <summary>
+    /// K17: the last goods arrive while they are written off, or put back, at the other end: one of the two is written, and the
+    /// goods are at one place only.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Goods_are_not_taken_over_and_decided_on_as_well(bool lost)
+    {
+        var shared = await TransferRoute.CreateAsync(factory);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var (route, product, condition) = await OnTheWayAsync(shared, 5);
+            var (admin, id) = (route.Source.Admin, route.Document.Id);
+            var arrival = new ReceiveTransferRequest(StockOperationTestData.NewKey(), [new TransferGoodsLine(product, condition, 5)]);
+
+            var responses = await StartLine.RunAsync(2, async i =>
+            {
+                await Task.Delay((round % 2 == i ? 1 : 0) * round, Ct);
+                return i == 0 ? await admin.ReceiveTransferAsync(id, arrival) : await DecideAsync(route, product, condition, 5, lost);
+            });
+
+            Assert.Equal(1, await SucceededAsync(responses));
+            var transfer = await route.ReadAsync();
+            var line = Assert.Single(transfer.Lines);
+            Assert.Equal((TransferStatus.Received, 0m, 5m), (transfer.Header.Status, line.OnTheWay, line.Received + line.Kept + line.Lost));
+            Assert.Equal((line.Received, line.Kept), (await route.AtTargetAsync(product), await route.Source.QuantityAsync(product, "A-02")));
+            await route.Source.AssertLedgerMatchesBalancesAsync(product);
+        }
+    }
+
+    /// <summary>A part comes while the rest is decided on: both are written, and whichever is last closes the transfer.</summary>
+    [Fact]
+    public async Task An_arrival_and_a_decision_on_the_rest_close_the_transfer_together()
+    {
+        var shared = await TransferRoute.CreateAsync(factory);
+        for (var round = 0; round < Rounds; round++)
+        {
+            // Two products, so that neither waits for the other's balance: only the header's lock shows one the other.
+            var (first, second) = ((await shared.Source.BearingAsync()).Id, (await shared.Source.BearingAsync()).Id);
+            var route = shared.For(await shared.OpenedAsync(new TransferProduct(first, 2), new TransferProduct(second, 3)));
+            await route.PickedAsync(first, 2, receive: true);
+            await route.PickedAsync(second, 3, receive: true);
+            var sent = (await route.Source.Admin.DispatchedAsync(route.Document.Id)).Transfer;
+            var arrival = new ReceiveTransferRequest(StockOperationTestData.NewKey(), [new TransferGoodsLine(first, sent.Goods.Single(g => g.ProductId == first).ConditionId, 2)]);
+
+            var responses = await StartLine.RunAsync(2, async i =>
+            {
+                await Task.Delay(i * (round % 5), Ct);
+                return i == 0
+                    ? await route.Source.Admin.ReceiveTransferAsync(route.Document.Id, arrival)
+                    : await DecideAsync(route, second, sent.Goods.Single(g => g.ProductId == second).ConditionId, 3, lost: true);
+            });
+
+            Assert.Equal(2, await SucceededAsync(responses));
+            Assert.Equal(TransferStatus.Received, (await route.ReadAsync()).Header.Status);
+        }
+    }
+
+    private static async Task<(TransferRoute Route, Guid Product, Guid Condition)> OnTheWayAsync(TransferRoute shared, decimal quantity)
+    {
+        var product = (await shared.Source.BearingAsync()).Id;
+        var route = shared.For(await shared.OpenedAsync(new TransferProduct(product, quantity)));
+        await route.PickedAsync(product, quantity, receive: true);
+        return (route, product, (await route.Source.Admin.DispatchedAsync(route.Document.Id)).Transfer.Goods[0].ConditionId);
+    }
+
+    private static Task<HttpResponseMessage> DecideAsync(TransferRoute route, Guid product, Guid condition, decimal quantity, bool lost) => lost
+        ? route.Source.Admin.LoseTransferAsync(route.Document.Id, new LoseTransferRequest(
+            StockOperationTestData.NewKey(), [new TransferGoodsLine(product, condition, quantity)], "Yolda kayboldu"))
+        : route.Source.Admin.KeepTransferAsync(route.Document.Id, new KeepTransferRequest(
+            StockOperationTestData.NewKey(), [new TransferKeptLine(product, condition, quantity, route.Source.Bin("A-02").Id)], "Araçtan geri indi"));
+
     /// <summary>The header alone holds a picking and a return (K7): each waits for a change of it in progress and then sees it.</summary>
     [Fact]
     public async Task A_picking_and_a_return_wait_for_a_change_of_the_transfer_in_progress()

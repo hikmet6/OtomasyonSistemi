@@ -102,14 +102,7 @@ internal sealed partial class TransferService
     {
         var transfer = await db.Transfers.AsNoTracking().SingleAsync(t => t.Id == id, cancellationToken);
         var lines = await db.TransferLines.AsNoTracking().Where(l => l.TransferId == id).OrderBy(l => l.LineNo).ToListAsync(cancellationToken);
-        var moved = await (
-            from line in db.StockMovementLines.AsNoTracking()
-            join movement in db.StockMovements on line.MovementId equals movement.Id
-            where movement.DocumentKind == DocumentKind.Transfer && movement.DocumentId == id
-                && (movement.Kind == MovementKind.TransferDispatch || movement.Kind == MovementKind.TransferReceipt)
-            group line.Quantity by new { line.ProductId, ConditionId = line.FromConditionId!.Value, movement.Kind } into g
-            select new { g.Key.ProductId, g.Key.ConditionId, g.Key.Kind, Quantity = g.Sum() })
-            .ToListAsync(cancellationToken);
+        var moved = await MovedAsync(id, cancellationToken);
         var there = await db.StockQuants.AsNoTracking()
             .Where(q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.Quantity > 0)
             .GroupBy(q => new { q.ProductId, q.ConditionId, q.BinKind })
@@ -144,7 +137,11 @@ internal sealed partial class TransferService
                     atSource ? There(BinKind.Outgoing, l.ProductId) : null,
                     Moved(MovementKind.TransferDispatch, l.ProductId),
                     Moved(MovementKind.TransferReceipt, l.ProductId),
-                    There(BinKind.InTransit, l.ProductId));
+                    There(BinKind.InTransit, l.ProductId))
+                {
+                    Kept = Moved(MovementKind.TransferReturn, l.ProductId),
+                    Lost = Moved(MovementKind.TransferLoss, l.ProductId),
+                };
             })],
             transfer.CancelledAt,
             transfer.CancelledBy is { } by ? (await users.FindManyAsync([by], cancellationToken)).GetValueOrDefault(by)?.FullName : null,
@@ -168,6 +165,8 @@ internal sealed partial class TransferService
             Slips = await SlipsAsync(id, cancellationToken),
             CanSend = operatesSource && await operations.MayAsync(TransferPermissions.Create),
             CanPick = operatesSource && await operations.MayAsync(PickListPermissions.Execute),
+            CanResolve = operatesSource && await operations.MayAsync(TransferPermissions.Resolve),
+            Steps = await StepsAsync(id, moved, products, units, conditions, atSource, cancellationToken),
             CanReceive = await access.CanOperateAsync(transfer.TargetBranchId, cancellationToken) && await operations.MayAsync(TransferPermissions.Receive),
             OpenPickList = atSource ? await pickLists.OpenForScreenAsync(new DocumentRef(DocumentKind.Transfer, id), cancellationToken) : null,
         };

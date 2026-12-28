@@ -32,7 +32,11 @@ public sealed class TransferClientTests(OtomasyonApiFactory factory) : IClassFix
         var slip = (await client.GetSlipAsync(id, left.Value.Slip!.Id)).Value!;
         Assert.Equal((left.Value.Slip.Code, 4m), (slip.Code, Assert.Single(slip.Lines).Quantity));
         Assert.Equal("Sevk fişi bulunamadı.", (await client.GetSlipAsync(id, Guid.NewGuid())).ErrorText);
-        var came = await client.ReceiveAsync(id, left.Value.Transfer.Arrival());
+        var goods = Assert.Single(left.Value.Transfer.Goods);
+        var kept = await client.KeepAsync(id, new(StockOperationTestData.NewKey(), [new(product.Id, goods.ConditionId, 1, route.Source.Bin("A-02").Id)], "Araçtan indi"));
+        var lost = await client.LoseAsync(id, new(StockOperationTestData.NewKey(), [new(product.Id, goods.ConditionId, 1)], "Kaybolmuş"));
+        Assert.Equal((1m, 1m, 2m), (kept.Value!.Transfer.Lines[0].Kept, lost.Value!.Transfer.Lines[0].Lost, lost.Value.Transfer.Lines[0].OnTheWay));
+        var came = await client.ReceiveAsync(id, lost.Value.Transfer.Arrival());
         Assert.Equal(TransferStatus.Received, came.Value!.Transfer.Header.Status);
 
         var other = (await client.OpenAsync(route.Form(new TransferProduct(product.Id, 1)))).Value!;

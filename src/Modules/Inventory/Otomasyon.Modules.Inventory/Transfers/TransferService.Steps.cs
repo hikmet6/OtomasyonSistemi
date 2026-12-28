@@ -124,12 +124,8 @@ internal sealed partial class TransferService
                 To: new StockTarget(incoming)))],
             request.IdempotencyKey,
             Document: document,
-            NewDocument: new PostingDocumentHeader((context, ct) => ArriveAsync(context, id, ct)));
-        var outcome = await PostStepAsync(
-            id, posting, cancellationToken,
-            failure => failure is { Code: PostingFailureCode.InsufficientStock, Available: { } there }
-                ? StockOperations.FromFailure(failure with { Message = $"En çok {there.ToString("0.###", Turkish)} yolda." })
-                : null);
+            NewDocument: new PostingDocumentHeader((context, ct) => TakeOffTheWayAsync(context, id, ct)));
+        var outcome = await PostStepAsync(id, posting, cancellationToken, NotOnTheWay);
 
         // Where the goods lay at the sender is not the receiver's to know (K15).
         return outcome.Operation is { } written
@@ -137,11 +133,18 @@ internal sealed partial class TransferService
             : outcome;
     }
 
+    /// <summary>More than is on the way, in the words of a step that takes goods off it.</summary>
+    private static OperationProblem? NotOnTheWay(PostingFailure failure) =>
+        failure is { Code: PostingFailureCode.InsufficientStock, Available: { } there }
+            ? StockOperations.FromFailure(failure with { Message = $"En çok {there.ToString("0.###", Turkish)} yolda." })
+            : null;
+
     /// <summary>
-    /// The document step of "Teslim al" (K7): the header is locked while the transfer is on the way; under that lock the
-    /// balances of every receipt before this one are seen, so the one that takes the last goods closes the transfer.
+    /// The document step of "Teslim al" and of a decision on what did not arrive (K7): the header is locked while the transfer
+    /// is on the way; under that lock the balances every such step before this one left are seen, so the one that takes the
+    /// last goods closes the transfer.
     /// </summary>
-    private async Task<PostingFailure?> ArriveAsync(InventoryDbContext context, Guid id, CancellationToken cancellationToken)
+    private async Task<PostingFailure?> TakeOffTheWayAsync(InventoryDbContext context, Guid id, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var transfers = context.Transfers.Where(t => t.Id == id && t.Status == TransferStatus.OnTheWay);

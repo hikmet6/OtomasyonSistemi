@@ -80,6 +80,15 @@ public enum MovementKind
     /// The one kind that touches two locations.
     /// </summary>
     TransferReceipt = 21,
+
+    /// <summary>
+    /// Transfer: gönderende kalan (T2-06, K17): goods that never left, or came back with the vehicle, go from Yoldaki to a shelf
+    /// or Gelenler of the sending location.
+    /// </summary>
+    TransferReturn = 22,
+
+    /// <summary>Transfer kaybı (T2-06, K17): goods that were lost on the way leave the stock, out of the sender's Yoldaki.</summary>
+    TransferLoss = 23,
 }
 
 /// <summary>

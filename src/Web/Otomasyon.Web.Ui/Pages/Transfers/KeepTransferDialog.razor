@@ -1,0 +1,49 @@
+@inherits OnTheWayDialog<KeepTransferRequest>
+
+@* Gönderende kalmış (T2-06, K17): goods the vehicle did not take, or brought back, go to a shelf of the sending location. *@
+<MudDialog>
+    <DialogContent>
+        <div class="d-flex flex-wrap align-center mb-2" style="gap: 8px">
+            <MudText Typo="Typo.body2" Class="flex-grow-1">Araca hiç binmemiş ya da geri dönmüş malı sayıp hangi rafta olduğunu yazın. Bu karar geri alınamaz.</MudText>
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.DoneAll" Disabled="Held" OnClick="FillWithTheRest">Kalanın hepsi</MudButton>
+        </div>
+        @foreach (var row in Rows)
+        {
+            <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
+                <OnTheWayGoods Goods="row.Goods" />
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="5">
+                        <QuantityField Quantity="row.Quantity" QuantityChanged="value => row.Quantity = value" AllowsFraction="row.Goods.BaseUnitAllowsFraction"
+                                       Label="@($"Gönderende kalan ({row.Goods.BaseUnitName})")" Error="@LineError(row, "quantity")" Disabled="Held" />
+                    </MudItem>
+                    <MudItem xs="12" sm="7">
+                        <BinPicker @bind-Value="row.ToBin" BranchId="Transfer.Header.SourceBranchId" BranchCode="@Transfer.Header.SourceBranchCode" Label="Hangi rafta"
+                                   HelperText="@(row.WantsBin ? "Raf seçin." : null)" Error="@(LineError(row, "toBinId") ?? LineError(row, "to"))" Disabled="Held" />
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+        }
+        <DecisionReason @bind-Value="reason" Error="@ReasonError" Disabled="Held" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" ShownElsewhere="DecisionReason.Field" RowOf="RowOf" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || !AnyTyped || Rows.Any(r => r.WantsBin) || string.IsNullOrWhiteSpace(reason))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Keep)</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] lineFields = ["quantity", "toBinId", "to"];
+
+    private string? reason;
+
+    protected override string Step => TransferTexts.Keep;
+
+    private string? ReasonError => OperationTexts.FieldError(Failure, "reason");
+
+    protected override KeepTransferRequest? Compose(string key) => TakeTyped().Count == 0 || Sent.Any(r => r.ToBin is null) || string.IsNullOrWhiteSpace(reason) ? null : new KeepTransferRequest(
+        key, [.. Sent.Select(r => new TransferKeptLine(r.Goods.ProductId, r.Goods.ConditionId, r.Quantity!.Value, r.ToBin!.Id))], reason.Trim());
+
+    protected override async Task<ApiResult<TransferStepDone>> SendAsync(KeepTransferRequest request) =>
+        Done(await Transfers.KeepAsync(Transfer.Header.Id, request));
+}

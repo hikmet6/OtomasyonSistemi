@@ -1,4 +1,4 @@
-@inherits TransferStepDialog<ReceiveTransferRequest>
+@inherits OnTheWayDialog<ReceiveTransferRequest>
 
 @* Teslim al (T2-06, K13): what is on the way, by product and condition. The boxes come empty with what was sent and what is
    left beside them, so the goods are counted; "Hepsi geldi" fills the empty ones. A part may come: the rest stays on the way. *@
@@ -6,75 +6,32 @@
     <DialogContent>
         <div class="d-flex flex-wrap align-center mb-2" style="gap: 8px">
             <MudText Typo="Typo.body2" Class="flex-grow-1">Gelen malı sayıp yazın; mal @Transfer.Header.TargetBranchCode lokasyonunun Gelenler'ine girer.</MudText>
-            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.DoneAll" Disabled="Held" OnClick="AllCame">Hepsi geldi</MudButton>
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.DoneAll" Disabled="Held" OnClick="FillWithTheRest">Hepsi geldi</MudButton>
         </div>
-        @foreach (var row in rows)
+        @foreach (var row in Rows)
         {
             <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
-                <MudText Typo="Typo.body2" Class="mb-1">
-                    <b>@row.Goods.Designation</b> <span class="mud-text-secondary">@row.Goods.InternalCode · @row.Goods.ConditionName</span>
-                    <br />gönderilen @SearchNames.Number(row.Goods.Sent) · kalan <b>@SearchNames.Number(row.Goods.OnTheWay)</b> @row.Goods.BaseUnitName
-                </MudText>
+                <OnTheWayGoods Goods="row.Goods" />
                 <QuantityField Quantity="row.Quantity" QuantityChanged="value => row.Quantity = value" AllowsFraction="row.Goods.BaseUnitAllowsFraction"
-                               Label="@($"Gelen ({row.Goods.BaseUnitName})")" Error="@LineError(row)" Disabled="Held" />
+                               Label="@($"Gelen ({row.Goods.BaseUnitName})")" Error="@LineError(row, "quantity")" Disabled="Held" />
             </MudPaper>
         }
-        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" RowOf="line => line < sent.Count ? rows.IndexOf(sent[line]) : line" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" RowOf="RowOf" />
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || !rows.Any(r => r.Quantity > 0))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Receive)</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || !AnyTyped)" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Receive)</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     private static readonly string[] lineFields = ["quantity"];
 
-    private List<Row> rows = [];
-
-    /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
-    private List<Row> sent = [];
-
-    private sealed class Row(TransferGoods goods)
-    {
-        public TransferGoods Goods { get; set; } = goods;
-
-        public decimal? Quantity { get; set; }
-    }
-
-    protected override void OnInitialized()
-    {
-        base.OnInitialized();
-        rows = [.. Transfer.Goods.Where(g => g.OnTheWay > 0).Select(g => new Row(g))];
-    }
-
     protected override string Step => TransferTexts.Receive;
 
-    private void AllCame() => rows.ForEach(r => r.Quantity ??= OperationTexts.Plain(r.Goods.OnTheWay));
-
-    private string? LineError(Row row) => Failure is null ? null : OperationTexts.LineError(Failure, sent.IndexOf(row), "quantity");
-
-    protected override ReceiveTransferRequest? Compose(string key)
-    {
-        sent = [.. rows.Where(r => r.Quantity > 0)];
-        return sent.Count == 0 ? null : new ReceiveTransferRequest(key, [.. sent.Select(r => new TransferGoodsLine(r.Goods.ProductId, r.Goods.ConditionId, r.Quantity!.Value))]);
-    }
+    protected override ReceiveTransferRequest? Compose(string key) => TakeTyped().Count == 0 ? null : new ReceiveTransferRequest(
+        key, [.. Sent.Select(r => new TransferGoodsLine(r.Goods.ProductId, r.Goods.ConditionId, r.Quantity!.Value))]);
 
     protected override async Task<ApiResult<TransferStepDone>> SendAsync(ReceiveTransferRequest request) =>
         Done(await Transfers.ReceiveAsync(Transfer.Header.Id, request));
-
-    /// <summary>What is left may have changed: the rows show it with what was typed; goods that came meanwhile go unless something is typed for them.</summary>
-    protected override void Follow(TransferDetail now)
-    {
-        base.Follow(now);
-        foreach (var goods in now.Goods)
-        {
-            if (rows.FirstOrDefault(r => (r.Goods.ProductId, r.Goods.ConditionId) == (goods.ProductId, goods.ConditionId)) is { } row)
-            {
-                row.Goods = goods;
-            }
-        }
-
-        rows.RemoveAll(r => r.Goods.OnTheWay <= 0 && r.Quantity is null);
-    }
 }

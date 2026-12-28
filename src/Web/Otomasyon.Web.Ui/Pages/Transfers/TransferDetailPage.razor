@@ -8,8 +8,9 @@
 @inject LiveUpdates Live
 @implements IDisposable
 
-@* A transfer (T2-06, K9-K13b): its products with what was asked for, picked, sent, taken over and is still on the way. The
-   sender opens the pick list, takes goods back to a shelf, sends the vehicle and cancels; the receiver takes the goods over.
+@* A transfer (T2-06, K9-K13b, K17): its products with what was asked for, picked, sent, taken over and is still on the way. The
+   sender opens the pick list, takes goods back to a shelf, sends the vehicle and cancels; the receiver takes the goods over;
+   what did not arrive is decided on by the sender. "Hareketler" says what became of the goods.
    Each step has its own window, which keeps a request whose answer was lost (TransferStepDialog). *@
 <PageTitle>Transfer @detail?.Header.Code</PageTitle>
 
@@ -43,6 +44,11 @@
         @if (send)
         {
             <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Undo" Disabled="busy" OnClick="ReturnAsync">@TransferTexts.Return</MudButton>
+        }
+        @if (TransferScreen.MayResolve(shown))
+        {
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Undo" Disabled="busy" OnClick="KeepAsync">@TransferTexts.Keep</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="touch-target" StartIcon="@Icons.Material.Filled.ReportProblem" Disabled="busy" OnClick="LoseAsync">@TransferTexts.Lose</MudButton>
         }
         @if (shown is { CanSend: true, Header.Status: TransferStatus.Preparing })
         {
@@ -94,7 +100,13 @@
         </MudAlert>
     }
 
+    @if (TransferScreen.NothingArrived(shown))
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-2">@TransferTexts.NothingArrived</MudAlert>
+    }
+
     var picked = shown.Lines.Any(l => l.InOutgoing is not null);
+    var (kept, lost) = (shown.Lines.Any(l => l.Kept > 0), shown.Lines.Any(l => l.Lost > 0));
     <MudTable Items="shown.Lines" Dense="true" T="TransferLineInfo" Breakpoint="Breakpoint.Sm" Class="mb-3">
         <HeaderContent>
             <MudTh>Ürün</MudTh>
@@ -105,6 +117,14 @@
             }
             <MudTh>Gönderilen</MudTh>
             <MudTh>Teslim alınan</MudTh>
+            @if (kept)
+            {
+                <MudTh>Gönderende kalan</MudTh>
+            }
+            @if (lost)
+            {
+                <MudTh>Kayıp</MudTh>
+            }
             <MudTh>Yolda</MudTh>
         </HeaderContent>
         <RowTemplate>
@@ -117,9 +137,19 @@
             }
             <MudTd DataLabel="Gönderilen">@SearchNames.Number(context.Sent)</MudTd>
             <MudTd DataLabel="Teslim alınan">@SearchNames.Number(context.Received)</MudTd>
+            @if (kept)
+            {
+                <MudTd DataLabel="Gönderende kalan">@SearchNames.Number(context.Kept)</MudTd>
+            }
+            @if (lost)
+            {
+                <MudTd DataLabel="Kayıp">@SearchNames.Number(context.Lost)</MudTd>
+            }
             <MudTd DataLabel="Yolda"><b>@SearchNames.Number(context.OnTheWay)</b></MudTd>
         </RowTemplate>
     </MudTable>
+
+    <TransferStepList Steps="shown.Steps" />
 
     @* The one step that brings the transfer on stands alone at the bottom, wide on a phone. *@
     @if (send)
@@ -222,6 +252,10 @@
     private Task DispatchAsync() => StepAsync<DispatchTransferDialog>(TransferTexts.Dispatch, "Araç çıktı; mal yolda");
 
     private Task ReceiveAsync() => StepAsync<ReceiveTransferDialog>(TransferTexts.Receive, "Mal teslim alındı; Gelenler'de raflanmayı bekliyor");
+
+    private Task KeepAsync() => StepAsync<KeepTransferDialog>(TransferTexts.Keep, "Mal gönderenin rafına yazıldı");
+
+    private Task LoseAsync() => StepAsync<LoseTransferDialog>(TransferTexts.Lose, "Mal kayıp yazıldı");
 
     /// <summary>
     /// A step's window over the transfer as it is now: read first, so that what a request given up after a lost answer may have

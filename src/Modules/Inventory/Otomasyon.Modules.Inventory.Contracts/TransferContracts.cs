@@ -27,6 +27,9 @@ public static class TransferPermissions
 
     /// <summary>Takes the goods over (İşlem access at the receiving location).</summary>
     public const string Receive = "Inventory.Transfers.Receive";
+
+    /// <summary>Decides on goods that did not arrive: they stayed at the sender, or are lost (İşlem access at the sending location).</summary>
+    public const string Resolve = "Inventory.Transfers.Resolve";
 }
 
 /// <summary>Limits of a transfer's texts and lines.</summary>
@@ -84,7 +87,14 @@ public sealed record TransferLineInfo(
     decimal? InOutgoing,
     decimal Sent,
     decimal Received,
-    decimal OnTheWay);
+    decimal OnTheWay)
+{
+    /// <summary>What was sent and, as was decided, never left the sender or came back to it.</summary>
+    public decimal Kept { get; init; }
+
+    /// <summary>What was sent and, as was decided, is lost.</summary>
+    public decimal Lost { get; init; }
+}
 
 public sealed record TransferDetail(
     TransferItem Header,
@@ -113,7 +123,24 @@ public sealed record TransferDetail(
 
     /// <summary>The caller may take the goods over (permission and İşlem access at the receiving location).</summary>
     public bool CanReceive { get; init; }
+
+    /// <summary>The caller may decide on goods that did not arrive (permission and İşlem access at the sending location).</summary>
+    public bool CanResolve { get; init; }
+
+    /// <summary>Hareketler: every vehicle that left, every arrival and every decision, the newest first; both sides see them (K17).</summary>
+    public IReadOnlyList<TransferStep> Steps { get; init; } = [];
 }
+
+/// <summary>A movement of a transfer after its goods were picked: what was done, by whom, when and why. Never undone.</summary>
+public sealed record TransferStep(
+    MovementKind Kind, DateTimeOffset At, string? ByName, string? Reason, string? SlipCode, IReadOnlyList<TransferStepLine> Lines);
+
+/// <summary>
+/// A product and condition of a <see cref="TransferStep"/>, in base units. <see cref="Place"/> is the sender's shelf or area
+/// goods that stayed there were put on; null for who does not see the sending location (K15).
+/// </summary>
+public sealed record TransferStepLine(
+    string InternalCode, string Designation, string BaseUnitName, string ConditionName, decimal Quantity, string? Place);
 
 /// <summary>
 /// The goods of a transfer in one storage condition, in base units; <see cref="InOutgoing"/> is null for who does not see the
@@ -143,6 +170,18 @@ public sealed record DispatchTransferRequest(string? IdempotencyKey, IReadOnlyLi
 
 /// <summary>Teslim al (T2-06, K13): what came, all of it or a part; the rest stays on the way and may be taken over later.</summary>
 public sealed record ReceiveTransferRequest(string? IdempotencyKey, IReadOnlyList<TransferGoodsLine>? Lines);
+
+/// <summary>
+/// Gönderende kalmış (T2-06, K17): goods on the way that never left the sender, or came back to it; each goes to a shelf or
+/// Gelenler there. Never undone, so it says why.
+/// </summary>
+public sealed record KeepTransferRequest(string? IdempotencyKey, IReadOnlyList<TransferKeptLine>? Lines, string? Reason);
+
+/// <summary>How much of a product in one storage condition (base units) stayed at the sender, and where it lies.</summary>
+public sealed record TransferKeptLine(Guid ProductId, Guid ConditionId, decimal Quantity, Guid ToBinId);
+
+/// <summary>Kayıp (T2-06, K17): goods on the way that will not be found leave the stock. Never undone, so it says why.</summary>
+public sealed record LoseTransferRequest(string? IdempotencyKey, IReadOnlyList<TransferGoodsLine>? Lines, string? Reason);
 
 /// <summary>How much of a product (base units) goes back to which shelf or Gelenler of the sending location.</summary>
 public sealed record TransferReturnLine(Guid ProductId, decimal Quantity, Guid ToBinId);

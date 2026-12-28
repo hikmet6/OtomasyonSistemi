@@ -40,6 +40,8 @@ public static class MovementTexts
         MovementKind.Pick => "Toplama",
         MovementKind.TransferDispatch => "Araç çıktı",
         MovementKind.TransferReceipt => "Transfer teslim alma",
+        MovementKind.TransferReturn => "Transfer: gönderende kalan",
+        MovementKind.TransferLoss => "Transfer kaybı",
         _ => kind.ToString(),
     };
 
@@ -149,11 +151,12 @@ public static class MovementTexts
 
     /// <summary>
     /// Whether a movement is put right on the transfer's own screen and never by the general "Geri al" (T2-06, K3): the vehicle
-    /// that left, the goods taken over, and a transfer's goods put back on a shelf. A transfer's picking is undone like any other.
+    /// that left, the goods taken over, what was decided on goods that did not arrive, and a transfer's goods put back on a shelf.
+    /// A transfer's picking is undone like any other.
     /// </summary>
     /// <remarks>The one list: the engine's reversal refuses by it, and the movement's detail hides the button by it.</remarks>
     public static bool IsCorrectedByTransfer(MovementKind kind, DocumentKind document) =>
-        kind is MovementKind.TransferDispatch or MovementKind.TransferReceipt
+        kind is MovementKind.TransferDispatch or MovementKind.TransferReceipt or MovementKind.TransferReturn or MovementKind.TransferLoss
         || (kind == MovementKind.Unreserve && document == DocumentKind.Transfer);
 
     /// <summary>A quantity the Turkish way, with at most three decimals: 1,5.</summary>

@@ -1,0 +1,42 @@
+@inherits OnTheWayDialog<LoseTransferRequest>
+
+@* Kayıp (T2-06, K17): goods that will not be found leave the stock; the window says that nobody can take it back. *@
+<MudDialog>
+    <DialogContent>
+        <MudAlert Severity="Severity.Warning" Class="mb-2">Yazdığınız mal stoktan düşer. Bu işlem geri alınamaz; mal sonradan bulunursa stok girişiyle yazılır.</MudAlert>
+        <div class="d-flex flex-wrap align-center mb-2" style="gap: 8px">
+            <MudText Typo="Typo.body2" Class="flex-grow-1">Kaybolan miktarı yazın.</MudText>
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.DoneAll" Disabled="Held" OnClick="FillWithTheRest">Kalanın hepsi</MudButton>
+        </div>
+        @foreach (var row in Rows)
+        {
+            <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
+                <OnTheWayGoods Goods="row.Goods" />
+                <QuantityField Quantity="row.Quantity" QuantityChanged="value => row.Quantity = value" AllowsFraction="row.Goods.BaseUnitAllowsFraction"
+                               Label="@($"Kayıp ({row.Goods.BaseUnitName})")" Error="@LineError(row, "quantity")" Disabled="Held" />
+            </MudPaper>
+        }
+        <DecisionReason @bind-Value="reason" Error="@ReasonError" Disabled="Held" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" ShownElsewhere="DecisionReason.Field" RowOf="RowOf" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Error" Variant="Variant.Filled" Disabled="@(Busy || !AnyTyped || string.IsNullOrWhiteSpace(reason))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Lose)</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] lineFields = ["quantity"];
+
+    private string? reason;
+
+    protected override string Step => TransferTexts.Lose;
+
+    private string? ReasonError => OperationTexts.FieldError(Failure, "reason");
+
+    protected override LoseTransferRequest? Compose(string key) => TakeTyped().Count == 0 || string.IsNullOrWhiteSpace(reason) ? null : new LoseTransferRequest(
+        key, [.. Sent.Select(r => new TransferGoodsLine(r.Goods.ProductId, r.Goods.ConditionId, r.Quantity!.Value))], reason.Trim());
+
+    protected override async Task<ApiResult<TransferStepDone>> SendAsync(LoseTransferRequest request) =>
+        Done(await Transfers.LoseAsync(Transfer.Header.Id, request));
+}

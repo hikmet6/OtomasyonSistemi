@@ -1,0 +1,10 @@
+@* What a row of the windows over goods on the way names: the product, its condition, what was sent and what is left. *@
+<MudText Typo="Typo.body2" Class="mb-1">
+    <b>@Goods.Designation</b> <span class="mud-text-secondary">@Goods.InternalCode · @Goods.ConditionName</span>
+    <br />gönderilen @SearchNames.Number(Goods.Sent) · kalan <b>@SearchNames.Number(Goods.OnTheWay)</b> @Goods.BaseUnitName
+</MudText>
+
+@code {
+    [Parameter, EditorRequired]
+    public TransferGoods Goods { get; set; } = null!;
+}

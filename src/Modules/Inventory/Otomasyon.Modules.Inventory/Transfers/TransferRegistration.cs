@@ -19,6 +19,9 @@ internal static class TransferRegistration
         Define(services, TransferPermissions.Receive, "Teslim al",
             "Gelen transferin malını teslim alır (teslim alan lokasyonda İşlem erişimiyle)",
             [StartingRoles.BranchManager, StartingRoles.Warehouse, StartingRoles.Sales]);
+        Define(services, TransferPermissions.Resolve, "Farkı karara bağla",
+            "Yolda eksik kalan malı \"gönderende kalmış\" ya da \"kayıp\" diye yazar (gönderen lokasyonda İşlem erişimiyle)",
+            [StartingRoles.BranchManager]);
         return services;
     }
 

@@ -350,7 +350,14 @@ public sealed class MovementRulesTests
     [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Shelf, false)]
     [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Outgoing, false)]
     [InlineData(MovementKind.TransferReceipt, BinKind.Outgoing, BinKind.Incoming, false)]
-    public void The_transfer_kinds_have_their_places(MovementKind kind, BinKind from, BinKind to, bool allowed) =>
+    [InlineData(MovementKind.TransferReturn, BinKind.InTransit, BinKind.Shelf, true)]
+    [InlineData(MovementKind.TransferReturn, BinKind.InTransit, BinKind.Incoming, true)]
+    [InlineData(MovementKind.TransferReturn, BinKind.InTransit, BinKind.Damaged, false)]
+    [InlineData(MovementKind.TransferReturn, BinKind.Outgoing, BinKind.Shelf, false)]
+    [InlineData(MovementKind.TransferLoss, BinKind.InTransit, null, true)]
+    [InlineData(MovementKind.TransferLoss, BinKind.Outgoing, null, false)]
+    [InlineData(MovementKind.TransferLoss, BinKind.InTransit, BinKind.Shelf, false)]
+    public void The_transfer_kinds_have_their_places(MovementKind kind, BinKind from, BinKind? to, bool allowed) =>
         Assert.Equal(allowed, MovementRules.CheckPlaces(kind, from, to, sameBin: false) is null);
 
     [Fact]
@@ -362,20 +369,36 @@ public sealed class MovementRulesTests
         Assert.Equal([BinKind.InTransit], MovementRules.AutoSourceKinds(MovementKind.TransferReceipt, Transfer()));
     }
 
+    /// <summary>T2-06, K17: what did not arrive stayed or is lost; the numbers are in the ledger, and neither is written without a reason.</summary>
+    [Theory]
+    [InlineData(MovementKind.TransferReturn, 22, "Transfer: gönderende kalan")]
+    [InlineData(MovementKind.TransferLoss, 23, "Transfer kaybı")]
+    public void A_decision_on_goods_that_did_not_arrive_says_why(MovementKind kind, int number, string name)
+    {
+        var transfer = Transfer();
+
+        Assert.Equal((number, name), ((int)kind, MovementTexts.KindName(kind)));
+        Assert.Equal([BinKind.InTransit], MovementRules.AutoSourceKinds(kind, transfer));
+        Assert.Equal("reason", MovementRules.CheckShape(new PostingRequest(kind, [Moved(kind, transfer)], Document: transfer))?.Field);
+        Assert.Equal("reason", MovementRules.CheckShape(new PostingRequest(kind, [Moved(kind, transfer)], Reason: "  ", Document: transfer))?.Field);
+    }
+
     [Theory]
     [InlineData(MovementKind.TransferDispatch)]
     [InlineData(MovementKind.TransferReceipt)]
+    [InlineData(MovementKind.TransferReturn)]
+    [InlineData(MovementKind.TransferLoss)]
     public void The_transfer_kinds_name_their_transfer_on_every_document_side_and_take_no_price(MovementKind kind)
     {
         var transfer = Transfer();
         var line = Moved(kind, transfer);
 
-        Assert.Null(MovementRules.CheckShape(new PostingRequest(kind, [line], Document: transfer)));
+        Assert.Null(MovementRules.CheckShape(new PostingRequest(kind, [line], Reason: "Deneme", Document: transfer)));
         Assert.Equal(("document", MovementRules.TransferRequiredMessage), Refused(kind, line, DocumentRef.None));
         Assert.Equal(("document", MovementRules.TransferRequiredMessage), Refused(kind, line, new DocumentRef(DocumentKind.CustomerOrder, transfer.Id)));
         Assert.Equal(("document", MovementRules.TransferRequiredMessage), Refused(kind, line, new DocumentRef(DocumentKind.Transfer, Guid.Empty)));
         Assert.Equal(("lines[0].from", MovementRules.OwnTransferMessage), Refused(kind, line with { From = line.From! with { Document = Transfer() } }, transfer));
-        Assert.Equal("lines[0].price", MovementRules.CheckShape(new PostingRequest(kind, [line with { Price = new LinePrice(1) }], Document: transfer))?.Field);
+        Assert.Equal("lines[0].price", MovementRules.CheckShape(new PostingRequest(kind, [line with { Price = new LinePrice(1) }], Reason: "Deneme", Document: transfer))?.Field);
         if (kind == MovementKind.TransferDispatch)
         {
             Assert.Equal(("lines[0].to", MovementRules.OwnTransferMessage), Refused(kind, line with { To = line.To! with { Document = Transfer() } }, transfer));
@@ -386,7 +409,8 @@ public sealed class MovementRulesTests
     public void A_transfer_is_picked_put_back_sent_and_taken_over_and_nothing_else_carries_it()
     {
         var transfer = Transfer();
-        MovementKind[] taking = [MovementKind.Unreserve, MovementKind.Pick, MovementKind.TransferDispatch, MovementKind.TransferReceipt];
+        MovementKind[] taking =
+            [MovementKind.Unreserve, MovementKind.Pick, MovementKind.TransferDispatch, MovementKind.TransferReceipt, MovementKind.TransferReturn, MovementKind.TransferLoss];
         foreach (var kind in Enum.GetValues<MovementKind>().Except([MovementKind.Reversal, MovementKind.OpeningBalance]).Where(k => !MovementRules.IsReceiptKind(k)))
         {
             var line = Moved(kind, transfer);
@@ -424,9 +448,9 @@ public sealed class MovementRulesTests
     [Fact]
     public void The_transfer_screen_corrects_what_left_arrived_or_went_back_and_a_picking_is_undone_like_any_other()
     {
-        Assert.Equal([MovementKind.TransferDispatch, MovementKind.TransferReceipt],
+        Assert.Equal([MovementKind.TransferDispatch, MovementKind.TransferReceipt, MovementKind.TransferReturn, MovementKind.TransferLoss],
             Enum.GetValues<MovementKind>().Where(k => MovementTexts.IsCorrectedByTransfer(k, DocumentKind.CustomerOrder)));
-        Assert.Equal([MovementKind.Unreserve, MovementKind.TransferDispatch, MovementKind.TransferReceipt],
+        Assert.Equal([MovementKind.Unreserve, MovementKind.TransferDispatch, MovementKind.TransferReceipt, MovementKind.TransferReturn, MovementKind.TransferLoss],
             Enum.GetValues<MovementKind>().Where(k => MovementTexts.IsCorrectedByTransfer(k, DocumentKind.Transfer)));
         Assert.Equal(("Araç çıktı", "Transfer teslim alma"),
             (MovementTexts.KindName(MovementKind.TransferDispatch), MovementTexts.KindName(MovementKind.TransferReceipt)));
@@ -447,7 +471,7 @@ public sealed class MovementRulesTests
 
     private static (string?, string?) Refused(MovementKind kind, PostingLine line, DocumentRef document)
     {
-        var failure = MovementRules.CheckShape(new PostingRequest(kind, [line], Document: document));
+        var failure = MovementRules.CheckShape(new PostingRequest(kind, [line], Reason: "Deneme", Document: document));
         return (failure?.Field, failure?.Message);
     }
 

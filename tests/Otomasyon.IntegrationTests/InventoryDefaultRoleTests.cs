@@ -123,6 +123,7 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         { TransferPermissions.View, [StartingRoles.BranchManager, StartingRoles.Sales, StartingRoles.Warehouse] },
         { TransferPermissions.Create, [StartingRoles.BranchManager, StartingRoles.Warehouse] },
         { TransferPermissions.Receive, [StartingRoles.BranchManager, StartingRoles.Warehouse, StartingRoles.Sales] },
+        { TransferPermissions.Resolve, [StartingRoles.BranchManager] },
     };
 
     [Theory]

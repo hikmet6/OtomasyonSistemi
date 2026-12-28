@@ -189,7 +189,7 @@ public sealed partial class UnreadNumberTests
         MudSelect<Guid?> Select(string label) => screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == label);
     }
 
-    private static bool IsTransferStep(string text) => text.Contains("@inherits TransferStepDialog<", StringComparison.Ordinal);
+    private static bool IsTransferStep(string text) => text.Contains("@inherits TransferStepDialog<", StringComparison.Ordinal) || text.Contains("@inherits OnTheWayDialog<", StringComparison.Ordinal);
 
     private static CategorySummary Category(Guid id, Guid[] sizes) => new(id, null, "Rulman", "RLM", false, 12, EquivalenceMode.Automatic,
         [.. sizes.Select((s, i) => new AttributeDefinitionInfo(s, $"Ölçü {i + 1}", "mm", AttributeValueType.Number, true, true))]);

@@ -1,0 +1,20 @@
+@* The reason a decision that cannot be undone asks for; both sides read it afterwards. *@
+<MudTextField T="string" Value="Value" ValueChanged="ValueChanged" Label="Gerekçe" Immediate="true" MaxLength="TransferLimits.ReasonLength" Variant="Variant.Outlined" Margin="Margin.Dense"
+              Disabled="Disabled" Error="@(Error is not null)" ErrorText="@Error" Validation="@FieldMessage.Keep(() => Error)" />
+
+@code {
+    /// <summary>The request's field its refusal names, which stands under the box.</summary>
+    public static readonly string[] Field = ["reason"];
+
+    [Parameter]
+    public string? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<string?> ValueChanged { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+}
