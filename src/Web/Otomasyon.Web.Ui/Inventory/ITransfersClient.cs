@@ -77,6 +77,9 @@ public interface ITransfersClient
     /// <summary>"Teslim al".</summary>
     Task<ApiResult<TransferOperationResult>> ReceiveAsync(Guid id, ReceiveTransferRequest request);
 
+    /// <summary>"Depoya gönder": a transfer opened with its goods taken from Gelenler, together.</summary>
+    Task<ApiResult<TransferOperationResult>> SendIncomingAsync(SendIncomingRequest request);
+
     /// <summary>"Gönderende kalmış": goods on the way lie at the sender after all.</summary>
     Task<ApiResult<TransferOperationResult>> KeepAsync(Guid id, KeepTransferRequest request);
 

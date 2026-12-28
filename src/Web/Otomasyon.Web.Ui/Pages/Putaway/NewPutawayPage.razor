@@ -1,15 +1,18 @@
 @page "/raflama/yeni"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + PutawayPermissions.Perform)]
+@using Otomasyon.Web.Ui.Pages.Transfers
 @inject IPutawayClient Putaway
 @inject IInventoryClient Inventory
 @inject LocationPreference Location
 @inject NavigationManager Navigation
 @inject UnreadNumbers Unread
+@inject IDialogService Dialogs
 @implements IDisposable
 
 @* Yeni raflama listesi (T2-02, K2): what lies in a location's Gelenler (only what a source document brought, with
    ?kaynakTuru=&kaynakNo=, at &lokasyon=), less what open lists already plan; pick the lines and the quantities, then open. The same form
-   sent twice opens one list (its key is kept until the answer comes). *@
+   sent twice opens one list (its key is kept until the answer comes). Goods that belong elsewhere go on by "Depoya gönder"
+   (T2-06, K19) without being put on a shelf. *@
 <PageTitle>Yeni Raflama Listesi</PageTitle>
 
 <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/raflama" Class="mb-2">Raflama Listeleri</MudButton>
@@ -84,8 +87,14 @@ else if (rows.Count > 0)
     }
     <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" Disabled="busy" />
     <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mt-2" StartIcon="@Icons.Material.Filled.PlaylistAdd"
-               Disabled="@(busy || !rows.Any(r => r.Picked && r.Quantity > 0))" OnClick="OpenAsync">Listeyi aç</MudButton>
+    <div class="d-flex flex-wrap mt-2" style="gap: 8px">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.PlaylistAdd"
+                   Disabled="@(busy || !AnyTyped)" OnClick="OpenAsync">Listeyi aç</MudButton>
+        <AuthorizeView Policy="@(PermissionPolicy.Prefix + TransferPermissions.Create)">
+            <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping"
+                       Disabled="@(busy || !AnyTyped)" OnClick="SendIncomingAsync">@TransferTexts.SendIncoming</MudButton>
+        </AuthorizeView>
+    </div>
 }
 
 @code {
@@ -185,6 +194,25 @@ else if (rows.Count > 0)
             : OperationTexts.LineError(failure, sent.IndexOf(rows[index]), "quantity") ?? OperationTexts.LineError(failure, sent.IndexOf(rows[index]), "productId");
 
     private int RowOf(int line) => line < sent.Count ? rows.IndexOf(sent[line]) : line;
+
+    private bool AnyTyped => rows.Any(r => r.Picked && r.Quantity > 0);
+
+    /// <summary>The chosen goods go on to another location: the window asks where to, and sends them.</summary>
+    private async Task SendIncomingAsync()
+    {
+        if (await Unread.StopAsync(null) || busy || branchId is not { } branch)
+        {
+            return;
+        }
+
+        var sent = await Dialogs.SendIncomingAsync(TransferTexts.SendIncoming, branch, [.. rows.Where(r => r.Picked && r.Quantity > 0).Select(r => new GoodsToSend(
+            new TransferIncomingLine(r.Item.ProductId, r.Quantity!.Value, ConditionId: r.Item.ConditionId),
+            $"{SearchNames.Number(r.Quantity!.Value)} {r.Item.BaseUnitName} · {r.Item.Designation} {r.Item.InternalCode} · {r.Item.ConditionName}"))]);
+        if (sent is not null && !disposed)
+        {
+            Navigation.NavigateTo($"/transferler/{sent.Header.Id}");
+        }
+    }
 
     private async Task OpenAsync()
     {

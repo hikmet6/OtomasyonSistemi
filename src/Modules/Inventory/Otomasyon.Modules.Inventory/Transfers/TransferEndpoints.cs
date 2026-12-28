@@ -7,7 +7,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 namespace Otomasyon.Modules.Inventory.Transfers;
 
 /// <summary>
-/// Transferler (T2-06): open one, list and read them, take picked goods back to a shelf, send them, take them over, decide on
+/// Transferler (T2-06): open one, send what lies in Gelenler on, list and read them, take picked goods back to a shelf, send them, take them over, decide on
 /// those that did not arrive, report goods nobody sent and decide on them, cancel one, read a dispatch slip.
 /// </summary>
 internal static class TransferEndpoints
@@ -20,6 +20,7 @@ internal static class TransferEndpoints
         var resolve = PermissionPolicy.For(TransferPermissions.Resolve);
 
         api.MapPost("/transfers", OpenAsync).RequireAuthorization(create).PublishesTransfer();
+        api.MapPost("/transfers/from-incoming", SendIncomingAsync).RequireAuthorization(create).PublishesTransfer();
         api.MapGet("/transfers", ListAsync).RequireAuthorization(view);
         api.MapGet("/transfers/outgoing", OutgoingAsync).RequireAuthorization(view);
         api.MapGet("/transfers/{id:guid}", DetailAsync).RequireAuthorization(view);
@@ -37,6 +38,9 @@ internal static class TransferEndpoints
 
     private static async Task<IResult> OpenAsync(OpenTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>
         (await transfers.OpenAsync(request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> SendIncomingAsync(SendIncomingRequest request, TransferService transfers, CancellationToken cancellationToken) =>
+        (await transfers.SendIncomingAsync(request, cancellationToken)).ToHttp();
 
     private static async Task<IResult> ListAsync(
         Guid? branchId, string? direction, string? state, string? q, int? skip, int? take, TransferService transfers, CancellationToken cancellationToken)

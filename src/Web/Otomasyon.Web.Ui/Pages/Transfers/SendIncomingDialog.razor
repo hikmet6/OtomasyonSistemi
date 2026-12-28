@@ -1,0 +1,120 @@
+@inject ITransfersClient Transfers
+@inject IOrganizationClient Organization
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+@* Depoya gönder (T2-06, K19): goods in Gelenler go on to another location. One send opens the transfer and writes the goods to
+   Gidecekler, without a pick list; the page gave the goods, the window asks where to. A request whose answer was lost is kept
+   and sent again as it was, like the steps of a transfer (TransferStepDialog); only the server's answer is a success. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">Transfer açılır ve mal Gelenler'den Gidecekler'e yazılır; toplama listesi gerekmez. Araç gidince transferden "@TransferTexts.Dispatch" deyin.</MudText>
+        @foreach (var line in Lines)
+        {
+            <div>@line.Text</div>
+        }
+        <MudSelect T="Guid?" ShrinkLabel="true" @bind-Value="targetId" Label="Nereye" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" Error="@(TargetError is not null)" ErrorText="@TargetError">
+            @foreach (var branch in places.Where(b => b.Id != SourceBranchId))
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" Disabled="Held" />
+        <TransferStepNotice Failure="failure" Lost="Lost" ShownElsewhere="shownElsewhere" OnOverride="() => SendAsync(true)" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || targetId is null)" OnClick="() => SendAsync(false)">@(Lost ? TransferTexts.Resend : Step)</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] shownElsewhere = ["targetBranchId"];
+
+    private readonly AllocationOverride past = new();
+    private IReadOnlyList<BranchInfo> places = [];
+    private Guid? targetId;
+    private string? note;
+    private ApiResult? failure;
+    private SendIncomingRequest? kept;
+    private DialogOptions opened = new();
+    private bool busy;
+    private bool closed;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    /// <summary>The button that opened the window.</summary>
+    [Parameter]
+    public string Step { get; set; } = TransferTexts.SendIncoming;
+
+    [Parameter]
+    public Guid SourceBranchId { get; set; }
+
+    /// <summary>Where to, when the page asked already.</summary>
+    [Parameter]
+    public Guid? TargetBranchId { get; set; }
+
+    [Parameter]
+    public string? Note { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<GoodsToSend> Lines { get; set; } = [];
+
+    private bool Lost => kept is not null && !busy;
+
+    /// <summary>Nothing can be changed: it is sending, or what it sent may have been written.</summary>
+    private bool Held => busy || kept is not null;
+
+    private string? TargetError => OperationTexts.FieldError(failure, "targetBranchId");
+
+    protected override async Task OnInitializedAsync()
+    {
+        (opened, note, targetId) = (MudDialog.Options, Note, TargetBranchId);
+        var result = await Organization.GetBranchesAsync();
+        (places, failure) = (result.Value ?? [], result.Succeeded ? null : result);
+        targetId ??= TransferScreen.DefaultTarget(places, SourceBranchId);
+    }
+
+    public void Dispose() => closed = true;
+
+    private async Task SendAsync(bool pastAllocation)
+    {
+        if (busy || closed || targetId is not { } target)
+        {
+            return;
+        }
+
+        var plain = new SendIncomingRequest(null, SourceBranchId, target, [.. Lines.Select(l => l.Line)], string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        kept ??= plain with { IdempotencyKey = Guid.NewGuid().ToString("N"), OverrideAllocation = past.For(plain, pastAllocation) };
+        (busy, failure) = (true, null);
+        await MudDialog.HoldAsync(held: true, opened);
+        var result = await Transfers.SendIncomingAsync(kept);
+        busy = false;
+        if (closed)
+        {
+            // The user went to another page and the window with it: what was not written, or may not have been, is said anyway.
+            if (!result.Succeeded)
+            {
+                Snackbar.Add(result.NoAnswer ? TransferTexts.LostSending : TransferTexts.RefusedElsewhere(Step, result.ErrorText), Severity.Warning);
+            }
+
+            return;
+        }
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value));
+            return;
+        }
+
+        failure = result;
+        if (!result.NoAnswer)
+        {
+            kept = null;
+            past.Refused(plain, result);
+            await MudDialog.HoldAsync(held: false, opened);
+        }
+    }
+}

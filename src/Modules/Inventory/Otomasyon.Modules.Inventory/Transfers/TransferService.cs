@@ -102,7 +102,7 @@ internal sealed partial class TransferService(
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var id = TransferRules.IdFor(companyId, request.IdempotencyKey!);
         var written = await db.Transfers.AsNoTracking().AnyAsync(t => t.Id == id, cancellationToken);
-        if (!written && await CheckBranchesAsync(request, cancellationToken) is { } wrongBranch)
+        if (!written && await CheckBranchesAsync(request.SourceBranchId, request.TargetBranchId, cancellationToken) is { } wrongBranch)
         {
             return wrongBranch;
         }
@@ -118,20 +118,7 @@ internal sealed partial class TransferService(
             return await ExistingAsync(id, request, note, lines!, cancellationToken);
         }
 
-        db.Transfers.Add(new Transfer
-        {
-            Id = id,
-            CompanyId = companyId,
-            Code = await db.NextTransferCodeAsync(cancellationToken),
-            SourceBranchId = request.SourceBranchId,
-            TargetBranchId = request.TargetBranchId,
-            Status = TransferStatus.Preparing,
-            Note = note,
-        });
-        db.TransferLines.AddRange(lines!.Select((line, i) => new TransferLine
-        {
-            Id = Guid.CreateVersion7(), TransferId = id, LineNo = i + 1, ProductId = line.ProductId, Quantity = line.Quantity,
-        }));
+        AddOpened(db, id, companyId, await db.NextTransferCodeAsync(cancellationToken), request.SourceBranchId, request.TargetBranchId, note, lines!);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -145,6 +132,25 @@ internal sealed partial class TransferService(
 
         db.ChangeTracker.Clear();
         return new TransferOutcome(await ReadDetailAsync(id, cancellationToken), null, Created: true);
+    }
+
+    private static void AddOpened(
+        InventoryDbContext context, Guid id, Guid companyId, string code, Guid sourceBranchId, Guid targetBranchId, string? note, IReadOnlyList<Wanted> lines)
+    {
+        context.Transfers.Add(new Transfer
+        {
+            Id = id,
+            CompanyId = companyId,
+            Code = code,
+            SourceBranchId = sourceBranchId,
+            TargetBranchId = targetBranchId,
+            Status = TransferStatus.Preparing,
+            Note = note,
+        });
+        context.TransferLines.AddRange(lines.Select((line, i) => new TransferLine
+        {
+            Id = Guid.CreateVersion7(), TransferId = id, LineNo = i + 1, ProductId = line.ProductId, Quantity = line.Quantity,
+        }));
     }
 
     /// <summary>
@@ -233,30 +239,30 @@ internal sealed partial class TransferService(
         return Conflict(StockPosting.BusyMessage);
     }
 
-    private async Task<OperationProblem?> CheckBranchesAsync(OpenTransferRequest request, CancellationToken cancellationToken)
+    private async Task<OperationProblem?> CheckBranchesAsync(Guid sourceBranchId, Guid targetBranchId, CancellationToken cancellationToken)
     {
-        if (request.SourceBranchId == Guid.Empty)
+        if (sourceBranchId == Guid.Empty)
         {
             return OperationProblem.Invalid("sourceBranchId", "Gönderen lokasyonu seçin.");
         }
 
-        if (request.TargetBranchId == Guid.Empty)
+        if (targetBranchId == Guid.Empty)
         {
             return OperationProblem.Invalid("targetBranchId", "Teslim alan lokasyonu seçin.");
         }
 
-        if (await branches.FindAsync(request.SourceBranchId, cancellationToken) is null)
+        if (await branches.FindAsync(sourceBranchId, cancellationToken) is null)
         {
             return OperationProblem.Invalid("sourceBranchId", BranchNotFoundMessage);
         }
 
-        if (!await access.CanOperateAsync(request.SourceBranchId, cancellationToken))
+        if (!await access.CanOperateAsync(sourceBranchId, cancellationToken))
         {
             return new OperationProblem(StatusCodes.Status403Forbidden, NoOperateMessage);
         }
 
-        return request.TargetBranchId == request.SourceBranchId ? OperationProblem.Invalid("targetBranchId", SameBranchMessage)
-            : await branches.FindAsync(request.TargetBranchId, cancellationToken) is null ? OperationProblem.Invalid("targetBranchId", BranchNotFoundMessage)
+        return targetBranchId == sourceBranchId ? OperationProblem.Invalid("targetBranchId", SameBranchMessage)
+            : await branches.FindAsync(targetBranchId, cancellationToken) is null ? OperationProblem.Invalid("targetBranchId", BranchNotFoundMessage)
             : null;
     }
 

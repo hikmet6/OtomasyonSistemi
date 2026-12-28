@@ -6,11 +6,12 @@
 @inject LocationPreference Location
 @inject NavigationManager Navigation
 @inject UnreadNumbers Unread
+@inject IDialogService Dialogs
 @implements IDisposable
 
 @* Yeni transfer (T2-06, K9): from a location one may operate at to any other, products with their quantities. The product box
    shows no stock (K15), and opening holds nothing. A form whose answer was lost is sent again as it was, or given up to be
-   changed. *@
+   changed. "Gelenler'den gönder" (K19) opens the transfer with its goods taken from Gelenler at once. *@
 <PageTitle>Yeni Transfer</PageTitle>
 
 <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/transferler" Class="mb-2 touch-target">@TransferTexts.Title</MudButton>
@@ -66,6 +67,10 @@
     @if (Lost)
     {
         <MudButton Variant="Variant.Outlined" Class="op-action" OnClick="() => (kept, failure) = (null, null)">Formu değiştir</MudButton>
+    }
+    else
+    {
+        <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.MoveToInbox" Disabled="@(busy || !Complete)" OnClick="SendIncomingAsync">@TransferTexts.FromIncoming</MudButton>
     }
     <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SwapHoriz" Disabled="@(busy || !Complete)"
                OnClick="OpenAsync">@(Lost ? TransferTexts.Resend : "Transferi aç")</MudButton>
@@ -158,6 +163,26 @@
     private string? FieldError(string field) => OperationTexts.FieldError(failure, field);
 
     private string? LineError(Row row, string field) => OperationTexts.LineError(failure, sent.IndexOf(row), field);
+
+    /// <summary>The form's goods lie in Gelenler already: the window sends them on from there.</summary>
+    private async Task SendIncomingAsync()
+    {
+        if (await Unread.StopAsync(null) || Held || !Complete)
+        {
+            return;
+        }
+
+        var sent = await Dialogs.SendIncomingAsync(
+            TransferTexts.FromIncoming, sourceId!.Value,
+            [.. rows.Select(r => new GoodsToSend(new TransferIncomingLine(r.Product.ProductId, r.Quantity!.Value, r.UnitId), $"{SearchNames.Number(r.Quantity!.Value)} {UnitOf(r)} · {r.Product.Designation} {r.Product.InternalCode}"))],
+            targetId, note);
+        if (sent is not null && !disposed)
+        {
+            Navigation.NavigateTo($"/transferler/{sent.Header.Id}");
+        }
+    }
+
+    private static string UnitOf(Row row) => row.Product.Units.FirstOrDefault(u => u.UnitId == row.UnitId)?.Name ?? row.Product.BaseUnitName;
 
     private async Task OpenAsync()
     {

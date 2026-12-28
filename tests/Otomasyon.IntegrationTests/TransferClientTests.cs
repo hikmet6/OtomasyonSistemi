@@ -49,8 +49,13 @@ public sealed class TransferClientTests(OtomasyonApiFactory factory) : IClassFix
         var other = (await client.OpenAsync(route.Form(new TransferProduct(product.Id, 1)))).Value!;
         Assert.Equal(TransferStatus.Cancelled, (await client.CancelAsync(other.Header.Id, new("Vazgeçildi"))).Value!.Header.Status);
 
+        await route.Source.ReceiveAsync(product.Id, BinAreas.IncomingCode, 2);
+        var on = await client.SendIncomingAsync(new(StockOperationTestData.NewKey(), route.Source.Branch.Id, route.Target.Branch.Id, [new(product.Id, 2)]));
+        Assert.Equal(2m, on.Value!.Transfer.Lines[0].InOutgoing);
+        var third = on.Value.Transfer.Header.Id;
+
         Assert.Equal([id], await CodesAsync(new(TransferState.Closed, TransferDirection.In, route.Target.Branch.Id, opened.Header.Code)));
-        Assert.Equal([other.Header.Id, id], await CodesAsync(new(TransferState.All, TransferDirection.Out, route.Source.Branch.Id)));
+        Assert.Equal([third, other.Header.Id, id], await CodesAsync(new(TransferState.All, TransferDirection.Out, route.Source.Branch.Id)));
         foreach (var state in Enum.GetValues<TransferState>())
         {
             foreach (var direction in Enum.GetValues<TransferDirection>())

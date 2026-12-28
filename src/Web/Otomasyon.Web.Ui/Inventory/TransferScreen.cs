@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Search;
@@ -19,6 +20,17 @@ public static class TransferTexts
     public const string Keep = "Gönderende kalmış";
 
     public const string Lose = "Kayıp yaz";
+
+    /// <summary>Goods in Gelenler that belong elsewhere, from the page that lists them (K19).</summary>
+    public const string SendIncoming = "Depoya gönder";
+
+    /// <summary>The same from the form of a new transfer, which may go to any location.</summary>
+    public const string FromIncoming = "Gelenler'den gönder";
+
+    /// <summary>What is said of a sending whose answer was lost after its page was left.</summary>
+    public const string LostSending = "Depoya gönderme için yanıt gelmedi; kaydedilmiş olabilir. Transferler sayfasına bakın.";
+
+    public static string RefusedElsewhere(string step, string reason) => $"{step} kaydedilmedi: {reason}";
 
     public const string ReportSurplus = "Fazla mal bildir";
 
@@ -89,6 +101,9 @@ public static class TransferTexts
         $"{line.Designation}: istenen {SearchNames.Number(line.Quantity)}, gidecek {SearchNames.Number(line.InOutgoing ?? 0)} {line.BaseUnitName}";
 }
 
+/// <summary>Goods to send on from Gelenler, with how the window names them.</summary>
+public sealed record GoodsToSend(TransferIncomingLine Line, string Text);
+
 /// <summary>What the transfer screens decide by themselves (T2-06), apart from the pages so it can be tested.</summary>
 public static class TransferScreen
 {
@@ -99,6 +114,15 @@ public static class TransferScreen
     public static bool Concerns(LiveSignal signal, Guid id, TransferDetail? shown) => signal.DocumentId == id
         || ((signal.Wide || signal.DocumentId is null)
             && (LiveMatch.Concerns(signal, shown?.Header.SourceBranchId) || LiveMatch.Concerns(signal, shown?.Header.TargetBranchId)));
+
+    /// <summary>Where goods sent on from a location most likely go: to the only other warehouse, or to the only other location.</summary>
+    public static Guid? DefaultTarget(IReadOnlyList<BranchInfo> places, Guid source)
+    {
+        var others = places.Where(b => b.Id != source).ToList();
+        return others.Where(b => b.Type == BranchType.Warehouse).ToList() is [var warehouse] ? warehouse.Id
+            : others is [var only] ? only.Id
+            : null;
+    }
 
     /// <summary>Some of it came and some is still on the way (K6: nothing stores it).</summary>
     public static bool IsShort(TransferDetail transfer) =>

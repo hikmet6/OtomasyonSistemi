@@ -65,6 +65,16 @@ public sealed record TransferProduct(Guid ProductId, decimal Quantity, Guid? Uni
 public sealed record OpenTransferRequest(
     string? IdempotencyKey, Guid SourceBranchId, Guid TargetBranchId, IReadOnlyList<TransferProduct>? Lines, string? Note = null);
 
+/// <summary>Goods in Gelenler of the sending location to send on: how much, in the unit named or the card's base unit, in one condition or any.</summary>
+public sealed record TransferIncomingLine(Guid ProductId, decimal Quantity, Guid? UnitId = null, Guid? ConditionId = null);
+
+/// <summary>
+/// Depoya gönder (T2-06, K19): opens a transfer and writes its goods from Gelenler to Gidecekler, together and without a pick
+/// list. Goods allocated to orders need <see cref="OverrideAllocation"/> and its permission. Refused, it opens nothing.
+/// </summary>
+public sealed record SendIncomingRequest(
+    string? IdempotencyKey, Guid SourceBranchId, Guid TargetBranchId, IReadOnlyList<TransferIncomingLine>? Lines, string? Note = null, bool OverrideAllocation = false);
+
 /// <summary>Cancels a transfer nothing of which has left; its goods in Gidecekler go back to a shelf first (K13b).</summary>
 public sealed record CancelTransferRequest(string? Reason);
 

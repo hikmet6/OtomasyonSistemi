@@ -211,4 +211,16 @@ public static class TransferSteps
         var dialog = await dialogs.ShowAsync<TDialog>($"{title} · {transfer.Header.Code}", parameters, options);
         return await dialog.Result is { Canceled: false, Data: TransferStepDone done } ? done : null;
     }
+
+    /// <summary>"Depoya gönder" (K19): the transfer it opened; null when the window was closed without one.</summary>
+    public static async Task<TransferDetail?> SendIncomingAsync(
+        this IDialogService dialogs, string step, Guid sourceBranchId, IReadOnlyList<GoodsToSend> lines, Guid? targetBranchId = null, string? note = null)
+    {
+        var parameters = new DialogParameters<SendIncomingDialog>
+        {
+            { d => d.Step, step }, { d => d.SourceBranchId, sourceBranchId }, { d => d.Lines, lines }, { d => d.TargetBranchId, targetBranchId }, { d => d.Note, note },
+        };
+        var dialog = await dialogs.ShowAsync<SendIncomingDialog>(step, parameters, options);
+        return await dialog.Result is { Canceled: false, Data: TransferOperationResult sent } ? sent.Transfer : null;
+    }
 }

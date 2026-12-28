@@ -900,6 +900,80 @@ public sealed class TransferScreenTests
         Assert.Equal($"https://localhost/transferler/{shop.Now.Header.Id}", shop.Address);
     }
 
+    /// <summary>
+    /// K19: "Depoya gönder" from the list of Gelenler sends the chosen rows with their condition to the depot; a request whose
+    /// answer was lost goes again as it was, and only the server's answer moves the user.
+    /// </summary>
+    [Fact]
+    public async Task Goods_in_Gelenler_are_sent_on_from_their_list()
+    {
+        await using var shop = new Shop(PutawayPermissions.Perform, TransferPermissions.Create);
+        await shop.ShowAsync<Otomasyon.Web.Ui.Pages.Putaway.NewPutawayPage>();
+        await shop.Screen.TypeAsync("Listeye alınacak", "3");
+        await shop.WindowOfAsync("Depoya gönder");
+        Assert.Contains("3 Adet · 6205 RLM-1 · Kutulu", System.Net.WebUtility.HtmlDecode(await shop.WindowAsync()), StringComparison.Ordinal);
+        Assert.Equal(Origin.BottomCenter, shop.Screen.Parts<MudSelect<Guid?>>().Last().AnchorOrigin);
+
+        shop.Answer = await LostAsync(502);
+        await shop.ConfirmAsync("Depoya gönder");
+        Assert.Equal("https://localhost/", shop.Address);
+        shop.Answer = null;
+        await shop.Screen.ClickAsync("Yeniden gönder");
+
+        var form = Assert.IsType<SendIncomingRequest>(shop.Sent[0]);
+        Assert.Equal((Source, Target, false), (form.SourceBranchId, form.TargetBranchId, form.OverrideAllocation));
+        Assert.Equal([new(Bearing, 3, ConditionId: Boxed)], form.Lines!);
+        Assert.Same(form, shop.Sent[1]);
+        Assert.Equal($"https://localhost/transferler/{shop.Now.Header.Id}", shop.Address);
+    }
+
+    [Fact]
+    public async Task Who_opens_no_transfers_is_not_offered_to_send_goods_on()
+    {
+        await using var shop = new Shop(PutawayPermissions.Perform);
+        await shop.ShowAsync<Otomasyon.Web.Ui.Pages.Putaway.NewPutawayPage>();
+        Assert.Single(shop.Screen.Buttons("Listeyi aç"));
+        Assert.Empty(shop.Screen.Buttons("Depoya gönder"));
+    }
+
+    /// <summary>K19 from the new transfer's form: where to is what the form says; goods allocated to orders are asked about.</summary>
+    [Fact]
+    public async Task A_new_transfers_goods_are_taken_from_Gelenler_at_once()
+    {
+        await using var shop = new Shop(TransferPermissions.View, TransferPermissions.Create, InventoryPermissions.AllocationOverride);
+        await shop.ShowAsync<NewTransferPage>();
+        await shop.AddAsync(Bearing);
+        Assert.True(shop.Screen.Button("Gelenler'den gönder").Disabled);
+        await shop.Screen.TypeAsync("Miktar", "10");
+        await shop.WindowOfAsync("Gelenler'den gönder");
+        shop.Answer = new ApiResult { Errors = ["Bu üründen 4 siparişlere tahsisli."], Orders = [new AllocatedOrder(Guid.NewGuid(), "SP-000009", 4)] };
+        await shop.ConfirmAsync("Gelenler'den gönder");
+        Assert.Contains("SP-000009", await shop.WindowAsync(), StringComparison.Ordinal);
+        shop.Answer = null;
+        var asking = shop.Screen.ClickAsync("Tahsisi aşarak devam et");
+        await shop.UntilAsync(() => shop.Screen.Buttons("Tahsisi aş").Count == 1);
+        await shop.Screen.ClickAsync("Tahsisi aş");
+        await asking;
+
+        var (first, second) = (Assert.IsType<SendIncomingRequest>(shop.Sent[0]), Assert.IsType<SendIncomingRequest>(shop.Sent[1]));
+        Assert.Equal((Target, false, true), (first.TargetBranchId, first.OverrideAllocation, second.OverrideAllocation));
+        Assert.NotEqual(first.IdempotencyKey, second.IdempotencyKey);
+        Assert.Equal([new(Bearing, 10)], second.Lines!);
+        Assert.Equal($"https://localhost/transferler/{shop.Now.Header.Id}", shop.Address);
+    }
+
+    [Fact]
+    public void Goods_go_on_to_the_only_other_warehouse_or_the_only_other_location()
+    {
+        static BranchInfo Place(BranchType type) => new(Guid.NewGuid(), "X", "X", type, [], false);
+        var (shop, depot, second) = (Place(BranchType.Store), Place(BranchType.Warehouse), Place(BranchType.Store));
+
+        Assert.Equal(depot.Id, TransferScreen.DefaultTarget([shop, depot, second], shop.Id));
+        Assert.Equal(shop.Id, TransferScreen.DefaultTarget([shop, depot], depot.Id));
+        Assert.Null(TransferScreen.DefaultTarget([shop, depot, second], depot.Id));
+        Assert.Null(TransferScreen.DefaultTarget([shop, depot, Place(BranchType.Warehouse)], shop.Id));
+    }
+
     /// <summary>The server counts the lines that were sent; the form's rows may have changed since (P-6).</summary>
     [Fact]
     public async Task A_refused_line_keeps_its_message_when_another_row_goes()
@@ -988,6 +1062,10 @@ public sealed class TransferScreenTests
                                 OrderPriority.Normal, DateTimeOffset.UnixEpoch, "Ayşe", true, null, null, null, 1, 10, 0, 10, null), [], true));
                     }));
                     services.AddSingleton(Fake.Of<IOrdersClient>((_, _) => Task.FromResult<object>(ApiResult<OutgoingOrderPage>.Success(new OutgoingOrderPage(0, [])))));
+                    services.AddSupplyValueFromQueryProvider();
+                    services.AddSingleton(Fake.Of<IPutawayClient>((name, _) => Task.FromResult<object>(name == nameof(IPutawayClient.GetIncomingAsync)
+                        ? ApiResult<IncomingGoods>.Success(new IncomingGoods(Source, "DEPO", DocumentRef.None, [new IncomingItem(Bearing, "RLM-1", "6205", Guid.NewGuid(), "Adet", Boxed, "Kutulu", 7, 0, 7, null, null)]))
+                        : throw new NotSupportedException(name))));
                     services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));

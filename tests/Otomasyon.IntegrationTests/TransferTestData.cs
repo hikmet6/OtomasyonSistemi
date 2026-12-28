@@ -94,6 +94,10 @@ internal static class TransferCalls
     public static Task<HttpResponseMessage> OpenTransferAsync(this HttpClient client, OpenTransferRequest form) =>
         client.PostAsJsonAsync("/api/transfers", form, Ct);
 
+    /// <summary>"Depoya gönder".</summary>
+    public static Task<HttpResponseMessage> SendIncomingAsync(this HttpClient client, SendIncomingRequest form) =>
+        client.PostAsJsonAsync("/api/transfers/from-incoming", form, Ct);
+
     public static async Task<TransferPage> TransfersAsync(this HttpClient client, string query) =>
         (await client.GetFromJsonAsync<TransferPage>("/api/transfers?" + query, Ct))!;
 
