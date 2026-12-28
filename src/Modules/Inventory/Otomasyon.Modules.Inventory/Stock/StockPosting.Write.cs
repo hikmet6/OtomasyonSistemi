@@ -75,7 +75,7 @@ internal sealed partial class StockPosting
                     return shortage;
                 }
 
-                await LockHeadersAsync(held, header, context, cancellationToken);
+                await LockHeadersAsync(held, header, cancellationToken);
 
                 // The document step is written first, in this transaction: it stands only with its movement, and a refusal
                 // of its own ends the posting (the transaction is rolled back when it is disposed).
@@ -89,13 +89,13 @@ internal sealed partial class StockPosting
                     }
 
                     await db.SaveChangesAsync(cancellationToken);
-                    await RefreshAsync(held, header, context, cancellationToken);
+                    await RefreshAsync(held, header, cancellationToken);
                 }
 
                 var movement = NewMovement(movementId, companyId, context, actor, header, lines, batches);
                 db.StockMovements.Add(movement);
                 await db.SaveChangesAsync(cancellationToken);
-                if (await AllocateAsync(held, movement, context, header, actor, lines, cancellationToken) is { } allocated)
+                if (await AllocateAsync(held, movement, header, actor, lines, cancellationToken) is { } allocated)
                 {
                     db.ChangeTracker.Clear();
                     return allocated;
@@ -109,7 +109,7 @@ internal sealed partial class StockPosting
 
                 await transaction.CommitAsync(cancellationToken);
 
-                await NotifyAsync(movement, context, held.Changed, cancellationToken);
+                await NotifyAsync(movement, context, held, cancellationToken);
                 return new PostedMovement(
                     movement.Id, AlreadyPosted: false, [.. movement.Lines.Select((l, i) => ToPosted(l, lines[i].RequestIndex))]);
             }
@@ -474,7 +474,7 @@ internal sealed partial class StockPosting
     /// Runs the after-commit hooks (17: live updates). The movement is committed by now, so a hook that fails or is
     /// cancelled (the caller went away) is logged and the posting is still answered as done.
     /// </summary>
-    private async Task NotifyAsync(StockMovement movement, PostingContext context, bool allocationsChanged, CancellationToken cancellationToken)
+    private async Task NotifyAsync(StockMovement movement, PostingContext context, HeldAllocations held, CancellationToken cancellationToken)
     {
         var posted = new StockPostedEvent(
             movement.Id,
@@ -482,7 +482,10 @@ internal sealed partial class StockPosting
             [.. movement.Lines.SelectMany(l => new[] { l.FromBinId, l.ToBinId }).OfType<Guid>().Distinct()],
             context.Branches,
             movement.Kind,
-            allocationsChanged);
+            held.Changed)
+        {
+            OrderBranchIds = [.. held.OrderBranches],
+        };
         foreach (var handler in handlers)
         {
             try

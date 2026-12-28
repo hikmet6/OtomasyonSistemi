@@ -79,6 +79,43 @@ public sealed class OrderFetchConcurrencyTests(OtomasyonApiFactory factory) : IC
     }
 
     /// <summary>
+    /// The customer gives up while the goods are taken over: they are either the order's, or all free in Gelenler, and the
+    /// receipt is written in both cases.
+    /// </summary>
+    [Fact]
+    public async Task Cancel_against_receipt()
+    {
+        var start = await TransferRoute.CreateAsync(factory);
+        using var watch = await DeadlockWatch.StartAsync(start.Source);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var (order, route, product) = await start.BoundAsync(stock: 3, quantity: 3);
+            await route.Source.PostedAsync(route.Picking(product, 3));
+            await route.Source.Admin.DispatchedAsync(route.Document.Id);
+            var form = (await route.ReadAsync()).Arrival();
+            var version = (await route.OrderAsync(order)).Header.Version;
+
+            var done = await StartLine.RunAsync(2, async i =>
+            {
+                using var response = i == 0
+                    ? await route.Target.Admin.ReceiveTransferAsync(route.Document.Id, form)
+                    : await route.Target.Admin.OrderActionAsync(order.Header.Id, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), version));
+                Assert.True(
+                    response.StatusCode == HttpStatusCode.OK || (i == 1 && response.StatusCode == HttpStatusCode.Conflict),
+                    $"{i}: {response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
+                return response.StatusCode == HttpStatusCode.OK;
+            });
+
+            var there = (await route.Target.QuantsAsync(product)).Where(q => q.BranchId == route.Target.Branch.Id).ToLookup(q => q.BinKind, q => q.Quantity);
+            Assert.Equal(done[1] ? (0m, 3m) : (3m, 0m), (there[BinKind.Outgoing].Sum(), there[BinKind.Incoming].Sum()));
+            Assert.Equal(done[1], (await route.Target.OrderRowAsync(order.Header.Id)).CancelledAt is not null);
+            Assert.Equal((0m, done[1] ? 3m : 0m), await route.AssertAllocationsAsync(product));
+        }
+
+        Assert.Empty(watch.Lost);
+    }
+
+    /// <summary>
     /// K6: each location asks the other for two products while both take goods from their shelves past the allocations and pick:
     /// everything locks the rows of both locations in one order, so all of it goes through without a deadlock.
     /// </summary>
@@ -177,21 +214,24 @@ public sealed class OrderFetchConcurrencyTests(OtomasyonApiFactory factory) : IC
             OverrideAllocation: true);
     }
 
-    /// <summary>K6 without a race: "Rafa geri al" that waits for the order holds nothing of the pick list yet, which comes after it.</summary>
-    [Fact]
-    public async Task The_order_is_locked_before_the_pick_list()
+    /// <summary>K6 without a race: a step of the depot that waits for the order holds nothing of the pick list yet, which comes after it.</summary>
+    [Theory]
+    [InlineData("return")]
+    [InlineData("dispatch")]
+    public async Task The_order_is_locked_before_the_pick_list(string step)
     {
         var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).BoundAsync(stock: 3, quantity: 3);
         var list = await route.Source.Admin.TransferListOpenedAsync(route.Document.Id);
         await route.Source.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Source.Bin("A-01").Id, 2));
 
+        var departure = (await route.ReadAsync()).Departure();
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         Task<HttpResponseMessage> answer;
         await using (var other = await db.Database.BeginTransactionAsync(Ct))
         {
             await db.Database.SqlQuery<Guid>($"SELECT Id AS [Value] FROM inventory.Reservations WITH (UPDLOCK, ROWLOCK) WHERE Id = {order.Header.Id}").ToListAsync(Ct);
-            answer = route.Source.Admin.ReturnTransferAsync(route.Document.Id, new ReturnTransferRequest(
+            answer = step == "dispatch" ? route.Source.Admin.DispatchTransferAsync(route.Document.Id, departure) : route.Source.Admin.ReturnTransferAsync(route.Document.Id, new ReturnTransferRequest(
                 StockOperationTestData.NewKey(), [new TransferReturnLine(product, 1, route.Source.Bin("A-01").Id)]));
             var deadline = DateTime.UtcNow.AddSeconds(20);
             while (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID").SingleAsync(Ct) == 0)
@@ -207,7 +247,7 @@ public sealed class OrderFetchConcurrencyTests(OtomasyonApiFactory factory) : IC
 
         using var returned = await answer;
         Assert.Equal(HttpStatusCode.OK, returned.StatusCode);
-        Assert.Equal((0m, 0m), await route.AssertAllocationsAsync(product));
+        Assert.Equal((step == "dispatch" ? 1m : 0m, 0m), await route.AssertAllocationsAsync(product));
     }
 
     private static PostingRequest Past(StockWorld world, string shelf, params Guid[] products) => new(

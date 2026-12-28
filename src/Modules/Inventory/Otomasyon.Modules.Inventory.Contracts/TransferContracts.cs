@@ -270,6 +270,12 @@ public sealed record TransferOperationResult(TransferDetail Transfer, StockOpera
 {
     /// <summary>The dispatch slip "Araç çıktı" or "Sevke ekle" wrote; null for the other steps.</summary>
     public DispatchSlipItem? Slip { get; init; }
+
+    /// <summary>
+    /// What a "Teslim al" put straight into the Gidecekler of the order the transfer fetches goods for (T2-08, K5), per product;
+    /// the rest of it lies free in Gelenler. Empty for any other step and any other transfer.
+    /// </summary>
+    public IReadOnlyList<OrderQuantity> ForOrder { get; init; } = [];
 }
 
 /// <summary>A dispatch slip (Sevk fişi, S31) by its number, <c>SF-000001</c>.</summary>

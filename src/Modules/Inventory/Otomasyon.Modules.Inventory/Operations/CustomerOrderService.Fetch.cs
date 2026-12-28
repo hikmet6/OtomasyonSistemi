@@ -126,7 +126,7 @@ internal sealed partial class CustomerOrderService
                 async (work, ct) =>
                 {
                     freed = await TransferService.ReleaseAsync(db, transferId, ct);
-                    var note = $"{transfer.Code} · Geri çekildi";
+                    var note = TransferRules.ReleasedNote(transfer.Code, TransferRules.WithdrawnWord);
                     foreach (var (productId, quantity) in freed)
                     {
                         work.Record(OrderEventKind.RequestReleased, productId, quantity: quantity, note: note);

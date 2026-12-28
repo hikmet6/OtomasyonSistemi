@@ -350,7 +350,8 @@ public sealed class MovementRulesTests
     [InlineData(MovementKind.TransferDispatch, BinKind.Outgoing, BinKind.Incoming, false)]
     [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Incoming, true)]
     [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Shelf, false)]
-    [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Outgoing, false)]
+    [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Outgoing, true)] // for the order it is bound to, T2-08
+    [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Reserved, false)]
     [InlineData(MovementKind.TransferReceipt, BinKind.Outgoing, BinKind.Incoming, false)]
     [InlineData(MovementKind.TransferReturn, BinKind.InTransit, BinKind.Shelf, true)]
     [InlineData(MovementKind.TransferReturn, BinKind.InTransit, BinKind.Incoming, true)]

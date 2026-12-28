@@ -87,6 +87,9 @@ internal sealed record AllocationShare(
     Guid OrderId, string Code, OrderPriority Priority, DateOnly? DeliveryDate, DateTimeOffset CreatedAt, decimal Allocated)
 {
     public Guid? TransferId { get; init; }
+
+    /// <summary>Where the order is, when a transfer fetches for it.</summary>
+    public Guid? OrderBranchId { get; init; }
 }
 
 /// <summary>A share cut down to <see cref="Left"/>.</summary>

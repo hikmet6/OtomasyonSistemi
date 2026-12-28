@@ -18,16 +18,26 @@ internal sealed partial class StockPosting
 
     public const string SenderOnlyMessage = "Transferin malı gönderen lokasyonda toplanır ve orada rafa geri alınır.";
 
+    public const string OwnOrderMessage = "Teslim alınan mal yalnız transferin getirildiği siparişe ayrılır.";
+
+    public const string OrderNeedsLessMessage = "Siparişin ihtiyacı bu arada değişti; tekrar deneyin.";
+
     /// <summary>The allocation rows this attempt holds, with what is allocated of each product as the step changes it.</summary>
     private sealed class HeldAllocations(Dictionary<Guid, decimal> allocated)
     {
         public Dictionary<Guid, decimal> Allocated { get; } = allocated;
+
+        /// <summary>The location of the rows: the movement's own; for a bound transfer's receipt the receiving one, where its order is (T2-08).</summary>
+        public required Guid BranchId { get; init; }
 
         /// <summary>The order that the movement's document, a transfer, fetches goods for (T2-08); null for every other movement.</summary>
         public Guid? BoundTo { get; init; }
 
         /// <summary>Whether an order's allocation or waiting changed, so the order screens must read again.</summary>
         public bool Changed { get; set; }
+
+        /// <summary>The locations of the orders it changed through a transfer that fetches for them (T2-08, K10).</summary>
+        public HashSet<Guid> OrderBranches { get; } = [];
 
         /// <summary>What the movement takes of each product out of Raf + Gelenler (what it puts back is negative).</summary>
         public Dictionary<Guid, decimal> Taken { get; } = [];
@@ -42,7 +52,8 @@ internal sealed partial class StockPosting
     /// <summary>
     /// Locks the allocation rows before the posting plans, so it plans on the stock it will find (K9): the products it may
     /// take from shelves or Gelenler and, for a movement under a customer order, those of the movement and of the order; for one
-    /// under a bound transfer all of the transfer's (T2-08, K3), one that only puts goods back on a shelf included.
+    /// under a bound transfer all of the transfer's at the sender (T2-08, K3), one that only puts goods back on a shelf included;
+    /// its receipt instead those of its order at the receiving location, which it settles there (K5).
     /// </summary>
     private async Task<HeldAllocations> LockAllocationsAsync(
         MovementHeader header, PostingContext context, IReadOnlyCollection<Guid> takes, IReadOnlyCollection<Guid> moves, CancellationToken cancellationToken)
@@ -58,13 +69,17 @@ internal sealed partial class StockPosting
         // Neither the order of a transfer nor its products ever change, so they are read before the locks.
         var transferId = header.Document.Id;
         var boundTo = header.Document.Kind == DocumentKind.Transfer ? await TransferRules.BoundToAsync(db, transferId, cancellationToken) : null;
+        var branchId = context.BranchId;
         if (boundTo is not null)
         {
-            products = products.Concat(moves)
-                .Concat(await db.TransferLines.AsNoTracking().Where(l => l.TransferId == transferId).Select(l => l.ProductId).ToListAsync(cancellationToken));
+            var arrives = header.Kind == MovementKind.TransferReceipt;
+            branchId = arrives ? context.ToBranchId!.Value : branchId;
+            products = products.Concat(moves).Concat(arrives
+                ? await db.OrderLines.AsNoTracking().Where(l => l.OrderId == boundTo && l.Quantity != null).Select(l => l.ProductId).ToListAsync(cancellationToken)
+                : await db.TransferLines.AsNoTracking().Where(l => l.TransferId == transferId).Select(l => l.ProductId).ToListAsync(cancellationToken));
         }
 
-        return new HeldAllocations(await AllocationStore.LockAsync(db, context.BranchId, products, cancellationToken)) { BoundTo = boundTo };
+        return new HeldAllocations(await AllocationStore.LockAsync(db, branchId, products, cancellationToken)) { BranchId = branchId, BoundTo = boundTo };
     }
 
     /// <summary>
@@ -72,7 +87,7 @@ internal sealed partial class StockPosting
     /// its own (T2-08, K6): the movement's transfer, then all the orders in id order. The rows of one location do not keep apart
     /// two postings at two locations that each cut the other's order through a transfer, so the headers have to come in one order too.
     /// </summary>
-    private async Task LockHeadersAsync(HeldAllocations held, MovementHeader header, PostingContext context, CancellationToken cancellationToken)
+    private async Task LockHeadersAsync(HeldAllocations held, MovementHeader header, CancellationToken cancellationToken)
     {
         var taken = held.Taken.Where(t => t.Value > 0 && held.Allocated.GetValueOrDefault(t.Key) > 0).Select(t => t.Key).ToList();
         if (taken.Count == 0 || !Trims(header, header.Kind))
@@ -80,11 +95,11 @@ internal sealed partial class StockPosting
             return;
         }
 
-        var stock = await AllocationStore.StockAsync(db, context.BranchId, taken, cancellationToken);
+        var stock = await AllocationStore.StockAsync(db, held.BranchId, taken, cancellationToken);
         var orders = new HashSet<Guid>();
         foreach (var productId in taken.Where(p => held.Allocated[p] > stock[p]))
         {
-            orders.UnionWith((await SharesAsync(context.BranchId, productId, cancellationToken)).Select(s => s.OrderId));
+            orders.UnionWith((await SharesAsync(held.BranchId, productId, cancellationToken)).Select(s => s.OrderId));
         }
 
         if (orders.Count == 0)
@@ -117,11 +132,11 @@ internal sealed partial class StockPosting
     /// cancellation, a smaller quantity or a departure frees goods in that step, and the check must hold the movement against
     /// what is left.
     /// </summary>
-    private async Task RefreshAsync(HeldAllocations held, MovementHeader header, PostingContext context, CancellationToken cancellationToken)
+    private async Task RefreshAsync(HeldAllocations held, MovementHeader header, CancellationToken cancellationToken)
     {
         if ((CustomerOrderService.IsOrder(header.Document.Kind) || held.BoundTo is not null) && held.Allocated.Count > 0)
         {
-            foreach (var (productId, allocated) in await AllocationStore.ReadAsync(db, context.BranchId, held.Allocated.Keys, cancellationToken))
+            foreach (var (productId, allocated) in await AllocationStore.ReadAsync(db, held.BranchId, held.Allocated.Keys, cancellationToken))
             {
                 held.Allocated[productId] = allocated;
             }
@@ -160,7 +175,7 @@ internal sealed partial class StockPosting
         var missed = held.Taken.Where(t => t.Value > 0 && !held.Allocated.ContainsKey(t.Key)).Select(t => t.Key).ToList();
         if (missed.Count > 0)
         {
-            foreach (var (productId, allocated) in await AllocationStore.LockAsync(db, context.BranchId, missed, cancellationToken))
+            foreach (var (productId, allocated) in await AllocationStore.LockAsync(db, held.BranchId, missed, cancellationToken))
             {
                 held.Allocated[productId] = allocated;
             }
@@ -172,15 +187,17 @@ internal sealed partial class StockPosting
     /// it, then holds every product it lowered against what is allocated. A refusal rolls the posting back.
     /// </summary>
     private async Task<PostingFailure?> AllocateAsync(
-        HeldAllocations held, StockMovement movement, PostingContext context, MovementHeader header, PostingActor actor,
-        IReadOnlyList<PlannedLine> lines, CancellationToken cancellationToken)
+        HeldAllocations held, StockMovement movement, MovementHeader header, PostingActor actor, IReadOnlyList<PlannedLine> lines,
+        CancellationToken cancellationToken)
     {
-        if (await SettleOrderAsync(held, movement, context, actor, cancellationToken) is { } beyond)
+        // The transfer's header before its order's, whichever of the two steps below takes that one.
+        var transfer = held.BoundTo is null ? null : await TransferRules.LockAsync(db, movement.DocumentId, cancellationToken);
+        if (await SettleOrderAsync(held, movement, transfer, lines, actor, cancellationToken) is { } beyond)
         {
             return beyond;
         }
 
-        if (await SettleTransferAsync(held, movement, lines, actor, cancellationToken) is { } over)
+        if (transfer is not null && await SettleTransferAsync(held, movement, transfer, lines, actor, cancellationToken) is { } over)
         {
             return over;
         }
@@ -189,7 +206,7 @@ internal sealed partial class StockPosting
         var watched = held.Allocated.Where(a => a.Value > 0).Select(a => a.Key).ToList();
         if (watched.Count > 0)
         {
-            var stock = await AllocationStore.StockAsync(db, context.BranchId, watched, cancellationToken);
+            var stock = await AllocationStore.StockAsync(db, held.BranchId, watched, cancellationToken);
             var trims = Trims(header, movement.Kind);
             var cuts = new List<(Guid ProductId, AllocationCut Cut)>();
             foreach (var productId in watched.Order())
@@ -200,7 +217,7 @@ internal sealed partial class StockPosting
                     continue;
                 }
 
-                var shares = await SharesAsync(context.BranchId, productId, cancellationToken);
+                var shares = await SharesAsync(held.BranchId, productId, cancellationToken);
                 if (!trims && held.Taken.GetValueOrDefault(productId) > 0)
                 {
                     return Allocated(held, lines, productId, shortage, shares);
@@ -209,7 +226,7 @@ internal sealed partial class StockPosting
                 cuts.AddRange(AllocationTrim.Cut(shares, shortage).Select(cut => (productId, cut)));
             }
 
-            await TrimAsync(held, cuts, movement, context, actor, cancellationToken);
+            await TrimAsync(held, cuts, movement, actor, cancellationToken);
         }
 
         if (db.ChangeTracker.HasChanges())
@@ -255,15 +272,17 @@ internal sealed partial class StockPosting
             join t in db.Transfers on l.TransferId equals t.Id
             join o in db.CustomerOrders on t.OrderId equals (Guid?)o.Id
             where l.ProductId == productId && l.AllocatedQuantity > 0 && t.SourceBranchId == branchId
-            select new AllocationShare(o.Id, t.Code, o.Priority, o.DeliveryDate, o.CreatedAt, l.AllocatedQuantity) { TransferId = t.Id })
+            select new AllocationShare(o.Id, t.Code, o.Priority, o.DeliveryDate, o.CreatedAt, l.AllocatedQuantity)
+            {
+                TransferId = t.Id, OrderBranchId = o.BranchId,
+            })
             .ToListAsync(cancellationToken);
         return [.. own, .. fetched];
     }
 
     /// <summary>Cuts the shares down: the headers first, in id order (their version moves on, so an open form is told), then the lines, the totals and the history.</summary>
     private async Task TrimAsync(
-        HeldAllocations held, List<(Guid ProductId, AllocationCut Cut)> cuts, StockMovement movement, PostingContext context, PostingActor actor,
-        CancellationToken cancellationToken)
+        HeldAllocations held, List<(Guid ProductId, AllocationCut Cut)> cuts, StockMovement movement, PostingActor actor, CancellationToken cancellationToken)
     {
         if (cuts.Count == 0)
         {
@@ -279,11 +298,12 @@ internal sealed partial class StockPosting
         {
             if (cut.Share.TransferId is { } transferId)
             {
-                await SetFetchedAsync(held, context.BranchId, transferId, productId, cut.Share.Allocated, cut.Left, actor, cancellationToken);
+                await SetFetchedAsync(held, transferId, productId, cut.Share.Allocated, cut.Left, cancellationToken);
+                held.OrderBranches.Add(cut.Share.OrderBranchId!.Value);
             }
             else
             {
-                await SetAllocatedAsync(held, context.BranchId, cut.Share.OrderId, productId, cut.Share.Allocated, cut.Left, actor, cancellationToken);
+                await SetAllocatedAsync(held, held.BranchId, cut.Share.OrderId, productId, cut.Share.Allocated, cut.Left, actor, cancellationToken);
             }
 
             db.OrderEvents.Add(OrderHistory.Entry(
@@ -296,24 +316,36 @@ internal sealed partial class StockPosting
     /// Brings a bound transfer into step with a movement under it (T2-08, K3), at its sender: a picking uses up what the transfer
     /// has allocated, so Satılabilir does not go down twice, and takes no more than that; goods that go back to a shelf or
     /// Gelenler, taken back or their picking undone, are allocated to it again as far as the order still waits for them, and are
-    /// free otherwise. The headers come after the balances, the transfer's first.
+    /// free otherwise. What stayed at the sender after all, or was lost, the order waits for again, and its history says so (K7).
+    /// The headers come after the balances, the transfer's first.
     /// </summary>
     private async Task<PostingFailure?> SettleTransferAsync(
-        HeldAllocations held, StockMovement movement, IReadOnlyList<PlannedLine> planned, PostingActor actor, CancellationToken cancellationToken)
+        HeldAllocations held, StockMovement movement, Transfer transfer, IReadOnlyList<PlannedLine> planned, PostingActor actor, CancellationToken cancellationToken)
     {
-        if (held.BoundTo is not { } orderId || movement.Kind is not (MovementKind.Pick or MovementKind.Unreserve or MovementKind.Reversal))
+        var orderId = held.BoundTo!.Value;
+        var order = (await AllocationStore.LockOrderAsync(db, orderId, cancellationToken))!;
+        held.Changed = true;
+        held.OrderBranches.Add(order.BranchId);
+        if (movement.Kind is MovementKind.TransferReturn or MovementKind.TransferLoss)
+        {
+            await TouchAsync(orderId, actor, cancellationToken);
+            var note = TransferRules.ReleasedNote(transfer.Code, movement.Kind == MovementKind.TransferLoss ? TransferRules.LostWord : TransferRules.KeptWord);
+            db.OrderEvents.AddRange(movement.Lines.GroupBy(l => l.ProductId).Select(g => OrderHistory.Entry(
+                movement.CompanyId, orderId, OrderEventKind.RequestReleased, actor.UserId, clock.GetUtcNow(), g.Key,
+                quantity: g.Sum(l => l.Quantity), movementId: movement.Id, note: note)));
+            return null;
+        }
+
+        if (movement.Kind is not (MovementKind.Pick or MovementKind.Unreserve or MovementKind.Reversal))
         {
             return null;
         }
 
-        var transfer = (await TransferRules.LockAsync(db, movement.DocumentId, cancellationToken))!;
-        var order = (await AllocationStore.LockOrderAsync(db, orderId, cancellationToken))!;
         if (movement.BranchId != transfer.SourceBranchId)
         {
             return PostingFailure.Invalid("document", SenderOnlyMessage);
         }
 
-        held.Changed = true;
         var lines = await db.TransferLines.AsNoTracking().Where(l => l.TransferId == transfer.Id).ToDictionaryAsync(l => l.ProductId, cancellationToken);
         var goods = await OrderGoods.ReadAsync(db, orderId, cancellationToken);
         var rows = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == orderId).ToDictionaryAsync(l => l.ProductId, cancellationToken);
@@ -338,7 +370,7 @@ internal sealed partial class StockPosting
 
             if (wanted != current)
             {
-                await SetFetchedAsync(held, transfer.SourceBranchId, transfer.Id, product.Key, current, wanted, actor, cancellationToken);
+                await SetFetchedAsync(held, transfer.Id, product.Key, current, wanted, cancellationToken);
             }
         }
 
@@ -349,15 +381,27 @@ internal sealed partial class StockPosting
     /// Brings a Sipariş into step with a movement under it (K10.1, K14, K15): goods back on the shelves are allocated to it
     /// again, those of an undone delivery straight from a shelf too (T2-04, K18), goods it took from them use its allocation up, goods that came back to a cancelled order open it again, and it
     /// is open or closed by <see cref="OrderClosure"/>. A reservation has nothing to settle: its state is its balance.
+    /// The receipt of a transfer bound to the order settles it too (T2-08, K5): what it gives the order is no more than an open
+    /// order still needs, by what stands under the order's lock, or it is refused and split anew; it never reopens one.
     /// Undoing a movement is refused when the order would have to want more than it did when that movement was written.
     /// </summary>
     private async Task<PostingFailure?> SettleOrderAsync(
-        HeldAllocations held, StockMovement movement, PostingContext context, PostingActor actor, CancellationToken cancellationToken)
+        HeldAllocations held, StockMovement movement, Transfer? transfer, IReadOnlyList<PlannedLine> planned, PostingActor actor, CancellationToken cancellationToken)
     {
-        if (!CustomerOrderService.IsOrder(movement.DocumentKind)
-            || await AllocationStore.LockOrderAsync(db, movement.DocumentId, cancellationToken) is not { Type: CustomerOrderType.Order } order)
+        var arrives = transfer is not null && movement.Kind == MovementKind.TransferReceipt;
+        var orderId = arrives ? held.BoundTo!.Value : movement.DocumentId;
+        if ((!arrives && !CustomerOrderService.IsOrder(movement.DocumentKind))
+            || await AllocationStore.LockOrderAsync(db, orderId, cancellationToken) is not { Type: CustomerOrderType.Order } order)
         {
             return null;
+        }
+
+        var arrived = arrives
+            ? movement.Lines.Where(l => l.ToDocumentId == order.Id).GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity))
+            : [];
+        if (arrived.Count > 0 && (order.CancelledAt is not null || order.ClosedAt is not null))
+        {
+            return NeedsLess(arrived.Keys.First());
         }
 
         var original = movement.ReversesMovementId is { } reversed
@@ -391,6 +435,12 @@ internal sealed partial class StockPosting
             db.OrderEvents.Add(OrderHistory.Entry(movement.CompanyId, order.Id, OrderEventKind.Reopened, actor.UserId, now, movementId: movement.Id));
         }
 
+        foreach (var (productId, quantity) in arrived)
+        {
+            db.OrderEvents.Add(OrderHistory.Entry(
+                movement.CompanyId, order.Id, OrderEventKind.Arrived, actor.UserId, now, productId, quantity: quantity, movementId: movement.Id, note: transfer!.Code));
+        }
+
         var closure = new List<ClosureLine>(rows.Count);
         var nextLine = rows.Values.Select(l => l.LineNo).DefaultIfEmpty(0).Max();
         foreach (var productId in rows.Keys.Union(goods.Keys).Order())
@@ -398,6 +448,11 @@ internal sealed partial class StockPosting
             var row = rows.GetValueOrDefault(productId);
             var (delivered, there) = (goods.GetValueOrDefault(productId).Delivered, goods.GetValueOrDefault(productId).Held);
             var quantity = row?.Quantity ?? 0m;
+            if (delivered + there > quantity && arrived.ContainsKey(productId))
+            {
+                return NeedsLess(productId);
+            }
+
             if (delivered + there > quantity)
             {
                 // Goods an undone return brought back after the quantity was lowered, or to a product the order no longer had:
@@ -451,6 +506,12 @@ internal sealed partial class StockPosting
             cancellationToken);
         held.Changed = true;
         return null;
+
+        PostingFailure NeedsLess(Guid productId)
+        {
+            var index = planned.First(l => l.ProductId == productId && l.To?.Document.Id == order.Id).RequestIndex;
+            return new PostingFailure(PostingFailureCode.Conflict, OrderNeedsLessMessage, index, PostingFailure.LineField(index, "quantity"));
+        }
     }
 
     private sealed record UndoneMovement(Guid Id, MovementKind Kind, DateTimeOffset CreatedAt);
@@ -543,7 +604,7 @@ internal sealed partial class StockPosting
 
     /// <summary>The same for a line of a bound transfer at its sender (T2-08).</summary>
     private async Task SetFetchedAsync(
-        HeldAllocations held, Guid branchId, Guid transferId, Guid productId, decimal current, decimal wanted, PostingActor actor, CancellationToken cancellationToken)
+        HeldAllocations held, Guid transferId, Guid productId, decimal current, decimal wanted, CancellationToken cancellationToken)
     {
         if (!held.Allocated.TryGetValue(productId, out var total))
         {
@@ -552,7 +613,7 @@ internal sealed partial class StockPosting
 
         await db.TransferLines.Where(l => l.TransferId == transferId && l.ProductId == productId)
             .ExecuteUpdateAsync(set => set.SetProperty(l => l.AllocatedQuantity, wanted), cancellationToken);
-        await AllocationStore.AddAsync(db, branchId, productId, wanted - current, cancellationToken);
+        await AllocationStore.AddAsync(db, held.BranchId, productId, wanted - current, cancellationToken);
         held.Allocated[productId] = total + wanted - current;
         held.Changed = true;
     }

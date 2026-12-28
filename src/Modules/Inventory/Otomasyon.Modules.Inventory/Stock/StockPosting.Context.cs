@@ -3,6 +3,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Transfers;
 using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Stock;
@@ -264,12 +265,43 @@ internal sealed partial class StockPosting
             }
         }
 
+        if (await CheckOwnOrderAsync(request, toBranchId, cancellationToken) is { } notItsOrder)
+        {
+            return notItsOrder;
+        }
+
         if (request.PartyId is { } partyId && await parties.FindAsync(partyId, cancellationToken) is not { IsActive: true })
         {
             return PostingFailure.Invalid("partyId", "Cari bulunamadı ya da pasif.");
         }
 
         return new PostingContext { BranchId = branch, ToBranchId = toBranchId, Bins = bins, Conditions = conditions, Lines = lines, Kind = kind, OwnCount = ownCount };
+    }
+
+    /// <summary>
+    /// A transfer's receipt puts goods into Gidecekler only under the order the transfer is bound to, at that order's location
+    /// (T2-08, K5); a transfer that is not bound to one, nowhere but in Gelenler. What a transfer is bound to never changes.
+    /// </summary>
+    private async Task<PostingFailure?> CheckOwnOrderAsync(PostingRequest request, Guid? toBranchId, CancellationToken cancellationToken)
+    {
+        if (request.Kind != MovementKind.TransferReceipt || request.Lines.All(l => l.To!.Document.IsNone))
+        {
+            return null;
+        }
+
+        var order = await TransferRules.BoundToAsync(db, request.Document.Id, cancellationToken) is { } orderId
+            ? await db.CustomerOrders.AsNoTracking().SingleAsync(o => o.Id == orderId, cancellationToken)
+            : null;
+        for (var i = 0; i < request.Lines.Count; i++)
+        {
+            var document = request.Lines[i].To!.Document;
+            if (!document.IsNone && (order is null || document != order.Document || toBranchId != order.BranchId))
+            {
+                return PostingFailure.Invalid(PostingFailure.LineField(i, "to"), OwnOrderMessage, i);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The line's price when the actor may record it: a purchase cost needs the cost permission, a sale price the price permission.</summary>

@@ -181,7 +181,11 @@ internal interface IStockPosting
 /// </summary>
 internal sealed record StockPostedEvent(
     Guid MovementId, IReadOnlyList<Guid> ProductIds, IReadOnlyList<Guid> BinIds, IReadOnlyList<Guid> BranchIds, MovementKind Kind,
-    bool AllocationsChanged = false);
+    bool AllocationsChanged = false)
+{
+    /// <summary>Where the orders lie whose goods it changed through a transfer that fetches them (T2-08, K10); other locations than its own.</summary>
+    public IReadOnlyList<Guid> OrderBranchIds { get; init; } = [];
+}
 
 /// <summary>Runs after a posting commits; a failure is logged and the posting stays done.</summary>
 internal interface IStockPostedHandler

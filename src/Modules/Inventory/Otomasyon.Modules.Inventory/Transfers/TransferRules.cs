@@ -38,6 +38,48 @@ internal static class TransferRules
     /// </summary>
     public static decimal Unpicked(decimal wanted, decimal inOutgoing) => Math.Max(0m, wanted - inOutgoing);
 
+    /// <summary>Why the order waits again for goods a bound transfer does not bring (T2-08, K13), as its history says it after the transfer's code.</summary>
+    public const string WithdrawnWord = "Geri çekildi";
+
+    public const string NotSentWord = "Gönderilmedi";
+
+    public const string KeptWord = "Gönderende kaldı";
+
+    public const string LostWord = "Kayıp";
+
+    public static string ReleasedNote(string code, string why) => $"{code} · {why}";
+
+    /// <summary>A part of a line of "Teslim al": <paramref name="Line"/> is the form's line, <paramref name="Before"/> what an earlier part took of it.</summary>
+    public readonly record struct ArrivalPart(int Line, decimal Quantity, bool ForOrder, decimal Before);
+
+    /// <summary>
+    /// Splits what arrived with a bound transfer (T2-08, K5), line by line: the order gets of each product what it still
+    /// <paramref name="needs"/>, the rest is free. A line may give both parts; one with no quantity to split stays as it is.
+    /// </summary>
+    public static List<ArrivalPart> SplitArrival(
+        IReadOnlyList<(Guid ProductId, decimal Quantity)> lines, IReadOnlyDictionary<Guid, decimal> needs)
+    {
+        var left = new Dictionary<Guid, decimal>(needs);
+        var parts = new List<ArrivalPart>(lines.Count);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var (productId, quantity) = lines[i];
+            var given = Math.Max(0m, Math.Min(quantity, left.GetValueOrDefault(productId)));
+            if (given > 0)
+            {
+                left[productId] -= given;
+                parts.Add(new ArrivalPart(i, given, ForOrder: true, Before: 0m));
+            }
+
+            if (given == 0 || quantity > given)
+            {
+                parts.Add(new ArrivalPart(i, quantity - given, ForOrder: false, Before: given));
+            }
+        }
+
+        return parts;
+    }
+
     /// <summary>
     /// Locks the header for the rest of the transaction (K7) if the transfer is still being prepared; false when it is not. The
     /// update changes nothing: it waits for a cancelling or a departure in progress and then sees what that one wrote. The

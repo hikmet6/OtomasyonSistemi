@@ -21,10 +21,13 @@ internal sealed record TransferOutcome(TransferDetail? Value, OperationProblem? 
     /// <summary>The dispatch slip of "Araç çıktı".</summary>
     public DispatchSlipItem? Slip { get; init; }
 
+    /// <summary>What "Teslim al" gave the order the transfer is bound to.</summary>
+    public IReadOnlyList<OrderQuantity> ForOrder { get; init; } = [];
+
     public static implicit operator TransferOutcome(OperationProblem problem) => new(null, problem);
 
     public IResult ToHttp() => Problem is { } problem ? problem.ToHttp()
-        : Operation is { } operation ? Results.Ok(new TransferOperationResult(Value!, operation) { Slip = Slip })
+        : Operation is { } operation ? Results.Ok(new TransferOperationResult(Value!, operation) { Slip = Slip, ForOrder = ForOrder })
         : Created ? Results.Created($"/api/transfers/{Value!.Header.Id}", Value)
         : Results.Ok(Value);
 }
@@ -60,6 +63,8 @@ internal sealed partial class TransferService(
     public const string CancelledMessage = "Bu transfer iptal edilmiş.";
 
     public const string LeftMessage = "Yola çıkmış transfer iptal edilmez.";
+
+    public const string OrderCancelledMessage = "Bu transferin siparişi iptal edildi; malı rafa geri alın.";
 
     public const string BoundMessage = "Bu transfer bir müşteri siparişinin malını getiriyor; sipariş sayfasından geri çekilir.";
 

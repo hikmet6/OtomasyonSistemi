@@ -62,7 +62,8 @@ internal static class MovementRules
         MovementKind.Pick => [BinKind.Outgoing],
         MovementKind.GoodsReceipt or MovementKind.ReceiptRelease => [BinKind.Incoming, BinKind.Damaged],
         MovementKind.TransferDispatch => [BinKind.InTransit],
-        MovementKind.TransferReceipt => [BinKind.Incoming],
+        // Into Gidecekler only for the order the transfer fetches the goods for, which the posting reads (T2-08, K5).
+        MovementKind.TransferReceipt => [BinKind.Incoming, BinKind.Outgoing],
         _ => [],
     };
 

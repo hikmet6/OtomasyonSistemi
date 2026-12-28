@@ -65,7 +65,7 @@ internal sealed partial class TransferService
             key,
             Reason: reason,
             Document: document,
-            NewDocument: new PostingDocumentHeader((context, ct) => TakeOffTheWayAsync(context, id, ct)));
+            NewDocument: new PostingDocumentHeader((context, ct) => TakeOffTheWayAsync(context, transfer, ct)));
         return await PostStepAsync(id, posting, cancellationToken, NotOnTheWay);
     }
 }

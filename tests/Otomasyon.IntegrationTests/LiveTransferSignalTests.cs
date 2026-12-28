@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.IntegrationTests;
@@ -77,6 +78,31 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
         {
             await bound.WithdrawnAsync(order.Header.Id, bound.Document.Id);
             return bound.Document.Id;
+        });
+    }
+
+    /// <summary>T2-08, K10: what the depot does to a bound transfer's goods changes the shop's order, so the shop's screens read it again.</summary>
+    [Fact]
+    public async Task What_the_sender_does_to_an_orders_goods_tells_the_orders_location()
+    {
+        var admin = await factory.AdministratorAsync();
+        var route = await TransferRoute.CreateAsync(factory, admin.Http);
+        var (_, bound, product) = await route.BoundAsync(stock: 6, quantity: 5);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        Func<LiveSignal, bool> atShop = s => s.Topic == LiveTopic.Reservations && s.TouchesBranch(route.Target.Branch.Id) && s.TouchesProduct(product);
+        Task ToldAsync(Func<Task> write) => listener.WaitForNewAsync(atShop, write);
+
+        // Thrown away: the transfer had five, now it has four.
+        await ToldAsync(() => route.Source.PostedAsync(new PostingRequest(
+            MovementKind.Waste, [StockWorld.Out(product, 2, route.Source.Bin("A-01").Id)], Reason: "Kırık")));
+        await ToldAsync(() => bound.Source.PostedAsync(bound.Picking(product, 3)));
+        await ToldAsync(() => admin.Http.DispatchedAsync(bound.Document.Id));
+        var one = new TransferGoodsLine(product, (await bound.ReadAsync()).Goods[0].ConditionId, 1);
+        await ToldAsync(() => admin.Http.TakenOverAsync(bound.Document.Id, one));
+        await ToldAsync(async () =>
+        {
+            using var lost = await admin.Http.LoseTransferAsync(bound.Document.Id, new LoseTransferRequest(StockOperationTestData.NewKey(), [one], "Kayboldu"));
+            Assert.Equal(HttpStatusCode.OK, lost.StatusCode);
         });
     }
 

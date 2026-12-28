@@ -21,7 +21,7 @@ internal sealed partial class StockLiveHandler(ILiveSignals live, ILogger<StockL
                 posted.Kind == MovementKind.OpeningBalance ? LivePace.Bulk : LivePace.Normal);
             if (posted.AllocationsChanged)
             {
-                live.Publish(new LiveSignal(LiveTopic.Reservations, posted.ProductIds, [], posted.BranchIds));
+                live.Publish(new LiveSignal(LiveTopic.Reservations, posted.ProductIds, [], [.. posted.BranchIds.Union(posted.OrderBranchIds)]));
             }
         }
         catch (Exception exception) // A live signal never undoes a committed posting.
