@@ -58,6 +58,12 @@ public sealed record UncountedQuery(Guid BranchId, int? OlderThanDays = null, bo
     }
 }
 
+/// <summary>One page of the open count tasks (T2-05), the oldest first.</summary>
+public sealed record CountTaskQuery(Guid? BranchId = null, int Skip = 0, int Take = 50)
+{
+    public string ToQueryString() => $"skip={Skip}&take={Take}" + (BranchId is { } branch ? $"&branchId={branch}" : string.Empty);
+}
+
 /// <summary>Sayım Farkları: the filters and the page.</summary>
 public sealed record CountDifferenceQuery(
     Guid? BranchId = null, DateOnly? From = null, DateOnly? To = null, Guid? ProductId = null, Guid? BinId = null, int Skip = 0, int Take = 100)
@@ -107,6 +113,8 @@ public interface ICountsClient
     Task<ApiResult<CountSummary>> GetSummaryAsync(Guid? branchId);
 
     Task<ApiResult<UncountedBinList>> GetUncountedAsync(UncountedQuery query, CancellationToken cancellationToken = default);
+
+    Task<ApiResult<CountTaskList>> GetTasksAsync(CountTaskQuery query, CancellationToken cancellationToken = default);
 
     Task<ApiResult<CountDetail>> GetAsync(Guid id);
 

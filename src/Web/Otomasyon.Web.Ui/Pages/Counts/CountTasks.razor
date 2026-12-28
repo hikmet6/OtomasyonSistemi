@@ -1,0 +1,131 @@
+@inject ICountsClient Counts
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Görevler (T2-05, K11): the shelves where goods were not found while picking, the oldest first. They name the cards and no
+   quantity, since the count is blind. A shelf that is being counted opens its count instead of starting another. *@
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+<MudTable Items="@(list?.Items ?? [])" Loading="loading" Dense="true" T="CountTaskItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary">
+    <HeaderContent>
+        <MudTh>Raf</MudTh>
+        <MudTh>Bulunamayan ürünler</MudTh>
+        <MudTh>İşaret</MudTh>
+        <MudTh>Açan</MudTh>
+        <MudTh>Açılış</MudTh>
+        <MudTh></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Raf"><div class="cell-value"><b>@context.BinCode</b> <span class="mud-text-secondary">@context.BranchCode</span></div></MudTd>
+        <MudTd DataLabel="Bulunamayan ürünler"><div class="cell-value">@string.Join(", ", context.Products)</div></MudTd>
+        <MudTd DataLabel="İşaret">@context.MissCount</MudTd>
+        <MudTd DataLabel="Açan">@context.OpenedByName</MudTd>
+        <MudTd DataLabel="Açılış">@CountTexts.Moment(context.OpenedAt)</MudTd>
+        <MudTd>
+            <div class="d-flex flex-wrap align-center justify-end" style="gap: 8px">
+                @if (context.OpenCountId is { } count)
+                {
+                    if (context.OpenCountStatus is { } status)
+                    {
+                        <CountStatusChip Status="status" />
+                    }
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target doc-code" Href="@($"/sayim/{count}")">@($"{context.OpenCountCode} aç")</MudButton>
+                }
+                else if (CanStart(context.BranchId))
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" Disabled="Disabled" aria-label="@($"{context.BinCode} rafının sayımına başla")" OnClick="() => OnStart.InvokeAsync(context)">Sayıma başla</MudButton>
+                }
+            </div>
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>Sayım bekleyen raf yok.</MudText>
+    </NoRecordsContent>
+</MudTable>
+@if (list is { } shown && shown.Items.Count < shown.Total)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@shown.Items.Count / @shown.Total)</MudButton>
+}
+
+@code {
+    private const int PageSize = 50;
+
+    /// <summary>The location shown; null for every one the user can see.</summary>
+    [Parameter]
+    public Guid? BranchId { get; set; }
+
+    /// <summary>Whether the user may start a count at a location (Say, and İşlem access there).</summary>
+    [Parameter, EditorRequired]
+    public Func<Guid, bool> CanStart { get; set; } = _ => false;
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>"Sayıma başla" of a shelf.</summary>
+    [Parameter]
+    public EventCallback<CountTaskItem> OnStart { get; set; }
+
+    private CountTaskList? list;
+    private int pages = 1;
+    private bool loading;
+    private string? error;
+    private (bool Read, Guid? Branch) shownFor;
+    private readonly LatestRead read = new();
+    private LiveRefresher? live;
+
+    // A shelf marked, a mark taken back, a count started, cancelled or approved on any device.
+    protected override void OnInitialized() =>
+        live = new LiveRefresher(Live, [LiveTopic.Counts], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+
+    public void Dispose() => live?.Dispose();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (shownFor != (true, BranchId))
+        {
+            (shownFor, pages, loading) = ((true, BranchId), 1, true);
+            await ReadAsync();
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        (pages, loading) = (pages + 1, true);
+        await ReadAsync();
+    }
+
+    /// <summary>The live read: the list changes when the new one is in.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        await ReadAsync();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Every page asked for so far, from the first: a live read that overtakes "Daha fazla" brings its page too. A failed read
+    /// keeps what is shown.
+    /// </summary>
+    private async Task ReadAsync()
+    {
+        var mine = read.Start();
+        List<CountTaskItem> items = [];
+        ApiResult<CountTaskList> result;
+        do
+        {
+            result = await Counts.GetTasksAsync(new CountTaskQuery(BranchId, items.Count, PageSize));
+            if (!read.IsLatest(mine))
+            {
+                return;
+            }
+
+            items.AddRange(result.Value?.Items ?? []);
+        }
+        while (result.Value is { Items.Count: PageSize } && items.Count < pages * PageSize);
+
+        loading = false;
+        error = result.Succeeded ? null : result.ErrorText;
+        list = result.Value is { } last ? last with { Items = items } : list;
+    }
+}

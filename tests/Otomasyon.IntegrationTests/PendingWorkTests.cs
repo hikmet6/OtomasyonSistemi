@@ -39,6 +39,7 @@ public sealed class PendingWorkTests
     public static TheoryData<string, string[], string> SourcePermissions => new()
     {
         { "sayim-onay", [InventoryPermissions.CountsView, InventoryPermissions.CountsApprove], "counts" },
+        { "sayim-gorevi", [InventoryPermissions.CountsView, InventoryPermissions.CountsPerform], "counts" },
         { "ayirma-suresi-dolan", [InventoryPermissions.ReservationsView], "reservations" },
         { "siparis-teslim-gecikti", [InventoryPermissions.ReservationsView], "reservations" },
         { "siparis-mal-geldi", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate], "reservations" },
@@ -59,7 +60,7 @@ public sealed class PendingWorkTests
     {
         Assert.Equal(permissions.Order(), PendingWork.Sources.Single(s => s.Key == key).Permissions.Order());
 
-        var world = new World { Reservations = new(1, 1, 1, 1, 1, 1), Counts = new(2, 1, 1), PendingDevices = 1, UndefinedAffixes = 1 };
+        var world = new World { Reservations = new(1, 1, 1, 1, 1, 1), Counts = new(2, 1, 1, OpenTasks: 1, TasksToCount: 1), PendingDevices = 1, UndefinedAffixes = 1 };
         var pending = world.Pending();
         await pending.UseAsync(permissions.Contains, Depo);
 
@@ -258,6 +259,21 @@ public sealed class PendingWorkTests
         Assert.Equal([("sayim-onay", 1), ("sayim-acik", 1), ("sayim-bayat", 2)], pending.Rows.Select(r => (r.Source.Key, r.Count)));
         Assert.Equal(PendingTexts.AmongOpen, pending.Rows.Single(r => r.Source.Key == "sayim-bayat").Note);
         Assert.Equal(2, pending.Total);
+    }
+
+    /// <summary>T2-05, K12: a shelf that is being counted is in "Açık sayım" already, so its task is not a second piece of work.</summary>
+    [Fact]
+    public async Task A_count_task_is_counted_until_its_count_starts_and_opens_its_tab()
+    {
+        var world = new World { Counts = new(Open: 1, PendingApproval: 0, Stale: 0, OpenTasks: 3, TasksToCount: 2) };
+        var pending = world.Pending();
+        string[] granted = [InventoryPermissions.CountsView, InventoryPermissions.CountsPerform, InventoryPermissions.CountsApprove];
+
+        await pending.UseAsync(granted.Contains, Depo);
+
+        Assert.Equal([("Sayım görevi", 2, "/sayim?sekme=gorev"), ("Açık sayım", 1, "/sayim")], pending.Rows.Select(r => (r.Source.Title, r.Count, r.Source.Route)));
+        Assert.Equal(3, pending.Total);
+        Assert.Equal(["sayim-onay", "sayim-gorevi"], PendingWork.Sources.Take(2).Select(s => s.Key));
     }
 
     [Fact]

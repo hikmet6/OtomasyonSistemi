@@ -121,6 +121,9 @@ public sealed class PendingWork
         new("sayim-onay", "Onay bekleyen sayım", [InventoryPermissions.CountsView, InventoryPermissions.CountsApprove], PendingRoutes.CountApproval,
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.PendingApproval, s.LocksEntry && s.PendingApproval > 0,
                 s.LocksEntry ? PendingTexts.LocksShelves : null))),
+        // A shelf that is being counted is in "Açık sayım" (T2-05, K12).
+        new("sayim-gorevi", "Sayım görevi", [InventoryPermissions.CountsView, InventoryPermissions.CountsPerform], PendingRoutes.CountTasks,
+            false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.TasksToCount))),
         new("ayirma-suresi-dolan", "Süresi dolan ayırma", [InventoryPermissions.ReservationsView], PendingRoutes.ExpiredReservations,
             false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.Expired))),
         new("siparis-teslim-gecikti", "Teslim tarihi geçen sipariş", [InventoryPermissions.ReservationsView], PendingRoutes.OverdueOrders,
@@ -305,6 +308,8 @@ public static class PendingRoutes
     public const string Outgoing = "/gidecekler";
 
     public const string CountApproval = "/sayim?sekme=onay";
+
+    public const string CountTasks = "/sayim?sekme=gorev";
 
     public const string Counts = "/sayim";
 

@@ -23,6 +23,9 @@ internal sealed class HttpCountsClient(HttpClient http) : ICountsClient
     public Task<ApiResult<UncountedBinList>> GetUncountedAsync(UncountedQuery query, CancellationToken cancellationToken = default) =>
         api.GetAsync<UncountedBinList>($"api/counts/uncounted?{query.ToQueryString()}", cancellationToken);
 
+    public Task<ApiResult<CountTaskList>> GetTasksAsync(CountTaskQuery query, CancellationToken cancellationToken = default) =>
+        api.GetAsync<CountTaskList>($"api/counts/tasks?{query.ToQueryString()}", cancellationToken);
+
     public Task<ApiResult<CountDetail>> GetAsync(Guid id) =>
         api.GetAsync<CountDetail>($"api/counts/{id}", notFound: NotFound);
 

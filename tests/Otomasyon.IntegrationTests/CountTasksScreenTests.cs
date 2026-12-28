@@ -1,0 +1,165 @@
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Excel;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Live;
+using Otomasyon.Web.Ui.Pages.Counts;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// "Görevler" of Raf Sayımı (T2-05, K11): the shelves that wait for a count, without a quantity, and the count started from
+/// them. The page is drawn whole; its clients answer from here.
+/// </summary>
+public sealed class CountTasksScreenTests
+{
+    private static readonly Guid Depo = Guid.NewGuid();
+    private static readonly Guid Magaza = Guid.NewGuid();
+
+    private static CountTaskItem Waiting(Guid branch, string bin) => new(
+        Guid.NewGuid(), branch, branch == Depo ? "DEPO" : "MGZ", Guid.NewGuid(), bin, new DateTimeOffset(2026, 12, 28, 6, 5, 0, TimeSpan.Zero), "Ayşe", 2, ["6205 ZZ", "7203 B"]);
+
+    [Fact]
+    public async Task The_address_opens_the_tab_with_the_shelves_who_asked_and_what_was_missing()
+    {
+        await using var office = new Office { Tasks = [Waiting(Depo, "AA01"), Waiting(Depo, "AA02") with { OpenCountId = Guid.NewGuid(), OpenCountCode = "SAY-000012", OpenCountStatus = CountStatus.PendingApproval }] };
+        var html = await office.OpenAsync();
+
+        Assert.All(["Görevler (2)", "AA01", "DEPO", "Ayşe", "28.12.2026 09:05", "6205 ZZ, 7203 B", "SAY-000012 aç", "Onay bekliyor"],
+            text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.Single(office.Screen.Buttons("Sayıma başla")); // the other shelf is being counted
+        Assert.Equal($"/sayim/{office.Tasks[1].OpenCountId}", office.Screen.Button("SAY-000012 aç").Href);
+    }
+
+    [Fact]
+    public async Task Counting_starts_from_a_task_after_the_question_and_opens_the_count()
+    {
+        await using var office = new Office { Tasks = [Waiting(Depo, "AA01")] };
+        await office.OpenAsync();
+
+        await office.Screen.ClickAsync("Sayıma başla");
+
+        Assert.Contains("AA01 rafı sayıma açılacak.", Assert.Single(office.Questions), StringComparison.Ordinal);
+        Assert.DoesNotContain("mal giremez", office.Questions[0], StringComparison.Ordinal); // entries stay open: the setting of the summary
+        var started = Assert.Single(office.Started);
+        Assert.Equal(office.Tasks[0].BinId, started.BinId);
+        Assert.NotNull(started.IdempotencyKey);
+        Assert.EndsWith($"/sayim/{office.Count}", office.Navigation.Uri, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Only_who_counts_there_may_start()
+    {
+        await using var reader = new Office(canCount: false) { Tasks = [Waiting(Depo, "AA01")] };
+        Assert.Contains("AA01", await reader.OpenAsync(), StringComparison.Ordinal);
+        Assert.Empty(reader.Screen.Buttons("Sayıma başla"));
+
+        // Every location is shown; the caller may operate only at the first.
+        await using var both = new Office { Tasks = [Waiting(Magaza, "BB01"), Waiting(Depo, "AA01")] };
+        Assert.Contains("BB01", await both.OpenAsync(), StringComparison.Ordinal);
+        await both.Screen.ClickAsync("Sayıma başla");
+        Assert.Equal(both.Tasks[1].BinId, Assert.Single(both.Started).BinId);
+    }
+
+    [Fact]
+    public async Task A_mark_on_another_device_brings_its_shelf_and_the_rest_comes_with_more()
+    {
+        await using var office = new Office();
+        Assert.Contains("Sayım bekleyen raf yok.", await office.OpenAsync(), StringComparison.Ordinal);
+
+        office.Tasks = [.. Enumerable.Range(1, 60).Select(i => Waiting(Depo, $"AA{i}"))];
+        office.Live.Send(new LiveSignal(LiveTopic.Counts, [], [], [Depo]));
+        for (var i = 0; i < 100 && !(await office.HtmlAsync()).Contains("AA50", StringComparison.Ordinal); i++)
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        var html = await office.HtmlAsync();
+        Assert.Contains("Görevler (60)", html, StringComparison.Ordinal);
+        Assert.Contains(">AA50<", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(">AA51<", html, StringComparison.Ordinal);
+
+        await office.Screen.ClickAsync("Daha fazla göster (50 / 60)");
+        Assert.Contains(">AA60<", await office.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    private sealed class Office : IAsyncDisposable
+    {
+        private Microsoft.AspNetCore.Components.Web.HtmlRendering.HtmlRootComponent root;
+
+        public Office(bool canCount = true)
+        {
+            string[] permissions = canCount ? [InventoryPermissions.CountsView, InventoryPermissions.CountsPerform] : [InventoryPermissions.CountsView];
+            Screen = ComponentRenderer.CreateFor(permissions, services =>
+            {
+                services.AddSingleton<ILiveTransport>(Live);
+                services.AddSingleton<NavigationManager>(Navigation);
+                services.AddSupplyValueFromQueryProvider();
+                services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<ICountsClient>((name, args) => Task.FromResult(name switch
+                {
+                    nameof(ICountsClient.GetSummaryAsync) => ApiResult<CountSummary>.Success(new(1, 0, 0, LocksEntry: false, OpenTasks: Tasks.Count, TasksToCount: Tasks.Count(t => t.OpenCountId is null))),
+                    nameof(ICountsClient.GetTasksAsync) => Page((CountTaskQuery)args[0]!),
+                    nameof(ICountsClient.ListAsync) => ApiResult<CountList>.Success(new(0, [])),
+                    nameof(ICountsClient.StartAsync) => Start((StartCountRequest)args[0]!),
+                    _ => throw new NotSupportedException(name),
+                })));
+                services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(
+                    ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", true, 9, 9), new(Magaza, "MGZ", "Mağaza", false, 9, 9)]))));
+                services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Aygıt yok."]))));
+                services.AddSingleton(Fake.Of<IDialogService>((_, args) =>
+                {
+                    Questions.Add((string)args[1]!);
+                    return Task.FromResult<object>(true);
+                }));
+            });
+        }
+
+        public ComponentRenderer Screen { get; }
+
+        public FakeLiveTransport Live { get; } = new();
+
+        public Recorded Navigation { get; } = new();
+
+        public IReadOnlyList<CountTaskItem> Tasks { get; set; } = [];
+
+        public List<string> Questions { get; } = [];
+
+        public List<StartCountRequest> Started { get; } = [];
+
+        public Guid Count { get; } = Guid.NewGuid();
+
+        private object Page(CountTaskQuery query) => ApiResult<CountTaskList>.Success(new(Tasks.Count, [.. Tasks.Skip(query.Skip).Take(query.Take)]));
+
+        private object Start(StartCountRequest request)
+        {
+            Started.Add(request);
+            return ApiResult<CountDetail>.Success(new(
+                new CountListItem(Count, "SAY-000013", Depo, "DEPO", request.BinId, "AA01", CountStatus.Counting, default, null, null, 0, false, null), null, []));
+        }
+
+        public async Task<string> OpenAsync()
+        {
+            root = await Screen.ShowAsync<CountsPage>([]);
+            return await HtmlAsync();
+        }
+
+        public Task<string> HtmlAsync() => Screen.HtmlAsync(root);
+
+        public ValueTask DisposeAsync() => Screen.DisposeAsync();
+    }
+
+    private sealed class Recorded : NavigationManager
+    {
+        public Recorded() => Initialize("https://localhost/", "https://localhost/sayim?sekme=gorev");
+
+        protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).AbsoluteUri;
+    }
+}

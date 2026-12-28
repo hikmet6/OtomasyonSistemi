@@ -61,6 +61,7 @@
         {
             <MudChip T="CountTab" Value="CountTab.Pending" Variant="@Facet(CountTab.Pending)" Class="search-facet">Onay bekleyenler@(summary is { } s2 ? $" ({s2.PendingApproval})" : string.Empty)</MudChip>
         }
+        <MudChip T="CountTab" Value="CountTab.Tasks" Variant="@Facet(CountTab.Tasks)" Class="search-facet">Görevler@(summary is { } s3 ? $" ({s3.OpenTasks})" : string.Empty)</MudChip>
         <MudChip T="CountTab" Value="CountTab.Uncounted" Variant="@Facet(CountTab.Uncounted)" Class="search-facet">Sayılmamış raflar</MudChip>
         <MudChip T="CountTab" Value="CountTab.Done" Variant="@Facet(CountTab.Done)" Class="search-facet">Geçmiş</MudChip>
         <MudChip T="CountTab" Value="CountTab.Cancelled" Variant="@Facet(CountTab.Cancelled)" Class="search-facet">İptal edilenler</MudChip>
@@ -75,6 +76,11 @@
     {
         <CountUncountedShelves BranchId="branchId" CanStart="@(auth.User.HasPermission(InventoryPermissions.CountsPerform) && Operable is not null)"
                                OnStart="StartShelfAsync" />
+    }
+    else if (tab == CountTab.Tasks)
+    {
+        var mayCount = auth.User.HasPermission(InventoryPermissions.CountsPerform);
+        <CountTasks BranchId="branchId" CanStart="id => mayCount && branches.Any(b => b.BranchId == id && b.CanOperate)" Disabled="busy" OnStart="StartTaskAsync" />
     }
     else
     {
@@ -136,6 +142,7 @@
         Done,
         Cancelled,
         Uncounted,
+        Tasks,
     }
 
     private CountStarter starter = null!;
@@ -156,6 +163,9 @@
     private bool listChanged;
     private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
+
+    /// <summary>The tab reads its own list; the page reads only the counts.</summary>
+    private bool OwnList => tab is CountTab.Uncounted or CountTab.Tasks;
 
     /// <summary>The chosen location when the user may operate there: counts start only at one.</summary>
     private BinBranchSummary? Operable => branches.FirstOrDefault(b => b.BranchId == branchId && b.CanOperate);
@@ -191,6 +201,7 @@
     {
         "onay" when canApprove => CountTab.Pending,
         "sayilmamis" => CountTab.Uncounted,
+        "gorev" => CountTab.Tasks,
         "gecmis" => CountTab.Done,
         "iptal" => CountTab.Cancelled,
         _ => CountTab.Open,
@@ -200,6 +211,7 @@
     {
         CountTab.Pending => "onay",
         CountTab.Uncounted => "sayilmamis",
+        CountTab.Tasks => "gorev",
         CountTab.Done => "gecmis",
         CountTab.Cancelled => "iptal",
         _ => "acik",
@@ -241,10 +253,15 @@
         listChanged = false;
         reload.Loading();
         var mine = ++generation;
-        if (tab == CountTab.Uncounted)
+        if (OwnList)
         {
             var tabSummary = await Counts.GetSummaryAsync(branchId);
-            summary = mine == generation ? tabSummary.Value : summary;
+            if (mine == generation)
+            {
+                summary = tabSummary.Value;
+                starter.LocksEntry = summary?.LocksEntry ?? true;
+            }
+
             loading = false;
             return;
         }
@@ -271,12 +288,12 @@
     /// <summary>
     /// The live read (K12): the first page and the counts are read again under the same tab and location and replace what is
     /// shown when they are in (a failed read keeps it); once "Daha fazla" brought more, the bar offers Yenile instead.
-    /// Sayılmamış raflar reads its own list. A load or "Daha fazla" in flight is never dropped: the read waits for it (review
+    /// Sayılmamış raflar and Görevler read their own lists. A load or "Daha fazla" in flight is never dropped: the read waits for it (review
     /// 17 platform I-1).
     /// </summary>
     private async Task ReloadSilentlyAsync()
     {
-        var step = tab == CountTab.Uncounted ? LiveReloadStep.ShowBar : reload.Next(loading, items.Count);
+        var step = OwnList ? LiveReloadStep.ShowBar : reload.Next(loading, items.Count);
         if (step == LiveReloadStep.Later)
         {
             return;
@@ -290,7 +307,7 @@
             if (mine == generation && counted.Succeeded)
             {
                 summary = counted.Value;
-                listChanged = tab != CountTab.Uncounted;
+                listChanged = !OwnList;
                 StateHasChanged();
             }
 
@@ -350,31 +367,29 @@
 
     private async Task StartAsync()
     {
-        if (busy || startBin is not { } bin || Operable is not { } here)
+        if (startBin is { } bin && Operable is { } here)
         {
-            return;
-        }
-
-        busy = true;
-        var (started, refused) = await starter.AskAndStartAsync(here.BranchId, bin.Id, bin.Code);
-        busy = false;
-        error = refused;
-        if (started is not null)
-        {
-            Navigation.NavigateTo($"/sayim/{started.Header.Id}");
+            await StartAtAsync(here.BranchId, bin.Id, bin.Code);
         }
     }
 
-    /// <summary>A shelf tapped in Sayılmamış raflar: the start question, then the counting screen.</summary>
-    private async Task StartShelfAsync(UncountedBin shelf)
+    /// <summary>A shelf tapped in Sayılmamış raflar.</summary>
+    private Task StartShelfAsync(UncountedBin shelf) =>
+        Operable is { } here ? StartAtAsync(here.BranchId, shelf.BinId, shelf.Code) : Task.CompletedTask;
+
+    /// <summary>"Sayıma başla" of a task (T2-05): at the shelf's own location, also while every location is shown.</summary>
+    private Task StartTaskAsync(CountTaskItem task) => StartAtAsync(task.BranchId, task.BinId, task.BinCode);
+
+    /// <summary>The start question, then the counting screen.</summary>
+    private async Task StartAtAsync(Guid branch, Guid binId, string binCode)
     {
-        if (busy || Operable is not { } here)
+        if (busy)
         {
             return;
         }
 
         busy = true;
-        var (started, refused) = await starter.AskAndStartAsync(here.BranchId, shelf.BinId, shelf.Code);
+        var (started, refused) = await starter.AskAndStartAsync(branch, binId, binCode);
         busy = false;
         error = refused;
         if (started is not null)
