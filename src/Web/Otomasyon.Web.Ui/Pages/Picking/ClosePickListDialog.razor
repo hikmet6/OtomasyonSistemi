@@ -5,7 +5,7 @@
 <MudDialog>
     <DialogContent>
         <MudText Typo="Typo.body2" Class="mb-2">
-            Toplanan mal Gidecekler'de kalır. @List.Lines.Count(l => l.Remaining > 0) satırda kalan mal rafta, siparişe tahsisli kalır; yeni bir listeyle toplanabilir.
+            @PickingTexts.CloseHint(List)
         </MudText>
         <MudTextField T="string" @bind-Value="reason" Label="Gerekçe" Required="true" MaxLength="500" Lines="2" AutoFocus="true"
                       Variant="Variant.Outlined" Margin="Margin.Dense"

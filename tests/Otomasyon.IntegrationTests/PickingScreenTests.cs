@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Pages.Picking;
@@ -25,6 +26,15 @@ public sealed class PickingScreenTests
     private static PickListLineInfo Line(string? bin, decimal remaining, decimal onSuggested, params PickPlace[] current) => new(
         Guid.NewGuid(), 1, Product, "RLM-1", "6205 ZZ", "SKF", Guid.NewGuid(), "Adet", Boxed, "Kutulu", bin is null ? null : Guid.NewGuid(), new DateOnly(2026, 11, 2), null,
         bin is null ? null : Guid.NewGuid(), bin, bin, 10, 10 - remaining, remaining, onSuggested, current, []);
+
+    /// <summary>The same list, opened for a transfer.</summary>
+    private static PickListDetail OfTransfer(PickListDetail list) => list with
+    {
+        Header = list.Header with
+        {
+            SourceDocument = new DocumentRef(DocumentKind.Transfer, OrderId), SourceCode = "TR-000042", PartyName = "→ MAĞAZA", DeliveryDate = null, Priority = OrderPriority.Normal, TargetBranchId = Guid.NewGuid(),
+        },
+    };
 
     private static PickPlace Place(string bin, decimal take) => new(Guid.NewGuid(), bin, Guid.NewGuid(), new DateOnly(2026, 11, 5), null, Boxed, "Kutulu", take, take + 1);
 
@@ -102,6 +112,19 @@ public sealed class PickingScreenTests
         var walk = PickingScreen.Walk([Line(null, 1, 0), Line("AA10", 1, 5), Line("AA01", 5, 0, Place("AA9", 2), Place("AB01", 3))]);
 
         Assert.Equal(["AA9", "AA10", "AB01", null], walk.Select(s => s.BinCode));
+    }
+
+    /// <summary>B-2: "Sıradaki" is the first open row of the list, whatever the products of the shelf are called.</summary>
+    [Fact]
+    public void On_one_shelf_the_walk_follows_the_rows_of_the_list()
+    {
+        var walk = PickingScreen.Walk(
+        [
+            Line("AA04", 0, 9) with { LineNo = 1, InternalCode = "RLM-5" }, Line("AA04", 3, 9) with { LineNo = 2, InternalCode = "RLM-9" },
+            Line("AA04", 1, 9) with { LineNo = 3, InternalCode = "RLM-1" }, Line("AA04", 1, 9) with { LineNo = 4, InternalCode = "RLM-7" },
+        ]);
+
+        Assert.Equal([2, 3, 4], walk.Select(s => s.Line.LineNo));
     }
 
     [Fact]
@@ -220,6 +243,55 @@ public sealed class PickingScreenTests
             html[html.IndexOf("<thead>", StringComparison.Ordinal)..html.IndexOf("</thead>", StringComparison.Ordinal)], StringComparison.Ordinal);
     }
 
+    /// <summary>B-3: a transfer has no customer and no delivery date, so its sheet says neither.</summary>
+    [Fact]
+    public async Task The_a4_sheet_of_a_transfer_says_where_the_goods_go_and_no_delivery_date()
+    {
+        var detail = OfTransfer(Detail(Line("AA10", 4, 9)));
+        await using var screen = ComponentRenderer.Create(services =>
+            services.AddSingleton(Fake.Of<IPickingClient>((_, _) => Task.FromResult<object>(ApiResult<PickListDetail>.Success(detail)))));
+
+        var html = await screen.HtmlAsync(await screen.ShowAsync<PickListPrintPage>(new() { [nameof(PickListPrintPage.Id)] = ListId }));
+
+        Assert.Contains("<div>Transfer: <b>TR-000042 → MAĞAZA</b></div>", html, StringComparison.Ordinal);
+        Assert.All(["Müşteri", "Sipariş", "Teslim tarihi"], text => Assert.DoesNotContain(text, html, StringComparison.Ordinal));
+    }
+
+    /// <summary>P-7, P-8: what a list says when it is closed names the document it was opened for; goods of a transfer are not allocated.</summary>
+    [Fact]
+    public void A_list_speaks_of_the_document_it_was_opened_for()
+    {
+        var order = Detail(Line("AA10", 4, 9), Line("AA11", 0, 9));
+        var transfer = OfTransfer(order);
+        static string Closed(PickListDetail list, PickCloseKind kind) => PickingTexts.ClosedNotice(list.Header with { CloseKind = kind });
+
+        Assert.Equal("Toplanan mal Gidecekler'de kalır. 1 satırda kalan mal rafta, siparişe tahsisli kalır; yeni bir listeyle toplanabilir.", PickingTexts.CloseHint(order));
+        Assert.Equal("Toplanan mal Gidecekler'de kalır. 1 satırda kalan mal rafta kalır; yeni bir listeyle toplanabilir.", PickingTexts.CloseHint(transfer));
+        Assert.Equal("Liste tamamlandı; mal Gidecekler'de teslim bekliyor.", Closed(order, PickCloseKind.Completed));
+        Assert.Equal("Liste tamamlandı; mal Gidecekler'de aracı bekliyor.", Closed(transfer, PickCloseKind.Completed));
+        Assert.Equal("Liste kapandı: siparişin alacağı mal kalmadı.", Closed(order, PickCloseKind.SourceDone));
+        Assert.Equal("Liste kapandı: transferin alacağı mal kalmadı.", Closed(transfer, PickCloseKind.SourceDone));
+        Assert.Equal(("Liste kapatıldı.", "Liste kapatıldı."), (Closed(order, PickCloseKind.Manual), Closed(transfer, PickCloseKind.Manual)));
+    }
+
+    /// <summary>P-9: the box takes the number of a transfer as well.</summary>
+    [Fact]
+    public async Task The_page_of_the_lists_says_that_it_finds_the_lists_of_transfers_too()
+    {
+        await using var screen = ComponentRenderer.CreateFor([PickListPermissions.View], services =>
+        {
+            services.AddSingleton(Fake.Of<IPickingClient>((_, _) => Task.FromResult<object>(ApiResult<PickListPage>.Success(new PickListPage(0, [])))));
+            services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BinBranchSummary>>.Success([]))));
+            services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<Otomasyon.Modules.Identity.Contracts.CurrentDeviceResponse>.Failed(["Cihaz yok."]))));
+            services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
+        });
+
+        var html = await screen.HtmlAsync(await screen.ShowAsync<PickListsPage>([]));
+
+        Assert.All(["Liste, sipariş ya da transfer no", "TL-, MS- ya da TR-", "Liste, siparişin ya da transferin ekranından açılır."], text => Assert.Contains(text, html, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task The_line_list_says_when_the_suggestion_changed_and_what_was_taken_from_where()
     {
@@ -256,6 +328,13 @@ public sealed class PickingScreenTests
         var picker = await PageAsync(detail);
         Assert.All(["TL-000007", "MS-000042", "Sıradaki: AA10", "Alınan raf", "Toplananları gir", "Listeyi kapat", "/toplama/" + ListId + "/yazdir", "Öneri değişti"],
             text => Assert.Contains(text, picker, StringComparison.Ordinal));
+        Assert.Contains("Teslim tarihi", picker, StringComparison.Ordinal);
+
+        // B-3: a transfer never has a delivery date. B-4: what stands at the top of the page is 44 px high, for gloves.
+        var transfer = await PageAsync(OfTransfer(detail));
+        Assert.Contains("TR-000042", transfer, StringComparison.Ordinal);
+        Assert.DoesNotContain("Teslim tarihi", transfer, StringComparison.Ordinal);
+        Assert.All(["Toplama Listeleri", "Yazdır", "Toplananları gir", "Listeyi kapat"], text => Assert.Matches($"<(a|button)[^>]*touch-target[^>]*>(<[^>]*>|\\s)*(<svg.*?</svg>)?(<[^>]*>|\\s)*{text}", picker));
 
         var reader = await PageAsync(detail with { CanPick = false });
         Assert.All(["Alınan raf", "Toplananları gir", "Listeyi kapat", ">Bulunamadı<"], text => Assert.DoesNotContain(text, reader, StringComparison.Ordinal));

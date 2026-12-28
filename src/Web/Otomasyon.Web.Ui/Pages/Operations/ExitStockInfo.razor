@@ -1,7 +1,7 @@
 @* What a chosen product has at the form's location (issue 11, Stok Çıkış): Satılabilir with what is allocated to orders
    (T2-03) and the condition split of the goods themselves, or "Bu
    lokasyonda stok yok"; with nothing to sell here, all of it allocated too, the other locations that have it (a move
-   between locations is a Transfer, T2). *@
+   between locations is a Transfer, T2-06). *@
 @if (Line.Product is { } product && Line.Levels is { } levels && Session.Branch is { } branch)
 {
     var here = levels.Branches.FirstOrDefault(b => b.BranchId == branch.BranchId);
@@ -22,7 +22,7 @@
     @foreach (var other in OperationTexts.OtherLocations(levels, branch.BranchId))
     {
         <MudText Typo="Typo.caption" Class="d-block">
-            @Session.BranchName(other.BranchId) lokasyonunda @SearchNames.Number(other.Available) @product.BaseUnitName var (lokasyonlar arası taşıma Transfer ile; sonraki sürümde)
+            @OperationTexts.StockThere(Session.BranchName(other.BranchId), other.Available, product.BaseUnitName)
         </MudText>
     }
 }

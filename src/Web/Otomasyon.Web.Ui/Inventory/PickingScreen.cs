@@ -127,12 +127,15 @@ public static class PickingScreen
             : stops;
     }
 
-    /// <summary>All stops in the order one walks: by shelf code in its natural order, then product; without a shelf last.</summary>
+    /// <summary>
+    /// All stops in the order one walks: by the code of the shelf the goods are on now, in its natural order, and on one shelf as
+    /// the list shows its rows; without a shelf last.
+    /// </summary>
     public static IReadOnlyList<PickStop> Walk(IEnumerable<PickListLineInfo> lines) =>
         [.. lines.SelectMany(StopsOf)
             .OrderBy(s => s.BinCode is null)
             .ThenBy(s => s.BinCode is { } code ? NaturalCode.SortKey(code) : string.Empty, StringComparer.Ordinal)
-            .ThenBy(s => s.Line.InternalCode, StringComparer.Ordinal)
+
             .ThenBy(s => s.Line.LineNo)];
 
     /// <summary>

@@ -8,7 +8,7 @@
 @implements IDisposable
 
 @* Toplama Listeleri (T2-04, K21): the lists of the locations one sees, as Liste (a row per list) or Ayrıntılı Liste (a row
-   per line); filtered by location, state and number (the list's or its order's). A list is opened from its order. *@
+   per line); filtered by location, state and number (the list's or its document's). A list is opened from its order or transfer. *@
 <PageTitle>@PickingTexts.Title</PageTitle>
 
 <AuthorizeView Context="auth">
@@ -30,7 +30,7 @@
             </MudSelect>
         </MudItem>
         <MudItem xs="12" sm="4">
-            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Liste ya da sipariş no" Placeholder="TL- ya da MS-" Clearable="true"
+            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Liste, sipariş ya da transfer no" Placeholder="TL-, MS- ya da TR-" Clearable="true"
                           Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
         </MudItem>
     </MudGrid>
@@ -117,7 +117,7 @@
                 <MudTd DataLabel="Açılış"><div class="cell-value">@OperationTexts.Time(context.CreatedAt) @context.CreatedByName</div></MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <MudText>Bu süzgece uyan toplama listesi yok. Liste, siparişin ekranından açılır.</MudText>
+                <MudText>Bu süzgece uyan toplama listesi yok. Liste, siparişin ya da transferin ekranından açılır.</MudText>
             </NoRecordsContent>
         </MudTable>
         <MudText Typo="Typo.caption">Miktarlar satırların kendi birimleriyle toplanır; birimler karışık olabilir.</MudText>

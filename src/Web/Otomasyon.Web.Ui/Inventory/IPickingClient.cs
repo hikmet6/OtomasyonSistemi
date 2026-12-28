@@ -97,13 +97,20 @@ public static class PickingTexts
         _ => "sayıldı",
     };
 
+    /// <summary>What "Listeyi kapat" says of the goods: what is left of an order stays allocated to it, a transfer allocates nothing.</summary>
+    public static string CloseHint(PickListDetail list) =>
+        $"Toplanan mal Gidecekler'de kalır. {list.Lines.Count(l => l.Remaining > 0)} satırda kalan mal rafta{(IsTransfers(list.Header) ? string.Empty : ", siparişe tahsisli")} kalır; yeni bir listeyle toplanabilir.";
+
     /// <summary>What a list that has just closed says.</summary>
-    public static string ClosedNotice(PickCloseKind? kind) => kind switch
+    public static string ClosedNotice(PickListItem list) => list.CloseKind switch
     {
-        PickCloseKind.Completed => "Liste tamamlandı; mal Gidecekler'de teslim bekliyor.",
-        PickCloseKind.SourceDone => "Liste kapandı: siparişin alacağı mal kalmadı.",
+        PickCloseKind.Completed => $"Liste tamamlandı; mal Gidecekler'de {(IsTransfers(list) ? "aracı" : "teslim")} bekliyor.",
+        PickCloseKind.SourceDone => $"Liste kapandı: {(IsTransfers(list) ? "transferin" : "siparişin")} alacağı mal kalmadı.",
         _ => "Liste kapatıldı.",
     };
+
+    /// <summary>The list was opened for a transfer, not for an order: only then the goods go to another location.</summary>
+    public static bool IsTransfers(PickListItem list) => list.TargetBranchId is not null;
 }
 
 /// <summary>

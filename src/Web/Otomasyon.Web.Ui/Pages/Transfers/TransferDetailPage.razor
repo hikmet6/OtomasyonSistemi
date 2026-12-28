@@ -13,7 +13,7 @@
    Each step has its own window, which keeps a request whose answer was lost (TransferStepDialog). *@
 <PageTitle>Transfer @detail?.Header.Code</PageTitle>
 
-<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/transferler" Class="mb-2">@TransferTexts.Title</MudButton>
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/transferler" Class="mb-2 touch-target">@TransferTexts.Title</MudButton>
 
 @if (error is not null)
 {
@@ -54,7 +54,7 @@
     <MudPaper Outlined="true" Class="pa-3 mb-3">
         <MudGrid Spacing="2">
             <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Gönderen</MudText><MudText><b>@header.SourceBranchCode</b></MudText></MudItem>
-            <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Alan</MudText><MudText><b>@header.TargetBranchCode</b></MudText></MudItem>
+            <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Teslim alan</MudText><MudText><b>@header.TargetBranchCode</b></MudText></MudItem>
             <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">Açılış</MudText><MudText>@OperationTexts.Time(header.CreatedAt) @header.CreatedByName</MudText></MudItem>
             @if (header.DispatchedAt is { } left)
             {

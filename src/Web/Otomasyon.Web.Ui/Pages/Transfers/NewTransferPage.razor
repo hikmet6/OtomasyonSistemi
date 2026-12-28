@@ -12,7 +12,7 @@
    changed. *@
 <PageTitle>Yeni Transfer</PageTitle>
 
-<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/transferler" Class="mb-2">@TransferTexts.Title</MudButton>
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/transferler" Class="mb-2 touch-target">@TransferTexts.Title</MudButton>
 <MudText Typo="Typo.h4" Class="mb-3">Yeni Transfer</MudText>
 
 @if (error is not null)
@@ -31,7 +31,7 @@
         </MudSelect>
     </MudItem>
     <MudItem xs="12" sm="6">
-        <MudSelect T="Guid?" ShrinkLabel="true" @bind-Value="targetId" Label="Alan lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+        <MudSelect T="Guid?" ShrinkLabel="true" @bind-Value="targetId" Label="Teslim alan lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
                    AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" Error="@(FieldError("targetBranchId") is not null)" ErrorText="@FieldError("targetBranchId")">
             @foreach (var branch in places.Where(b => b.Id != sourceId))
             {

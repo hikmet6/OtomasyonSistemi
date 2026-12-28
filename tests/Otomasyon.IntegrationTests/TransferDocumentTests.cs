@@ -74,7 +74,7 @@ public sealed class TransferDocumentTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal("idempotencyKey", (await RefusedAsync(good with { IdempotencyKey = " " })).Item1);
         Assert.Equal("sourceBranchId", (await RefusedAsync(good with { SourceBranchId = Guid.Empty })).Item1);
         Assert.Equal(("sourceBranchId", "Lokasyon bulunamadı."), await RefusedAsync(good with { SourceBranchId = Guid.NewGuid() }));
-        Assert.Equal("targetBranchId", (await RefusedAsync(good with { TargetBranchId = Guid.Empty })).Item1);
+        Assert.Equal(("targetBranchId", "Teslim alan lokasyonu seçin."), await RefusedAsync(good with { TargetBranchId = Guid.Empty }));
         Assert.Equal(("targetBranchId", "Lokasyon bulunamadı."), await RefusedAsync(good with { TargetBranchId = Guid.NewGuid() }));
         Assert.Equal(("targetBranchId", TransferService.SameBranchMessage), await RefusedAsync(good with { TargetBranchId = good.SourceBranchId }));
         Assert.Equal("note", (await RefusedAsync(good with { Note = new string('n', TransferLimits.NoteLength + 1) })).Item1);

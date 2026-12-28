@@ -13,9 +13,16 @@
     {
         <h1>Toplama listesi @header.Code</h1>
         <div class="a4-facts">
-            <div>@(header.TargetBranchId is null ? "Sipariş" : "Transfer"): <b>@header.SourceCode</b></div>
-            <div>Müşteri: <b>@header.PartyName</b></div>
-            <div>Teslim tarihi: <b>@OperationTexts.Date(header.DeliveryDate)</b></div>
+            @if (PickingTexts.IsTransfers(header))
+            {
+                <div>Transfer: <b>@header.SourceCode @header.PartyName</b></div>
+            }
+            else
+            {
+                <div>Sipariş: <b>@header.SourceCode</b></div>
+                <div>Müşteri: <b>@header.PartyName</b></div>
+                <div>Teslim tarihi: <b>@OperationTexts.Date(header.DeliveryDate)</b></div>
+            }
             <div>Öncelik: <b>@OrderTexts.PriorityName(header.Priority)</b></div>
             <div>Lokasyon: @header.BranchCode</div>
             <div>Açılış: @OperationTexts.Time(header.CreatedAt) @header.CreatedByName</div>

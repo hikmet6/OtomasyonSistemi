@@ -127,6 +127,10 @@ public static partial class OperationTexts
     public static IEnumerable<BranchStockLevels> OtherLocations(ProductStockLevels levels, Guid here) =>
         levels.Branches.Any(b => b.BranchId == here && b.Available > 0) ? [] : levels.Branches.Where(b => b.BranchId != here && b.Available > 0);
 
+    /// <summary>What another location has of the product, and how it is brought here.</summary>
+    public static string StockThere(string branchName, decimal available, string unit) =>
+        $"{branchName} lokasyonunda {SearchNames.Number(available)} {unit} var (buraya getirmek için: Transferler sayfası)";
+
     /// <summary>The first message of a line field (<c>lines[0].toBinId</c>).</summary>
     public static string? LineError(ApiResult? result, int line, string field) => FieldError(result, $"lines[{line}].{field}");
 

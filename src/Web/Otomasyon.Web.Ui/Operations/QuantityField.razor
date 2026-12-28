@@ -8,7 +8,7 @@
     @if (Form is { Units.Count: > 0 } form)
     {
         <MudSelect T="Guid?" ShrinkLabel="true" Value="UnitId" ValueChanged="UnitIdChanged" Label="Birim" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   Disabled="Disabled" Class="op-quantity-unit">
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Disabled" Class="op-quantity-unit">
             <MudSelectItem T="Guid?" Value="@((Guid?)null)">@form.BaseUnitName</MudSelectItem>
             @foreach (var unit in form.Units)
             {

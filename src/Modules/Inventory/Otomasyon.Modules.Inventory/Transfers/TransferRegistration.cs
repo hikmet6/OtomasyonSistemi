@@ -17,7 +17,7 @@ internal static class TransferRegistration
             "Transfer açar, iptal eder, toplanan malı rafa geri alır ve aracı yola çıkarır (gönderen lokasyonda İşlem erişimiyle)",
             [StartingRoles.BranchManager, StartingRoles.Warehouse]);
         Define(services, TransferPermissions.Receive, "Teslim al",
-            "Gelen transferin malını teslim alır (alan lokasyonda İşlem erişimiyle)",
+            "Gelen transferin malını teslim alır (teslim alan lokasyonda İşlem erişimiyle)",
             [StartingRoles.BranchManager, StartingRoles.Warehouse, StartingRoles.Sales]);
         return services;
     }

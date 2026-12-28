@@ -15,7 +15,7 @@
    "Bulunamadı" (T2-05, K10) sends a shelf to the count list; it moves no stock and leaves what is typed for another line. *@
 <PageTitle>Toplama @detail?.Header.Code</PageTitle>
 
-<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/toplama" Class="mb-2">@PickingTexts.Title</MudButton>
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/toplama" Class="mb-2 touch-target">@PickingTexts.Title</MudButton>
 
 @if (error is not null)
 {
@@ -39,20 +39,20 @@
             <MudChip T="string" Size="Size.Small" Color="Color.Warning">@OrderTexts.PriorityName(header.Priority)</MudChip>
         }
         <MudSpacer />
-        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Print" Href="@($"/toplama/{header.Id}/yazdir")">Yazdır</MudButton>
+        <MudButton Variant="Variant.Text" Class="touch-target" StartIcon="@Icons.Material.Filled.Print" Href="@($"/toplama/{header.Id}/yazdir")">Yazdır</MudButton>
         @if (MayPick)
         {
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.EditNote" Disabled="@(busy || fromPaper)" OnClick="() => fromPaper = true">Toplananları gir</MudButton>
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Close" Disabled="busy" OnClick="CloseAsync">Listeyi kapat</MudButton>
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.EditNote" Disabled="@(busy || fromPaper)" OnClick="() => fromPaper = true">Toplananları gir</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="touch-target" StartIcon="@Icons.Material.Filled.Close" Disabled="busy" OnClick="CloseAsync">Listeyi kapat</MudButton>
         }
     </MudStack>
 
     <MudPaper Outlined="true" Class="pa-3 mb-3">
         <MudGrid Spacing="2">
             <MudItem xs="12" sm="4">
-                <MudText Typo="Typo.caption">@(header.TargetBranchId is null ? "Sipariş" : "Transfer")</MudText>
+                <MudText Typo="Typo.caption">@(PickingTexts.IsTransfers(header) ? "Transfer" : "Sipariş")</MudText>
                 <MudText>
-                    @if (header.TargetBranchId is null)
+                    @if (!PickingTexts.IsTransfers(header))
                     {
                         <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)">
                             <Authorized><MudLink Href="@($"/siparisler/{header.SourceDocument.Id}")" Class="doc-code">@header.SourceCode</MudLink></Authorized>
@@ -66,7 +66,10 @@
                     · @header.PartyName
                 </MudText>
             </MudItem>
-            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Teslim tarihi</MudText><MudText>@OperationTexts.Date(header.DeliveryDate)</MudText></MudItem>
+            @if (!PickingTexts.IsTransfers(header))
+            {
+                <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Teslim tarihi</MudText><MudText>@OperationTexts.Date(header.DeliveryDate)</MudText></MudItem>
+            }
             <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@header.BranchCode</MudText></MudItem>
             <MudItem xs="6" sm="2">
                 @* Lines, not quantities: the products may be counted in different units. *@
@@ -633,7 +636,7 @@
 
         if (!list.Header.IsOpen)
         {
-            Snackbar.Add(PickingTexts.ClosedNotice(list.Header.CloseKind), Severity.Info);
+            Snackbar.Add(PickingTexts.ClosedNotice(list.Header), Severity.Info);
         }
     }
 

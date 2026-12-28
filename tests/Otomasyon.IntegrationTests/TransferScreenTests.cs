@@ -82,6 +82,25 @@ public sealed class TransferScreenTests
         Assert.DoesNotContain("Sevk fişi", await shop.HtmlAsync(), StringComparison.Ordinal); // its number is not decided yet (D-8)
     }
 
+    /// <summary>P-11, B-4: "Alan" is a place of the warehouse, so the receiving location is "Teslim alan"; the way back is 44 px high.</summary>
+    [Fact]
+    public async Task The_receiving_location_is_not_called_Alan_and_the_way_back_is_high_enough()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        var transfer = await shop.HtmlAsync();
+        Assert.Contains(">Teslim alan<", transfer, StringComparison.Ordinal);
+        Assert.DoesNotContain(">Alan<", transfer, StringComparison.Ordinal);
+        Assert.Contains("touch-target", Assert.Single(shop.Screen.Buttons(TransferTexts.Title)).Class, StringComparison.Ordinal);
+
+        await using var form = new Shop();
+        await form.ShowAsync<NewTransferPage>();
+        var html = await form.HtmlAsync();
+        Assert.Contains("Teslim alan lokasyon", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Alan lokasyon", html, StringComparison.Ordinal);
+        Assert.Contains("touch-target", Assert.Single(form.Screen.Buttons(TransferTexts.Title)).Class, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_pick_list_is_offered_only_while_none_is_open()
     {

@@ -240,7 +240,7 @@ internal sealed partial class TransferService(
 
         if (request.TargetBranchId == Guid.Empty)
         {
-            return OperationProblem.Invalid("targetBranchId", "Alan lokasyonu seçin.");
+            return OperationProblem.Invalid("targetBranchId", "Teslim alan lokasyonu seçin.");
         }
 
         if (await branches.FindAsync(request.SourceBranchId, cancellationToken) is null)
