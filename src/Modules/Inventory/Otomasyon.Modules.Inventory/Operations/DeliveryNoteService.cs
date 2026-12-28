@@ -127,9 +127,9 @@ internal sealed class DeliveryNoteService(
             return (null, OperationProblem.Invalid("source", "Tür order ya da counter olmalı."));
         }
 
-        if (filter.From > filter.To)
+        if (IstanbulDate.CheckRange(filter.From, filter.To) is { } wrongDays)
         {
-            return (null, OperationProblem.Invalid("to", "Bitiş tarihi başlangıçtan önce olamaz."));
+            return (null, wrongDays);
         }
 
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();

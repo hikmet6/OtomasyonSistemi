@@ -251,6 +251,24 @@ public sealed class DeliveryNoteTests(OtomasyonApiFactory factory) : IClassFixtu
         }
     }
 
+    /// <summary>A day no slip can have is refused on its box, as in the count reports; it used to be a server error.</summary>
+    [Theory]
+    [InlineData("from")]
+    [InlineData("to")]
+    public async Task A_date_out_of_range_is_refused_on_its_field(string field)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        foreach (var day in new[] { "0001-01-01", "1999-12-31", "2101-01-01", "9999-12-31" })
+        {
+            using var refused = await admin.GetAsync($"/api/delivery-notes?{field}={day}", Ct);
+            Assert.True(refused.StatusCode == HttpStatusCode.BadRequest, $"{field}={day}: {refused.StatusCode}");
+            Assert.Equal((field, "Tarih 01.01.2000 ile 31.12.2100 arasında olmalı."), await StockOperationTestData.FieldErrorAsync(refused));
+        }
+
+        using var edges = await admin.GetAsync("/api/delivery-notes?from=2000-01-01&to=2100-12-31", Ct);
+        Assert.Equal(HttpStatusCode.OK, edges.StatusCode);
+    }
+
     [Fact]
     public async Task Slips_need_their_permission_and_sight_of_the_location()
     {
