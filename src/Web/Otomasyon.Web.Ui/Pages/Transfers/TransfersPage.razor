@@ -8,7 +8,8 @@
 @implements IDisposable
 
 @* Transferler (T2-06): the transfers from and to the locations one sees, by location, direction (Giden, Gelen), state and
-   number. The last four states are the work of Bekleyen İşler, whose rows open the page at them (durum). *@
+   number. The last four states are the work of Bekleyen İşler, whose rows open the page at them (durum); the chosen state and
+   direction (yon) stand in the address. *@
 <PageTitle>@TransferTexts.Title</PageTitle>
 
 <AuthorizeView Context="auth">
@@ -98,6 +99,10 @@
     [SupplyParameterFromQuery(Name = "durum")]
     public string? Durum { get; set; }
 
+    /// <summary>Giden or Gelen (<see cref="TransferDirections"/>); none for both, as in the links of Bekleyen İşler.</summary>
+    [SupplyParameterFromQuery(Name = "yon")]
+    public string? Yon { get; set; }
+
     private const int PageSize = 50;
 
     private List<BinBranchSummary> branches = [];
@@ -110,7 +115,7 @@
     private bool loading = true;
     private string? error;
     private int generation;
-    private string? appliedDurum;
+    private (string? Durum, string? Yon) applied;
     private bool initialized;
     private bool listChanged;
     private readonly LiveListReload reload = new(PageSize);
@@ -123,8 +128,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        state = TransferStates.FromAddress(Durum) ?? TransferState.Open;
-        appliedDurum = Durum;
+        TakeAddress();
         live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
@@ -136,12 +140,24 @@
     /// <summary>A link to another state while the page is open (Bekleyen İşler, the bell) switches the list to it, in both directions.</summary>
     protected override async Task OnParametersSetAsync()
     {
-        if (initialized && Durum != appliedDurum)
+        if (initialized && (Durum, Yon) != applied)
         {
-            appliedDurum = Durum;
-            (state, direction) = (TransferStates.FromAddress(Durum) ?? TransferState.Open, TransferDirection.All);
+            TakeAddress();
             await LoadAsync();
         }
+    }
+
+    private void TakeAddress()
+    {
+        applied = (Durum, Yon);
+        (state, direction) = (TransferStates.FromAddress(Durum) ?? TransferState.Open, TransferDirections.FromAddress(Yon));
+    }
+
+    /// <summary>The chosen state and direction stand in the address: a reload keeps them, and a link to the last ones works again.</summary>
+    private void WriteAddress()
+    {
+        applied = (TransferStates.AddressName(state), TransferDirections.AddressName(direction));
+        Navigation.NavigateTo($"/transferler?durum={applied.Durum}{(applied.Yon is { } yon ? $"&yon={yon}" : null)}", replace: true);
     }
 
     public void Dispose() => live?.Dispose();
@@ -162,12 +178,14 @@
     private async Task DirectionChangedAsync(TransferDirection value)
     {
         direction = value;
+        WriteAddress();
         await LoadAsync();
     }
 
     private async Task StateChangedAsync(TransferState value)
     {
         state = value;
+        WriteAddress();
         await LoadAsync();
     }
 

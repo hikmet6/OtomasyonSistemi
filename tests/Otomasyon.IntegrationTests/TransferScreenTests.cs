@@ -854,6 +854,47 @@ public sealed class TransferScreenTests
         Assert.Equal("state=incoming&direction=all&skip=0&take=50", shop.Queries[^1]);
     }
 
+    /// <summary>S-3: what the chips choose stands in the address, so a reload keeps it and the same link of Bekleyen İşler works again.</summary>
+    [Fact]
+    public async Task The_chosen_state_and_direction_stand_in_the_address()
+    {
+        await using var shop = new Shop();
+        await GoAsync(Otomasyon.Web.Ui.Pending.PendingRoutes.TransfersToPick);
+        await shop.ShowAsync<TransfersPage>();
+
+        await shop.Screen.RunAsync(() => shop.Screen.Parts<MudChipSet<TransferState>>().Single().SelectedValueChanged.InvokeAsync(TransferState.OnTheWay));
+        Assert.Equal("https://localhost/transferler?durum=yolda", shop.Address);
+        await shop.Screen.RunAsync(() => shop.Screen.Parts<MudChipSet<TransferDirection>>().Single().SelectedValueChanged.InvokeAsync(TransferDirection.In));
+        Assert.Equal("https://localhost/transferler?durum=yolda&yon=gelen", shop.Address);
+        Assert.Equal(["state=topick&direction=all&skip=0&take=50", "state=ontheway&direction=all&skip=0&take=50", "state=ontheway&direction=in&skip=0&take=50"], shop.Queries);
+
+        await GoAsync(Otomasyon.Web.Ui.Pending.PendingRoutes.TransfersToPick);
+        await shop.UntilAsync(() => shop.Queries.Count == 4);
+        Assert.Equal("state=topick&direction=all&skip=0&take=50", shop.Queries[^1]);
+        await GoAsync("/transferler?durum=toplanacak&yon=giden"); // only the direction differs
+        await shop.UntilAsync(() => shop.Queries.Count == 5);
+        Assert.Equal("state=topick&direction=out&skip=0&take=50", shop.Queries[^1]);
+
+        Task GoAsync(string address) => shop.Screen.RunAsync(() =>
+        {
+            shop.Screen.Service<NavigationManager>().NavigateTo(address);
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>A reload opens the list as the address has it; an unknown word is ignored.</summary>
+    [Theory]
+    [InlineData("/transferler?durum=biten&yon=gelen", "state=closed&direction=in&skip=0&take=50")]
+    [InlineData("/transferler?yon=giden", "state=open&direction=out&skip=0&take=50")]
+    [InlineData("/transferler?durum=x&yon=y", "state=open&direction=all&skip=0&take=50")]
+    public async Task Transferler_opens_as_its_address_says(string address, string asked)
+    {
+        await using var shop = new Shop();
+        shop.Screen.Service<NavigationManager>().NavigateTo(address);
+        await shop.ShowAsync<TransfersPage>();
+        Assert.Equal([asked], shop.Queries);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

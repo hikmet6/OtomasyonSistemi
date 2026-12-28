@@ -55,6 +55,25 @@ public static class TransferStates
     public static string AddressName(TransferState state) => names.Single(n => n.Value == state).Key;
 }
 
+/// <summary>The directions as addresses name them (<c>/transferler?yon=</c>); both together have no name.</summary>
+public static class TransferDirections
+{
+    /// <summary>The direction an address names; both for none or an unknown name.</summary>
+    public static TransferDirection FromAddress(string? text) => text switch
+    {
+        "giden" => TransferDirection.Out,
+        "gelen" => TransferDirection.In,
+        _ => TransferDirection.All,
+    };
+
+    public static string? AddressName(TransferDirection direction) => direction switch
+    {
+        TransferDirection.Out => "giden",
+        TransferDirection.In => "gelen",
+        _ => null,
+    };
+}
+
 /// <summary>One page of Transferler; <see cref="Code"/> finds a transfer's number.</summary>
 public sealed record TransferQuery(
     TransferState State = TransferState.Open, TransferDirection Direction = TransferDirection.All, Guid? BranchId = null, string? Code = null, int Skip = 0, int Take = 50)
