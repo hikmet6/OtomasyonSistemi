@@ -47,12 +47,11 @@
         </MudItem>
     </MudGrid>
 
-    <MudChipSet T="PutawayState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
-                CheckMark="false" Class="mb-2">
-        <MudChip T="PutawayState" Value="PutawayState.Open" Color="Color.Primary" Class="search-facet">Açık</MudChip>
-        <MudChip T="PutawayState" Value="PutawayState.Closed" Class="search-facet">Kapalı</MudChip>
-        <MudChip T="PutawayState" Value="PutawayState.All" Class="search-facet">Tümü</MudChip>
-    </MudChipSet>
+    <FacetChips T="PutawayState" Selected="state" SelectedChanged="StateChangedAsync" Class="mb-2">
+        <FacetChip T="PutawayState" Value="PutawayState.Open">Açık</FacetChip>
+        <FacetChip T="PutawayState" Value="PutawayState.Closed">Kapalı</FacetChip>
+        <FacetChip T="PutawayState" Value="PutawayState.All">Tümü</FacetChip>
+    </FacetChips>
 
     @if (error is not null)
     {

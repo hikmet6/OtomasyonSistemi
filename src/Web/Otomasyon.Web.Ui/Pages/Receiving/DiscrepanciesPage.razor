@@ -52,12 +52,11 @@
     </MudItem>
 </MudGrid>
 
-<MudChipSet T="DiscrepancyState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
-            CheckMark="false" Class="mb-2">
-    <MudChip T="DiscrepancyState" Value="DiscrepancyState.Open" Color="Color.Error" Class="search-facet">Açık</MudChip>
-    <MudChip T="DiscrepancyState" Value="DiscrepancyState.Decided" Color="Color.Success" Class="search-facet">Karara bağlanan</MudChip>
-    <MudChip T="DiscrepancyState" Value="DiscrepancyState.All" Class="search-facet">Tümü</MudChip>
-</MudChipSet>
+<FacetChips T="DiscrepancyState" Selected="state" SelectedChanged="StateChangedAsync" Class="mb-2">
+    <FacetChip T="DiscrepancyState" Value="DiscrepancyState.Open" Color="Color.Error">Açık</FacetChip>
+    <FacetChip T="DiscrepancyState" Value="DiscrepancyState.Decided" Color="Color.Success">Karara bağlanan</FacetChip>
+    <FacetChip T="DiscrepancyState" Value="DiscrepancyState.All">Tümü</FacetChip>
+</FacetChips>
 
 @if (error is not null)
 {

@@ -55,15 +55,14 @@
         </MudItem>
     </MudGrid>
 
-    <MudChipSet T="ReceiptState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
-                CheckMark="false" Class="mb-2">
-        <MudChip T="ReceiptState" Value="ReceiptState.Open" Color="Color.Primary" Class="search-facet">Açık</MudChip>
-        <MudChip T="ReceiptState" Value="ReceiptState.Awaiting" Color="Color.Warning" Class="search-facet">Kontrol bekleyen@(summary is { } s1 ? $" ({s1.AwaitingControl})" : string.Empty)</MudChip>
-        <MudChip T="ReceiptState" Value="ReceiptState.Discrepancy" Color="Color.Error" Class="search-facet">Uyuşmazlıklı</MudChip>
-        <MudChip T="ReceiptState" Value="ReceiptState.Closed" Class="search-facet">Kapanan</MudChip>
-        <MudChip T="ReceiptState" Value="ReceiptState.Cancelled" Class="search-facet">İptal</MudChip>
-        <MudChip T="ReceiptState" Value="ReceiptState.All" Class="search-facet">Tümü</MudChip>
-    </MudChipSet>
+    <FacetChips T="ReceiptState" Selected="state" SelectedChanged="StateChangedAsync" Class="mb-2">
+        <FacetChip T="ReceiptState" Value="ReceiptState.Open">Açık</FacetChip>
+        <FacetChip T="ReceiptState" Value="ReceiptState.Awaiting" Color="Color.Warning">Kontrol bekleyen@(summary is { } s1 ? $" ({s1.AwaitingControl})" : string.Empty)</FacetChip>
+        <FacetChip T="ReceiptState" Value="ReceiptState.Discrepancy" Color="Color.Error">Uyuşmazlıklı</FacetChip>
+        <FacetChip T="ReceiptState" Value="ReceiptState.Closed">Kapanan</FacetChip>
+        <FacetChip T="ReceiptState" Value="ReceiptState.Cancelled">İptal</FacetChip>
+        <FacetChip T="ReceiptState" Value="ReceiptState.All">Tümü</FacetChip>
+    </FacetChips>
 
     @if (error is not null)
     {

@@ -35,12 +35,11 @@
         </MudItem>
     </MudGrid>
 
-    <MudChipSet T="PickListState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
-                CheckMark="false" Class="mb-2">
-        <MudChip T="PickListState" Value="PickListState.Open" Color="Color.Primary" Class="search-facet">Açık</MudChip>
-        <MudChip T="PickListState" Value="PickListState.Closed" Class="search-facet">Kapalı</MudChip>
-        <MudChip T="PickListState" Value="PickListState.All" Class="search-facet">Tümü</MudChip>
-    </MudChipSet>
+    <FacetChips T="PickListState" Selected="state" SelectedChanged="StateChangedAsync" Class="mb-2">
+        <FacetChip T="PickListState" Value="PickListState.Open">Açık</FacetChip>
+        <FacetChip T="PickListState" Value="PickListState.Closed">Kapalı</FacetChip>
+        <FacetChip T="PickListState" Value="PickListState.All">Tümü</FacetChip>
+    </FacetChips>
 
     @if (error is not null)
     {

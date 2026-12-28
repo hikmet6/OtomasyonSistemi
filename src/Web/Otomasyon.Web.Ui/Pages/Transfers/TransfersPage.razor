@@ -38,20 +38,18 @@
         </MudItem>
     </MudGrid>
 
-    <MudChipSet T="TransferDirection" SelectedValue="direction" SelectedValueChanged="DirectionChangedAsync" SelectionMode="SelectionMode.SingleSelection"
-                CheckMark="false">
-        <MudChip T="TransferDirection" Value="TransferDirection.All" Color="Color.Primary" Class="search-facet">Giden ve gelen</MudChip>
-        <MudChip T="TransferDirection" Value="TransferDirection.Out" Class="search-facet">Giden</MudChip>
-        <MudChip T="TransferDirection" Value="TransferDirection.In" Class="search-facet">Gelen</MudChip>
-    </MudChipSet>
-    <MudChipSet T="TransferState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
-                CheckMark="false" Class="mb-2">
-        <MudChip T="TransferState" Value="TransferState.Open" Color="Color.Primary" Class="search-facet">Açık</MudChip>
-        <MudChip T="TransferState" Value="TransferState.Preparing" Class="search-facet">Hazırlanıyor</MudChip>
-        <MudChip T="TransferState" Value="TransferState.OnTheWay" Class="search-facet">Yolda</MudChip>
-        <MudChip T="TransferState" Value="TransferState.Closed" Class="search-facet">Biten</MudChip>
-        <MudChip T="TransferState" Value="TransferState.All" Class="search-facet">Tümü</MudChip>
-    </MudChipSet>
+    <FacetChips T="TransferDirection" Selected="direction" SelectedChanged="DirectionChangedAsync">
+        <FacetChip T="TransferDirection" Value="TransferDirection.All">Giden ve gelen</FacetChip>
+        <FacetChip T="TransferDirection" Value="TransferDirection.Out">Giden</FacetChip>
+        <FacetChip T="TransferDirection" Value="TransferDirection.In">Gelen</FacetChip>
+    </FacetChips>
+    <FacetChips T="TransferState" Selected="state" SelectedChanged="StateChangedAsync" Class="mb-2">
+        <FacetChip T="TransferState" Value="TransferState.Open">Açık</FacetChip>
+        <FacetChip T="TransferState" Value="TransferState.Preparing">Hazırlanıyor</FacetChip>
+        <FacetChip T="TransferState" Value="TransferState.OnTheWay">Yolda</FacetChip>
+        <FacetChip T="TransferState" Value="TransferState.Closed">Biten</FacetChip>
+        <FacetChip T="TransferState" Value="TransferState.All">Tümü</FacetChip>
+    </FacetChips>
 
     @if (error is not null)
     {

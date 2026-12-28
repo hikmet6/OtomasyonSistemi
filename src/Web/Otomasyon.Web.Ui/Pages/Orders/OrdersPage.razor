@@ -62,16 +62,15 @@
         </MudItem>
     </MudGrid>
 
-    <MudChipSet T="OrderState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
-                CheckMark="false" Class="mb-2">
-        <MudChip T="OrderState" Value="OrderState.Open" Color="Color.Primary" Class="search-facet">Açık@(summary is { } s1 ? $" ({s1.Open})" : string.Empty)</MudChip>
-        <MudChip T="OrderState" Value="OrderState.Expired" Color="OrderScreen.CounterColor(summary?.Expired, Color.Error)" Class="search-facet">Süresi dolan ayırma@(summary is { } s2 ? $" ({s2.Expired})" : string.Empty)</MudChip>
-        <MudChip T="OrderState" Value="OrderState.Overdue" Color="OrderScreen.CounterColor(summary?.DeliveryOverdue, Color.Error)" Class="search-facet">Teslimi geciken@(summary is { } s3 ? $" ({s3.DeliveryOverdue})" : string.Empty)</MudChip>
-        <MudChip T="OrderState" Value="OrderState.Arrived" Color="OrderScreen.CounterColor(summary?.ArrivedWaiting, Color.Info)" Class="search-facet">Mal geldi@(summary is { } s4 ? $" ({s4.ArrivedWaiting})" : string.Empty)</MudChip>
-        <MudChip T="OrderState" Value="OrderState.ToPick" Color="OrderScreen.CounterColor(summary?.ToPick, Color.Info)" Class="search-facet">Toplanacak@(summary is { } s5 ? $" ({s5.ToPick})" : string.Empty)</MudChip>
-        <MudChip T="OrderState" Value="OrderState.Closed" Class="search-facet">Kapalı</MudChip>
-        <MudChip T="OrderState" Value="OrderState.All" Class="search-facet">Tümü</MudChip>
-    </MudChipSet>
+    <FacetChips T="OrderState" Selected="state" SelectedChanged="StateChangedAsync" Class="mb-2">
+        <FacetChip T="OrderState" Value="OrderState.Open">Açık@(summary is { } s1 ? $" ({s1.Open})" : string.Empty)</FacetChip>
+        <FacetChip T="OrderState" Value="OrderState.Expired" Color="OrderScreen.CounterColor(summary?.Expired, Color.Error)">Süresi dolan ayırma@(summary is { } s2 ? $" ({s2.Expired})" : string.Empty)</FacetChip>
+        <FacetChip T="OrderState" Value="OrderState.Overdue" Color="OrderScreen.CounterColor(summary?.DeliveryOverdue, Color.Error)">Teslimi geciken@(summary is { } s3 ? $" ({s3.DeliveryOverdue})" : string.Empty)</FacetChip>
+        <FacetChip T="OrderState" Value="OrderState.Arrived" Color="OrderScreen.CounterColor(summary?.ArrivedWaiting, Color.Info)">Mal geldi@(summary is { } s4 ? $" ({s4.ArrivedWaiting})" : string.Empty)</FacetChip>
+        <FacetChip T="OrderState" Value="OrderState.ToPick" Color="OrderScreen.CounterColor(summary?.ToPick, Color.Info)">Toplanacak@(summary is { } s5 ? $" ({s5.ToPick})" : string.Empty)</FacetChip>
+        <FacetChip T="OrderState" Value="OrderState.Closed">Kapalı</FacetChip>
+        <FacetChip T="OrderState" Value="OrderState.All">Tümü</FacetChip>
+    </FacetChips>
 
     @if (error is not null)
     {

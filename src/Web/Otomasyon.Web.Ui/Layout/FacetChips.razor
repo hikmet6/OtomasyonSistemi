@@ -1,0 +1,24 @@
+@typeparam T
+
+@* The chips that filter a list, or choose one of a few things (T2-06, B-1): the chosen one is filled in the main colour, every
+   other one only has an outline, in its attention colour when it has one. The library alone fills the others and leaves the
+   chosen one pale, which reads the other way round, so every single choice of chips is drawn here. *@
+<MudChipSet T="T" SelectedValue="Selected" SelectedValueChanged="SelectedChanged" SelectionMode="SelectionMode.SingleSelection" CheckMark="false" Class="@Class">
+    <CascadingValue Value="this">
+        @ChildContent
+    </CascadingValue>
+</MudChipSet>
+
+@code {
+    [Parameter]
+    public T? Selected { get; set; }
+
+    [Parameter]
+    public EventCallback<T?> SelectedChanged { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

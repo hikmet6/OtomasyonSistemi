@@ -43,12 +43,11 @@
     </MudItem>
 </MudGrid>
 
-<MudChipSet T="DeliveryNoteSource" SelectedValue="source" SelectedValueChanged="SourceChangedAsync" SelectionMode="SelectionMode.SingleSelection"
-            CheckMark="false" Class="mb-2">
-    <MudChip T="DeliveryNoteSource" Value="DeliveryNoteSource.All" Color="Color.Primary" Class="search-facet">Tümü</MudChip>
-    <MudChip T="DeliveryNoteSource" Value="DeliveryNoteSource.Order" Class="search-facet">@DeliveryNoteTexts.OfOrder</MudChip>
-    <MudChip T="DeliveryNoteSource" Value="DeliveryNoteSource.Counter" Class="search-facet">@DeliveryNoteTexts.Counter</MudChip>
-</MudChipSet>
+<FacetChips T="DeliveryNoteSource" Selected="source" SelectedChanged="SourceChangedAsync" Class="mb-2">
+    <FacetChip T="DeliveryNoteSource" Value="DeliveryNoteSource.All">Tümü</FacetChip>
+    <FacetChip T="DeliveryNoteSource" Value="DeliveryNoteSource.Order">@DeliveryNoteTexts.OfOrder</FacetChip>
+    <FacetChip T="DeliveryNoteSource" Value="DeliveryNoteSource.Counter">@DeliveryNoteTexts.Counter</FacetChip>
+</FacetChips>
 
 @if (error is not null)
 {

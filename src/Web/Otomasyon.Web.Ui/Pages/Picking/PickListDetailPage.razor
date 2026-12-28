@@ -104,13 +104,12 @@
             <ProductPicker @key="productTurn" Value="product" ValueChanged="ProductChosen" BranchId="header.BranchId" Error="@productError" Disabled="busy" />
             @if (candidates.Count > 1)
             {
-                <MudChipSet T="Guid" SelectedValue="current?.Id ?? Guid.Empty" SelectedValueChanged="LineChosen" SelectionMode="SelectionMode.SingleSelection"
-                            Variant="Variant.Outlined" SelectedColor="Color.Primary" CheckMark="true" Class="mt-1 pick-choices">
+                <FacetChips T="Guid" Selected="current?.Id ?? Guid.Empty" SelectedChanged="LineChosen" Class="mt-1">
                     @foreach (var line in candidates)
                     {
-                        <MudChip T="Guid" Value="line.Id">@PickingTexts.PlaceName(line.SuggestedBinCode) · @line.ConditionName · kalan @SearchNames.Number(line.Remaining)</MudChip>
+                        <FacetChip T="Guid" Value="line.Id">@PickingTexts.PlaceName(line.SuggestedBinCode) · @line.ConditionName · kalan @SearchNames.Number(line.Remaining)</FacetChip>
                     }
-                </MudChipSet>
+                </FacetChips>
             }
             @if (current is { } chosen)
             {

@@ -54,18 +54,17 @@
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@stale.Stale sayım 24 saatten uzun süredir açık; raf kilitli kalıyor. Bitirin ya da iptal edin.</MudAlert>
     }
 
-    <MudChipSet T="CountTab" SelectedValue="tab" SelectedValueChanged="TabChangedAsync" SelectionMode="SelectionMode.SingleSelection" CheckMark="false"
-                Color="Color.Default" SelectedColor="Color.Primary" Class="mb-2">
-        <MudChip T="CountTab" Value="CountTab.Open" Variant="@Facet(CountTab.Open)" Class="search-facet">Açık@(summary is { } s1 ? $" ({s1.Open})" : string.Empty)</MudChip>
+    <FacetChips T="CountTab" Selected="tab" SelectedChanged="TabChangedAsync" Class="mb-2">
+        <FacetChip T="CountTab" Value="CountTab.Open">Açık@(summary is { } s1 ? $" ({s1.Open})" : string.Empty)</FacetChip>
         @if (auth.User.HasPermission(InventoryPermissions.CountsApprove))
         {
-            <MudChip T="CountTab" Value="CountTab.Pending" Variant="@Facet(CountTab.Pending)" Class="search-facet">Onay bekleyenler@(summary is { } s2 ? $" ({s2.PendingApproval})" : string.Empty)</MudChip>
+            <FacetChip T="CountTab" Value="CountTab.Pending">Onay bekleyenler@(summary is { } s2 ? $" ({s2.PendingApproval})" : string.Empty)</FacetChip>
         }
-        <MudChip T="CountTab" Value="CountTab.Tasks" Variant="@Facet(CountTab.Tasks)" Class="search-facet">Sayım görevleri@(summary is { } s3 ? $" ({s3.OpenTasks})" : string.Empty)</MudChip>
-        <MudChip T="CountTab" Value="CountTab.Uncounted" Variant="@Facet(CountTab.Uncounted)" Class="search-facet">Sayılmamış raflar</MudChip>
-        <MudChip T="CountTab" Value="CountTab.Done" Variant="@Facet(CountTab.Done)" Class="search-facet">Geçmiş</MudChip>
-        <MudChip T="CountTab" Value="CountTab.Cancelled" Variant="@Facet(CountTab.Cancelled)" Class="search-facet">İptal edilenler</MudChip>
-    </MudChipSet>
+        <FacetChip T="CountTab" Value="CountTab.Tasks">Sayım görevleri@(summary is { } s3 ? $" ({s3.OpenTasks})" : string.Empty)</FacetChip>
+        <FacetChip T="CountTab" Value="CountTab.Uncounted">Sayılmamış raflar</FacetChip>
+        <FacetChip T="CountTab" Value="CountTab.Done">Geçmiş</FacetChip>
+        <FacetChip T="CountTab" Value="CountTab.Cancelled">İptal edilenler</FacetChip>
+    </FacetChips>
 
     @if (error is not null)
     {
@@ -229,8 +228,6 @@
     /// The chosen filter chip is filled, the others outlined, as on Ürün Ara's filter chips; the set's own selected colour
     /// (inherit) made the chosen one the lighter one.
     /// </summary>
-    private Variant Facet(CountTab value) => tab == value ? Variant.Filled : Variant.Outlined;
-
     private async Task TabChangedAsync(CountTab value)
     {
         tab = value;

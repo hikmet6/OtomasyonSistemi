@@ -1,0 +1,21 @@
+@typeparam T
+
+@* One chip of FacetChips. The library draws a chosen chip of a set with Filled and Text changed round: Text is what fills it. *@
+<MudChip T="T" Value="Value" Variant="@(Chosen ? Variant.Text : Variant.Outlined)" Color="@(Chosen ? Color.Primary : Color)" Class="search-facet">@ChildContent</MudChip>
+
+@code {
+    [CascadingParameter]
+    private FacetChips<T> Chips { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public T Value { get; set; } = default!;
+
+    /// <summary>The outline while the chip is not chosen: a counter that asks for attention has a colour of its own.</summary>
+    [Parameter]
+    public Color Color { get; set; } = Color.Default;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private bool Chosen => EqualityComparer<T>.Default.Equals(Value, Chips.Selected);
+}
