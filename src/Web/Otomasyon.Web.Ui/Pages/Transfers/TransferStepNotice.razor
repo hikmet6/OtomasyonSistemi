@@ -1,7 +1,13 @@
 @* Under the form of a transfer's step: why it was refused, or that its answer was lost and what "Yeniden gönder" does. *@
 @if (Lost)
 {
-    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@Failure?.ErrorText @TransferTexts.Lost</MudAlert>
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+        <div>@Failure?.ErrorText @TransferTexts.Lost</div>
+        @if (Moved)
+        {
+            <div>@TransferTexts.Moved</div>
+        }
+    </MudAlert>
 }
 else
 {
@@ -14,6 +20,10 @@ else
 
     [Parameter]
     public bool Lost { get; set; }
+
+    /// <summary>The transfer's figures changed since the lost request was sent.</summary>
+    [Parameter]
+    public bool Moved { get; set; }
 
     [Parameter]
     public IReadOnlyCollection<string>? LineFields { get; set; }

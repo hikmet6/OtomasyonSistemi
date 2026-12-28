@@ -22,7 +22,7 @@
                 <div>Kalan gönderilmeyecek.</div>
             </MudAlert>
         }
-        <TransferStepNotice Failure="Failure" Lost="Lost" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" />
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
@@ -37,5 +37,5 @@
     protected override async Task<ApiResult<TransferStepDone>> SendAsync(DispatchTransferRequest request) =>
         Done(await Transfers.DispatchAsync(Transfer.Header.Id, request));
 
-    protected override bool IsShown(DispatchTransferRequest sent, TransferDetail before, TransferDetail now) => TransferScreen.Shows(sent, now);
+    protected override bool IsDone(DispatchTransferRequest sent, TransferDetail now) => TransferScreen.Shows(sent, now);
 }

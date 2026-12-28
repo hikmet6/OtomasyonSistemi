@@ -15,8 +15,9 @@ public sealed record TransferStepDone(TransferDetail Transfer, bool AlreadyPoste
 /// <summary>
 /// What the windows of a transfer's steps share (T2-06): Araç çıktı, Teslim al, Rafa geri al, İptal. A confirmed request whose
 /// answer was lost is kept as the pick list page keeps a "Bulunamadı": the window cannot be closed by accident or changed, and
-/// "Yeniden gönder" sends the very same request with its key, whatever the transfer shows by then. A live read that shows what
-/// was asked for is its answer too, whether it comes before or after the loss. "Vazgeç" gives it up.
+/// "Yeniden gönder" sends the very same request with its key, whatever the transfer shows by then. For a step that happens
+/// once, a live read that shows it done is its answer too, before or after the loss; goods that come or go back in parts have
+/// no such state, so only the server's answer ends their window. "Vazgeç" gives the request up.
 /// </summary>
 /// <typeparam name="TRequest">The step's request, with its key when it has one.</typeparam>
 public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
@@ -56,8 +57,11 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
 
     protected abstract Task<ApiResult<TransferStepDone>> SendAsync(TRequest request);
 
-    /// <summary>Whether the transfer as it now stands shows that the request was written.</summary>
-    protected abstract bool IsShown(TRequest sent, TransferDetail before, TransferDetail now);
+    /// <summary>Goods of the transfer moved since the lost request was sent: by it, or by a colleague's step.</summary>
+    protected bool Moved => Lost && TransferScreen.Moved(before, latest);
+
+    /// <summary>Whether the transfer's state says that what the request asked for is done, whoever's request it was; figures never do.</summary>
+    protected virtual bool IsDone(TRequest sent, TransferDetail now) => false;
 
     /// <summary>A refusal was answered and the transfer read again: the window shows it and keeps what was typed.</summary>
     protected virtual void Follow(TransferDetail now) => Transfer = now;
@@ -128,12 +132,13 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
         {
             latest = read.Value!;
             Settle();
+            StateHasChanged();
         }
     }
 
     private void Settle()
     {
-        if (Lost && IsShown(kept!, before, latest))
+        if (Lost && IsDone(kept!, latest))
         {
             Close(new TransferStepDone(latest));
         }

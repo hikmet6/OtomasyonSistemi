@@ -208,15 +208,23 @@ public sealed class TransferScreenTests
         Assert.Single(shop.Sent);
     }
 
-    public static TheoryData<string, int?, bool> LostSteps => new(
-        from step in new[] { "Araç çıktı", "Teslim al", "Rafa geri al", "Transferi iptal et" }
+    public static TheoryData<string, int?, bool> LostSteps => Lost("Araç çıktı", "Teslim al", "Rafa geri al", "Transferi iptal et");
+
+    private static TheoryData<string, int?, bool> Lost(params string[] steps) => new(
+        from step in steps
         from status in new int?[] { null, 502 }
         from readFirst in new[] { true, false }
         select (step, status, readFirst));
 
+    /// <summary>A vehicle leaves once and a transfer is cancelled once: the transfer's state, read live, says that it is done.</summary>
+    public static TheoryData<string, int?, bool> OnceSteps => Lost("Araç çıktı", "Transferi iptal et");
+
+    /// <summary>Goods can come, or go back, any number of times: the figures do not say whose step they show.</summary>
+    public static TheoryData<string, int?, bool> RepeatedSteps => Lost("Teslim al", "Rafa geri al");
+
     /// <summary>The server wrote the step and its answer was lost: the transfer read live shows it, before the loss or after it.</summary>
     [Theory]
-    [MemberData(nameof(LostSteps))]
+    [MemberData(nameof(OnceSteps))]
     public async Task A_lost_step_the_transfer_shows_is_a_success_whichever_came_first(string step, int? status, bool readFirst)
     {
         await using var shop = new Shop();
@@ -247,6 +255,47 @@ public sealed class TransferScreenTests
         Assert.Empty(shop.Screen.Buttons("Vazgeç"));
         Assert.Single(shop.Sent);
         Assert.Equal(after.Header.Status, shop.Shown.Header.Status);
+    }
+
+    /// <summary>
+    /// The figures moved by exactly what was sent, and a colleague's equal step would show the same: only the server's answer to
+    /// the very same request ends the window.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(RepeatedSteps))]
+    public async Task Figures_that_moved_by_what_was_sent_are_not_taken_for_its_answer(string step, int? status, bool readFirst)
+    {
+        await using var shop = new Shop();
+        var after = await shop.TypedAsync(step);
+        shop.Answer = await LostAsync(status);
+        var gate = new TaskCompletionSource();
+        shop.Gate = gate.Task;
+        var sending = shop.ConfirmAsync(step);
+        if (readFirst)
+        {
+            shop.Now = after;
+            await shop.SignalAsync();
+        }
+
+        gate.SetResult();
+        await sending;
+        if (!readFirst)
+        {
+            Assert.DoesNotContain("Miktarlar değişti", await shop.WindowAsync(), StringComparison.Ordinal);
+            shop.Now = after;
+            await shop.SignalAsync();
+        }
+
+        Assert.Empty(shop.Said);
+        Assert.Contains("Miktarlar değişti; yeniden gönderince önceki işleminiz yazıldıysa iki kez yazılmaz.", await shop.WindowAsync(), StringComparison.Ordinal);
+
+        // It was the colleague's: the server refuses it, and the window says so instead of a success.
+        shop.Answer = new ApiResult { Errors = ["Miktar yetmiyor."] };
+        await shop.Screen.ClickAsync("Yeniden gönder");
+        Assert.Empty(shop.Said);
+        Assert.Contains("Miktar yetmiyor.", await shop.WindowAsync(), StringComparison.Ordinal);
+        Assert.Equal(2, shop.Sent.Count);
+        Assert.Same(shop.Sent[0], shop.Sent[1]);
     }
 
     /// <summary>

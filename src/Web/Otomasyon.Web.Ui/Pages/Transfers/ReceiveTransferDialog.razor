@@ -19,7 +19,7 @@
                                Label="@($"Gelen ({row.Goods.BaseUnitName})")" Error="@LineError(row)" Disabled="Held" />
             </MudPaper>
         }
-        <TransferStepNotice Failure="Failure" Lost="Lost" LineFields="lineFields" RowOf="line => line < sent.Count ? rows.IndexOf(sent[line]) : line" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" RowOf="line => line < sent.Count ? rows.IndexOf(sent[line]) : line" />
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
@@ -60,8 +60,6 @@
 
     protected override async Task<ApiResult<TransferStepDone>> SendAsync(ReceiveTransferRequest request) =>
         Done(await Transfers.ReceiveAsync(Transfer.Header.Id, request));
-
-    protected override bool IsShown(ReceiveTransferRequest sent, TransferDetail before, TransferDetail now) => TransferScreen.Shows(sent, before, now);
 
     /// <summary>What is left may have changed: the rows show it with what was typed; goods that came meanwhile go unless something is typed for them.</summary>
     protected override void Follow(TransferDetail now)

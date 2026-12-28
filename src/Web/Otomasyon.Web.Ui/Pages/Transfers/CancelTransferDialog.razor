@@ -33,5 +33,5 @@
         return result.Succeeded ? ApiResult<TransferStepDone>.Success(new TransferStepDone(result.Value!)) : ApiResult<TransferStepDone>.Failed(result);
     }
 
-    protected override bool IsShown(CancelTransferRequest sent, TransferDetail before, TransferDetail now) => now.Header.Status == TransferStatus.Cancelled;
+    protected override bool IsDone(CancelTransferRequest sent, TransferDetail now) => now.Header.Status == TransferStatus.Cancelled;
 }

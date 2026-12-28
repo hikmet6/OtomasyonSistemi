@@ -23,6 +23,9 @@ public static class TransferTexts
     /// <summary>What a window says while its request's answer is unknown.</summary>
     public const string Lost = "Yanıt gelmedi; işlem kaydedilmiş olabilir. \"Yeniden gönder\" onayladığınız işlemi aynen gönderir, iki kez yazılmaz.";
 
+    /// <summary>What it says besides when the transfer's figures moved meanwhile, by this request or by another step.</summary>
+    public const string Moved = "Miktarlar değişti; yeniden gönderince önceki işleminiz yazıldıysa iki kez yazılmaz.";
+
     public static string StatusName(TransferStatus status) => status switch
     {
         TransferStatus.Preparing => "Hazırlanıyor",
@@ -80,21 +83,6 @@ public static class TransferScreen
         now.Header.Status is TransferStatus.OnTheWay or TransferStatus.Received
         && now.Goods.Where(g => g.Sent > 0).Select(g => new TransferGoodsLine(g.ProductId, g.ConditionId, g.Sent)).ToHashSet().SetEquals(sent.Lines!);
 
-    /// <summary>
-    /// Whether the transfer shows that a sent "Teslim al" was written: since <paramref name="before"/> exactly these goods came.
-    /// When someone else took goods over meanwhile the figures say nothing certain, and the request is sent again instead: the
-    /// server knows its key.
-    /// </summary>
-    public static bool Shows(ReceiveTransferRequest sent, TransferDetail before, TransferDetail now) =>
-        now.Goods.Concat(before.Goods).Select(g => (g.ProductId, g.ConditionId)).Distinct().All(g =>
-            Came(now, g) - Came(before, g) == sent.Lines!.Where(l => (l.ProductId, l.ConditionId) == g).Sum(l => l.Quantity));
-
-    /// <summary>Whether the transfer shows that a sent "Rafa geri al" was written: exactly these goods left Gidecekler, and no vehicle took them.</summary>
-    public static bool Shows(ReturnTransferRequest sent, TransferDetail before, TransferDetail now) =>
-        now.Header.Status == TransferStatus.Preparing
-        && before.Lines.All(l => (l.InOutgoing ?? 0) - (now.Lines.FirstOrDefault(n => n.ProductId == l.ProductId)?.InOutgoing ?? 0)
-            == sent.Lines!.Where(s => s.ProductId == l.ProductId).Sum(s => s.Quantity));
-
-    private static decimal Came(TransferDetail transfer, (Guid ProductId, Guid ConditionId) goods) =>
-        transfer.Goods.Where(g => (g.ProductId, g.ConditionId) == goods).Sum(g => g.Received);
+    /// <summary>Whether goods moved between two reads of a transfer, by whoever's step.</summary>
+    public static bool Moved(TransferDetail before, TransferDetail now) => !before.Goods.ToHashSet().SetEquals(now.Goods);
 }

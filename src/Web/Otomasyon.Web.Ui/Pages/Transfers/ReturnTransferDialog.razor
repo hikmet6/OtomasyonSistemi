@@ -21,7 +21,7 @@
             </MudPaper>
         }
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held" />
-        <TransferStepNotice Failure="Failure" Lost="Lost" LineFields="lineFields" RowOf="line => line < sent.Count ? rows.IndexOf(sent[line]) : line" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" RowOf="line => line < sent.Count ? rows.IndexOf(sent[line]) : line" />
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
@@ -69,8 +69,6 @@
 
     protected override async Task<ApiResult<TransferStepDone>> SendAsync(ReturnTransferRequest request) =>
         Done(await Transfers.ReturnAsync(Transfer.Header.Id, request));
-
-    protected override bool IsShown(ReturnTransferRequest sent, TransferDetail before, TransferDetail now) => TransferScreen.Shows(sent, before, now);
 
     protected override void Follow(TransferDetail now)
     {
