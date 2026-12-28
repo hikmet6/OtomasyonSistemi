@@ -1,0 +1,228 @@
+@page "/transferler"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + TransferPermissions.View)]
+@inject ITransfersClient Transfers
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Transferler (T2-06): the transfers from and to the locations one sees, by location, direction (Giden, Gelen), state and
+   number. *@
+<PageTitle>@TransferTexts.Title</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+        <MudText Typo="Typo.h4">@TransferTexts.Title</MudText>
+        <MudSpacer />
+        @if (auth.User.HasPermission(TransferPermissions.Create))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Add" Href="/transferler/yeni">Yeni transfer</MudButton>
+        }
+    </MudStack>
+
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4">
+            <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon"
+                       AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+                @foreach (var branch in branches)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Transfer no" Placeholder="TR-" Clearable="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+        </MudItem>
+    </MudGrid>
+
+    <MudChipSet T="TransferDirection" SelectedValue="direction" SelectedValueChanged="DirectionChangedAsync" SelectionMode="SelectionMode.SingleSelection"
+                CheckMark="false">
+        <MudChip T="TransferDirection" Value="TransferDirection.All" Color="Color.Primary" Class="search-facet">Giden ve gelen</MudChip>
+        <MudChip T="TransferDirection" Value="TransferDirection.Out" Class="search-facet">Giden</MudChip>
+        <MudChip T="TransferDirection" Value="TransferDirection.In" Class="search-facet">Gelen</MudChip>
+    </MudChipSet>
+    <MudChipSet T="TransferState" SelectedValue="state" SelectedValueChanged="StateChangedAsync" SelectionMode="SelectionMode.SingleSelection"
+                CheckMark="false" Class="mb-2">
+        <MudChip T="TransferState" Value="TransferState.Open" Color="Color.Primary" Class="search-facet">Açık</MudChip>
+        <MudChip T="TransferState" Value="TransferState.Preparing" Class="search-facet">Hazırlanıyor</MudChip>
+        <MudChip T="TransferState" Value="TransferState.OnTheWay" Class="search-facet">Yolda</MudChip>
+        <MudChip T="TransferState" Value="TransferState.Closed" Class="search-facet">Biten</MudChip>
+        <MudChip T="TransferState" Value="TransferState.All" Class="search-facet">Tümü</MudChip>
+    </MudChipSet>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+
+    <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+    <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="TransferItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+              OnRowClick="@(args => Navigation.NavigateTo($"/transferler/{args.Item!.Id}"))" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>Transfer</MudTh>
+            <MudTh>Nereden → nereye</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Açılış</MudTh>
+            <MudTh>Araç çıkışı</MudTh>
+            <MudTh>Teslim</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Transfer"><b class="doc-code">@context.Code</b></MudTd>
+            <MudTd DataLabel="Nereden → nereye"><div class="cell-value">@TransferTexts.Route(context.SourceBranchCode, context.TargetBranchCode)</div></MudTd>
+            <MudTd DataLabel="Durum">@TransferTexts.StatusName(context.Status)</MudTd>
+            <MudTd DataLabel="Ürün">@context.LineCount</MudTd>
+            <MudTd DataLabel="Açılış"><div class="cell-value">@OperationTexts.Time(context.CreatedAt) @context.CreatedByName</div></MudTd>
+            <MudTd DataLabel="Araç çıkışı">@(context.DispatchedAt is { } left ? OperationTexts.Time(left) : "—")</MudTd>
+            <MudTd DataLabel="Teslim">@(context.ReceivedAt is { } came ? OperationTexts.Time(came) : "—")</MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Bu süzgece uyan transfer yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    @if (items.Count < total)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    private const int PageSize = 50;
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private string? code;
+    private TransferDirection direction = TransferDirection.All;
+    private TransferState state = TransferState.Open;
+    private List<TransferItem> items = [];
+    private int total;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
+    private LiveRefresher? live;
+
+    private TransferQuery Query(int skip) => new(state, direction, branchId, code, skip, PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task CodeChangedAsync(string? value)
+    {
+        code = value;
+        await LoadAsync();
+    }
+
+    private async Task DirectionChangedAsync(TransferDirection value)
+    {
+        direction = value;
+        await LoadAsync();
+    }
+
+    private async Task StateChangedAsync(TransferState value)
+    {
+        state = value;
+        await LoadAsync();
+    }
+
+    /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        listChanged = false;
+        reload.Loading();
+        var page = await Transfers.ListAsync(Query(0));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        error = page.Succeeded ? null : page.ErrorText;
+        items = [.. page.Value?.Items ?? []];
+        total = page.Value?.Total ?? 0;
+        ReadAgainIfAsked();
+    }
+
+    /// <summary>
+    /// The live read (ADR 0014): the first page is read again under the same filters and replaces the list when it is in (a
+    /// failed read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        switch (reload.Next(loading, items.Count))
+        {
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
+        }
+
+        var (mine, shown) = (generation, items.Count);
+        var page = await Transfers.ListAsync(Query(0));
+        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
+        {
+            error = null;
+            items = [.. page.Value!.Items];
+            total = page.Value.Total;
+        }
+
+        StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        loading = true;
+        var page = await Transfers.ListAsync(Query(items.Count));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            items.AddRange(page.Value!.Items);
+            total = page.Value.Total;
+        }
+        else
+        {
+            error = page.ErrorText;
+        }
+
+        ReadAgainIfAsked();
+    }
+}

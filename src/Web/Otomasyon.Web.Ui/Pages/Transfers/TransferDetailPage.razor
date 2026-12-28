@@ -1,0 +1,294 @@
+@page "/transferler/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + TransferPermissions.View)]
+@inject ITransfersClient Transfers
+@inject IPickingClient Picking
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* A transfer (T2-06, K9-K13b): its products with what was asked for, picked, sent, taken over and is still on the way. The
+   sender opens the pick list, takes goods back to a shelf, sends the vehicle and cancels; the receiver takes the goods over.
+   Each step has its own window, which keeps a request whose answer was lost (TransferStepDialog). *@
+<PageTitle>Transfer @detail?.Header.Code</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/transferler" Class="mb-2">@TransferTexts.Title</MudButton>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (detail is null && error is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (detail is { } shown)
+{
+    var header = shown.Header;
+    var send = TransferScreen.MaySend(shown);
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+        <MudText Typo="Typo.h4">@header.Code</MudText>
+        <TransferStatusChip Status="header.Status" />
+        @if (TransferScreen.IsShort(shown))
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning">Eksik var</MudChip>
+        }
+        <MudSpacer />
+        @* "Sevk fişini yazdır" stands here once the slip has its number (S31). *@
+        @if (send && TransferScreen.MayPick(shown) && mayPick)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout" Disabled="busy" OnClick="OpenPickListAsync">Toplama listesi aç</MudButton>
+        }
+        @if (send)
+        {
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Undo" Disabled="busy" OnClick="ReturnAsync">@TransferTexts.Return</MudButton>
+        }
+        @if (shown is { CanSend: true, Header.Status: TransferStatus.Preparing })
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="touch-target" StartIcon="@Icons.Material.Filled.Close" Disabled="busy" OnClick="CancelAsync">@TransferTexts.Cancel</MudButton>
+        }
+    </MudStack>
+
+    <MudPaper Outlined="true" Class="pa-3 mb-3">
+        <MudGrid Spacing="2">
+            <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Gönderen</MudText><MudText><b>@header.SourceBranchCode</b></MudText></MudItem>
+            <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Alan</MudText><MudText><b>@header.TargetBranchCode</b></MudText></MudItem>
+            <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">Açılış</MudText><MudText>@OperationTexts.Time(header.CreatedAt) @header.CreatedByName</MudText></MudItem>
+            @if (header.DispatchedAt is { } left)
+            {
+                <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">@TransferTexts.Dispatch</MudText><MudText>@OperationTexts.Time(left)</MudText></MudItem>
+            }
+            @if (header.ReceivedAt is { } came)
+            {
+                <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">Teslim alındı</MudText><MudText>@OperationTexts.Time(came)</MudText></MudItem>
+            }
+            @if (shown.CancelledAt is { } cancelled)
+            {
+                <MudItem xs="12"><MudText Typo="Typo.caption">İptal</MudText><MudText>@OperationTexts.Time(cancelled) @shown.CancelledByName · @shown.CancelReason</MudText></MudItem>
+            }
+            @if (header.Note is { Length: > 0 } text)
+            {
+                <MudItem xs="12"><MudText Typo="Typo.caption">Not</MudText><MudText>@text</MudText></MudItem>
+            }
+        </MudGrid>
+    </MudPaper>
+
+    @if (shown.OpenPickList is { } openList)
+    {
+        <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.ShoppingCartCheckout" Class="mb-2">
+            <div class="d-flex flex-wrap align-center" style="gap: 8px">
+                <span>Açık toplama listesi: <b class="doc-code">@openList.Code</b></span>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" Href="@($"/toplama/{openList.Id}")">Açık listeye git</MudButton>
+            </div>
+        </MudAlert>
+    }
+
+    var picked = shown.Lines.Any(l => l.InOutgoing is not null);
+    <MudTable Items="shown.Lines" Dense="true" T="TransferLineInfo" Breakpoint="Breakpoint.Sm" Class="mb-3">
+        <HeaderContent>
+            <MudTh>Ürün</MudTh>
+            <MudTh>İstenen</MudTh>
+            @if (picked)
+            {
+                <MudTh>Toplanan</MudTh>
+            }
+            <MudTh>Gönderilen</MudTh>
+            <MudTh>Teslim alınan</MudTh>
+            <MudTh>Yolda</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
+            <MudTd DataLabel="İstenen"><div class="cell-value">@SearchNames.Number(context.Quantity) @context.BaseUnitName</div></MudTd>
+            @if (picked)
+            {
+                @* What left was picked too, though it lies in Gidecekler no more. *@
+                <MudTd DataLabel="Toplanan">@SearchNames.Number((context.InOutgoing ?? 0) + context.Sent)</MudTd>
+            }
+            <MudTd DataLabel="Gönderilen">@SearchNames.Number(context.Sent)</MudTd>
+            <MudTd DataLabel="Teslim alınan">@SearchNames.Number(context.Received)</MudTd>
+            <MudTd DataLabel="Yolda"><b>@SearchNames.Number(context.OnTheWay)</b></MudTd>
+        </RowTemplate>
+    </MudTable>
+
+    @* The one step that brings the transfer on stands alone at the bottom, wide on a phone. *@
+    @if (send)
+    {
+        <div class="count-bar">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="busy" OnClick="DispatchAsync">@TransferTexts.Dispatch</MudButton>
+        </div>
+    }
+    else if (TransferScreen.MayPick(shown) && mayPick)
+    {
+        <div class="count-bar">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout" Disabled="busy" OnClick="OpenPickListAsync">Toplama listesi aç</MudButton>
+        </div>
+    }
+    else if (TransferScreen.MayReceive(shown))
+    {
+        <div class="count-bar">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.MoveToInbox" Disabled="busy" OnClick="ReceiveAsync">@TransferTexts.Receive</MudButton>
+        </div>
+    }
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = null!;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    /// <summary>Picking has its own permission; the sender's others come with the transfer.</summary>
+    private bool mayPick;
+    private TransferDetail? detail;
+    private string? error;
+    private bool busy;
+    private LiveRefresher? live;
+
+    /// <summary>
+    /// The "Toplama listesi aç" whose answer was lost, as it was sent: pressed again the same request goes, and a read that
+    /// shows an open list ends it as done.
+    /// </summary>
+    private OpenPickListRequest? lostList;
+
+    /// <summary>What was said of the lost request; it goes when the request is answered after all.</summary>
+    private Snackbar? lostNotice;
+
+    // The transfer itself, a picking for it and an undone one: all name it.
+    protected override void OnInitialized() =>
+        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => TransferScreen.Concerns(s, Id), () => InvokeAsync(ReloadSilentlyAsync));
+
+    public void Dispose() => live?.Dispose();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (detail?.Header.Id == Id)
+        {
+            return;
+        }
+
+        mayPick = (await AuthState).User.HasPermission(PickListPermissions.Execute);
+        var result = await Transfers.GetAsync(Id);
+        TakeLostList();
+        detail = result.Value;
+        error = result.Succeeded ? null : result.ErrorText;
+    }
+
+    /// <summary>The live read: a failed one keeps what is shown (ADR 0014).</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        var asked = Id;
+        var result = await Transfers.GetAsync(asked);
+        if (result.Succeeded && asked == Id)
+        {
+            error = null;
+            Show(result.Value!);
+            StateHasChanged();
+        }
+    }
+
+    private void Show(TransferDetail value)
+    {
+        detail = value;
+        SettleLostList();
+    }
+
+    private Task ReturnAsync() => StepAsync<ReturnTransferDialog>(TransferTexts.Return, "Mal rafa geri alındı");
+
+    private Task CancelAsync() => StepAsync<CancelTransferDialog>(TransferTexts.Cancel, "Transfer iptal edildi");
+
+    private Task DispatchAsync() => StepAsync<DispatchTransferDialog>(TransferTexts.Dispatch, "Araç çıktı; mal yolda");
+
+    private Task ReceiveAsync() => StepAsync<ReceiveTransferDialog>(TransferTexts.Receive, "Mal teslim alındı; Gelenler'de raflanmayı bekliyor");
+
+    /// <summary>
+    /// A step's window over the transfer as it is now: read first, so that what a request given up after a lost answer may have
+    /// written is seen before the next one is typed.
+    /// </summary>
+    private async Task StepAsync<TDialog>(string title, string done) where TDialog : IComponent
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        var read = await Transfers.GetAsync(Id);
+        busy = false;
+        if (!read.Succeeded)
+        {
+            Snackbar.Add(read.ErrorText, Severity.Warning);
+            return;
+        }
+
+        Show(read.Value!);
+        if (await Dialogs.ShowStepAsync<TDialog>(title, read.Value!) is { } written)
+        {
+            Show(written.Transfer);
+            Snackbar.Add(written.AlreadyPosted ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", Severity.Success);
+        }
+        else
+        {
+            await ReloadSilentlyAsync();
+        }
+    }
+
+    /// <summary>A list for what is not picked yet, then its screen (K10).</summary>
+    private async Task OpenPickListAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        var request = lostList ?? new OpenPickListRequest(Guid.NewGuid().ToString("N"), TransferId: Id);
+        TakeLostList();
+        busy = true;
+        var result = await Picking.OpenAsync(request);
+        busy = false;
+        if (result.NoAnswer)
+        {
+            // The live read may have brought the list before its own answer failed.
+            lostList = request;
+            if (!SettleLostList())
+            {
+                lostNotice = Snackbar.Add(result.ErrorText, Severity.Warning);
+            }
+
+            return;
+        }
+
+        if (!result.Succeeded)
+        {
+            Snackbar.Add(result.ErrorText, Severity.Warning);
+            await ReloadSilentlyAsync();
+            return;
+        }
+
+        Navigation.NavigateTo($"/toplama/{result.Value!.Header.Id}");
+    }
+
+    private bool SettleLostList()
+    {
+        if (lostList is null || detail?.OpenPickList is not { } open)
+        {
+            return false;
+        }
+
+        TakeLostList();
+        Snackbar.Add($"Toplama listesi açık: {open.Code}.", Severity.Success);
+        return true;
+    }
+
+    private void TakeLostList()
+    {
+        if (lostNotice is not null)
+        {
+            Snackbar.Remove(lostNotice);
+        }
+
+        (lostList, lostNotice) = (null, null);
+    }
+}

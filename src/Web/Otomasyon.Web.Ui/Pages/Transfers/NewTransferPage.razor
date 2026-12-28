@@ -1,0 +1,178 @@
+@page "/transferler/yeni"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + TransferPermissions.Create)]
+@inject ITransfersClient Transfers
+@inject IInventoryClient Inventory
+@inject IOrganizationClient Organization
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+
+@* Yeni transfer (T2-06, K9): from a location one may operate at to any other, products with their quantities. The product box
+   shows no stock (K15), and opening holds nothing. A form whose answer was lost is sent again as it was, or given up to be
+   changed. *@
+<PageTitle>Yeni Transfer</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/transferler" Class="mb-2">@TransferTexts.Title</MudButton>
+<MudText Typo="Typo.h4" Class="mb-3">Yeni Transfer</MudText>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+
+<MudGrid Spacing="2" Class="mb-2">
+    <MudItem xs="12" sm="6">
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="sourceId" ValueChanged="SourceChangedAsync" Label="Gönderen lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" Error="@(FieldError("sourceBranchId") is not null)" ErrorText="@FieldError("sourceBranchId")">
+            @foreach (var branch in sources)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="6">
+        <MudSelect T="Guid?" ShrinkLabel="true" @bind-Value="targetId" Label="Alan lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" Error="@(FieldError("targetBranchId") is not null)" ErrorText="@FieldError("targetBranchId")">
+            @foreach (var branch in places.Where(b => b.Id != sourceId))
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+</MudGrid>
+
+@foreach (var row in rows)
+{
+    <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
+        <div class="d-flex align-center mb-1" style="gap: 8px">
+            <div class="flex-grow-1"><b>@row.Product.Designation</b> <span class="mud-text-secondary">@row.Product.InternalCode</span></div>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Class="touch-target" aria-label="@($"{row.Product.InternalCode} satırını kaldır")" Disabled="Held" OnClick="() => rows.Remove(row)" />
+        </div>
+        <QuantityField Form="row.Product" Quantity="row.Quantity" QuantityChanged="value => row.Quantity = value" UnitId="row.UnitId" UnitIdChanged="value => row.UnitId = value"
+                       Error="@(LineError(row, "quantity") ?? LineError(row, "unitId") ?? LineError(row, "productId"))" Disabled="Held" />
+    </MudPaper>
+}
+
+@if (!Held)
+{
+    <MudText Typo="Typo.caption">Ürün ekle</MudText>
+    <ProductPicker @key="turn" Value="null" ValueChanged="AddProduct" Error="@productError" />
+}
+
+<MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2 mb-2" Disabled="Held" />
+<TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" />
+<div class="count-bar">
+    @if (Lost)
+    {
+        <MudButton Variant="Variant.Outlined" Class="op-action" OnClick="() => (kept, failure) = (null, null)">Formu değiştir</MudButton>
+    }
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SwapHoriz" Disabled="@(busy || !Complete)"
+               OnClick="OpenAsync">@(Lost ? TransferTexts.Resend : "Transferi aç")</MudButton>
+</div>
+
+@code {
+    private static readonly string[] lineFields = ["quantity", "unitId", "productId"];
+
+    private static readonly string[] shownElsewhere = ["sourceBranchId", "targetBranchId"];
+
+    private List<BinBranchSummary> sources = [];
+    private IReadOnlyList<BranchInfo> places = [];
+    private Guid? sourceId;
+    private Guid? targetId;
+    private readonly List<Row> rows = [];
+    private string? note;
+    private string? productError;
+    private string? error;
+    private ApiResult? failure;
+    private bool busy;
+    private int turn;
+
+    /// <summary>The form on its way, or whose answer was lost: it may have opened the transfer, so the same one goes again.</summary>
+    private OpenTransferRequest? kept;
+
+    private sealed class Row(ProductStockForm product)
+    {
+        public ProductStockForm Product { get; } = product;
+
+        public decimal? Quantity { get; set; }
+
+        public Guid? UnitId { get; set; }
+    }
+
+    private bool Held => busy || kept is not null;
+
+    private bool Lost => kept is not null && !busy;
+
+    private bool Complete => sourceId is not null && targetId is not null && targetId != sourceId && rows.Count > 0 && rows.All(r => r.Quantity > 0);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (seen, all) = (await Inventory.GetBinBranchesAsync(), await Organization.GetBranchesAsync());
+        sources = [.. (seen.Value ?? []).Where(b => b.CanOperate)];
+        places = all.Value ?? [];
+        sourceId = await Location.InitialAsync([.. sources.Select(b => b.BranchId)], allowAll: false) ?? (sources.Count > 0 ? sources[0].BranchId : null);
+        OnlyTarget();
+        error = !seen.Succeeded ? seen.ErrorText : !all.Succeeded ? all.ErrorText : sources.Count == 0 ? "Transfer yapabileceğiniz bir lokasyon yok." : null;
+    }
+
+    /// <summary>With two locations the other one is the only place the goods can go.</summary>
+    private void OnlyTarget()
+    {
+        var others = places.Where(b => b.Id != sourceId).ToList();
+        targetId = others.Count == 1 ? others[0].Id : targetId == sourceId ? null : targetId;
+    }
+
+    private async Task SourceChangedAsync(Guid? value)
+    {
+        sourceId = value;
+        OnlyTarget();
+        await Location.RememberAsync(value);
+    }
+
+    /// <summary>A chosen product becomes a row, and the box is ready for the next.</summary>
+    private void AddProduct(ProductStockForm? product)
+    {
+        if (product is null)
+        {
+            return;
+        }
+
+        productError = rows.Any(r => r.Product.ProductId == product.ProductId) ? $"{product.InternalCode} zaten listede." : null;
+        if (productError is null)
+        {
+            rows.Add(new Row(product));
+        }
+
+        turn++;
+    }
+
+    private string? FieldError(string field) => OperationTexts.FieldError(failure, field);
+
+    // Every row is sent, so the API's line is the row.
+    private string? LineError(Row row, string field) => OperationTexts.LineError(failure, rows.IndexOf(row), field);
+
+    private async Task OpenAsync()
+    {
+        if (busy || !Complete)
+        {
+            return;
+        }
+
+        kept ??= new OpenTransferRequest(
+            Guid.NewGuid().ToString("N"), sourceId!.Value, targetId!.Value, [.. rows.Select(r => new TransferProduct(r.Product.ProductId, r.Quantity!.Value, r.UnitId))],
+            string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        (busy, failure) = (true, null);
+        var result = await Transfers.OpenAsync(kept);
+        busy = false;
+        if (result.Succeeded)
+        {
+            Navigation.NavigateTo($"/transferler/{result.Value!.Header.Id}");
+            return;
+        }
+
+        failure = result;
+        if (!result.NoAnswer)
+        {
+            kept = null;
+        }
+    }
+}

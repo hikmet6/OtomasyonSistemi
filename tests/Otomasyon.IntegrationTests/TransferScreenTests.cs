@@ -1,0 +1,713 @@
+using System.Net;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web.HtmlRendering;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.SharedKernel;
+using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Excel;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Live;
+using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Organization;
+using Otomasyon.Web.Ui.Pages.Deliveries;
+using Otomasyon.Web.Ui.Pages.Transfers;
+using Otomasyon.Web.Ui.Parties;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The transfer screens as they are used (T2-06, K9-K13b): which steps are offered to whom, what a window sends, and that a
+/// step whose answer was lost is sent again as it was confirmed, or ends as done when the transfer shows it, whichever came
+/// first. The pages are drawn whole; their clients answer from here.
+/// </summary>
+public sealed class TransferScreenTests
+{
+    private static readonly Guid Source = Guid.NewGuid();
+    private static readonly Guid Target = Guid.NewGuid();
+    private static readonly Guid Bearing = Guid.NewGuid();
+    private static readonly Guid Grease = Guid.NewGuid();
+    private static readonly Guid Boxed = Guid.NewGuid();
+    private static readonly Guid Open = Guid.NewGuid();
+    private static readonly BinInfo Shelf = new(Guid.NewGuid(), Source, "DEPO", BinKind.Shelf, "AA01", null, true, true);
+
+    private static readonly string[] Steps = ["Toplama listesi aç", "Rafa geri al", "Araç çıktı", "Transferi iptal et", "Teslim al"];
+
+    /// <summary>A transfer of ten bearings and four tins; seven bearings (two of them opened) are picked.</summary>
+    private static TransferDetail Picked() => Of(TransferStatus.Preparing, outgoing: 1, sent: 0, received: 0);
+
+    /// <summary>The same goods on their way.</summary>
+    private static TransferDetail OnTheWay() => Of(TransferStatus.OnTheWay, outgoing: 0, sent: 1, received: 0);
+
+    private static TransferDetail Of(TransferStatus status, int outgoing, int sent, int received)
+    {
+        TransferGoods Goods(Guid condition, string name, decimal quantity) => new(
+            Bearing, "RLM-1", "6205", "Adet", false, condition, name, quantity * outgoing, quantity * sent, quantity * received, quantity * (sent - received));
+        return new TransferDetail(
+            new TransferItem(Guid.NewGuid(), "TR-000007", Source, "DEPO", Target, "MAĞAZA", status, null, DateTimeOffset.UnixEpoch, "Ayşe", null, null, 2),
+            [
+                new TransferLineInfo(Bearing, "RLM-1", "6205", Guid.NewGuid(), "Adet", 10, 7 * outgoing, 7 * sent, 7 * received, 7 * (sent - received)),
+                new TransferLineInfo(Grease, "GRS-1", "LGMT 2", Guid.NewGuid(), "Kutu", 4, 0, 0, 0, 0),
+            ], null, null, null)
+        {
+            Goods = [Goods(Boxed, "Kutulu", 5), Goods(Open, "Açık", 2)],
+            CanSend = true,
+            CanReceive = true,
+        };
+    }
+
+    [Theory]
+    [InlineData(TransferStatus.Preparing, true, true, "Toplama listesi aç,Rafa geri al,Araç çıktı,Transferi iptal et")]
+    [InlineData(TransferStatus.Preparing, false, true, "")]
+    [InlineData(TransferStatus.OnTheWay, true, true, "Teslim al")]
+    [InlineData(TransferStatus.OnTheWay, true, false, "")]
+    [InlineData(TransferStatus.Received, true, true, "")]
+    [InlineData(TransferStatus.Cancelled, true, true, "")]
+    public async Task Each_side_is_offered_its_own_steps(TransferStatus status, bool sends, bool receives, string offered)
+    {
+        await using var shop = new Shop();
+        shop.Now = (status == TransferStatus.Preparing ? Picked() : OnTheWay()) with { CanSend = sends, CanReceive = receives };
+        shop.Now = shop.Now with { Header = shop.Now.Header with { Status = status } };
+        await shop.OpenAsync();
+
+        Assert.Equal(offered.Split(',', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal), Steps.Where(s => shop.Screen.Buttons(s).Count > 0).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain("Sevk fişi", await shop.HtmlAsync(), StringComparison.Ordinal); // its number is not decided yet (D-8)
+    }
+
+    [Fact]
+    public async Task A_pick_list_is_offered_only_to_who_may_pick_and_while_none_is_open()
+    {
+        await using var without = new Shop(TransferPermissions.View);
+        await without.OpenAsync();
+        Assert.Empty(without.Screen.Buttons("Toplama listesi aç"));
+
+        await using var open = new Shop();
+        open.Now = open.Now with { OpenPickList = new OpenPickList(Guid.NewGuid(), "TL-000003") };
+        await open.OpenAsync();
+        Assert.Empty(open.Screen.Buttons("Toplama listesi aç"));
+        Assert.Contains("TL-000003", await open.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>What lies in the sender's Gidecekler is not the receiver's to see (K15): there is no column for it either.</summary>
+    [Fact]
+    public async Task The_receiver_sees_no_picked_quantities_and_that_something_is_missing()
+    {
+        await using var shop = new Shop();
+        var sent = OnTheWay();
+        shop.Now = sent with { CanSend = false, Lines = [sent.Lines[0] with { InOutgoing = null, Received = 3, OnTheWay = 4 }, sent.Lines[1] with { InOutgoing = null }] };
+        await shop.OpenAsync();
+
+        var html = await shop.HtmlAsync();
+        Assert.DoesNotContain("Toplanan", html, StringComparison.Ordinal);
+        Assert.Contains("Eksik var", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_vehicle_leaves_with_what_the_window_shows_after_naming_what_stays()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.WindowOfAsync("Araç çıktı");
+
+        var window = await shop.WindowAsync();
+        Assert.Contains("6205: istenen 10, gidecek 7 Adet", window, StringComparison.Ordinal);
+        Assert.Contains("LGMT 2: istenen 4, gidecek 0 Kutu", window, StringComparison.Ordinal);
+        Assert.Contains("Kalan gönderilmeyecek.", window, StringComparison.Ordinal);
+        Assert.Empty(shop.Sent);
+
+        shop.Written = OnTheWay;
+        await shop.ConfirmAsync("Araç çıktı");
+
+        Assert.Equal([new(Bearing, Boxed, 5), new(Bearing, Open, 2)], Assert.IsType<DispatchTransferRequest>(Assert.Single(shop.Sent)).Lines!);
+        Assert.Equal(["Araç çıktı; mal yolda."], shop.Said);
+        Assert.Single(shop.Screen.Buttons("Teslim al")); // the page shows the answer
+    }
+
+    [Fact]
+    public async Task The_receiver_counts_into_empty_boxes_and_sends_only_what_was_typed()
+    {
+        await using var shop = new Shop { Now = OnTheWay() };
+        await shop.OpenAsync();
+        await shop.WindowOfAsync("Teslim al");
+
+        Assert.All(shop.Screen.Parts<QuantityField>(), box => Assert.Null(box.Quantity));
+        Assert.Contains("gönderilen 5 · kalan <b", await shop.WindowAsync(), StringComparison.Ordinal);
+        Assert.True(shop.Screen.Button("Teslim al", first: false).Disabled);
+        await shop.Screen.TypeAsync("Gelen", "2", nth: 1);
+        await shop.ConfirmAsync("Teslim al");
+
+        Assert.Equal([new(Bearing, Open, 2)], Assert.IsType<ReceiveTransferRequest>(Assert.Single(shop.Sent)).Lines!);
+    }
+
+    [Fact]
+    public async Task Everything_came_fills_the_boxes_with_what_is_left()
+    {
+        await using var shop = new Shop { Now = OnTheWay() };
+        shop.Now = shop.Now with { Goods = [shop.Now.Goods[0] with { Received = 1, OnTheWay = 4 }, shop.Now.Goods[1]] };
+        await shop.OpenAsync();
+        await shop.WindowOfAsync("Teslim al");
+        await shop.Screen.ClickAsync("Hepsi geldi");
+        await shop.ConfirmAsync("Teslim al");
+
+        Assert.Equal([new(Bearing, Boxed, 4), new(Bearing, Open, 2)], Assert.IsType<ReceiveTransferRequest>(shop.Sent[0]).Lines!);
+    }
+
+    [Fact]
+    public async Task A_refusal_stands_under_its_box_keeps_what_was_typed_and_shows_what_is_left_now()
+    {
+        await using var shop = new Shop { Now = OnTheWay() };
+        await shop.OpenAsync();
+        await shop.WindowOfAsync("Teslim al");
+        await shop.Screen.TypeAsync("Gelen", "2", nth: 1);
+        shop.Answer = new ApiResult { Errors = ["En çok 1 yolda."], Fields = new Dictionary<string, IReadOnlyList<string>> { ["lines[0].quantity"] = ["En çok 1 yolda."] } };
+        shop.Now = shop.Now with { Goods = [shop.Now.Goods[0], shop.Now.Goods[1] with { Received = 1, OnTheWay = 1 }] };
+        await shop.ConfirmAsync("Teslim al");
+
+        Assert.Equal([null, "En çok 1 yolda."], shop.Screen.Parts<QuantityField>().Select(b => b.Error));
+        Assert.Equal([null, 2m], shop.Screen.Parts<QuantityField>().Select(b => b.Quantity));
+        Assert.Contains("kalan <b>1</b>", await shop.WindowAsync(), StringComparison.Ordinal);
+
+        shop.Answer = null;
+        await shop.Screen.TypeAsync("Gelen", "1", nth: 1);
+        await shop.ConfirmAsync("Teslim al");
+        Assert.Equal([new(Bearing, Open, 1)], Assert.IsType<ReceiveTransferRequest>(shop.Sent[1]).Lines!);
+        Assert.NotEqual(KeyOf(shop.Sent[0]), KeyOf(shop.Sent[1]));
+    }
+
+    [Fact]
+    public async Task Goods_go_back_only_to_a_chosen_shelf()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.WindowOfAsync("Rafa geri al");
+        Assert.True(shop.Screen.Button("Rafa geri al", first: false).Disabled);
+        await shop.BinAsync(Shelf);
+        await shop.ConfirmAsync("Rafa geri al");
+
+        Assert.Equal([new(Bearing, 7, Shelf.Id)], Assert.IsType<ReturnTransferRequest>(Assert.Single(shop.Sent)).Lines!);
+    }
+
+    [Fact]
+    public async Task A_double_tap_sends_once()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.WindowOfAsync("Araç çıktı");
+        var gate = new TaskCompletionSource();
+        shop.Gate = gate.Task;
+        var button = shop.Screen.Button("Araç çıktı", first: false);
+        var both = shop.Screen.RunAsync(() => Task.WhenAll(button.OnClick.InvokeAsync(null), button.OnClick.InvokeAsync(null)));
+        gate.SetResult();
+        await both;
+
+        Assert.Single(shop.Sent);
+    }
+
+    public static TheoryData<string, int?, bool> LostSteps => new(
+        from step in new[] { "Araç çıktı", "Teslim al", "Rafa geri al", "Transferi iptal et" }
+        from status in new int?[] { null, 502 }
+        from readFirst in new[] { true, false }
+        select (step, status, readFirst));
+
+    /// <summary>The server wrote the step and its answer was lost: the transfer read live shows it, before the loss or after it.</summary>
+    [Theory]
+    [MemberData(nameof(LostSteps))]
+    public async Task A_lost_step_the_transfer_shows_is_a_success_whichever_came_first(string step, int? status, bool readFirst)
+    {
+        await using var shop = new Shop();
+        var after = await shop.TypedAsync(step);
+        shop.Answer = await LostAsync(status);
+        var gate = new TaskCompletionSource();
+        shop.Gate = gate.Task;
+        var sending = shop.ConfirmAsync(step);
+        if (readFirst)
+        {
+            shop.Now = after;
+            await shop.SignalAsync();
+            Assert.Empty(shop.Said); // it is still on its way
+        }
+
+        gate.SetResult();
+        await sending;
+        if (!readFirst)
+        {
+            Assert.Contains("işlem kaydedilmiş olabilir", await shop.WindowAsync(), StringComparison.Ordinal);
+            Assert.Empty(shop.Said);
+            shop.Now = after;
+            await shop.SignalAsync();
+        }
+
+        await shop.UntilAsync(() => shop.Said.Count == 1);
+        Assert.Empty(shop.Screen.Buttons("Yeniden gönder")); // the window is gone
+        Assert.Empty(shop.Screen.Buttons("Vazgeç"));
+        Assert.Single(shop.Sent);
+        Assert.Equal(after.Header.Status, shop.Shown.Header.Status);
+    }
+
+    /// <summary>
+    /// The transfer changed by another hand and shows nothing of the lost step: what goes again is what was confirmed, with its
+    /// key, not what the screen would send now.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LostSteps))]
+    public async Task A_lost_step_is_sent_again_as_it_was_confirmed(string step, int? status, bool readFirst)
+    {
+        await using var shop = new Shop();
+        var after = await shop.TypedAsync(step);
+        shop.Answer = await LostAsync(status);
+        var gate = new TaskCompletionSource();
+        shop.Gate = gate.Task;
+        var sending = shop.ConfirmAsync(step);
+        var elsewhere = Elsewhere(step, shop.Now);
+        if (readFirst)
+        {
+            shop.Now = elsewhere;
+            await shop.SignalAsync();
+        }
+
+        gate.SetResult();
+        await sending;
+        if (!readFirst)
+        {
+            shop.Now = elsewhere;
+            await shop.SignalAsync();
+        }
+
+        Assert.Empty(shop.Said);
+        Assert.All(shop.Screen.Parts<QuantityField>(), box => Assert.True(box.Disabled)); // nothing of it can be changed
+        await shop.Screen.ClickAsync("Yeniden gönder"); // lost again
+        (shop.Answer, shop.Written, shop.Posted) = (null, () => after, true);
+        await shop.Screen.ClickAsync("Yeniden gönder");
+
+        Assert.Equal(3, shop.Sent.Count);
+        Assert.All(shop.Sent, sent => Assert.Same(shop.Sent[0], sent));
+        Assert.Single(shop.Said);
+    }
+
+    [Fact]
+    public async Task A_lost_step_that_was_given_up_is_not_sent_again_and_the_next_one_starts_from_what_is_there()
+    {
+        await using var shop = new Shop();
+        var after = await shop.TypedAsync("Teslim al");
+        shop.Answer = await LostAsync(null);
+        await shop.ConfirmAsync("Teslim al");
+
+        // It was written, and neither a signal nor the page's own read brought it: the window opens over a fresh one.
+        shop.Reads = false;
+        await shop.Screen.ClickAsync("Vazgeç");
+        await shop.Screen.ClickAsync("Teslim al");
+        Assert.Contains("Sunucuya ulaşılamadı.", shop.Said);
+        Assert.Empty(shop.Screen.Buttons("Hepsi geldi"));
+
+        (shop.Reads, shop.Now, shop.Answer) = (true, after, null);
+        await shop.WindowOfAsync("Teslim al");
+        await shop.Screen.ClickAsync("Hepsi geldi");
+        await shop.ConfirmAsync("Teslim al");
+
+        Assert.Equal([new(Bearing, Boxed, 2), new(Bearing, Open, 2)], Assert.IsType<ReceiveTransferRequest>(shop.Sent[1]).Lines!);
+        Assert.NotEqual(KeyOf(shop.Sent[0]), KeyOf(shop.Sent[1]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_lost_pick_list_that_the_transfer_shows_is_open_whichever_came_first(bool readFirst)
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        shop.Answer = await LostAsync(null);
+        var gate = new TaskCompletionSource();
+        shop.Gate = gate.Task;
+        var opening = shop.Screen.ClickAsync("Toplama listesi aç");
+        var after = shop.Now with { OpenPickList = new OpenPickList(Guid.NewGuid(), "TL-000003") };
+        if (readFirst)
+        {
+            shop.Now = after;
+            await shop.SignalAsync();
+        }
+
+        gate.SetResult();
+        await opening;
+        if (!readFirst)
+        {
+            Assert.Equal(["Sunucuya ulaşılamadı."], shop.Said);
+            shop.Now = after;
+            await shop.SignalAsync();
+        }
+
+        Assert.Equal(["Toplama listesi açık: TL-000003."], shop.Said);
+        Assert.Single(shop.Sent);
+    }
+
+    [Fact]
+    public async Task A_lost_pick_list_that_is_not_there_is_asked_for_again_as_the_same_one()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        shop.Answer = await LostAsync(null);
+        await shop.Screen.ClickAsync("Toplama listesi aç");
+        await shop.SignalAsync();
+        shop.Answer = null;
+        await shop.Screen.ClickAsync("Toplama listesi aç");
+
+        Assert.Equal(2, shop.Sent.Count);
+        Assert.Same(shop.Sent[0], shop.Sent[1]);
+        Assert.Equal("https://localhost/toplama/" + Shop.List, shop.Address);
+    }
+
+    [Fact]
+    public async Task The_page_follows_its_own_transfer_only()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        var reads = shop.ReadCount;
+        shop.Live.Send(new LiveSignal(LiveTopic.Transfers, [Bearing], [], [Source, Target], Guid.NewGuid()));
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        Assert.Equal(reads, shop.ReadCount);
+
+        shop.Now = OnTheWay() with { Header = shop.Now.Header with { Status = TransferStatus.OnTheWay } };
+        await shop.SignalAsync();
+        Assert.Single(shop.Screen.Buttons("Teslim al"));
+    }
+
+    [Fact]
+    public async Task The_list_asks_for_the_direction_and_the_state_chosen()
+    {
+        await using var shop = new Shop();
+        await shop.ShowAsync<TransfersPage>();
+        Assert.Equal(["state=open&direction=all&skip=0&take=50"], shop.Queries);
+        Assert.Contains("DEPO → MAĞAZA", await shop.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Single(shop.Screen.Buttons("Yeni transfer"));
+
+        await shop.Screen.RunAsync(() => shop.Screen.Parts<MudChipSet<TransferDirection>>().Single().SelectedValueChanged.InvokeAsync(TransferDirection.In));
+        await shop.Screen.RunAsync(() => shop.Screen.Parts<MudChipSet<TransferState>>().Single().SelectedValueChanged.InvokeAsync(TransferState.OnTheWay));
+        await shop.Screen.RunAsync(() => shop.Screen.Parts<MudSelect<Guid?>>().Single().ValueChanged.InvokeAsync(Target));
+        Assert.Equal($"state=ontheway&direction=in&skip=0&take=50&branchId={Target}", shop.Queries[^1]);
+
+        var before = shop.Queries.Count;
+        shop.Live.Send(new LiveSignal(LiveTopic.Transfers, [Bearing], [], [Source], Guid.NewGuid())); // another location's
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        Assert.Equal(before, shop.Queries.Count);
+        shop.Live.Send(new LiveSignal(LiveTopic.Transfers, [Bearing], [], [Source, Target], Guid.NewGuid()));
+        await shop.UntilAsync(() => shop.Queries.Count == before + 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Gidecekler_sends_the_vehicle_from_a_location_one_may_send_from(bool maySend)
+    {
+        await using var shop = new Shop();
+        await shop.ShowAsync<OutgoingTransfers>(new() { [nameof(OutgoingTransfers.MaySend)] = (Func<Guid, bool>)(id => maySend && id == Source) });
+        Assert.Contains("TR-000007", await shop.HtmlAsync(), StringComparison.Ordinal);
+        if (!maySend)
+        {
+            Assert.Empty(shop.Screen.Buttons("Araç çıktı"));
+            return;
+        }
+
+        await shop.WindowOfAsync("Araç çıktı");
+        Assert.Contains("istenen 10, gidecek 7", await shop.WindowAsync(), StringComparison.Ordinal);
+        shop.Written = OnTheWay;
+        await shop.ConfirmAsync("Araç çıktı");
+
+        Assert.Equal(["TR-000007: araç çıktı; mal yolda."], shop.Said);
+        Assert.DoesNotContain("TR-000007", await shop.HtmlAsync(), StringComparison.Ordinal); // read again: none waits
+    }
+
+    /// <summary>The orders' page asks for transfers only for who may see them, and a customer has none.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Gidecekler_shows_its_transfers_beside_the_orders(bool seesTransfers)
+    {
+        await using var shop = new Shop([InventoryPermissions.ReservationsView, .. seesTransfers ? new[] { TransferPermissions.View } : []]);
+        await shop.ShowAsync<OutgoingPage>();
+        Assert.Equal(seesTransfers, (await shop.HtmlAsync()).Contains("TR-000007", StringComparison.Ordinal));
+        Assert.Empty(shop.Screen.Buttons("Araç çıktı")); // it needs the sender's permission
+
+        if (seesTransfers)
+        {
+            var customer = new PartyListItem(Guid.NewGuid(), "C-1", "Çelik Makina", PartyKind.Company, true, false, true);
+            await shop.Screen.RunAsync(() => shop.Screen.Parts<PartyPicker>().Single().ValueChanged.InvokeAsync(customer));
+            Assert.DoesNotContain("TR-000007", await shop.HtmlAsync(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_new_transfer_goes_to_another_location_with_every_quantity_typed()
+    {
+        await using var shop = new Shop();
+        await shop.ShowAsync<NewTransferPage>();
+        var places = shop.Screen.Parts<MudSelect<Guid?>>();
+        Assert.All(places, p => Assert.Equal(Origin.BottomCenter, p.AnchorOrigin));
+        await shop.AddAsync(Bearing);
+        await shop.AddAsync(Bearing);
+        Assert.Contains("RLM zaten listede.", await shop.HtmlAsync(), StringComparison.Ordinal);
+        await shop.AddAsync(Grease);
+        Assert.All(shop.Screen.Parts<ProductPicker>(), p => Assert.Null(p.BranchId)); // no stock is shown (K15)
+        await shop.Screen.TypeAsync("Miktar", "10");
+        Assert.True(shop.Screen.Button("Transferi aç").Disabled);
+        await shop.Screen.TypeAsync("Miktar", "4", nth: 1);
+        shop.Answer = await LostAsync(502);
+        await shop.Screen.ClickAsync("Transferi aç");
+        shop.Answer = null;
+        await shop.Screen.ClickAsync("Yeniden gönder");
+
+        var form = Assert.IsType<OpenTransferRequest>(shop.Sent[0]);
+        Assert.Equal((Source, Target), (form.SourceBranchId, form.TargetBranchId)); // the only other location comes chosen
+        Assert.Equal([new(Bearing, 10), new(Grease, 4)], form.Lines!);
+        Assert.Same(form, shop.Sent[1]);
+        Assert.Equal($"https://localhost/transferler/{shop.Now.Header.Id}", shop.Address);
+    }
+
+    [Fact]
+    public void A_dispatch_is_shown_only_by_a_transfer_that_left_with_exactly_its_goods()
+    {
+        var sent = new DispatchTransferRequest("k", TransferScreen.Leaving(Picked()));
+
+        Assert.False(TransferScreen.Shows(sent, Picked()));
+        Assert.True(TransferScreen.Shows(sent, OnTheWay()));
+        Assert.False(TransferScreen.Shows(sent with { Lines = [sent.Lines![0]] }, OnTheWay()));
+        Assert.False(TransferScreen.Shows(sent, OnTheWay() with { Header = OnTheWay().Header with { Status = TransferStatus.Cancelled } }));
+    }
+
+    private static string? KeyOf(object sent) => sent switch
+    {
+        DispatchTransferRequest dispatch => dispatch.IdempotencyKey,
+        ReceiveTransferRequest receive => receive.IdempotencyKey,
+        _ => null,
+    };
+
+    /// <summary>A cut connection, or a gateway that answered for the server.</summary>
+    private static async Task<ApiResult> LostAsync(int? status) => status is { } code
+        ? await ApiHttpTests.AnsweredAsync((HttpStatusCode)code, string.Empty)
+        : new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
+
+    /// <summary>The transfer after another device's step: one opened bearing more was picked, or came.</summary>
+    private static TransferDetail Elsewhere(string step, TransferDetail now) => step == "Teslim al"
+        ? now with { Goods = [now.Goods[0], now.Goods[1] with { Received = 1, OnTheWay = 1 }] }
+        : now with
+        {
+            Lines = [now.Lines[0] with { InOutgoing = 8 }, now.Lines[1]],
+            Goods = [now.Goods[0], now.Goods[1] with { InOutgoing = 3 }],
+        };
+
+    /// <summary>A transfer, and the server behind the screens.</summary>
+    private sealed class Shop : IAsyncDisposable
+    {
+        public static readonly Guid List = Guid.NewGuid();
+
+        private readonly Navigation navigation = new();
+        private HtmlRootComponent root;
+        private HtmlRootComponent windows;
+
+        public Shop(params string[] permissions)
+        {
+            Screen = ComponentRenderer.CreateFor(
+                permissions.Length > 0 ? permissions : [TransferPermissions.View, TransferPermissions.Create, TransferPermissions.Receive, PickListPermissions.Execute],
+                services =>
+                {
+                    services.AddSingleton<NavigationManager>(navigation);
+                    services.AddSingleton<ILiveTransport>(Live);
+                    services.AddSingleton(Fake.Of<ITransfersClient>(TransfersAsync));
+                    services.AddSingleton(Fake.Of<IPickingClient>(async (name, args) =>
+                    {
+                        Assert.Equal(nameof(IPickingClient.OpenAsync), name);
+                        Sent.Add(args[0]!);
+                        await Gate;
+                        return Answer is { } lost ? ApiResult<PickListDetail>.Failed(lost) : ApiResult<PickListDetail>.Success(new PickListDetail(
+                            new PickListItem(List, "TL-000003", Source, "DEPO", new DocumentRef(DocumentKind.Transfer, Now.Header.Id), "TR-000007", "→ MAĞAZA", null,
+                                OrderPriority.Normal, DateTimeOffset.UnixEpoch, "Ayşe", true, null, null, null, 1, 10, 0, 10, null), [], true));
+                    }));
+                    services.AddSingleton(Fake.Of<IOrdersClient>((_, _) => Task.FromResult<object>(ApiResult<OutgoingOrderPage>.Success(new OutgoingOrderPage(0, [])))));
+                    services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name switch
+                    {
+                        nameof(IInventoryClient.GetBinBranchesAsync) => ApiResult<IReadOnlyList<BinBranchSummary>>.Success(
+                            [new(Source, "DEPO", "Depo", true, 1, 1), new(Target, "MAĞAZA", "Mağaza", false, 1, 1)]),
+                        _ => throw new NotSupportedException(name),
+                    })));
+                    services.AddSingleton(Fake.Of<IOrganizationClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BranchInfo>>.Success(
+                        [new(Source, "DEPO", "Depo", BranchType.Warehouse, [], false), new(Target, "MAĞAZA", "Mağaza", BranchType.Store, [], false)]))));
+                    services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<ISearchClient>((name, _) => Task.FromResult<object>(name == nameof(ISearchClient.GetCurrentDeviceAsync)
+                        ? ApiResult<Otomasyon.Modules.Identity.Contracts.CurrentDeviceResponse>.Failed(["Cihaz yok."])
+                        : throw new NotSupportedException(name))));
+                });
+        }
+
+        public ComponentRenderer Screen { get; }
+
+        public FakeLiveTransport Live { get; } = new();
+
+        /// <summary>The transfer as the server has it.</summary>
+        public TransferDetail Now { get; set; } = Picked();
+
+        /// <summary>What a write leaves of it; it stays as it is when null.</summary>
+        public Func<TransferDetail>? Written { get; set; }
+
+        /// <summary>The server knows the key: it had written the step before.</summary>
+        public bool Posted { get; set; }
+
+        /// <summary>What a write is answered with instead of being written.</summary>
+        public ApiResult? Answer { get; set; }
+
+        public Task Gate { get; set; } = Task.CompletedTask;
+
+        /// <summary>Whether the transfer can be read.</summary>
+        public bool Reads { get; set; } = true;
+
+        public int ReadCount { get; private set; }
+
+        /// <summary>Every request that was sent, as it was.</summary>
+        public List<object> Sent { get; } = [];
+
+        public List<string> Queries { get; } = [];
+
+        public IReadOnlyList<string> Said => [.. Screen.Service<ISnackbar>().ShownSnackbars.Select(s => s.Message!)];
+
+        public string Address => navigation.Uri;
+
+        /// <summary>The transfer as the last read gave it.</summary>
+        public TransferDetail Shown { get; private set; } = null!;
+
+        public async Task ShowAsync<T>(Dictionary<string, object?>? parameters = null) where T : IComponent
+        {
+            windows = await Screen.ShowAsync<MudDialogProvider>([]);
+            root = await Screen.ShowAsync<T>(parameters ?? []);
+        }
+
+        public Task OpenAsync() => ShowAsync<TransferDetailPage>(new() { [nameof(TransferDetailPage.Id)] = Now.Header.Id });
+
+        /// <summary>The page with the step's window open and filled; returns the transfer as the step leaves it.</summary>
+        public async Task<TransferDetail> TypedAsync(string step)
+        {
+            Now = step == "Teslim al" ? OnTheWay() : Picked();
+            await OpenAsync();
+            await WindowOfAsync(step);
+            switch (step)
+            {
+                case "Teslim al":
+                    await Screen.TypeAsync("Gelen", "3");
+                    return Now with
+                    {
+                        Lines = [Now.Lines[0] with { Received = 3, OnTheWay = 4 }, Now.Lines[1]],
+                        Goods = [Now.Goods[0] with { Received = 3, OnTheWay = 2 }, Now.Goods[1]],
+                    };
+                case "Rafa geri al":
+                    await BinAsync(Shelf);
+                    await Screen.TypeAsync("Geri", "2");
+                    return Now with { Lines = [Now.Lines[0] with { InOutgoing = 5 }, Now.Lines[1]], Goods = [Now.Goods[0] with { InOutgoing = 3 }, Now.Goods[1]] };
+                case "Transferi iptal et":
+                    await Screen.TypeAsync("Gerekçe", "Yanlış lokasyon");
+                    return Now with { Header = Now.Header with { Status = TransferStatus.Cancelled }, CancelReason = "Yanlış lokasyon" };
+                default:
+                    return OnTheWay() with { Header = Now.Header with { Status = TransferStatus.OnTheWay } };
+            }
+        }
+
+        /// <summary>Opens a step's window; the page's own button is done only when the window closes, so it is not waited for.</summary>
+        public async Task WindowOfAsync(string step)
+        {
+            _ = Screen.ClickAsync(step);
+            await UntilAsync(() => Screen.Parts<MudDialogContainer>().Count == 1);
+        }
+
+        /// <summary>The window's own button, drawn after the page's of the same name.</summary>
+        public Task ConfirmAsync(string text) => Screen.ClickAsync(text, first: false);
+
+        public Task BinAsync(BinInfo bin) => Screen.RunAsync(() => Screen.Parts<BinPicker>().Single().ValueChanged.InvokeAsync(bin));
+
+        public Task AddAsync(Guid product) => Screen.RunAsync(() => Screen.Parts<ProductPicker>().Single().ValueChanged.InvokeAsync(
+            new ProductStockForm(product, "RLM", "6205", true, Guid.NewGuid(), "Adet", false, [], true, false)));
+
+        public Task<string> HtmlAsync() => Screen.HtmlAsync(root);
+
+        public Task<string> WindowAsync() => Screen.HtmlAsync(windows);
+
+        /// <summary>Another hand changed the transfer; waits until every screen of it has read it again.</summary>
+        public async Task SignalAsync()
+        {
+            var (before, readers) = (ReadCount, 1 + Screen.Parts<MudDialog>().Count);
+            Live.Send(new LiveSignal(LiveTopic.Transfers, [Bearing], [], [Source, Target], Now.Header.Id));
+            await UntilAsync(() => ReadCount >= before + readers);
+        }
+
+        public async Task UntilAsync(Func<bool> seen)
+        {
+            for (var i = 0; i < 100 && !await SeenAsync(); i++)
+            {
+                await Task.Delay(50);
+            }
+
+            Assert.True(await SeenAsync(), "The screen did not follow.");
+
+            async Task<bool> SeenAsync()
+            {
+                var now = false;
+                await Screen.RunAsync(() =>
+                {
+                    now = seen();
+                    return Task.CompletedTask;
+                });
+                return now;
+            }
+        }
+
+        private async Task<object> TransfersAsync(string name, object?[] args)
+        {
+            switch (name)
+            {
+                case nameof(ITransfersClient.GetAsync) when !Reads:
+                    return ApiResult<TransferDetail>.Failed(["Sunucuya ulaşılamadı."]);
+                case nameof(ITransfersClient.GetAsync):
+                    ReadCount++;
+                    Shown = Now;
+                    return ApiResult<TransferDetail>.Success(Now);
+                case nameof(ITransfersClient.ListAsync):
+                    Queries.Add(((TransferQuery)args[0]!).ToQueryString());
+                    return ApiResult<TransferPage>.Success(new TransferPage(1, [Now.Header]));
+                case nameof(ITransfersClient.ListOutgoingAsync):
+                    var waits = Now.Header.Status == TransferStatus.Preparing;
+                    return ApiResult<OutgoingTransferPage>.Success(new OutgoingTransferPage(waits ? 1 : 0, waits
+                        ? [new(Now.Header.Id, Now.Header.Code, Source, "DEPO", Target, "MAĞAZA", 7, [new(Bearing, "RLM-1", "6205", "Adet", Boxed, "Kutulu", 7)])]
+                        : []));
+            }
+
+            Sent.Add(args[^1]!);
+            await Gate;
+            var plain = name is nameof(ITransfersClient.OpenAsync) or nameof(ITransfersClient.CancelAsync);
+            if (Answer is { } refused)
+            {
+                return plain ? ApiResult<TransferDetail>.Failed(refused) : ApiResult<TransferOperationResult>.Failed(refused);
+            }
+
+            if (Written?.Invoke() is { } written)
+            {
+                Now = written with { Header = written.Header with { Id = Now.Header.Id } };
+            }
+
+            Shown = Now;
+            return plain
+                ? ApiResult<TransferDetail>.Success(Now)
+                : ApiResult<TransferOperationResult>.Success(new TransferOperationResult(Now, new StockOperationResult(Guid.NewGuid(), Posted, [])));
+        }
+
+        public ValueTask DisposeAsync() => Screen.DisposeAsync();
+
+        private sealed class Navigation : NavigationManager
+        {
+            public Navigation() => Initialize("https://localhost/", "https://localhost/");
+
+            protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).AbsoluteUri;
+        }
+    }
+}

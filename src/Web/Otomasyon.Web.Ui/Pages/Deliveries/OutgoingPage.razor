@@ -10,7 +10,7 @@
 
 @* Gidecekler ve Teslim (T2-04, K21): the orders whose goods were picked and wait for the customer, on request those in
    Ayrılanlar as well. A tap opens "Teslim et" for who may deliver there, the order for anyone else; the slip's number and
-   "Fişi yazdır" then stand above the list. *@
+   "Fişi yazdır" then stand above the list. Transfers that wait for the vehicle stand above the orders (T2-06, K11). *@
 <PageTitle>@DeliveryTexts.Outgoing</PageTitle>
 
 <AuthorizeView Context="auth">
@@ -34,7 +34,7 @@
             <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync" />
         </MudItem>
         <MudItem xs="12" sm="3">
-            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Belge kodu" Placeholder="MS-" Clearable="true"
+            <MudTextField T="string" Value="code" ValueChanged="CodeChangedAsync" Label="Belge kodu" Placeholder="MS- ya da TR-" Clearable="true"
                           Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
         </MudItem>
     </MudGrid>
@@ -48,6 +48,13 @@
     {
         <MudAlert Severity="Severity.Success" Dense="true" Class="mb-1">@delivered</MudAlert>
         <SlipNotice Operation="written" />
+    }
+
+    @* A transfer has no customer: with one chosen only the orders are asked for. *@
+    @if (ready && customer is null && auth.User.HasPermission(TransferPermissions.View))
+    {
+        <OutgoingTransfers BranchId="branchId" Code="@(code)" MaySend="branch => MaySend(auth.User, branch)" />
+        <MudText Typo="Typo.h6" Class="mb-1">Siparişler ve ayırmalar</MudText>
     }
 
     <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
@@ -122,6 +129,9 @@
     private int total;
     private bool loading = true;
     private bool opening;
+
+    /// <summary>The starting location is known, so the transfers are asked for once.</summary>
+    private bool ready;
     private string? error;
 
     /// <summary>What the last delivery written here gave, and its slip.</summary>
@@ -155,6 +165,10 @@
     private bool MayDeliver(System.Security.Claims.ClaimsPrincipal user, OutgoingOrder order) =>
         user.HasPermission(InventoryPermissions.ReservationsDeliver) && branches.FirstOrDefault(b => b.BranchId == order.BranchId)?.CanOperate != false;
 
+    /// <summary>Who may send a transfer's vehicle, at a location the user may operate at.</summary>
+    private bool MaySend(System.Security.Claims.ClaimsPrincipal user, Guid branch) =>
+        user.HasPermission(TransferPermissions.Create) && branches.FirstOrDefault(b => b.BranchId == branch)?.CanOperate != false;
+
     protected override async Task OnInitializedAsync()
     {
         // Goods picked, delivered or put back anywhere at the chosen location.
@@ -162,6 +176,7 @@
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        ready = true;
         await LoadAsync();
     }
 

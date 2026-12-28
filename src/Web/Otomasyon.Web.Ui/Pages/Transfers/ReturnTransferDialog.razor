@@ -1,0 +1,83 @@
+@inherits TransferStepDialog<ReturnTransferRequest>
+
+@* Rafa geri al (T2-06, K11): picked goods of a transfer that has not left go back to a shelf of the sending location. An
+   emptied quantity leaves its product where it is. *@
+<MudDialog>
+    <DialogContent>
+        @foreach (var row in rows)
+        {
+            <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
+                <MudText Typo="Typo.body2" Class="mb-1"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span> · Gidecekler'de @SearchNames.Number(row.Line.InOutgoing ?? 0) @row.Line.BaseUnitName</MudText>
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="5">
+                        <QuantityField Quantity="row.Quantity" QuantityChanged="value => row.Quantity = value" AllowsFraction="Fractions(row.Line)"
+                                       Label="@($"Geri alınacak ({row.Line.BaseUnitName})")" Error="@LineError(row, "quantity")" Disabled="Held" />
+                    </MudItem>
+                    <MudItem xs="12" sm="7">
+                        <BinPicker @bind-Value="row.ToBin" BranchId="Transfer.Header.SourceBranchId" BranchCode="@Transfer.Header.SourceBranchCode" Label="Hangi rafa"
+                                   HelperText="@(row.Incomplete ? "Raf seçin." : null)" Error="@LineError(row, "toBinId")" Disabled="Held" />
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+        }
+        <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" LineFields="lineFields" RowOf="line => line < sent.Count ? rows.IndexOf(sent[line]) : line" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || rows.Any(r => r.Incomplete) || !rows.Any(r => r.Quantity > 0))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Return)</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] lineFields = ["quantity", "toBinId"];
+
+    private List<Row> rows = [];
+
+    /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
+    private List<Row> sent = [];
+
+    private string? note;
+
+    private sealed class Row(TransferLineInfo line)
+    {
+        public TransferLineInfo Line { get; set; } = line;
+
+        public decimal? Quantity { get; set; } = OperationTexts.Plain(line.InOutgoing);
+
+        public BinInfo? ToBin { get; set; }
+
+        public bool Incomplete => Quantity > 0 && ToBin is null;
+    }
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        rows = [.. Transfer.Lines.Where(l => l.InOutgoing > 0).Select(l => new Row(l))];
+    }
+
+    private bool Fractions(TransferLineInfo line) => Transfer.Goods.Any(g => g.ProductId == line.ProductId && g.BaseUnitAllowsFraction);
+
+    private string? LineError(Row row, string field) => Failure is null ? null : OperationTexts.LineError(Failure, sent.IndexOf(row), field);
+
+    protected override ReturnTransferRequest? Compose(string key)
+    {
+        sent = [.. rows.Where(r => r.Quantity > 0 && r.ToBin is not null)];
+        return sent.Count == 0 ? null : new ReturnTransferRequest(
+            key, [.. sent.Select(r => new TransferReturnLine(r.Line.ProductId, r.Quantity!.Value, r.ToBin!.Id))], string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+    }
+
+    protected override async Task<ApiResult<TransferStepDone>> SendAsync(ReturnTransferRequest request) =>
+        Done(await Transfers.ReturnAsync(Transfer.Header.Id, request));
+
+    protected override bool IsShown(ReturnTransferRequest sent, TransferDetail before, TransferDetail now) => TransferScreen.Shows(sent, before, now);
+
+    protected override void Follow(TransferDetail now)
+    {
+        base.Follow(now);
+        foreach (var row in rows)
+        {
+            row.Line = now.Lines.FirstOrDefault(l => l.ProductId == row.Line.ProductId) ?? row.Line;
+        }
+    }
+}

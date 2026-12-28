@@ -1,0 +1,14 @@
+<MudChip T="string" Size="Size.Small" Color="@Shade" Variant="@(Status is TransferStatus.Preparing or TransferStatus.OnTheWay ? Variant.Outlined : Variant.Filled)">@TransferTexts.StatusName(Status)</MudChip>
+
+@code {
+    [Parameter]
+    public TransferStatus Status { get; set; }
+
+    private Color Shade => Status switch
+    {
+        TransferStatus.Preparing => Color.Primary,
+        TransferStatus.OnTheWay => Color.Info,
+        TransferStatus.Received => Color.Success,
+        _ => Color.Default,
+    };
+}

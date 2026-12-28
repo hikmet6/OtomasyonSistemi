@@ -1,0 +1,50 @@
+using System.Reflection;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Inventory;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The web client's transfer calls against the real API (T2-06): each reaches its endpoint and reads its answer. The client is
+/// internal to the WebAssembly project (whose <c>Program</c> would clash with the API's), so it is made by reflection.
+/// </summary>
+public sealed class TransferClientTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    [Fact]
+    public async Task Every_call_reaches_its_endpoint()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var type = Assembly.Load("Otomasyon.Web.Client").GetType("Otomasyon.Web.Client.HttpTransfersClient", throwOnError: true)!;
+        var client = (ITransfersClient)Activator.CreateInstance(type, route.Source.Admin)!;
+        var product = await route.Source.GreaseAsync();
+
+        var opened = (await client.OpenAsync(route.Form(new TransferProduct(product.Id, 5)))).Value!;
+        var id = opened.Header.Id;
+        await route.For(opened).PickedAsync(product.Id, 5, receive: true);
+        var waiting = (await client.ListOutgoingAsync(new(route.Source.Branch.Id, opened.Header.Code.ToLowerInvariant()))).Value!;
+        Assert.Equal(id, Assert.Single(waiting.Items).TransferId);
+
+        var back = await client.ReturnAsync(id, new(StockOperationTestData.NewKey(), [new(product.Id, 1, route.Source.Bin("A-02").Id)]));
+        Assert.Equal(4, back.Value!.Transfer.Lines[0].InOutgoing);
+        var read = (await client.GetAsync(id)).Value!;
+        var left = await client.DispatchAsync(id, new(StockOperationTestData.NewKey(), TransferScreen.Leaving(read)));
+        Assert.True(TransferScreen.MayReceive(left.Value!.Transfer));
+        var came = await client.ReceiveAsync(id, left.Value.Transfer.Arrival());
+        Assert.Equal(TransferStatus.Received, came.Value!.Transfer.Header.Status);
+
+        var other = (await client.OpenAsync(route.Form(new TransferProduct(product.Id, 1)))).Value!;
+        Assert.Equal(TransferStatus.Cancelled, (await client.CancelAsync(other.Header.Id, new("Vazgeçildi"))).Value!.Header.Status);
+
+        Assert.Equal([id], await CodesAsync(new(TransferState.Closed, TransferDirection.In, route.Target.Branch.Id, opened.Header.Code)));
+        Assert.Equal([other.Header.Id, id], await CodesAsync(new(TransferState.All, TransferDirection.Out, route.Source.Branch.Id)));
+        foreach (var state in Enum.GetValues<TransferState>())
+        {
+            foreach (var direction in Enum.GetValues<TransferDirection>())
+            {
+                Assert.True((await client.ListAsync(new(state, direction))).Succeeded, $"{state} {direction}");
+            }
+        }
+
+        async Task<IEnumerable<Guid>> CodesAsync(TransferQuery query) => (await client.ListAsync(query)).Value!.Items.Select(t => t.Id);
+    }
+}

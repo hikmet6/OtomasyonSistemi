@@ -1,0 +1,26 @@
+@* Under the form of a transfer's step: why it was refused, or that its answer was lost and what "Yeniden gönder" does. *@
+@if (Lost)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@Failure?.ErrorText @TransferTexts.Lost</MudAlert>
+}
+else
+{
+    <OperationErrorBand Failure="Failure" LineFields="LineFields" ShownElsewhere="ShownElsewhere" NumberLines="true" RowOf="RowOf" />
+}
+
+@code {
+    [Parameter]
+    public ApiResult? Failure { get; set; }
+
+    [Parameter]
+    public bool Lost { get; set; }
+
+    [Parameter]
+    public IReadOnlyCollection<string>? LineFields { get; set; }
+
+    [Parameter]
+    public IReadOnlyCollection<string>? ShownElsewhere { get; set; }
+
+    [Parameter]
+    public Func<int, int>? RowOf { get; set; }
+}

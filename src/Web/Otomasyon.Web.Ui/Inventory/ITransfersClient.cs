@@ -1,0 +1,79 @@
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
+
+namespace Otomasyon.Web.Ui.Inventory;
+
+/// <summary>Which transfers Transferler shows: what the chosen location sends (Giden), what comes to it (Gelen), or both.</summary>
+public enum TransferDirection
+{
+    All,
+    Out,
+    In,
+}
+
+/// <summary>Where the shown transfers stand; the names are the API's own.</summary>
+public enum TransferState
+{
+    Open,
+    Preparing,
+    OnTheWay,
+    Closed,
+    All,
+}
+
+/// <summary>One page of Transferler; <see cref="Code"/> finds a transfer's number.</summary>
+public sealed record TransferQuery(
+    TransferState State = TransferState.Open, TransferDirection Direction = TransferDirection.All, Guid? BranchId = null, string? Code = null, int Skip = 0, int Take = 50)
+{
+    public string ToQueryString() =>
+        $"state={State.ToString().ToLowerInvariant()}&direction={Direction.ToString().ToLowerInvariant()}&" + OutgoingTransferQuery.Place(BranchId, Code, Skip, Take);
+}
+
+/// <summary>One page of the transfers whose picked goods wait for the vehicle in Gidecekler.</summary>
+public sealed record OutgoingTransferQuery(Guid? BranchId = null, string? Code = null, int Skip = 0, int Take = 50)
+{
+    public string ToQueryString() => Place(BranchId, Code, Skip, Take);
+
+    internal static string Place(Guid? branchId, string? code, int skip, int take)
+    {
+        var parts = new List<string> { $"skip={skip}", $"take={take}" };
+        if (branchId is { } branch)
+        {
+            parts.Add($"branchId={branch}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(code))
+        {
+            parts.Add($"q={Uri.EscapeDataString(code.Trim())}");
+        }
+
+        return string.Join("&", parts);
+    }
+}
+
+/// <summary>
+/// The transfer API of T2-06 as the screens use it. Every call returns a result instead of throwing; a write answers with the
+/// transfer as it now stands.
+/// </summary>
+public interface ITransfersClient
+{
+    Task<ApiResult<TransferDetail>> OpenAsync(OpenTransferRequest request);
+
+    Task<ApiResult<TransferPage>> ListAsync(TransferQuery query);
+
+    Task<ApiResult<OutgoingTransferPage>> ListOutgoingAsync(OutgoingTransferQuery query);
+
+    Task<ApiResult<TransferDetail>> GetAsync(Guid id);
+
+    /// <summary>"Rafa geri al" of picked goods, while the vehicle has not left.</summary>
+    Task<ApiResult<TransferOperationResult>> ReturnAsync(Guid id, ReturnTransferRequest request);
+
+    /// <summary>"Araç çıktı".</summary>
+    Task<ApiResult<TransferOperationResult>> DispatchAsync(Guid id, DispatchTransferRequest request);
+
+    /// <summary>"Teslim al".</summary>
+    Task<ApiResult<TransferOperationResult>> ReceiveAsync(Guid id, ReceiveTransferRequest request);
+
+    /// <summary>Cancelled again with the same reason after a lost answer it changes nothing, so it has no key.</summary>
+    Task<ApiResult<TransferDetail>> CancelAsync(Guid id, CancelTransferRequest request);
+}

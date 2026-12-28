@@ -1,0 +1,37 @@
+@inherits TransferStepDialog<CancelTransferRequest>
+
+@* Transferi iptal et (T2-06, K13b): only before anything left and with nothing in Gidecekler; the document stays with its reason. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            @Transfer.Header.Code iptal edilir ve açık toplama listesi kapanır.
+            @(Transfer.Lines.Any(l => l.InOutgoing > 0) ? "Gidecekler'deki malı önce rafa geri alın." : string.Empty)
+        </MudText>
+        <MudTextField T="string" @bind-Value="reason" Label="Gerekçe" Immediate="true" MaxLength="TransferLimits.ReasonLength" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held"
+                      Error="@(ReasonError is not null)" ErrorText="@ReasonError" Validation="@FieldMessage.Keep(() => ReasonError)" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" ShownElsewhere="shownElsewhere" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Error" Variant="Variant.Filled" Disabled="@(Busy || string.IsNullOrWhiteSpace(reason))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Cancel)</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] shownElsewhere = ["reason"];
+
+    private string? reason;
+
+    private string? ReasonError => OperationTexts.FieldError(Failure, "reason");
+
+    // Without a key: the server takes the same reason of the same user again as done.
+    protected override CancelTransferRequest? Compose(string key) => string.IsNullOrWhiteSpace(reason) ? null : new CancelTransferRequest(reason.Trim());
+
+    protected override async Task<ApiResult<TransferStepDone>> SendAsync(CancelTransferRequest request)
+    {
+        var result = await Transfers.CancelAsync(Transfer.Header.Id, request);
+        return result.Succeeded ? ApiResult<TransferStepDone>.Success(new TransferStepDone(result.Value!)) : ApiResult<TransferStepDone>.Failed(result);
+    }
+
+    protected override bool IsShown(CancelTransferRequest sent, TransferDetail before, TransferDetail now) => now.Header.Status == TransferStatus.Cancelled;
+}
