@@ -1,0 +1,287 @@
+@page "/sayim/bulunamayanlar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.CountsDifferences)]
+@inject ICountsClient Counts
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Bulunamayanlar (T2-05, K14): every "Bulunamadı" of the picking, the latest first, with what the count then found. *@
+<PageTitle>Bulunamayanlar</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+
+    <MudText Typo="Typo.h4">Bulunamayanlar</MudText>
+
+    <MudSpacer />
+
+    <ExcelExportButton Key="bulunamayanlar" Permission="@InventoryPermissions.BinsExport" Query="ExportQuery" />
+
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Class="op-location">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+            @foreach (var branch in branches)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="6" sm="4" md="3" lg="2">
+        <MudDatePicker Date="from" DateChanged="FromChangedAsync" Label="Başlangıç" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    <MudItem xs="6" sm="4" md="3" lg="2">
+        <MudDatePicker Date="to" DateChanged="ToChangedAsync" Label="Bitiş" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <ProductPicker Value="product" ValueChanged="ProductChangedAsync" Placeholder="Ürün (isteğe bağlı)" />
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3" lg="2">
+        <MudSelect T="ShelfMissState?" ShrinkLabel="true" Value="state" ValueChanged="StateChangedAsync" Label="Görev durumu" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelectItem T="ShelfMissState?" Value="@((ShelfMissState?)null)">Tümü</MudSelectItem>
+            @foreach (var one in Enum.GetValues<ShelfMissState>())
+            {
+                <MudSelectItem T="ShelfMissState?" Value="@((ShelfMissState?)one)">@ShelfMissTexts.Of(one)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="2">
+        @if (branches.FirstOrDefault(b => b.BranchId == branchId) is { } here)
+        {
+            <BinPicker Value="bin" ValueChanged="BinChangedAsync" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="shelves" Label="Raf" Placeholder="AA01" />
+        }
+    </MudItem>
+</MudGrid>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (items.Count > 0)
+{
+    <MudText Typo="Typo.body2" Class="mb-1">@total satır</MudText>
+}
+
+<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+<MudTable Items="items" Loading="loading" Dense="true" T="MissingRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells">
+    <HeaderContent>
+        <MudTh>Tarih</MudTh>
+        <MudTh>Raf</MudTh>
+        <MudTh>Ürün</MudTh>
+        <MudTh>İşaret</MudTh>
+        <MudTh>Eksik</MudTh>
+        <MudTh>Toplanan</MudTh>
+        <MudTh>Sistem</MudTh>
+        <MudTh>Sipariş</MudTh>
+        <MudTh>Durum</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Tarih"><div class="cell-value">@CountTexts.Moment(context.At) <span class="mud-text-secondary">@context.ByName</span></div></MudTd>
+        <MudTd DataLabel="Raf"><div class="cell-value"><b>@context.BinCode</b> <span class="mud-text-secondary">@context.BranchCode</span></div></MudTd>
+        <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b> @context.BrandName <span class="mud-text-secondary"><span class="doc-code">@context.InternalCode</span> · @context.ConditionName</span></div></MudTd>
+        <MudTd DataLabel="İşaret">@ShelfMissTexts.Name(context.IsShort)</MudTd>
+        <MudTd DataLabel="Eksik">@SearchNames.Number(context.Missing) @context.BaseUnitName</MudTd>
+        <MudTd DataLabel="Toplanan">@SearchNames.Number(context.Picked)</MudTd>
+        <MudTd DataLabel="Sistem">@SearchNames.Number(context.System)</MudTd>
+        <MudTd DataLabel="Sipariş">
+            <div class="cell-value">
+                @Document(context.OrderCode, $"/siparisler/{context.OrderId}", mayOpenOrders)
+                @Document(context.ListCode, $"/toplama/{context.ListId}", mayOpenLists)
+            </div>
+        </MudTd>
+        <MudTd DataLabel="Durum">
+            <div class="cell-value">
+                <div>@ShelfMissTexts.Of(context.State)</div>
+                @if (context.CountCode is { } code)
+                {
+                    <div>Sayılan @SearchNames.Number(context.Counted ?? 0) / sistem @SearchNames.Number(context.CountSystem ?? 0)</div>
+                    @Document(code, $"/sayim/{context.CountId}", mayOpenCounts)
+                }
+            </div>
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>Bu süzgece uyan işaret yok.</MudText>
+    </NoRecordsContent>
+</MudTable>
+@if (items.Count < total)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+}
+
+@code {
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("branchId", branchId), ("from", from), ("to", to), ("productId", product?.ProductId), ("binId", bin?.Id),
+        ("state", state is { } s ? MissingQuery.StateName(s) : null));
+
+    private const int PageSize = 100;
+
+    private static readonly BinKind[] shelves = [BinKind.Shelf];
+
+    private List<BinBranchSummary> branches = [];
+    private Guid? branchId;
+    private DateTime? from;
+    private DateTime? to;
+    private ProductStockForm? product;
+    private BinInfo? bin;
+    private List<MissingRow> items = [];
+    private int total;
+    private ShelfMissState? state;
+    private bool mayOpenOrders;
+    private bool mayOpenLists;
+    private bool mayOpenCounts;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private bool listChanged;
+    private readonly LiveListReload reload = new(PageSize);
+    private LiveRefresher? live;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A mark, its taking back and a count that closes the task are all signals of the counts (T2-05, K13).
+        live = new LiveRefresher(Live, [LiveTopic.Counts], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+        var user = (await AuthState).User;
+        mayOpenOrders = user.HasPermission(InventoryPermissions.ReservationsView);
+        mayOpenLists = user.HasPermission(PickListPermissions.View);
+        mayOpenCounts = user.HasPermission(InventoryPermissions.CountsView);
+        var list = await Inventory.GetBinBranchesAsync();
+        branches = list.Succeeded ? [.. list.Value!] : [];
+        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await LoadAsync();
+    }
+
+    private MissingQuery Query(int skip) => new(
+        branchId, from is { } f ? DateOnly.FromDateTime(f) : null, to is { } t ? DateOnly.FromDateTime(t) : null, product?.ProductId, bin?.Id, state, skip, PageSize);
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        bin = null;
+        await Location.RememberAsync(value);
+        await LoadAsync();
+    }
+
+    private async Task FromChangedAsync(DateTime? value)
+    {
+        from = value;
+        await LoadAsync();
+    }
+
+    private async Task ToChangedAsync(DateTime? value)
+    {
+        to = value;
+        await LoadAsync();
+    }
+
+    private async Task ProductChangedAsync(ProductStockForm? value)
+    {
+        product = value;
+        await LoadAsync();
+    }
+
+    private async Task BinChangedAsync(BinInfo? value)
+    {
+        bin = value;
+        await LoadAsync();
+    }
+
+    private async Task StateChangedAsync(ShelfMissState? value)
+    {
+        state = value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        loading = true;
+        listChanged = false;
+        reload.Loading();
+        var page = await Counts.GetMissingAsync(Query(0));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        error = page.Succeeded ? null : page.ErrorText;
+        items = page.Succeeded ? [.. page.Value!.Items] : [];
+        total = page.Value?.Total ?? 0;
+        ReadAgainIfAsked();
+    }
+
+    /// <summary>The code of an order, a list or a count: a link for a user who may open its page, plain text for another.</summary>
+    private static RenderFragment Document(string number, string address, bool mayOpen) => mayOpen
+        ? @<div><MudLink Href="@address" Class="doc-code touch-link">@number</MudLink></div>
+        : @<div class="doc-code">@number</div>;
+
+    /// <summary>The live read (K12): the first page again under the same filters, or the bar once "Daha fazla" brought more.</summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        switch (reload.Next(loading, items.Count))
+        {
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
+        }
+
+        var (mine, shown) = (generation, items.Count);
+        var page = await Counts.GetMissingAsync(Query(0));
+        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
+        {
+            error = null;
+            items = [.. page.Value!.Items];
+            total = page.Value.Total;
+        }
+
+        StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight (review 17 platform I-1).
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        loading = true;
+        var page = await Counts.GetMissingAsync(Query(items.Count));
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            items.AddRange(page.Value!.Items);
+            total = page.Value.Total;
+        }
+        else
+        {
+            error = page.ErrorText;
+        }
+
+        ReadAgainIfAsked();
+    }
+}

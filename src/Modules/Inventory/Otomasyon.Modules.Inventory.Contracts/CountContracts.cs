@@ -188,6 +188,70 @@ public sealed record CountTaskItem(
 
 public sealed record CountTaskList(int Total, IReadOnlyList<CountTaskItem> Items);
 
+/// <summary>What became of a "Bulunamadı" mark (T2-05, K14), as the report shows and filters it.</summary>
+public enum ShelfMissState
+{
+    /// <summary>The shelf still waits for its count.</summary>
+    Open,
+
+    /// <summary>An approved count closed the shelf's task.</summary>
+    Counted,
+
+    /// <summary>The shelf was made inactive before it was counted.</summary>
+    BinClosed,
+
+    /// <summary>The mark was taken back ("Geri al").</summary>
+    Withdrawn,
+}
+
+/// <summary>The state of a mark in words, the same on the screen and in Excel.</summary>
+public static class ShelfMissTexts
+{
+    public static string Of(ShelfMissState state) => state switch
+    {
+        ShelfMissState.Open => "Sayım bekliyor",
+        ShelfMissState.Counted => "Sayıldı",
+        ShelfMissState.BinClosed => "Raf kapatıldı",
+        _ => "Geri alındı",
+    };
+
+    /// <summary>"Eksik" when the line had taken some of its goods from the shelf, "Bulunamadı" when it had taken none.</summary>
+    public static string Name(bool isShort) => isShort ? "Eksik" : "Bulunamadı";
+}
+
+/// <summary>
+/// A row of the Bulunamayanlar report (T2-05, K14): one mark with the quantities of that moment, in base units.
+/// <see cref="Counted"/> and <see cref="CountSystem"/> are what the count that closed the task found of the same product and
+/// condition; null while there is none.
+/// </summary>
+public sealed record MissingRow(
+    Guid Id,
+    DateTimeOffset At,
+    string BranchCode,
+    string BinCode,
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    string BrandName,
+    string ConditionName,
+    string BaseUnitName,
+    bool IsShort,
+    decimal Missing,
+    decimal Picked,
+    decimal System,
+    Guid OrderId,
+    string OrderCode,
+    Guid ListId,
+    string ListCode,
+    string? ByName,
+    ShelfMissState State,
+    Guid? CountId = null,
+    string? CountCode = null,
+    decimal? Counted = null,
+    decimal? CountSystem = null);
+
+public sealed record MissingList(int Total, IReadOnlyList<MissingRow> Items);
+
 /// <summary>The count's limits (issue 12; defaults changeable later in code).</summary>
 public static class CountLimits
 {

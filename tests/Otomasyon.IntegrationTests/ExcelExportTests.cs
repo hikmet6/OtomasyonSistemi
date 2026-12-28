@@ -33,6 +33,7 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
         ("siparisler", InventoryPermissions.BinsExport, InventoryPermissions.ReservationsView),
         ("sayimlar", InventoryPermissions.BinsExport, InventoryPermissions.CountsView),
         ("sayim-farklari", InventoryPermissions.BinsExport, InventoryPermissions.CountsDifferences),
+        ("bulunamayanlar", InventoryPermissions.BinsExport, InventoryPermissions.CountsDifferences),
         ("muhafaza-durumlari", InventoryPermissions.BinsExport, InventoryPermissions.StockView),
         ("gerekceler", InventoryPermissions.BinsExport, InventoryPermissions.StockView),
         ("hareketler", InventoryPermissions.MovementsExport, InventoryPermissions.MovementsView),
@@ -137,7 +138,7 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
         {
             ("cariler?role=hepsi", "role"), ("cariler?q=a", "q"), ("urun-kartlari?brandId=SKF", "brandId"),
             ("urun-kartlari?parseStatus=7", "parseStatus"), ("ana-kodlar?min=on", "min"), ("raflar?isActive=evet", "isActive"),
-            ("sayim-farklari?from=09.12.2026", "from"),
+            ("sayim-farklari?from=09.12.2026", "from"), ("bulunamayanlar?state=belki", "state"),
         })
         {
             using var response = await admin.GetAsync($"/api/excel/exports/{url}", Ct);

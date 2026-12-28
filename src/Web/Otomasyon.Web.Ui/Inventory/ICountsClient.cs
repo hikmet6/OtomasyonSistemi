@@ -100,6 +100,17 @@ public sealed record CountDifferenceQuery(
     }
 }
 
+/// <summary>Bulunamayanlar (T2-05, K14): the filters and the page; no state is every mark.</summary>
+public sealed record MissingQuery(
+    Guid? BranchId = null, DateOnly? From = null, DateOnly? To = null, Guid? ProductId = null, Guid? BinId = null, ShelfMissState? State = null, int Skip = 0, int Take = 100)
+{
+    public string ToQueryString() => new CountDifferenceQuery(BranchId, From, To, ProductId, BinId, Skip, Take).ToQueryString()
+        + (State is { } state ? $"&state={StateName(state)}" : string.Empty);
+
+    /// <summary>The state as the API reads it.</summary>
+    public static string StateName(ShelfMissState state) => state.ToString().ToLowerInvariant();
+}
+
 /// <summary>
 /// The count API of issue 12 (Raf Sayımı, Sayım Farkları) as the screens use it. Every call returns a result instead of
 /// throwing. The counter's reads are blind; only <see cref="GetReviewAsync"/> carries the system's quantities.
@@ -135,4 +146,6 @@ public interface ICountsClient
     Task<ApiResult<CountDetail>> CancelAsync(Guid id, CancelCountRequest request);
 
     Task<ApiResult<CountDifferenceList>> GetDifferencesAsync(CountDifferenceQuery query, CancellationToken cancellationToken = default);
+
+    Task<ApiResult<MissingList>> GetMissingAsync(MissingQuery query, CancellationToken cancellationToken = default);
 }

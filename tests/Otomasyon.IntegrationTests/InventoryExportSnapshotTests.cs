@@ -36,6 +36,31 @@ public sealed class InventoryExportSnapshotTests(OtomasyonApiFactory factory) : 
         }
     }
 
+    /// <summary>T2-05, K14: a mark written while the file is read is not in it.</summary>
+    [Fact]
+    public async Task The_not_found_report_is_read_as_it_stood_at_the_first_page()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = (await world.BearingAsync()).Id;
+        await world.ReceiveAsync(product, "A-01", 50);
+        async Task MarkAsync()
+        {
+            var list = await world.Admin.PickListOpenedAsync((await world.OrderedAsync((product, 1))).Header.Id);
+            await world.Admin.MarkedMissingAsync(list.Header.Id, list.Lines[0], world.Bin("A-01").Id);
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            await MarkAsync();
+        }
+
+        static IEnumerable<object?> Lists(List<IReadOnlyList<object?>> rows) => rows.Select(r => r[13]);
+        var before = await ReadAsync(world, "bulunamayanlar", 100);
+        Assert.All(Lists(before), code => Assert.StartsWith("TL-", (string)code!, StringComparison.Ordinal));
+        Assert.Equal(Lists(before), Lists(await ReadAsync(world, "bulunamayanlar", 2, MarkAsync)));
+        Assert.Equal(4, (await ReadAsync(world, "bulunamayanlar", 100)).Count);
+    }
+
     /// <summary>Teslim fişleri and Gidecekler page their documents inside one read, through this helper.</summary>
     [Fact]
     public async Task The_lists_with_a_row_for_each_product_are_read_in_one_snapshot()

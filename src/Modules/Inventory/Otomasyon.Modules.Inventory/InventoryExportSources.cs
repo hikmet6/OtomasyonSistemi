@@ -312,6 +312,46 @@ internal sealed class CountDifferenceExportSource(CountService counts) : IExport
     }
 }
 
+/// <summary>Bulunamayanlar (T2-05, K14): the marks as the report shows them, in one snapshot, with the report's own permission.</summary>
+internal sealed class MissingExportSource(CountService counts, InventoryExportSnapshot snapshot) : IExportSource
+{
+    public string Key => "bulunamayanlar";
+
+    public string Title => "Bulunamayanlar";
+
+    public string ExportPermission => InventoryPermissions.BinsExport;
+
+    public string ViewPermission => InventoryPermissions.CountsDifferences;
+
+    public int PageSize => InventoryExport.ServicePage;
+
+    public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExportColumn>>(
+        [
+            new ExcelColumn("Tarih", ExcelColumnKind.Date), new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code), new ExcelColumn("Raf kodu", ExcelColumnKind.Code),
+            new ExcelColumn("İç kod", ExcelColumnKind.Code), new ExcelColumn("Tam kod", ExcelColumnKind.Code), new ExcelColumn("Marka"), new ExcelColumn("Muhafaza"),
+            new ExcelColumn("Birim"), new ExcelColumn("İşaret"), new ExcelColumn("Eksik", ExcelColumnKind.Number), new ExcelColumn("Toplanan", ExcelColumnKind.Number),
+            new ExcelColumn("Sistem", ExcelColumnKind.Number), new ExcelColumn("Sipariş no", ExcelColumnKind.Code), new ExcelColumn("Liste no", ExcelColumnKind.Code),
+            new ExcelColumn("İşaretleyen"), new ExcelColumn("Görev durumu"), new ExcelColumn("Sayım no", ExcelColumnKind.Code),
+            new ExcelColumn("Sayımda sayılan", ExcelColumnKind.Number), new ExcelColumn("Sayımda sistem", ExcelColumnKind.Number),
+        ]);
+
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    {
+        var (from, to) = (context.Date("from"), context.Date("to"));
+        return snapshot.PageAsync(take, async () =>
+        {
+            var list = InventoryExport.Checked(await counts.MissingAsync(
+                context.Id("branchId"), from, to, context.Id("productId"), context.Id("binId"), context.Text("state"), skip, take, cancellationToken));
+            return [.. list.Items.Select(m => (IReadOnlyList<object?>)
+            [
+                m.At, m.BranchCode, m.BinCode, m.InternalCode, m.Designation, m.BrandName, m.ConditionName, m.BaseUnitName, ShelfMissTexts.Name(m.IsShort),
+                m.Missing, m.Picked, m.System, m.OrderCode, m.ListCode, m.ByName, ShelfMissTexts.Of(m.State), m.CountCode, m.Counted, m.CountSystem,
+            ])];
+        }, cancellationToken);
+    }
+}
+
 internal sealed class StorageConditionExportSource(InventoryDbContext db) : ListExportSource
 {
     public override string Key => "muhafaza-durumlari";

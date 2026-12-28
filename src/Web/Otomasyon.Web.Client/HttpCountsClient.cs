@@ -55,4 +55,7 @@ internal sealed class HttpCountsClient(HttpClient http) : ICountsClient
 
     public Task<ApiResult<CountDifferenceList>> GetDifferencesAsync(CountDifferenceQuery query, CancellationToken cancellationToken = default) =>
         api.GetAsync<CountDifferenceList>($"api/counts/differences?{query.ToQueryString()}", cancellationToken);
+
+    public Task<ApiResult<MissingList>> GetMissingAsync(MissingQuery query, CancellationToken cancellationToken = default) =>
+        api.GetAsync<MissingList>($"api/counts/missing?{query.ToQueryString()}", cancellationToken);
 }

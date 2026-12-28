@@ -682,10 +682,20 @@ code {
     min-width: 44px;
 }
 
+/* A document's code that is a link inside a table's cell: full height for a finger, a plain line for a mouse. */
+@media (pointer: coarse), (max-width: 599px) {
+    .touch-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+    }
+}
+
 /* Eight columns beside the open menu are wider than the screen of a small computer: the cells stand closer, and "Topla"
-   stays at the right edge when the table still has to scroll (browser check B-1). */
+   stays at the right edge when the table still has to scroll (browser check B-1). Bulunamayanlar has as many. */
 @media (min-width: 600px) {
-    .pick-lines .mud-table-cell {
+    .pick-lines .mud-table-cell,
+    .close-cells .mud-table-cell {
         padding-left: 6px !important;
         padding-right: 6px !important;
         padding-inline-start: 6px !important;

@@ -52,6 +52,8 @@ public static class ScreenCatalog
         new("sayim", "Raf Sayımı", "/sayim", Icons.Material.Filled.Checklist, ScreenGroup.Stok, ScreenKind.Screen, CanCount),
         new("sayim-farklar", "Sayım Farkları", "/sayim/farklar", Icons.Material.Filled.Difference, ScreenGroup.Stok, ScreenKind.Report,
             has => CanOperate(has, InventoryPermissions.CountsDifferences)),
+        new("bulunamayanlar", "Bulunamayanlar", "/sayim/bulunamayanlar", Icons.Material.Filled.SearchOff, ScreenGroup.Stok, ScreenKind.Report,
+            has => CanOperate(has, InventoryPermissions.CountsDifferences)),
         new("hareketler", "Hareket Geçmişi", "/hareketler", Icons.Material.Filled.History, ScreenGroup.Stok, ScreenKind.Report,
             has => has(InventoryPermissions.MovementsView)),
         new("stok-durumu", "Stok Durumu", "/stok-durumu", Icons.Material.Filled.Assessment, ScreenGroup.Stok, ScreenKind.Report,

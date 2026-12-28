@@ -66,7 +66,7 @@ public static class PickingTexts
         $"{binCode} rafında {line.Designation} bulunamadı mı? Kalan {SearchNames.Number(line.Remaining)} {line.BaseUnitName}. Raf sayım listesine girer; stok değişmez.";
 
     /// <summary>A mark as its line shows it: "Eksik" when some of the goods had been taken from the shelf.</summary>
-    public static string MarkName(bool isShort) => isShort ? "Eksik" : NotFound;
+    public static string MarkName(bool isShort) => ShelfMissTexts.Name(isShort);
 
     /// <summary>What became of a mark's shelf; null while it waits for its count.</summary>
     public static string? MarkOutcome(ShelfMissInfo miss) => miss switch
