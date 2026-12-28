@@ -71,12 +71,12 @@ else if (rows.Count > 0)
                     </MudText>
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"Listeye alınacak ({item.BaseUnitName})")" Min="0" Max="item.Available"
-                                     HideSpinButtons="true" Culture="OperationTexts.Turkish" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined"
-                                     Margin="Margin.Dense" Disabled="@(busy || !row.Picked)"
-                                     HelperText="@($"En çok {SearchNames.Number(item.Available)}")"
-                                     Error="@(LineError(index) is not null)" ErrorText="@LineError(index)"
-                                     Validation="@FieldMessage.Keep(() => LineError(index))" />
+                    <NumberBox @bind-Value="row.Quantity" Label="@($"Listeye alınacak ({item.BaseUnitName})")" Min="0" Max="item.Available"
+                               HideSpinButtons="true" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Disabled="@(busy || !row.Picked)"
+                               HelperText="@($"En çok {SearchNames.Number(item.Available)}")"
+                               Error="@(LineError(index) is not null)" ErrorText="@LineError(index)"
+                               Validation="@FieldMessage.Keep(() => LineError(index))" />
                 </MudItem>
             </MudGrid>
         </MudPaper>

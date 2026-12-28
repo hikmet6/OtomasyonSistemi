@@ -11,10 +11,10 @@
                 <MudText Typo="Typo.body2"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span> · kalan @SearchNames.Number(row.Line.Remaining) @row.Line.BaseUnitName</MudText>
                 <MudGrid Spacing="2">
                     <MudItem xs="12" sm="5">
-                        <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"Geri alınacak ({row.Line.BaseUnitName})")" Min="0" Max="row.Line.Remaining"
-                                         HideSpinButtons="true" Culture="OperationTexts.Turkish" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                         Error="@(LineError(index, "quantity") is not null)" ErrorText="@LineError(index, "quantity")"
-                                         Validation="@FieldMessage.Keep(() => LineError(index, "quantity"))" />
+                        <NumberBox @bind-Value="row.Quantity" Label="@($"Geri alınacak ({row.Line.BaseUnitName})")" Min="0" Max="row.Line.Remaining"
+                                   HideSpinButtons="true" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   Error="@(LineError(index, "quantity") is not null)" ErrorText="@LineError(index, "quantity")"
+                                   Validation="@FieldMessage.Keep(() => LineError(index, "quantity"))" />
                     </MudItem>
                     <MudItem xs="12" sm="7">
                         <BinPicker @bind-Value="row.ToBin" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Label="Raf"

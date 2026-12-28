@@ -15,10 +15,10 @@
                 </MudText>
                 <MudGrid Spacing="2">
                     <MudItem xs="12" sm="5">
-                        <MudNumericField T="decimal?" @bind-Value="row.Quantity" Label="@($"İstenen ({row.Line.BaseUnitName})")" Immediate="true"
-                                         HideSpinButtons="true" Culture="OperationTexts.Turkish" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                         HelperText="@row.Help" Validation="@FieldMessage.Keep(() => QuantityError(row))"
-                                         Error="@(QuantityError(row) is not null)" ErrorText="@QuantityError(row)" />
+                        <NumberBox @bind-Value="row.Quantity" Label="@($"İstenen ({row.Line.BaseUnitName})")" Immediate="true"
+                                   HideSpinButtons="true" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   HelperText="@row.Help" Validation="@FieldMessage.Keep(() => QuantityError(row))"
+                                   Error="@(QuantityError(row) is not null)" ErrorText="@QuantityError(row)" />
                     </MudItem>
                     @if (row.Return > 0)
                     {

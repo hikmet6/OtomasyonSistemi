@@ -140,8 +140,8 @@
                 @if (CanSeePrice)
                 {
                     <MudItem xs="7" sm="3">
-                        <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="listPrice" Label="Liste fiyatı" Min="0" HideSpinButtons="true"
-                                         Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <NumberBox @bind-Value="listPrice" Label="Liste fiyatı" Min="0" HideSpinButtons="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" />
                     </MudItem>
                     <MudItem xs="5" sm="3">
                         <MudSelect T="string" @bind-Value="currency" Label="Döviz" Clearable="true"
@@ -212,8 +212,8 @@
                             <MudSelectItem T="Guid?" Value="@((Guid?)unit.Id)">@unit.Name</MudSelectItem>
                         }
                     </MudSelect>
-                    <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="row.Factor" Label="Katsayı" Min="0" HideSpinButtons="true" Style="max-width: 140px"
-                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <NumberBox @bind-Value="row.Factor" Label="Katsayı" Min="0" HideSpinButtons="true" Style="max-width: 140px"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" />
                     <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Çıkar"
                                    OnClick="() => unitRows.Remove(row)" />
                 </MudStack>
@@ -233,10 +233,10 @@
                             <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name</MudSelectItem>
                         }
                     </MudSelect>
-                    <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="row.Min" Label="Min" Min="0" HideSpinButtons="true" Style="max-width: 120px"
-                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
-                    <MudNumericField T="decimal?" Culture="CatalogNames.Culture" @bind-Value="row.Max" Label="Maks" Min="0" HideSpinButtons="true" Style="max-width: 120px"
-                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <NumberBox @bind-Value="row.Min" Label="Min" Min="0" HideSpinButtons="true" Style="max-width: 120px"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <NumberBox @bind-Value="row.Max" Label="Maks" Min="0" HideSpinButtons="true" Style="max-width: 120px"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" />
                     <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Çıkar"
                                    OnClick="() => levelRows.Remove(row)" />
                 </MudStack>

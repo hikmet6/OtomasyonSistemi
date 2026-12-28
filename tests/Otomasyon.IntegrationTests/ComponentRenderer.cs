@@ -15,6 +15,7 @@ using MudBlazor;
 using MudBlazor.Services;
 using Otomasyon.Web.Ui;
 using Otomasyon.Web.Ui.Auth;
+using Otomasyon.Web.Ui.Operations;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -154,10 +155,20 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         }
     });
 
+    /// <summary>One key in the box a label names: its new text, while the user is still in it.</summary>
+    public Task KeyAsync(string label, string text) => RaiseAsync(label, "oninput", new ChangeEventArgs { Value = text });
+
+    /// <summary>The user goes on from the box a label names.</summary>
+    public Task LeaveBoxAsync(string label) => RaiseAsync(label, "onblur", new FocusEventArgs());
+
+    private Task RaiseAsync(string label, string name, EventArgs args) => Dispatcher.InvokeAsync(() =>
+        DispatchEventAsync(InputHandler(BoxId(label, 0), name) ?? throw new InvalidOperationException($"\"{label}\" does not hear {name}."), null, args));
+
     /// <summary>The nth number or text box whose label begins with <paramref name="label"/>.</summary>
     private int BoxId(string label, int nth) => components.Order()
         .SelectMany(id => Frames(id))
-        .Where(f => f is { FrameType: RenderTreeFrameType.Component, Component: { } part } && part.GetType() is { IsGenericType: true } type
+        .Where(f => f is { FrameType: RenderTreeFrameType.Component, Component: { } part }
+            && (part is NumberBox ? typeof(MudNumericField<decimal?>) : part.GetType()) is { IsGenericType: true } type
             && (type.GetGenericTypeDefinition() == typeof(MudNumericField<>) || type.GetGenericTypeDefinition() == typeof(MudTextField<>))
             && type.GetProperty("Label")!.GetValue(part) is string said && said.StartsWith(label, StringComparison.Ordinal))
         .Select(f => (int?)f.ComponentId).ElementAtOrDefault(nth) ?? throw new InvalidOperationException($"No box says \"{label}\".");

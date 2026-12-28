@@ -96,7 +96,7 @@ public sealed partial class FieldMessageTests
     public async Task Every_number_box_that_takes_decimals_asks_for_a_keypad_with_a_comma()
     {
         await using var screen = ComponentRenderer.CreateFor([], _ => { });
-        Assert.Contains("inputmode=\"decimal\"", await screen.HtmlAsync(await screen.ShowAsync<MudNumericField<decimal?>>([])), StringComparison.Ordinal);
+        Assert.Contains("inputmode=\"decimal\"", await screen.HtmlAsync(await screen.ShowAsync<NumberBox>([])), StringComparison.Ordinal);
         Assert.Contains("inputmode=\"decimal\"", await screen.HtmlAsync(await screen.ShowAsync<MudNumericField<double>>([])), StringComparison.Ordinal);
 
         var boxes = Directory.EnumerateFiles(RepoFiles.WebUi, "*.razor", SearchOption.AllDirectories)
@@ -137,10 +137,10 @@ public sealed partial class FieldMessageTests
             cell => Assert.Contains("<div class=\"cell-value\">", cell, StringComparison.Ordinal));
     }
 
-    [GeneratedRegex("<MudNumericField.*?/>", RegexOptions.Singleline)]
+    [GeneratedRegex("<(MudNumericField|NumberBox).*?/>", RegexOptions.Singleline)]
     private static partial Regex NumberBox();
 
-    [GeneratedRegex("\\bT=\"(decimal|double)\\??\"")]
+    [GeneratedRegex("<NumberBox|\\bT=\"(decimal|double)\\??\"")]
     private static partial Regex DecimalBox();
 
     [GeneratedRegex("inputmode=\"([a-z]+)\"")]

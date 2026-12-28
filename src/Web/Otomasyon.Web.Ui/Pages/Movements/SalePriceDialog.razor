@@ -51,9 +51,9 @@
             {
                 <MudGrid Spacing="2">
                     <MudItem xs="12" sm="5">
-                        <MudNumericField T="decimal?" @bind-Value="unitPrice" Label="@($"Yeni fiyat (1 {UnitName(shown)})")" Min="0" HideSpinButtons="true"
-                                         Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                         Error="@(Field("unitPrice") is not null)" ErrorText="@Field("unitPrice")" Validation="@FieldMessage.Keep(() => Field("unitPrice"))" />
+                        <NumberBox @bind-Value="unitPrice" Label="@($"Yeni fiyat (1 {UnitName(shown)})")" Min="0" HideSpinButtons="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   Error="@(Field("unitPrice") is not null)" ErrorText="@Field("unitPrice")" Validation="@FieldMessage.Keep(() => Field("unitPrice"))" />
                     </MudItem>
                     @if (shown.Units.Count > 1)
                     {
@@ -78,9 +78,9 @@
                     @if (currency != OperationTexts.DefaultCurrency)
                     {
                         <MudItem xs="12" sm="4">
-                            <MudNumericField T="decimal?" @bind-Value="rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
-                                             Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
-                                             Validation="@FieldMessage.Keep(() => Field("rate"))" />
+                            <NumberBox @bind-Value="rate" Label="Kur (isteğe bağlı)" Min="0" HideSpinButtons="true"
+                                       Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
+                                       Validation="@FieldMessage.Keep(() => Field("rate"))" />
                         </MudItem>
                     }
                     <MudItem xs="12">

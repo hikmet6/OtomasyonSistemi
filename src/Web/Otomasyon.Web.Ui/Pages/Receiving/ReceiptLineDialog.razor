@@ -30,23 +30,23 @@
                 }
             </MudItem>
             <MudItem xs="12" sm="4">
-                <MudNumericField T="decimal?" @bind-Value="documentQuantity" Label="@($"Belgedeki miktar{UnitSuffix}")" Min="0" HideSpinButtons="true"
-                                 Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
-                                 Error="@(Field("documentQuantity") is not null)" ErrorText="@Field("documentQuantity")"
-                                 Validation="@FieldMessage.Keep(() => Field("documentQuantity"))" />
+                <NumberBox @bind-Value="documentQuantity" Label="@($"Belgedeki miktar{UnitSuffix}")" Min="0" HideSpinButtons="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                           Error="@(Field("documentQuantity") is not null)" ErrorText="@Field("documentQuantity")"
+                           Validation="@FieldMessage.Keep(() => Field("documentQuantity"))" />
             </MudItem>
             <MudItem xs="6" sm="4">
-                <MudNumericField T="decimal?" @bind-Value="countedSound" Label="Sayılan sağlam" Min="0" HideSpinButtons="true" Clearable="true"
-                                 Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
-                                 Error="@(Field("countedSound") is not null)" ErrorText="@Field("countedSound")"
-                                 Validation="@FieldMessage.Keep(() => Field("countedSound"))" />
+                <NumberBox @bind-Value="countedSound" Label="Sayılan sağlam" Min="0" HideSpinButtons="true" Clearable="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                           Error="@(Field("countedSound") is not null)" ErrorText="@Field("countedSound")"
+                           Validation="@FieldMessage.Keep(() => Field("countedSound"))" />
             </MudItem>
             <MudItem xs="6" sm="4">
-                <MudNumericField T="decimal?" @bind-Value="countedDamaged" Label="Sayılan hasarlı" Min="0" HideSpinButtons="true" Clearable="true"
-                                 HelperText="@(countedSound is null ? null : "Boş bırakılırsa 0")"
-                                 Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
-                                 Error="@(Field("countedDamaged") is not null)" ErrorText="@Field("countedDamaged")"
-                                 Validation="@FieldMessage.Keep(() => Field("countedDamaged"))" />
+                <NumberBox @bind-Value="countedDamaged" Label="Sayılan hasarlı" Min="0" HideSpinButtons="true" Clearable="true"
+                           HelperText="@(countedSound is null ? null : "Boş bırakılırsa 0")"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                           Error="@(Field("countedDamaged") is not null)" ErrorText="@Field("countedDamaged")"
+                           Validation="@FieldMessage.Keep(() => Field("countedDamaged"))" />
             </MudItem>
             @if (form is { TracksStorageCondition: true })
             {
@@ -70,10 +70,10 @@
             @if (Receipt.ShowsPrice)
             {
                 <MudItem xs="12" sm="5">
-                    <MudNumericField T="decimal?" @bind-Value="unitPrice" Label="@OperationTexts.PurchasePriceLabel(form?.BaseUnitName ?? Line?.BaseUnit ?? string.Empty)"
-                                     Min="0" HideSpinButtons="true" Clearable="true" Culture="OperationTexts.Turkish" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                     HelperText="Boş bırakılabilir; sonra parti fiyatından girilir" Error="@(Field("unitPrice") is not null)" ErrorText="@Field("unitPrice")"
-                                     Validation="@FieldMessage.Keep(() => Field("unitPrice"))" />
+                    <NumberBox @bind-Value="unitPrice" Label="@OperationTexts.PurchasePriceLabel(form?.BaseUnitName ?? Line?.BaseUnit ?? string.Empty)"
+                               Min="0" HideSpinButtons="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               HelperText="Boş bırakılabilir; sonra parti fiyatından girilir" Error="@(Field("unitPrice") is not null)" ErrorText="@Field("unitPrice")"
+                               Validation="@FieldMessage.Keep(() => Field("unitPrice"))" />
                 </MudItem>
                 <MudItem xs="6" sm="3">
                     <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -86,9 +86,9 @@
                 @if (currency != "TRY")
                 {
                     <MudItem xs="6" sm="4">
-                        <MudNumericField T="decimal?" @bind-Value="rate" Label="Kur" Min="0" HideSpinButtons="true" Culture="OperationTexts.Turkish"
-                                         Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
-                                         Validation="@FieldMessage.Keep(() => Field("rate"))" />
+                        <NumberBox @bind-Value="rate" Label="Kur" Min="0" HideSpinButtons="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
+                                   Validation="@FieldMessage.Keep(() => Field("rate"))" />
                     </MudItem>
                 }
             }

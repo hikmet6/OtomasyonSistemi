@@ -63,7 +63,7 @@ public interface ICatalogClient
 /// <summary>Turkish names for the catalog enums.</summary>
 public static class CatalogNames
 {
-    /// <summary>The culture numbers are typed and shown in: the decimal separator is a comma (125,50). MudNumericField defaults to the invariant culture, which would read the comma as a thousands separator.</summary>
+    /// <summary>The culture numbers are typed and shown in: the decimal separator is a comma (125,50). A decimal box is a <c>NumberBox</c>, which has it already.</summary>
     public static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
 
     /// <summary>

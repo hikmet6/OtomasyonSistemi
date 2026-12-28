@@ -41,10 +41,10 @@
             </MudSelect>
             @if (attributeId is not null)
             {
-                <MudNumericField T="decimal?" Culture="CatalogNames.Culture" Value="min" ValueChanged="OnMinChangedAsync" Label="En az" HideSpinButtons="true"
-                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
-                <MudNumericField T="decimal?" Culture="CatalogNames.Culture" Value="max" ValueChanged="OnMaxChangedAsync" Label="En çok" HideSpinButtons="true"
-                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
+                <NumberBox Value="min" ValueChanged="OnMinChangedAsync" Label="En az" HideSpinButtons="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
+                <NumberBox Value="max" ValueChanged="OnMaxChangedAsync" Label="En çok" HideSpinButtons="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
             }
         }
     </MudStack>
