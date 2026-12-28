@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -81,6 +83,17 @@ internal static class OrderFetchTestData
         {
             Priority = OrderPriority.Urgent, DeliveryDate = day,
         })).Order;
+    }
+
+    /// <summary>Waits until another connection waits for a lock this transaction holds.</summary>
+    public static async Task WaitedForAsync(this InventoryDbContext db)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID").SingleAsync(Ct) == 0)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Nobody ever had to wait.");
+            await Task.Delay(50, Ct);
+        }
     }
 
     /// <summary>The order as the shop reads it.</summary>

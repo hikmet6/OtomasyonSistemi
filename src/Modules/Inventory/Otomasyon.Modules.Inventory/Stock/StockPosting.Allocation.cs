@@ -20,7 +20,7 @@ internal sealed partial class StockPosting
 
     public const string OwnOrderMessage = "Teslim alınan mal yalnız transferin getirildiği siparişe ayrılır.";
 
-    public const string OrderNeedsLessMessage = "Siparişin ihtiyacı bu arada değişti; tekrar deneyin.";
+    public const string OrderNeedChangedMessage = "Siparişin ihtiyacı bu arada değişti; tekrar deneyin.";
 
     /// <summary>The allocation rows this attempt holds, with what is allocated of each product as the step changes it.</summary>
     private sealed class HeldAllocations(Dictionary<Guid, decimal> allocated)
@@ -385,7 +385,11 @@ internal sealed partial class StockPosting
         if (movement.Kind != MovementKind.Pick)
         {
             await TransferService.CloseEmptyAsync(
-                db, transfer.Id, actor.UserId, order.CancelledAt is null ? TransferService.OrderLoweredReason : TransferService.OrderCancelledReason, clock.GetUtcNow(), cancellationToken);
+                db, transfer.Id, actor.UserId,
+                order.CancelledAt is not null ? TransferService.OrderCancelledReason
+                    : order.ClosedAt is not null ? TransferService.OrderDeliveredReason
+                    : TransferService.OrderLoweredReason,
+                clock.GetUtcNow(), cancellationToken);
         }
 
         return null;
@@ -395,9 +399,10 @@ internal sealed partial class StockPosting
     /// Brings a Sipariş into step with a movement under it (K10.1, K14, K15): goods back on the shelves are allocated to it
     /// again, those of an undone delivery straight from a shelf too (T2-04, K18), goods it took from them use its allocation up, goods that came back to a cancelled order open it again, and it
     /// is open or closed by <see cref="OrderClosure"/>. A reservation has nothing to settle: its state is its balance.
-    /// The receipt of a transfer bound to the order settles it too (T2-08, K5): what it gives the order is no more than an open
-    /// order still needs, by what stands under the order's lock, or it is refused and split anew; it never reopens one.
-    /// Undoing a movement is refused when the order would have to want more than it did when that movement was written.
+    /// The receipt of a transfer bound to the order settles it too (T2-08, K5): what it gives the order is as much as an open
+    /// order still needs and no more, by what stands under the order's lock, or it is refused and split anew; it never reopens one.
+    /// Undoing a movement is refused when the order would have to want more than it did when that movement was written, or would
+    /// take goods from the shelf that are coming to it from another location already.
     /// </summary>
     private async Task<PostingFailure?> SettleOrderAsync(
         HeldAllocations held, StockMovement movement, Transfer? transfer, IReadOnlyList<PlannedLine> planned, PostingActor actor, CancellationToken cancellationToken)
@@ -413,9 +418,11 @@ internal sealed partial class StockPosting
         var arrived = arrives
             ? movement.Lines.Where(l => l.ToDocumentId == order.Id).GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity))
             : [];
-        if (arrived.Count > 0 && (order.CancelledAt is not null || order.ClosedAt is not null))
+        var isOver = order.CancelledAt is not null || order.ClosedAt is not null;
+        var goesFree = arrives && !isOver ? movement.Lines.Where(l => l.ToDocumentId == Guid.Empty).Select(l => l.ProductId).ToHashSet() : [];
+        if (arrived.Count > 0 && isOver)
         {
-            return NeedsLess(arrived.Keys.First());
+            return NeedChanged(arrived.Keys.First());
         }
 
         var original = movement.ReversesMovementId is { } reversed
@@ -462,9 +469,19 @@ internal sealed partial class StockPosting
             var row = rows.GetValueOrDefault(productId);
             var (delivered, there) = (goods.GetValueOrDefault(productId).Delivered, goods.GetValueOrDefault(productId).Held);
             var quantity = row?.Quantity ?? 0m;
-            if (delivered + there > quantity && arrived.ContainsKey(productId))
+            if (arrives && (delivered + there > quantity ? arrived.ContainsKey(productId) : delivered + there < quantity && goesFree.Contains(productId)))
             {
-                return NeedsLess(productId);
+                return NeedChanged(productId);
+            }
+
+            // An undone delivery only moves goods the order was given already; an undone put-back takes them from the shelf anew.
+            var coming = goods.GetValueOrDefault(productId).Coming;
+            if (original?.Kind == MovementKind.Unreserve && taken.ContainsKey(productId) && coming > 0 && delivered + there + coming > quantity)
+            {
+                return new PostingFailure(
+                    PostingFailureCode.Conflict,
+                    $"Geri alınamıyor: siparişe bu üründen {Amount(coming)} başka lokasyondan geliyor. Önce o isteği geri çekin ya da malın gelmesini bekleyin.",
+                    LineOf(productId));
             }
 
             if (delivered + there > quantity)
@@ -475,8 +492,7 @@ internal sealed partial class StockPosting
                 if (original is not null
                     && await RefusedRaiseAsync(order.Id, productId, original, quantity, delivered + there, cancellationToken) is { } refusal)
                 {
-                    return new PostingFailure(
-                        PostingFailureCode.Conflict, refusal, movement.Lines.Select((l, i) => (l.ProductId, Index: i)).First(l => l.ProductId == productId).Index);
+                    return new PostingFailure(PostingFailureCode.Conflict, refusal, LineOf(productId));
                 }
 
                 (var before, quantity) = (row?.Quantity, delivered + there);
@@ -488,8 +504,7 @@ internal sealed partial class StockPosting
 
             var current = row?.AllocatedQuantity ?? 0m;
             var settled = OrderRules.Settle(
-                current, returned.GetValueOrDefault(productId), taken.GetValueOrDefault(productId), quantity, delivered, there, cancelled,
-                goods.GetValueOrDefault(productId).Coming);
+                current, returned.GetValueOrDefault(productId), taken.GetValueOrDefault(productId), quantity, delivered, there, cancelled, coming);
             if (settled != current)
             {
                 await SetAllocatedAsync(held, order.BranchId, order.Id, productId, current, settled, actor, cancellationToken);
@@ -521,10 +536,12 @@ internal sealed partial class StockPosting
         held.Changed = true;
         return null;
 
-        PostingFailure NeedsLess(Guid productId)
+        int LineOf(Guid productId) => movement.Lines.Select((l, i) => (l.ProductId, Index: i)).First(l => l.ProductId == productId).Index;
+
+        PostingFailure NeedChanged(Guid productId)
         {
-            var index = planned.First(l => l.ProductId == productId && l.To?.Document.Id == order.Id).RequestIndex;
-            return new PostingFailure(PostingFailureCode.Conflict, OrderNeedsLessMessage, index, PostingFailure.LineField(index, "quantity"));
+            var index = planned.First(l => l.ProductId == productId).RequestIndex;
+            return new PostingFailure(PostingFailureCode.Conflict, OrderNeedChangedMessage, index, PostingFailure.LineField(index, "quantity"));
         }
     }
 

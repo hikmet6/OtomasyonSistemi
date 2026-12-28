@@ -146,14 +146,14 @@ internal sealed partial class TransferService
                 request.IdempotencyKey,
                 Document: document,
                 NewDocument: new PostingDocumentHeader((context, ct) => TakeOffTheWayAsync(context, transfer, ct)));
-            var needsLess = false;
+            var needChanged = false;
             var outcome = await PostStepAsync(id, posting, cancellationToken, failure =>
             {
-                needsLess = failure.Message == StockPosting.OrderNeedsLessMessage;
+                needChanged = failure.Message == StockPosting.OrderNeedChangedMessage;
                 var line = OfTheForm(failure, parts);
                 return NotOnTheWay(line) ?? StockOperations.FromFailure(line);
             });
-            if (needsLess && !again)
+            if (needChanged && !again)
             {
                 continue;
             }

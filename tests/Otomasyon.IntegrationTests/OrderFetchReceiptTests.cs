@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Inventory.Transfers;
@@ -273,11 +274,15 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
 
         await route.ChangedAsync(order, product, 2);
         var over = await route.Source.PostAsync(Give(route, order.Header.Id, 3));
-        Assert.Equal((PostingFailureCode.Conflict, StockPosting.OrderNeedsLessMessage), (over.Failure!.Code, over.Failure.Message));
+        Assert.Equal((PostingFailureCode.Conflict, StockPosting.OrderNeedChangedMessage), (over.Failure!.Code, over.Failure.Message));
+
+        // Nor less than it needs, while the goods are there.
+        var kept = await route.Source.PostAsync(new PostingRequest(MovementKind.TransferReceipt, [route.Arrival(product, 1)], Document: route.Document));
+        Assert.Equal((PostingFailureCode.Conflict, StockPosting.OrderNeedChangedMessage), (kept.Failure!.Code, kept.Failure.Message));
 
         await route.CancelledAsync(order);
         var gone = await route.Source.PostAsync(Give(route, order.Header.Id, 1));
-        Assert.Equal((PostingFailureCode.Conflict, StockPosting.OrderNeedsLessMessage), (gone.Failure!.Code, gone.Failure.Message));
+        Assert.Equal((PostingFailureCode.Conflict, StockPosting.OrderNeedChangedMessage), (gone.Failure!.Code, gone.Failure.Message));
         Assert.Equal((0m, 0m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
         Assert.Equal((4m, 0m), await route.AssertAllocationsAsync(product));
     }
@@ -315,6 +320,117 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal([new OrderQuantity(product, 1)], (await receiving).ForOrder);
         Assert.Equal((1m, 2m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
         Assert.Equal((0m, 2m), await route.AssertAllocationsAsync(product));
+    }
+
+    /// <summary>The mirror: lowered to three the receipt was split three and two, and the order wants its five again before the receipt gets its lock.</summary>
+    [Fact]
+    public async Task An_order_raised_meanwhile_gets_what_it_needs_now()
+    {
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 5, quantity: 5);
+        await route.ChangedAsync(order, product, 3);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        Task<TransferOperationResult> receiving;
+        await using (var other = await db.Database.BeginTransactionAsync(Ct))
+        {
+            await AllocationStore.LockOrderAsync(db, order.Header.Id, Ct);
+            receiving = route.Target.Admin.TakenOverAsync(route.Document.Id);
+            await db.WaitedForAsync();
+            await db.Database.ExecuteSqlAsync($"UPDATE inventory.CustomerOrderLines SET Quantity = 5 WHERE OrderId = {order.Header.Id}", Ct);
+            await other.CommitAsync(Ct);
+        }
+
+        Assert.Equal([new OrderQuantity(product, 5)], (await receiving).ForOrder);
+        Assert.Equal((5m, 0m, 5m, 0m, 0m, 0m), (await route.OrderAsync(order)).State());
+        Assert.Equal((0m, 0m), await route.AssertAllocationsAsync(product));
+    }
+
+    /// <summary>The split is made anew once: an order that changes under the second one too ends the step with a clear refusal, and nothing is written.</summary>
+    [Fact]
+    public async Task An_order_that_changes_twice_meanwhile_ends_in_a_refusal()
+    {
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 5, quantity: 5);
+        await route.ChangedAsync(order, product, 3);
+        var arrival = (await route.ReadAsync()).Arrival();
+        await using var scopes = factory.Services.CreateAsyncScope();
+        await using var laterScope = factory.Services.CreateAsyncScope();
+        var db = scopes.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        var later = laterScope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        await using var second = await later.Database.BeginTransactionAsync(Ct);
+        var session = await later.Database.SqlQuery<short>($"SELECT @@SPID AS [Value]").SingleAsync(Ct);
+        Task<HttpResponseMessage> receiving;
+        Task<CustomerOrder?> next;
+        await using (var first = await db.Database.BeginTransactionAsync(Ct))
+        {
+            await AllocationStore.LockOrderAsync(db, order.Header.Id, Ct);
+            receiving = route.Target.Admin.ReceiveTransferAsync(route.Document.Id, arrival);
+            await db.WaitedForAsync();
+
+            // The second change stands in line behind the receipt, so it has the order before the receipt comes back to it.
+            next = AllocationStore.LockOrderAsync(later, order.Header.Id, Ct);
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE session_id = {session} AND blocking_session_id <> 0").SingleAsync(Ct) == 0)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "The second change never stood in line.");
+                await Task.Delay(50, Ct);
+            }
+
+            await db.Database.ExecuteSqlAsync($"UPDATE inventory.CustomerOrderLines SET Quantity = 5 WHERE OrderId = {order.Header.Id}", Ct);
+            await first.CommitAsync(Ct);
+        }
+
+        await next;
+        await later.WaitedForAsync();
+        await later.Database.ExecuteSqlAsync($"UPDATE inventory.CustomerOrderLines SET Quantity = 4 WHERE OrderId = {order.Header.Id}", Ct);
+        await second.CommitAsync(Ct);
+
+        using var refused = await receiving;
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains(StockPosting.OrderNeedChangedMessage, await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Equal((0m, 0m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
+
+        // Sent again it is split by what the order wants now, and what nobody needs is free.
+        Assert.Equal([new OrderQuantity(product, 4)], (await route.Target.Admin.TakenOverAsync(route.Document.Id)).ForOrder);
+        Assert.Equal((0m, 1m), await route.AssertAllocationsAsync(product));
+    }
+
+    /// <summary>
+    /// Goods added to the vehicle are the order's too: with them more comes than it asked for, so what the shop's shelf had set
+    /// aside is not given on top, the refusal says why, and it is free once goods arrive.
+    /// </summary>
+    [Fact]
+    public async Task Added_goods_on_the_way_take_the_place_of_the_shops_own()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var product = (await route.Source.BearingAsync()).Id;
+        await route.Source.ReceiveAsync(product, "A-01", 10);
+        await route.Target.ReceiveAsync(product, "B-01", 2);
+        (var order, route) = await route.FetchedAsync(await route.Target.OrderedAsync((product, 5)), (product, 3));
+        await route.Source.PostedAsync(route.Picking(product, 3));
+        await route.Source.Admin.DispatchedAsync(route.Document.Id);
+        using (var reported = await route.Target.Admin.ReportSurplusAsync(route.Document.Id, new ReportSurplusRequest(Key, product, 2)))
+        {
+            Assert.Equal(HttpStatusCode.OK, reported.StatusCode);
+        }
+
+        using (var added = await route.Source.Admin.AddSurplusAsync(
+            route.Document.Id, Assert.Single((await route.ReadAsync()).Surpluses).Id, new AddSurplusRequest(Key, route.Source.Bin("A-01").Id)))
+        {
+            Assert.Equal(HttpStatusCode.OK, added.StatusCode);
+        }
+
+        using (var delivered = await route.Target.Admin.OrderActionAsync(order.Header.Id, "deliver", new DeliverOrderRequest(
+            Key, [new DeliverLine(product, 2) { FromBinId = route.Target.Bin("B-01").Id }])))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, delivered.StatusCode);
+            Assert.Contains("bu üründen 5 başka lokasyondan geliyor", await delivered.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        }
+
+        await route.Target.Admin.TakenOverAsync(route.Document.Id, await GoodsAsync(route, product, 1));
+
+        order = await route.OrderAsync(order);
+        Assert.Equal(((5m, 0m, 1m, 0m, 0m, 2m), 4m), (order.State(), order.Fetching().Coming));
+        Assert.Equal((5m, 2m), await route.AssertAllocationsAsync(product));
     }
 
     /// <summary>An unbound transfer's receipt says nothing of an order.</summary>

@@ -61,7 +61,8 @@ internal static class OrderTake
             {
                 var asked = lines.Where(l => l.FromShelf && l.ProductId == productId).Sum(l => l.Quantity);
                 return new PostingFailure(
-                    PostingFailureCode.Conflict, OrderRules.OverOrderMessage, i, PostingFailure.LineField(i, "quantity"), Math.Max(0m, asked - over));
+                    PostingFailureCode.Conflict, there.Coming > 0 ? OrderRules.OverComingMessage(there.Coming) : OrderRules.OverOrderMessage,
+                    i, PostingFailure.LineField(i, "quantity"), Math.Max(0m, asked - over));
             }
         }
 

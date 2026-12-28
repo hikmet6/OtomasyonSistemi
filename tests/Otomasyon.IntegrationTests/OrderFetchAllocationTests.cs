@@ -222,6 +222,28 @@ public sealed class OrderFetchAllocationTests(OtomasyonApiFactory factory) : ICl
         Assert.Equal((7m, 0m), await route.AssertAllocationsAsync(product));
     }
 
+    /// <summary>
+    /// Goods put back at the depot are allocated again only as far as the order waits beside what its own shelf has set aside for
+    /// it. Lowering an order cuts its own shelf first, so the engine is given an order that wants less by hand.
+    /// </summary>
+    [Fact]
+    public async Task Goods_taken_back_count_what_the_shops_shelf_has_for_the_order()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var product = (await route.Source.BearingAsync()).Id;
+        await route.Source.ReceiveAsync(product, "A-01", 3);
+        await route.Target.ReceiveAsync(product, "B-01", 2);
+        (var order, route) = await route.FetchedAsync(await route.Target.OrderedAsync((product, 5)), (product, 3));
+        await route.Source.PostedAsync(route.Picking(product, 3));
+        await route.Target.InventoryAsync(db => db.OrderLines.Where(l => l.OrderId == order.Header.Id).ExecuteUpdateAsync(set => set.SetProperty(l => l.Quantity, 4m), Ct));
+
+        await route.Source.PostedAsync(route.Return(product, 3));
+
+        order = await route.OrderAsync(order);
+        Assert.Equal((2m, 2m, 0m), (order.State().Allocated, order.Fetching().Coming, order.State().Waiting));
+        Assert.Equal((1m, 0m), await route.AssertAllocationsAsync(product));
+    }
+
     [Theory]
     [InlineData(1, 1)]
     [InlineData(null, 0)] // Cancelled meanwhile.

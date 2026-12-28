@@ -302,6 +302,36 @@ public sealed class OrderFetchConcurrencyTests(OtomasyonApiFactory factory) : IC
     }
 
     /// <summary>
+    /// K6 without a race, for "Araç çıktı": what nobody picked is freed in its document step, so it holds the depot's row of that
+    /// product as well as of the one that leaves by the time it waits for the transfer.
+    /// </summary>
+    [Fact]
+    public async Task A_departure_holds_the_rows_of_what_stays_behind()
+    {
+        var start = await TransferRoute.CreateAsync(factory);
+        var (sent, left) = ((await start.Source.BearingAsync()).Id, (await start.Source.BearingAsync()).Id);
+        await start.Source.ReceiveAsync(sent, "A-01", 2);
+        await start.Source.ReceiveAsync(left, "A-01", 2);
+        var (_, route) = await start.FetchedAsync(await start.Target.OrderedAsync((sent, 2), (left, 2)), (sent, 2), (left, 2));
+        await route.Source.PostedAsync(route.Picking(sent, 2));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        Task<TransferOperationResult> leaving;
+        await using (var other = await db.Database.BeginTransactionAsync(Ct))
+        {
+            await TransferRules.LockAsync(db, route.Document.Id, Ct);
+            leaving = route.Source.Admin.DispatchedAsync(route.Document.Id);
+            await db.WaitedForAsync();
+            Assert.Empty(await db.Database.SqlQuery<Guid>(
+                $"SELECT ProductId AS [Value] FROM inventory.ProductAllocations WITH (UPDLOCK, READPAST) WHERE ProductId IN ({sent}, {left}) AND BranchId = {route.Source.Branch.Id}").ToListAsync(Ct));
+            await other.RollbackAsync(Ct);
+        }
+
+        await leaving;
+        Assert.Equal((2m, 0m), await route.AssertAllocationsAsync(left, sent));
+    }
+
+    /// <summary>
     /// K6 without a race, for giving up: whoever cancels holds the allocation rows of the depot when it waits for the transfer,
     /// and the order's header not yet, with a movement or without one.
     /// </summary>

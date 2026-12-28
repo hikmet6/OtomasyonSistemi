@@ -16,6 +16,10 @@ internal static class OrderRules
 
     public const string OverOrderMessage = "Siparişin istediğinden fazlası verilemez; önce sipariş miktarını artırın.";
 
+    /// <summary>Why nothing more is given to an order that would take it if goods were not <paramref name="coming"/> for it (T2-08, K4).</summary>
+    public static string OverComingMessage(decimal coming) =>
+        $"Siparişin istediğinden fazlası verilemez: bu üründen {coming.ToString("0.###", CultureInfo.GetCultureInfo("tr-TR"))} başka lokasyondan geliyor.";
+
     /// <summary>What nobody has allocated yet of the goods on shelves and in Gelenler.</summary>
     public static decimal Free(decimal stock, decimal allocated) => AvailableStock.Of(stock, allocated);
 

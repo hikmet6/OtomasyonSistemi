@@ -85,7 +85,7 @@ public sealed class OrderFetchTests(OtomasyonApiFactory factory) : IClassFixture
             StockOperationTestData.NewKey(), Lines: [new DeliverLine(product, 1) { FromBinId = route.Target.Bin("B-01").Id }])))
         {
             Assert.Equal(HttpStatusCode.Conflict, delivered.StatusCode);
-            Assert.Contains(OrderRules.OverOrderMessage, await delivered.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+            Assert.Contains("bu üründen 3 başka lokasyondan geliyor", await delivered.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
         }
 
         Assert.Equal(0m, (await route.Target.InventoryAsync(db => PickSources.ReadAsync(db, [new DocumentRef(order.Header.DocumentKind, order.Header.Id)], Ct))).Values.Single().Takeable[product]);
