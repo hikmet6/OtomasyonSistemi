@@ -121,8 +121,11 @@ public sealed class TransferPickingTests(OtomasyonApiFactory factory) : IClassFi
             Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
         }
 
-        var after = await admin.PickListAsync(list.Header.Id);
-        Assert.Equal((false, PickCloseKind.SourceDone), (after.Header.IsOpen, after.Header.CloseKind));
+        // From the tables: a read of either through the API would close the list too, only later.
+        var (closed, transferRow) = await route.Source.InventoryAsync(db => Task.FromResult((
+            db.PickLists.Single(l => l.Id == list.Header.Id), db.Transfers.Single(t => t.Id == transfer.Header.Id))));
+        Assert.NotNull(closed.ClosedAt);
+        Assert.Equal<(PickCloseKind?, DateTimeOffset?)>((PickCloseKind.SourceDone, transferRow.CancelledAt), (closed.CloseKind, closed.ClosedAt));
         using var late = await admin.PickAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Source.Bin("A-01").Id, 1));
         Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
 
@@ -191,6 +194,45 @@ public sealed class TransferPickingTests(OtomasyonApiFactory factory) : IClassFi
         var after = await admin.PickListAsync(list.Header.Id);
         Assert.Equal((true, 0m, 4m, true), (after.Header.IsOpen, after.Lines[0].Picked, after.Lines[0].Remaining, after.Lines[0].Parts.Single().IsReversed));
         Assert.Equal(5m, await route.AtSourceAsync(product, BinKind.Shelf));
+    }
+
+    /// <summary>
+    /// The list counts what it picked, not what lies in Gidecekler: left open it would call the transfer picked with less than was
+    /// asked for (E-1). The return closes it, and what is wanted again gets a list of its own.
+    /// </summary>
+    [Fact]
+    public async Task Goods_taken_back_close_the_open_list_and_a_new_one_plans_all_that_is_left()
+    {
+        var (route, product, transfer) = await OpenedAsync(5, 5);
+        var admin = route.Source.Admin;
+        var (id, shelf) = (transfer.Header.Id, route.Source.Bin("A-01").Id);
+        var list = await admin.TransferListOpenedAsync(id);
+        await admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, shelf, 3));
+        using (var tooMuch = await admin.ReturnTransferAsync(id, new ReturnTransferRequest(Key, [new TransferReturnLine(product, 4, shelf)])))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, tooMuch.StatusCode);
+        }
+
+        Assert.Null((await RowAsync()).ClosedAt); // a return that was not written leaves it open
+        var form = new ReturnTransferRequest(Key, [new TransferReturnLine(product, 2, shelf)]);
+        using var returned = await admin.ReturnTransferAsync(id, form);
+
+        var back = await PickingTestData.ReadAsync<TransferOperationResult>(returned);
+        Assert.Null(back.Transfer.OpenPickList);
+        var (closed, movement) = (await RowAsync(), await route.Source.MovementAsync(back.Operation.MovementId));
+        Assert.NotNull(closed.ClosedAt);
+        Assert.Equal<(PickCloseKind?, string?, Guid?)>((PickCloseKind.Manual, "Mal rafa geri alındı.", movement.CreatedBy), (closed.CloseKind, closed.CloseReason, closed.ClosedBy));
+
+        var next = await admin.TransferListOpenedAsync(id);
+        Assert.Equal(4m, Assert.Single(next.Lines).Planned);
+        using var again = await admin.ReturnTransferAsync(id, form); // the same form answers from what it wrote
+        Assert.True((await PickingTestData.ReadAsync<TransferOperationResult>(again)).Operation.AlreadyPosted);
+        Assert.Equal(next.Header.Id, (await route.ReadAsync()).OpenPickList!.Id);
+        await admin.PickedAsync(next.Header.Id, new PickLineRequest(next.Lines[0].Id, shelf, 4));
+        Assert.Equal(5m, await route.AtSourceAsync(product, BinKind.Outgoing));
+        Assert.Equal<(PickCloseKind?, DateTimeOffset?)>((PickCloseKind.Manual, closed.ClosedAt), ((await RowAsync()).CloseKind, (await RowAsync()).ClosedAt));
+
+        Task<PickList> RowAsync() => route.Source.InventoryAsync(db => Task.FromResult(db.PickLists.Single(l => l.Id == list.Header.Id)));
     }
 
     [Fact]

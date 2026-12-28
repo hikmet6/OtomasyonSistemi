@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
-
+using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
@@ -10,8 +10,8 @@ internal sealed partial class TransferService
 {
     /// <summary>
     /// Rafa geri al (K11): goods of a transfer still being prepared go from Gidecekler back to the shelf named, or to Gelenler
-    /// (an Unreserve under the transfer; batch and condition stay). They are wanted again, so a pick list may take them once
-    /// more. The same form sent again is answered from the movement it wrote, whatever the transfer's state is by then.
+    /// (an Unreserve under the transfer; batch and condition stay). They are wanted again: the open pick list closes with the
+    /// movement, and a new one plans what is left. The same form sent again is answered from the movement it wrote, whatever the transfer's state is by then.
     /// </summary>
     public Task<TransferOutcome> ReturnAsync(Guid id, ReturnTransferRequest request, CancellationToken cancellationToken) =>
         AnsweredOnceAsync(request.IdempotencyKey, () => TryReturnAsync(id, request, cancellationToken), cancellationToken);
@@ -52,7 +52,15 @@ internal sealed partial class TransferService
             Request = prepared.Value!.Request with
             {
                 NewDocument = new PostingDocumentHeader(async (context, ct) =>
-                    await TransferRules.LockPreparingAsync(context, id, ct) ? null : new PostingFailure(PostingFailureCode.Conflict, NotPreparingMessage)),
+                {
+                    if (!await TransferRules.LockPreparingAsync(context, id, ct))
+                    {
+                        return new PostingFailure(PostingFailureCode.Conflict, NotPreparingMessage);
+                    }
+
+                    await PickSources.CloseReturnedAsync(context, new DocumentRef(DocumentKind.Transfer, id), user.UserId, clock.GetUtcNow(), ct);
+                    return null;
+                }),
             },
         };
         var outcome = await operations.PostAsync(posting, cancellationToken);

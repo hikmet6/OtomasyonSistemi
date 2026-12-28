@@ -1,5 +1,6 @@
 using System.Net;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Inventory.Transfers;
 
@@ -83,9 +84,13 @@ public sealed class TransferFlowTests(OtomasyonApiFactory factory) : IClassFixtu
 
         var sent = (await admin.DispatchedAsync(route.Document.Id)).Transfer;
 
+        // From the tables: a read of either through the API would close the list too, only later.
+        var (closed, left) = await route.Source.InventoryAsync(db => Task.FromResult((
+            db.PickLists.Single(l => l.Id == list.Header.Id), db.Transfers.Single(t => t.Id == route.Document.Id))));
+        Assert.NotNull(closed.ClosedAt);
+        Assert.Equal<(PickCloseKind?, DateTimeOffset?)>((PickCloseKind.SourceDone, left.DispatchedAt), (closed.CloseKind, closed.ClosedAt));
         Assert.Equal((10m, 7m, 0m), (sent.Lines[0].Quantity, sent.Lines[0].Sent, sent.Lines[0].InOutgoing!.Value));
-        Assert.Equal((null, false), (sent.OpenPickList, (await admin.PickListAsync(list.Header.Id)).Header.IsOpen));
-        Assert.Equal(PickCloseKind.SourceDone, (await admin.PickListAsync(list.Header.Id)).Header.CloseKind);
+        Assert.Null(sent.OpenPickList);
         Assert.Equal(3m, await route.AtSourceAsync(product.Id, BinKind.Shelf));
         using var late = await admin.PickAsync(list.Header.Id, pick);
         using var again = await admin.OpenTransferListAsync(route.Document.Id);

@@ -40,6 +40,9 @@ internal static class PickSources
 
     public const string NotInTransferMessage = "Bu ürün bu transferde yok.";
 
+    /// <summary>Why a list was closed whose picked goods went back to a shelf.</summary>
+    public const string ReturnedReason = "Mal rafa geri alındı.";
+
     /// <summary>The documents as they stand now; one that does not exist is left out. A fixed number of queries per kind.</summary>
     public static async Task<Dictionary<DocumentRef, PickSource>> ReadAsync(
         InventoryDbContext db, IReadOnlyCollection<DocumentRef> documents, CancellationToken cancellationToken)
@@ -109,6 +112,20 @@ internal static class PickSources
             .ExecuteUpdateAsync(
                 set => set.SetProperty(l => l.ClosedAt, now).SetProperty(l => l.CloseKind, PickCloseKind.SourceDone)
                     .SetProperty(l => l.UpdatedAt, now).SetProperty(l => l.UpdatedBy, (Guid?)null),
+                cancellationToken);
+
+    /// <summary>
+    /// Closes the open list of a document in the transaction that takes its picked goods back to a shelf (T2-06): a line counts
+    /// what it picked, so left open the list would never offer those goods again. It is "Listeyi kapat" of who took them back,
+    /// which nothing opens again; what is still wanted gets a new list.
+    /// </summary>
+    public static Task CloseReturnedAsync(InventoryDbContext db, DocumentRef source, Guid? userId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        Of(db.PickLists, source)
+            .Where(l => l.ClosedAt == null)
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(l => l.ClosedAt, now).SetProperty(l => l.ClosedBy, userId)
+                    .SetProperty(l => l.CloseKind, PickCloseKind.Manual).SetProperty(l => l.CloseReason, ReturnedReason)
+                    .SetProperty(l => l.UpdatedAt, now).SetProperty(l => l.UpdatedBy, userId),
                 cancellationToken);
 
     private static async Task<List<PickSource>> OrdersAsync(InventoryDbContext db, List<Guid> ids, CancellationToken cancellationToken)
