@@ -106,19 +106,18 @@ internal static partial class LiveFilters
             return result;
         });
 
-    /// <summary>A shelf that is inactive after the write has no count task any more (T2-05, K6): Counts, with its location.</summary>
-    public static TBuilder PublishesClosedShelf<TBuilder>(this TBuilder builder)
-        where TBuilder : IEndpointConventionBuilder =>
-        builder.AddEndpointFilter(async (context, next) =>
+    /// <summary>
+    /// A count, or a shelf made inactive, closed the shelf's count task (T2-05, K5, K6): its location's counts, and its pick
+    /// lists, which are sent to that shelf again; who picks need not see the counts. Nothing when no task was closed.
+    /// </summary>
+    public static void PublishClosedTask(HttpContext http, Guid? closedAt)
+    {
+        if (closedAt is { } branchId)
         {
-            var result = await next(context);
-            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: BinInfo { IsActive: false } bin })
-            {
-                Publish(context.HttpContext, new LiveSignal(LiveTopic.Counts, [], [], [bin.BranchId]));
-            }
-
-            return result;
-        });
+            Publish(http, new LiveSignal(LiveTopic.Counts, [], [], [branchId]));
+            Publish(http, new LiveSignal(LiveTopic.Picking, [], [], [branchId]));
+        }
+    }
 
     private static Guid? DocumentOf(HttpContext http, object? result) =>
         http.Request.RouteValues.TryGetValue("id", out var id) && Guid.TryParse(id?.ToString(), out var routed) ? routed

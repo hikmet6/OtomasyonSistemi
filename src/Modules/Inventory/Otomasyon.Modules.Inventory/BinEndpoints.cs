@@ -22,7 +22,7 @@ internal static class BinEndpoints
         api.MapPost("/branches/{branchId:guid}/bins", CreateAsync).RequireAuthorization(manage);
         api.MapPost("/branches/{branchId:guid}/bins/batch", BatchAsync).RequireAuthorization(manage);
         api.MapGet("/bins/{id:guid}", GetAsync).RequireAuthorization(view);
-        api.MapPut("/bins/{id:guid}", UpdateAsync).RequireAuthorization(manage).PublishesClosedShelf();
+        api.MapPut("/bins/{id:guid}", UpdateAsync).RequireAuthorization(manage);
         api.MapDelete("/bins/{id:guid}", DeleteAsync).RequireAuthorization(manage);
     }
 
@@ -198,6 +198,7 @@ internal static class BinEndpoints
         BinAccess access,
         BinWriter writer,
         BinDirectory directory,
+        HttpContext http,
         CancellationToken cancellationToken)
     {
         if (await OperableAsync(id, bins, access, cancellationToken) is { } refused)
@@ -206,6 +207,7 @@ internal static class BinEndpoints
         }
 
         var result = await writer.UpdateAsync(id, request, cancellationToken);
+        LiveFilters.PublishClosedTask(http, writer.TaskClosedAt);
         if (result.Error is { } error)
         {
             return error.ToHttp();

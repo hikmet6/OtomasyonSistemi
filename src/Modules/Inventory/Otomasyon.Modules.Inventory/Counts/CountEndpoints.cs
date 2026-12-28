@@ -87,9 +87,10 @@ internal static class CountEndpoints
     }
 
     // No body is the default request (review 12, platform N4): a bare POST gets the Turkish answers, not the framework 400.
-    private static async Task<IResult> SubmitAsync(Guid id, SubmitCountRequest? request, CountService counts, CancellationToken cancellationToken)
+    private static async Task<IResult> SubmitAsync(Guid id, SubmitCountRequest? request, CountService counts, HttpContext http, CancellationToken cancellationToken)
     {
         var (result, problem) = await counts.SubmitAsync(id, request ?? new SubmitCountRequest(), cancellationToken);
+        LiveFilters.PublishClosedTask(http, counts.TaskClosedAt);
         return problem?.ToHttp() ?? Results.Ok(result);
     }
 
@@ -99,9 +100,10 @@ internal static class CountEndpoints
         return problem?.ToHttp() ?? Results.Ok(review);
     }
 
-    private static async Task<IResult> ApproveAsync(Guid id, ApproveCountRequest request, CountService counts, CancellationToken cancellationToken)
+    private static async Task<IResult> ApproveAsync(Guid id, ApproveCountRequest request, CountService counts, HttpContext http, CancellationToken cancellationToken)
     {
         var (result, problem) = await counts.ApproveAsync(id, request, cancellationToken);
+        LiveFilters.PublishClosedTask(http, counts.TaskClosedAt);
         return problem?.ToHttp() ?? Results.Ok(result);
     }
 

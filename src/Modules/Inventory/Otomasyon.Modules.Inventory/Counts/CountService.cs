@@ -32,6 +32,9 @@ internal sealed partial class CountService(
 {
     private const string PrimaryKey = "PK_CountSessions";
 
+    /// <summary>The location of the count task this request closed, once that is committed (T2-05); null when it closed none.</summary>
+    public Guid? TaskClosedAt { get; private set; }
+
     /// <summary>
     /// Starts a count: (1) its id from the key, so the form sent again is answered with the same count; (2) an active shelf
     /// at a location the caller operates at; (3) in one transaction, the shelf's lock taken only if no count holds it (the

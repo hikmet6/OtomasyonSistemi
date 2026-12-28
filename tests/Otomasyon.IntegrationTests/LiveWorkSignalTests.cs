@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.SharedKernel;
 using Otomasyon.SharedKernel.Live;
 using static Otomasyon.IntegrationTests.CountTestData;
@@ -268,15 +269,58 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         Assert.Equal(stock, listener.Received.Count(s => s.Topic == LiveTopic.Stock));
     }
 
-    /// <summary>T2-05, K6: a shelf made inactive closes its count task, so whoever counts hears of it.</summary>
+    /// <summary>
+    /// T2-05, K6: a shelf made inactive closes its count task, so whoever counts hears of it, and whoever picks there: their
+    /// lists are sent elsewhere no more, and a picker need not see the counts (P-4). One without a task closes nothing.
+    /// </summary>
     [Fact]
-    public async Task A_shelf_made_inactive_sends_counts()
+    public async Task A_shelf_made_inactive_with_a_task_sends_counts_and_picking()
+    {
+        var (world, admin) = await WorldAsync("A-01", "A-02");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 5);
+        var list = await world.ListedAsync((product.Id, 4));
+        await world.Admin.MarkedMissingAsync(list.Header.Id, list.Lines[0], world.Bin("A-01").Id);
+        await world.PostedAsync(new PostingRequest(MovementKind.Move,
+            [new PostingLine(product.Id, 5, From: new StockSource(BinId: world.Bin("A-01").Id), To: new StockTarget(world.Bin("A-02").Id))]));
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        await Task.Delay(LiveListener.Quiet, Ct);
+        Func<LiveTopic, Func<LiveSignal, bool>> sent = topic => s => s.Topic == topic && s.DocumentId is null && s.BranchIds.SequenceEqual([world.Branch.Id]);
+        Func<bool, Task> activeAsync = active => Ok(world.Admin.PutAsJsonAsync($"/api/bins/{world.Bin("A-01").Id}", new UpdateBinRequest("A-01", null, active), Ct));
+
+        await listener.WaitForNewAsync(sent(LiveTopic.Counts), () => listener.WaitForNewAsync(sent(LiveTopic.Picking), () => activeAsync(false)));
+
+        await activeAsync(true);
+        await Task.Delay(LiveListener.Quiet, Ct);
+        var before = listener.Received.Count(sent(LiveTopic.Picking));
+        await activeAsync(false);
+        await Task.Delay(LiveListener.Quiet, Ct);
+        Assert.Equal(before, listener.Received.Count(sent(LiveTopic.Picking)));
+    }
+
+    /// <summary>P-4: a count that closed a task, with a difference or without, sends the location's pick lists; one without a task does not.</summary>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(3)]
+    public async Task A_count_that_closes_a_task_sends_picking(int found)
     {
         var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 5);
+        var list = await world.ListedAsync((product.Id, 2));
+        await world.Admin.MarkedMissingAsync(list.Header.Id, list.Lines[0], world.Bin("A-01").Id);
         await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        await Task.Delay(LiveListener.Quiet, Ct);
+        Func<LiveSignal, bool> sent = s => s.Topic == LiveTopic.Picking && s.DocumentId is null && s.BranchIds.SequenceEqual([world.Branch.Id]);
+        Func<Task> countAsync = () => world.CountedAndApprovedAsync("A-01", CountTestData.Pile(product.Id, found, list.Lines[0].ConditionId));
 
-        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Counts && s.DocumentId is null && s.BranchIds.SequenceEqual([world.Branch.Id]), () =>
-            Ok(world.Admin.PutAsJsonAsync($"/api/bins/{world.Bin("A-01").Id}", new UpdateBinRequest("A-01", null, false), Ct)));
+        await listener.WaitForNewAsync(sent, countAsync);
+
+        await Task.Delay(LiveListener.Quiet, Ct);
+        var before = listener.Received.Count(sent);
+        await countAsync(); // no task any more
+        await Task.Delay(LiveListener.Quiet, Ct);
+        Assert.Equal(before, listener.Received.Count(sent));
     }
 
     [Fact]

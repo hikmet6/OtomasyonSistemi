@@ -26,6 +26,9 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
 
     public const string HistoryMessage = "Bu rafın stok geçmişi var; silinemez, pasife alınabilir.";
 
+    /// <summary>The location of the count task this request closed with its shelf, once that is committed (T2-05); null when it closed none.</summary>
+    public Guid? TaskClosedAt { get; private set; }
+
     public async Task<WriteResult<Bin>> CreateAsync(Guid branchId, CreateBinRequest request, CancellationToken cancellationToken)
     {
         if (!await branches.ExistsAsync(branchId, cancellationToken))
@@ -137,9 +140,10 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         }
 
         // An inactive shelf cannot be counted: its count task would wait for ever (T2-05, K6). The update above holds the row.
-        await CountTaskStore.CloseAsync(
+        var tasks = await CountTaskStore.CloseAsync(
             db, bin.Id, CountTaskCloseKind.BinClosed, null, bin.UpdatedBy, bin.UpdatedAt ?? bin.CreatedAt, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        TaskClosedAt = tasks > 0 ? bin.BranchId : null;
         return saved;
     }
 

@@ -74,8 +74,9 @@ internal sealed partial class CountService
             cancellationToken);
         await WriteResultsAsync(db, id, rows, cancellationToken);
         await ReleaseAsync(db, count.BinId, id, cancellationToken);
-        await CountTaskStore.CloseAsync(db, count.BinId, CountTaskCloseKind.Counted, id, user.UserId, at, cancellationToken);
+        var tasks = await CountTaskStore.CloseAsync(db, count.BinId, CountTaskCloseKind.Counted, id, user.UserId, at, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        TaskClosedAt = tasks > 0 ? count.BranchId : null;
         return (new SubmitCountResult(CountStatus.Approved), null);
     }
 
@@ -209,6 +210,7 @@ internal sealed partial class CountService
                 : new PostingLine(r.ProductId, r.Difference, To: new StockTarget(count.BinId, r.ConditionId), Batch: new NewBatch(SourceDocument: document)))
             .ToList();
         var (shortages, surpluses) = (rows.Count(r => r.Difference < 0), rows.Count(r => r.Difference > 0));
+        var tasks = 0; // closed by the attempt that is committed
         var key = request.IdempotencyKey;
         var countedTotals = CountDifference.Totals(counted);
 
@@ -247,7 +249,7 @@ internal sealed partial class CountService
             await WriteResultsAsync(context, id, rows, ct);
             // Lifting the lock takes the shelf's row exclusively, so no mark is under way while its task closes (T2-05, K5).
             await ReleaseAsync(context, count.BinId, id, ct);
-            await CountTaskStore.CloseAsync(context, count.BinId, CountTaskCloseKind.Counted, id, reviewer, at, ct);
+            tasks = await CountTaskStore.CloseAsync(context, count.BinId, CountTaskCloseKind.Counted, id, reviewer, at, ct);
             return null;
         }
 
@@ -263,6 +265,7 @@ internal sealed partial class CountService
             }
 
             await transaction.CommitAsync(cancellationToken);
+            TaskClosedAt = tasks > 0 ? count.BranchId : null;
             return (new ApproveCountResult(null, false, 0, 0), null);
         }
 
@@ -276,6 +279,7 @@ internal sealed partial class CountService
             return await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken) ?? (null, StockOperations.FromFailure(failure));
         }
 
+        TaskClosedAt = tasks > 0 ? count.BranchId : null;
         return (new ApproveCountResult(outcome.Posted!.MovementId, outcome.Posted.AlreadyPosted, shortages, surpluses), null);
     }
 
