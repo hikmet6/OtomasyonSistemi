@@ -85,7 +85,7 @@
             <HeaderContent>
                 <MudTh>Liste</MudTh>
                 <MudTh>Belge</MudTh>
-                <MudTh>Müşteri</MudTh>
+                <MudTh>Kime</MudTh>
                 <MudTh>Lokasyon</MudTh>
                 <MudTh>Teslim tarihi</MudTh>
                 <MudTh>Durum</MudTh>
@@ -106,7 +106,7 @@
                         }
                     </div>
                 </MudTd>
-                <MudTd DataLabel="Müşteri"><div class="cell-value">@context.PartyName</div></MudTd>
+                <MudTd DataLabel="Kime"><div class="cell-value">@context.PartyName</div></MudTd>
                 <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
                 <MudTd DataLabel="Teslim tarihi">@OperationTexts.Date(context.DeliveryDate)</MudTd>
                 <MudTd DataLabel="Durum">@PickStateTexts.Of(context.IsOpen, context.CloseKind)</MudTd>

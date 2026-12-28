@@ -317,6 +317,10 @@ public sealed class PickingScreenTests
         });
         var page = await screen.ShowAsync<PickListsPage>([]);
 
+        // A-7: a transfer goes to a location, not to a customer, so the column says "Kime".
+        var overview = await screen.HtmlAsync(page);
+        Assert.Contains("data-label=\"Kime\"", overview, StringComparison.Ordinal);
+        Assert.DoesNotContain("Müşteri", overview, StringComparison.Ordinal);
         await AssertLinksAsync();
         await screen.RunAsync(() => screen.Parts<ListModeSwitch>().Single().DetailedChanged.InvokeAsync(true));
         await AssertLinksAsync();
