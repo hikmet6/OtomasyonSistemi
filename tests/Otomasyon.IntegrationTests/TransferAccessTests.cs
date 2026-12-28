@@ -88,6 +88,32 @@ public sealed class TransferAccessTests(OtomasyonApiFactory factory) : IClassFix
         }
     }
 
+    /// <summary>P-18: who picks at the sending location opens the list without a word on the transfer itself.</summary>
+    [Fact]
+    public async Task Opening_the_pick_list_needs_only_Topla_at_the_sending_location()
+    {
+        var route = await RouteAsync();
+        var product = await route.Source.BearingAsync();
+        await route.Source.ReceiveAsync(product.Id, "A-01", 5);
+        var id = (await route.OpenedAsync(new TransferProduct(product.Id, 5))).Header.Id;
+        string[] picking = [TransferPermissions.View, PickListPermissions.Execute];
+        using var picker = await route.Source.OperatorAsync(picking);
+        using var watcher = await route.Source.OperatorAsync(picking, BranchAccessLevel.View);
+        using var other = await route.Target.OperatorAsync(picking);
+
+        foreach (var client in new[] { watcher, other })
+        {
+            var seen = await client.TransferAsync(id);
+            Assert.Equal((false, false), (seen.CanSend, seen.CanPick));
+            using var refused = await client.OpenTransferListAsync(id);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        }
+
+        var shown = await picker.TransferAsync(id);
+        Assert.Equal((false, true), (shown.CanSend, shown.CanPick));
+        Assert.True((await picker.TransferListOpenedAsync(id)).Header.IsOpen);
+    }
+
     /// <summary>K12, K13, K15: each end does its own step, and learns nothing of the other end's shelves from the answer.</summary>
     [Fact]
     public async Task The_sender_sends_the_vehicle_and_the_receiver_takes_the_goods_over()
@@ -106,12 +132,12 @@ public sealed class TransferAccessTests(OtomasyonApiFactory factory) : IClassFix
         using var watcher = await route.Target.OperatorAsync(receiving, BranchAccessLevel.View);
         using var viewer = await route.Source.OperatorAsync(Viewer);
 
-        (bool, bool) May(TransferDetail t) => (t.CanSend, t.CanReceive);
-        Assert.Equal((true, false), May(await sender.TransferAsync(id)));
-        Assert.Equal((false, true), May(await receiver.TransferAsync(id)));
+        (bool, bool, bool) May(TransferDetail t) => (t.CanSend, t.CanPick, t.CanReceive);
+        Assert.Equal((true, false, false), May(await sender.TransferAsync(id)));
+        Assert.Equal((false, false, true), May(await receiver.TransferAsync(id)));
         foreach (var client in new[] { senderReceiving, receiverSending, watcher, viewer })
         {
-            Assert.Equal((false, false), May(await client.TransferAsync(id)));
+            Assert.Equal((false, false, false), May(await client.TransferAsync(id)));
         }
 
         Assert.Empty((await receiver.TransferAsync(id)).Goods);

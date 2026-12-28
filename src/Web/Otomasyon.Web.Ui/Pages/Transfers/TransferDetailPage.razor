@@ -37,7 +37,7 @@
         }
         <MudSpacer />
         @* "Sevk fişini yazdır" stands here once the slip has its number (S31). *@
-        @if (send && TransferScreen.MayPick(shown) && mayPick)
+        @if (send && TransferScreen.MayPick(shown))
         {
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout" Disabled="busy" OnClick="OpenPickListAsync">Toplama listesi aç</MudButton>
         }
@@ -119,7 +119,7 @@
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="busy" OnClick="DispatchAsync">@TransferTexts.Dispatch</MudButton>
         </div>
     }
-    else if (TransferScreen.MayPick(shown) && mayPick)
+    else if (TransferScreen.MayPick(shown))
     {
         <div class="count-bar">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout" Disabled="busy" OnClick="OpenPickListAsync">Toplama listesi aç</MudButton>
@@ -134,14 +134,9 @@
 }
 
 @code {
-    [CascadingParameter]
-    private Task<AuthenticationState> AuthState { get; set; } = null!;
-
     [Parameter]
     public Guid Id { get; set; }
 
-    /// <summary>Picking has its own permission; the sender's others come with the transfer.</summary>
-    private bool mayPick;
     private TransferDetail? detail;
     private string? error;
     private bool busy;
@@ -182,7 +177,6 @@
 
         var asked = Id;
         TakeLostList();
-        mayPick = (await AuthState).User.HasPermission(PickListPermissions.Execute);
         var result = await Transfers.GetAsync(asked);
         if (Left(asked))
         {

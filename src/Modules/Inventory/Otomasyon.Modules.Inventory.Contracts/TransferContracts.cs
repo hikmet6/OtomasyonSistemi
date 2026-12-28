@@ -102,6 +102,9 @@ public sealed record TransferDetail(
     /// <summary>The caller may do the sender's steps (permission and İşlem access at the sending location).</summary>
     public bool CanSend { get; init; }
 
+    /// <summary>The caller may open its pick list ("Topla" and İşlem access at the sending location); sending is another permission.</summary>
+    public bool CanPick { get; init; }
+
     /// <summary>The caller may take the goods over (permission and İşlem access at the receiving location).</summary>
     public bool CanReceive { get; init; }
 }

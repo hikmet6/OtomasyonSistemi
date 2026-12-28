@@ -119,6 +119,7 @@ internal sealed partial class TransferService
         var products = await catalog.FindManyAsync([.. lines.Select(l => l.ProductId)], cancellationToken);
         var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
         var atSource = await access.CanViewAsync(transfer.SourceBranchId, cancellationToken);
+        var operatesSource = await access.CanOperateAsync(transfer.SourceBranchId, cancellationToken);
         decimal Moved(MovementKind kind, Guid productId, Guid? conditionId = null) => moved
             .Where(m => m.Kind == kind && m.ProductId == productId && (conditionId == null || m.ConditionId == conditionId)).Sum(m => m.Quantity);
         decimal There(BinKind area, Guid productId, Guid? conditionId = null) => there
@@ -164,7 +165,8 @@ internal sealed partial class TransferService
                     Moved(MovementKind.TransferReceipt, l.ProductId, g.ConditionId),
                     There(BinKind.InTransit, l.ProductId, g.ConditionId)))
                 .OrderBy(g => g.ConditionName, StringComparer.Ordinal))],
-            CanSend = await access.CanOperateAsync(transfer.SourceBranchId, cancellationToken) && await operations.MayAsync(TransferPermissions.Create),
+            CanSend = operatesSource && await operations.MayAsync(TransferPermissions.Create),
+            CanPick = operatesSource && await operations.MayAsync(PickListPermissions.Execute),
             CanReceive = await access.CanOperateAsync(transfer.TargetBranchId, cancellationToken) && await operations.MayAsync(TransferPermissions.Receive),
             OpenPickList = atSource ? await pickLists.OpenForScreenAsync(new DocumentRef(DocumentKind.Transfer, id), cancellationToken) : null,
         };

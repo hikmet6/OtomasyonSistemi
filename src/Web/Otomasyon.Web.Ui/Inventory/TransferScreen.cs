@@ -75,7 +75,7 @@ public static class TransferScreen
 
     /// <summary>A pick list can be opened: none is open and something of what was asked for is not picked yet (K10).</summary>
     public static bool MayPick(TransferDetail transfer) =>
-        transfer is { CanSend: true, Header.Status: TransferStatus.Preparing, OpenPickList: null } && transfer.Lines.Any(l => l.Quantity > (l.InOutgoing ?? 0));
+        transfer is { CanPick: true, Header.Status: TransferStatus.Preparing, OpenPickList: null } && transfer.Lines.Any(l => l.Quantity > (l.InOutgoing ?? 0));
 
     /// <summary>What "Araç çıktı" sends: everything the screen shows in Gidecekler (K8).</summary>
     public static IReadOnlyList<TransferGoodsLine> Leaving(TransferDetail transfer) =>

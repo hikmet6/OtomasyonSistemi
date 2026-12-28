@@ -309,7 +309,7 @@ public sealed class LeftPageTests
             new TransferItem(id, "TR-000007", Depo, "DEPO", Magaza, "MGZ", TransferStatus.Preparing, null, default, "Ayşe", null, null, 1),
             [new TransferLineInfo(Product, "RLM-1", "6205", Guid.NewGuid(), "Adet", 10, 7, 0, 0, 0)], null, null, null)
         {
-            Goods = [new TransferGoods(Product, "RLM-1", "6205", "Adet", false, Condition, "Kutulu", 7, 0, 0, 0)], CanSend = true, CanReceive = true,
+            Goods = [new TransferGoods(Product, "RLM-1", "6205", "Adet", false, Condition, "Kutulu", 7, 0, 0, 0)], CanSend = true, CanPick = true, CanReceive = true,
         };
 
         public ValueTask DisposeAsync() => Screen.DisposeAsync();

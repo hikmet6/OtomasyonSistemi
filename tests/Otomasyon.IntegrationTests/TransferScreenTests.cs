@@ -57,21 +57,24 @@ public sealed class TransferScreenTests
         {
             Goods = [Goods(Boxed, "Kutulu", 5), Goods(Open, "Açık", 2)],
             CanSend = true,
+            CanPick = true,
             CanReceive = true,
         };
     }
 
     [Theory]
-    [InlineData(TransferStatus.Preparing, true, true, "Toplama listesi aç,Rafa geri al,Araç çıktı,Transferi iptal et")]
-    [InlineData(TransferStatus.Preparing, false, true, "")]
-    [InlineData(TransferStatus.OnTheWay, true, true, "Teslim al")]
-    [InlineData(TransferStatus.OnTheWay, true, false, "")]
-    [InlineData(TransferStatus.Received, true, true, "")]
-    [InlineData(TransferStatus.Cancelled, true, true, "")]
-    public async Task Each_side_is_offered_its_own_steps(TransferStatus status, bool sends, bool receives, string offered)
+    [InlineData(TransferStatus.Preparing, true, true, true, "Toplama listesi aç,Rafa geri al,Araç çıktı,Transferi iptal et")]
+    [InlineData(TransferStatus.Preparing, true, false, true, "Rafa geri al,Araç çıktı,Transferi iptal et")]
+    [InlineData(TransferStatus.Preparing, false, true, true, "Toplama listesi aç")]
+    [InlineData(TransferStatus.Preparing, false, false, true, "")]
+    [InlineData(TransferStatus.OnTheWay, true, true, true, "Teslim al")]
+    [InlineData(TransferStatus.OnTheWay, true, true, false, "")]
+    [InlineData(TransferStatus.Received, true, true, true, "")]
+    [InlineData(TransferStatus.Cancelled, true, true, true, "")]
+    public async Task Each_side_is_offered_its_own_steps(TransferStatus status, bool sends, bool picks, bool receives, string offered)
     {
         await using var shop = new Shop();
-        shop.Now = (status == TransferStatus.Preparing ? Picked() : OnTheWay()) with { CanSend = sends, CanReceive = receives };
+        shop.Now = (status == TransferStatus.Preparing ? Picked() : OnTheWay()) with { CanSend = sends, CanPick = picks, CanReceive = receives };
         shop.Now = shop.Now with { Header = shop.Now.Header with { Status = status } };
         await shop.OpenAsync();
 
@@ -80,12 +83,8 @@ public sealed class TransferScreenTests
     }
 
     [Fact]
-    public async Task A_pick_list_is_offered_only_to_who_may_pick_and_while_none_is_open()
+    public async Task A_pick_list_is_offered_only_while_none_is_open()
     {
-        await using var without = new Shop(TransferPermissions.View);
-        await without.OpenAsync();
-        Assert.Empty(without.Screen.Buttons("Toplama listesi aç"));
-
         await using var open = new Shop();
         open.Now = open.Now with { OpenPickList = new OpenPickList(Guid.NewGuid(), "TL-000003") };
         await open.OpenAsync();
@@ -99,7 +98,7 @@ public sealed class TransferScreenTests
     {
         await using var shop = new Shop();
         var sent = OnTheWay();
-        shop.Now = sent with { CanSend = false, Lines = [sent.Lines[0] with { InOutgoing = null, Received = 3, OnTheWay = 4 }, sent.Lines[1] with { InOutgoing = null }] };
+        shop.Now = sent with { CanSend = false, CanPick = false, Lines = [sent.Lines[0] with { InOutgoing = null, Received = 3, OnTheWay = 4 }, sent.Lines[1] with { InOutgoing = null }] };
         await shop.OpenAsync();
 
         var html = await shop.HtmlAsync();
