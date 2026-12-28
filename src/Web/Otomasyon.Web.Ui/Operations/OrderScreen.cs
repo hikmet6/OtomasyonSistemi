@@ -44,6 +44,9 @@ public static class OrderScreen
             OrderEventKind.HeaderChanged when entry.ProductId is not null => entry.Note is { Length: > 0 } ? null : "fiyat değişti",
             OrderEventKind.HeaderChanged => "Bilgiler değişti",
             OrderEventKind.Reopened => "Yeniden açıldı",
+            OrderEventKind.Requested => $"depodan istendi: {Change(entry)}",
+            OrderEventKind.Arrived => $"depodan geldi: {Change(entry)}",
+            OrderEventKind.RequestReleased => $"depodan gelmeyecek: {Change(entry)}",
             _ => "Değişti",
         };
         var product = entry.Designation ?? entry.InternalCode;

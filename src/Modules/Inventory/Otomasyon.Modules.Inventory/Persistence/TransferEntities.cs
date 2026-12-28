@@ -24,6 +24,13 @@ internal sealed class Transfer : IAuditable
     /// <summary>The location that receives; never the source.</summary>
     public Guid TargetBranchId { get; set; }
 
+    /// <summary>
+    /// The customer order it fetches goods for (Bağlı transfer, T2-08, K1): it goes to that order's location, its lines hold what
+    /// they ask for at the sender, and what arrives is the order's. Null for every other transfer. Written once, never changed,
+    /// not even by a cancellation of either: what the tie means is read from the order as it stands.
+    /// </summary>
+    public Guid? OrderId { get; set; }
+
     public TransferStatus Status { get; set; }
 
     public string? Note { get; set; }
@@ -110,7 +117,10 @@ internal sealed class TransferSurplus
     public Guid? MovementId { get; set; }
 }
 
-/// <summary>A line of a transfer: how much of a product was asked for, in base units. One line per product, written once.</summary>
+/// <summary>
+/// A line of a transfer: how much of a product was asked for, in base units. One line per product; what it asks for is written
+/// once.
+/// </summary>
 internal sealed class TransferLine
 {
     public Guid Id { get; set; }
@@ -123,4 +133,10 @@ internal sealed class TransferLine
     public Guid ProductId { get; set; }
 
     public decimal Quantity { get; set; }
+
+    /// <summary>
+    /// What the sender's shelves hold for it and nobody else may take (T2-08, K2): a part of the location's
+    /// <see cref="ProductAllocation"/>, only while a bound transfer is being prepared; always zero in any other transfer.
+    /// </summary>
+    public decimal AllocatedQuantity { get; set; }
 }

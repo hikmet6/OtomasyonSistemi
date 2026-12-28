@@ -1841,6 +1841,9 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset?>("ReceivedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -1867,6 +1870,10 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("PK_Transfers");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("IX_Transfers_OrderId")
+                        .HasFilter("[OrderId] IS NOT NULL");
 
                     b.HasIndex("CompanyId", "Code")
                         .IsUnique()
@@ -1932,6 +1939,10 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<decimal>("AllocatedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
                     b.Property<int>("LineNo")
                         .HasColumnType("int");
 
@@ -1953,6 +1964,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
                     b.ToTable("TransferLines", "inventory", t =>
                         {
+                            t.HasCheckConstraint("CK_TransferLines_Allocated", "[AllocatedQuantity] >= 0 AND [AllocatedQuantity] <= [Quantity]");
+
                             t.HasCheckConstraint("CK_TransferLines_Quantity", "[Quantity] > 0");
                         });
                 });
@@ -2292,6 +2305,14 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasForeignKey("ConditionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.Transfer", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.CustomerOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.TransferDispatchSlip", b =>

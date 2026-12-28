@@ -42,6 +42,15 @@ public enum OrderEventKind
     Cancelled = 8,
     HeaderChanged = 9,
     Reopened = 10,
+
+    /// <summary>Depodan istendi (T2-08): goods were asked for from another location, by the transfer the note names.</summary>
+    Requested = 11,
+
+    /// <summary>Depodan geldi: goods of such a transfer were taken over into the order's Gidecekler.</summary>
+    Arrived = 12,
+
+    /// <summary>Goods asked for will not come by that transfer and wait again; the note says why (given back, not sent, kept, lost).</summary>
+    RequestReleased = 13,
 }
 
 /// <summary>The bounds of an order's form (defaults changeable later). Screens bound their fields with these; the API enforces them.</summary>

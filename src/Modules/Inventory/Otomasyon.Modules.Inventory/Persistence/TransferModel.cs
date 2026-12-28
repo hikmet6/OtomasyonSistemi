@@ -12,6 +12,9 @@ internal static class TransferModel
 
     public const string PrimaryKey = "PK_Transfers";
 
+    /// <summary>The transfers that fetch goods for an order (T2-08), by the order.</summary>
+    public const string OrderIndex = "IX_Transfers_OrderId";
+
     /// <summary>One line per product in a transfer.</summary>
     public const string LineProductIndex = "IX_TransferLines_TransferId_ProductId";
 
@@ -49,14 +52,21 @@ internal static class TransferModel
             transfer.HasIndex(t => new { t.CompanyId, t.Code }).IsUnique().HasDatabaseName(CodeIndex);
             transfer.HasIndex(t => new { t.SourceBranchId, t.Status });
             transfer.HasIndex(t => new { t.TargetBranchId, t.Status });
+            transfer.HasOne<CustomerOrder>().WithMany().HasForeignKey(t => t.OrderId).OnDelete(DeleteBehavior.Restrict);
+            transfer.HasIndex(t => t.OrderId).HasFilter("[OrderId] IS NOT NULL").HasDatabaseName(OrderIndex);
         });
 
         builder.Entity<TransferLine>(line =>
         {
-            line.ToTable("TransferLines", t => t.HasCheckConstraint("CK_TransferLines_Quantity", "[Quantity] > 0"));
+            line.ToTable("TransferLines", t =>
+            {
+                t.HasCheckConstraint("CK_TransferLines_Quantity", "[Quantity] > 0");
+                t.HasCheckConstraint("CK_TransferLines_Allocated", "[AllocatedQuantity] >= 0 AND [AllocatedQuantity] <= [Quantity]");
+            });
             line.HasKey(l => l.Id);
             line.Property(l => l.Id).ValueGeneratedNever();
             line.Property(l => l.Quantity).HasPrecision(18, 3);
+            line.Property(l => l.AllocatedQuantity).HasPrecision(18, 3);
             line.HasOne<Transfer>().WithMany().HasForeignKey(l => l.TransferId).OnDelete(DeleteBehavior.Restrict);
             line.HasIndex(l => new { l.TransferId, l.ProductId }).IsUnique().HasDatabaseName(LineProductIndex);
         });
