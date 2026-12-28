@@ -89,6 +89,12 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
 
     public void Dispose()
     {
+        if (Lost && !closed)
+        {
+            // Given up, or left with its page: what it sent may have been written.
+            Snackbar.Add(TransferTexts.LostElsewhere(Transfer.Header.Code, Step), Severity.Warning);
+        }
+
         closed = true;
         live?.Dispose();
         GC.SuppressFinalize(this);
@@ -192,6 +198,24 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
         : ApiResult<TransferStepDone>.Failed(result);
 }
 
+/// <summary>What became of "Depoya gönder" when its window closed: a page may offer the same goods again only over fresh figures.</summary>
+public sealed class SendingOutcome
+{
+    /// <summary>The transfer it opened; null when the window was closed without the server's word of one.</summary>
+    public TransferDetail? Sent { get; private set; }
+
+    /// <summary>A request went and its answer never came: the goods may be gone.</summary>
+    public bool Unanswered { get; private set; }
+
+    /// <summary>The last request was refused: what the page shows is older than the refusal.</summary>
+    public bool Refused { get; private set; }
+
+    internal void Sending() => (Unanswered, Refused) = (true, false);
+
+    internal void Answered(ApiResult<TransferOperationResult> result) =>
+        (Sent, Unanswered, Refused) = (result.Value?.Transfer, result.NoAnswer, !result.Succeeded && !result.NoAnswer);
+}
+
 /// <summary>Opens the windows of a transfer's steps, from the transfer's own page and from Gidecekler.</summary>
 public static class TransferSteps
 {
@@ -212,15 +236,18 @@ public static class TransferSteps
         return await dialog.Result is { Canceled: false, Data: TransferStepDone done } ? done : null;
     }
 
-    /// <summary>"Depoya gönder" (K19): the transfer it opened; null when the window was closed without one.</summary>
-    public static async Task<TransferDetail?> SendIncomingAsync(
+    /// <summary>"Depoya gönder" (K19): the transfer it opened, or why there is none.</summary>
+    public static async Task<SendingOutcome> SendIncomingAsync(
         this IDialogService dialogs, string step, Guid sourceBranchId, IReadOnlyList<GoodsToSend> lines, Guid? targetBranchId = null, string? note = null)
     {
+        var outcome = new SendingOutcome();
         var parameters = new DialogParameters<SendIncomingDialog>
         {
+            { d => d.Outcome, outcome },
             { d => d.Step, step }, { d => d.SourceBranchId, sourceBranchId }, { d => d.Lines, lines }, { d => d.TargetBranchId, targetBranchId }, { d => d.Note, note },
         };
         var dialog = await dialogs.ShowAsync<SendIncomingDialog>(step, parameters, options);
-        return await dialog.Result is { Canceled: false, Data: TransferOperationResult sent } ? sent.Transfer : null;
+        await dialog.Result;
+        return outcome;
     }
 }

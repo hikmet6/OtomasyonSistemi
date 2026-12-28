@@ -27,8 +27,11 @@ public static class TransferTexts
     /// <summary>The same from the form of a new transfer, which may go to any location.</summary>
     public const string FromIncoming = "Gelenler'den gönder";
 
-    /// <summary>What is said of a sending whose answer was lost after its page was left.</summary>
+    /// <summary>What is said of a sending whose answer was lost and that was given up, or whose page was left.</summary>
     public const string LostSending = "Depoya gönderme için yanıt gelmedi; kaydedilmiş olabilir. Transferler sayfasına bakın.";
+
+    /// <summary>The same of a transfer's opening.</summary>
+    public const string LostOpening = "Transfer için yanıt gelmedi; açılmış olabilir. Transferler sayfasına bakın.";
 
     public static string RefusedElsewhere(string step, string reason) => $"{step} kaydedilmedi: {reason}";
 

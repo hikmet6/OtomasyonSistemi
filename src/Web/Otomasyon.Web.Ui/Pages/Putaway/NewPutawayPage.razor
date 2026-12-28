@@ -36,6 +36,10 @@
     }
 </MudGrid>
 
+@if (lostSending)
+{
+    <LostTransferNotice Text="@TransferTexts.LostSending" OnRefresh="@(() => ReadAgainAsync([]))" />
+}
 @if (error is not null)
 {
     <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
@@ -123,6 +127,9 @@ else if (rows.Count > 0)
     private bool loading = true;
     private bool busy;
 
+    /// <summary>A "Depoya gönder" was given up without its answer: its goods may be on a transfer already.</summary>
+    private bool lostSending;
+
     // The page was left: an answer still on its way does not move the user (T2-06, P-4).
     private bool disposed;
 
@@ -135,6 +142,13 @@ else if (rows.Count > 0)
         public bool Picked { get; set; } = item.Available > 0;
 
         public decimal? Quantity { get; set; } = item.Available > 0 ? OperationTexts.Plain(item.Available) : null;
+
+        /// <summary>The same choice over a newer figure.</summary>
+        public Row With(IncomingItem now) => new(now)
+        {
+            Picked = Picked && now.Available > 0,
+            Quantity = Quantity is { } typed && now.Available > 0 ? OperationTexts.Plain(Math.Min(typed, now.Available)) : null,
+        };
     }
 
     private bool AllPicked => rows.Where(r => r.Item.Available > 0).All(r => r.Picked);
@@ -205,12 +219,54 @@ else if (rows.Count > 0)
             return;
         }
 
-        var sent = await Dialogs.SendIncomingAsync(TransferTexts.SendIncoming, branch, [.. rows.Where(r => r.Picked && r.Quantity > 0).Select(r => new GoodsToSend(
+        List<Row> going = [.. rows.Where(r => r.Picked && r.Quantity > 0)];
+        var outcome = await Dialogs.SendIncomingAsync(TransferTexts.SendIncoming, branch, [.. going.Select(r => new GoodsToSend(
             new TransferIncomingLine(r.Item.ProductId, r.Quantity!.Value, ConditionId: r.Item.ConditionId),
             $"{SearchNames.Number(r.Quantity!.Value)} {r.Item.BaseUnitName} · {r.Item.Designation} {r.Item.InternalCode} · {r.Item.ConditionName}"))]);
-        if (sent is not null && !disposed)
+        if (disposed)
         {
-            Navigation.NavigateTo($"/transferler/{sent.Header.Id}");
+            return;
+        }
+
+        if (outcome.Sent is { } opened)
+        {
+            Navigation.NavigateTo($"/transferler/{opened.Header.Id}");
+        }
+        else if (outcome.Unanswered)
+        {
+            lostSending = true;
+            await ReadAgainAsync(going);
+        }
+        else if (outcome.Refused)
+        {
+            await ReadAgainAsync([]);
+        }
+    }
+
+    /// <summary>
+    /// Gelenler as it is now, after a sending was refused or its answer lost: the rows keep what was typed, up to what is there,
+    /// but <paramref name="given"/> are to be chosen and typed anew, since they may have gone. What is new there is not chosen.
+    /// </summary>
+    private async Task ReadAgainAsync(IReadOnlyCollection<Row> given)
+    {
+        if (busy || branchId is not { } branch)
+        {
+            return;
+        }
+
+        (busy, failure) = (true, null);
+        foreach (var row in given)
+        {
+            (row.Picked, row.Quantity) = (false, null);
+        }
+
+        var result = await Putaway.GetIncomingAsync(branch, source);
+        busy = false;
+        error = result.Succeeded ? null : result.ErrorText;
+        if (result.Succeeded)
+        {
+            var typed = rows.ToDictionary(r => (r.Item.ProductId, r.Item.ConditionId));
+            rows = [.. result.Value!.Items.Select(i => typed.TryGetValue((i.ProductId, i.ConditionId), out var before) ? before.With(i) : new Row(i) { Picked = false })];
         }
     }
 

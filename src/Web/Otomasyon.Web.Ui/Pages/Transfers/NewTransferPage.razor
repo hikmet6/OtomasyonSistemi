@@ -61,12 +61,16 @@
     <ProductPicker @key="turn" Value="null" ValueChanged="AddProduct" Error="@productError" />
 }
 
+@if (lostSaid is not null)
+{
+    <LostTransferNotice Text="@lostSaid" />
+}
 <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2 mb-2" Disabled="Held" />
 <TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" RowOf="line => line < sent.Count ? rows.IndexOf(sent[line]) : line" />
 <div class="count-bar">
     @if (Lost)
     {
-        <MudButton Variant="Variant.Outlined" Class="op-action" OnClick="() => (kept, failure) = (null, null)">Formu değiştir</MudButton>
+        <MudButton Variant="Variant.Outlined" Class="op-action" OnClick="GiveUp">Formu değiştir</MudButton>
     }
     else
     {
@@ -93,6 +97,7 @@
     private string? productError;
     private string? error;
     private ApiResult? failure;
+    private string? lostSaid;
     private bool busy;
     private int turn;
 
@@ -172,13 +177,41 @@
             return;
         }
 
-        var sent = await Dialogs.SendIncomingAsync(
+        var outcome = await Dialogs.SendIncomingAsync(
             TransferTexts.FromIncoming, sourceId!.Value,
             [.. rows.Select(r => new GoodsToSend(new TransferIncomingLine(r.Product.ProductId, r.Quantity!.Value, r.UnitId), $"{SearchNames.Number(r.Quantity!.Value)} {UnitOf(r)} · {r.Product.Designation} {r.Product.InternalCode}"))],
             targetId, note);
-        if (sent is not null && !disposed)
+        if (disposed)
         {
-            Navigation.NavigateTo($"/transferler/{sent.Header.Id}");
+            return;
+        }
+
+        if (outcome.Sent is { } opened)
+        {
+            Navigation.NavigateTo($"/transferler/{opened.Header.Id}");
+        }
+        else if (outcome.Unanswered)
+        {
+            AskAgain(TransferTexts.LostSending);
+        }
+    }
+
+    private void GiveUp()
+    {
+        (kept, failure) = (null, null);
+        AskAgain(TransferTexts.LostOpening);
+    }
+
+    /// <summary>
+    /// A request given up without its answer may have opened the transfer: the page says so, and the quantities are typed anew, so
+    /// that the same goods do not go twice by one more press.
+    /// </summary>
+    private void AskAgain(string said)
+    {
+        lostSaid = said;
+        foreach (var row in rows)
+        {
+            row.Quantity = null;
         }
     }
 

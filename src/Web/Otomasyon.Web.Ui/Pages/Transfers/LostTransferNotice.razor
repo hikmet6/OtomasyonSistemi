@@ -1,0 +1,20 @@
+@* A request that opens a transfer was given up without its answer (T2-06): it may be there, so the page says where to look. *@
+<MudAlert Severity="Severity.Warning" Class="mb-2">
+    <div class="d-flex flex-wrap align-center" style="gap: 8px">
+        <span>@Text</span>
+        <MudButton Variant="Variant.Outlined" Class="touch-target" Href="/transferler">@TransferTexts.Title</MudButton>
+        @if (OnRefresh.HasDelegate)
+        {
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Refresh" OnClick="OnRefresh">Yenile</MudButton>
+        }
+    </div>
+</MudAlert>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = null!;
+
+    /// <summary>Reads the goods the page offers again.</summary>
+    [Parameter]
+    public EventCallback OnRefresh { get; set; }
+}

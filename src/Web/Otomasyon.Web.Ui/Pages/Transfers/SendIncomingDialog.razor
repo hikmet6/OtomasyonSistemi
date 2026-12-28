@@ -24,7 +24,7 @@
         <TransferStepNotice Failure="failure" Lost="Lost" ShownElsewhere="shownElsewhere" OnOverride="() => SendAsync(true)" />
     </DialogContent>
     <DialogActions>
-        <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Disabled="busy" OnClick="GiveUp">Vazgeç</MudButton>
         <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || targetId is null)" OnClick="() => SendAsync(false)">@(Lost ? TransferTexts.Resend : Step)</MudButton>
     </DialogActions>
 </MudDialog>
@@ -41,6 +41,7 @@
     private DialogOptions opened = new();
     private bool busy;
     private bool closed;
+    private bool givenUp;
 
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = null!;
@@ -62,6 +63,10 @@
     [Parameter]
     public IReadOnlyList<GoodsToSend> Lines { get; set; } = [];
 
+    /// <summary>What became of the last request, for the page once the window is closed.</summary>
+    [Parameter]
+    public SendingOutcome Outcome { get; set; } = new();
+
     private bool Lost => kept is not null && !busy;
 
     /// <summary>Nothing can be changed: it is sending, or what it sent may have been written.</summary>
@@ -77,7 +82,22 @@
         targetId ??= TransferScreen.DefaultTarget(places, SourceBranchId);
     }
 
-    public void Dispose() => closed = true;
+    public void Dispose()
+    {
+        closed = true;
+        if (Lost && !givenUp)
+        {
+            // The page went, and the window with it: there is nobody else to say it.
+            Snackbar.Add(TransferTexts.LostSending, Severity.Warning);
+        }
+    }
+
+    /// <summary>The page says what became of a request that is given up.</summary>
+    private void GiveUp()
+    {
+        givenUp = true;
+        MudDialog.Cancel();
+    }
 
     private async Task SendAsync(bool pastAllocation)
     {
@@ -89,9 +109,11 @@
         var plain = new SendIncomingRequest(null, SourceBranchId, target, [.. Lines.Select(l => l.Line)], string.IsNullOrWhiteSpace(note) ? null : note.Trim());
         kept ??= plain with { IdempotencyKey = Guid.NewGuid().ToString("N"), OverrideAllocation = past.For(plain, pastAllocation) };
         (busy, failure) = (true, null);
+        Outcome.Sending();
         await MudDialog.HoldAsync(held: true, opened);
         var result = await Transfers.SendIncomingAsync(kept);
         busy = false;
+        Outcome.Answered(result);
         if (closed)
         {
             // The user went to another page and the window with it: what was not written, or may not have been, is said anyway.

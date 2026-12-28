@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using MudBlazor.Extensions;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -35,6 +36,8 @@ public sealed class TransferScreenTests
     private static readonly Guid Boxed = Guid.NewGuid();
     private static readonly Guid Open = Guid.NewGuid();
     private static readonly BinInfo Shelf = new(Guid.NewGuid(), Source, "DEPO", BinKind.Shelf, "AA01", null, true, true);
+
+    private static IncomingItem InIncoming(Guid product, decimal quantity) => new(product, "RLM-1", "6205", Guid.NewGuid(), "Adet", Boxed, "Kutulu", quantity, 0, quantity, null, null);
 
     private static readonly string[] Steps = ["Toplama listesi aç", "Rafa geri al", "Araç çıktı", "Transferi iptal et", "Teslim al", "Gönderende kalmış", "Kayıp yaz",
         "Fazla mal bildir", "Sevke ekle", "Reddet"];
@@ -947,6 +950,149 @@ public sealed class TransferScreenTests
         Assert.Equal($"https://localhost/transferler/{shop.Now.Header.Id}", shop.Address);
     }
 
+    /// <summary>
+    /// S-1: a lost sending that is given up may have been written. The page says so, reads Gelenler again and asks for the
+    /// quantities of what was sent anew, so nothing goes twice by one more press; the other rows keep what was typed.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(502)]
+    public async Task A_lost_sending_given_up_is_not_sent_again_by_the_old_form(int? status)
+    {
+        await using var shop = new Shop(PutawayPermissions.Perform, TransferPermissions.Create) { Incoming = [InIncoming(Bearing, 7), InIncoming(Grease, 5)] };
+        await shop.ShowAsync<Otomasyon.Web.Ui.Pages.Putaway.NewPutawayPage>();
+        await shop.Screen.TypeAsync("Listeye alınacak", "3");
+        await shop.Screen.TypeAsync("Listeye alınacak", "2", nth: 1);
+        await PickAsync(false);
+        await shop.WindowOfAsync("Depoya gönder");
+        shop.Answer = await LostAsync(status);
+        await shop.ConfirmAsync("Depoya gönder");
+        shop.Incoming = [InIncoming(Bearing, 4), InIncoming(Grease, 5)];
+        await shop.Screen.ClickAsync("Vazgeç");
+        await shop.UntilAsync(() => shop.IncomingReads == 2);
+
+        var html = System.Net.WebUtility.HtmlDecode(await shop.HtmlAsync());
+        Assert.Contains(TransferTexts.LostSending, html, StringComparison.Ordinal);
+        Assert.Contains("href=\"/transferler\"", html, StringComparison.Ordinal);
+        Assert.Contains("Gelenler'de 4 Adet", html, StringComparison.Ordinal);
+        Assert.Equal([null, 2m], shop.Screen.Parts<NumberBox>().Select(b => b.GetState(x => x.Value)));
+        Assert.Contains("0 / 2 satır seçili", html, StringComparison.Ordinal);
+        Assert.True(shop.Screen.Button("Depoya gönder").Disabled);
+
+        // What is sent now is a new decision, without the goods that went before.
+        shop.Answer = null;
+        await PickAsync(true);
+        await shop.WindowOfAsync("Depoya gönder");
+        await shop.ConfirmAsync("Depoya gönder");
+        Assert.Equal([new(Grease, 2, ConditionId: Boxed)], Assert.IsType<SendIncomingRequest>(shop.Sent[1]).Lines!);
+
+        Task PickAsync(bool picked) => shop.Screen.RunAsync(() => shop.Screen.Parts<MudCheckBox<bool>>()[2].ValueChanged.InvokeAsync(picked));
+    }
+
+    /// <summary>S-1: when Gelenler cannot be read after the loss, no old figure stays to be sent, and the page can ask again.</summary>
+    [Fact]
+    public async Task Gelenler_is_asked_again_when_it_could_not_be_read_after_a_lost_sending()
+    {
+        await using var shop = new Shop(PutawayPermissions.Perform, TransferPermissions.Create);
+        await shop.ShowAsync<Otomasyon.Web.Ui.Pages.Putaway.NewPutawayPage>();
+        await shop.WindowOfAsync("Depoya gönder");
+        shop.Answer = await LostAsync(null);
+        await shop.ConfirmAsync("Depoya gönder");
+        shop.Incoming = null;
+        await shop.Screen.ClickAsync("Vazgeç");
+        await shop.UntilAsync(() => shop.IncomingReads == 2);
+        Assert.Contains("Gelenler okunamadı.", await shop.HtmlAsync(), StringComparison.Ordinal);
+        Assert.True(shop.Screen.Button("Depoya gönder").Disabled);
+
+        shop.Incoming = [InIncoming(Bearing, 7)];
+        await shop.Screen.ClickAsync("Yenile");
+        Assert.DoesNotContain("Gelenler okunamadı.", await shop.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Equal([null], shop.Screen.Parts<NumberBox>().Select(b => b.GetState(x => x.Value)));
+        Assert.True(shop.Screen.Button("Depoya gönder").Disabled);
+        Assert.Contains(TransferTexts.LostSending, await shop.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>S-1: a refusal says the figures are old; the page reads them again and keeps what was typed.</summary>
+    [Fact]
+    public async Task Gelenler_is_read_again_after_a_refused_sending()
+    {
+        await using var shop = new Shop(PutawayPermissions.Perform, TransferPermissions.Create) { Incoming = [InIncoming(Bearing, 7), InIncoming(Grease, 5)] };
+        await shop.ShowAsync<Otomasyon.Web.Ui.Pages.Putaway.NewPutawayPage>();
+        await shop.Screen.TypeAsync("Listeye alınacak", "3");
+        await shop.WindowOfAsync("Depoya gönder");
+        shop.Answer = new ApiResult { Errors = ["GELENLER rafında 1 var, 5 istendi."] };
+        await shop.ConfirmAsync("Depoya gönder");
+        shop.Incoming = [InIncoming(Bearing, 7), InIncoming(Grease, 1)];
+        await shop.Screen.ClickAsync("Vazgeç");
+        await shop.UntilAsync(() => shop.IncomingReads == 2);
+
+        Assert.Equal([3m, 1m], shop.Screen.Parts<NumberBox>().Select(b => b.GetState(x => x.Value)));
+        Assert.DoesNotContain(TransferTexts.LostSending, await shop.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>S-1: the same for the form of a new transfer: a lost opening or sending given up leaves no quantity to send again.</summary>
+    [Theory]
+    [InlineData("Transferi aç", "Formu değiştir")]
+    [InlineData("Gelenler'den gönder", "Vazgeç")]
+    public async Task A_lost_new_transfer_given_up_asks_for_the_quantities_again(string step, string giveUp)
+    {
+        await using var shop = new Shop();
+        await shop.ShowAsync<NewTransferPage>();
+        await shop.AddAsync(Bearing);
+        await shop.Screen.TypeAsync("Miktar", "10");
+        shop.Answer = await LostAsync(502);
+        if (step == "Transferi aç")
+        {
+            await shop.Screen.ClickAsync(step);
+        }
+        else
+        {
+            await shop.WindowOfAsync(step);
+            await shop.ConfirmAsync(step);
+        }
+
+        await shop.Screen.ClickAsync(giveUp);
+        await shop.UntilAsync(() => shop.Screen.Parts<QuantityField>().Single().Quantity is null);
+        var html = await shop.HtmlAsync();
+        Assert.Contains(step == "Transferi aç" ? TransferTexts.LostOpening : TransferTexts.LostSending, html, StringComparison.Ordinal);
+        Assert.Contains("href=\"/transferler\"", html, StringComparison.Ordinal);
+        Assert.True(shop.Screen.Button("Transferi aç").Disabled);
+        Assert.True(shop.Screen.Button("Gelenler'den gönder").Disabled);
+    }
+
+    /// <summary>
+    /// S-1: a report given up after its answer was lost is said to be possibly written, and the transfer is read again, so the
+    /// report that was written is seen before the same goods are reported a second time.
+    /// </summary>
+    [Fact]
+    public async Task A_lost_report_given_up_is_looked_up_on_the_transfer()
+    {
+        await using var shop = new Shop { Now = OnTheWay() };
+        var reported = await shop.TypedAsync("Fazla mal bildir");
+        shop.Answer = await LostAsync(null);
+        await shop.ConfirmAsync("Fazla mal bildir");
+        shop.Now = reported;
+        var reads = shop.ReadCount;
+        await shop.Screen.ClickAsync("Vazgeç");
+        await shop.UntilAsync(() => shop.ReadCount > reads);
+
+        Assert.Equal([TransferTexts.LostElsewhere(shop.Now.Header.Code, "Fazla mal bildir")], shop.Said);
+        Assert.Equal(2, shop.Shown.Surpluses.Count);
+    }
+
+    /// <summary>The page was left with the window's answer still missing: it is said where the user went.</summary>
+    [Fact]
+    public async Task A_lost_sending_left_with_its_page_is_said_elsewhere()
+    {
+        await using var shop = new Shop(PutawayPermissions.Perform, TransferPermissions.Create);
+        await shop.ShowAsync<Otomasyon.Web.Ui.Pages.Putaway.NewPutawayPage>();
+        await shop.WindowOfAsync("Depoya gönder");
+        shop.Answer = await LostAsync(null);
+        await shop.ConfirmAsync("Depoya gönder");
+        await shop.LeaveWindowsAsync();
+        Assert.Equal([TransferTexts.LostSending], shop.Said);
+    }
+
     [Fact]
     public async Task Who_opens_no_transfers_is_not_offered_to_send_goods_on()
     {
@@ -1084,7 +1230,7 @@ public sealed class TransferScreenTests
                     services.AddSingleton(Fake.Of<IOrdersClient>((_, _) => Task.FromResult<object>(ApiResult<OutgoingOrderPage>.Success(new OutgoingOrderPage(0, [])))));
                     services.AddSupplyValueFromQueryProvider();
                     services.AddSingleton(Fake.Of<IPutawayClient>((name, _) => Task.FromResult<object>(name == nameof(IPutawayClient.GetIncomingAsync)
-                        ? ApiResult<IncomingGoods>.Success(new IncomingGoods(Source, "DEPO", DocumentRef.None, [new IncomingItem(Bearing, "RLM-1", "6205", Guid.NewGuid(), "Adet", Boxed, "Kutulu", 7, 0, 7, null, null)]))
+                        ? ReadIncoming()
                         : throw new NotSupportedException(name))));
                     services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
@@ -1110,6 +1256,11 @@ public sealed class TransferScreenTests
 
         /// <summary>The transfer as the server has it.</summary>
         public TransferDetail Now { get; set; } = Picked();
+
+        /// <summary>What lies in Gelenler; null when it cannot be read.</summary>
+        public IReadOnlyList<IncomingItem>? Incoming { get; set; } = [InIncoming(Bearing, 7)];
+
+        public int IncomingReads { get; private set; }
 
         /// <summary>The goods are counted in a unit that can be divided.</summary>
         public bool Fractions { get; init; }
@@ -1254,6 +1405,14 @@ public sealed class TransferScreenTests
                 });
                 return now;
             }
+        }
+
+        private object ReadIncoming()
+        {
+            IncomingReads++;
+            return Incoming is { } items
+                ? ApiResult<IncomingGoods>.Success(new IncomingGoods(Source, "DEPO", DocumentRef.None, items))
+                : ApiResult<IncomingGoods>.Failed(["Gelenler okunamadı."]);
         }
 
         private async Task<object> TransfersAsync(string name, object?[] args)
