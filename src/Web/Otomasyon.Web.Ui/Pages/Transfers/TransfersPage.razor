@@ -78,7 +78,15 @@
         <RowTemplate>
             <MudTd DataLabel="Transfer"><b class="doc-code">@context.Code</b></MudTd>
             <MudTd DataLabel="Nereden → nereye"><div class="cell-value">@TransferTexts.Route(context.SourceBranchCode, context.TargetBranchCode)</div></MudTd>
-            <MudTd DataLabel="Durum">@TransferTexts.StatusName(context.Status)</MudTd>
+            <MudTd DataLabel="Durum">
+                <div class="cell-value">
+                    @TransferTexts.StatusName(context.Status)
+                    @if (context.HasMissing)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning">@TransferTexts.Missing</MudChip>
+                    }
+                </div>
+            </MudTd>
             <MudTd DataLabel="Ürün">@context.LineCount</MudTd>
             <MudTd DataLabel="Açılış"><div class="cell-value">@OperationTexts.Time(context.CreatedAt) @context.CreatedByName</div></MudTd>
             <MudTd DataLabel="Araç çıkışı">@(context.DispatchedAt is { } left ? OperationTexts.Time(left) : "—")</MudTd>

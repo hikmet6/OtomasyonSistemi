@@ -335,12 +335,27 @@ public sealed class TransferScreenTests
     {
         await using var shop = new Shop();
         var sent = OnTheWay();
-        shop.Now = sent with { CanSend = false, CanPick = false, Lines = [sent.Lines[0] with { InOutgoing = null, Received = 3, OnTheWay = 4 }, sent.Lines[1] with { InOutgoing = null }] };
+        shop.Now = sent with { Header = sent.Header with { HasMissing = true }, CanSend = false, CanPick = false, Lines = [sent.Lines[0] with { InOutgoing = null, Received = 3, OnTheWay = 4 }, sent.Lines[1] with { InOutgoing = null }] };
         await shop.OpenAsync();
 
         var html = await shop.HtmlAsync();
         Assert.DoesNotContain("Toplanan", html, StringComparison.Ordinal);
         Assert.Contains("Eksik var", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>S-4: whether goods are missing is the server's rule, on the page and in the list: goods added later may only be on their way.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Missing_goods_are_marked_as_the_server_says(bool missing)
+    {
+        await using var shop = new Shop();
+        var sent = OnTheWay();
+        shop.Now = sent with { Header = sent.Header with { HasMissing = missing }, Lines = [sent.Lines[0] with { Received = 3, OnTheWay = 4 }, sent.Lines[1]] };
+        await shop.ShowAsync<TransfersPage>();
+        Assert.Equal(missing, (await shop.HtmlAsync()).Contains("Eksik var", StringComparison.Ordinal));
+        await shop.OpenAsync();
+        Assert.Equal(missing, (await shop.HtmlAsync()).Contains("Eksik var", StringComparison.Ordinal));
     }
 
     [Fact]

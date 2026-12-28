@@ -53,6 +53,9 @@ public static class TransferTexts
 
     public const string Cancel = "Transferi iptal et";
 
+    /// <summary>Beside the state of a transfer some goods of which did not come (<see cref="TransferItem.HasMissing"/>).</summary>
+    public const string Missing = "Eksik var";
+
     public const string Resend = "Yeniden gönder";
 
     public const string PrintSlip = "Sevk fişini yazdır";
@@ -127,9 +130,6 @@ public static class TransferScreen
             : null;
     }
 
-    /// <summary>Some of it came and some is still on the way (K6: nothing stores it).</summary>
-    public static bool IsShort(TransferDetail transfer) =>
-        transfer.Header.Status == TransferStatus.OnTheWay && transfer.Lines.Any(l => l.Received > 0) && transfer.Lines.Any(l => l.OnTheWay > 0);
 
     /// <summary>Goods wait in Gidecekler that the caller may send or take back.</summary>
     public static bool MaySend(TransferDetail transfer) =>

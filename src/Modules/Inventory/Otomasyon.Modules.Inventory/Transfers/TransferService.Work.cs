@@ -57,6 +57,34 @@ internal sealed partial class TransferService
     private static List<Guid> Working(IReadOnlyList<UserBranchAccessEntry> places) =>
         [.. places.Where(p => p.Level == BranchAccessLevel.Operate).Select(p => p.BranchId)];
 
+    private IQueryable<StockMovement> Receipts() =>
+        db.StockMovements.Where(m => m.DocumentKind == DocumentKind.Transfer && m.Kind == MovementKind.TransferReceipt);
+
+    /// <summary>The vehicles that left after the goods were last taken over: the first one, and goods added to the transfer since (K18).</summary>
+    private IQueryable<StockMovement> Untouched()
+    {
+        var receipts = Receipts();
+        return db.StockMovements.Where(m => m.DocumentKind == DocumentKind.Transfer && m.Kind == MovementKind.TransferDispatch
+            && !receipts.Any(r => r.DocumentId == m.DocumentId && r.CreatedAt > m.CreatedAt));
+    }
+
+    // The document kind and "Quantity > 0" stay literals: the filtered index matches constants only.
+    private IQueryable<StockQuant> Goods() => db.StockQuants.Where(q => q.DocumentKind == DocumentKind.Transfer && q.Quantity > 0);
+
+    /// <summary>
+    /// The transfers with goods that did not come with the rest: more of a product is on the way than left since the last receipt.
+    /// The one rule for the work that waits (<see cref="DifferenceState"/>) and for what a transfer says of itself
+    /// (<see cref="TransferItem.HasMissing"/>).
+    /// </summary>
+    private IQueryable<Transfer> WithMissing()
+    {
+        var (receipts, untouched, goods) = (Receipts(), Untouched(), Goods());
+        return db.Transfers.Where(t => t.Status == TransferStatus.OnTheWay && receipts.Any(r => r.DocumentId == t.Id)
+            && goods.Any(q => q.DocumentId == t.Id && q.BinKind == BinKind.InTransit
+                && goods.Where(o => o.DocumentId == t.Id && o.BinKind == BinKind.InTransit && o.ProductId == q.ProductId).Sum(o => o.Quantity)
+                    > untouched.Where(m => m.DocumentId == t.Id).SelectMany(m => m.Lines).Where(l => l.ProductId == q.ProductId).Sum(l => l.Quantity)));
+    }
+
     /// <summary>
     /// The transfers of a state. The kinds of work are the end's that does it: to pick, to send and to decide on at the sender,
     /// to take over at the receiver, and only where the caller works (<paramref name="working"/>): a transfer's other end is
@@ -67,14 +95,7 @@ internal sealed partial class TransferService
         // Named here: an expression cannot use the context's own names for the transfer tables.
         IQueryable<TransferLine> lines = db.TransferLines;
         IQueryable<TransferSurplus> surpluses = db.TransferSurpluses;
-        var receipts = db.StockMovements.Where(m => m.DocumentKind == DocumentKind.Transfer && m.Kind == MovementKind.TransferReceipt);
-
-        // The vehicles that left after the goods were last taken over: the first one, and goods added to the transfer since (K18).
-        var untouched = db.StockMovements.Where(m => m.DocumentKind == DocumentKind.Transfer && m.Kind == MovementKind.TransferDispatch
-            && !receipts.Any(r => r.DocumentId == m.DocumentId && r.CreatedAt > m.CreatedAt));
-
-        // The document kind and "Quantity > 0" stay literals: the filtered index matches constants only.
-        var goods = db.StockQuants.Where(q => q.DocumentKind == DocumentKind.Transfer && q.Quantity > 0);
+        var (untouched, goods, missing) = (Untouched(), Goods(), WithMissing());
         return state switch
         {
             "open" => query.Where(t => t.Status == TransferStatus.Preparing || t.Status == TransferStatus.OnTheWay),
@@ -93,14 +114,9 @@ internal sealed partial class TransferService
             IncomingState => query.Where(t => t.Status == TransferStatus.OnTheWay && working.Contains(t.TargetBranchId)
                 && untouched.Any(m => m.DocumentId == t.Id)),
 
-            // Goods that did not come with the rest (more of a product is on the way than left since the last receipt), or a
-            // report of surplus goods nobody answered.
+            // Goods that did not come with the rest, or a report of surplus goods nobody answered.
             DifferenceState => query.Where(t => working.Contains(t.SourceBranchId)
-                && (surpluses.Any(s => s.TransferId == t.Id && s.State == TransferSurplusState.Open)
-                    || (t.Status == TransferStatus.OnTheWay && receipts.Any(r => r.DocumentId == t.Id)
-                        && goods.Any(q => q.DocumentId == t.Id && q.BinKind == BinKind.InTransit
-                            && goods.Where(o => o.DocumentId == t.Id && o.BinKind == BinKind.InTransit && o.ProductId == q.ProductId).Sum(o => o.Quantity)
-                                > untouched.Where(m => m.DocumentId == t.Id).SelectMany(m => m.Lines).Where(l => l.ProductId == q.ProductId).Sum(l => l.Quantity))))),
+                && (surpluses.Any(s => s.TransferId == t.Id && s.State == TransferSurplusState.Open) || missing.Any(m => m.Id == t.Id))),
             _ => query,
         };
     }

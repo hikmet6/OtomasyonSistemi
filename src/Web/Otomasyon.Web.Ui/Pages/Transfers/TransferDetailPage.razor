@@ -32,9 +32,9 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
         <MudText Typo="Typo.h4">@header.Code</MudText>
         <TransferStatusChip Status="header.Status" />
-        @if (TransferScreen.IsShort(shown))
+        @if (header.HasMissing)
         {
-            <MudChip T="string" Size="Size.Small" Color="Color.Warning">Eksik var</MudChip>
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning">@TransferTexts.Missing</MudChip>
         }
         <MudSpacer />
         @if (send && TransferScreen.MayPick(shown))

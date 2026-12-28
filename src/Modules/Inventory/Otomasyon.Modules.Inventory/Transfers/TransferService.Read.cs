@@ -184,6 +184,7 @@ internal sealed partial class TransferService
         var ids = transfers.Select(t => t.Id).ToList();
         var counts = await db.TransferLines.AsNoTracking().Where(l => ids.Contains(l.TransferId))
             .GroupBy(l => l.TransferId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+        var missing = (await WithMissing().Where(t => ids.Contains(t.Id)).Select(t => t.Id).ToListAsync(cancellationToken)).ToHashSet();
         var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
         var names = await users.FindManyAsync([.. transfers.Select(t => t.CreatedBy).OfType<Guid>().Distinct()], cancellationToken);
         return [.. transfers.Select(t => new TransferItem(
@@ -199,6 +200,9 @@ internal sealed partial class TransferService
             t.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null,
             t.DispatchedAt,
             t.ReceivedAt,
-            counts.GetValueOrDefault(t.Id)))];
+            counts.GetValueOrDefault(t.Id))
+        {
+            HasMissing = missing.Contains(t.Id),
+        })];
     }
 }

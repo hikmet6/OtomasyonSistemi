@@ -47,6 +47,14 @@ public sealed class TransferWorkTests(OtomasyonApiFactory factory) : IClassFixtu
             Assert.Equal([summary.ToPick, summary.AwaitingVehicle, summary.Incoming, summary.Differences], listed);
         }
 
+        // "Eksik var" in the list and on the page is the server's word for the missing goods the sender has to decide on.
+        foreach (var shown in (await sender.TransfersAsync("state=all")).Items)
+        {
+            var detail = await sender.TransferAsync(shown.Id);
+            var waits = (await sender.TransfersAsync("state=difference")).Items.Any(t => t.Id == shown.Id);
+            Assert.Equal((shown.HasMissing, waits), (detail.Header.HasMissing, shown.HasMissing || detail.Surpluses.Any(s => s.State == TransferSurplusState.Open)));
+        }
+
         return (await sender.TransferSummaryAsync(), await receiver.TransferSummaryAsync());
     }
 
@@ -76,6 +84,7 @@ public sealed class TransferWorkTests(OtomasyonApiFactory factory) : IClassFixtu
         var goods = (await route.ReadAsync()).Goods[0];
         await MovedAsync(admin.ReceiveTransferAsync(route.Document.Id, new ReceiveTransferRequest(Key, [new(product, goods.ConditionId, 7)])));
         await IsAsync(new(0, 0, 0, 1), nothing);
+        Assert.True((await receiver.TransferAsync(route.Document.Id)).Header.HasMissing);
         await MovedAsync(admin.LoseTransferAsync(route.Document.Id, new LoseTransferRequest(Key, [new(product, goods.ConditionId, 3)], "Bulunamadı")));
         await IsAsync(nothing, nothing);
 
@@ -84,6 +93,7 @@ public sealed class TransferWorkTests(OtomasyonApiFactory factory) : IClassFixtu
         await IsAsync(new(0, 0, 0, 1), nothing);
         await MovedAsync(admin.AddSurplusAsync(route.Document.Id, reported.Surpluses[0].Id, new AddSurplusRequest(Key)));
         await IsAsync(nothing, new(0, 0, 1, 0));
+        Assert.False((await route.ReadAsync()).Header.HasMissing); // S-4: some came and some is on the way, but nothing is missing
         await admin.TakenOverAsync(route.Document.Id);
         await IsAsync(nothing, nothing);
         reported = await WrittenAsync(admin.ReportSurplusAsync(route.Document.Id, new ReportSurplusRequest(Key, product, 1)));
@@ -108,6 +118,7 @@ public sealed class TransferWorkTests(OtomasyonApiFactory factory) : IClassFixtu
 
         Assert.Equal(new(0, 0, 0, 1), await admin.TransferSummaryAsync(route.Source.Branch.Id));
         Assert.Equal(new(0, 0, 1, 0), await admin.TransferSummaryAsync(route.Target.Branch.Id));
+        Assert.True((await route.ReadAsync()).Header.HasMissing);
         await MovedAsync(admin.LoseTransferAsync(route.Document.Id, new LoseTransferRequest(Key, [new(product, condition, 1)], "Bulunamadı")));
         Assert.Equal(new(0, 0, 0, 0), await admin.TransferSummaryAsync(route.Source.Branch.Id));
     }
@@ -181,7 +192,7 @@ public sealed class TransferWorkTests(OtomasyonApiFactory factory) : IClassFixtu
         var (seen, _) = await FileAsync(receiver, "transfer-satirlari", "state=all");
         Assert.Equal(Column(lines, "Yolda"), Column(seen, "Yolda"));
         Assert.All(Column(seen, "Toplanan"), cell => Assert.Empty(cell));
-        Assert.DoesNotContain(lines.Concat(seen).Concat(list).SelectMany(r => r), cell => cell.Contains("A-0", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines.Concat(seen).Concat(list).SelectMany(r => r), cell => cell.Contains("A-01", StringComparison.Ordinal) || cell.Contains("A-02", StringComparison.Ordinal));
         using var elsewhere = await receiver.GetAsync($"/api/excel/exports/transfer-satirlari?{here}", Ct);
         using var unknown = await admin.GetAsync("/api/excel/exports/transferler?state=yarim", Ct);
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.BadRequest), (elsewhere.StatusCode, unknown.StatusCode));

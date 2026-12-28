@@ -95,7 +95,14 @@ public sealed record TransferItem(
     string? CreatedByName,
     DateTimeOffset? DispatchedAt,
     DateTimeOffset? ReceivedAt,
-    int LineCount);
+    int LineCount)
+{
+    /// <summary>
+    /// Goods did not come with the rest and wait for the sender's decision (K17). Goods added to the transfer afterwards that
+    /// are only on their way are not missing.
+    /// </summary>
+    public bool HasMissing { get; init; }
+}
 
 public sealed record TransferPage(int Total, IReadOnlyList<TransferItem> Items);
 
