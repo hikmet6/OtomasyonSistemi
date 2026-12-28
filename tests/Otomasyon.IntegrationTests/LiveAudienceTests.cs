@@ -32,6 +32,7 @@ public sealed class LiveAudienceTests
         { LiveTopic.Receiving, InventoryPermissions.ReceivingView },
         { LiveTopic.Putaway, PutawayPermissions.View },
         { LiveTopic.Picking, PickListPermissions.View },
+        { LiveTopic.Transfers, TransferPermissions.View },
         { LiveTopic.Devices, IdentityPermissions.DevicesView },
         { LiveTopic.Catalog, CatalogPermissions.ProductsView },
         { LiveTopic.Catalog, CatalogPermissions.EquivalenceView },
@@ -76,6 +77,18 @@ public sealed class LiveAudienceTests
         Assert.True(LiveAudience.Receives(Signal(LiveTopic.Stock, Magaza), both));
         Assert.True(LiveAudience.Receives(Signal(LiveTopic.Stock, Magaza, Depo), depoOnly));
         Assert.False(LiveAudience.Receives(Signal(LiveTopic.Stock, Depo), none));
+    }
+
+    /// <summary>T2-06, K15: a transfer is both ends', so its signal names both locations.</summary>
+    [Fact]
+    public void A_transfers_signal_reaches_either_end_and_no_third_location()
+    {
+        var signal = Signal(LiveTopic.Transfers, Depo, Magaza);
+
+        Assert.True(LiveAudience.Receives(signal, WithAt([Depo], TransferPermissions.View)));
+        Assert.True(LiveAudience.Receives(signal, WithAt([Magaza], TransferPermissions.View)));
+        Assert.False(LiveAudience.Receives(signal, WithAt([Guid.NewGuid()], TransferPermissions.View)));
+        Assert.False(LiveAudience.Receives(signal, WithAt([Depo], InventoryPermissions.StockView, PickListPermissions.View)));
     }
 
     [Fact]

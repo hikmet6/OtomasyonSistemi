@@ -1,0 +1,345 @@
+using System.Data;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
+using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.SharedKernel;
+
+namespace Otomasyon.Modules.Inventory.Transfers;
+
+/// <summary>What a transfer endpoint answers: the transfer as it stands, or why nothing was written.</summary>
+internal sealed record TransferOutcome(TransferDetail? Value, OperationProblem? Problem, bool Created = false)
+{
+    public static implicit operator TransferOutcome(OperationProblem problem) => new(null, problem);
+
+    public IResult ToHttp() => Problem is { } problem ? problem.ToHttp()
+        : Created ? Results.Created($"/api/transfers/{Value!.Header.Id}", Value)
+        : Results.Ok(Value);
+}
+
+/// <summary>
+/// Transferler (T2-06): goods one location sends to another. Opening and cancelling write the document only; its goods move by
+/// the posting engine, under the document. The id comes from the form's key, so the same form sent again finds the same
+/// transfer.
+/// </summary>
+internal sealed partial class TransferService(
+    InventoryDbContext db,
+    IProductCatalog catalog,
+    IBranchDirectory branches,
+    ICompanyDirectory company,
+    IUserDirectory users,
+    BinAccess access,
+    ICurrentUser user,
+    TimeProvider clock)
+{
+    public const string NotFoundMessage = "Transfer bulunamadı.";
+
+    public const string NoAccessMessage = "Bu transferin lokasyonlarına erişiminiz yok.";
+
+    public const string NoOperateMessage = "Bu lokasyondan transfer yapma yetkiniz yok.";
+
+    public const string SameBranchMessage = "Mal gönderen lokasyondan başka bir lokasyona gider.";
+
+    public const string ReasonRequiredMessage = "İptal gerekçesini yazın.";
+
+    public const string CancelledMessage = "Bu transfer iptal edilmiş.";
+
+    public const string LeftMessage = "Yola çıkmış transfer iptal edilmez.";
+
+    public const string ReturnFirstMessage = "Bu transferin malı Gidecekler'de; önce rafa geri alın.";
+
+    private const string BranchNotFoundMessage = "Lokasyon bulunamadı.";
+
+    /// <summary>A product the form asks for, in base units.</summary>
+    private sealed record Wanted(Guid ProductId, decimal Quantity);
+
+    /// <summary>
+    /// Opens a transfer (K9): the caller works at the sending location, the receiving one is another location, and the
+    /// products are asked for whatever the stock is; nothing is allocated or held. A product named twice adds up.
+    /// </summary>
+    public async Task<TransferOutcome> OpenAsync(OpenTransferRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            return OperationProblem.Invalid("idempotencyKey", PickRules.KeyRequiredMessage);
+        }
+
+        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
+        {
+            return OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.");
+        }
+
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        if (note?.Length > TransferLimits.NoteLength)
+        {
+            return OperationProblem.Invalid("note", $"Not en çok {TransferLimits.NoteLength} karakter olabilir.");
+        }
+
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        var id = TransferRules.IdFor(companyId, request.IdempotencyKey);
+        var written = await db.Transfers.AsNoTracking().AnyAsync(t => t.Id == id, cancellationToken);
+        if (!written && await CheckBranchesAsync(request, cancellationToken) is { } wrongBranch)
+        {
+            return wrongBranch;
+        }
+
+        var (lines, problem) = await ResolveLinesAsync(request.Lines, cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        if (written)
+        {
+            return await ExistingAsync(id, request, note, lines!, cancellationToken);
+        }
+
+        db.Transfers.Add(new Transfer
+        {
+            Id = id,
+            CompanyId = companyId,
+            Code = await db.NextTransferCodeAsync(cancellationToken),
+            SourceBranchId = request.SourceBranchId,
+            TargetBranchId = request.TargetBranchId,
+            Status = TransferStatus.Preparing,
+            Note = note,
+        });
+        db.TransferLines.AddRange(lines!.Select((line, i) => new TransferLine
+        {
+            Id = Guid.CreateVersion7(), TransferId = id, LineNo = i + 1, ProductId = line.ProductId, Quantity = line.Quantity,
+        }));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, TransferModel.PrimaryKey))
+        {
+            // The same form, sent twice at once: the other one won.
+            db.ChangeTracker.Clear();
+            return await ExistingAsync(id, request, note, lines!, cancellationToken);
+        }
+
+        db.ChangeTracker.Clear();
+        return new TransferOutcome(await ReadDetailAsync(id, cancellationToken), null, Created: true);
+    }
+
+    /// <summary>
+    /// İptal (K13b): with a reason, while nothing has left and nothing of it lies in Gidecekler. The header is changed first,
+    /// which is the lock a picking waits for (K7); then the goods are looked for: one written before it is seen, one that waits
+    /// finds the transfer cancelled. The same cancelling sent again is answered as it stands.
+    /// </summary>
+    public async Task<TransferOutcome> CancelAsync(Guid id, CancelTransferRequest request, CancellationToken cancellationToken)
+    {
+        var (transfer, problem) = await SentFromHereAsync(id, cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var reason = request.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason))
+        {
+            return OperationProblem.Invalid("reason", ReasonRequiredMessage);
+        }
+
+        if (reason.Length > TransferLimits.ReasonLength)
+        {
+            return OperationProblem.Invalid("reason", $"Gerekçe en çok {TransferLimits.ReasonLength} karakter olabilir.");
+        }
+
+        var refused = await WriteAsync(async ct =>
+        {
+            var now = clock.GetUtcNow();
+            var cancelled = await db.Transfers
+                .Where(t => t.Id == id && t.Status == TransferStatus.Preparing)
+                .ExecuteUpdateAsync(
+                    set => set
+                        .SetProperty(t => t.Status, TransferStatus.Cancelled)
+                        .SetProperty(t => t.CancelledAt, now)
+                        .SetProperty(t => t.CancelledBy, user.UserId)
+                        .SetProperty(t => t.CancelReason, reason)
+                        .SetProperty(t => t.UpdatedAt, now)
+                        .SetProperty(t => t.UpdatedBy, user.UserId),
+                    ct);
+            if (cancelled == 0)
+            {
+                var stands = await db.Transfers.AsNoTracking().SingleAsync(t => t.Id == id, ct);
+                return stands.Status != TransferStatus.Cancelled ? Conflict(LeftMessage)
+                    : stands.CancelReason == reason && stands.CancelledBy == user.UserId ? null
+                    : Conflict(CancelledMessage);
+            }
+
+            return await db.StockQuants.AnyAsync(
+                q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.BinKind == BinKind.Outgoing && q.Quantity > 0, ct)
+                ? Conflict(ReturnFirstMessage)
+                : null;
+        }, cancellationToken);
+        return refused is null ? new TransferOutcome(await ReadDetailAsync(id, cancellationToken), null) : refused;
+    }
+
+    private static OperationProblem Conflict(string message) => new(StatusCodes.Status409Conflict, message);
+
+    /// <summary>One transaction of a step without a movement; refused, it writes nothing; a deadlock starts it over, with the posting engine's limit.</summary>
+    private async Task<OperationProblem?> WriteAsync(Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
+        {
+            await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken))
+            {
+                try
+                {
+                    var refused = await write(cancellationToken);
+                    if (refused is null)
+                    {
+                        await transaction.CommitAsync(cancellationToken);
+                    }
+
+                    return refused;
+                }
+                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
+                {
+                }
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * attempt), cancellationToken);
+        }
+
+        return Conflict(StockPosting.BusyMessage);
+    }
+
+    private async Task<OperationProblem?> CheckBranchesAsync(OpenTransferRequest request, CancellationToken cancellationToken)
+    {
+        if (request.SourceBranchId == Guid.Empty)
+        {
+            return OperationProblem.Invalid("sourceBranchId", "Gönderen lokasyonu seçin.");
+        }
+
+        if (request.TargetBranchId == Guid.Empty)
+        {
+            return OperationProblem.Invalid("targetBranchId", "Alan lokasyonu seçin.");
+        }
+
+        if (await branches.FindAsync(request.SourceBranchId, cancellationToken) is null)
+        {
+            return OperationProblem.Invalid("sourceBranchId", BranchNotFoundMessage);
+        }
+
+        if (!await access.CanOperateAsync(request.SourceBranchId, cancellationToken))
+        {
+            return new OperationProblem(StatusCodes.Status403Forbidden, NoOperateMessage);
+        }
+
+        return request.TargetBranchId == request.SourceBranchId ? OperationProblem.Invalid("targetBranchId", SameBranchMessage)
+            : await branches.FindAsync(request.TargetBranchId, cancellationToken) is null ? OperationProblem.Invalid("targetBranchId", BranchNotFoundMessage)
+            : null;
+    }
+
+    /// <summary>The form's products in base units, one line per product: the card exists, is not serial-tracked and has the unit.</summary>
+    private async Task<(List<Wanted>? Lines, OperationProblem? Problem)> ResolveLinesAsync(
+        IReadOnlyList<TransferProduct>? lines, CancellationToken cancellationToken)
+    {
+        if (lines is not { Count: > 0 })
+        {
+            return (null, OperationProblem.Invalid("lines", "En az bir satır girin."));
+        }
+
+        if (lines.Count > TransferLimits.MaxLines)
+        {
+            return (null, OperationProblem.Invalid("lines", $"Bir transferde en çok {TransferLimits.MaxLines} satır olur."));
+        }
+
+        if (lines.Any(l => l is null))
+        {
+            return (null, OperationProblem.Invalid("lines", "Boş satır gönderilemez."));
+        }
+
+        var products = await catalog.FindManyAsync([.. lines.Select(l => l.ProductId).Distinct()], cancellationToken);
+        var factors = lines.Any(l => l.UnitId is not null)
+            ? await catalog.GetUnitFactorsAsync([.. lines.Where(l => l.UnitId is not null).Select(l => l.ProductId).Distinct()], cancellationToken)
+            : new Dictionary<Guid, IReadOnlyDictionary<Guid, decimal>>();
+        var wanted = new List<Wanted>(lines.Count);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            (List<Wanted>?, OperationProblem?) Wrong(string field, string message) => (null, OperationProblem.Invalid($"lines[{i}].{field}", message));
+
+            if (!products.TryGetValue(line.ProductId, out var product))
+            {
+                return Wrong("productId", line.ProductId == Guid.Empty ? "Ürünü seçin." : "Stok kartı bulunamadı.");
+            }
+
+            if (product.TrackingType == TrackingType.Serial)
+            {
+                return Wrong("productId", StockPosting.SerialMessage);
+            }
+
+            if (StockQuantityRules.Check(line.Quantity) is { } wrongQuantity)
+            {
+                return Wrong("quantity", wrongQuantity);
+            }
+
+            var factor = 1m;
+            if (line.UnitId is { } unitId && unitId != product.BaseUnitId
+                && factors.GetValueOrDefault(product.Id)?.TryGetValue(unitId, out factor) != true)
+            {
+                return Wrong("unitId", "Bu ürün bu birimi kullanmıyor.");
+            }
+
+            var (quantity, wrongBase) = StockQuantityRules.ToBase(line.Quantity, factor, product.BaseUnitAllowsFraction);
+            if (wrongBase is not null)
+            {
+                return Wrong("quantity", wrongBase);
+            }
+
+            wanted.Add(new Wanted(product.Id, quantity));
+        }
+
+        return ([.. wanted.GroupBy(w => w.ProductId).Select(g => new Wanted(g.Key, g.Sum(w => w.Quantity)))], null);
+    }
+
+    /// <summary>The transfer a key already opened, answered as it stands (403 for who may not see it); 409 when the form is another one.</summary>
+    private async Task<TransferOutcome> ExistingAsync(
+        Guid id, OpenTransferRequest request, string? note, IReadOnlyList<Wanted> lines, CancellationToken cancellationToken)
+    {
+        var (transfer, problem) = await VisibleAsync(id, cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var written = await db.TransferLines.AsNoTracking().Where(l => l.TransferId == id).OrderBy(l => l.LineNo)
+            .Select(l => new Wanted(l.ProductId, l.Quantity)).ToListAsync(cancellationToken);
+        return (transfer!.SourceBranchId, transfer.TargetBranchId, transfer.Note) == (request.SourceBranchId, request.TargetBranchId, note) && written.SequenceEqual(lines)
+            ? new TransferOutcome(await ReadDetailAsync(id, cancellationToken), null)
+            : new OperationProblem(StatusCodes.Status409Conflict, StockPosting.KeyReusedMessage, "idempotencyKey");
+    }
+
+    /// <summary>The transfer as it stands: 404 when it does not exist, 403 when the caller sees neither of its locations (K15).</summary>
+    private async Task<(Transfer? Transfer, OperationProblem? Problem)> VisibleAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var transfer = await db.Transfers.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
+        if (transfer is null)
+        {
+            return (null, new OperationProblem(StatusCodes.Status404NotFound, NotFoundMessage));
+        }
+
+        return await access.CanViewAsync(transfer.SourceBranchId, cancellationToken) || await access.CanViewAsync(transfer.TargetBranchId, cancellationToken)
+            ? (transfer, null)
+            : (null, new OperationProblem(StatusCodes.Status403Forbidden, NoAccessMessage));
+    }
+
+    /// <summary>The transfer for a step of its sender: the caller works at the sending location.</summary>
+    private async Task<(Transfer? Transfer, OperationProblem? Problem)> SentFromHereAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var (transfer, problem) = await VisibleAsync(id, cancellationToken);
+        return problem is null && !await access.CanOperateAsync(transfer!.SourceBranchId, cancellationToken)
+            ? (null, new OperationProblem(StatusCodes.Status403Forbidden, NoOperateMessage))
+            : (transfer, problem);
+    }
+}

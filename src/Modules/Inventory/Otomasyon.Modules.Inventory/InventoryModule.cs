@@ -12,6 +12,7 @@ using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Putaway;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Inventory.Transfers;
 using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Inventory;
@@ -55,6 +56,7 @@ public static class InventoryModule
         services.AddPutaway();
         services.AddPicking();
         services.AddDeliveryNotes();
+        services.AddTransfers();
 
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.BinsView, "Stok", "Raflar", "Görüntüle",
@@ -193,6 +195,7 @@ public static class InventoryModule
         Putaway.PutawayEndpoints.Map(api);
         PickListEndpoints.Map(api);
         DeliveryNoteEndpoints.Map(api);
+        TransferEndpoints.Map(api);
 
         // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).
         if (api.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())

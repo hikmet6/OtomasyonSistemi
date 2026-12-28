@@ -145,7 +145,9 @@ internal sealed class StockUsage(InventoryDbContext db) : IStockUsage
             l => l.ProductId == productId && db.GoodsReceipts.Any(r => r.Id == l.ReceiptId && r.Status == ReceiptStatus.AwaitingControl),
             cancellationToken)
         // An open order may want the card with no goods of it anywhere: its quantity is in the card's base unit (T2-03, K20).
-        || await OrderedAsync(l => l.ProductId == productId, cancellationToken);
+        || await OrderedAsync(l => l.ProductId == productId, cancellationToken)
+        // An open transfer asks for the card in its base unit too, whether or not there is any (T2-06, K9).
+        || await TransferredAsync(l => l.ProductId == productId, cancellationToken);
 
     public async Task<bool> AnyHasFractionalQuantityAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
     {
@@ -153,7 +155,8 @@ internal sealed class StockUsage(InventoryDbContext db) : IStockUsage
         {
             if (await db.StockQuants.AnyAsync(q => chunk.Contains(q.ProductId) && q.Quantity != Math.Floor(q.Quantity), cancellationToken)
                 || await db.StockMovementLines.AnyAsync(l => chunk.Contains(l.ProductId) && l.Quantity != Math.Floor(l.Quantity), cancellationToken)
-                || await OrderedAsync(l => chunk.Contains(l.ProductId) && l.Quantity != Math.Floor(l.Quantity!.Value), cancellationToken))
+                || await OrderedAsync(l => chunk.Contains(l.ProductId) && l.Quantity != Math.Floor(l.Quantity!.Value), cancellationToken)
+                || await TransferredAsync(l => chunk.Contains(l.ProductId) && l.Quantity != Math.Floor(l.Quantity), cancellationToken))
             {
                 return true;
             }
@@ -165,4 +168,12 @@ internal sealed class StockUsage(InventoryDbContext db) : IStockUsage
     /// <summary>Whether an open order has a line like this; a reservation's goods are in the ledger already.</summary>
     private Task<bool> OrderedAsync(Expression<Func<CustomerOrderLine, bool>> line, CancellationToken cancellationToken) =>
         db.OrderLines.Where(l => l.Quantity != null && db.CustomerOrders.Any(o => o.Id == l.OrderId && o.ClosedAt == null)).AnyAsync(line, cancellationToken);
+
+    /// <summary>Whether an open transfer has a line like this.</summary>
+    private Task<bool> TransferredAsync(Expression<Func<TransferLine, bool>> line, CancellationToken cancellationToken)
+    {
+        // Named here: an expression cannot use the context's own names for the transfer tables.
+        IQueryable<Transfer> open = db.Transfers.Where(t => t.Status == TransferStatus.Preparing || t.Status == TransferStatus.OnTheWay);
+        return db.TransferLines.Where(l => open.Any(t => t.Id == l.TransferId)).AnyAsync(line, cancellationToken);
+    }
 }

@@ -89,6 +89,25 @@ internal static partial class LiveFilters
         });
 
     /// <summary>
+    /// Live signals of the transfer endpoints (T2-06): the transfer with its products, to both of its ends. The engine sent
+    /// Stock with the movement, if there was one.
+    /// </summary>
+    public static TBuilder PublishesTransfer<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.AddEndpointFilter(async (context, next) =>
+        {
+            var result = await next(context);
+            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: TransferDetail transfer })
+            {
+                var header = transfer.Header;
+                Publish(context.HttpContext, new LiveSignal(
+                    LiveTopic.Transfers, [.. transfer.Lines.Select(l => l.ProductId)], [], [header.SourceBranchId, header.TargetBranchId], header.Id));
+            }
+
+            return result;
+        });
+
+    /// <summary>
     /// Live signals of a "Bulunamadı" mark and its withdrawal (T2-05, K13): the location's pick lists, none of them by name,
     /// since every list there may be sent to another shelf now; and the counts, whose tasks changed.
     /// </summary>

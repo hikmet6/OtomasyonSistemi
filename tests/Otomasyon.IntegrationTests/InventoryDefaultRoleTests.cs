@@ -117,12 +117,21 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         { DeliveryNotePermissions.Export, [StartingRoles.BranchManager] },
     };
 
+    /// <summary>T2-06, K16: everyone sees the transfers; the warehouse sends, and whoever works at the other end takes the goods over.</summary>
+    public static TheoryData<string, string[]> TransferRoles => new()
+    {
+        { TransferPermissions.View, [StartingRoles.BranchManager, StartingRoles.Sales, StartingRoles.Warehouse] },
+        { TransferPermissions.Create, [StartingRoles.BranchManager, StartingRoles.Warehouse] },
+        { TransferPermissions.Receive, [StartingRoles.BranchManager, StartingRoles.Warehouse, StartingRoles.Sales] },
+    };
+
     [Theory]
     [MemberData(nameof(OperationRoles))]
     [MemberData(nameof(CountRoles))]
     [MemberData(nameof(ReportRoles))]
     [MemberData(nameof(OrderRoles))]
     [MemberData(nameof(DeliveryNoteRoles))]
+    [MemberData(nameof(TransferRoles))]
     public async Task Each_operation_permission_reaches_exactly_its_starting_roles_on_every_channel(string key, string[] roles)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

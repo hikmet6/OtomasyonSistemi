@@ -1,0 +1,41 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+
+namespace Otomasyon.Modules.Inventory.Transfers;
+
+/// <summary>Transferler (T2-06): open one, list and read them, cancel one.</summary>
+internal static class TransferEndpoints
+{
+    public static void Map(IEndpointRouteBuilder api)
+    {
+        var view = PermissionPolicy.For(TransferPermissions.View);
+        var create = PermissionPolicy.For(TransferPermissions.Create);
+
+        api.MapPost("/transfers", OpenAsync).RequireAuthorization(create).PublishesTransfer();
+        api.MapGet("/transfers", ListAsync).RequireAuthorization(view);
+        api.MapGet("/transfers/{id:guid}", DetailAsync).RequireAuthorization(view);
+        api.MapPost("/transfers/{id:guid}/cancel", CancelAsync).RequireAuthorization(create).PublishesTransfer();
+    }
+
+    private static async Task<IResult> OpenAsync(OpenTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>
+        (await transfers.OpenAsync(request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> ListAsync(
+        Guid? branchId, string? direction, string? state, string? q, int? skip, int? take, TransferService transfers, CancellationToken cancellationToken)
+    {
+        var (page, problem) = await transfers.ListAsync(new(branchId, direction, state, q, skip, take), cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(page);
+    }
+
+    private static async Task<IResult> DetailAsync(Guid id, TransferService transfers, CancellationToken cancellationToken)
+    {
+        var (detail, problem) = await transfers.DetailAsync(id, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(detail);
+    }
+
+    private static async Task<IResult> CancelAsync(Guid id, CancelTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>
+        (await transfers.CancelAsync(id, request, cancellationToken)).ToHttp();
+}

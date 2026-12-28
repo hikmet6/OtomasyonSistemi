@@ -16,6 +16,19 @@ public enum TransferStatus
     Cancelled = 4,
 }
 
+/// <summary>Permission keys of the transfers (Stok › Transfer, T2-06 K16). Picking for one is <see cref="PickListPermissions.Execute"/>.</summary>
+public static class TransferPermissions
+{
+    /// <summary>The transfers from and to the locations the user may see, and their detail.</summary>
+    public const string View = "Inventory.Transfers.View";
+
+    /// <summary>Opens and cancels a transfer, takes its goods back to a shelf, sends the vehicle (İşlem access at the sending location).</summary>
+    public const string Create = "Inventory.Transfers.Create";
+
+    /// <summary>Takes the goods over (İşlem access at the receiving location).</summary>
+    public const string Receive = "Inventory.Transfers.Receive";
+}
+
 /// <summary>Limits of a transfer's texts and lines.</summary>
 public static class TransferLimits
 {
@@ -25,3 +38,57 @@ public static class TransferLimits
 
     public const int MaxLines = 500;
 }
+
+/// <summary>A product to send: how much, in the unit named or in the card's base unit.</summary>
+public sealed record TransferProduct(Guid ProductId, decimal Quantity, Guid? UnitId = null);
+
+/// <summary>
+/// Opens a transfer (T2-06, K9): it asks for goods and neither holds nor allocates any. The key is required: the transfer's id
+/// is made from it, so the same form sent again finds the same transfer.
+/// </summary>
+public sealed record OpenTransferRequest(
+    string? IdempotencyKey, Guid SourceBranchId, Guid TargetBranchId, IReadOnlyList<TransferProduct>? Lines, string? Note = null);
+
+/// <summary>Cancels a transfer nothing of which has left; its goods in Gidecekler go back to a shelf first (K13b).</summary>
+public sealed record CancelTransferRequest(string? Reason);
+
+/// <summary>A transfer in a list: from where, to where and where it stands.</summary>
+public sealed record TransferItem(
+    Guid Id,
+    string Code,
+    Guid SourceBranchId,
+    string SourceBranchCode,
+    Guid TargetBranchId,
+    string TargetBranchCode,
+    TransferStatus Status,
+    string? Note,
+    DateTimeOffset CreatedAt,
+    string? CreatedByName,
+    DateTimeOffset? DispatchedAt,
+    DateTimeOffset? ReceivedAt,
+    int LineCount);
+
+public sealed record TransferPage(int Total, IReadOnlyList<TransferItem> Items);
+
+/// <summary>
+/// A product of a transfer, in base units: asked for, picked and waiting in the sender's Gidecekler (null for who does not see
+/// the sending location, K15), sent, taken over, and still on the way.
+/// </summary>
+public sealed record TransferLineInfo(
+    Guid ProductId,
+    string InternalCode,
+    string Designation,
+    Guid BaseUnitId,
+    string BaseUnitName,
+    decimal Quantity,
+    decimal? InOutgoing,
+    decimal Sent,
+    decimal Received,
+    decimal OnTheWay);
+
+public sealed record TransferDetail(
+    TransferItem Header,
+    IReadOnlyList<TransferLineInfo> Lines,
+    DateTimeOffset? CancelledAt,
+    string? CancelledByName,
+    string? CancelReason);

@@ -35,6 +35,9 @@ public enum LiveTopic
     /// is the list; it is the order when the change came from the order.
     /// </summary>
     Picking = 9,
+
+    /// <summary>A transfer was opened, picked for, cancelled or its goods moved (T2-06): the document is the transfer, the locations are both of its ends.</summary>
+    Transfers = 10,
 }
 
 /// <summary>How hurried a signal is: a bulk write (the opening import) is sent at most every ten seconds.</summary>

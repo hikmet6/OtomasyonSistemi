@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -5,7 +6,8 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// Two locations and one transfer between them (T2-06), for the tests that post straight to the engine: a movement needs only
-/// the document's reference. The sender has the shelf A-01, the receiver B-01.
+/// the document's reference, made up until <see cref="For"/> names a transfer that was opened. The sender has the shelves A-01
+/// and A-02, the receiver B-01.
 /// </summary>
 internal sealed record TransferRoute(StockWorld Source, StockWorld Target, DocumentRef Document)
 {
@@ -14,6 +16,23 @@ internal sealed record TransferRoute(StockWorld Source, StockWorld Target, Docum
         var source = await StockWorld.CreateAsync(factory, admin ?? await factory.SignedInAsAdministratorAsync(), true, "A-01", "A-02");
         return new TransferRoute(source, await StockWorld.CreateAsync(factory, source.Admin, true, "B-01"), new DocumentRef(DocumentKind.Transfer, Guid.NewGuid()));
     }
+
+    /// <summary>The same two locations with the goods under this transfer.</summary>
+    public TransferRoute For(TransferDetail transfer) => this with { Document = new DocumentRef(DocumentKind.Transfer, transfer.Header.Id) };
+
+    /// <summary>A form for a transfer from here to there.</summary>
+    public OpenTransferRequest Form(params TransferProduct[] lines) =>
+        new(StockOperationTestData.NewKey(), Source.Branch.Id, Target.Branch.Id, lines);
+
+    /// <summary>Opens a transfer and fails the test unless it was written.</summary>
+    public async Task<TransferDetail> OpenedAsync(params TransferProduct[] lines)
+    {
+        using var response = await Source.Admin.OpenTransferAsync(Form(lines));
+        return await PickingTestData.ReadAsync<TransferDetail>(response);
+    }
+
+    /// <summary>The transfer as the administrator reads it.</summary>
+    public Task<TransferDetail> ReadAsync() => Source.Admin.TransferAsync(Document.Id);
 
     public PostingRequest Picking(Guid productId, decimal quantity) => new(
         MovementKind.Pick,
@@ -65,4 +84,22 @@ internal sealed record TransferRoute(StockWorld Source, StockWorld Target, Docum
 
     /// <summary>What lies in Gelenler of the receiving location.</summary>
     public async Task<decimal> AtTargetAsync(Guid productId) => await Target.QuantityAsync(productId, BinAreas.IncomingCode);
+}
+
+/// <summary>Calls of the transfer endpoints (T2-06).</summary>
+internal static class TransferCalls
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public static Task<HttpResponseMessage> OpenTransferAsync(this HttpClient client, OpenTransferRequest form) =>
+        client.PostAsJsonAsync("/api/transfers", form, Ct);
+
+    public static async Task<TransferPage> TransfersAsync(this HttpClient client, string query) =>
+        (await client.GetFromJsonAsync<TransferPage>("/api/transfers?" + query, Ct))!;
+
+    public static async Task<TransferDetail> TransferAsync(this HttpClient client, Guid id) =>
+        (await client.GetFromJsonAsync<TransferDetail>($"/api/transfers/{id}", Ct))!;
+
+    public static Task<HttpResponseMessage> CancelTransferAsync(this HttpClient client, Guid id, string? reason) =>
+        client.PostAsJsonAsync($"/api/transfers/{id}/cancel", new CancelTransferRequest(reason), Ct);
 }

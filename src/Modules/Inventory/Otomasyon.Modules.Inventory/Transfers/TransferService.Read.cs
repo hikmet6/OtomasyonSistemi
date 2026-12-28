@@ -1,0 +1,170 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Persistence;
+
+namespace Otomasyon.Modules.Inventory.Transfers;
+
+internal sealed partial class TransferService
+{
+    public const int DefaultTake = 50;
+
+    public const int MaxTake = 200;
+
+    private static readonly string[] States = ["open", "preparing", "ontheway", "closed", "all"];
+
+    private static readonly string[] Directions = ["all", "out", "in"];
+
+    /// <summary>What is asked of the list; an empty part is not filtered, the state is open when empty.</summary>
+    internal sealed record Filter(Guid? BranchId, string? Direction, string? State, string? Q, int? Skip, int? Take);
+
+    /// <summary>
+    /// The transfers from or to the locations the caller may see (K15), the newest first, a page of them. With a location only
+    /// its own; the direction is seen from there: "out" what it sends (Giden), "in" what comes to it (Gelen).
+    /// </summary>
+    public async Task<(TransferPage? Value, OperationProblem? Problem)> ListAsync(Filter filter, CancellationToken cancellationToken)
+    {
+        var state = string.IsNullOrWhiteSpace(filter.State) ? "open" : filter.State.Trim().ToLowerInvariant();
+        if (!States.Contains(state))
+        {
+            return (null, OperationProblem.Invalid("state", "Durum open, preparing, ontheway, closed ya da all olmalı."));
+        }
+
+        var direction = string.IsNullOrWhiteSpace(filter.Direction) ? "all" : filter.Direction.Trim().ToLowerInvariant();
+        if (!Directions.Contains(direction))
+        {
+            return (null, OperationProblem.Invalid("direction", "Yön out, in ya da all olmalı."));
+        }
+
+        if (filter.Skip < 0)
+        {
+            return (null, OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz."));
+        }
+
+        if (filter.Take is < 1 or > MaxTake)
+        {
+            return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
+        }
+
+        var places = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
+        if (filter.BranchId is { } only)
+        {
+            if (!places.Contains(only))
+            {
+                return (null, new OperationProblem(StatusCodes.Status403Forbidden, NoAccessMessage));
+            }
+
+            places = [only];
+        }
+
+        var query = direction switch
+        {
+            "out" => db.Transfers.AsNoTracking().Where(t => places.Contains(t.SourceBranchId)),
+            "in" => db.Transfers.AsNoTracking().Where(t => places.Contains(t.TargetBranchId)),
+            _ => db.Transfers.AsNoTracking().Where(t => places.Contains(t.SourceBranchId) || places.Contains(t.TargetBranchId)),
+        };
+        query = state switch
+        {
+            "open" => query.Where(t => t.Status == TransferStatus.Preparing || t.Status == TransferStatus.OnTheWay),
+            "preparing" => query.Where(t => t.Status == TransferStatus.Preparing),
+            "ontheway" => query.Where(t => t.Status == TransferStatus.OnTheWay),
+            "closed" => query.Where(t => t.Status == TransferStatus.Received || t.Status == TransferStatus.Cancelled),
+            _ => query,
+        };
+        if (!string.IsNullOrWhiteSpace(filter.Q))
+        {
+            var code = filter.Q.Trim().ToUpperInvariant();
+            query = query.Where(t => t.Code.Contains(code));
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var page = await query
+            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Code)
+            .Skip(filter.Skip ?? 0).Take(filter.Take ?? DefaultTake)
+            .ToListAsync(cancellationToken);
+        return (new TransferPage(total, await HeadersAsync(page, cancellationToken)), null);
+    }
+
+    /// <summary>A transfer with its products; 403 when the caller sees neither of its locations.</summary>
+    public async Task<(TransferDetail? Value, OperationProblem? Problem)> DetailAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var (_, problem) = await VisibleAsync(id, cancellationToken);
+        return problem is null ? (await ReadDetailAsync(id, cancellationToken), null) : (null, problem);
+    }
+
+    /// <summary>
+    /// The transfer as it stands. What was sent and taken over is the ledger's and what waits or is on the way the balances';
+    /// what lies in the sender's Gidecekler is the sender's stock, so who sees only the other end does not get it (K15).
+    /// </summary>
+    private async Task<TransferDetail> ReadDetailAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var transfer = await db.Transfers.AsNoTracking().SingleAsync(t => t.Id == id, cancellationToken);
+        var lines = await db.TransferLines.AsNoTracking().Where(l => l.TransferId == id).OrderBy(l => l.LineNo).ToListAsync(cancellationToken);
+        var moved = await (
+            from line in db.StockMovementLines.AsNoTracking()
+            join movement in db.StockMovements on line.MovementId equals movement.Id
+            where movement.DocumentKind == DocumentKind.Transfer && movement.DocumentId == id
+                && (movement.Kind == MovementKind.TransferDispatch || movement.Kind == MovementKind.TransferReceipt)
+            group line.Quantity by new { line.ProductId, movement.Kind } into g
+            select new { g.Key.ProductId, g.Key.Kind, Quantity = g.Sum() })
+            .ToDictionaryAsync(g => (g.ProductId, g.Kind), g => g.Quantity, cancellationToken);
+        var there = await db.StockQuants.AsNoTracking()
+            .Where(q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.Quantity > 0)
+            .GroupBy(q => new { q.ProductId, q.BinKind })
+            .Select(g => new { g.Key.ProductId, g.Key.BinKind, Quantity = g.Sum(q => q.Quantity) })
+            .ToDictionaryAsync(g => (g.ProductId, g.BinKind), g => g.Quantity, cancellationToken);
+        var products = await catalog.FindManyAsync([.. lines.Select(l => l.ProductId)], cancellationToken);
+        var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
+        var atSource = await access.CanViewAsync(transfer.SourceBranchId, cancellationToken);
+        return new TransferDetail(
+            (await HeadersAsync([transfer], cancellationToken))[0],
+            [.. lines.Select(l =>
+            {
+                var product = products.GetValueOrDefault(l.ProductId);
+                return new TransferLineInfo(
+                    l.ProductId,
+                    product?.InternalCode ?? string.Empty,
+                    product?.Designation ?? string.Empty,
+                    product?.BaseUnitId ?? Guid.Empty,
+                    product is null ? string.Empty : units.GetValueOrDefault(product.BaseUnitId) ?? string.Empty,
+                    l.Quantity,
+                    atSource ? there.GetValueOrDefault((l.ProductId, BinKind.Outgoing)) : null,
+                    moved.GetValueOrDefault((l.ProductId, MovementKind.TransferDispatch)),
+                    moved.GetValueOrDefault((l.ProductId, MovementKind.TransferReceipt)),
+                    there.GetValueOrDefault((l.ProductId, BinKind.InTransit)));
+            })],
+            transfer.CancelledAt,
+            transfer.CancelledBy is { } by ? (await users.FindManyAsync([by], cancellationToken)).GetValueOrDefault(by)?.FullName : null,
+            transfer.CancelReason);
+    }
+
+    /// <summary>The transfers as a list shows them, in a fixed number of queries.</summary>
+    private async Task<List<TransferItem>> HeadersAsync(IReadOnlyList<Transfer> transfers, CancellationToken cancellationToken)
+    {
+        if (transfers.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = transfers.Select(t => t.Id).ToList();
+        var counts = await db.TransferLines.AsNoTracking().Where(l => ids.Contains(l.TransferId))
+            .GroupBy(l => l.TransferId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+        var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
+        var names = await users.FindManyAsync([.. transfers.Select(t => t.CreatedBy).OfType<Guid>().Distinct()], cancellationToken);
+        return [.. transfers.Select(t => new TransferItem(
+            t.Id,
+            t.Code,
+            t.SourceBranchId,
+            codes.GetValueOrDefault(t.SourceBranchId) ?? string.Empty,
+            t.TargetBranchId,
+            codes.GetValueOrDefault(t.TargetBranchId) ?? string.Empty,
+            t.Status,
+            t.Note,
+            t.CreatedAt,
+            t.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null,
+            t.DispatchedAt,
+            t.ReceivedAt,
+            counts.GetValueOrDefault(t.Id)))];
+    }
+}
