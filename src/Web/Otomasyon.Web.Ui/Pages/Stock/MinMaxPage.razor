@@ -28,7 +28,7 @@
         </MudSelect>
     </MudItem>
     <MudItem xs="12" sm="4">
-        <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="@ReplenishmentTexts.CodeLabel" Clearable="true" MaxLength="100"
+        <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="@ReplenishmentTexts.CodeLabel" Clearable="true" MaxLength="100"
                       Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
     </MudItem>
 </MudGrid>
@@ -93,7 +93,7 @@
 
     private IReadOnlyList<StockBranchSummary> branches = [];
     private Guid? branchId;
-    private string? text;
+    private readonly ListSearch search = new();
     private MinMaxKind kind = MinMaxKind.Below;
     private List<MinMaxRow> items = [];
     private int total;
@@ -106,10 +106,10 @@
     private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
 
-    private MinMaxQuery Query(int skip) => new(kind, branchId, string.IsNullOrWhiteSpace(text) ? null : text.Trim(), skip, PageSize);
+    private MinMaxQuery Query(int skip) => new(kind, branchId, search.Shown, skip, PageSize);
 
     /// <summary>The list's current filters for "Excel'e aktar".</summary>
-    private string? ExportQuery() => ExcelQuery.Of(("branchId", branchId), ("kind", Query(0).KindName), ("q", text));
+    private string? ExportQuery() => ExcelQuery.Of(("branchId", branchId), ("kind", Query(0).KindName), ("q", search.Shown));
 
     private static string Count(int? rows) => rows is { } known ? $" ({known})" : string.Empty;
 
@@ -132,8 +132,11 @@
 
     private async Task TextChangedAsync(string? value)
     {
-        text = value;
-        await LoadAsync();
+        search.Typed = value;
+        if (search.Take(again: error is not null))
+        {
+            await LoadAsync();
+        }
     }
 
     private async Task KindChangedAsync(MinMaxKind value)

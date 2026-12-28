@@ -40,7 +40,7 @@
         </MudSelect>
     </MudItem>
     <MudItem xs="12" sm="4">
-        <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="@ReplenishmentTexts.CodeLabel" Clearable="true" MaxLength="100"
+        <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="@ReplenishmentTexts.CodeLabel" Clearable="true" MaxLength="100"
                       Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" Disabled="Held" />
     </MudItem>
 </MudGrid>
@@ -125,37 +125,35 @@ else if (!loading && error is null)
 <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2 mb-2" Disabled="Held" />
 @* What a press came to is said in the bar itself: the list may be thousands of pixels long, and the bar is always in view. *@
 <div class="count-bar">
-    @if (Lost || failureShown || lostSaid is not null || readError is not null || stale || dropped.Count > 0)
-    {
-        <div class="bar-said" role="status">
-            <div class="bar-said-text">
-                @if (lostSaid is not null)
-                {
-                    <LostTransferNotice Text="@lostSaid" />
-                }
-                @if (readError is not null)
-                {
-                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@readError</MudAlert>
-                }
-                @if (stale)
-                {
-                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@ReplenishmentTexts.Stale</MudAlert>
-                }
-                @if (dropped.Count > 0)
-                {
-                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@dropped.Count seçili ürün artık önerilmiyor.</MudAlert>
-                }
-                @if (Lost || failureShown)
-                {
-                    <TransferStepNotice Failure="failure" Lost="Lost" LineName="line => line < sent.Count ? sent[line].Item.InternalCode : null" />
-                }
-            </div>
-            @if (!Lost)
+    <div class="@(Said ? "bar-said" : "bar-silent")">
+        @* Always there, so that a screen reader hears what comes into it; what the last press came to stands first. *@
+        <div class="bar-said-text" role="status">
+            @if (Lost || failureShown)
             {
-                <MudIconButton Icon="@Icons.Material.Filled.Close" Class="touch-target" aria-label="Mesajı kapat" OnClick="PutAway" />
+                <TransferStepNotice Failure="failure" Lost="Lost" LineName="line => line < sent.Count ? sent[line].Item.InternalCode : null" />
+            }
+            @if (readError is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@readError</MudAlert>
+            }
+            @if (stale)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@ReplenishmentTexts.Stale</MudAlert>
+            }
+            @if (dropped.Count > 0)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@dropped.Count seçili ürün artık önerilmiyor.</MudAlert>
+            }
+            @if (lostSaid is not null)
+            {
+                <LostTransferNotice Text="@lostSaid" />
             }
         </div>
-    }
+        @if (Said && !Lost)
+        {
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Class="touch-target" aria-label="Mesajı kapat" OnClick="PutAway" />
+        }
+    </div>
     <MudText Class="align-self-center">@Selected.Count() seçili</MudText>
     @if (Lost)
     {
@@ -171,7 +169,7 @@ else if (!loading && error is null)
     private IReadOnlyList<StockBranchSummary> places = [];
     private Guid? sourceId;
     private Guid? targetId;
-    private string? text;
+    private readonly ListSearch search = new();
     private List<Row> rows = [];
     private int shown = PageSize;
     private int total;
@@ -179,6 +177,9 @@ else if (!loading && error is null)
     private bool loading = true;
     private bool narrow;
     private string? error;
+
+    /// <summary>The locations the list on the screen is of; the boxes may be ahead of it while a request holds the list.</summary>
+    private (Guid? Source, Guid? Target) listed;
 
     /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
     private List<Row> sent = [];
@@ -242,7 +243,8 @@ else if (!loading && error is null)
 
     private bool Complete => !loading && sourceId is not null && targetId is not null && targetId != sourceId && Selected.Any() && Selected.All(r => r.Quantity > 0);
 
-    private string? Text => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    /// <summary>Whether the bar has anything to say.</summary>
+    private bool Said => Lost || failureShown || lostSaid is not null || readError is not null || stale || dropped.Count > 0;
 
     private static string RowId(Row row) => $"ikmal-{row.Item.ProductId}";
 
@@ -302,19 +304,49 @@ else if (!loading && error is null)
             targetId = DefaultTarget(null);
         }
 
-        await LoadAsync();
+        await FollowAsync();
     }
 
     private async Task TargetChangedAsync(Guid? value)
     {
         targetId = value;
-        await LoadAsync();
+        await FollowAsync();
     }
 
     private async Task TextChangedAsync(string? value)
     {
-        text = value;
-        await LoadAsync();
+        search.Typed = value;
+        if (!Held && search.Take(again: error is not null))
+        {
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>
+    /// A request holds the list as it is (P-8): what the boxes ask for meanwhile, a search the user had begun to type above all,
+    /// waits until the request is over (<see cref="GoOnAsync"/>, <see cref="GiveUpAsync"/>).
+    /// </summary>
+    private Task FollowAsync() => Held ? Task.CompletedTask : LoadAsync();
+
+    /// <summary>
+    /// The request is over and the page stays: the list the boxes ask for by now, chosen anew as ever, under what was said of the
+    /// request; or the same list, read again if a signal came.
+    /// </summary>
+    private async Task GoOnAsync()
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        if (search.Take() || listed != (sourceId, targetId))
+        {
+            await LoadAsync(keepsNews: true);
+            return;
+        }
+
+        await ShowRefusedRowsAsync();
+        await ReadWhatWaitedAsync();
     }
 
     private void SelectAll()
@@ -331,11 +363,17 @@ else if (!loading && error is null)
     private string? LineError(Row row, string field) => OperationTexts.LineError(failure, sent.IndexOf(row), field);
 
     /// <summary>The list of the chosen locations and search from the start: nothing is chosen, and the quantities are the suggestions.</summary>
-    private async Task LoadAsync()
+    private async Task LoadAsync(bool keepsNews = false)
     {
         var mine = ++generation;
-        (rows, sent, failure, total, withoutStock, shown, waiting) = ([], [], null, 0, 0, PageSize, false);
-        ClearNews();
+        (rows, total, withoutStock, shown, waiting) = ([], 0, 0, PageSize, false);
+        listed = (sourceId, targetId);
+        if (!keepsNews)
+        {
+            (sent, failure) = ([], null);
+            ClearNews();
+        }
+
         Unread.Forget(null);
         if (sourceId is not { } source || targetId is not { } target)
         {
@@ -344,7 +382,7 @@ else if (!loading && error is null)
         }
 
         (loading, error) = (true, null);
-        var read = await Replenishment.GetSuggestionsAsync(source, target, Text);
+        var read = await Replenishment.GetSuggestionsAsync(source, target, search.Shown);
         if (mine != generation || disposed)
         {
             return;
@@ -395,7 +433,7 @@ else if (!loading && error is null)
 
         waiting = false;
         var mine = generation;
-        var read = await Replenishment.GetSuggestionsAsync(source, target, Text);
+        var read = await Replenishment.GetSuggestionsAsync(source, target, search.Shown);
         if (disposed || mine != generation)
         {
             waiting |= Held; // Overtaken by a request: read again if that one is refused.
@@ -420,6 +458,7 @@ else if (!loading && error is null)
     private async Task GiveUpAsync()
     {
         (kept, lostSaid) = (null, TransferTexts.LostOpening);
+        search.Take();
         await LoadAsync();
     }
 
@@ -443,7 +482,7 @@ else if (!loading && error is null)
     /// </summary>
     private async Task<bool> StillSuggestedAsync()
     {
-        var read = await Replenishment.GetSuggestionsAsync(sourceId!.Value, targetId!.Value, Text);
+        var read = await Replenishment.GetSuggestionsAsync(listed.Source!.Value, listed.Target!.Value, search.Shown);
         if (disposed)
         {
             return false;
@@ -474,21 +513,21 @@ else if (!loading && error is null)
             return;
         }
 
-        (busy, failure) = (true, null);
+        (busy, failure, failureShown) = (true, null, false);
         if (kept is null)
         {
             generation++; // A live read on its way would change the rows under the request.
             ClearNews();
-            if (!await StillSuggestedAsync())
+            if (!await StillSuggestedAsync() || !Complete)
             {
                 busy = false;
-                await ReadWhatWaitedAsync();
+                await GoOnAsync();
                 return;
             }
 
             sent = [.. Selected];
             kept = new OpenTransferRequest(
-                Guid.NewGuid().ToString("N"), sourceId!.Value, targetId!.Value, [.. sent.Select(r => new TransferProduct(r.Item.ProductId, r.Quantity!.Value))],
+                Guid.NewGuid().ToString("N"), listed.Source!.Value, listed.Target!.Value, [.. sent.Select(r => new TransferProduct(r.Item.ProductId, r.Quantity!.Value))],
                 string.IsNullOrWhiteSpace(note) ? null : note.Trim());
         }
 
@@ -509,8 +548,7 @@ else if (!loading && error is null)
         if (!result.NoAnswer)
         {
             kept = null;
-            await ShowRefusedRowsAsync();
-            await ReadWhatWaitedAsync();
+            await GoOnAsync();
         }
     }
 

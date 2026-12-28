@@ -1,5 +1,6 @@
 #pragma warning disable BL0006 // The render tree is the only way to see what a closed select offers.
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.RenderTree;
@@ -25,6 +26,11 @@ namespace Otomasyon.IntegrationTests;
 /// <summary>The screens of T2-07 as they are used; the pages are drawn whole and their clients answer from here.</summary>
 public sealed class ReplenishmentScreenTests
 {
+    private const string SearchBox = "İç kod ya da tam kod içinde";
+
+    // Longer than a list waits for the next letter: a search that is to come has come by then.
+    private static readonly TimeSpan SearchCame = TimeSpan.FromMilliseconds(600);
+
     private static readonly Guid Depot = Guid.NewGuid();
     private static readonly Guid Store = Guid.NewGuid();
 
@@ -482,23 +488,305 @@ public sealed class ReplenishmentScreenTests
     [Fact]
     public async Task The_lists_search_while_the_user_types()
     {
-        const string Box = "İç kod ya da tam kod içinde";
         await using var shop = new Shop();
         await shop.ShowAsync<ReplenishmentPage>();
         await shop.SelectAsync(Bearing);
-        await shop.Screen.KeyAsync(Box, "62 05");
+        await shop.Screen.KeyAsync(SearchBox, "62 05");
         await shop.UntilAsync(() => shop.Asked[^1].Text == "62 05");
         Assert.Equal(0, shop.SelectedCount);
 
         await shop.SelectAsync(Bearing);
-        await shop.Screen.KeyAsync(Box, "62 06");
-        await shop.Screen.LeaveBoxAsync(Box);
+        await shop.Screen.KeyAsync(SearchBox, "62 06");
+        await shop.Screen.LeaveBoxAsync(SearchBox);
         Assert.Equal(("62 06", 0), (shop.Asked[^1].Text, shop.SelectedCount));
 
         await using var report = new Shop();
         await report.ShowAsync<MinMaxPage>();
-        await report.Screen.KeyAsync(Box, "62 05");
+        await report.Screen.KeyAsync(SearchBox, "62 05");
         await report.UntilAsync(() => report.LevelQueries[^1].Text == "62 05");
+    }
+
+    /// <summary>P-8: a search that was still to come when the button was pressed leaves a request whose answer is lost as it is.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_search_still_to_come_does_not_empty_a_lost_request(bool resent)
+    {
+        var gate = new TaskCompletionSource();
+        await using var shop = new Shop { Gate = gate.Task, Answer = await LostAsync(null) };
+        await shop.ShowAsync<ReplenishmentPage>();
+        await shop.SelectAsync(Bearing);
+        await shop.Screen.TypeAsync("Miktar", "3");
+        await shop.Screen.KeyAsync(SearchBox, "62 05");
+        var sending = shop.Screen.ClickAsync("Transfer aç");
+        await shop.UntilAsync(() => shop.Sent.Count == 1);
+        await Task.Delay(SearchCame, TestContext.Current.CancellationToken);
+        gate.SetResult();
+        await sending;
+
+        Assert.Equal((2, 1), (shop.Asked.Count, shop.SelectedCount));
+        Assert.Equal([3m, 4m], shop.Quantities);
+        Assert.False(shop.Screen.Button("Yeniden gönder").Disabled);
+
+        // It counts once the page is done with the request, and what the page said of the request is still there.
+        shop.Answer = new ApiResult { Errors = ["Bu lokasyonda işlem yetkiniz yok."] };
+        await shop.Screen.ClickAsync(resent ? "Yeniden gönder" : "Formu değiştir");
+        Assert.Equal((3, "62 05"), (shop.Asked.Count, shop.Asked[^1].Text));
+        Assert.Contains(resent ? "Bu lokasyonda işlem yetkiniz yok." : "Transfer için yanıt gelmedi; açılmış olabilir.", await shop.BarAsync(), StringComparison.Ordinal);
+        Assert.Equal(resent ? 2 : 1, shop.Sent.Count);
+        Assert.Same(shop.Sent[0], shop.Sent[^1]);
+    }
+
+    /// <summary>P-8: nor does it take the goods away while the list is read again before the request; that reading is of the list the user sees.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_search_still_to_come_does_not_empty_the_request_before_it_goes(bool changed)
+    {
+        var reading = new TaskCompletionSource();
+        await using var shop = new Shop();
+        await shop.ShowAsync<ReplenishmentPage>();
+        await shop.SelectAsync(Bearing);
+        shop.HoldRead = _ => reading.Task;
+        if (changed)
+        {
+            shop.Offered = new([Bearing with { Suggested = 2 }, Grease], 2, 0);
+        }
+
+        await shop.Screen.KeyAsync(SearchBox, "62 05");
+        var sending = shop.Screen.ClickAsync("Transfer aç");
+        await shop.UntilAsync(() => shop.Asked.Count == 2);
+        await Task.Delay(SearchCame, TestContext.Current.CancellationToken);
+        Assert.Equal(2, shop.Asked.Count);
+        Assert.Null(shop.Asked[1].Text);
+        shop.HoldRead = null;
+        reading.SetResult();
+        await sending;
+
+        if (changed)
+        {
+            Assert.Empty(shop.Sent);
+            Assert.Equal((3, "62 05"), (shop.Asked.Count, shop.Asked[^1].Text));
+            Assert.Contains("Öneri değişti; gözden geçirip yeniden açın.", await shop.BarAsync(), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Equal(Bearing.ProductId, Assert.Single(Assert.Single(shop.Sent).Lines!).ProductId);
+        }
+    }
+
+    /// <summary>
+    /// P-8: after a refusal the search that waited brings its list, with nothing chosen as for every search; the refusal stands in
+    /// the bar by the products' codes until the next search or press.
+    /// </summary>
+    [Fact]
+    public async Task A_search_that_waited_for_a_refusal_leaves_it_readable()
+    {
+        var gate = new TaskCompletionSource();
+        await using var shop = new Shop
+        {
+            Gate = gate.Task,
+            Answer = new ApiResult { Errors = ["Ürün pasif."], Fields = new Dictionary<string, IReadOnlyList<string>> { ["lines[0].productId"] = ["Ürün pasif."] } },
+        };
+        await shop.ShowAsync<ReplenishmentPage>();
+        await shop.SelectAsync(Bearing);
+        await shop.Screen.TypeAsync("Miktar", "3");
+        await shop.Screen.KeyAsync(SearchBox, "62 05");
+        var sending = shop.Screen.ClickAsync("Transfer aç");
+        await shop.UntilAsync(() => shop.Sent.Count == 1);
+        await Task.Delay(SearchCame, TestContext.Current.CancellationToken);
+        Assert.Equal((2, 1, 3m), (shop.Asked.Count, shop.SelectedCount, shop.Quantities[0]));
+
+        shop.Offered = new([Grease, Bearing], 2, 0);
+        gate.SetResult();
+        await sending;
+        Assert.Equal((3, "62 05"), (shop.Asked.Count, shop.Asked[^1].Text));
+        Assert.Equal(0, shop.SelectedCount);
+        Assert.Equal([4m, 15m], shop.Quantities);
+        Assert.Contains("RLM-000001: Ürün pasif.", await shop.BarAsync(), StringComparison.Ordinal);
+
+        await shop.Screen.TypeAsync(SearchBox, "62 06");
+        Assert.DoesNotContain("Ürün pasif.", await shop.BarAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>P-8: a location that changes under a request waits like a search, and the request keeps the locations of the list.</summary>
+    [Fact]
+    public async Task A_location_changed_under_a_request_waits_for_its_end()
+    {
+        var reading = new TaskCompletionSource();
+        await using var shop = new Shop { Answer = new ApiResult { Errors = ["Bu lokasyonda işlem yetkiniz yok."] } };
+        await shop.ShowAsync<ReplenishmentPage>();
+        await shop.SelectAsync(Bearing);
+        shop.HoldRead = _ => reading.Task;
+        var sending = shop.Screen.ClickAsync("Transfer aç");
+        await shop.UntilAsync(() => shop.Asked.Count == 2);
+        await shop.ChooseAsync("Gönderen", Store).WaitAsync(SearchCame, TestContext.Current.CancellationToken); // nothing is read now
+        await shop.ChooseAsync("Teslim alan", shop.IdOf("ŞUBE"));
+        Assert.Equal(2, shop.Asked.Count);
+        shop.HoldRead = null;
+        reading.SetResult();
+        await sending;
+
+        var sent = Assert.Single(shop.Sent);
+        Assert.Equal((Depot, Store, 1), (sent.SourceBranchId, sent.TargetBranchId, sent.Lines!.Count));
+        Assert.Equal((Store, shop.IdOf("ŞUBE"), null), shop.Asked[^1]);
+        Assert.Equal(3, shop.Asked.Count);
+        Assert.Contains("Bu lokasyonda işlem yetkiniz yok.", await shop.BarAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>P-8: a request that nothing is chosen for is not sent.</summary>
+    [Fact]
+    public async Task Nothing_is_sent_when_nothing_is_chosen_any_more()
+    {
+        var reading = new TaskCompletionSource();
+        await using var shop = new Shop();
+        await shop.ShowAsync<ReplenishmentPage>();
+        await shop.SelectAsync(Bearing);
+        shop.HoldRead = _ => reading.Task;
+        var sending = shop.Screen.ClickAsync("Transfer aç");
+        await shop.UntilAsync(() => shop.Asked.Count == 2);
+        await shop.Screen.RunAsync(() => shop.Screen.Parts<MudCheckBox<bool>>().First().ValueChanged.InvokeAsync(false));
+        reading.SetResult();
+        await sending;
+
+        Assert.Empty(shop.Sent);
+        await shop.SelectAsync(Bearing); // and the page goes on
+        await shop.Screen.ClickAsync("Transfer aç");
+        Assert.Single(shop.Sent);
+    }
+
+    /// <summary>P-9: one character asks nothing and the list stays with its choice; what reads the list again reads the search it shows.</summary>
+    [Fact]
+    public async Task One_character_leaves_the_suggestions_as_they_are()
+    {
+        await using var shop = new Shop();
+        await shop.ShowAsync<ReplenishmentPage>();
+        await shop.Screen.KeyAsync(SearchBox, "6");
+        await Task.Delay(SearchCame, TestContext.Current.CancellationToken);
+        Assert.Single(shop.Asked);
+
+        await shop.Screen.KeyAsync(SearchBox, "62");
+        await shop.UntilAsync(() => shop.Asked.Count == 2 && shop.Quantities.Count == 2);
+        await shop.SelectAsync(Bearing);
+        await shop.Screen.TypeAsync("Miktar", "3");
+        foreach (var typed in new[] { "6", " 6 ", "62", "62 " })
+        {
+            await shop.Screen.KeyAsync(SearchBox, typed);
+            await Task.Delay(SearchCame, TestContext.Current.CancellationToken);
+            Assert.Equal((2, 1, 3m), (shop.Asked.Count, shop.SelectedCount, shop.Quantities[0]));
+        }
+
+        await shop.Screen.KeyAsync(SearchBox, "6");
+        await Task.Delay(SearchCame, TestContext.Current.CancellationToken);
+        shop.Live.Send(new LiveSignal(LiveTopic.Stock, [], [], [Depot]));
+        await shop.UntilAsync(() => shop.Asked.Count == 3);
+        shop.Answer = new ApiResult { Errors = ["Bu lokasyonda işlem yetkiniz yok."] };
+        await shop.Screen.ClickAsync("Transfer aç");
+        await shop.ChooseAsync("Teslim alan", shop.IdOf("ŞUBE"));
+        Assert.Equal(["62", "62", "62", "62"], shop.Asked.Skip(1).Select(a => a.Text));
+
+        await shop.Screen.KeyAsync(SearchBox, "");
+        await shop.UntilAsync(() => shop.Asked[^1].Text is null);
+        Assert.Equal(6, shop.Asked.Count);
+    }
+
+    /// <summary>P-9: a search that could not be read is asked again though the list has not another one yet.</summary>
+    [Fact]
+    public async Task A_search_that_failed_is_asked_again()
+    {
+        await using var shop = new Shop { Unreadable = true };
+        await shop.ShowAsync<ReplenishmentPage>();
+        await shop.Screen.TypeAsync(SearchBox, "62");
+        shop.Unreadable = false;
+        await shop.Screen.TypeAsync(SearchBox, "6");
+        Assert.Equal([null, "62"], shop.Asked.Select(a => a.Text));
+        await shop.Screen.TypeAsync(SearchBox, "62");
+        Assert.Equal([null, "62", "62"], shop.Asked.Select(a => a.Text));
+        Assert.Equal(2, shop.Quantities.Count);
+    }
+
+    /// <summary>P-9: the report, its live read, its other filters and its Excel file keep the search the list shows.</summary>
+    [Fact]
+    public async Task One_character_leaves_the_report_as_it_is()
+    {
+        await using var shop = new Shop { Levels = _ => new(1, [Few], 1, 0) };
+        await shop.ShowAsync<MinMaxPage>();
+        await shop.Screen.KeyAsync(SearchBox, "62");
+        await shop.UntilAsync(() => shop.LevelQueries.Count == 2);
+        await shop.Screen.KeyAsync(SearchBox, "6");
+        await Task.Delay(SearchCame, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, shop.LevelQueries.Count);
+        Assert.Contains("RLM-000001", await shop.HtmlAsync(), StringComparison.Ordinal);
+        Assert.EndsWith("&q=62", shop.Screen.Parts<ExcelExportButton>().Single().Query!(), StringComparison.Ordinal);
+        shop.Live.Send(new LiveSignal(LiveTopic.Catalog, [], [], []));
+        await shop.UntilAsync(() => shop.LevelQueries.Count == 3);
+        await shop.ChooseAsync("Lokasyon", Store);
+        Assert.Equal([null, "62", "62", "62"], shop.LevelQueries.Select(q => q.Text));
+
+        await shop.Screen.KeyAsync(SearchBox, "");
+        await shop.UntilAsync(() => shop.LevelQueries.Count == 5);
+        Assert.Null(shop.LevelQueries[^1].Text);
+        Assert.DoesNotContain("q=", shop.Screen.Parts<ExcelExportButton>().Single().Query!(), StringComparison.Ordinal);
+    }
+
+    /// <summary>P-10: what the last press came to stands first; the older notice of a lost request is below it.</summary>
+    [Fact]
+    public async Task The_result_of_the_last_press_comes_before_an_older_notice()
+    {
+        await using var shop = new Shop { Answer = await LostAsync(null) };
+        await shop.ShowAsync<ReplenishmentPage>();
+        await shop.SelectAsync(Bearing);
+        await shop.Screen.ClickAsync("Transfer aç");
+        await shop.Screen.ClickAsync("Formu değiştir");
+
+        async Task PressAsync(string said)
+        {
+            await shop.SelectAsync(Bearing);
+            await shop.Screen.ClickAsync("Transfer aç");
+            var bar = await shop.BarAsync();
+            Assert.InRange(bar.IndexOf(said, StringComparison.Ordinal), 0, bar.IndexOf("Transfer için yanıt gelmedi", StringComparison.Ordinal));
+        }
+
+        shop.Answer = new ApiResult { Errors = ["Bu lokasyonda işlem yetkiniz yok."] };
+        await PressAsync("Bu lokasyonda işlem yetkiniz yok.");
+        shop.Unreadable = true;
+        await PressAsync("Sunucuya ulaşılamadı.");
+        shop.Unreadable = false;
+        shop.Offered = new([Bearing with { Suggested = 2 }, Grease], 2, 0);
+        await PressAsync("Öneri değişti");
+        shop.Offered = new([Grease], 1, 0);
+        await shop.Screen.ClickAsync("Transfer aç");
+        var gone = await shop.BarAsync();
+        Assert.InRange(gone.IndexOf("artık önerilmiyor", StringComparison.Ordinal), 0, gone.IndexOf("Transfer için yanıt gelmedi", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// P-11, P-12: the place a screen reader listens to is there from the start and empty while there is nothing to say, also
+    /// while a request goes again; the button that puts the message away is not a part of it.
+    /// </summary>
+    [Fact]
+    public async Task The_message_has_one_place_that_is_empty_until_there_is_one()
+    {
+        await using var shop = new Shop { Answer = await LostAsync(null) };
+        await shop.ShowAsync<ReplenishmentPage>();
+        Assert.Equal("", await shop.StatusAsync());
+        await shop.SelectAsync(Bearing);
+        await shop.Screen.ClickAsync("Transfer aç");
+        Assert.Contains("işlem kaydedilmiş olabilir", await shop.StatusAsync(), StringComparison.Ordinal);
+
+        var gate = new TaskCompletionSource();
+        (shop.Gate, shop.Answer) = (gate.Task, new ApiResult { Errors = ["Bu lokasyonda işlem yetkiniz yok."] });
+        var sending = shop.Screen.ClickAsync("Yeniden gönder");
+        await shop.UntilAsync(() => shop.Sent.Count == 2);
+        Assert.Equal("", await shop.StatusAsync());
+        Assert.DoesNotContain("Mesajı kapat", await shop.BarAsync(), StringComparison.Ordinal);
+
+        gate.SetResult();
+        await sending;
+        Assert.Contains("Bu lokasyonda işlem yetkiniz yok.", await shop.StatusAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Mesajı kapat", await shop.StatusAsync(), StringComparison.Ordinal);
+        Assert.Contains("Mesajı kapat", await shop.BarAsync(), StringComparison.Ordinal);
     }
 
     /// <summary>P-7: an answer to a question the user has left is not shown, whichever comes first.</summary>
@@ -780,7 +1068,7 @@ public sealed class ReplenishmentScreenTests
         /// <summary>What an opening is answered with instead of being done.</summary>
         public ApiResult? Answer { get; set; }
 
-        public Task Gate { get; init; } = Task.CompletedTask;
+        public Task Gate { get; set; } = Task.CompletedTask;
 
         /// <summary>The location of the approved device, by its code.</summary>
         public string? Device { get; init; }
@@ -820,6 +1108,14 @@ public sealed class ReplenishmentScreenTests
         {
             var html = await HtmlAsync();
             return html[html.IndexOf("class=\"count-bar", StringComparison.Ordinal)..];
+        }
+
+        /// <summary>What the bar tells a screen reader.</summary>
+        public async Task<string> StatusAsync()
+        {
+            var inside = Regex.Match(await BarAsync(), """role="status"[^>]*>(?<text>(?:(?<open><div)|(?<-open></div>)|(?!</?div).)*)(?(open)(?!))</div>""", RegexOptions.Singleline);
+            Assert.True(inside.Success, "Nothing in the bar speaks.");
+            return inside.Groups["text"].Value.Trim();
         }
 
         public Task ChooseAsync(string label, Guid? branchId) => Screen.RunAsync(() =>

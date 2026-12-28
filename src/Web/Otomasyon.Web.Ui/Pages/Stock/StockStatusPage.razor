@@ -41,7 +41,7 @@
         </MudItem>
     }
     <MudItem xs="12" sm="4" md="2">
-        <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
+        <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
                       Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
     </MudItem>
     @if (mayPickProduct)
@@ -217,7 +217,7 @@ else
     private Guid? branchId;
     private Guid? productId;
     private ProductStockForm? product;
-    private string? text;
+    private readonly ListSearch search = new();
     private Guid? brandId;
     private Guid? categoryId;
     private bool onlyAvailable;
@@ -255,11 +255,9 @@ else
 
     /// <summary>The filters; Liste reads the card filters only, Ayrıntılı the balance filters too.</summary>
     private StockReportQuery Query => detailed
-        ? new(branchId, productId, Text, brandId, categoryId, onlyAvailable, binId, binKind, conditionId,
+        ? new(branchId, productId, search.Shown, brandId, categoryId, onlyAvailable, binId, binKind, conditionId,
             receiptFrom is { } f ? DateOnly.FromDateTime(f) : null, receiptTo is { } t ? DateOnly.FromDateTime(t) : null, documentless)
-        : new(branchId, productId, Text, brandId, categoryId, onlyAvailable);
-
-    private string? Text => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        : new(branchId, productId, search.Shown, brandId, categoryId, onlyAvailable);
 
     private string? ExportQuery() => Query.Filters();
 
@@ -332,7 +330,7 @@ else
             branchId = await Location.InitialAsync([.. branches.Select(b => b.Id)]);
         }
 
-        text = query.Text;
+        search.Open(query.Text);
         brandId = query.BrandId;
         categoryId = query.CategoryId;
         onlyAvailable = query.OnlyAvailable;
@@ -410,8 +408,11 @@ else
 
     private async Task TextChangedAsync(string? value)
     {
-        text = value;
-        await ApplyAsync();
+        search.Typed = value;
+        if (search.Take(again: error is not null))
+        {
+            await ApplyAsync();
+        }
     }
 
     private async Task BrandChangedAsync(Guid? value)

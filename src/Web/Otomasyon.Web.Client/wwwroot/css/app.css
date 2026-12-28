@@ -296,6 +296,11 @@ code {
     min-width: 0;
 }
 
+/* Nothing is said: the place a screen reader listens to stays, and the buttons do not make room for it. */
+.bar-silent {
+    position: absolute;
+}
+
 .bar-said-text {
     flex: 1 1 auto;
     min-width: 0;
