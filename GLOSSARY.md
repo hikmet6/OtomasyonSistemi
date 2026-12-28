@@ -155,6 +155,13 @@ Bir ürünün bir **Lokasyon**'da açık **Sipariş**'lere tahsis edilmiş topla
 **Bekleyen** (Waiting):
 **Sipariş** satırının henüz karşılanmamış miktarı: istenen − teslim edilen − belge **Alan**'ındaki − tahsisli. Stok yetmeyen sipariş de kaydedilir; bekleyen mal gelince uyarılır.
 
+**Eldeki** (On hand, `OnHand`):
+**İkmal Önerisi**'nde ve **Min Altı / Maks Üstü**'nde bir ürünün bir **Lokasyon**'da min/maks ile karşılaştırılan miktarı: **Satılabilir Stok** + Yolda + İstenen. Yolda (`OnTheWay`): bu lokasyona gelen Yolda durumundaki **Transfer**'lerin **Yoldaki**'de duran malı (karar bekleyen eksik ve "Sevke ekle" ile eklenen fazla dahil). İstenen (`Requested`): bu lokasyona Hazırlanıyor durumundaki transferlerin satır miktarı; bunun **Gidecekler**'e toplanmış kısmı ayrıca eklenmez. Lokasyonun kendi **Ayrılanlar**, **Gidecekler** ve **Hasarlı** malı, **Kontrolde**, **Bekleyen** sipariş miktarı ve oradan çıkacak açık transferler sayılmaz. Alım Önerisi'nin eldeki tanımı bundan farklıdır.
+
+**Gönderende boşta** (Free at the source, `Free`):
+**İkmal Önerisi**'nde gönderen **Lokasyon**'un yeni bir transfere verebileceği miktar: **Satılabilir Stok** eksi o lokasyondan çıkan Hazırlanıyor durumundaki **Transfer**'lerin henüz toplanmamış miktarı; sıfırın altına inmez. Gönderenin kendi min'i korunmaz.
+_Avoid_: depoda boşta (gönderen mağaza da olabilir)
+
 **Tahsisi aşma** (Allocation override):
 Tahsisli malı satışta, iç kullanımda ya da ayırmada kullanma (`Inventory.Allocation.Override`, başlangıçta Şube Sorumlusu ve Yönetici). Siparişin tahsisi budanır (`AllocationTrimmed`), eksik kalan bekler. Fire, hasarlıya alma, sayım eksiği ve geri alma izin aramadan budar.
 
@@ -256,7 +263,10 @@ Hedef **Lokasyon**'un yoldaki malı kendi **Gelenler**'ine alması; kısmi olabi
 _Avoid_: mal kabul (o tedarikçiden gelen mal içindir)
 
 **İkmal** (Replenishment):
-Mağazada azalan ürünlerin depodan **Transfer**le tamamlanması.
+Mağazada azalan ürünlerin depodan **Transfer**le tamamlanması. Ekran lokasyon türünü zorlamaz: gönderen ve teslim alan herhangi iki **Lokasyon** olabilir.
+
+**İkmal Önerisi** (Replenishment suggestion, `ReplenishmentList`):
+Teslim alan **Lokasyon**'da **Eldeki**'si min'in altında kalan ve gönderende boşta malı olan ürünlerin, gönderilecek miktarla listesi (`/ikmal`). Miktar maks'a (yoksa min'e) tamamlar ve **Gönderende boşta**'yı aşmaz; tam sayılı birimde yukarı yuvarlanır. Pasif ve seri takipli kart önerilmez. Her okumada hesaplanır ve stok yazmaz; miktarlar değiştirilebilir ve seçilen satırlar tek **Transfer** olur.
 
 **Sayım** (Count):
 Bir **Raf**ın sistem miktarı gösterilmeden sayılması; koduyla (`SAY-000001`) anılır. Sayan rafta bulduğunu girer; listede olmayan ürün 0 sayılır. Fark yoksa sayım bitirilince kapanır. Fark varsa onaya düşer; onaylanınca **Sayım Farkı** sayımın belgesiyle **Hareket**e dönüşür. T1'de yalnız raf sayılır, **Lokasyon**'un dönemsel tam sayımı T2'dedir (ADR 0010).
@@ -273,6 +283,9 @@ Toplarken malın **Raf**ta olmadığını söyleyen kayıt; stoğu değiştirmez
 _Avoid_: eksik bildirimi, stok düzeltme
 
 ## Raporlar
+
+**Min Altı / Maks Üstü** (Below min / above max, `MinMaxList`):
+Kartta lokasyon için yazılmış min'in altında ya da maks'ın üstünde kalan ürünlerin raporu (`/min-maks-raporu`, Excel'li); karşılaştırma raftaki miktarla değil **Eldeki** ile yapılır, min'e ya da maks'a eşit olan listelenmez. Pasif kart Min Altı'nda görünmez, Maks Üstü'nde "Pasif" işaretiyle görünür.
 
 **Bulunamayanlar** (Missing report):
 Her **Bulunamadı işareti**nin, **Sayım Görevi**nin durumu ve sayımın bulduğuyla listesi (`/sayim/bulunamayanlar`).

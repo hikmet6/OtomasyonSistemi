@@ -30,3 +30,5 @@ Blocked by: 04, 06
 **2026-12-28 — 05'ten devir (ADR 0019).** Liste kaynağı `PickSources`'a eklenince "Bulunamadı", sayım görevi ve öneri sırası kendiliğinden çalışır; kaynak türüne bağlı bir şey yazılmadı.
 
 **2026-12-28 — 06'dan devir (ADR 0020).** Teslim alma (tür 21) bugün yalnız hedefin Gelenler'ine indirir; siparişe bağlı transferde hedef Gidecekler ve belgenin siparişe dönmesi için motor kuralı bu işte yazılır. Siparişe bağlı malın başka müşteriye verilmemesi de buradadır. Siparişe bağlı transfer, "Depodan getir", acil öncelik ve hedefin istek açması 06'da yapılmadı.
+
+**2026-12-28 — 07'den devir.** Hedefin istek açması ve "Depodan getir" kaynak lokasyonda boşta miktarı için "Gönderende boşta" hesabını kullanabilir: `ReplenishmentService.FreeAsync` (bugün `private`; Satılabilir − Hazırlanıyor transferlerin `TransferRules.Unpicked` toplamı). Sipariş karşılama, hedeften istek ve depodan getir 07'de yapılmadı.

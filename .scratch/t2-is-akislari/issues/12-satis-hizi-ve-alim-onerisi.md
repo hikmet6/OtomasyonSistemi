@@ -31,3 +31,5 @@ Blocked by: 06, 11
 **2026-12-22 — 03'ten devir.** Satılabilir artık tahsis düşülmüş gelir. Siparişlerde bekleyen miktarın talebe katılıp katılmayacağı bu işte kararlaştırılır.
 
 **2026-12-28 — 06'dan devir (ADR 0020).** Eldeki = Raf + Gelenler − tahsis + Yoldaki + transfer belgesiyle Gidecekler'de duran mal. Çelişki 6'nın metni sonuncuyu saymaz; o mal da şirketindir ve yeniden alınacak gibi önerilmemelidir.
+
+**2026-12-28 — 07'den devir.** Kartların lokasyon min/maks'ı `IProductCatalog.ListLocationLevelsAsync` ile okunur. İkmalin "Eldeki"si (`LocationHolding.OnHand`, `Inventory/Replenishment/`) tek lokasyon içindir: Satılabilir + o lokasyona gelen Yolda + İstenen; bu işin eldeki tanımından (Çelişki 6: bütün lokasyonlar, ayrıca yukarıdaki Gidecekler notu) **farklıdır**, karıştırılmaz. Gönderende boşta malı olmadığı için önerilmeyenler (`ReplenishmentList.WithoutStock`) burada satın almaya döner; eşdeğer grup toplaması da bu iştedir.
