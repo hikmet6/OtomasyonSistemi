@@ -1,7 +1,10 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
+using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -174,6 +177,41 @@ public sealed class TransferConcurrencyTests(OtomasyonApiFactory factory) : ICla
 
             Assert.Equal(1, await SucceededAsync(responses));
             Assert.Equal(3m, await route.AtSourceAsync(product, BinKind.Outgoing));
+            await route.Source.AssertLedgerMatchesBalancesAsync(product);
+        }
+    }
+
+    /// <summary>
+    /// A picking that is not the list's own is not on the list's line, so only the transfer's own cap, read again under its
+    /// lock, keeps the two together within what was asked for.
+    /// </summary>
+    [Fact]
+    public async Task Pickings_on_the_list_and_past_it_never_take_more_than_was_asked_for_together()
+    {
+        var shared = await TransferRoute.CreateAsync(factory);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var (route, product, list) = await RoundAsync(shared, 20, 5);
+            var past = route.Picking(product, 3) with
+            {
+                NewDocument = new PostingDocumentHeader((db, ct) => PickSources.CheckAsync(db, route.Document, [new OrderTakeLine(product, 3, true)], ct)),
+            };
+
+            var picked = await StartLine.RunAsync(4, async i =>
+            {
+                if (i % 2 == 0)
+                {
+                    using var response = await route.Source.Admin.PickAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Source.Bin("A-01").Id, 3));
+                    Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict, response.StatusCode.ToString());
+                    return response.IsSuccessStatusCode;
+                }
+
+                var outcome = await route.Source.PostAsync(past);
+                Assert.True(outcome.Succeeded || outcome.Failure!.Code == PostingFailureCode.Conflict, outcome.Failure?.Message);
+                return outcome.Succeeded;
+            });
+
+            Assert.Equal((1, 3m), (picked.Count(p => p), await route.AtSourceAsync(product, BinKind.Outgoing)));
             await route.Source.AssertLedgerMatchesBalancesAsync(product);
         }
     }

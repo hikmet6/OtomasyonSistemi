@@ -123,15 +123,21 @@ public sealed class TransferEngineTests(OtomasyonApiFactory factory) : IClassFix
         }
     }
 
+    /// <summary>The goods come from a shelf and may go back to it, so its count holds both up; the vehicle and the arrival touch no shelf.</summary>
     [Fact]
-    public async Task A_shelf_being_counted_at_either_end_holds_nothing_up()
+    public async Task A_shelf_being_counted_holds_up_the_picking_and_the_way_back_but_neither_the_vehicle_nor_the_arrival()
     {
         var route = await RouteAsync();
         var product = await route.Source.BearingAsync();
-        await route.PickedAsync(product.Id, 2, receive: true);
+        await route.Source.ReceiveAsync(product.Id, "A-01", 5);
+        await route.PickedAsync(product.Id, 2);
         await route.Source.SetCountLockAsync("A-01", Guid.NewGuid());
         await route.Target.SetCountLockAsync("B-01", Guid.NewGuid());
 
+        var picking = (await route.Source.PostAsync(route.Picking(product.Id, 1))).Failure!;
+        var back = (await route.Source.PostAsync(route.Return(product.Id, 1))).Failure!;
+        Assert.Equal((PostingFailureCode.Invalid, "lines[0].from"), (picking.Code, picking.Field));
+        Assert.Equal((PostingFailureCode.Invalid, "lines[0].to"), (back.Code, back.Field));
         await route.SentAsync(product.Id, 2);
         await route.ReceivedAsync(product.Id, 2);
 
@@ -145,10 +151,11 @@ public sealed class TransferEngineTests(OtomasyonApiFactory factory) : IClassFix
         var product = await route.Source.BearingAsync();
         await route.PickedAsync(product.Id, 2, receive: true);
 
-        foreach (var kind in new[] { MovementKind.Deliver, MovementKind.Sale, MovementKind.Waste })
+        var reserved = new StockTarget(route.Source.Area(BinKind.Reserved).Id, Document: route.Document);
+        foreach (var (kind, to) in new[] { (MovementKind.Deliver, null), (MovementKind.Sale, null), (MovementKind.Waste, null), (MovementKind.Reserve, reserved) })
         {
             var failure = (await route.Source.PostAsync(new PostingRequest(
-                kind, [new PostingLine(product.Id, 1, From: new StockSource(route.Source.Branch.Id, Document: route.Document))], Reason: "Deneme", Document: route.Document))).Failure!;
+                kind, [new PostingLine(product.Id, 1, From: new StockSource(route.Source.Branch.Id, Document: route.Document), To: to)], Reason: "Deneme", Document: route.Document))).Failure!;
             Assert.Equal((PostingFailureCode.Invalid, "document", MovementRules.NotForTransferMessage), (failure.Code, failure.Field, failure.Message));
         }
 

@@ -54,6 +54,48 @@ public sealed class PutawayWiringTests(OtomasyonApiFactory factory) : IClassFixt
         Assert.Equal((ShelvingState.Shelved, ShelvingState.Waiting), (shelved.Shelving, released.Shelving));
     }
 
+    /// <summary>T2-06: a transfer keeps the batch, so goods that come back lie in Gelenler under their old receipt, which waits until they are shelved.</summary>
+    [Fact]
+    public async Task Goods_that_come_back_by_a_transfer_make_their_old_receipt_wait_again_until_they_are_shelved()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var (home, away, admin) = (route.Source, route.Target, route.Source.Admin);
+        var bearing = await home.BearingAsync();
+        var receipt = await admin.ControlledAsync(await admin.ReceiptWithAsync(home, ReceiptTestData.Line(bearing.Id, 3, 3, 0)));
+        async Task<(ShelvingState, ShelvingState)> StateAsync() =>
+            ((await admin.ReceiptAsync(receipt.Id)).Shelving, (await RowAsync(admin, home, receipt.Id)).Shelving);
+        async Task ShelveAllAsync(StockWorld world, string shelf, int quantity)
+        {
+            var list = await admin.OpenedAsync(PutawayTestData.Open(world));
+            await admin.ShelvedAsync(list.Header.Id, Assert.Single(list.Lines).Id, world.Bin(shelf).Id, quantity);
+        }
+
+        async Task SendAsync(StockWorld from, StockWorld to, string shelf, int quantity)
+        {
+            using var response = await admin.OpenTransferAsync(new OpenTransferRequest(
+                StockOperationTestData.NewKey(), from.Branch.Id, to.Branch.Id, [new TransferProduct(bearing.Id, quantity)]));
+            var transfer = await PickingTestData.ReadAsync<TransferDetail>(response);
+            var list = await admin.TransferListOpenedAsync(transfer.Header.Id);
+            using var picked = await admin.PickAsync(list.Header.Id, new PickLineRequest(Assert.Single(list.Lines).Id, from.Bin(shelf).Id, quantity));
+            Assert.True(picked.IsSuccessStatusCode, await picked.Content.ReadAsStringAsync(Ct));
+            await admin.DispatchedAsync(transfer.Header.Id);
+            await admin.TakenOverAsync(transfer.Header.Id);
+        }
+
+        await ShelveAllAsync(home, "A-01", 3);
+        await SendAsync(home, away, "A-01", 3);
+        await ShelveAllAsync(away, "B-01", 3);
+        var left = await StateAsync();
+
+        await SendAsync(away, home, "B-01", 2);
+        var back = await StateAsync();
+        await ShelveAllAsync(home, "A-01", 2);
+
+        Assert.Equal((ShelvingState.Shelved, ShelvingState.Shelved), left);
+        Assert.Equal((ShelvingState.Waiting, ShelvingState.Waiting), back);
+        Assert.Equal((ShelvingState.Shelved, ShelvingState.Shelved), await StateAsync());
+    }
+
     [Fact]
     public async Task The_movement_history_names_a_shelving_by_its_list_code_links_to_it_and_filters_by_it()
     {
