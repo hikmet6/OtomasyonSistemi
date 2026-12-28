@@ -32,6 +32,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public const string MovementBranchIndex = "IX_StockMovements_BranchId_CreatedAt";
 
+    /// <summary>The goods a location took over by transfer, the latest first (T2-06, K3).</summary>
+    public const string MovementTargetBranchIndex = "IX_StockMovements_ToBranchId_CreatedAt";
+
     public const string ConditionNameIndex ="IX_StorageConditions_CompanyId_SearchKey";
 
     public const string MovementsTrigger = "TR_StockMovements_Immutable";
@@ -203,6 +206,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
         PickingModel.Configure(builder);
         SaleModel.Configure(builder);
         CountTaskModel.Configure(builder);
+        TransferModel.Configure(builder);
 
         builder.Entity<CountSession>(count =>
         {
@@ -367,6 +371,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             // Hareket Geçmişi by location (issue 15, review 15 I-2): a location's movements, the latest first, with their writers.
             movement.HasIndex(m => new { m.BranchId, m.CreatedAt }).IsDescending(false, true).IncludeProperties(m => m.CreatedBy)
                 .HasFilter("[BranchId] IS NOT NULL").HasDatabaseName(MovementBranchIndex);
+            // The other side of a transfer's receipt (T2-06): few movements have one.
+            movement.HasIndex(m => new { m.ToBranchId, m.CreatedAt }).IsDescending(false, true)
+                .HasFilter("[ToBranchId] IS NOT NULL").HasDatabaseName(MovementTargetBranchIndex);
             movement.ToTable(t => t.HasTrigger(MovementsTrigger));
         });
 

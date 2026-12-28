@@ -94,7 +94,8 @@ internal sealed partial class StockPosting(
     }
 
     /// <summary>
-    /// The first result of an idempotency key: the same body gets it back (to a user who may post at its location), another
+    /// The first result of an idempotency key: the same body gets it back (to a user who may post at its location, the
+    /// receiving one of a transfer's receipt), another
     /// body is a conflict. Every line is mapped back to its request line as the first answer did: the ledger lines follow
     /// the request lines in order, and a picked line's parts add up to its quantity in base units.
     /// </summary>
@@ -103,7 +104,7 @@ internal sealed partial class StockPosting(
     {
         var existing = await db.StockMovements.AsNoTracking()
             .Where(m => m.CompanyId == companyId && m.IdempotencyKey == key)
-            .Select(m => new { m.Id, m.RequestHash })
+            .Select(m => new { m.Id, m.RequestHash, BranchId = m.ToBranchId ?? m.BranchId })
             .SingleOrDefaultAsync(cancellationToken);
         if (existing is null)
         {
@@ -116,9 +117,7 @@ internal sealed partial class StockPosting(
         }
 
         var lines = await db.StockMovementLines.AsNoTracking().Where(l => l.MovementId == existing.Id).OrderBy(l => l.LineNo).ToListAsync(cancellationToken);
-        var binIds = lines.SelectMany(l => new[] { l.FromBinId, l.ToBinId }).OfType<Guid>().Distinct().ToList();
-        var branchId = await db.Bins.AsNoTracking().Where(b => binIds.Contains(b.Id)).Select(b => b.BranchId).FirstAsync(cancellationToken);
-        var level = (await access.ListAsync(actor.UserId, cancellationToken)).FirstOrDefault(e => e.BranchId == branchId)?.Level;
+        var level = (await access.ListAsync(actor.UserId, cancellationToken)).FirstOrDefault(e => e.BranchId == existing.BranchId)?.Level;
         if (level != BranchAccessLevel.Operate)
         {
             return new PostingFailure(PostingFailureCode.Forbidden, NoAccessMessage);

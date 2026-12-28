@@ -90,7 +90,7 @@ internal sealed partial class StockPosting
                     await RefreshAsync(held, header, context, cancellationToken);
                 }
 
-                var movement = NewMovement(movementId, companyId, context.BranchId, actor, header, lines, batches);
+                var movement = NewMovement(movementId, companyId, context, actor, header, lines, batches);
                 db.StockMovements.Add(movement);
                 await db.SaveChangesAsync(cancellationToken);
                 if (await AllocateAsync(held, movement, context, header, actor, lines, cancellationToken) is { } allocated)
@@ -418,7 +418,7 @@ internal sealed partial class StockPosting
         new("@q", SqlDbType.Decimal) { Precision = 18, Scale = 3, Value = quantity };
 
     private static StockMovement NewMovement(
-        Guid movementId, Guid companyId, Guid branchId, PostingActor actor, MovementHeader header, IReadOnlyList<PlannedLine> lines,
+        Guid movementId, Guid companyId, PostingContext context, PostingActor actor, MovementHeader header, IReadOnlyList<PlannedLine> lines,
         Dictionary<string, Guid> batches)
     {
         var movement = new StockMovement
@@ -434,7 +434,8 @@ internal sealed partial class StockPosting
             IdempotencyKey = header.IdempotencyKey,
             RequestHash = header.IdempotencyKey is null ? null : header.RequestHash,
             ReversesMovementId = header.ReversesMovementId,
-            BranchId = branchId,
+            BranchId = context.BranchId,
+            ToBranchId = context.ToBranchId,
             CreatedBy = actor.UserId,
         };
         for (var i = 0; i < lines.Count; i++)
@@ -477,7 +478,7 @@ internal sealed partial class StockPosting
             movement.Id,
             [.. movement.Lines.Select(l => l.ProductId).Distinct()],
             [.. movement.Lines.SelectMany(l => new[] { l.FromBinId, l.ToBinId }).OfType<Guid>().Distinct()],
-            [context.BranchId],
+            context.Branches,
             movement.Kind,
             allocationsChanged);
         foreach (var handler in handlers)

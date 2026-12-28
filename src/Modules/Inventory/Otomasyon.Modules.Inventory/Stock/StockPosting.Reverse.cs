@@ -11,11 +11,14 @@ internal sealed partial class StockPosting
 
     public const string ReversalOfReversalMessage = "Ters hareketin tersi alınamaz; gerekiyorsa yeni bir işlem yapın.";
 
+    public const string TransferReversalMessage = "Transfer hareketi transfer ekranından düzeltilir.";
+
     /// <summary>
     /// Posts the reverse of a movement: every line with its source and target swapped, the same batch, condition and
     /// document, so the balances return to where they were. The same rules hold (no balance below zero, no goods into an
     /// inactive bin, none out of a counted one); when the goods have moved on since, nothing is written and the worker
-    /// corrects that first. The original lines stay as they are. A document step runs in the same transaction.
+    /// corrects that first. The original lines stay as they are. A document step runs in the same transaction. A transfer's
+    /// own steps are put right by its next steps, never by a reversal (T2-06, K3), so a reversal is always at one location.
     /// </summary>
     public async Task<PostingOutcome> ReverseAsync(
         Guid movementId, string? reason, PostingActor actor, CancellationToken cancellationToken = default, PostingDocumentHeader? document = null)
@@ -39,6 +42,11 @@ internal sealed partial class StockPosting
         if (original.Kind == MovementKind.Reversal)
         {
             return PostingFailure.Invalid("movementId", ReversalOfReversalMessage);
+        }
+
+        if (MovementTexts.IsCorrectedByTransfer(original.Kind, original.DocumentKind))
+        {
+            return PostingFailure.Invalid("movementId", TransferReversalMessage);
         }
 
         if (await db.StockMovements.AnyAsync(m => m.ReversesMovementId == movementId, cancellationToken))

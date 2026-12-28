@@ -33,6 +33,8 @@ public sealed class AllocationPolicyTests
         { MovementKind.ReceiptRelease, false, false },
         { MovementKind.SupplierReturn, false, false },
         { MovementKind.Pick, false, true },
+        { MovementKind.TransferDispatch, false, false },
+        { MovementKind.TransferReceipt, false, false },
         { Unknown, false, true },
     };
 

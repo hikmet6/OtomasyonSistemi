@@ -37,6 +37,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
             modelBuilder.HasSequence("ReservationCodes", "inventory");
 
+            modelBuilder.HasSequence("TransferCodes", "inventory");
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.Batch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1392,7 +1394,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.Property<Guid?>("WithdrawnBy")
                         .HasColumnType("uniqueidentifier");
 
-                    b.HasKey("Id");
+                    b.HasKey("Id")
+                        .HasName("PK_ShelfMisses");
 
                     b.HasIndex("BatchId");
 
@@ -1468,6 +1471,9 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.Property<Guid?>("ReversesMovementId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ToBranchId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -1503,6 +1509,11 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
                     b.HasIndex("PartyId", "CreatedAt")
                         .HasFilter("[PartyId] IS NOT NULL");
+
+                    b.HasIndex("ToBranchId", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_StockMovements_ToBranchId_CreatedAt")
+                        .HasFilter("[ToBranchId] IS NOT NULL");
 
                     b.ToTable("StockMovements", "inventory", t =>
                         {
@@ -1792,6 +1803,113 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.Transfer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("DispatchedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset?>("ReceivedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("SourceBranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("tinyint");
+
+                    b.Property<Guid>("TargetBranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id")
+                        .HasName("PK_Transfers");
+
+                    b.HasIndex("CompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Transfers_CompanyId_Code");
+
+                    b.HasIndex("SourceBranchId", "Status");
+
+                    b.HasIndex("TargetBranchId", "Status");
+
+                    b.ToTable("Transfers", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_Transfers_Branches", "[SourceBranchId] <> [TargetBranchId]");
+                        });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.TransferLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid>("TransferId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TransferId", "ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_TransferLines_TransferId_ProductId");
+
+                    b.ToTable("TransferLines", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_TransferLines_Quantity", "[Quantity] > 0");
+                        });
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.BatchCostCorrection", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Inventory.Persistence.Batch", null)
@@ -2068,6 +2186,15 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.HasOne("Otomasyon.Modules.Inventory.Persistence.StorageCondition", null)
                         .WithMany()
                         .HasForeignKey("ConditionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.TransferLine", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Transfer", null)
+                        .WithMany()
+                        .HasForeignKey("TransferId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -1,8 +1,7 @@
 namespace Otomasyon.Modules.Inventory.Contracts;
 
 /// <summary>
-/// What a stock movement (Hareket) does. The numbers are stored in the ledger; never renumber them. The transfer
-/// kinds are added when they come.
+/// What a stock movement (Hareket) does. The numbers are stored in the ledger; never renumber them.
 /// </summary>
 public enum MovementKind
 {
@@ -65,9 +64,22 @@ public enum MovementKind
 
     /// <summary>
     /// Toplama (T2-04): goods an order asked for go from a shelf or Gelenler into Gidecekler, tied to the order. They come
-    /// back with <see cref="Unreserve"/> and leave with <see cref="Deliver"/>.
+    /// back with <see cref="Unreserve"/> and leave with <see cref="Deliver"/>. A transfer's goods are picked the same way
+    /// (T2-06) and leave with <see cref="TransferDispatch"/>.
     /// </summary>
     Pick = 19,
+
+    /// <summary>
+    /// Araç çıktı (T2-06): the goods picked for a transfer leave Gidecekler and lie in Yoldaki, both at the sending location,
+    /// tied to the transfer.
+    /// </summary>
+    TransferDispatch = 20,
+
+    /// <summary>
+    /// Transfer teslim alma (T2-06): goods on the way go from the sender's Yoldaki into Gelenler of the receiving location.
+    /// The one kind that touches two locations.
+    /// </summary>
+    TransferReceipt = 21,
 }
 
 /// <summary>

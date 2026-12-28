@@ -341,6 +341,116 @@ public sealed class MovementRulesTests
             [In(1) with { To = new StockTarget(Bin, Document: receipt) }], Document: receipt)));
     }
 
+    [Theory]
+    [InlineData(MovementKind.TransferDispatch, BinKind.Outgoing, BinKind.InTransit, true)]
+    [InlineData(MovementKind.TransferDispatch, BinKind.Shelf, BinKind.InTransit, false)]
+    [InlineData(MovementKind.TransferDispatch, BinKind.Reserved, BinKind.InTransit, false)]
+    [InlineData(MovementKind.TransferDispatch, BinKind.Outgoing, BinKind.Incoming, false)]
+    [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Incoming, true)]
+    [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Shelf, false)]
+    [InlineData(MovementKind.TransferReceipt, BinKind.InTransit, BinKind.Outgoing, false)]
+    [InlineData(MovementKind.TransferReceipt, BinKind.Outgoing, BinKind.Incoming, false)]
+    public void The_transfer_kinds_have_their_places(MovementKind kind, BinKind from, BinKind to, bool allowed) =>
+        Assert.Equal(allowed, MovementRules.CheckPlaces(kind, from, to, sameBin: false) is null);
+
+    [Fact]
+    public void Only_the_receipt_of_a_transfer_touches_two_locations()
+    {
+        Assert.Equal([MovementKind.TransferReceipt], Enum.GetValues<MovementKind>().Where(MovementRules.CrossesBranches));
+        Assert.Equal((20, 21), ((int)MovementKind.TransferDispatch, (int)MovementKind.TransferReceipt));
+        Assert.Equal([BinKind.Outgoing], MovementRules.AutoSourceKinds(MovementKind.TransferDispatch, Transfer()));
+        Assert.Equal([BinKind.InTransit], MovementRules.AutoSourceKinds(MovementKind.TransferReceipt, Transfer()));
+    }
+
+    [Theory]
+    [InlineData(MovementKind.TransferDispatch)]
+    [InlineData(MovementKind.TransferReceipt)]
+    public void The_transfer_kinds_name_their_transfer_on_every_document_side_and_take_no_price(MovementKind kind)
+    {
+        var transfer = Transfer();
+        var line = Moved(kind, transfer);
+
+        Assert.Null(MovementRules.CheckShape(new PostingRequest(kind, [line], Document: transfer)));
+        Assert.Equal(("document", MovementRules.TransferRequiredMessage), Refused(kind, line, DocumentRef.None));
+        Assert.Equal(("document", MovementRules.TransferRequiredMessage), Refused(kind, line, new DocumentRef(DocumentKind.CustomerOrder, transfer.Id)));
+        Assert.Equal(("document", MovementRules.TransferRequiredMessage), Refused(kind, line, new DocumentRef(DocumentKind.Transfer, Guid.Empty)));
+        Assert.Equal(("lines[0].from", MovementRules.OwnTransferMessage), Refused(kind, line with { From = line.From! with { Document = Transfer() } }, transfer));
+        Assert.Equal("lines[0].price", MovementRules.CheckShape(new PostingRequest(kind, [line with { Price = new LinePrice(1) }], Document: transfer))?.Field);
+        if (kind == MovementKind.TransferDispatch)
+        {
+            Assert.Equal(("lines[0].to", MovementRules.OwnTransferMessage), Refused(kind, line with { To = line.To! with { Document = Transfer() } }, transfer));
+        }
+    }
+
+    [Fact]
+    public void A_transfer_is_picked_put_back_sent_and_taken_over_and_nothing_else_carries_it()
+    {
+        var transfer = Transfer();
+        MovementKind[] taking = [MovementKind.Unreserve, MovementKind.Pick, MovementKind.TransferDispatch, MovementKind.TransferReceipt];
+        foreach (var kind in Enum.GetValues<MovementKind>().Except([MovementKind.Reversal, MovementKind.OpeningBalance]).Where(k => !MovementRules.IsReceiptKind(k)))
+        {
+            var line = Moved(kind, transfer);
+            var failure = MovementRules.CheckShape(new PostingRequest(kind, [line], Reason: "Deneme", Document: transfer));
+            var onLine = MovementRules.CheckShape(new PostingRequest(kind, [line], Reason: "Deneme"));
+
+            if (taking.Contains(kind))
+            {
+                Assert.Null(failure);
+                // Goods under a transfer never move in the name of nothing, or of another document.
+                Assert.Equal(("document", MovementRules.TransferRequiredMessage), (onLine?.Field, onLine?.Message));
+            }
+            else
+            {
+                Assert.Equal(("document", MovementRules.NotForTransferMessage), (failure?.Field, failure?.Message));
+                if (line.From?.Document == transfer || line.To?.Document == transfer)
+                {
+                    Assert.Equal(("document", MovementRules.NotForTransferMessage), (onLine?.Field, onLine?.Message));
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void A_picking_and_a_return_of_a_transfer_name_that_transfer_on_the_goods()
+    {
+        var transfer = Transfer();
+
+        Assert.Equal(("lines[0].to", MovementRules.OwnTransferMessage),
+            Refused(MovementKind.Pick, Move(1) with { To = new StockTarget(Guid.NewGuid(), Document: new DocumentRef(DocumentKind.CustomerOrder, Guid.NewGuid())) }, transfer));
+        Assert.Equal(("lines[0].from", MovementRules.OwnTransferMessage),
+            Refused(MovementKind.Unreserve, Move(1) with { From = new StockSource(BinId: Bin, Document: Transfer()) }, transfer));
+    }
+
+    [Fact]
+    public void The_transfer_screen_corrects_what_left_arrived_or_went_back_and_a_picking_is_undone_like_any_other()
+    {
+        Assert.Equal([MovementKind.TransferDispatch, MovementKind.TransferReceipt],
+            Enum.GetValues<MovementKind>().Where(k => MovementTexts.IsCorrectedByTransfer(k, DocumentKind.CustomerOrder)));
+        Assert.Equal([MovementKind.Unreserve, MovementKind.TransferDispatch, MovementKind.TransferReceipt],
+            Enum.GetValues<MovementKind>().Where(k => MovementTexts.IsCorrectedByTransfer(k, DocumentKind.Transfer)));
+        Assert.Equal(("Araç çıktı", "Transfer teslim alma"),
+            (MovementTexts.KindName(MovementKind.TransferDispatch), MovementTexts.KindName(MovementKind.TransferReceipt)));
+    }
+
+    private static DocumentRef Transfer() => new(DocumentKind.Transfer, Guid.NewGuid());
+
+    /// <summary>A line of the kind whose every side that may carry the transfer carries it.</summary>
+    private static PostingLine Moved(MovementKind kind, DocumentRef transfer)
+    {
+        DocumentRef On(IReadOnlyList<BinKind> kinds) => kinds.Any(MovementRules.HoldsDocuments) ? transfer : default;
+        var (sources, targets) = (MovementRules.SourceKinds(kind), MovementRules.TargetKinds(kind));
+        return new PostingLine(
+            Product, 1,
+            From: sources.Count == 0 || kind == MovementKind.CountAdjustment ? null : new StockSource(BinId: Bin, Document: On(sources)),
+            To: targets.Count == 0 ? null : new StockTarget(Guid.NewGuid(), Document: On(targets)));
+    }
+
+    private static (string?, string?) Refused(MovementKind kind, PostingLine line, DocumentRef document)
+    {
+        var failure = MovementRules.CheckShape(new PostingRequest(kind, [line], Document: document));
+        return (failure?.Field, failure?.Message);
+    }
+
     [Fact]
     public void The_engine_takes_the_purchase_price_rule_from_the_reports_one_list()
     {

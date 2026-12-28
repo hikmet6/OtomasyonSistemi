@@ -137,9 +137,11 @@ internal sealed class MovementQueries(
             .Skip(skip)
             .Take(take)
             .ToListAsync(cancellationToken);
-        // A goods receipt movement is undone from its receipt, which keeps the document in step (T2-01, K9).
+        // A goods receipt movement is undone from its receipt, which keeps the document in step (T2-01, K9), and a transfer's
+        // steps are put right on its own screen (T2-06, K3).
         var canReverse = found.Kind != MovementKind.Reversal
             && found.DocumentKind != DocumentKind.GoodsReceipt
+            && !MovementTexts.IsCorrectedByTransfer(found.Kind, found.DocumentKind)
             && found.ReversedByMovementId is null
             && found.BranchId is { } branch
             && await permissions.HasAsync(InventoryPermissions.MovementsReverse, cancellationToken)

@@ -1,0 +1,61 @@
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Transfers;
+
+namespace Otomasyon.Modules.Inventory.Persistence;
+
+/// <summary>The tables of the transfers (T2-06), kept out of <see cref="InventoryDbContext"/> but for one call.</summary>
+internal static class TransferModel
+{
+    /// <summary>One transfer code per company.</summary>
+    public const string CodeIndex = "IX_Transfers_CompanyId_Code";
+
+    public const string PrimaryKey = "PK_Transfers";
+
+    /// <summary>One line per product in a transfer.</summary>
+    public const string LineProductIndex = "IX_TransferLines_TransferId_ProductId";
+
+    /// <summary>The transfer code numbers (<c>TR-000001</c>).</summary>
+    public const string CodeSequence = "TransferCodes";
+
+    public static void Configure(ModelBuilder builder)
+    {
+        builder.HasSequence<long>(CodeSequence, InventoryDbContext.Schema).StartsAt(1).IncrementsBy(1);
+
+        builder.Entity<Transfer>(transfer =>
+        {
+            transfer.ToTable("Transfers", t => t.HasCheckConstraint("CK_Transfers_Branches", "[SourceBranchId] <> [TargetBranchId]"));
+            transfer.HasKey(t => t.Id).HasName(PrimaryKey);
+            transfer.Property(t => t.Id).ValueGeneratedNever();
+            transfer.Property(t => t.Code).HasMaxLength(TransferRules.CodeLength).IsRequired();
+            transfer.Property(t => t.Status).HasConversion<byte>();
+            transfer.Property(t => t.Note).HasMaxLength(TransferLimits.NoteLength);
+            transfer.Property(t => t.CancelReason).HasMaxLength(TransferLimits.ReasonLength);
+            transfer.Property(t => t.RowVersion).IsRowVersion();
+            transfer.HasIndex(t => new { t.CompanyId, t.Code }).IsUnique().HasDatabaseName(CodeIndex);
+            transfer.HasIndex(t => new { t.SourceBranchId, t.Status });
+            transfer.HasIndex(t => new { t.TargetBranchId, t.Status });
+        });
+
+        builder.Entity<TransferLine>(line =>
+        {
+            line.ToTable("TransferLines", t => t.HasCheckConstraint("CK_TransferLines_Quantity", "[Quantity] > 0"));
+            line.HasKey(l => l.Id);
+            line.Property(l => l.Id).ValueGeneratedNever();
+            line.Property(l => l.Quantity).HasPrecision(18, 3);
+            line.HasOne<Transfer>().WithMany().HasForeignKey(l => l.TransferId).OnDelete(DeleteBehavior.Restrict);
+            line.HasIndex(l => new { l.TransferId, l.ProductId }).IsUnique().HasDatabaseName(LineProductIndex);
+        });
+    }
+
+    /// <summary>The next transfer number (<c>TR-000001</c>), like the other codes.</summary>
+    public static async Task<string> NextTransferCodeAsync(this InventoryDbContext db, CancellationToken cancellationToken) =>
+        TransferRules.CodeFor(await db.NextValueAsync(CodeSequence, cancellationToken));
+
+    extension(InventoryDbContext db)
+    {
+        public DbSet<Transfer> Transfers => db.Set<Transfer>();
+
+        public DbSet<TransferLine> TransferLines => db.Set<TransferLine>();
+    }
+}

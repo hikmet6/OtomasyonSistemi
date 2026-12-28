@@ -38,6 +38,12 @@ internal sealed partial class StockPosting
     {
         public required Guid BranchId { get; init; }
 
+        /// <summary>The location the goods arrive at, when it is another one (T2-06, K3): only a transfer's receipt has it.</summary>
+        public Guid? ToBranchId { get; init; }
+
+        /// <summary>The locations the movement touches, the one it happened at first.</summary>
+        public IReadOnlyList<Guid> Branches => ToBranchId is { } to ? [BranchId, to] : [BranchId];
+
         public required Dictionary<Guid, Bin> Bins { get; init; }
 
         public required IReadOnlyList<StorageConditionInfo> Conditions { get; init; }
@@ -59,8 +65,9 @@ internal sealed partial class StockPosting
 
     /// <summary>
     /// The checks that read without locking: cards (exist, active for new stock, not serial-tracked), units and their
-    /// factors, lots, receipt dates, the bins and their location (one location per posting), access (İşlem there),
-    /// places and documents against the kind, storage conditions of new stock, the supplier and the party.
+    /// factors, lots, receipt dates, the bins and their location (one location per posting; a transfer's receipt goes from one
+    /// to another one), access (İşlem there, at the receiving one for that receipt), places and documents against the kind,
+    /// storage conditions of new stock, the supplier and the party.
     /// </summary>
     private async Task<ContextResult> ReadContextAsync(PostingRequest request, PostingActor actor, CancellationToken cancellationToken)
     {
@@ -72,7 +79,10 @@ internal sealed partial class StockPosting
         var today = Today();
         var ownCount = CountLockPolicy.OwnCount(kind, request.Document);
 
+        // A transfer's receipt is the one kind whose targets lie elsewhere (T2-06, K2).
+        var crosses = MovementRules.CrossesBranches(kind);
         Guid? branchId = null;
+        Guid? toBranchId = null;
         var lines = new List<LineContext>(request.Lines.Count);
         var factors = new Dictionary<(Guid, Guid), decimal?>();
         for (var i = 0; i < request.Lines.Count; i++)
@@ -158,7 +168,7 @@ internal sealed partial class StockPosting
                 return PostingFailure.NotFound(Field("to"), "Raf bulunamadı.", i);
             }
 
-            foreach (var place in new[] { line.From?.BranchId, from?.BranchId, to?.BranchId })
+            foreach (var place in new[] { line.From?.BranchId, from?.BranchId, crosses ? null : to?.BranchId })
             {
                 if (place is not { } placeBranch)
                 {
@@ -168,7 +178,23 @@ internal sealed partial class StockPosting
                 branchId ??= placeBranch;
                 if (branchId != placeBranch)
                 {
-                    return PostingFailure.Invalid(Field(to is not null ? "to" : "from"), MovementRules.CrossBranchMessage, i);
+                    return crosses
+                        ? PostingFailure.Invalid(Field("from"), MovementRules.OneRouteMessage, i)
+                        : PostingFailure.Invalid(Field(to is not null ? "to" : "from"), MovementRules.CrossBranchMessage, i);
+                }
+            }
+
+            if (crosses && to is not null)
+            {
+                toBranchId ??= to.BranchId;
+                if (toBranchId != to.BranchId)
+                {
+                    return PostingFailure.Invalid(Field("to"), MovementRules.OneRouteMessage, i);
+                }
+
+                if (toBranchId == branchId)
+                {
+                    return PostingFailure.Invalid(Field("to"), MovementRules.SameBranchMessage, i);
                 }
             }
 
@@ -214,7 +240,9 @@ internal sealed partial class StockPosting
             return PostingFailure.NotFound("lines[0].from", "Lokasyon bulunamadı.", 0);
         }
 
-        var level = (await access.ListAsync(actor.UserId, cancellationToken)).FirstOrDefault(e => e.BranchId == branch)?.Level;
+        // Who takes the goods over works where they arrive; the sender needs to do nothing for it (K3).
+        var worksAt = toBranchId ?? branch;
+        var level = (await access.ListAsync(actor.UserId, cancellationToken)).FirstOrDefault(e => e.BranchId == worksAt)?.Level;
         if (level != BranchAccessLevel.Operate)
         {
             return new PostingFailure(PostingFailureCode.Forbidden, NoAccessMessage);
@@ -241,7 +269,7 @@ internal sealed partial class StockPosting
             return PostingFailure.Invalid("partyId", "Cari bulunamadı ya da pasif.");
         }
 
-        return new PostingContext { BranchId = branch, Bins = bins, Conditions = conditions, Lines = lines, Kind = kind, OwnCount = ownCount };
+        return new PostingContext { BranchId = branch, ToBranchId = toBranchId, Bins = bins, Conditions = conditions, Lines = lines, Kind = kind, OwnCount = ownCount };
     }
 
     /// <summary>The line's price when the actor may record it: a purchase cost needs the cost permission, a sale price the price permission.</summary>

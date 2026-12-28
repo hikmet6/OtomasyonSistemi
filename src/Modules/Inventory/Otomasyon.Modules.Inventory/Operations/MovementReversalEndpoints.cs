@@ -20,6 +20,7 @@ namespace Otomasyon.Modules.Inventory.Operations;
 /// the goods are still where the movement left them and no shelf of it is being counted (409). No key: the reversal's
 /// unique index makes a second send "already reversed". A reversal under a reservation repairs the
 /// reservation's open or closed state and its pick lists (T2-04), and one of a shelving its putaway list's. A goods receipt movement is refused (400): its receipt undoes it.
+/// So is a transfer's step (T2-06, K3), by the engine: the transfer's screen puts it right.
 /// </summary>
 internal static class MovementReversalEndpoints
 {

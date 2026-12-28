@@ -18,6 +18,16 @@ internal static class MovementRules
 
     public const string CrossBranchMessage = "Lokasyonlar arası taşıma Transfer ile yapılır.";
 
+    public const string TransferRequiredMessage = "Transfer hareketi bir transfer belgesine bağlı olmalı.";
+
+    public const string NotForTransferMessage = "Transferin malı yalnız transferin adımlarıyla (toplama, rafa geri alma, araç çıktı, teslim alma) hareket eder.";
+
+    public const string OwnTransferMessage = "Mal yalnız bağlı olduğu transferle hareket eder.";
+
+    public const string SameBranchMessage = "Transferin malı gönderenden başka bir lokasyonda teslim alınır.";
+
+    public const string OneRouteMessage = "Bir teslim almada mal tek lokasyondan tek lokasyona geçer.";
+
     public const string DocumentRequiredMessage = "Ayrılanlar'daki ve Gidecekler'deki mal bir belgeye bağlı olmalı; belgeyi ya da rafı seçin.";
 
     private static readonly BinKind[] ShelfOrIncoming = [BinKind.Shelf, BinKind.Incoming];
@@ -34,6 +44,8 @@ internal static class MovementRules
         MovementKind.Deliver => [BinKind.Shelf, BinKind.Incoming, BinKind.Outgoing, BinKind.Reserved],
         MovementKind.CountAdjustment => [BinKind.Shelf],
         MovementKind.ReceiptRelease or MovementKind.SupplierReturn => [BinKind.Damaged],
+        MovementKind.TransferDispatch => [BinKind.Outgoing],
+        MovementKind.TransferReceipt => [BinKind.InTransit],
         _ => [],
     };
 
@@ -48,6 +60,8 @@ internal static class MovementRules
         MovementKind.Reserve => [BinKind.Reserved],
         MovementKind.Pick => [BinKind.Outgoing],
         MovementKind.GoodsReceipt or MovementKind.ReceiptRelease => [BinKind.Incoming, BinKind.Damaged],
+        MovementKind.TransferDispatch => [BinKind.InTransit],
+        MovementKind.TransferReceipt => [BinKind.Incoming],
         _ => [],
     };
 
@@ -67,6 +81,15 @@ internal static class MovementRules
     /// <summary>Whether the price of the kind is a purchase cost (otherwise it is a sale price).</summary>
     /// <remarks>The one rule is <see cref="MovementTexts.PriceIsPurchase"/>, which the reports read too (T2-01, K13).</remarks>
     public static bool PriceIsCost(MovementKind kind) => MovementTexts.PriceIsPurchase(kind);
+
+    /// <summary>Whether the kind takes goods from one location to another; every other kind stays at one (T2-06, K2).</summary>
+    public static bool CrossesBranches(MovementKind kind) => kind == MovementKind.TransferReceipt;
+
+    /// <summary>The kinds only a transfer has (T2-06).</summary>
+    public static bool IsTransferKind(MovementKind kind) => kind is MovementKind.TransferDispatch or MovementKind.TransferReceipt;
+
+    /// <summary>Whether a movement of the kind may be under a transfer (K3): its own kinds, its picking and its way back to a shelf.</summary>
+    private static bool TakesTransfer(MovementKind kind) => IsTransferKind(kind) || kind is MovementKind.Pick or MovementKind.Unreserve;
 
     /// <summary>The areas whose balances are tied to a document (a reservation, an order, a transfer).</summary>
     public static bool HoldsDocuments(BinKind kind) => DocumentAreas.Contains(kind);
@@ -95,12 +118,14 @@ internal static class MovementRules
 
     /// <summary>
     /// Whether a movement of the kind may take goods out of shelves and Gelenler together, so the posting must hold the
-    /// allocation rows of its products (K9). Named are the kinds that never do: entries, and moves within the two. A kind
+    /// allocation rows of its products (K9). Named are the kinds that never do: entries, moves within the two, and a
+    /// transfer's goods once they were picked. A kind
     /// not named here, a later one included, takes the lock.
     /// </summary>
     public static bool MayLowerAvailable(MovementKind kind) =>
         kind is not (MovementKind.Receipt or MovementKind.OpeningBalance or MovementKind.GoodsReceipt or MovementKind.ReceiptRelease
             or MovementKind.SupplierReturn or MovementKind.RestoreFromDamaged or MovementKind.Unreserve
+            or MovementKind.TransferDispatch or MovementKind.TransferReceipt
             or MovementKind.Move or MovementKind.Correction or MovementKind.ConditionChange);
 
     /// <summary>
@@ -163,6 +188,13 @@ internal static class MovementRules
             return PostingFailure.Invalid("document", "Mal kabul hareketi bir mal kabul belgesine bağlı olmalı.");
         }
 
+        var underTransfer = IsTransferKind(request.Kind) || request.Document.Kind == DocumentKind.Transfer
+            || request.Lines.Any(l => l?.From?.Document.Kind == DocumentKind.Transfer || l?.To?.Document.Kind == DocumentKind.Transfer);
+        if (underTransfer && CheckTransfer(request) is { } transferFailure)
+        {
+            return transferFailure;
+        }
+
         for (var i = 0; i < request.Lines.Count; i++)
         {
             if (CheckLine(request.Kind, request.Lines[i], i) is { } failure)
@@ -174,6 +206,36 @@ internal static class MovementRules
             {
                 return receiptFailure;
             }
+
+            if (underTransfer && CheckTransferLine(request.Kind, request.Document, request.Lines[i], i) is { } lineFailure)
+            {
+                return lineFailure;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A transfer's goods move only in its own steps, in its name (T2-06, K3): no other kind touches them, a delivery least of
+    /// all, and a movement of them never goes without the transfer.
+    /// </summary>
+    private static PostingFailure? CheckTransfer(PostingRequest request) =>
+        !TakesTransfer(request.Kind) ? PostingFailure.Invalid("document", NotForTransferMessage)
+        : request.Document.Kind != DocumentKind.Transfer || request.Document.Id == Guid.Empty ? PostingFailure.Invalid("document", TransferRequiredMessage)
+        : null;
+
+    /// <summary>Every side of the line that lies in a document area carries the movement's own transfer.</summary>
+    private static PostingFailure? CheckTransferLine(MovementKind kind, DocumentRef transfer, PostingLine line, int index)
+    {
+        if (line.From is { } source && SourceKinds(kind).All(HoldsDocuments) && source.Document != transfer)
+        {
+            return PostingFailure.Invalid(PostingFailure.LineField(index, "from"), OwnTransferMessage, index);
+        }
+
+        if (line.To is { } target && TargetKinds(kind).All(HoldsDocuments) && target.Document != transfer)
+        {
+            return PostingFailure.Invalid(PostingFailure.LineField(index, "to"), OwnTransferMessage, index);
         }
 
         return null;

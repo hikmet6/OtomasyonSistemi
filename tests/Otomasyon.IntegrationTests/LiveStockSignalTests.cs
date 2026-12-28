@@ -47,6 +47,25 @@ public sealed class LiveStockSignalTests(LiveHubApiFactory factory) : IClassFixt
     }
 
     [Fact]
+    public async Task Goods_taken_over_by_transfer_tell_both_locations_and_the_vehicle_that_left_only_its_own()
+    {
+        var admin = await factory.AdministratorAsync();
+        var route = await TransferRoute.CreateAsync(factory, admin.Http);
+        var product = await route.Source.BearingAsync();
+        await route.PickedAsync(product.Id, 2, receive: true);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        var sent = await route.SentAsync(product.Id, 2);
+        var left = await listener.WaitForAsync(s => s.DocumentId == sent.MovementId);
+        var received = await route.ReceivedAsync(product.Id, 2);
+        var arrived = await listener.WaitForAsync(s => s.DocumentId == received.MovementId);
+
+        Assert.Equal((LiveTopic.Stock, LiveTopic.Stock), (left.Topic, arrived.Topic));
+        Assert.Equal([route.Source.Branch.Id], left.BranchIds);
+        Assert.Equal([route.Source.Branch.Id, route.Target.Branch.Id], arrived.BranchIds);
+    }
+
+    [Fact]
     public async Task A_posting_that_cuts_an_allocation_tells_the_order_screens_and_another_does_not()
     {
         var (world, admin) = await WorldAsync("A-01");

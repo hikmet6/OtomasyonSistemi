@@ -179,11 +179,14 @@ internal sealed class StockMovement : IAuditable
     public byte[]? RequestHash { get; set; }
 
     /// <summary>
-    /// The location the movement happened at (a posting is at one location). Written by the engine; the reports filter on
-    /// it through an index instead of working it out from the first line's bins (issue 15, review 15 I-2). Null only for a
-    /// movement without lines.
+    /// The location the movement happened at (a posting is at one location; the receipt of a transfer has a second,
+    /// <see cref="ToBranchId"/>, and this is the sender). Written by the engine; the reports filter on it through an index
+    /// instead of working it out from the first line's bins (issue 15, review 15 I-2). Null only for a movement without lines.
     /// </summary>
     public Guid? BranchId { get; set; }
+
+    /// <summary>The location a transfer's goods were taken over at (T2-06, K3); null for every other kind.</summary>
+    public Guid? ToBranchId { get; set; }
 
     /// <summary>The movement this one reverses; a movement is reversed at most once.</summary>
     public Guid? ReversesMovementId { get; set; }
