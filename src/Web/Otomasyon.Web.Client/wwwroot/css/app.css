@@ -658,6 +658,24 @@ code {
     white-space: nowrap;
 }
 
+/* The stops of a line (T2-05): "Bulunamadı" stands apart from "Topla", beside it on a phone and under it in the table, whose
+   last column stays narrow. */
+.pick-line-stops,
+.pick-line-stop {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px 12px;
+}
+
+@media (min-width: 600px) {
+    .pick-line-stops,
+    .pick-line-stop {
+        flex-direction: column;
+        flex-wrap: nowrap;
+    }
+}
+
 /* A button or a cross that has no other class of its own is still wide and high enough for a finger. */
 .touch-target {
     min-height: 44px;

@@ -1,5 +1,6 @@
 @* The lines of a pick list in shelf order (T2-04, K8, K21): what the list planned, what was really taken and from where, and,
-   when the suggested shelf no longer covers the rest, the places that do now ("Öneri değişti"). "Topla" fills the panel above. *@
+   when the suggested shelf no longer covers the rest, the places that do now ("Öneri değişti"). "Topla" fills the panel above.
+   "Bulunamadı" (T2-05) says that a shelf does not have the goods; "Gerçekleşen" then shows the mark and what the count made of it. *@
 <MudTable Items="Lines" Dense="true" T="PickListLineInfo" Breakpoint="Breakpoint.Sm" Class="@("mb-3 pick-lines" + (CanPick ? " pick-lines-open" : string.Empty))">
     <HeaderContent>
         <MudTh>Raf</MudTh>
@@ -21,11 +22,19 @@
                 @if (Changed(context))
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@PickingTexts.SuggestionChanged</MudChip>
-                    <div class="mud-text-secondary">Burada şimdi @SearchNames.Number(context.OnSuggested) var.</div>
+                    <div class="mud-text-secondary">Burada şimdi @SearchNames.Number(context.OnSuggested) var@(context.SuggestedCountPending ? "; sayım bekliyor" : string.Empty).</div>
                 }
-                @foreach (var place in context.Current)
+                else if (context is { SuggestedCountPending: true, Remaining: > 0 })
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@PickingTexts.CountPending</MudChip>
+                }
+                @foreach (var place in context.Current.Where(p => Changed(context) || p.BinId != context.SuggestedBinId))
                 {
                     <div>Şimdi: <b>@PickingTexts.PlaceName(place.BinCode)</b> · @SearchNames.Number(place.Take) @context.BaseUnitName@(place.ConditionId == context.ConditionId ? string.Empty : $" · {place.ConditionName}")</div>
+                }
+                @if (context is { SuggestedSetAside: true, Current.Count: 0, Remaining: > 0 })
+                {
+                    <div>Şimdi: <b>@PickingTexts.ChooseShelf</b></div>
                 }
             </div>
         </MudTd>
@@ -44,6 +53,20 @@
                         @PickingTexts.PlaceName(part.BinCode) @SearchNames.Number(part.Quantity)@(part.ConditionName == context.ConditionName ? string.Empty : $" · {part.ConditionName}") · @OperationTexts.Time(part.At) @part.ByName@(part.IsReversed ? " · geri alındı" : string.Empty)
                     </div>
                 }
+                @foreach (var miss in context.Misses)
+                {
+                    <div>
+                        @PickingTexts.MarkName(miss.IsShort) · @miss.BinCode · @OperationTexts.Time(miss.At) · @miss.ByName
+                        @if (PickingTexts.MarkOutcome(miss) is { } outcome)
+                        {
+                            <div class="doc-code">@outcome</div>
+                        }
+                    </div>
+                    @if (miss.IsTaskOpen && CanWithdraw)
+                    {
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target" Disabled="Disabled" aria-label="@($"{miss.BinCode} işaretini geri al")" OnClick="() => OnWithdraw.InvokeAsync(miss)">Geri al</MudButton>
+                    }
+                }
             </div>
         </MudTd>
         @if (CanPick)
@@ -51,11 +74,17 @@
             <MudTd>
                 @if (context.Remaining > 0)
                 {
-                    <div class="d-flex flex-wrap justify-end" style="gap: 8px">
+                    <div class="pick-line-stops">
                         @foreach (var stop in PickingScreen.StopsOf(context))
                         {
-                            @* One place: a plain button. Several: each names its shelf. *@
-                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="pick-line-action" Disabled="Disabled" OnClick="() => OnPick.InvokeAsync(stop)">@(stop.BinCode is { } code && context.Current.Count > 0 ? $"{PickingTexts.PlaceName(code)} · Topla" : "Topla")</MudButton>
+                            <div class="pick-line-stop">
+                                @* One place: a plain button. Several: each names its shelf. *@
+                                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="pick-line-action" Disabled="Disabled" OnClick="() => OnPick.InvokeAsync(stop)">@(stop.BinCode is { } code && context.Current.Count > 0 ? $"{PickingTexts.PlaceName(code)} · Topla" : "Topla")</MudButton>
+                                @if (PickingScreen.MayMark(stop))
+                                {
+                                    <MudButton Variant="Variant.Text" Class="pick-line-action" Disabled="Disabled" aria-label="@($"{stop.BinCode} rafında bulunamadı")" OnClick="() => OnMissing.InvokeAsync(stop)">@PickingTexts.NotFound</MudButton>
+                                }
+                            </div>
                         }
                     </div>
                 }
@@ -78,6 +107,18 @@
     /// <summary>"Topla" of a line, with the place it is taken from now.</summary>
     [Parameter]
     public EventCallback<PickStop> OnPick { get; set; }
+
+    /// <summary>The user may take a mark back, also on a closed list, while its shelf waits for the count.</summary>
+    [Parameter]
+    public bool CanWithdraw { get; set; }
+
+    /// <summary>"Bulunamadı" at one of the line's shelves.</summary>
+    [Parameter]
+    public EventCallback<PickStop> OnMissing { get; set; }
+
+    /// <summary>"Geri al" of a mark.</summary>
+    [Parameter]
+    public EventCallback<ShelfMissInfo> OnWithdraw { get; set; }
 
     private static bool Changed(PickListLineInfo line) => PickingScreen.StopsOf(line).Any(s => s.Changed);
 }

@@ -4,7 +4,8 @@
 @inject IPickingClient Picking
 
 @* The A4 pick list (T2-04, K21): what is left, shelf by shelf in the order one walks, from where the goods lie now, with an
-   empty box for what was taken. What is written in the boxes is entered on the list's screen with "Toplananları gir". *@
+   empty box for what was taken. What is written in the boxes is entered on the list's screen with "Toplananları gir"; a shelf
+   ticked "Yok" is then marked there with "Bulunamadı" (T2-05). *@
 <PageTitle>Toplama listesi @detail?.Header.Code</PageTitle>
 
 <A4Page BackHref="@($"/toplama/{Id}")" BackText="Listeye dön" Ready="detail is not null" Error="@error">
@@ -32,8 +33,8 @@
             <table>
                 <thead>
                     @* Repeats on every page of the paper, so a loose sheet still names its list (P-7). *@
-                    <tr class="a4-running"><th colspan="8">Toplama listesi @header.Code · @header.SourceCode</th></tr>
-                    <tr><th>Raf</th><th>İç kod</th><th>Ürün</th><th>Marka</th><th>Muhafaza</th><th>Lot</th><th>Adet</th><th>Toplanan</th></tr>
+                    <tr class="a4-running"><th colspan="9">Toplama listesi @header.Code · @header.SourceCode</th></tr>
+                    <tr><th>Raf</th><th>İç kod</th><th>Ürün</th><th>Marka</th><th>Muhafaza</th><th>Lot</th><th>Adet</th><th>Toplanan</th><th>Yok</th></tr>
                 </thead>
                 <tbody>
                     @foreach (var stop in walk)
@@ -47,6 +48,7 @@
                             <td>@stop.LotNo</td>
                             <td class="a4-number">@SearchNames.Number(stop.Quantity) @stop.Line.BaseUnitName</td>
                             <td class="a4-box"></td>
+                            <td class="a4-tick"></td>
                         </tr>
                     }
                 </tbody>

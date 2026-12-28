@@ -101,9 +101,12 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     /// <summary>The first button that says exactly <paramref name="text"/>, or the last (a form above a list has the first).</summary>
     public MudButton Button(string text, bool first = true)
     {
-        var said = Parts<MudButton>().Where(b => TextOf(b.ChildContent).Trim() == text).ToList();
+        var said = Buttons(text);
         return said.Count == 0 ? throw new InvalidOperationException($"No button says \"{text}\".") : first ? said[0] : said[^1];
     }
+
+    /// <summary>Every button that says exactly <paramref name="text"/>, in the order they were drawn.</summary>
+    public IReadOnlyList<MudButton> Buttons(string text) => [.. Parts<MudButton>().Where(b => TextOf(b.ChildContent).Trim() == text)];
 
     /// <summary>Taps the one row (a paper the page listens to) that names <paramref name="text"/>.</summary>
     public Task TapAsync(string text)

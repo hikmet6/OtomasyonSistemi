@@ -11,7 +11,8 @@
 
 @* A pick list (T2-04, K6, K8, K21). On a phone: read the shelf, read the product, the quantity comes ready, Topla. Without a
    camera "Topla" of a line (or "Sıradaki") fills the same panel. The paper's quantities are entered at once with
-   "Toplananları gir". A refusal leaves what was typed and reads the list again; every confirmation takes a new key. *@
+   "Toplananları gir". A refusal leaves what was typed and reads the list again; every confirmation takes a new key.
+   "Bulunamadı" (T2-05, K10) sends a shelf to the count list; it moves no stock and leaves what is typed for another line. *@
 <PageTitle>Toplama @detail?.Header.Code</PageTitle>
 
 <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/toplama" Class="mb-2">@PickingTexts.Title</MudButton>
@@ -125,10 +126,17 @@
             <OperationErrorBand Failure="failure" LineFields="lineFields" Requested="quantity" Unit="@current?.BaseUnitName" OnOverride="() => PickAsync(true)" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mt-2" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout"
                        Disabled="@(busy || bin is null || current is null || quantity is not > 0)" OnClick="() => PickAsync(false)">Topla</MudButton>
+            @if (current is { Remaining: > 0 } here && bin is { Kind: BinKind.Shelf } there && !PickingScreen.IsMarked(here, there.Id))
+            {
+                <div class="mt-4">
+                    <MudButton Variant="Variant.Text" Class="touch-target" Disabled="busy" aria-label="@($"{there.Code} rafında bulunamadı")" OnClick="MarkPanelAsync">@PickingTexts.NotFound</MudButton>
+                </div>
+            }
         </MudPaper>
     }
 
-    <PickListLines Lines="shown.Lines" CanPick="@(MayPick && !fromPaper)" Disabled="busy" OnPick="UseAsync" />
+    <PickListLines Lines="shown.Lines" CanPick="@(MayPick && !fromPaper)" Disabled="busy" OnPick="UseAsync"
+                   OnMissing="MarkStopAsync" CanWithdraw="shown.CanPick" OnWithdraw="WithdrawAsync" />
 }
 
 @code {
@@ -174,13 +182,24 @@
     /// </summary>
     private PickRequest? unanswered;
 
+    private readonly IdempotencyKeyHolder markKeys = new();
+
+    /// <summary>
+    /// The "Bulunamadı" whose answer was lost, as it was sent: said again of the same line and shelf it is this very mark, also
+    /// when the list has been read again meanwhile and names another batch. The list showing the mark is its answer too.
+    /// </summary>
+    private MarkMissingRequest? unansweredMark;
+
+    /// <summary>The question of "Bulunamadı" is open: a second tap asks nothing.</summary>
+    private bool asking;
+
     private bool MayPick => detail is { CanPick: true, Header.IsOpen: true };
 
     private static PickStop? Next(PickListDetail list) => PickingScreen.Walk(list.Lines) is { Count: > 0 } walk ? walk[0] : null;
 
-    // This list changed on any device, its order changed, or its products moved at its location.
+    // This list changed on any device, its order changed, its products moved at its location, or a shelf was marked or counted.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Picking, LiveTopic.Stock, LiveTopic.Reservations], s => PickingScreen.Concerns(s, Id, detail),
+        live = new LiveRefresher(Live, [LiveTopic.Picking, LiveTopic.Stock, LiveTopic.Reservations, LiveTopic.Counts], s => PickingScreen.Concerns(s, Id, detail),
             () => InvokeAsync(ReloadSilentlyAsync));
 
     public void Dispose() => live?.Dispose();
@@ -225,6 +244,11 @@
     private void Show(PickListDetail? value)
     {
         detail = value;
+        if (unansweredMark is { } lost && value?.Lines.FirstOrDefault(l => l.Id == lost.LineId) is { } its && PickingScreen.IsMarked(its, lost.BinId))
+        {
+            MarkAnswered();
+        }
+
         if (value is null || product is null)
         {
             return;
@@ -410,6 +434,95 @@
         }
 
         Written(written.List);
+    }
+
+    /// <summary>"Bulunamadı" of a line's own row.</summary>
+    private Task MarkStopAsync(PickStop stop) =>
+        stop is { BinId: { } binId, BinCode: { } code } ? MarkAsync(stop.Line, code, new MarkMissingRequest(null, stop.Line.Id, binId, stop.ConditionId, stop.BatchId)) : Task.CompletedTask;
+
+    /// <summary>"Bulunamadı" of the panel: its line at the shelf in its box.</summary>
+    private Task MarkPanelAsync() => current is { } line && bin is { } there
+        ? MarkAsync(line, there.Code, new MarkMissingRequest(null, line.Id, there.Id, goods?.ConditionId ?? line.ConditionId, PickingScreen.BatchOf(goods, tapped)))
+        : Task.CompletedTask;
+
+    /// <summary>
+    /// Bulunamadı (T2-05, K10): asked, then sent under a key of its own. The shelf leaves the panel's box when it was in it;
+    /// a product read and a quantity typed for another line stay.
+    /// </summary>
+    private async Task MarkAsync(PickListLineInfo line, string binCode, MarkMissingRequest mark)
+    {
+        if (busy || asking || detail is not { } shown)
+        {
+            return;
+        }
+
+        asking = true;
+        var confirmed = await Dialogs.ShowMessageBoxAsync(PickingTexts.NotFound, PickingTexts.NotFoundQuestion(binCode, line), yesText: PickingTexts.NotFound, cancelText: "Vazgeç");
+        asking = false;
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        if (unansweredMark is { } lost && (lost.LineId, lost.BinId) == (mark.LineId, mark.BinId))
+        {
+            mark = lost;
+        }
+
+        busy = true;
+        var result = await Picking.MarkMissingAsync(shown.Header.Id, mark with { IdempotencyKey = markKeys.KeyFor(mark) });
+        busy = false;
+        if (!result.Succeeded)
+        {
+            unansweredMark = result.NoAnswer ? mark : null;
+            Snackbar.Add(result.ErrorText, Severity.Warning);
+            await (result.NoAnswer ? Task.CompletedTask : ReloadSilentlyAsync());
+            return;
+        }
+
+        MarkAnswered();
+        Snackbar.Add($"{binCode} rafı sayım listesinde.", Severity.Success);
+
+        // A picking whose answer was lost keeps its shelf: it is repeated as it was sent.
+        if (bin?.Id == mark.BinId && unanswered is null)
+        {
+            (bin, failure) = (null, null);
+            AnotherShelf();
+            if (current?.Id == line.Id)
+            {
+                Reset();
+            }
+        }
+
+        Show(result.Value);
+    }
+
+    private void MarkAnswered()
+    {
+        unansweredMark = null;
+        markKeys.Succeeded();
+    }
+
+    /// <summary>"Geri al" of a mark: written again it changes nothing, so a lost answer needs no key.</summary>
+    private async Task WithdrawAsync(ShelfMissInfo miss)
+    {
+        if (busy || detail is not { } shown)
+        {
+            return;
+        }
+
+        busy = true;
+        var result = await Picking.WithdrawMissAsync(shown.Header.Id, miss.Id);
+        busy = false;
+        if (result.Succeeded)
+        {
+            Show(result.Value);
+            Snackbar.Add($"{miss.BinCode}: işaret geri alındı.", Severity.Success);
+            return;
+        }
+
+        Snackbar.Add(result.ErrorText, Severity.Warning);
+        await (result.NoAnswer ? Task.CompletedTask : ReloadSilentlyAsync());
     }
 
     private void PickedFromPaper(PickResult written)

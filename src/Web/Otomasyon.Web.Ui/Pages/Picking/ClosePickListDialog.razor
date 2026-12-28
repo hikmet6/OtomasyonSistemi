@@ -1,6 +1,7 @@
 @inject IPickingClient Picking
 
-@* Listeyi kapat (T2-04, K10): with a reason; what was picked stays in Gidecekler, the rest stays on the shelves, allocated. *@
+@* Listeyi kapat (T2-04, K10): with a reason; what was picked stays in Gidecekler, the rest stays on the shelves, allocated.
+   A list with a "Bulunamadı" comes with that as its reason (T2-05, K4). *@
 <MudDialog>
     <DialogContent>
         <MudText Typo="Typo.body2" Class="mb-2">
@@ -29,6 +30,8 @@
     private string? reason;
     private ApiResult? failure;
     private bool busy;
+
+    protected override void OnInitialized() => reason = List.Lines.Any(l => l.Misses.Count > 0) ? PickingTexts.NotFound : null;
 
     private async Task SendAsync()
     {

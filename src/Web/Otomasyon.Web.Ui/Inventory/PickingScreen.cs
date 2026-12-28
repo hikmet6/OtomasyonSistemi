@@ -69,16 +69,23 @@ public static class PickingScreen
     /// <summary>
     /// Whether a live signal concerns an open list's screen (K23). A picking signal names the list, or its order when the order
     /// was cancelled or a movement of it undone. Stock and the orders' changes count when they touch one of the list's
-    /// products at its location, or its order.
+    /// products at its location, or its order. A count may have closed the task of a shelf that a line was not sent to (T2-05,
+    /// K13), and its signal names no list, so every one counts.
     /// </summary>
     public static bool Concerns(LiveSignal signal, Guid listId, PickListDetail? shown)
     {
         var order = shown is not null && signal.DocumentId == shown.Header.SourceDocument.Id;
-        return signal.Topic == LiveTopic.Picking
+        return signal.Topic == LiveTopic.Counts || (signal.Topic == LiveTopic.Picking
             ? signal.Wide || signal.DocumentId is null || signal.DocumentId == listId || order
             : shown is not null
-                && (order || (LiveMatch.Concerns(signal, shown.Header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId))));
+                && (order || (LiveMatch.Concerns(signal, shown.Header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId)))));
     }
+
+    /// <summary>Whether "Bulunamadı" can be said of a stop (T2-05, K9): only a shelf is counted, not Gelenler.</summary>
+    public static bool MayMark(PickStop stop) => stop is { BinId: not null, BinCode: not null and not BinAreas.IncomingCode };
+
+    /// <summary>The line's goods were said to be missing at this shelf, which still waits for its count.</summary>
+    public static bool IsMarked(PickListLineInfo line, Guid binId) => line.Misses.Any(m => m.IsTaskOpen && m.BinId == binId);
 
     /// <summary>
     /// Where what is left of a line is taken from now (K8): its suggested shelf while that covers it, else the places the API

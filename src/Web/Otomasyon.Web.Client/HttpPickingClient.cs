@@ -26,4 +26,10 @@ internal sealed class HttpPickingClient(HttpClient http) : IPickingClient
 
     public Task<ApiResult<PickListDetail>> CloseAsync(Guid id, ClosePickListRequest request) =>
         api.SendAsync<PickListDetail>(HttpMethod.Post, $"api/picking/{id}/close", request);
+
+    public Task<ApiResult<PickListDetail>> MarkMissingAsync(Guid id, MarkMissingRequest request) =>
+        api.SendAsync<PickListDetail>(HttpMethod.Post, $"api/picking/{id}/misses", request);
+
+    public Task<ApiResult<PickListDetail>> WithdrawMissAsync(Guid id, Guid missId) =>
+        api.SendAsync<PickListDetail>(HttpMethod.Post, $"api/picking/{id}/misses/{missId}/withdraw", new { });
 }

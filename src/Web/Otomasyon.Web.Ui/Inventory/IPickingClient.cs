@@ -1,5 +1,6 @@
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.Web.Ui.Inventory;
 
@@ -39,6 +40,12 @@ public static class PickingTexts
     /// <summary>A line whose suggested shelf no longer covers what is left (K8).</summary>
     public const string SuggestionChanged = "Öneri değişti";
 
+    /// <summary>The suggested shelf is still the place, though another line's goods were not found there (T2-05, K8).</summary>
+    public const string CountPending = "Sayım bekliyor";
+
+    /// <summary>"Bulunamadı" (T2-05): the button, the mark, and the reason a list with one is closed with.</summary>
+    public const string NotFound = "Bulunamadı";
+
     /// <summary>A line no shelf was found for (K4).</summary>
     public const string ChooseShelf = "Raf seçin";
     public const string ChooseCondition = "Muhafazayı seçin.";
@@ -52,6 +59,22 @@ public static class PickingTexts
         null => ChooseShelf,
         BinAreas.IncomingCode => BinNames.KindOf(BinKind.Incoming),
         _ => binCode,
+    };
+
+    /// <summary>What "Bulunamadı" asks before it is written.</summary>
+    public static string NotFoundQuestion(string binCode, PickListLineInfo line) =>
+        $"{binCode} rafında {line.Designation} bulunamadı mı? Kalan {SearchNames.Number(line.Remaining)} {line.BaseUnitName}. Raf sayım listesine girer; stok değişmez.";
+
+    /// <summary>A mark as its line shows it: "Eksik" when some of the goods had been taken from the shelf.</summary>
+    public static string MarkName(bool isShort) => isShort ? "Eksik" : NotFound;
+
+    /// <summary>What became of a mark's shelf; null while it waits for its count.</summary>
+    public static string? MarkOutcome(ShelfMissInfo miss) => miss switch
+    {
+        { IsTaskOpen: true } => null,
+        { CloseKind: CountTaskCloseKind.BinClosed } => "raf kapatıldı",
+        { CountCode: { } code } => $"sayıldı ({code})",
+        _ => "sayıldı",
     };
 
     /// <summary>What a list that has just closed says.</summary>
@@ -80,4 +103,10 @@ public interface IPickingClient
     Task<ApiResult<PickResult>> PickAsync(Guid id, PickRequest request);
 
     Task<ApiResult<PickListDetail>> CloseAsync(Guid id, ClosePickListRequest request);
+
+    /// <summary>"Bulunamadı" (T2-05): the goods of a line are not on a shelf; the shelf asks for a count.</summary>
+    Task<ApiResult<PickListDetail>> MarkMissingAsync(Guid id, MarkMissingRequest request);
+
+    /// <summary>"Geri al" of a mark while its shelf waits for the count; again after a lost answer it changes nothing.</summary>
+    Task<ApiResult<PickListDetail>> WithdrawMissAsync(Guid id, Guid missId);
 }
