@@ -114,6 +114,10 @@
                 {
                     <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Bu satır toplandı.</MudAlert>
                 }
+                @if (chosen.Remaining > 0 && bin is { } box && PickingScreen.IsMarked(chosen, box.Id))
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@PickingTexts.MarkedHere</MudAlert>
+                }
                 @if (bin is not null)
                 {
                     <BinRowPicker @ref="shelf" @key="(bin.Id, chosen.Id, shelfTurn)" Bin="bin" ProductId="chosen.ProductId" Value="goods" ValueChanged="GoodsShown" OnTapped="TappedAsync" Lookups="lookups"
@@ -182,13 +186,18 @@
     /// </summary>
     private PickRequest? unanswered;
 
-    private readonly IdempotencyKeyHolder markKeys = new();
+    /// <summary>A "Bulunamadı" as the worker confirmed it, with its key; <see cref="Before"/> are the marks its line had then.</summary>
+    private sealed record ShelfMark(MarkMissingRequest Request, string BinCode, IReadOnlyList<Guid> Before);
 
     /// <summary>
-    /// The "Bulunamadı" whose answer was lost, as it was sent: said again of the same line and shelf it is this very mark, also
-    /// when the list has been read again meanwhile and names another batch. The list showing the mark is its answer too.
+    /// The "Bulunamadı" whose answer was lost. It may have been written and have sent the line to another shelf, so the next
+    /// "Bulunamadı" of the line repeats this one, whatever shelf the line names by then (B-3); "Vazgeç" or a mark of another
+    /// line drops it. The list showing the mark is its answer too.
     /// </summary>
-    private MarkMissingRequest? unansweredMark;
+    private ShelfMark? lostMark;
+
+    /// <summary>What was said of the lost mark; it goes when the mark is answered after all.</summary>
+    private Snackbar? lostNotice;
 
     /// <summary>The question of "Bulunamadı" is open: a second tap asks nothing.</summary>
     private bool asking;
@@ -215,6 +224,7 @@
         lookups = StockLookups.Empty with { Conditions = (conditions.Value ?? []).ToDictionary(c => c.Id) };
         var result = await Picking.GetAsync(Id);
         Reset();
+        TakeLostMark();
         Show(result.Value);
         error = result.Succeeded ? null : result.ErrorText;
     }
@@ -244,11 +254,7 @@
     private void Show(PickListDetail? value)
     {
         detail = value;
-        if (unansweredMark is { } lost && value?.Lines.FirstOrDefault(l => l.Id == lost.LineId) is { } its && PickingScreen.IsMarked(its, lost.BinId))
-        {
-            MarkAnswered();
-        }
-
+        SettleLostMark();
         if (value is null || product is null)
         {
             return;
@@ -446,62 +452,135 @@
         : Task.CompletedTask;
 
     /// <summary>
-    /// Bulunamadı (T2-05, K10): asked, then sent under a key of its own. The shelf leaves the panel's box when it was in it;
-    /// a product read and a quantity typed for another line stay.
+    /// Bulunamadı (T2-05, K10): asked, then sent under a key of its own; a lost one of the line is asked for again and sent as
+    /// it was. A quantity typed for this very line and shelf comes first: it was found, or it is a mistake (P-1).
     /// </summary>
-    private async Task MarkAsync(PickListLineInfo line, string binCode, MarkMissingRequest mark)
+    private async Task MarkAsync(PickListLineInfo line, string binCode, MarkMissingRequest request)
     {
         if (busy || asking || detail is not { } shown)
         {
             return;
         }
 
+        var kept = lostMark?.Request.LineId == line.Id ? lostMark : null;
+        var mark = kept ?? new ShelfMark(request with { IdempotencyKey = Guid.NewGuid().ToString("N") }, binCode, [.. line.Misses.Select(m => m.Id)]);
+        if (TypedFor(mark))
+        {
+            Snackbar.Add(PickingTexts.TakeFirst(quantity!.Value, product?.Units.FirstOrDefault(u => u.UnitId == unitId)?.Name ?? line.BaseUnitName), Severity.Warning);
+            return;
+        }
+
         asking = true;
-        var confirmed = await Dialogs.ShowMessageBoxAsync(PickingTexts.NotFound, PickingTexts.NotFoundQuestion(binCode, line), yesText: PickingTexts.NotFound, cancelText: "Vazgeç");
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            PickingTexts.NotFound,
+            kept is null ? PickingTexts.NotFoundQuestion(binCode, line) : PickingTexts.RepeatQuestion(kept.BinCode, line),
+            yesText: kept is null ? PickingTexts.NotFound : "Yeniden gönder",
+            cancelText: "Vazgeç");
         asking = false;
+        if (kept is not null && lostMark != kept)
+        {
+            return; // the list confirmed it while the question was open
+        }
+
         if (confirmed != true)
         {
+            if (kept is not null)
+            {
+                TakeLostMark();
+            }
+
             return;
         }
 
-        if (unansweredMark is { } lost && (lost.LineId, lost.BinId) == (mark.LineId, mark.BinId))
+        TakeLostMark();
+        busy = true;
+        var result = await Picking.MarkMissingAsync(shown.Header.Id, mark.Request);
+        busy = false;
+        if (result.NoAnswer)
         {
-            mark = lost;
+            // The live read may have brought the mark before its own answer failed.
+            lostMark = mark;
+            if (!SettleLostMark())
+            {
+                lostNotice = Snackbar.Add(result.ErrorText, Severity.Warning);
+            }
+
+            return;
         }
 
-        busy = true;
-        var result = await Picking.MarkMissingAsync(shown.Header.Id, mark with { IdempotencyKey = markKeys.KeyFor(mark) });
-        busy = false;
         if (!result.Succeeded)
         {
-            unansweredMark = result.NoAnswer ? mark : null;
             Snackbar.Add(result.ErrorText, Severity.Warning);
-            await (result.NoAnswer ? Task.CompletedTask : ReloadSilentlyAsync());
+            await ReloadSilentlyAsync();
             return;
         }
 
-        MarkAnswered();
-        Snackbar.Add($"{binCode} rafı sayım listesinde.", Severity.Success);
-
-        // A picking whose answer was lost keeps its shelf: it is repeated as it was sent.
-        if (bin?.Id == mark.BinId && unanswered is null)
+        if (Stands(mark, result.Value))
         {
-            (bin, failure) = (null, null);
-            AnotherShelf();
-            if (current?.Id == line.Id)
-            {
-                Reset();
-            }
+            MarkDone(mark);
+        }
+        else
+        {
+            // The server found its own mark, but it was taken back or its shelf was counted meanwhile (P-3).
+            var closed = result.Value!.Lines.FirstOrDefault(l => l.Id == mark.Request.LineId)?.Misses
+                .LastOrDefault(m => m.BinId == mark.Request.BinId && !mark.Before.Contains(m.Id));
+            Snackbar.Add(PickingTexts.MarkGone(mark.BinCode, closed), Severity.Warning);
         }
 
         Show(result.Value);
     }
 
-    private void MarkAnswered()
+    private static bool Stands(ShelfMark mark, PickListDetail? list) =>
+        list?.Lines.FirstOrDefault(l => l.Id == mark.Request.LineId) is { } line && PickingScreen.IsMarked(line, mark.Request.BinId);
+
+    /// <summary>The lost mark is given up, or on its way again; what was said of it goes.</summary>
+    private void TakeLostMark()
     {
-        unansweredMark = null;
-        markKeys.Succeeded();
+        if (lostNotice is not null)
+        {
+            Snackbar.Remove(lostNotice);
+        }
+
+        (lostMark, lostNotice) = (null, null);
     }
+
+    /// <summary>A lost mark that the list shows was written: it ends as if its answer had come.</summary>
+    private bool SettleLostMark()
+    {
+        if (lostMark is not { } lost || !Stands(lost, detail))
+        {
+            return false;
+        }
+
+        TakeLostMark();
+        MarkDone(lost);
+        return true;
+    }
+
+    /// <summary>
+    /// A mark is written: the shelf leaves the panel's box when it was in it, with the line when it was this one; a product
+    /// read and a quantity typed for another line stay. A picking on its way, or whose answer was lost, keeps its shelf, for it
+    /// is repeated as it was sent; so does a quantity typed for the marked line since the mark was sent.
+    /// </summary>
+    private void MarkDone(ShelfMark mark)
+    {
+        Snackbar.Add(PickingTexts.MarkDone(mark.BinCode), Severity.Success);
+        if (bin?.Id != mark.Request.BinId || busy || unanswered is not null || TypedFor(mark))
+        {
+            return;
+        }
+
+        (bin, failure) = (null, null);
+        AnotherShelf();
+        if (current?.Id == mark.Request.LineId)
+        {
+            Reset();
+        }
+    }
+
+    /// <summary>The worker typed a quantity for the mark's own line at its shelf; one that only came ready does not count.</summary>
+    private bool TypedFor(ShelfMark mark) =>
+        typed && quantity is > 0 && current?.Id == mark.Request.LineId && bin?.Id == mark.Request.BinId;
 
     /// <summary>"Geri al" of a mark: written again it changes nothing, so a lost answer needs no key.</summary>
     private async Task WithdrawAsync(ShelfMissInfo miss)

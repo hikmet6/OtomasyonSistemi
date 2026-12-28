@@ -454,6 +454,232 @@ public sealed class PickingFormTests
         Assert.NotEqual(shop.Marks[1].IdempotencyKey, shop.Marks[2].IdempotencyKey); // marked anew, not repeated
     }
 
+    /// <summary>
+    /// The browser check of T2-05 (B-3): the server wrote the mark, the answer was lost, and the live read had already sent the
+    /// line to another shelf. The list shows the mark, so it succeeded; the next tap asks about the other shelf as a new mark.
+    /// </summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    [InlineData(502, true)]
+    [InlineData(502, false)]
+    public async Task A_lost_mark_the_list_shows_is_a_success_whichever_came_first(int? status, bool readFirst)
+    {
+        var failed = await LostAsync(status);
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.Screen.ClickAsync("Topla", first: false); // the panel is on the marked shelf
+        shop.MarkAnswer = _ => failed;
+        var gate = new TaskCompletionSource();
+        shop.Gate = gate.Task;
+        var marking = shop.MarkAsync();
+        var written = Shop.MovedTo(Other, Shop.Marked(shop.Line));
+        if (readFirst)
+        {
+            shop.Line = written;
+            await shop.SignalAsync(() => shop.Shown!.Lines[0].Misses.Count == 1);
+        }
+
+        gate.SetResult();
+        await marking;
+        if (!readFirst)
+        {
+            Assert.Equal([failed.ErrorText], shop.Said);
+            shop.Line = written;
+            await shop.SignalAsync(() => shop.Shown!.Lines[0].Misses.Count == 1);
+        }
+
+        Assert.Equal(["AA01 rafı sayım listesinde."], shop.Said); // the failure is gone
+        Assert.Null(shop.Screen.Parts<BinPicker>().Single().Value); // and the panel no longer offers the shelf (P-2)
+        Assert.Empty(shop.Screen.Parts<QuantityField>());
+        Assert.Single(shop.Marks);
+
+        shop.MarkAnswer = null;
+        await shop.MarkAsync();
+        Assert.Contains("AC05 rafında", shop.Questions[1], StringComparison.Ordinal);
+        Assert.Equal(Other.Id, shop.Marks[1].BinId);
+        Assert.NotEqual(shop.Marks[0].IdempotencyKey, shop.Marks[1].IdempotencyKey);
+    }
+
+    /// <summary>
+    /// The list says nothing of the lost mark but names another shelf for the line: a tap sends what the worker confirmed, never
+    /// the other shelf, until it is answered, given up or another line is marked (B-3).
+    /// </summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    [InlineData(502, true)]
+    [InlineData(502, false)]
+    public async Task A_lost_mark_is_sent_again_as_confirmed_though_the_line_goes_elsewhere_now(int? status, bool readFirst)
+    {
+        var failed = await LostAsync(status);
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        shop.MarkAnswer = _ => failed;
+        var gate = new TaskCompletionSource();
+        shop.Gate = gate.Task;
+        var marking = shop.MarkAsync();
+        var elsewhere = Shop.MovedTo(Other, shop.Line);
+        if (readFirst)
+        {
+            shop.Line = elsewhere;
+            await shop.SignalAsync(() => shop.Shown!.Lines[0].Current.Count == 1);
+        }
+
+        gate.SetResult();
+        await marking;
+        if (!readFirst)
+        {
+            shop.Line = elsewhere;
+            await shop.SignalAsync(() => shop.Shown!.Lines[0].Current.Count == 1);
+        }
+
+        Assert.Equal([failed.ErrorText], shop.Said);
+        await shop.MarkAsync(); // lost again
+        shop.MarkAnswer = null;
+        await shop.MarkAsync();
+
+        Assert.All(shop.Questions.Skip(1), q => Assert.Contains("AA01", q, StringComparison.Ordinal));
+        Assert.All(shop.Questions, q => Assert.DoesNotContain("AC05", q, StringComparison.Ordinal));
+        Assert.Equal((3, Listed.Id), (shop.Marks.Count, shop.Marks[0].BinId));
+        Assert.Single(shop.Marks.Distinct());
+        Assert.Equal(["AA01 rafı sayım listesinde."], shop.Said);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_lost_mark_is_forgotten_when_it_is_given_up_or_another_line_is_marked(bool givenUp)
+    {
+        await using var shop = new Shop { Above = Shop.LineOn(Listed) };
+        await shop.OpenAsync();
+        shop.MarkAnswer = _ => new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
+        await shop.MarkAsync();
+        shop.Line = Shop.MovedTo(Other, shop.Line);
+        await shop.SignalAsync(() => shop.Shown!.Lines[^1].Current.Count == 1);
+        shop.MarkAnswer = null;
+        shop.Says = givenUp ? null : true;
+        await shop.MarkAsync(aboveLine: !givenUp);
+        shop.Says = true;
+        await shop.MarkAsync();
+
+        Assert.Contains("AC05 rafında 6205 bulunamadı mı?", shop.Questions[^1], StringComparison.Ordinal);
+        Assert.Equal((shop.Line.Id, Other.Id), (shop.Marks[^1].LineId, shop.Marks[^1].BinId));
+        Assert.Equal(givenUp ? 2 : 3, shop.Marks.Count);
+    }
+
+    /// <summary>
+    /// What was found and typed but not taken yet would be lost with the mark, and the mark would say that nothing was there
+    /// (P-1). A quantity that only came ready says nothing, and neither does an emptied box.
+    /// </summary>
+    [Fact]
+    public async Task A_quantity_typed_for_the_same_line_and_shelf_is_taken_first()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.Screen.ClickAsync("Topla", first: false);
+        await shop.Screen.TypeAsync("Miktar", "2");
+
+        await shop.MarkAsync();
+        await shop.Screen.ClickAsync("Bulunamadı"); // the panel's own
+
+        Assert.Empty(shop.Questions);
+        Assert.Empty(shop.Marks);
+        Assert.All(shop.Said, s => Assert.Equal("Kutuda 2 Adet yazılı. Aldıysanız önce Topla'ya basın; almadıysanız kutuyu temizleyin.", s));
+        Assert.NotEmpty(shop.Said);
+        Assert.Equal((2m, Listed.Id), (shop.Quantity, shop.Screen.Parts<BinPicker>().Single().Value?.Id));
+
+        await shop.Screen.TypeAsync("Miktar", "");
+        await shop.MarkAsync();
+        Assert.Single(shop.Marks);
+    }
+
+    /// <summary>Another device marked the line's shelf while a quantity is typed: nothing is thrown away, and it is said (P-2).</summary>
+    [Fact]
+    public async Task Another_devices_mark_of_the_panels_shelf_is_said_and_keeps_what_is_typed()
+    {
+        const string note = "Bu raf bu satır için Bulunamadı işaretli; sayım bekliyor.";
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.Screen.ClickAsync("Topla", first: false);
+        await shop.Screen.TypeAsync("Miktar", "3");
+        Assert.DoesNotContain(note, await shop.HtmlAsync(), StringComparison.Ordinal);
+
+        shop.Line = Shop.MovedTo(Other, Shop.Marked(shop.Line));
+        await shop.SignalAsync(() => shop.Shown!.Lines[0].Misses.Count == 1);
+
+        Assert.Contains(note, await shop.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Equal((3m, Listed.Id), (shop.Quantity, shop.Screen.Parts<BinPicker>().Single().Value?.Id));
+        Assert.Empty(shop.Said);
+    }
+
+    /// <summary>The live read that confirms a lost mark leaves a picking that may have been written, and a quantity typed since, alone (P-2).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_lost_mark_that_is_confirmed_leaves_a_picking_under_way(bool sent)
+    {
+        await using var shop = new Shop { Above = Shop.LineOn(Listed) };
+        await shop.OpenAsync();
+        shop.MarkAnswer = _ => new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
+        await shop.MarkAsync(aboveLine: !sent);
+        await shop.Screen.ClickAsync("Topla", first: false);
+        await shop.Screen.TypeAsync("Miktar", "3");
+        if (sent)
+        {
+            shop.Answer = _ => Refused("Sunucuya ulaşılamadı.") with { NoAnswer = true };
+            await shop.PickAsync();
+        }
+
+        (shop.Above, shop.Line) = sent ? (shop.Above, Shop.Marked(shop.Line)) : (Shop.Marked(shop.Above!), shop.Line);
+        await shop.SignalAsync(() => shop.Shown!.Lines.Any(l => l.Misses.Count == 1));
+
+        Assert.Equal(3m, shop.Quantity);
+        Assert.Equal(sent ? Listed.Id : null, shop.Screen.Parts<BinPicker>().Single().Value?.Id);
+        if (sent)
+        {
+            shop.Answer = null;
+            await shop.PickAsync();
+            Assert.Equal(shop.Sent[0], shop.Sent[1] with { Lines = shop.Sent[0].Lines });
+            Assert.Equal(shop.Taken(0), shop.Taken(1));
+        }
+    }
+
+    /// <summary>The repeated mark was found by the server, but it stands no more (P-3): that is said, and the next one is a new mark.</summary>
+    [Theory]
+    [InlineData(false, "AA01: işaret geri alınmış. Mal hâlâ yoksa yeniden işaretleyin.")]
+    [InlineData(true, "AA01: işaret artık açık değil, sayıldı (SAY-000012). Mal hâlâ yoksa yeniden işaretleyin.")]
+    public async Task A_repeated_mark_that_stands_no_more_is_not_called_a_success(bool counted, string said)
+    {
+        await using var shop = new Shop();
+        var older = Shop.Marked(shop.Line).Misses[0] with { IsTaskOpen = false, CloseKind = CountTaskCloseKind.Counted, CountCode = "SAY-000001" };
+        shop.Line = shop.Line with { Misses = [older] };
+        await shop.OpenAsync();
+        shop.MarkAnswer = _ => new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
+        await shop.MarkAsync();
+        shop.MarkAnswer = null;
+        shop.Written = line => line with { Misses = counted ? [older, older with { Id = Guid.NewGuid(), CountCode = "SAY-000012" }] : [older] };
+        await shop.MarkAsync();
+
+        Assert.Equal([said], shop.Said);
+        Assert.Equal(shop.Marks[0], shop.Marks[1]);
+        shop.Written = Shop.Marked;
+        await shop.MarkAsync();
+        Assert.NotEqual(shop.Marks[1].IdempotencyKey, shop.Marks[2].IdempotencyKey);
+        Assert.Equal("AA01 rafı sayım listesinde.", shop.Said[^1]);
+    }
+
+    /// <summary>A count that closes a shelf's task is told by the counts alone; the open list follows it (P-5).</summary>
+    [Fact]
+    public async Task The_open_list_follows_a_signal_of_the_counts()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        shop.Line = shop.Line with { Remaining = 3 };
+
+        await shop.SignalAsync(() => shop.Shown!.Lines[0].Remaining == 3, new LiveSignal(LiveTopic.Counts, [], [], [], Guid.NewGuid()));
+    }
+
     /// <summary>The mark had arrived: the list read again shows it, and what is marked after its withdrawal is another mark.</summary>
     [Fact]
     public async Task A_lost_mark_that_the_list_shows_is_done()
@@ -509,6 +735,11 @@ public sealed class PickingFormTests
     }
 
     private static Refusal Refused(string text) => new(text);
+
+    /// <summary>A cut connection, or a gateway that answered for the server.</summary>
+    private static async Task<ApiResult> LostAsync(int? status) => status is { } code
+        ? await ApiHttpTests.AnsweredAsync((HttpStatusCode)code, string.Empty)
+        : new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
 
     private sealed record Refusal(string Text)
     {
@@ -581,7 +812,13 @@ public sealed class PickingFormTests
         public List<string> Questions { get; } = [];
 
         /// <summary>What the user answers to a question: null is "Vazgeç".</summary>
-        public bool? Says { get; init; } = true;
+        public bool? Says { get; set; } = true;
+
+        /// <summary>What the page has said and still shows below, the oldest first.</summary>
+        public IReadOnlyList<string> Said => [.. Screen.Service<ISnackbar>().ShownSnackbars.Select(s => s.Message!)];
+
+        /// <summary>What a written mark makes of its line.</summary>
+        public Func<PickListLineInfo, PickListLineInfo> Written { get; set; } = Marked;
 
         /// <summary>What the list's shelf holds of the product.</summary>
         public IReadOnlyList<BinContentRow> Rows { get; set; }
@@ -639,6 +876,13 @@ public sealed class PickingFormTests
             SuggestedSetAside = true,
         };
 
+        /// <summary>The line as the server sends it to another shelf for all that is left.</summary>
+        public static PickListLineInfo MovedTo(BinInfo bin, PickListLineInfo line) => line with
+        {
+            OnSuggested = 0,
+            Current = [new PickPlace(bin.Id, bin.Code, Guid.NewGuid(), new DateOnly(2026, 11, 6), null, Boxed, "Kutulu", line.Remaining, 9)],
+        };
+
         /// <summary>"Bulunamadı" of the line's own row (the last), or of the line above it.</summary>
         public Task MarkAsync(bool aboveLine = false)
         {
@@ -665,7 +909,7 @@ public sealed class PickingFormTests
                     return ApiResult<PickListDetail>.Failed(refused);
                 }
 
-                (Above, Line) = (Above?.Id == mark.LineId ? Marked(Above) : Above, Line.Id == mark.LineId ? Marked(Line) : Line);
+                (Above, Line) = (Above?.Id == mark.LineId ? Written(Above) : Above, Line.Id == mark.LineId ? Written(Line) : Line);
                 return ApiResult<PickListDetail>.Success(List());
             }
 
@@ -699,9 +943,9 @@ public sealed class PickingFormTests
         public Task TapAsync(BinContentRow row) => Screen.TapAsync(OperationTexts.Date(row.ReceiptDate));
 
         /// <summary>Another device changed the stock; waits until the screen has followed.</summary>
-        public async Task SignalAsync(Func<bool> followed)
+        public async Task SignalAsync(Func<bool> followed, LiveSignal? signal = null)
         {
-            live.Send(new LiveSignal(LiveTopic.Stock, [Product], [], [Branch], Guid.NewGuid()));
+            live.Send(signal ?? new LiveSignal(LiveTopic.Stock, [Product], [], [Branch], Guid.NewGuid()));
             for (var i = 0; i < 100 && !await SeenAsync(); i++)
             {
                 await Task.Delay(50);

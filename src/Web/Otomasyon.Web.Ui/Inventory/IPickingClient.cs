@@ -65,6 +65,23 @@ public static class PickingTexts
     public static string NotFoundQuestion(string binCode, PickListLineInfo line) =>
         $"{binCode} rafında {line.Designation} bulunamadı mı? Kalan {SearchNames.Number(line.Remaining)} {line.BaseUnitName}. Raf sayım listesine girer; stok değişmez.";
 
+    /// <summary>What "Bulunamadı" asks when the answer of the line's last one was lost: the very same mark goes again.</summary>
+    public static string RepeatQuestion(string binCode, PickListLineInfo line) =>
+        $"{binCode} rafında {line.Designation} için gönderdiğiniz Bulunamadı yanıtsız kaldı. Aynı işaret yeniden gönderilsin mi?";
+
+    public static string MarkDone(string binCode) => $"{binCode} rafı sayım listesinde.";
+
+    /// <summary>A mark the server had, but that stands no more; <paramref name="closed"/> when its shelf's task closed.</summary>
+    public static string MarkGone(string binCode, ShelfMissInfo? closed) =>
+        $"{binCode}: işaret {(closed is null ? "geri alınmış" : $"artık açık değil, {MarkOutcome(closed)}")}. Mal hâlâ yoksa yeniden işaretleyin.";
+
+    /// <summary>A quantity typed for the line and shelf that are said to be empty: found and not taken yet, or nothing at all.</summary>
+    public static string TakeFirst(decimal quantity, string unit) =>
+        $"Kutuda {SearchNames.Number(quantity)} {unit} yazılı. Aldıysanız önce Topla'ya basın; almadıysanız kutuyu temizleyin.";
+
+    /// <summary>The panel stands at a shelf its line was marked at, by another device or before.</summary>
+    public const string MarkedHere = "Bu raf bu satır için Bulunamadı işaretli; sayım bekliyor.";
+
     /// <summary>A mark as its line shows it: "Eksik" when some of the goods had been taken from the shelf.</summary>
     public static string MarkName(bool isShort) => ShelfMissTexts.Name(isShort);
 
