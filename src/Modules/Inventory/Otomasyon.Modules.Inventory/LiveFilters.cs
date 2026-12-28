@@ -106,6 +106,20 @@ internal static partial class LiveFilters
             return result;
         });
 
+    /// <summary>A shelf that is inactive after the write has no count task any more (T2-05, K6): Counts, with its location.</summary>
+    public static TBuilder PublishesClosedShelf<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.AddEndpointFilter(async (context, next) =>
+        {
+            var result = await next(context);
+            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: BinInfo { IsActive: false } bin })
+            {
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Counts, [], [], [bin.BranchId]));
+            }
+
+            return result;
+        });
+
     private static Guid? DocumentOf(HttpContext http, object? result) =>
         http.Request.RouteValues.TryGetValue("id", out var id) && Guid.TryParse(id?.ToString(), out var routed) ? routed
         : result switch

@@ -22,7 +22,7 @@ internal static class BinEndpoints
         api.MapPost("/branches/{branchId:guid}/bins", CreateAsync).RequireAuthorization(manage);
         api.MapPost("/branches/{branchId:guid}/bins/batch", BatchAsync).RequireAuthorization(manage);
         api.MapGet("/bins/{id:guid}", GetAsync).RequireAuthorization(view);
-        api.MapPut("/bins/{id:guid}", UpdateAsync).RequireAuthorization(manage);
+        api.MapPut("/bins/{id:guid}", UpdateAsync).RequireAuthorization(manage).PublishesClosedShelf();
         api.MapDelete("/bins/{id:guid}", DeleteAsync).RequireAuthorization(manage);
     }
 

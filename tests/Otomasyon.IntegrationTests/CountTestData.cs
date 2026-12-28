@@ -42,6 +42,10 @@ internal static class CountTestData
     public static async Task<CountSummary> CountSummaryAsync(this HttpClient client, Guid? branchId = null) =>
         (await client.GetFromJsonAsync<CountSummary>("/api/counts/summary" + (branchId is { } b ? $"?branchId={b}" : string.Empty), Ct))!;
 
+    /// <summary>The open count tasks (T2-05).</summary>
+    public static async Task<CountTaskList> CountTasksAsync(this HttpClient client, string query) =>
+        (await client.GetFromJsonAsync<CountTaskList>("/api/counts/tasks" + query, Ct))!;
+
     public static Task<HttpResponseMessage> AddCountLinesAsync(this HttpClient client, Guid id, params CountLineInput[] lines) =>
         client.PostAsJsonAsync($"/api/counts/{id}/lines", new AddCountLinesRequest(lines), Ct);
 

@@ -268,6 +268,17 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         Assert.Equal(stock, listener.Received.Count(s => s.Topic == LiveTopic.Stock));
     }
 
+    /// <summary>T2-05, K6: a shelf made inactive closes its count task, so whoever counts hears of it.</summary>
+    [Fact]
+    public async Task A_shelf_made_inactive_sends_counts()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Counts && s.DocumentId is null && s.BranchIds.SequenceEqual([world.Branch.Id]), () =>
+            Ok(world.Admin.PutAsJsonAsync($"/api/bins/{world.Bin("A-01").Id}", new UpdateBinRequest("A-01", null, false), Ct)));
+    }
+
     [Fact]
     public async Task A_refused_picking_sends_nothing()
     {

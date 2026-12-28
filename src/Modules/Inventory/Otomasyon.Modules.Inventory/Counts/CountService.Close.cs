@@ -74,6 +74,7 @@ internal sealed partial class CountService
             cancellationToken);
         await WriteResultsAsync(db, id, rows, cancellationToken);
         await ReleaseAsync(db, count.BinId, id, cancellationToken);
+        await CountTaskStore.CloseAsync(db, count.BinId, CountTaskCloseKind.Counted, id, user.UserId, at, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return (new SubmitCountResult(CountStatus.Approved), null);
     }
@@ -244,7 +245,9 @@ internal sealed partial class CountService
             }
 
             await WriteResultsAsync(context, id, rows, ct);
+            // Lifting the lock takes the shelf's row exclusively, so no mark is under way while its task closes (T2-05, K5).
             await ReleaseAsync(context, count.BinId, id, ct);
+            await CountTaskStore.CloseAsync(context, count.BinId, CountTaskCloseKind.Counted, id, reviewer, at, ct);
             return null;
         }
 

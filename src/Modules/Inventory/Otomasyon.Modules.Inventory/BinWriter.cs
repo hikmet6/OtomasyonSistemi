@@ -1,6 +1,7 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Counts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.SharedKernel;
@@ -135,6 +136,9 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
             return WriteError.Invalid("isActive", Stock.CountLockPolicy.DeactivateMessage);
         }
 
+        // An inactive shelf cannot be counted: its count task would wait for ever (T2-05, K6). The update above holds the row.
+        await CountTaskStore.CloseAsync(
+            db, bin.Id, CountTaskCloseKind.BinClosed, null, bin.UpdatedBy, bin.UpdatedAt ?? bin.CreatedAt, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return saved;
     }

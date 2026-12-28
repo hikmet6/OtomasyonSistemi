@@ -15,6 +15,7 @@ public sealed class CountAnswerContractTests
         typeof(StartCountRequest), typeof(CountLineInput), typeof(AddCountLinesRequest), typeof(ChangeCountLineRequest),
         typeof(CountLineInfo), typeof(CountListItem), typeof(CountList), typeof(CountDetail), typeof(SubmitCountRequest),
         typeof(SubmitCountResult), typeof(UncountedBin), typeof(UncountedBinList), typeof(CountSummary), typeof(CancelCountRequest),
+        typeof(CountTaskItem), typeof(CountTaskList),
     ];
 
     private static readonly string[] Forbidden = ["System", "Expected", "Difference", "Stamp", "Price", "Cost", "Had"];
@@ -52,6 +53,11 @@ public sealed class CountAnswerContractTests
         Assert.Contains(typeof(CountLineInfo), seen);
         Assert.Contains(typeof(CountListItem), seen);
     }
+
+    /// <summary>A task names the cards that were not found (T2-05, K11), never how many: the counter would count towards the number.</summary>
+    [Fact]
+    public void A_count_task_carries_no_quantity() =>
+        Assert.DoesNotContain(typeof(CountTaskItem).GetProperties(), p => (Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType) == typeof(decimal));
 
     [Fact]
     public void The_approvers_review_does_carry_them_so_the_check_above_would_see_a_leak()

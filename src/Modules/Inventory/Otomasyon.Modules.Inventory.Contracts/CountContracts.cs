@@ -163,8 +163,30 @@ public sealed record CountDifferenceList(int Total, IReadOnlyList<CountDifferenc
 /// <summary>
 /// The counts that need someone (issue 16's Bekleyen İşler): open, waiting for approval, open for too long.
 /// <see cref="LocksEntry"/> says whether a count also keeps goods from coming into its shelf (a setting).
+/// <see cref="OpenTasks"/> are the shelves with a count task (T2-05); <see cref="TasksToCount"/> leaves out those that are
+/// being counted, which <see cref="Open"/> has already.
 /// </summary>
-public sealed record CountSummary(int Open, int PendingApproval, int Stale, bool LocksEntry = true);
+public sealed record CountSummary(int Open, int PendingApproval, int Stale, bool LocksEntry = true, int OpenTasks = 0, int TasksToCount = 0);
+
+/// <summary>
+/// An open count task (Sayım görevi, T2-05): a shelf where goods were not found while picking. <see cref="Products"/> are
+/// the cards marked there; no quantity is named, since the count is blind. A count that runs on the shelf is named.
+/// </summary>
+public sealed record CountTaskItem(
+    Guid Id,
+    Guid BranchId,
+    string BranchCode,
+    Guid BinId,
+    string BinCode,
+    DateTimeOffset OpenedAt,
+    string? OpenedByName,
+    int MissCount,
+    IReadOnlyList<string> Products,
+    Guid? OpenCountId = null,
+    string? OpenCountCode = null,
+    CountStatus? OpenCountStatus = null);
+
+public sealed record CountTaskList(int Total, IReadOnlyList<CountTaskItem> Items);
 
 /// <summary>The count's limits (issue 12; defaults changeable later in code).</summary>
 public static class CountLimits

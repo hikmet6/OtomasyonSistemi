@@ -114,7 +114,16 @@ internal sealed partial class CountService
             .GroupBy(c => 1)
             .Select(g => new { Open = g.Count(), Pending = g.Count(c => c.Status == CountStatus.PendingApproval), Stale = g.Count(c => c.CreatedAt < staleBefore) })
             .SingleOrDefaultAsync(cancellationToken);
-        return (new CountSummary(counts?.Open ?? 0, counts?.Pending ?? 0, counts?.Stale ?? 0, countLock.CurrentValue.BlocksEntry), null);
+        var sessions = db.CountSessions;
+        var tasks = await OpenTasks(visible, branchId)
+            .Select(t => sessions.Any(c => c.BinId == t.BinId && (c.Status == CountStatus.Counting || c.Status == CountStatus.PendingApproval)))
+            .GroupBy(counted => 1)
+            .Select(g => new { Open = g.Count(), Counted = g.Count(counted => counted) })
+            .SingleOrDefaultAsync(cancellationToken);
+        return (
+            new CountSummary(
+                counts?.Open ?? 0, counts?.Pending ?? 0, counts?.Stale ?? 0, countLock.CurrentValue.BlocksEntry, tasks?.Open ?? 0, (tasks?.Open - tasks?.Counted) ?? 0),
+            null);
     }
 
     /// <summary>

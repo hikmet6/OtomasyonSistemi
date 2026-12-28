@@ -20,6 +20,7 @@ internal static class CountEndpoints
         api.MapGet("/counts", ListAsync).RequireAuthorization(view);
         api.MapGet("/counts/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/counts/uncounted", UncountedAsync).RequireAuthorization(view);
+        api.MapGet("/counts/tasks", TasksAsync).RequireAuthorization(view);
         api.MapGet("/counts/differences", DifferencesAsync).RequireAuthorization(PermissionPolicy.For(InventoryPermissions.CountsDifferences));
         api.MapGet("/counts/{id:guid}", DetailAsync).RequireAuthorization(view);
         api.MapPost("/counts/{id:guid}/lines", AddLinesAsync).RequireAuthorization(perform).PublishesLive(LiveTopic.Counts);
@@ -56,6 +57,12 @@ internal static class CountEndpoints
         Guid? branchId, int? olderThanDays, bool? includeEmpty, CountService counts, CancellationToken cancellationToken)
     {
         var (list, problem) = await counts.UncountedAsync(branchId, olderThanDays, includeEmpty, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(list);
+    }
+
+    private static async Task<IResult> TasksAsync(Guid? branchId, int? skip, int? take, CountService counts, CancellationToken cancellationToken)
+    {
+        var (list, problem) = await counts.TasksAsync(branchId, skip, take, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(list);
     }
 

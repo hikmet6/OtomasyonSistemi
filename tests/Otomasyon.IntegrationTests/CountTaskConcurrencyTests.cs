@@ -133,6 +133,44 @@ public sealed class CountTaskConcurrencyTests(OtomasyonApiFactory factory) : ICl
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_mark_and_the_end_of_a_count_leave_the_shelf_counted_or_waiting_once_more(bool differs)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.CountDifference, "Sayım farkı");
+        for (var round = 0; round < Rounds; round++)
+        {
+            var (product, list) = await RoundAsync(world);
+            var (_, second) = await RoundAsync(world);
+            await world.Admin.MarkedMissingAsync(second.Header.Id, second.Lines[0], world.Bin("A-01").Id);
+            var count = (await world.Admin.StartedAsync(world.Bin("A-01").Id)).Header.Id;
+            var shelf = await world.InventoryAsync(db => db.StockQuants.Where(q => q.BinId == world.Bin("A-01").Id && q.Quantity > 0)
+                .GroupBy(q => new { q.ProductId, q.ConditionId }).Select(g => new { g.Key, Quantity = g.Sum(q => q.Quantity) }).ToListAsync(Ct));
+            await world.Admin.CountedAsync(count, [.. shelf.Select(q => Pile(q.Key.ProductId, q.Quantity - (differs && q.Key.ProductId == product ? 2 : 0), q.Key.ConditionId))]);
+            ApproveCountRequest? approval = null;
+            if (differs)
+            {
+                await world.Admin.SubmittedAsync(count);
+                approval = new ApproveCountRequest(Key, (await world.Admin.ReviewAsync(count)).Stamp, reason.Id);
+            }
+
+            await StatusesAsync(await StartLine.RunAsync(2, i =>
+                i == 1 ? world.Admin.MarkMissingAsync(list.Header.Id, list.Lines[0], world.Bin("A-01").Id)
+                : differs ? world.Admin.ApproveCountAsync(count, approval!) : world.Admin.SubmitCountAsync(count)));
+
+            // Before the end the mark is in the counted task; after it, it opened a new one. The count closed what was there.
+            var (tasks, misses) = await HoldsAsync(world);
+            var mark = Assert.Single(misses, m => m.PickListId == list.Header.Id);
+            var counted = Assert.Single(tasks, t => t.CountId == count);
+            var open = tasks.SingleOrDefault(t => t.ClosedAt is null);
+            Assert.Equal(open?.Id ?? counted.Id, mark.TaskId);
+            Assert.NotNull(counted.ClosedAt);
+            await ClearAsync(world, misses, tasks);
+        }
+    }
+
     /// <summary>The mark reads what the line has left under the list's lock, so a picking of the line is before or after it, never between.</summary>
     [Fact]
     public async Task A_mark_and_the_picking_of_its_line_agree_on_what_was_left()
