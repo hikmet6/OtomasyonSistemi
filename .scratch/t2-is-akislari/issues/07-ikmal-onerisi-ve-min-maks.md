@@ -56,5 +56,6 @@ Blocked by: 06, T1-13
 - Tek lokasyonda min altında 50.000 ürünle 3,5 sn, 2.000 ürünle 1,7 sn.
 - Kart adları ve min/maks seviyeleri dosyanın stok anlık görüntüsü (snapshot) dışında okunur.
 - İki cihaz aynı anda basarsa iki transfer açılabilir (fazlası iptal edilir).
+- Aramaya yazıp kutudan çıkmadan 0,3 saniye içinde "Transfer aç"a basılır ve cevap o arada gelirse, ret ya da "Öneri değişti" yazısı arama başlayınca silinebilir. Yanlış bir şey gönderilmez.
 
 **Sahipte kalan kontroller:** 06'da yazılanlara ek olarak yalnız Excel dosyasının gerçek Excel'de açılması.
