@@ -55,6 +55,18 @@ public sealed partial class PrintedPageTests
         Assert.Empty(RepoFiles.UiPages().Where(f => MudInPrint().IsMatch(File.ReadAllText(f))).Select(Path.GetFileName));
     }
 
+    /// <summary>A-6: the bar above a sheet is touched on a phone as well.</summary>
+    [Theory]
+    [InlineData("Layout/A4Page.razor")]
+    [InlineData("Pages/Bins/LabelPrintPage.razor")]
+    public void Every_button_of_the_bar_above_a_sheet_is_high_enough_for_a_finger(string page)
+    {
+        var buttons = Button().Matches(File.ReadAllText(Path.Combine(RepoFiles.WebUi, page))).Select(m => m.Value).ToList();
+
+        Assert.Equal(2, buttons.Count);
+        Assert.All(buttons, b => Assert.Contains("Class=\"touch-target\"", b, StringComparison.Ordinal));
+    }
+
     /// <summary>What is left of a drawn page when everything marked <c>no-print</c> is taken out, with all it holds.</summary>
     internal static string OnPaper(string html)
     {
@@ -83,4 +95,7 @@ public sealed partial class PrintedPageTests
 
     [GeneratedRegex(@"\.mud-(snackbar|appbar|drawer|dialog|popover)[^\n]*display: none")]
     private static partial Regex MudInPrint();
+
+    [GeneratedRegex("<MudButton.*?</MudButton>", RegexOptions.Singleline)]
+    private static partial Regex Button();
 }

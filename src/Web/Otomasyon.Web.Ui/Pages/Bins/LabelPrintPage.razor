@@ -13,14 +13,14 @@
 
 <div class="no-print label-settings">
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2">
-        <MudButton Href="@BackHref" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack">Raflara dön</MudButton>
+        <MudButton Class="touch-target" Href="@BackHref" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack">Raflara dön</MudButton>
         <MudText Typo="Typo.h5">Etiket Yazdır</MudText>
         <MudSpacer />
         @if (labels.Count > 0)
         {
             <MudText Typo="Typo.body1"><b>@LabelCount</b> etiket · <b>@Pages.Count</b> sayfa</MudText>
         }
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print"
+        <MudButton Class="touch-target" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print"
                    Disabled="@(labels.Count == 0 || settings.Problem() is not null)" OnClick="PrintAsync">Yazdır</MudButton>
     </MudStack>
 

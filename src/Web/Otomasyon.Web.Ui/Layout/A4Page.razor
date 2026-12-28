@@ -6,9 +6,9 @@
 
 <div class="no-print a4-bar">
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
-        <MudButton Href="@BackHref" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack">@BackText</MudButton>
+        <MudButton Class="touch-target" Href="@BackHref" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack">@BackText</MudButton>
         <MudSpacer />
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print" Disabled="!Ready" OnClick="PrintAsync">Yazdır</MudButton>
+        <MudButton Class="touch-target" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print" Disabled="!Ready" OnClick="PrintAsync">Yazdır</MudButton>
     </MudStack>
     @if (Error is not null)
     {
