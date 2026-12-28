@@ -57,14 +57,14 @@
 
     <MudPaper Outlined="true" Class="pa-3 mb-2">
         <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3">
-            <MudRadioGroup T="LabelPrintMode" @bind-Value="settings.Mode" @bind-Value:after="SaveAsync">
+            <MudRadioGroup T="LabelPrintMode" Value="settings.Mode" ValueChanged="value => PaperAsync(() => settings.Mode = value)">
                 <MudRadio T="LabelPrintMode" Value="LabelPrintMode.Sheet" Color="Color.Primary">A4 etiket kâğıdı</MudRadio>
                 <MudRadio T="LabelPrintMode" Value="LabelPrintMode.Roll" Color="Color.Primary">Rulo etiket yazıcısı</MudRadio>
             </MudRadioGroup>
 
             @if (settings.Mode == LabelPrintMode.Sheet)
             {
-                <MudSelect T="string" @bind-Value="settings.SheetKey" @bind-Value:after="SaveAsync" Label="Etiket kâğıdı"
+                <MudSelect T="string" Value="settings.SheetKey" ValueChanged="value => PaperAsync(() => settings.SheetKey = value)" Label="Etiket kâğıdı"
                            Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 320px">
                     @foreach (var preset in LabelSheets.All)
                     {
@@ -166,6 +166,9 @@
     private readonly record struct Cell(BinLabelInfo? Label, double LeftMm, double TopMm);
 
     private LabelPrintSettings settings = new();
+
+    /// <summary>The settings as they were last read or kept, while every size could be read.</summary>
+    private string kept = JsonSerializer.Serialize(new LabelPrintSettings());
     private List<BinLabelInfo> labels = [];
     private bool loading;
     private string? error;
@@ -196,6 +199,26 @@
         set();
         return SaveAsync();
     }
+
+    /// <summary>
+    /// Another mode or paper: the size boxes of the last one go, and with them a text that is no number. It took its size away
+    /// while it stood there, so that one is again as it was kept (A-1: never saved as if the box were empty).
+    /// </summary>
+    private Task PaperAsync(Action set)
+    {
+        var before = Boxes;
+        set();
+        if (Boxes != before && Unread.Any(null))
+        {
+            settings.FillSizes(JsonSerializer.Deserialize<LabelPrintSettings>(kept)!);
+            Unread.Forget(null);
+        }
+
+        return SaveAsync();
+    }
+
+    /// <summary>Which size boxes are drawn: the roll's, the custom paper's or none.</summary>
+    private (bool Roll, bool Custom) Boxes => (settings.Mode == LabelPrintMode.Roll, settings.Mode == LabelPrintMode.Sheet && settings.SheetKey == LabelPrintSettings.CustomKey);
 
     private static string Mm(double value) => LabelPrintSettings.Mm(value);
 
@@ -278,7 +301,7 @@
             var stored = await JS.InvokeAsync<string?>("localStorage.getItem", LabelPrintSettings.StorageKey);
             if (!string.IsNullOrEmpty(stored) && JsonSerializer.Deserialize<LabelPrintSettings>(stored) is { } loaded)
             {
-                settings = loaded;
+                (settings, kept) = (loaded, stored);
                 sheetNote = settings.ReplaceUnknownSheet();
                 if (sheetNote is not null)
                 {
@@ -298,7 +321,8 @@
     {
         if (!Unread.Any(null))
         {
-            await JS.InvokeVoidAsync("localStorage.setItem", LabelPrintSettings.StorageKey, JsonSerializer.Serialize(settings));
+            kept = JsonSerializer.Serialize(settings);
+            await JS.InvokeVoidAsync("localStorage.setItem", LabelPrintSettings.StorageKey, kept);
         }
     }
 

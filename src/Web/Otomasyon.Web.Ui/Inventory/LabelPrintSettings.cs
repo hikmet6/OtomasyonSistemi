@@ -87,6 +87,16 @@ public sealed class LabelPrintSettings
         return $"Kayıtlı etiket kâğıdı artık listede yok; {fallback.Name} seçildi. Yazdırmadan önce kâğıdı kontrol edin.";
     }
 
+    /// <summary>The sizes that are missing here, taken from <paramref name="kept"/>.</summary>
+    public void FillSizes(LabelPrintSettings kept)
+    {
+        static double Or(double size, double kept) => size == 0 ? kept : size;
+        (RollWidthMm, RollHeightMm) = (Or(RollWidthMm, kept.RollWidthMm), Or(RollHeightMm, kept.RollHeightMm));
+        (CustomWidthMm, CustomHeightMm) = (Or(CustomWidthMm, kept.CustomWidthMm), Or(CustomHeightMm, kept.CustomHeightMm));
+        (CustomLeftMm, CustomTopMm) = (Or(CustomLeftMm, kept.CustomLeftMm), Or(CustomTopMm, kept.CustomTopMm));
+        (CustomColumnGapMm, CustomRowGapMm) = (Or(CustomColumnGapMm, kept.CustomColumnGapMm), Or(CustomRowGapMm, kept.CustomRowGapMm));
+    }
+
     /// <summary>Why the settings cannot print, in Turkish; null when they can.</summary>
     public string? Problem()
     {

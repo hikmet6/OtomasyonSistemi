@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
+using MudBlazor;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
@@ -52,6 +53,42 @@ public sealed class LabelSizeTests
         await page.Screen.TypeAsync("Genişlik (mm)", "50");
         await page.Screen.ClickAsync("Yazdır");
         Assert.Equal((50, 1), (page.Browser.Saved!.RollWidthMm, page.Browser.Printed));
+    }
+
+    /// <summary>
+    /// S-2: the boxes of a mode or of the custom paper go with it, and what nobody could read in them blocks nothing any more;
+    /// the size they stood for stays as it was kept, never 0. What only changes beside a box leaves it blocking.
+    /// </summary>
+    [Fact]
+    public async Task An_unreadable_size_goes_with_its_box()
+    {
+        await using var page = await OpenAsync();
+        await page.Screen.TypeAsync("Yükseklik (mm)", "40");
+        await page.Screen.TypeAsync("Genişlik (mm)", "50 mm");
+        await page.Screen.RunAsync(() => page.Screen.Parts<MudSwitch<bool>>()[0].ValueChanged.InvokeAsync(true));
+        Assert.True(page.Screen.Button("Yazdır").Disabled);
+        Assert.False(page.Browser.Saved!.DrawFrame);
+
+        await ModeAsync(LabelPrintMode.Sheet);
+        await ReadableAsync();
+        Assert.Equal((LabelPrintMode.Sheet, 50, 40, true), (page.Browser.Saved!.Mode, page.Browser.Saved.RollWidthMm, page.Browser.Saved.RollHeightMm, page.Browser.Saved.DrawFrame));
+
+        await PaperAsync(LabelPrintSettings.CustomKey);
+        await page.Screen.TypeAsync("Etiket genişliği", "x");
+        Assert.True(page.Screen.Button("Yazdır").Disabled);
+        await PaperAsync(LabelSheets.DefaultKey);
+        await ReadableAsync();
+        Assert.Equal((LabelSheets.DefaultKey, 63.5), (page.Browser.Saved!.SheetKey, page.Browser.Saved.CustomWidthMm));
+
+        async Task ReadableAsync()
+        {
+            Assert.DoesNotContain(TypedNumber.NotANumberMessage, await page.HtmlAsync(), StringComparison.Ordinal);
+            Assert.False(page.Screen.Button("Yazdır").Disabled);
+        }
+
+        Task ModeAsync(LabelPrintMode mode) => page.Screen.RunAsync(() => page.Screen.Parts<MudRadioGroup<LabelPrintMode>>().Single().ValueChanged.InvokeAsync(mode));
+
+        Task PaperAsync(string key) => page.Screen.RunAsync(() => page.Screen.Parts<MudSelect<string>>().Single().ValueChanged.InvokeAsync(key));
     }
 
     private static async Task<Opened> OpenAsync()
