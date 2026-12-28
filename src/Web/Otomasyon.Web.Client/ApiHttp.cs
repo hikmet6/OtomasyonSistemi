@@ -47,7 +47,7 @@ internal sealed class ApiHttp(HttpClient http)
             }
 
             var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
-            return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
+            return value is null ? ApiResult<T>.Failed(NoAnswer) : ApiResult<T>.Success(value);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -66,7 +66,7 @@ internal sealed class ApiHttp(HttpClient http)
             }
 
             var value = await response.Content.ReadFromJsonAsync<T>();
-            return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
+            return value is null ? ApiResult<T>.Failed(NoAnswer) : ApiResult<T>.Success(value);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -126,7 +126,7 @@ internal sealed class ApiHttp(HttpClient http)
             }
 
             var value = await response.Content.ReadFromJsonAsync<T>();
-            return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
+            return value is null ? ApiResult<T>.Failed(NoAnswer) : ApiResult<T>.Success(value);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -167,7 +167,7 @@ internal sealed class ApiHttp(HttpClient http)
             }
 
             var value = await response.Content.ReadFromJsonAsync<T>();
-            return value is null ? ApiResult<T>.Failed([ConnectionError]) : ApiResult<T>.Success(value);
+            return value is null ? ApiResult<T>.Failed(NoAnswer) : ApiResult<T>.Success(value);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -188,7 +188,7 @@ internal sealed class ApiHttp(HttpClient http)
 
     private const string ConnectionError = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
 
-    /// <summary>The answer to a call that got none (<see cref="ApiResult.NoAnswer"/>): the server may have done the work.</summary>
+    /// <summary>The answer to a call that got none, or an empty one (<see cref="ApiResult.NoAnswer"/>): the server may have done the work.</summary>
     private static readonly ApiResult NoAnswer = new() { Errors = [ConnectionError], NoAnswer = true };
 
     /// <summary>
@@ -218,12 +218,12 @@ internal sealed class ApiHttp(HttpClient http)
         }
         catch (JsonException)
         {
-            return ApiResult.Failed([StatusMessage(response.StatusCode)]);
+            return Unexplained(response.StatusCode);
         }
 
         if (root.ValueKind != JsonValueKind.Object)
         {
-            return ApiResult.Failed([StatusMessage(response.StatusCode)]);
+            return Unexplained(response.StatusCode);
         }
 
         decimal? available = root.TryGetProperty("available", out var count) && count.ValueKind == JsonValueKind.Number ? count.GetDecimal() : null;
@@ -256,8 +256,14 @@ internal sealed class ApiHttp(HttpClient http)
             }
         }
 
-        return ApiResult.Failed([StatusMessage(response.StatusCode)]);
+        return Unexplained(response.StatusCode);
     }
+
+    /// <summary>
+    /// A failure the API said nothing of its own about. A 5xx may come after the work was written (the server failed while it
+    /// read the answer back, or a gateway lost it), so its outcome is as unknown as that of a call without an answer (E-12).
+    /// </summary>
+    private static ApiResult Unexplained(HttpStatusCode status) => new() { Errors = [StatusMessage(status)], NoAnswer = (int)status >= 500 };
 
     private static string StatusMessage(HttpStatusCode status) => status switch
     {
@@ -265,6 +271,7 @@ internal sealed class ApiHttp(HttpClient http)
         HttpStatusCode.Forbidden => "Bu işlem için yetkiniz yok.",
         HttpStatusCode.NotFound => "Kayıt bulunamadı.",
         HttpStatusCode.Conflict => "Kayıt siz düzenlerken değişti; yeniden açın.",
+        >= HttpStatusCode.InternalServerError => "Sunucuda bir sorun oldu; tekrar deneyin.",
         _ => "İşlem tamamlanamadı. Tekrar deneyin.",
     };
 }

@@ -26,8 +26,35 @@ public sealed class ApiHttpTests
         var list = await CallAsync(api, "GetListAsync", [typeof(string)], "bins");
         var one = await CallAsync(api, "GetAsync", [typeof(string)], "bins/1", CancellationToken.None, null);
 
-        Assert.All([typed, plain, deleted, list, one], result => Assert.Equal([ConnectionError], result.Errors));
+        Assert.All([typed, plain, deleted, list, one], result => Assert.Equal((ConnectionError, true), (result.ErrorText, result.NoAnswer)));
     }
+
+    /// <summary>
+    /// The server may have written before it failed, and a gateway speaks for a server it did not hear (E-12): the outcome is
+    /// unknown, and the message does not blame the user's connection. A 503 the API explains wrote nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(500, """{"title":"An error occurred while processing your request.","status":500}""", true, "Sunucuda bir sorun oldu; tekrar deneyin.")]
+    [InlineData(500, "", true, "Sunucuda bir sorun oldu; tekrar deneyin.")]
+    [InlineData(502, "<html>Bad Gateway</html>", true, "Sunucuda bir sorun oldu; tekrar deneyin.")]
+    [InlineData(503, "", true, "Sunucuda bir sorun oldu; tekrar deneyin.")]
+    [InlineData(503, """{"status":503}""", true, "Sunucuda bir sorun oldu; tekrar deneyin.")]
+    [InlineData(503, """{"title":"Sistem meşgul.","status":503}""", false, "Sistem meşgul.")]
+    [InlineData(504, "", true, "Sunucuda bir sorun oldu; tekrar deneyin.")]
+    [InlineData(400, "", false, "İşlem tamamlanamadı. Tekrar deneyin.")]
+    [InlineData(404, "", false, "Kayıt bulunamadı.")]
+    [InlineData(409, """{"detail":"Mal yetmiyor.","status":409}""", false, "Mal yetmiyor.")]
+    [InlineData(200, "null", true, ConnectionError)]
+    public async Task An_answer_that_does_not_say_what_was_written_leaves_the_outcome_unknown(int status, string body, bool unknown, string message)
+    {
+        var result = await AnsweredAsync((HttpStatusCode)status, body);
+
+        Assert.Equal((false, unknown, message), (result.Succeeded, result.NoAnswer, result.ErrorText));
+    }
+
+    /// <summary>What a page is told when the server answers a write so; the screen tests use it too.</summary>
+    internal static Task<ApiResult> AnsweredAsync(HttpStatusCode status, string body) => CallAsync(
+        Create(new HttpClient(new Answering(status, body)) { BaseAddress = new Uri("http://localhost/") }), "SendAsync", [typeof(string)], HttpMethod.Post, "picking/1/pick", new { });
 
     [Fact]
     public async Task A_read_the_caller_cancels_still_throws_so_a_search_typed_over_drops_its_answer()

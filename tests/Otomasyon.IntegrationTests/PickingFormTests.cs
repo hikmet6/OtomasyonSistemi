@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -138,18 +139,24 @@ public sealed class PickingFormTests
 
     /// <summary>
     /// The write did arrive and emptied the row that was tapped (P-22): the shelf read again would choose another row, and the
-    /// repeat would be another picking. Until the outcome is known the very same request goes.
+    /// repeat would be another picking. Until the outcome is known the very same request goes. A server or a gateway that
+    /// failed after the write says as little as a lost connection (E-12).
     /// </summary>
-    [Fact]
-    public async Task A_lost_answer_is_repeated_as_it_was_sent_though_the_tapped_row_is_gone()
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData(500, """{"title":"An error occurred while processing your request.","status":500}""")]
+    [InlineData(502, "")]
+    public async Task A_lost_answer_is_repeated_as_it_was_sent_though_the_tapped_row_is_gone(int? status, string body)
     {
+        var failed = status is { } code ? await ApiHttpTests.AnsweredAsync((HttpStatusCode)code, body) : new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
         await using var shop = new Shop();
         await shop.OpenAsync();
         await shop.Screen.ClickAsync("Topla", first: false);
         await shop.TapAsync(shop.Rows[0]);
         await shop.TypeAsync(2);
-        shop.Answer = _ => Refused("Sunucuya ulaşılamadı.") with { NoAnswer = true };
+        shop.Answer = _ => Refused(failed.ErrorText) with { NoAnswer = failed.NoAnswer };
         await shop.PickAsync();
+        Assert.Contains(failed.ErrorText, await shop.HtmlAsync(), StringComparison.Ordinal);
 
         var tapped = shop.Rows[0];
         shop.Rows = [shop.Rows[1]];
