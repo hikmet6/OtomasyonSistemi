@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Http;
+
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
@@ -26,16 +26,13 @@ internal sealed partial class TransferService
             return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
         }
 
-        var places = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
-        if (branchId is { } only)
+        var (entries, noAccess) = await PlacesAsync(branchId, cancellationToken);
+        if (noAccess is not null)
         {
-            if (!places.Contains(only))
-            {
-                return (null, new OperationProblem(StatusCodes.Status403Forbidden, NoAccessMessage));
-            }
-
-            places = [only];
+            return (null, noAccess);
         }
+
+        var places = entries!.Select(e => e.BranchId).ToList();
 
         // The document kind and "Quantity > 0" stay literals: the filtered index matches constants only.
         var query = db.Transfers.AsNoTracking().Where(t => places.Contains(t.SourceBranchId)

@@ -43,6 +43,9 @@ public static class TransferPermissions
 
     /// <summary>Decides on goods that did not arrive (they stayed at the sender, or are lost) and on surplus ones (İşlem access at the sending location).</summary>
     public const string Resolve = "Inventory.Transfers.Resolve";
+
+    /// <summary>The transfers and their products as Excel files (with <see cref="View"/>).</summary>
+    public const string Export = "Inventory.Transfers.Export";
 }
 
 /// <summary>Limits of a transfer's texts and lines.</summary>
@@ -290,6 +293,14 @@ public sealed record DispatchSlipLine(
     string ConditionName,
     decimal Quantity,
     string BaseUnitName);
+
+/// <summary>
+/// The transfers that wait for someone where the caller has İşlem access (Bekleyen İşler, T2-06): <paramref name="ToPick"/>,
+/// <paramref name="AwaitingVehicle"/> (a half-picked one is in both) and <paramref name="Differences"/> (goods that did not come
+/// with the rest, a report of surplus goods without an answer) at the sender, <paramref name="Incoming"/> (a vehicle nothing
+/// was taken over from yet) at the receiver.
+/// </summary>
+public sealed record TransferSummary(int ToPick, int AwaitingVehicle, int Incoming, int Differences);
 
 /// <summary>A product and condition of a transfer in Gidecekler, in base units.</summary>
 public sealed record OutgoingTransferLine(

@@ -831,6 +831,26 @@ public sealed class TransferScreenTests
         await shop.UntilAsync(() => shop.Queries.Count == before + 1);
     }
 
+    /// <summary>Step 12: a row of Bekleyen İşler opens the list at its transfers, also while the page is open; the files are for who may export.</summary>
+    [Fact]
+    public async Task Transferler_opens_at_the_work_a_link_names()
+    {
+        await using var shop = new Shop(TransferPermissions.View, TransferPermissions.Export);
+        shop.Screen.Service<NavigationManager>().NavigateTo(Otomasyon.Web.Ui.Pending.PendingRoutes.TransfersToPick);
+        await shop.ShowAsync<TransfersPage>();
+        Assert.Equal(["state=topick&direction=all&skip=0&take=50"], shop.Queries);
+        Assert.Equal(["Excel'e aktar", "Ayrıntılı Excel"], shop.Screen.Parts<ExcelExportButton>().Select(b => b.Label));
+
+        await shop.Screen.RunAsync(() => shop.Screen.Parts<MudChipSet<TransferDirection>>().Single().SelectedValueChanged.InvokeAsync(TransferDirection.Out));
+        await shop.Screen.RunAsync(() =>
+        {
+            shop.Screen.Service<NavigationManager>().NavigateTo(Otomasyon.Web.Ui.Pending.PendingRoutes.TransfersIncoming);
+            return Task.CompletedTask;
+        });
+        await shop.UntilAsync(() => shop.Queries.Count == 3);
+        Assert.Equal("state=incoming&direction=all&skip=0&take=50", shop.Queries[^1]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -1290,7 +1310,11 @@ public sealed class TransferScreenTests
         {
             public Navigation() => Initialize("https://localhost/", "https://localhost/");
 
-            protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).AbsoluteUri;
+            protected override void NavigateToCore(string uri, NavigationOptions options)
+            {
+                Uri = ToAbsoluteUri(uri).AbsoluteUri;
+                NotifyLocationChanged(isInterceptedLink: false);
+            }
         }
     }
 }

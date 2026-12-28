@@ -101,6 +101,9 @@ internal static class TransferCalls
     public static async Task<TransferPage> TransfersAsync(this HttpClient client, string query) =>
         (await client.GetFromJsonAsync<TransferPage>("/api/transfers?" + query, Ct))!;
 
+    public static async Task<TransferSummary> TransferSummaryAsync(this HttpClient client, Guid? branchId = null) =>
+        (await client.GetFromJsonAsync<TransferSummary>("/api/transfers/summary" + (branchId is { } branch ? $"?branchId={branch}" : string.Empty), Ct))!;
+
     public static async Task<TransferDetail> TransferAsync(this HttpClient client, Guid id) =>
         (await client.GetFromJsonAsync<TransferDetail>($"/api/transfers/{id}", Ct))!;
 

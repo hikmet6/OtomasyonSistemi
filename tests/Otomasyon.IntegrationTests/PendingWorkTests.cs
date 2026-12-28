@@ -44,6 +44,10 @@ public sealed class PendingWorkTests
         { "siparis-teslim-gecikti", [InventoryPermissions.ReservationsView], "reservations" },
         { "siparis-mal-geldi", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate], "reservations" },
         { "toplanacak", [InventoryPermissions.ReservationsView, PickListPermissions.Execute], "reservations" },
+        { "transfer-toplanacak", [TransferPermissions.View, PickListPermissions.Execute], "transfers" },
+        { "transfer-arac-bekleyen", [TransferPermissions.View, TransferPermissions.Create], "transfers" },
+        { "transfer-gelecek", [TransferPermissions.View, TransferPermissions.Receive], "transfers" },
+        { "transfer-fark", [TransferPermissions.View, TransferPermissions.Resolve], "transfers" },
         { "teslim-bekleyen", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver], "reservations" },
         { "sayim-acik", [InventoryPermissions.CountsView], "counts" },
         { "sayim-bayat", [InventoryPermissions.CountsView], "counts" },
@@ -135,6 +139,36 @@ public sealed class PendingWorkTests
         Assert.Equal([(Guid?)Depo], world.PutawayBranches);
         Assert.Equal([("raflanacak", 4, PendingRoutes.Putaway)], pending.Rows.Select(r => (r.Source.Key, r.Count, r.Source.Route)));
         Assert.Equal("/raflama", PendingRoutes.Putaway);
+    }
+
+    /// <summary>T2-06, step 12: the four rows share one read and open the list at the same transfers.</summary>
+    [Fact]
+    public async Task The_transfer_rows_share_one_summary_and_open_the_list_at_their_state()
+    {
+        var world = new World { Transfers = new(ToPick: 4, AwaitingVehicle: 3, Incoming: 2, Differences: 1) };
+        var pending = world.Pending();
+        string[] granted = [TransferPermissions.View, PickListPermissions.Execute, TransferPermissions.Create, TransferPermissions.Receive, TransferPermissions.Resolve];
+
+        await pending.UseAsync(granted.Contains, Depo);
+        await pending.SetBranchAsync(null);
+
+        Assert.Equal([Depo, null], world.TransferBranches);
+        Assert.Equal(
+            [
+                ("Toplanacak transfer", 4, TransferState.ToPick),
+                ("Araç bekleyen transfer", 3, TransferState.AwaitingVehicle),
+                ("Gelecek transfer", 2, TransferState.Incoming),
+                ("Transfer farkı", 1, TransferState.Difference),
+            ],
+            pending.Rows.Select(r => (r.Source.Title, r.Count, TransferStates.FromAddress(r.Source.Route.Split("/transferler?durum=")[1])!.Value)));
+    }
+
+    [Fact]
+    public void Transferler_reads_its_state_from_the_address()
+    {
+        Assert.All(Enum.GetValues<TransferState>(), s => Assert.Equal(s, TransferStates.FromAddress(TransferStates.AddressName(s))));
+        Assert.Null(TransferStates.FromAddress("bilinmeyen"));
+        Assert.Null(TransferStates.FromAddress(null));
     }
 
     [Fact]
@@ -456,6 +490,10 @@ public sealed class PendingWorkTests
 
         public List<Guid?> PutawayBranches { get; } = [];
 
+        public TransferSummary Transfers { get; set; } = new(1, 1, 1, 1);
+
+        public List<Guid?> TransferBranches { get; } = [];
+
         public int PendingDevices { get; set; }
 
         public int UndefinedAffixes { get; set; }
@@ -484,7 +522,8 @@ public sealed class PendingWorkTests
 
         public PendingWork Pending() =>
             new(Fake.Of<IOrdersClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
-                Fake.Of<IEquivalenceClient>(Affixes), Fake.Of<IReceiptsClient>(Receipt), Fake.Of<IPutawayClient>(Putaway));
+                Fake.Of<IEquivalenceClient>(Affixes), Fake.Of<IReceiptsClient>(Receipt), Fake.Of<IPutawayClient>(Putaway),
+                Fake.Of<ITransfersClient>(Transfer));
 
         private async Task<object> Reservation(string method, object?[] args)
         {
@@ -537,6 +576,16 @@ public sealed class PendingWorkTests
                 Device(DeviceStatus.Revoked),
             ];
             return ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success(devices);
+        }
+
+        private async Task<object> Transfer(string method, object?[] args)
+        {
+            Assert.Equal(nameof(ITransfersClient.GetSummaryAsync), method);
+            Endpoints.Add("transfers");
+            TransferBranches.Add((Guid?)args[0]);
+            Calls++;
+            await Task.Yield();
+            return ApiResult<TransferSummary>.Success(Transfers);
         }
 
         private async Task<object> Putaway(string method, object?[] args)

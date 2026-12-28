@@ -17,6 +17,9 @@ internal sealed class HttpTransfersClient(HttpClient http) : ITransfersClient
     public Task<ApiResult<OutgoingTransferPage>> ListOutgoingAsync(OutgoingTransferQuery query) =>
         api.GetAsync<OutgoingTransferPage>($"api/transfers/outgoing?{query.ToQueryString()}");
 
+    public Task<ApiResult<TransferSummary>> GetSummaryAsync(Guid? branchId) =>
+        api.GetAsync<TransferSummary>(branchId is { } branch ? $"api/transfers/summary?branchId={branch}" : "api/transfers/summary");
+
     public Task<ApiResult<TransferDetail>> GetAsync(Guid id) => api.GetAsync<TransferDetail>($"api/transfers/{id}", notFound: "Transfer bulunamadı.");
 
     public Task<ApiResult<DispatchSlip>> GetSlipAsync(Guid id, Guid slipId) =>

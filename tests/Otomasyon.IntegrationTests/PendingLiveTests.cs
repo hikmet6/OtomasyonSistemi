@@ -11,8 +11,8 @@ using Otomasyon.Web.Ui.Pending;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// Bekleyen İşler on live signals (issue 17, K11): a shower of reservation, count, device, catalog, receiving, putaway and
-/// stock signals becomes one read (stock since T2-02: Raflanacak counts Gelenler), nothing is read after sign-out, a
+/// Bekleyen İşler on live signals (issue 17, K11): a shower of reservation, count, device, catalog, receiving, putaway,
+/// stock and transfer signals becomes one read (stock since T2-02: Raflanacak counts Gelenler), nothing is read after sign-out, a
 /// reconnect reads once, and a source the user may not see is still never asked. Pure, with fake clients and a hand-moved
 /// clock.
 /// </summary>
@@ -22,7 +22,7 @@ public sealed class PendingLiveTests
     [
         InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove,
         IdentityPermissions.DevicesView, CatalogPermissions.EquivalenceView, InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform,
-        PutawayPermissions.View, PutawayPermissions.Perform,
+        PutawayPermissions.View, PutawayPermissions.Perform, TransferPermissions.View, TransferPermissions.Receive,
     ];
 
     private readonly ManualTimeProvider clock = new();
@@ -41,7 +41,8 @@ public sealed class PendingLiveTests
             Fake.Of<IIdentityAdminClient>((_, _) => Answer("devices", ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success([]))),
             Fake.Of<IEquivalenceClient>((_, _) => Answer("affixes", ApiResult<IReadOnlyList<UndefinedAffix>>.Success([]))),
             Fake.Of<IReceiptsClient>((_, _) => Answer("receipts", ApiResult<ReceiptSummary>.Success(new(1, 1)))),
-            Fake.Of<IPutawayClient>((_, _) => Answer("putaway", ApiResult<PutawaySummary>.Success(new(1)))));
+            Fake.Of<IPutawayClient>((_, _) => Answer("putaway", ApiResult<PutawaySummary>.Success(new(1)))),
+            Fake.Of<ITransfersClient>((_, _) => Answer("transfers", ApiResult<TransferSummary>.Success(new(1, 1, 1, 1)))));
         pendingLive = new PendingLive(live, pending, clock);
     }
 
@@ -67,10 +68,10 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(1));
         await pending.Idle();
 
-        Assert.Equal(["affixes", "counts", "devices", "putaway", "receipts", "reservations"], endpoints.Order());
+        Assert.Equal(["affixes", "counts", "devices", "putaway", "receipts", "reservations", "transfers"], endpoints.Order());
         clock.Advance(TimeSpan.FromSeconds(5));
         await pending.Idle();
-        Assert.Equal(6, endpoints.Count);
+        Assert.Equal(7, endpoints.Count);
     }
 
     [Fact]
@@ -82,7 +83,20 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(3));
         await pending.Idle();
 
-        Assert.Equal(["affixes", "counts", "devices", "putaway", "receipts", "reservations"], endpoints.Order());
+        Assert.Equal(["affixes", "counts", "devices", "putaway", "receipts", "reservations", "transfers"], endpoints.Order());
+    }
+
+    /// <summary>T2-06: a transfer opened, sent or taken over by somebody else changes the rows without a stock signal of its own.</summary>
+    [Fact]
+    public async Task A_transfer_signal_reads_once()
+    {
+        await UsedAsync(k => k is TransferPermissions.View or TransferPermissions.Receive);
+
+        transport.Send(new LiveSignal(LiveTopic.Transfers, [], [], [Guid.NewGuid(), Guid.NewGuid()], Guid.NewGuid()));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await pending.Idle();
+
+        Assert.Equal(["transfers"], endpoints);
     }
 
     [Fact]
@@ -111,7 +125,7 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(1));
         await pending.Idle();
 
-        Assert.Equal(6, endpoints.Count);
+        Assert.Equal(7, endpoints.Count);
     }
 
     [Fact]
@@ -139,7 +153,8 @@ public sealed class PendingLiveTests
         pendingLive.Detach();
 
         Assert.Equal(
-            [LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog, LiveTopic.Receiving, LiveTopic.Putaway, LiveTopic.Stock],
+            [LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog, LiveTopic.Receiving, LiveTopic.Putaway, LiveTopic.Stock,
+                LiveTopic.Transfers],
             PendingLive.Topics);
     }
 

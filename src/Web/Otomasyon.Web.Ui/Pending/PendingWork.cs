@@ -55,7 +55,7 @@ public static class PendingTexts
 /// may see needs it. <see cref="BranchId"/> is the top bar's location; null asks every location the user can see.
 /// </summary>
 public sealed class PendingReads(IOrdersClient reservations, ICountsClient counts, IIdentityAdminClient identity,
-    IEquivalenceClient equivalence, IReceiptsClient receipts, IPutawayClient putaway, Guid? branchId)
+    IEquivalenceClient equivalence, IReceiptsClient receipts, IPutawayClient putaway, ITransfersClient transfers, Guid? branchId)
 {
     private Task<ApiResult<OrderSummary>>? reservationSummary;
     private Task<ApiResult<CountSummary>>? countSummary;
@@ -63,6 +63,7 @@ public sealed class PendingReads(IOrdersClient reservations, ICountsClient count
     private Task<ApiResult<IReadOnlyList<UndefinedAffix>>>? affixes;
     private Task<ApiResult<ReceiptSummary>>? receiptSummary;
     private Task<ApiResult<PutawaySummary>>? putawaySummary;
+    private Task<ApiResult<TransferSummary>>? transferSummary;
 
     public Guid? BranchId => branchId;
 
@@ -77,6 +78,8 @@ public sealed class PendingReads(IOrdersClient reservations, ICountsClient count
     public Task<ApiResult<ReceiptSummary>> ReceiptSummary() => receiptSummary ??= receipts.GetSummaryAsync(branchId);
 
     public Task<ApiResult<PutawaySummary>> PutawaySummary() => putawaySummary ??= putaway.GetSummaryAsync(branchId);
+
+    public Task<ApiResult<TransferSummary>> TransferSummary() => transferSummary ??= transfers.GetSummaryAsync(branchId);
 }
 
 /// <summary>
@@ -98,6 +101,7 @@ public sealed class PendingWork
     private readonly IEquivalenceClient equivalence;
     private readonly IReceiptsClient receipts;
     private readonly IPutawayClient putaway;
+    private readonly ITransfersClient transfers;
     private readonly LatestRead latest = new();
     private Func<string, bool>? has;
     private Task? running;
@@ -105,8 +109,9 @@ public sealed class PendingWork
 
     public PendingWork(
         IOrdersClient reservations, ICountsClient counts, IIdentityAdminClient identity, IEquivalenceClient equivalence, IReceiptsClient receipts,
-        IPutawayClient putaway)
+        IPutawayClient putaway, ITransfersClient transfers)
     {
+        this.transfers = transfers;
         this.receipts = receipts;
         this.putaway = putaway;
         this.reservations = reservations;
@@ -140,6 +145,14 @@ public sealed class PendingWork
             PendingRoutes.ToPick, false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.ToPick))),
         new("teslim-bekleyen", "Teslim bekleyen", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver],
             PendingRoutes.Outgoing, false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.AwaitingDelivery))),
+        new("transfer-toplanacak", "Toplanacak transfer", [TransferPermissions.View, PickListPermissions.Execute],
+            PendingRoutes.TransfersToPick, false, async reads => Map(await reads.TransferSummary(), s => new PendingCount(s.ToPick))),
+        new("transfer-arac-bekleyen", "Araç bekleyen transfer", [TransferPermissions.View, TransferPermissions.Create],
+            PendingRoutes.TransfersAwaitingVehicle, false, async reads => Map(await reads.TransferSummary(), s => new PendingCount(s.AwaitingVehicle))),
+        new("transfer-gelecek", "Gelecek transfer", [TransferPermissions.View, TransferPermissions.Receive],
+            PendingRoutes.TransfersIncoming, false, async reads => Map(await reads.TransferSummary(), s => new PendingCount(s.Incoming))),
+        new("transfer-fark", "Transfer farkı", [TransferPermissions.View, TransferPermissions.Resolve],
+            PendingRoutes.TransferDifferences, false, async reads => Map(await reads.TransferSummary(), s => new PendingCount(s.Differences))),
         new("sayim-acik", "Açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(Math.Max(0, s.Open - s.PendingApproval)))),
         new("sayim-bayat", "24 saati geçen açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
@@ -240,7 +253,7 @@ public sealed class PendingWork
 
     private async Task ReadAsync(int turn, Guid? branchId, Func<string, bool> permissions)
     {
-        var reads = new PendingReads(reservations, counts, identity, equivalence, receipts, putaway, branchId);
+        var reads = new PendingReads(reservations, counts, identity, equivalence, receipts, putaway, transfers, branchId);
         var visible = Sources.Where(source => source.Permissions.All(permissions)).ToList();
         var answers = await Task.WhenAll(visible.Select(source => FetchAsync(source, reads)));
         if (!latest.IsLatest(turn))
@@ -306,6 +319,14 @@ public static class PendingRoutes
     public const string ToPick = "/siparisler?durum=toplanacak";
 
     public const string Outgoing = "/gidecekler";
+
+    public const string TransfersToPick = "/transferler?durum=toplanacak";
+
+    public const string TransfersAwaitingVehicle = "/transferler?durum=arac-bekleyen";
+
+    public const string TransfersIncoming = "/transferler?durum=gelecek";
+
+    public const string TransferDifferences = "/transferler?durum=fark";
 
     public const string CountApproval = "/sayim?sekme=onay";
 

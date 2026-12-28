@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 
@@ -10,6 +11,8 @@ internal static class TransferRegistration
     public static IServiceCollection AddTransfers(this IServiceCollection services)
     {
         services.AddScoped<TransferService>();
+        services.AddScoped<IExportSource, TransferExportSource>();
+        services.AddScoped<IExportSource, TransferLineExportSource>();
 
         Define(services, TransferPermissions.View, "Görüntüle",
             "Erişebildiği lokasyondan çıkan ya da oraya gelen transferleri ve ayrıntılarını görür", [.. StartingRoles.NonAdministrators]);
@@ -22,6 +25,8 @@ internal static class TransferRegistration
         Define(services, TransferPermissions.Resolve, "Farkı karara bağla",
             "Yolda eksik kalan malı \"gönderende kalmış\" ya da \"kayıp\" diye yazar; fazla gelen malı sevke ekler ya da reddeder (gönderen lokasyonda İşlem erişimiyle)",
             [StartingRoles.BranchManager]);
+        Define(services, TransferPermissions.Export, "Excel'e aktar",
+            "Transferleri ve transfer satırlarını Excel dosyası olarak indirir", [StartingRoles.BranchManager]);
         return services;
     }
 

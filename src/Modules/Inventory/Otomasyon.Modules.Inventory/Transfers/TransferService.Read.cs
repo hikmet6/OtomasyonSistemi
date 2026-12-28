@@ -12,7 +12,8 @@ internal sealed partial class TransferService
 
     public const int MaxTake = 200;
 
-    private static readonly string[] States = ["open", "preparing", "ontheway", "closed", "all"];
+    private static readonly string[] States =
+        ["open", "preparing", "ontheway", "closed", "all", ToPickState, AwaitingVehicleState, IncomingState, DifferenceState];
 
     private static readonly string[] Directions = ["all", "out", "in"];
 
@@ -21,14 +22,15 @@ internal sealed partial class TransferService
 
     /// <summary>
     /// The transfers from or to the locations the caller may see (K15), the newest first, a page of them. With a location only
-    /// its own; the direction is seen from there: "out" what it sends (Giden), "in" what comes to it (Gelen).
+    /// its own; the direction is seen from there: "out" what it sends (Giden), "in" what comes to it (Gelen). The states are the
+    /// document's and the kinds of work of Bekleyen İşler (<see cref="InState"/>).
     /// </summary>
     public async Task<(TransferPage? Value, OperationProblem? Problem)> ListAsync(Filter filter, CancellationToken cancellationToken)
     {
         var state = string.IsNullOrWhiteSpace(filter.State) ? "open" : filter.State.Trim().ToLowerInvariant();
         if (!States.Contains(state))
         {
-            return (null, OperationProblem.Invalid("state", "Durum open, preparing, ontheway, closed ya da all olmalı."));
+            return (null, OperationProblem.Invalid("state", $"Durum şunlardan biri olmalı: {string.Join(", ", States)}."));
         }
 
         var direction = string.IsNullOrWhiteSpace(filter.Direction) ? "all" : filter.Direction.Trim().ToLowerInvariant();
@@ -47,31 +49,20 @@ internal sealed partial class TransferService
             return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
         }
 
-        var places = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
-        if (filter.BranchId is { } only)
+        var (entries, noAccess) = await PlacesAsync(filter.BranchId, cancellationToken);
+        if (noAccess is not null)
         {
-            if (!places.Contains(only))
-            {
-                return (null, new OperationProblem(StatusCodes.Status403Forbidden, NoAccessMessage));
-            }
-
-            places = [only];
+            return (null, noAccess);
         }
 
+        var places = entries!.Select(e => e.BranchId).ToList();
         var query = direction switch
         {
             "out" => db.Transfers.AsNoTracking().Where(t => places.Contains(t.SourceBranchId)),
             "in" => db.Transfers.AsNoTracking().Where(t => places.Contains(t.TargetBranchId)),
             _ => db.Transfers.AsNoTracking().Where(t => places.Contains(t.SourceBranchId) || places.Contains(t.TargetBranchId)),
         };
-        query = state switch
-        {
-            "open" => query.Where(t => t.Status == TransferStatus.Preparing || t.Status == TransferStatus.OnTheWay),
-            "preparing" => query.Where(t => t.Status == TransferStatus.Preparing),
-            "ontheway" => query.Where(t => t.Status == TransferStatus.OnTheWay),
-            "closed" => query.Where(t => t.Status == TransferStatus.Received || t.Status == TransferStatus.Cancelled),
-            _ => query,
-        };
+        query = InState(query, state, Working(entries!));
         if (!string.IsNullOrWhiteSpace(filter.Q))
         {
             var code = filter.Q.Trim().ToUpperInvariant();

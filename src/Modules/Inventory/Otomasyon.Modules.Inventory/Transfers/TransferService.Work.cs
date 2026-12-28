@@ -1,0 +1,107 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Persistence;
+
+namespace Otomasyon.Modules.Inventory.Transfers;
+
+/// <summary>
+/// The transfers that wait for someone (Bekleyen İşler, T2-06 step 12). Each kind of work is a state of the list too, so a
+/// count and the list it opens are always the same transfers.
+/// </summary>
+internal sealed partial class TransferService
+{
+    private const string ToPickState = "topick";
+
+    private const string AwaitingVehicleState = "awaitingvehicle";
+
+    private const string IncomingState = "incoming";
+
+    private const string DifferenceState = "difference";
+
+    /// <summary>What waits at the locations the caller works at, or at one of them; nothing where the caller only looks.</summary>
+    public async Task<(TransferSummary? Value, OperationProblem? Problem)> SummaryAsync(Guid? branchId, CancellationToken cancellationToken)
+    {
+        var (places, problem) = await PlacesAsync(branchId, cancellationToken);
+        if (problem is not null)
+        {
+            return (null, problem);
+        }
+
+        var working = Working(places!);
+        if (working.Count == 0)
+        {
+            return (new TransferSummary(0, 0, 0, 0), null);
+        }
+
+        Task<int> CountAsync(string state) => InState(db.Transfers.AsNoTracking(), state, working).CountAsync(cancellationToken);
+        return (new TransferSummary(
+            await CountAsync(ToPickState), await CountAsync(AwaitingVehicleState), await CountAsync(IncomingState), await CountAsync(DifferenceState)), null);
+    }
+
+    /// <summary>The locations the caller may see, or the one asked for; 403 when that is not among them.</summary>
+    private async Task<(IReadOnlyList<UserBranchAccessEntry>? Places, OperationProblem? Problem)> PlacesAsync(Guid? branchId, CancellationToken cancellationToken)
+    {
+        var places = await access.ListAsync(cancellationToken);
+        if (branchId is not { } only)
+        {
+            return (places, null);
+        }
+
+        places = [.. places.Where(p => p.BranchId == only)];
+        return places.Count > 0 ? (places, null) : (null, new OperationProblem(StatusCodes.Status403Forbidden, NoAccessMessage));
+    }
+
+    private static List<Guid> Working(IReadOnlyList<UserBranchAccessEntry> places) =>
+        [.. places.Where(p => p.Level == BranchAccessLevel.Operate).Select(p => p.BranchId)];
+
+    /// <summary>
+    /// The transfers of a state. The kinds of work are the end's that does it: to pick, to send and to decide on at the sender,
+    /// to take over at the receiver, and only where the caller works (<paramref name="working"/>): a transfer's other end is
+    /// often a location one only looks at.
+    /// </summary>
+    private IQueryable<Transfer> InState(IQueryable<Transfer> query, string state, List<Guid> working)
+    {
+        // Named here: an expression cannot use the context's own names for the transfer tables.
+        IQueryable<TransferLine> lines = db.TransferLines;
+        IQueryable<TransferSurplus> surpluses = db.TransferSurpluses;
+        var receipts = db.StockMovements.Where(m => m.DocumentKind == DocumentKind.Transfer && m.Kind == MovementKind.TransferReceipt);
+
+        // The vehicles that left after the goods were last taken over: the first one, and goods added to the transfer since (K18).
+        var untouched = db.StockMovements.Where(m => m.DocumentKind == DocumentKind.Transfer && m.Kind == MovementKind.TransferDispatch
+            && !receipts.Any(r => r.DocumentId == m.DocumentId && r.CreatedAt > m.CreatedAt));
+
+        // The document kind and "Quantity > 0" stay literals: the filtered index matches constants only.
+        var goods = db.StockQuants.Where(q => q.DocumentKind == DocumentKind.Transfer && q.Quantity > 0);
+        return state switch
+        {
+            "open" => query.Where(t => t.Status == TransferStatus.Preparing || t.Status == TransferStatus.OnTheWay),
+            "preparing" => query.Where(t => t.Status == TransferStatus.Preparing),
+            "ontheway" => query.Where(t => t.Status == TransferStatus.OnTheWay),
+            "closed" => query.Where(t => t.Status == TransferStatus.Received || t.Status == TransferStatus.Cancelled),
+
+            // Something of what was asked for is not in Gidecekler yet, and something is: a half-picked transfer is both.
+            ToPickState => query.Where(t => t.Status == TransferStatus.Preparing && working.Contains(t.SourceBranchId)
+                && lines.Any(l => l.TransferId == t.Id
+                    && l.Quantity > goods.Where(q => q.DocumentId == t.Id && q.ProductId == l.ProductId && q.BinKind == BinKind.Outgoing).Sum(q => q.Quantity))),
+            AwaitingVehicleState => query.Where(t => t.Status == TransferStatus.Preparing && working.Contains(t.SourceBranchId)
+                && goods.Any(q => q.DocumentId == t.Id && q.BinKind == BinKind.Outgoing)),
+
+            // A vehicle nothing was taken over from yet.
+            IncomingState => query.Where(t => t.Status == TransferStatus.OnTheWay && working.Contains(t.TargetBranchId)
+                && untouched.Any(m => m.DocumentId == t.Id)),
+
+            // Goods that did not come with the rest (more of a product is on the way than left since the last receipt), or a
+            // report of surplus goods nobody answered.
+            DifferenceState => query.Where(t => working.Contains(t.SourceBranchId)
+                && (surpluses.Any(s => s.TransferId == t.Id && s.State == TransferSurplusState.Open)
+                    || (t.Status == TransferStatus.OnTheWay && receipts.Any(r => r.DocumentId == t.Id)
+                        && goods.Any(q => q.DocumentId == t.Id && q.BinKind == BinKind.InTransit
+                            && goods.Where(o => o.DocumentId == t.Id && o.BinKind == BinKind.InTransit && o.ProductId == q.ProductId).Sum(o => o.Quantity)
+                                > untouched.Where(m => m.DocumentId == t.Id).SelectMany(m => m.Lines).Where(l => l.ProductId == q.ProductId).Sum(l => l.Quantity))))),
+            _ => query,
+        };
+    }
+}

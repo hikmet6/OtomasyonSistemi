@@ -23,6 +23,7 @@ internal static class TransferEndpoints
         api.MapPost("/transfers/from-incoming", SendIncomingAsync).RequireAuthorization(create).PublishesTransfer();
         api.MapGet("/transfers", ListAsync).RequireAuthorization(view);
         api.MapGet("/transfers/outgoing", OutgoingAsync).RequireAuthorization(view);
+        api.MapGet("/transfers/summary", SummaryAsync).RequireAuthorization(view);
         api.MapGet("/transfers/{id:guid}", DetailAsync).RequireAuthorization(view);
         api.MapGet("/transfers/{id:guid}/slips/{slipId:guid}", SlipAsync).RequireAuthorization(view);
         api.MapPost("/transfers/{id:guid}/return", ReturnAsync).RequireAuthorization(create).PublishesTransfer(changesPicking: true);
@@ -66,6 +67,12 @@ internal static class TransferEndpoints
     {
         var (page, problem) = await transfers.OutgoingAsync(branchId, q, skip, take, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(page);
+    }
+
+    private static async Task<IResult> SummaryAsync(Guid? branchId, TransferService transfers, CancellationToken cancellationToken)
+    {
+        var (summary, problem) = await transfers.SummaryAsync(branchId, cancellationToken);
+        return problem?.ToHttp() ?? Results.Ok(summary);
     }
 
     private static async Task<IResult> ReturnAsync(Guid id, ReturnTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>

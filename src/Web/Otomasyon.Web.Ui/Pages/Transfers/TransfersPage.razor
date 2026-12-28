@@ -8,13 +8,15 @@
 @implements IDisposable
 
 @* Transferler (T2-06): the transfers from and to the locations one sees, by location, direction (Giden, Gelen), state and
-   number. *@
+   number. The last four states are the work of Bekleyen İşler, whose rows open the page at them (durum). *@
 <PageTitle>@TransferTexts.Title</PageTitle>
 
 <AuthorizeView Context="auth">
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
         <MudText Typo="Typo.h4">@TransferTexts.Title</MudText>
         <MudSpacer />
+        <ExcelExportButton Key="transferler" Permission="@TransferPermissions.Export" Query="ExportQuery" />
+        <ExcelExportButton Key="transfer-satirlari" Permission="@TransferPermissions.Export" Query="ExportQuery" Label="Ayrıntılı Excel" />
         @if (auth.User.HasPermission(TransferPermissions.Create))
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Add" Href="/transferler/yeni">Yeni transfer</MudButton>
@@ -49,6 +51,10 @@
         <FacetChip T="TransferState" Value="TransferState.OnTheWay">Yolda</FacetChip>
         <FacetChip T="TransferState" Value="TransferState.Closed">Biten</FacetChip>
         <FacetChip T="TransferState" Value="TransferState.All">Tümü</FacetChip>
+        <FacetChip T="TransferState" Value="TransferState.ToPick">Toplanacak</FacetChip>
+        <FacetChip T="TransferState" Value="TransferState.AwaitingVehicle">Araç bekleyen</FacetChip>
+        <FacetChip T="TransferState" Value="TransferState.Incoming">Gelecek</FacetChip>
+        <FacetChip T="TransferState" Value="TransferState.Difference">Farkı olan</FacetChip>
     </FacetChips>
 
     @if (error is not null)
@@ -88,6 +94,10 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>The state Bekleyen İşler asks for (<see cref="TransferStates"/>); an unknown one is ignored.</summary>
+    [SupplyParameterFromQuery(Name = "durum")]
+    public string? Durum { get; set; }
+
     private const int PageSize = 50;
 
     private List<BinBranchSummary> branches = [];
@@ -100,19 +110,38 @@
     private bool loading = true;
     private string? error;
     private int generation;
+    private string? appliedDurum;
+    private bool initialized;
     private bool listChanged;
     private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
 
     private TransferQuery Query(int skip) => new(state, direction, branchId, code, skip, PageSize);
 
+    private string? ExportQuery() => ExcelQuery.Of(
+        ("state", state.ToString().ToLowerInvariant()), ("direction", direction.ToString().ToLowerInvariant()), ("branchId", branchId), ("q", code));
+
     protected override async Task OnInitializedAsync()
     {
+        state = TransferStates.FromAddress(Durum) ?? TransferState.Open;
+        appliedDurum = Durum;
         live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await LoadAsync();
+        initialized = true;
+    }
+
+    /// <summary>A link to another state while the page is open (Bekleyen İşler, the bell) switches the list to it, in both directions.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (initialized && Durum != appliedDurum)
+        {
+            appliedDurum = Durum;
+            (state, direction) = (TransferStates.FromAddress(Durum) ?? TransferState.Open, TransferDirection.All);
+            await LoadAsync();
+        }
     }
 
     public void Dispose() => live?.Dispose();

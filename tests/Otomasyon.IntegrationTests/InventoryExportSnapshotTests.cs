@@ -36,6 +36,24 @@ public sealed class InventoryExportSnapshotTests(OtomasyonApiFactory factory) : 
         }
     }
 
+    /// <summary>T2-06: a transfer opened while the file is read is not in it, and moves none of the others to another page.</summary>
+    [Fact]
+    public async Task The_transfers_are_read_as_they_stood_at_the_first_page()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var product = (await route.Source.BearingAsync()).Id;
+        async Task OpenAsync() => await route.OpenedAsync(new TransferProduct(product, 1));
+        for (var i = 0; i < 3; i++)
+        {
+            await OpenAsync();
+        }
+
+        var before = await ReadAsync(route.Source, "transferler", 100);
+        var paged = await ReadAsync(route.Source, "transferler", 2, OpenAsync);
+        Assert.Equal(before.Select(r => r[0]), paged.Select(r => r[0]));
+        Assert.Equal(before.Count + 1, (await ReadAsync(route.Source, "transferler", 100)).Count);
+    }
+
     /// <summary>T2-05, K14: a mark written while the file is read is not in it.</summary>
     [Fact]
     public async Task The_not_found_report_is_read_as_it_stood_at_the_first_page()

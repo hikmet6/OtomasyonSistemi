@@ -19,6 +19,40 @@ public enum TransferState
     OnTheWay,
     Closed,
     All,
+
+    /// <summary>Preparing, and something of what was asked for is not picked yet; where the user works at the sender.</summary>
+    ToPick,
+
+    /// <summary>Goods wait in Gidecekler for the vehicle; where the user works at the sender.</summary>
+    AwaitingVehicle,
+
+    /// <summary>A vehicle nothing was taken over from yet; where the user works at the receiver.</summary>
+    Incoming,
+
+    /// <summary>Goods that did not come, or surplus goods reported; where the user works at the sender.</summary>
+    Difference,
+}
+
+/// <summary>The states as addresses name them (<c>/transferler?durum=</c>), for the links of Bekleyen İşler.</summary>
+public static class TransferStates
+{
+    private static readonly Dictionary<string, TransferState> names = new(StringComparer.Ordinal)
+    {
+        ["acik"] = TransferState.Open,
+        ["hazirlaniyor"] = TransferState.Preparing,
+        ["yolda"] = TransferState.OnTheWay,
+        ["biten"] = TransferState.Closed,
+        ["tumu"] = TransferState.All,
+        ["toplanacak"] = TransferState.ToPick,
+        ["arac-bekleyen"] = TransferState.AwaitingVehicle,
+        ["gelecek"] = TransferState.Incoming,
+        ["fark"] = TransferState.Difference,
+    };
+
+    /// <summary>The state an address names; null for none or an unknown name, which the page ignores.</summary>
+    public static TransferState? FromAddress(string? text) => text is not null && names.TryGetValue(text, out var state) ? state : null;
+
+    public static string AddressName(TransferState state) => names.Single(n => n.Value == state).Key;
 }
 
 /// <summary>One page of Transferler; <see cref="Code"/> finds a transfer's number.</summary>
@@ -62,6 +96,9 @@ public interface ITransfersClient
     Task<ApiResult<TransferPage>> ListAsync(TransferQuery query);
 
     Task<ApiResult<OutgoingTransferPage>> ListOutgoingAsync(OutgoingTransferQuery query);
+
+    /// <summary>The counts of Bekleyen İşler; null asks every location the user can see.</summary>
+    Task<ApiResult<TransferSummary>> GetSummaryAsync(Guid? branchId);
 
     Task<ApiResult<TransferDetail>> GetAsync(Guid id);
 

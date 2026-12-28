@@ -192,7 +192,8 @@ public sealed class ShellLocationTests
                 Fake.Of<IIdentityAdminClient>(Devices),
                 Fake.Of<IEquivalenceClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
                 Fake.Of<IReceiptsClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
-                Fake.Of<IPutawayClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")));
+                Fake.Of<IPutawayClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
+                Fake.Of<ITransfersClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")));
             Location = new LocationPreference(new NoStorage(), new DeviceOnly(this));
         }
 
