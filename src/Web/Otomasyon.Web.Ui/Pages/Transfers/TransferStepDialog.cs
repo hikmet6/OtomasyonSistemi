@@ -13,7 +13,11 @@ namespace Otomasyon.Web.Ui.Pages.Transfers;
 /// What a step's window closes with: the transfer as it now stands, whether the server had written it before, and the dispatch
 /// slip of "Araç çıktı" or "Sevke ekle".
 /// </summary>
-public sealed record TransferStepDone(TransferDetail Transfer, bool AlreadyPosted = false, DispatchSlipItem? Slip = null);
+public sealed record TransferStepDone(TransferDetail Transfer, bool AlreadyPosted = false, DispatchSlipItem? Slip = null)
+{
+    /// <summary>Goods taken over went straight to the order the transfer fetches them for (T2-08, K5).</summary>
+    public bool ForOrder { get; init; }
+}
 
 /// <summary>
 /// What the windows of a transfer's steps share (T2-06): Araç çıktı, Teslim al, Rafa geri al, İptal. A confirmed request whose
@@ -194,7 +198,7 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
 
     /// <summary>A stock step's answer as the window closes with it.</summary>
     protected static ApiResult<TransferStepDone> Done(ApiResult<TransferOperationResult> result) => result.Succeeded
-        ? ApiResult<TransferStepDone>.Success(new TransferStepDone(result.Value!.Transfer, result.Value.Operation.AlreadyPosted, result.Value.Slip))
+        ? ApiResult<TransferStepDone>.Success(new TransferStepDone(result.Value!.Transfer, result.Value.Operation.AlreadyPosted, result.Value.Slip) { ForOrder = result.Value.ForOrder.Count > 0 })
         : ApiResult<TransferStepDone>.Failed(result);
 }
 

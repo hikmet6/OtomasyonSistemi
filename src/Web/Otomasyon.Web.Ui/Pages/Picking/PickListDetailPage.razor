@@ -57,7 +57,11 @@
                     · @header.PartyName
                 </MudText>
             </MudItem>
-            @if (!PickingTexts.IsTransfers(header))
+            @if (header.Order is { } order)
+            {
+                <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">@TransferTexts.Order</MudText><div><TransferOrderLink Order="order" /></div></MudItem>
+            }
+            @if (!PickingTexts.IsTransfers(header) || header.DeliveryDate is not null)
             {
                 <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Teslim tarihi</MudText><MudText>@OperationTexts.Date(header.DeliveryDate)</MudText></MudItem>
             }
@@ -208,7 +212,7 @@
 
     // This list changed on any device, its order changed, its products moved at its location, or a shelf was marked or counted.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Picking, LiveTopic.Stock, LiveTopic.Reservations, LiveTopic.Counts], s => PickingScreen.Concerns(s, Id, detail),
+        live = new LiveRefresher(Live, [LiveTopic.Picking, LiveTopic.Stock, LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Counts], s => PickingScreen.Concerns(s, Id, detail),
             () => InvokeAsync(ReloadSilentlyAsync));
 
     public void Dispose() => live?.Dispose();

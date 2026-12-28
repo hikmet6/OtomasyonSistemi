@@ -29,6 +29,7 @@
 {
     var header = shown.Header;
     var send = TransferScreen.MaySend(shown);
+    var orderCancelled = TransferScreen.IsOrderCancelled(header);
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
         <MudText Typo="Typo.h4">@header.Code</MudText>
         <TransferStatusChip Status="header.Status" />
@@ -64,6 +65,10 @@
         <MudGrid Spacing="2">
             <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Gönderen</MudText><MudText><b>@header.SourceBranchCode</b></MudText></MudItem>
             <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Teslim alan</MudText><MudText><b>@header.TargetBranchCode</b></MudText></MudItem>
+            @if (header.Order is { } order)
+            {
+                <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">@TransferTexts.Order</MudText><div><TransferOrderLink Order="order" Urgent="TransferScreen.IsOpen(header)" /></div></MudItem>
+            }
             <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">Açılış</MudText><MudText>@OperationTexts.Time(header.CreatedAt) @header.CreatedByName</MudText></MudItem>
             @if (header.DispatchedAt is { } left)
             {
@@ -93,6 +98,11 @@
             }
         </MudGrid>
     </MudPaper>
+
+    @if (orderCancelled)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-2">@TransferTexts.OrderCancelled</MudAlert>
+    }
 
     @if (shown.OpenPickList is { } openList)
     {
@@ -159,7 +169,7 @@
     @if (send)
     {
         <div class="count-bar">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="busy" OnClick="DispatchAsync">@TransferTexts.Dispatch</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="@(busy || orderCancelled)" OnClick="DispatchAsync">@TransferTexts.Dispatch</MudButton>
         </div>
     }
     else if (TransferScreen.MayPick(shown))
@@ -195,9 +205,9 @@
     /// <summary>What was said of the lost request; it goes when the request is answered after all.</summary>
     private Snackbar? lostNotice;
 
-    // The transfer itself, a picking for it and an undone one: all name it.
+    // The transfer itself, a picking for it and an undone one: all name it. The order it fetches goods for names itself.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => TransferScreen.Concerns(s, Id, detail), () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Transfers, LiveTopic.Reservations, LiveTopic.Picking], s => TransferScreen.Concerns(s, Id, detail), () => InvokeAsync(ReloadSilentlyAsync));
 
     public void Dispose()
     {
@@ -255,7 +265,8 @@
 
     private Task DispatchAsync() => StepAsync<DispatchTransferDialog>(TransferTexts.Dispatch, "Araç çıktı; mal yolda");
 
-    private Task ReceiveAsync() => StepAsync<ReceiveTransferDialog>(TransferTexts.Receive, "Mal teslim alındı; Gelenler'de raflanmayı bekliyor");
+    private Task ReceiveAsync() => StepAsync<ReceiveTransferDialog>(TransferTexts.Receive, "Mal teslim alındı; Gelenler'de raflanmayı bekliyor",
+        doneFor: written => written.ForOrder ? "Mal teslim alındı; siparişin malı Gidecekler'de teslimi bekliyor, fazlası varsa Gelenler'de" : null);
 
     private Task KeepAsync() => StepAsync<KeepTransferDialog>(TransferTexts.Keep, "Mal gönderenin rafına yazıldı");
 
@@ -271,7 +282,7 @@
     /// A step's window over the transfer as it is now: read first, so that what a request given up after a lost answer may have
     /// written is seen before the next one is typed.
     /// </summary>
-    private async Task StepAsync<TDialog>(string title, string done, TransferSurplusInfo? surplus = null) where TDialog : IComponent
+    private async Task StepAsync<TDialog>(string title, string done, TransferSurplusInfo? surplus = null, Func<TransferStepDone, string?>? doneFor = null) where TDialog : IComponent
     {
         if (busy)
         {
@@ -303,7 +314,8 @@
         if (written is not null)
         {
             Show(written.Transfer);
-            Snackbar.Add(TransferTexts.WithSlip(written.AlreadyPosted ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", written.Slip), Severity.Success);
+            var said = doneFor?.Invoke(written) ?? done;
+            Snackbar.Add(TransferTexts.WithSlip(written.AlreadyPosted ? $"{said} (bu işlem daha önce kaydedilmişti)." : $"{said}.", written.Slip), Severity.Success);
         }
         else
         {

@@ -2,7 +2,7 @@
    it and is plain text for the others. A tap on it does not open the row it stands in. *@
 <AuthorizeView Context="viewer">
     <Authorized>
-        @if (ReportTexts.OpenableLink(MovementTexts.DocumentLink(Document.Kind, Document.Id), viewer.User) is { } address)
+        @if (MayOpen && ReportTexts.OpenableLink(MovementTexts.DocumentLink(Document.Kind, Document.Id), viewer.User) is { } address)
         {
             <span @onclick:stopPropagation="true"><MudLink Href="@address" Class="doc-code touch-link">@Code</MudLink></span>
         }
@@ -19,4 +19,8 @@
 
     [Parameter, EditorRequired]
     public DocumentRef Document { get; set; }
+
+    /// <summary>False when the document is at a location the user does not see: the permission alone does not open it.</summary>
+    [Parameter]
+    public bool MayOpen { get; set; } = true;
 }

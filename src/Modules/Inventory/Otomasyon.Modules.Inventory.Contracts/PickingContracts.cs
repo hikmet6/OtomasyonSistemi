@@ -78,6 +78,9 @@ public sealed record PickListItem(
 {
     /// <summary>The location a transfer's goods go to; null for an order.</summary>
     public Guid? TargetBranchId { get; init; }
+
+    /// <summary>The order a transfer fetches goods for (T2-08); null for any other list. <see cref="Priority"/> is this order's.</summary>
+    public TransferOrder? Order { get; init; }
 }
 
 public sealed record PickListPage(int Total, IReadOnlyList<PickListItem> Items);
@@ -184,6 +187,11 @@ public sealed record PickListLineRow(
 {
     /// <summary>The order or transfer the list was opened for; <see cref="SourceCode"/> is its number.</summary>
     public DocumentRef SourceDocument { get; init; }
+
+    /// <summary>The order a transfer fetches goods for (T2-08); null for any other list.</summary>
+    public TransferOrder? Order { get; init; }
+
+    public OrderPriority Priority { get; init; } = OrderPriority.Normal;
 }
 
 public sealed record PickListLinePage(int Total, IReadOnlyList<PickListLineRow> Items);

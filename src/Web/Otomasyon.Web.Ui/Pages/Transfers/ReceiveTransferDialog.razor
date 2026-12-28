@@ -5,7 +5,9 @@
 <MudDialog>
     <DialogContent>
         <div class="d-flex flex-wrap align-center mb-2" style="gap: 8px">
-            <MudText Typo="Typo.body2" Class="flex-grow-1">Gelen malı sayıp yazın; mal @Transfer.Header.TargetBranchCode lokasyonunun Gelenler'ine girer.</MudText>
+            <MudText Typo="Typo.body2" Class="flex-grow-1">Gelen malı sayıp yazın; @(Transfer.Header.Order is { } order
+                ? $"siparişin ({order.Code}) beklediği kadarı {Transfer.Header.TargetBranchCode} lokasyonunun Gidecekler'ine, kalanı Gelenler'ine girer."
+                : $"mal {Transfer.Header.TargetBranchCode} lokasyonunun Gelenler'ine girer.")</MudText>
             <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.DoneAll" Disabled="Held" OnClick="FillWithTheRest">Hepsi geldi</MudButton>
         </div>
         @foreach (var row in Rows)

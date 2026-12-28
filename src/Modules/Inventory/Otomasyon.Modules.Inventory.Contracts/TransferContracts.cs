@@ -87,7 +87,11 @@ public sealed record CancelTransferRequest(string? Reason);
 /// The customer order a transfer fetches goods for (Bağlı transfer, T2-08), as both ends see it: its code, how urgent it is
 /// and whether it was cancelled since; never whose it is.
 /// </summary>
-public sealed record TransferOrder(Guid Id, string Code, OrderPriority Priority, bool IsCancelled);
+public sealed record TransferOrder(Guid Id, string Code, OrderPriority Priority, bool IsCancelled)
+{
+    /// <summary>The caller may see the order's location, so with the right to see orders its code is a link.</summary>
+    public bool CanOpen { get; init; }
+}
 
 /// <summary>A transfer in a list: from where, to where and where it stands.</summary>
 public sealed record TransferItem(
@@ -141,6 +145,12 @@ public sealed record TransferLineInfo(
 
     /// <summary>The part of <see cref="Sent"/> that was not picked: surplus goods added after the vehicle left (K18).</summary>
     public decimal Added { get; init; }
+
+    /// <summary>
+    /// What a transfer that fetches goods for an order has set aside at the sender and can still pick (T2-08); null for who does
+    /// not see that location, and zero for any other transfer.
+    /// </summary>
+    public decimal? Allocated { get; init; }
 }
 
 public sealed record TransferDetail(
@@ -343,6 +353,10 @@ public sealed record OutgoingTransfer(
     Guid TargetBranchId,
     string TargetBranchCode,
     decimal Outgoing,
-    IReadOnlyList<OutgoingTransferLine> Lines);
+    IReadOnlyList<OutgoingTransferLine> Lines)
+{
+    /// <summary>The order it fetches goods for (T2-08); null for any other transfer.</summary>
+    public TransferOrder? Order { get; init; }
+}
 
 public sealed record OutgoingTransferPage(int Total, IReadOnlyList<OutgoingTransfer> Items);

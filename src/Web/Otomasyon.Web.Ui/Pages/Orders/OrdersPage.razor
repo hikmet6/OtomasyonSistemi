@@ -124,6 +124,10 @@
                     {
                         <MudChip T="string" Size="Size.Small" Color="Color.Info" Class="ml-1">Mal geldi</MudChip>
                     }
+                    @if (context.IsFetching)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info" Class="ml-1">Depodan</MudChip>
+                    }
                 </div>
             </MudTd>
             <MudTd DataLabel="Not"><div class="cell-value">@context.Note</div></MudTd>

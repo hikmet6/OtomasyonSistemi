@@ -54,6 +54,38 @@ public static class OrderScreen
             : (product is null ? text : $"{product}: {text}") + (string.IsNullOrEmpty(entry.Note) ? string.Empty : $" · {entry.Note}");
     }
 
+    /// <summary>Goods the order waits for, asked from another location (T2-08, K9).</summary>
+    public const string Fetch = "Depodan getir";
+
+    public const string Withdraw = "İsteği geri çek";
+
+    /// <summary>What is said of a request whose answer was lost and that was given up, or whose page was left.</summary>
+    public const string LostFetch = "Depodan getirme isteğine yanıt gelmedi; gönderilmiş olabilir. Siparişin \"Depodan gelen\" bölümüne bakın.";
+
+    /// <summary>Where a request stands, in the order's words: its transfer is the sender's work until it leaves.</summary>
+    public static string FetchState(OrderFetch fetch) => fetch.Status switch
+    {
+        TransferStatus.Preparing => fetch.AllPicked ? "Toplandı" : "Hazırlanıyor",
+        TransferStatus.OnTheWay => "Yolda",
+        TransferStatus.Received => fetch.Lines.Any(l => l.Arrived > 0) ? "Geldi" : "Gelmedi",
+        _ => "İptal",
+    };
+
+    /// <summary>Nothing of it is picked yet, so the request can be given up (K7).</summary>
+    public static bool MayWithdraw(OrderFetch fetch) => fetch is { Status: TransferStatus.Preparing, AnyPicked: false };
+
+    /// <summary>
+    /// A product of a request: "6204 ZZ · 5 Adet", and what came of it when that is not all. The order may not have the product
+    /// any more; its history still names it.
+    /// </summary>
+    public static string FetchText(OrderDetail order, OrderFetchLine line)
+    {
+        var here = order.Lines.FirstOrDefault(l => l.ProductId == line.ProductId);
+        var name = here?.Designation ?? order.History.FirstOrDefault(h => h.ProductId == line.ProductId)?.Designation ?? "Ürün";
+        var came = line.Arrived > 0 && line.Arrived != line.Quantity ? $" ({SearchNames.Number(line.Arrived)} geldi)" : string.Empty;
+        return $"{name} · {SearchNames.Number(line.Quantity)} {here?.BaseUnitName}".TrimEnd() + came;
+    }
+
     public const string ReopenMessage = "Sipariş değişti; pencereyi kapatıp yeniden açın.";
 
     public const string ResendMessage = "Sipariş bu arada değişti. Yazdığınız satırlar duruyor; kontrol edip yeniden gönderin.";

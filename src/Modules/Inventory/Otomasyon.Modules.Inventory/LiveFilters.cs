@@ -73,7 +73,7 @@ internal static partial class LiveFilters
 
     /// <summary>
     /// The same after an order was cancelled or its quantities changed (T2-08, K7): for each of its transfers that has not left
-    /// or was closed, one of which it may have cut or closed.
+    /// or was closed, one of which it may have cut or closed. An order made urgent moves them up in the sender's lists (K10).
     /// </summary>
     public static TBuilder PublishesCutFetches<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder =>

@@ -98,7 +98,7 @@ internal sealed partial class TransferService
         var slips = await db.TransferDispatchSlips.AsNoTracking().Where(s => s.TransferId == id)
             .ToDictionaryAsync(s => s.MovementId, s => s.Code, cancellationToken);
         var lines = await db.TransferLines.AsNoTracking().Where(l => l.TransferId == id).OrderBy(l => l.LineNo)
-            .Select(l => new Wanted(l.ProductId, l.Quantity)).ToListAsync(cancellationToken);
+            .Select(l => new Wanted(l.ProductId, l.Quantity) { Allocated = l.AllocatedQuantity }).ToListAsync(cancellationToken);
 
         // Something else than was asked for, added to the transfer afterwards, stands under it with nothing asked for (K18).
         lines.AddRange(moved.OrderBy(m => m.At).Select(m => m.ProductId).Distinct().Except(lines.Select(l => l.ProductId)).ToList().Select(p => new Wanted(p, 0)));
@@ -141,6 +141,7 @@ internal sealed partial class TransferService
                     Kept = Moved(MovementKind.TransferReturn, l.ProductId),
                     Lost = Moved(MovementKind.TransferLoss, l.ProductId),
                     Added = moved.Where(m => m.AddedLater && m.ProductId == l.ProductId).Sum(m => m.Quantity),
+                    Allocated = atSource ? l.Allocated : null,
                 };
             })],
             transfer.CancelledAt,
@@ -212,8 +213,15 @@ internal sealed partial class TransferService
     private async Task<Dictionary<Guid, TransferOrder>> OrdersAsync(IEnumerable<Transfer> transfers, CancellationToken cancellationToken)
     {
         var ids = transfers.Select(t => t.OrderId).OfType<Guid>().Distinct().ToList();
-        return ids.Count == 0 ? [] : await db.CustomerOrders.AsNoTracking().Where(o => ids.Contains(o.Id))
-            .Select(o => new TransferOrder(o.Id, o.Code, o.Priority, o.CancelledAt != null))
-            .ToDictionaryAsync(o => o.Id, cancellationToken);
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var seen = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToHashSet();
+        return (await db.CustomerOrders.AsNoTracking().Where(o => ids.Contains(o.Id))
+            .Select(o => new { o.BranchId, Order = new TransferOrder(o.Id, o.Code, o.Priority, o.CancelledAt != null) })
+            .ToListAsync(cancellationToken))
+            .ToDictionary(o => o.Order.Id, o => o.Order with { CanOpen = seen.Contains(o.BranchId) });
     }
 }

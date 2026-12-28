@@ -27,6 +27,12 @@ internal sealed class HttpOrdersClient(HttpClient http) : IOrdersClient
     public Task<ApiResult<OrderOperationResult>> ChangeQuantitiesAsync(Guid id, ChangeOrderQuantitiesRequest request) =>
         api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/quantities", request);
 
+    public Task<ApiResult<OrderOperationResult>> FetchAsync(Guid id, FetchOrderRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/fetches", request);
+
+    public Task<ApiResult<OrderOperationResult>> WithdrawFetchAsync(Guid id, Guid transferId, WithdrawFetchRequest request) =>
+        api.SendAsync<OrderOperationResult>(HttpMethod.Post, $"api/orders/{id}/fetches/{transferId}/withdraw", request);
+
     public Task<ApiResult<OrderOperationResult>> ChangePricesAsync(Guid id, ChangeOrderPricesRequest request) =>
         api.SendAsync<OrderOperationResult>(HttpMethod.Put, $"api/orders/{id}/prices", request);
 

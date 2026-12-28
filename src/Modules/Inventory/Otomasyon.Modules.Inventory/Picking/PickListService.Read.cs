@@ -19,7 +19,7 @@ internal sealed partial class PickListService
     /// <summary>What is asked of the lists; an empty part is not filtered, the state is open when empty.</summary>
     internal sealed record Filter(Guid? BranchId, string? State, Guid? OrderId, string? Q, int? Skip, int? Take);
 
-    /// <summary>The filtered lists at the locations the caller may see, the newest first, a page of them.</summary>
+    /// <summary>The filtered lists at the locations the caller may see, a page of them: the open ones of an urgent order first (T2-08, K10), then the newest.</summary>
     public async Task<(PickListPage? Value, OperationProblem? Problem)> ListAsync(Filter filter, CancellationToken cancellationToken)
     {
         var (query, problem) = await FilteredAsync(filter, cancellationToken);
@@ -29,14 +29,15 @@ internal sealed partial class PickListService
         }
 
         var total = await query!.CountAsync(cancellationToken);
+        var urgent = PickSources.Urgent(db);
         var page = await query!
-            .OrderByDescending(l => l.CreatedAt).ThenByDescending(l => l.Code)
+            .OrderByDescending(l => l.ClosedAt == null && urgent.Contains(l.SourceDocumentId)).ThenByDescending(l => l.CreatedAt).ThenByDescending(l => l.Code)
             .Skip(filter.Skip ?? 0).Take(filter.Take ?? DefaultTake)
             .ToListAsync(cancellationToken);
         return (new PickListPage(total, [.. (await BuildAsync(page, detailed: false, cancellationToken)).Select(v => v.Header)]), null);
     }
 
-    /// <summary>Ayrıntılı Liste: the lines of the filtered lists, a page of them, with each line's list.</summary>
+    /// <summary>Ayrıntılı Liste: the lines of the filtered lists, a page of them in the lists' order, with each line's list.</summary>
     public async Task<(PickListLinePage? Value, OperationProblem? Problem)> LinesAsync(Filter filter, CancellationToken cancellationToken)
     {
         var (query, problem) = await FilteredAsync(filter, cancellationToken);
@@ -45,13 +46,14 @@ internal sealed partial class PickListService
             return (null, problem);
         }
 
+        var urgent = PickSources.Urgent(db);
         var lines =
             from line in db.PickListLines.AsNoTracking()
             join list in query! on line.ListId equals list.Id
-            select new { line.ListId, list.CreatedAt, list.Code, line.LineNo };
+            select new { line.ListId, Urgent = list.ClosedAt == null && urgent.Contains(list.SourceDocumentId), list.CreatedAt, list.Code, line.LineNo };
         var total = await lines.CountAsync(cancellationToken);
         var keys = await lines
-            .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Code).ThenBy(x => x.LineNo)
+            .OrderByDescending(x => x.Urgent).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Code).ThenBy(x => x.LineNo)
             .Skip(filter.Skip ?? 0).Take(filter.Take ?? DefaultTake)
             .ToListAsync(cancellationToken);
         var listIds = keys.Select(k => k.ListId).Distinct().ToList();
@@ -64,7 +66,7 @@ internal sealed partial class PickListService
             return new PickListLineRow(
                 header.Id, header.Code, header.BranchId, header.BranchCode, header.IsOpen, header.CloseKind, header.CreatedAt, header.SourceCode, header.PartyName,
                 line.ProductId, line.InternalCode, line.Designation, line.ConditionName, line.SuggestedBinCode, line.Planned, line.Picked, line.Remaining)
-            { SourceDocument = header.SourceDocument };
+            { SourceDocument = header.SourceDocument, Order = header.Order, Priority = header.Priority };
         })]), null);
     }
 
@@ -185,6 +187,7 @@ internal sealed partial class PickListService
             ],
             cancellationToken);
         string? NameOf(Guid? id) => id is { } known && names.TryGetValue(known, out var name) ? name.FullName : null;
+        var seen = sources.Values.Any(s => s.Order is not null) ? (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToHashSet() : [];
 
         var views = new List<PickListDetail>(lists.Count);
         foreach (var list in lists)
@@ -262,6 +265,7 @@ internal sealed partial class PickListService
                 list.Note)
             {
                 TargetBranchId = source?.TargetBranchId,
+                Order = source?.Order is { } order ? order with { CanOpen = seen.Contains(source.TargetBranchId!.Value) } : null,
             };
             views.Add(new PickListDetail(header, built, CanPick: false));
         }

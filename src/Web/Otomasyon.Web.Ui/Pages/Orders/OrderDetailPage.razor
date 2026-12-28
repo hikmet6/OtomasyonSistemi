@@ -100,6 +100,7 @@
 
     @if (isOrder)
     {
+        var anyComing = shown.Lines.Any(l => l.Coming > 0);
         <MudTable Items="shown.Lines" Dense="true" T="OrderLine" Breakpoint="Breakpoint.Sm" Class="mb-3">
             <HeaderContent>
                 <MudTh>Ürün</MudTh>
@@ -108,6 +109,10 @@
                 <MudTh>Ayrılanlar</MudTh>
                 <MudTh>Gidecekler</MudTh>
                 <MudTh>Tahsisli</MudTh>
+                @if (anyComing)
+                {
+                    <MudTh>Yolda/istenen</MudTh>
+                }
                 <MudTh>Bekleyen</MudTh>
                 @if (ShowsPrice)
                 {
@@ -121,6 +126,10 @@
                 <MudTd DataLabel="Ayrılanlar">@SearchNames.Number(context.InReserved)</MudTd>
                 <MudTd DataLabel="Gidecekler">@SearchNames.Number(context.InOutgoing)</MudTd>
                 <MudTd DataLabel="Tahsisli">@SearchNames.Number(context.Allocated)</MudTd>
+                @if (anyComing)
+                {
+                    <MudTd DataLabel="Yolda/istenen">@SearchNames.Number(context.Coming)</MudTd>
+                }
                 <MudTd DataLabel="Bekleyen">
                     <div>
                         @if (context.Waiting > 0)
@@ -140,7 +149,7 @@
             </RowTemplate>
         </MudTable>
         <MudText Typo="Typo.caption" Class="mb-3 d-block">
-            Gidecekler: toplanmış, teslim bekleyen mal. Ayrılanlar: Ayrılanlar alanında duran mal. Tahsisli: rafta ya da Gelenler'de bu sipariş için tutulan mal. Bekleyen: henüz olmayan mal.
+            Gidecekler: toplanmış, teslim bekleyen mal. Ayrılanlar: Ayrılanlar alanında duran mal. Tahsisli: rafta ya da Gelenler'de bu sipariş için tutulan mal. @(anyComing ? "Yolda/istenen: başka lokasyondan gelecek mal. " : string.Empty)Bekleyen: henüz olmayan mal.
         </MudText>
     }
     else
@@ -171,6 +180,46 @@
         </MudTable>
     }
 
+    @if (shown.Fetches.Count > 0)
+    {
+        <MudText Typo="Typo.h6" Class="mb-1">Depodan gelen</MudText>
+        <AuthorizeView Context="viewer">
+            @{ var mayWithdraw = header.IsOpen && CanOperate && viewer.User.HasPermission(InventoryPermissions.ReservationsCreate); }
+            <MudTable Items="shown.Fetches" Dense="true" T="OrderFetch" Breakpoint="Breakpoint.Sm" Class="mb-3">
+                <HeaderContent>
+                    <MudTh>Transfer</MudTh>
+                    <MudTh>Gönderen</MudTh>
+                    <MudTh>Miktar</MudTh>
+                    <MudTh>Durum</MudTh>
+                    <MudTh></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Transfer"><DocumentCodeLink Code="@context.Code" Document="new DocumentRef(DocumentKind.Transfer, context.TransferId)" /></MudTd>
+                    <MudTd DataLabel="Gönderen">@context.SourceBranchCode</MudTd>
+                    <MudTd DataLabel="Miktar">
+                        <div class="cell-value">
+                            @foreach (var line in context.Lines)
+                            {
+                                <div>@OrderScreen.FetchText(shown, line)</div>
+                            }
+                        </div>
+                    </MudTd>
+                    <MudTd DataLabel="Durum">@OrderScreen.FetchState(context)</MudTd>
+                    <MudTd>
+                        @if (mayWithdraw && OrderScreen.MayWithdraw(context))
+                        {
+                            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Undo" Disabled="busy" OnClick="() => WithdrawAsync(context)">@OrderScreen.Withdraw</MudButton>
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </AuthorizeView>
+    }
+    @if (lostFetch is not null)
+    {
+        <LostTransferNotice Text="@lostFetch" OnRefresh="RefreshAsync" />
+    }
+
     <SlipNotice Operation="delivered" />
     @if (shown.OpenPickList is { } openList)
     {
@@ -199,6 +248,10 @@
                 @if (PickingScreen.MayOpenFor(shown) && auth.User.HasPermission(PickListPermissions.Execute))
                 {
                     <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout" Disabled="busy" OnClick="OpenPickListAsync">Toplama listesi aç</MudButton>
+                }
+                @if (isOrder && mayCreate && Sources.Count > 0 && shown.Lines.Any(l => l.Waiting > 0))
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.Warehouse" Disabled="busy" OnClick="FetchAsync">@OrderScreen.Fetch</MudButton>
                 }
                 @if (held && mayCancel)
                 {
@@ -288,6 +341,7 @@
 
     private readonly IdempotencyKeyHolder allocateKeys = new();
     private readonly IdempotencyKeyHolder pickListKeys = new();
+    private readonly IdempotencyKeyHolder withdrawKeys = new();
     private OrderDetail? detail;
     private string? error;
     private bool busy;
@@ -309,6 +363,15 @@
     /// </summary>
     private HashSet<Guid>? operable;
 
+    /// <summary>The locations the user sees; empty when the list could not be read.</summary>
+    private IReadOnlyList<BinBranchSummary> seen = [];
+
+    /// <summary>Where goods can be fetched from (T2-08): seeing the location is enough, its own people send them.</summary>
+    private List<BinBranchSummary> Sources => [.. seen.Where(b => b.BranchId != detail?.Header.BranchId)];
+
+    /// <summary>What is said of a "Depodan getir" that was given up without its answer.</summary>
+    private string? lostFetch;
+
     private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
 
     private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
@@ -318,11 +381,13 @@
     private LiveRefresher? live;
 
     // This document changed on any device, a posting trimmed its allocation, stock of its products changed at its location
-    // (an order's "Mal geldi"), a pick list opened or closed at its location, or a reconnect asks to read again.
+    // (an order's "Mal geldi"), a pick list opened or closed at its location, a transfer that fetches for it went on, or a
+    // reconnect asks to read again.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Stock, LiveTopic.Picking], Concerns, () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Stock, LiveTopic.Picking], Concerns, () => InvokeAsync(ReloadSilentlyAsync));
 
     private bool Concerns(LiveSignal signal) => signal.Wide || signal.DocumentId == Id
+        || (signal.DocumentId is { } named && detail?.Fetches.Any(f => f.TransferId == named) == true)
         || (signal.Topic == LiveTopic.Picking && detail is { } listed && LiveMatch.Concerns(signal, listed.Header.BranchId))
         || (signal.Topic == LiveTopic.Reservations && signal.DocumentId is null && signal.ProductIds.Count == 0)
         || (detail is { Header: { Type: CustomerOrderType.Order, IsOpen: true } header } shown
@@ -344,8 +409,9 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        delivered = null;
+        (delivered, lostFetch) = (null, null);
         var branches = await Inventory.GetBinBranchesAsync();
+        seen = branches.Value ?? [];
         operable = branches.Succeeded ? [.. branches.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : null;
         await LoadAsync();
     }
@@ -368,6 +434,72 @@
             error = null;
             StateHasChanged();
         }
+    }
+
+    private Task RefreshAsync()
+    {
+        lostFetch = null;
+        return LoadAsync();
+    }
+
+    /// <summary>"Depodan getir" (T2-08, K9). The answer has the order with its new request; a window closed without one leaves an order to read again.</summary>
+    private async Task FetchAsync()
+    {
+        var asked = Id;
+        lostFetch = null;
+        var dialog = await Dialogs.ShowAsync<FetchOrderDialog>(OrderScreen.Fetch, new DialogParameters { ["Order"] = detail, ["Sources"] = Sources }, options);
+        var answer = await dialog.Result;
+        if (Left(asked))
+        {
+            return;
+        }
+
+        if (answer is not { Canceled: false, Data: OrderOperationResult result })
+        {
+            lostFetch = answer?.Data as string;
+            await LoadAsync();
+            return;
+        }
+
+        detail = result.Order;
+        var opened = detail.Fetches.FirstOrDefault(f => f.TransferId == result.TransferId);
+        Snackbar.Add($"{opened?.SourceBranchCode} lokasyonundan istendi: {opened?.Code}{(result.Replayed ? " (bu işlem daha önce kaydedilmişti)" : string.Empty)}.", Severity.Success);
+    }
+
+    /// <summary>
+    /// "İsteği geri çek" (K7): asked first, since the sender's people may be about to pick. Pressed again after a lost answer the
+    /// same request goes, unless the order changed meanwhile.
+    /// </summary>
+    private async Task WithdrawAsync(OrderFetch fetch)
+    {
+        var asked = Id;
+        var sure = await Dialogs.ShowMessageBoxAsync(
+            OrderScreen.Withdraw, $"{fetch.Code} isteği geri çekilsin mi? {fetch.SourceBranchCode} lokasyonunda tutulan mal serbest kalır, ürünler siparişte yeniden bekler.",
+            yesText: OrderScreen.Withdraw, cancelText: "Vazgeç");
+        if (sure != true || busy || Left(asked) || detail is not { } shown)
+        {
+            return;
+        }
+
+        busy = true;
+        var result = await Orders.WithdrawFetchAsync(
+            asked, fetch.TransferId, new WithdrawFetchRequest(withdrawKeys.KeyFor(new { fetch.TransferId, shown.Header.Version }), shown.Header.Version));
+        busy = false;
+        if (Left(asked))
+        {
+            return;
+        }
+
+        if (!result.Succeeded)
+        {
+            Snackbar.Add(result.ErrorText, Severity.Warning);
+            await ReloadSilentlyAsync();
+            return;
+        }
+
+        withdrawKeys.Succeeded();
+        detail = result.Value!.Order;
+        Snackbar.Add($"{fetch.Code} isteği geri çekildi.", Severity.Success);
     }
 
     private Task DeliverAsync() => ShowAsync<DeliverOrderDialog>("Teslim et", "Teslim edildi");

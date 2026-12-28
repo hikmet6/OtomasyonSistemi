@@ -24,7 +24,19 @@
             <MudTh></MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Transfer"><b class="doc-code">@context.Code</b></MudTd>
+            <MudTd DataLabel="Transfer">
+                <div class="cell-value">
+                    <b class="doc-code">@context.Code</b>
+                    @if (context.Order is { } order)
+                    {
+                        <div><TransferOrderLink Order="order" Urgent="true" /></div>
+                        @if (order.IsCancelled)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@TransferTexts.OrderCancelled</MudText>
+                        }
+                    }
+                </div>
+            </MudTd>
             <MudTd DataLabel="Nereden → nereye"><div class="cell-value">@TransferTexts.Route(context.SourceBranchCode, context.TargetBranchCode)</div></MudTd>
             <MudTd DataLabel="Gidecekler">
                 <div class="cell-value">
@@ -38,7 +50,7 @@
                 <div class="d-flex flex-wrap justify-end" style="gap: 4px" @onclick:stopPropagation="true">
                     @if (MaySend(context.SourceBranchId))
                     {
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="opening"
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="@(opening || context.Order?.IsCancelled == true)"
                                    OnClick="() => DispatchAsync(context)">@TransferTexts.Dispatch</MudButton>
                     }
                     <MudButton Variant="Variant.Text" Class="touch-target" Href="@($"/transferler/{context.TransferId}")">Transfer</MudButton>

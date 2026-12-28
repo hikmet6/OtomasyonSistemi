@@ -16,6 +16,14 @@
             @if (PickingTexts.IsTransfers(header))
             {
                 <div>Transfer: <b>@header.SourceCode @header.PartyName</b></div>
+                @if (header.Order is { } order)
+                {
+                    <div>@TransferTexts.Order: <b>@order.Code</b></div>
+                }
+                @if (header.DeliveryDate is { } day)
+                {
+                    <div>Teslim tarihi: <b>@OperationTexts.Date(day)</b></div>
+                }
             }
             else
             {

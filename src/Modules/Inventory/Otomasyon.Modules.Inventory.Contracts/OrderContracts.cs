@@ -107,13 +107,24 @@ public sealed record OrderFetch(
     string SourceBranchCode,
     TransferStatus Status,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<OrderFetchLine> Lines);
+    IReadOnlyList<OrderFetchLine> Lines)
+{
+    /// <summary>Some of it lies picked in the sender's Gidecekler, so the request is not given up any more ("İsteği geri çek").</summary>
+    public bool AnyPicked { get; init; }
+
+    /// <summary>All the sender still has for it lies there: it waits for the vehicle ("Toplandı").</summary>
+    public bool AllPicked { get; init; }
+}
 
 /// <summary>
 /// A product of an <see cref="OrderFetch"/>, in base units: what was asked for, and what of it is still to come (set aside or
 /// picked at the sender, or on the way).
 /// </summary>
-public sealed record OrderFetchLine(Guid ProductId, decimal Quantity, decimal Coming);
+public sealed record OrderFetchLine(Guid ProductId, decimal Quantity, decimal Coming)
+{
+    /// <summary>What of it was taken over at the order's location.</summary>
+    public decimal Arrived { get; init; }
+}
 
 /// <summary>The shelf a product goes back to; without one it goes to the suggested shelf.</summary>
 public sealed record OrderReturnShelf(Guid ProductId, Guid ToBinId);

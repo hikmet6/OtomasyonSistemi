@@ -12,7 +12,7 @@
             <MudPaper Outlined="true" Class="pa-2 mb-2">
                 <MudText Typo="Typo.body2">
                     <b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span>
-                    · teslim @SearchNames.Number(row.Line.Delivered) · ayrılan @SearchNames.Number(row.Line.Remaining) · tahsisli @SearchNames.Number(row.Line.Allocated) · bekleyen @SearchNames.Number(row.Line.Waiting) @row.Line.BaseUnitName
+                    · teslim @SearchNames.Number(row.Line.Delivered) · ayrılan @SearchNames.Number(row.Line.Remaining) · tahsisli @SearchNames.Number(row.Line.Allocated) @(row.Line.Coming > 0 ? $" · yolda/istenen {SearchNames.Number(row.Line.Coming)}" : string.Empty) · bekleyen @SearchNames.Number(row.Line.Waiting) @row.Line.BaseUnitName
                 </MudText>
                 <MudGrid Spacing="2">
                     <MudItem xs="12" sm="5">

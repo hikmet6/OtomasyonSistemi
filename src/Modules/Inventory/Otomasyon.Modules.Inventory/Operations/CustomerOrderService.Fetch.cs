@@ -198,9 +198,26 @@ internal sealed partial class CustomerOrderService
         var lines = (await db.TransferLines.AsNoTracking().Where(l => ids.Contains(l.TransferId)).OrderBy(l => l.LineNo).ToListAsync(cancellationToken))
             .ToLookup(l => l.TransferId);
         var coming = (await OrderGoods.ComingAsync(db, [orderId], cancellationToken)).ToLookup(c => (c.TransferId, c.ProductId), c => c.Quantity);
+        var picked = await db.StockQuants.AsNoTracking()
+            .Where(q => q.DocumentKind == DocumentKind.Transfer && ids.Contains(q.DocumentId) && q.Quantity > 0 && q.BinKind == BinKind.Outgoing)
+            .Select(q => q.DocumentId).ToHashSetAsync(cancellationToken);
+        var arrived = await (
+            from l in db.StockMovementLines.AsNoTracking()
+            join m in db.StockMovements on l.MovementId equals m.Id
+            where m.DocumentKind == DocumentKind.Transfer && ids.Contains(m.DocumentId) && m.Kind == MovementKind.TransferReceipt
+            group l.Quantity by new { m.DocumentId, l.ProductId } into g
+            select new { g.Key.DocumentId, g.Key.ProductId, Quantity = g.Sum() })
+            .ToDictionaryAsync(g => (g.DocumentId, g.ProductId), g => g.Quantity, cancellationToken);
         var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
         return [.. transfers.Select(t => new OrderFetch(
             t.Id, t.Code, t.SourceBranchId, codes.GetValueOrDefault(t.SourceBranchId) ?? string.Empty, t.Status, t.CreatedAt,
-            [.. lines[t.Id].Select(l => new OrderFetchLine(l.ProductId, l.Quantity, coming[(t.Id, l.ProductId)].Sum()))]))];
+            [.. lines[t.Id].Select(l => new OrderFetchLine(l.ProductId, l.Quantity, coming[(t.Id, l.ProductId)].Sum())
+            {
+                Arrived = arrived.GetValueOrDefault((t.Id, l.ProductId)),
+            })])
+        {
+            AnyPicked = picked.Contains(t.Id),
+            AllPicked = picked.Contains(t.Id) && lines[t.Id].All(l => l.AllocatedQuantity == 0),
+        })];
     }
 }

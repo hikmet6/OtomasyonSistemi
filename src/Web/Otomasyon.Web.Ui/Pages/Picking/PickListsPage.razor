@@ -64,7 +64,16 @@
             </HeaderContent>
             <RowTemplate>
                 <MudTd DataLabel="Liste"><div class="cell-value"><b class="doc-code">@context.Code</b>@(context.IsOpen ? string.Empty : $" · {PickStateTexts.Of(false, context.CloseKind)}")</div></MudTd>
-                <MudTd DataLabel="Belge"><div class="cell-value"><DocumentCodeLink Code="@context.SourceCode" Document="context.SourceDocument" /> · @context.PartyName</div></MudTd>
+                <MudTd DataLabel="Belge"><div class="cell-value"><DocumentCodeLink Code="@context.SourceCode" Document="context.SourceDocument" /> · @context.PartyName
+                    @if (context.Order is { } order)
+                    {
+                        <span>· <TransferOrderLink Order="order" /></span>
+                    }
+                    @if (context.Priority == OrderPriority.Urgent && context.IsOpen)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@OrderTexts.PriorityName(context.Priority)</MudChip>
+                    }
+                </div></MudTd>
                 <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
                 <MudTd DataLabel="Raf">@PickingTexts.PlaceName(context.SuggestedBinCode)</MudTd>
                 <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
@@ -100,6 +109,10 @@
                 <MudTd DataLabel="Belge">
                     <div class="cell-value">
                         <DocumentCodeLink Code="@context.SourceCode" Document="context.SourceDocument" />
+                        @if (context.Order is { } order)
+                        {
+                            <span>· <TransferOrderLink Order="order" /></span>
+                        }
                         @if (context.Priority == OrderPriority.Urgent && context.IsOpen)
                         {
                             <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@OrderTexts.PriorityName(context.Priority)</MudChip>

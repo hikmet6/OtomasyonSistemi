@@ -106,6 +106,24 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
         });
     }
 
+    /// <summary>T2-08, K10: an order made urgent moves up in the depot's lists, so the depot is told.</summary>
+    [Fact]
+    public async Task An_order_made_urgent_tells_the_sender()
+    {
+        var admin = await factory.AdministratorAsync();
+        var (order, route, _) = await (await TransferRoute.CreateAsync(factory, admin.Http)).BoundAsync(stock: 6, quantity: 5);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        await listener.WaitForNewAsync(
+            s => s.Topic == LiveTopic.Picking && s.DocumentId == route.Document.Id && s.TouchesBranch(route.Source.Branch.Id),
+            async () =>
+            {
+                using var changed = await admin.Http.PutAsJsonAsync($"/api/orders/{order.Header.Id}", new UpdateOrderRequest(
+                    StockOperationTestData.NewKey(), order.Header.Version, OrderPriority.Urgent, null, null), TestContext.Current.CancellationToken);
+                Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+            });
+    }
+
     /// <summary>T2-08, K7: a cancelled or lowered order tells the depot, and a depot that cancels tells the order's location.</summary>
     [Theory]
     [InlineData("cancel")]

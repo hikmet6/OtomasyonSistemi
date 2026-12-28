@@ -86,8 +86,12 @@ internal sealed partial class TransferService(
 
     private const string BranchNotFoundMessage = "Lokasyon bulunamadı.";
 
-    /// <summary>A product the form asks for, in base units.</summary>
-    private sealed record Wanted(Guid ProductId, decimal Quantity);
+    /// <summary>A product the form or the transfer asks for, in base units.</summary>
+    private sealed record Wanted(Guid ProductId, decimal Quantity)
+    {
+        /// <summary>What a bound transfer still has allocated (T2-08).</summary>
+        public decimal Allocated { get; init; }
+    }
 
     /// <summary>
     /// Opens a transfer (K9): the caller works at the sending location, the receiving one is another location, and the

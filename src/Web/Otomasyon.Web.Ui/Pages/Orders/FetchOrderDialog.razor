@@ -1,0 +1,234 @@
+@inject IOrdersClient Orders
+@inject IStockClient Stock
+@inject ISnackbar Snackbar
+@inject UnreadNumbers Unread
+@implements IDisposable
+
+@* Depodan getir (T2-08, K9): what the order waits for is asked from another location, where it is set aside for the order at
+   once; no more than waits, and as far as it is free there. A request whose answer was lost is kept and sent again as it was,
+   like the steps of a transfer (TransferStepDialog); given up, it is named on the page. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">Mal seçtiğiniz lokasyonda bu sipariş için tutulur; gelince siparişin Gidecekler'ine girer.</MudText>
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="sourceId" ValueChanged="Choose" Label="Nereden" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3"
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" Error="@(SourceError is not null)" ErrorText="@SourceError">
+            @foreach (var branch in Sources)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+        @if (reading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else
+        {
+            @foreach (var row in rows)
+            {
+                <MudPaper @key="(row, sourceId)" Outlined="true" Class="pa-2 mb-2">
+                    <MudText Typo="Typo.body2" Class="mb-1">
+                        <b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span>
+                        · bekleyen @SearchNames.Number(row.Line.Waiting) @row.Line.BaseUnitName@(FreeOf(row) is { } free ? $" · satılabilir {SearchNames.Number(free)}" : string.Empty)
+                    </MudText>
+                    <NumberBox @bind-Value="row.Quantity" Label="@($"İstenecek ({row.Line.BaseUnitName})")" Immediate="true" HideSpinButtons="true"
+                               Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held"
+                               Validation="@FieldMessage.Keep(() => QuantityError(row))" Error="@(QuantityError(row) is not null)" ErrorText="@QuantityError(row)" />
+                </MudPaper>
+            }
+            @if (sourceId is not null && rows.All(r => FreeOf(r) is <= 0))
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Bu lokasyonda bekleyen ürünlerden satılabilir mal yok.</MudAlert>
+            }
+        }
+        <TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" RowOf="RowOf" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="busy" OnClick="GiveUp">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || (kept is null && !CanSend))" OnClick="SendAsync">@(Lost ? TransferTexts.Resend : "Depodan iste")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] lineFields = ["quantity"];
+    private static readonly string[] shownElsewhere = ["sourceBranchId"];
+
+    private List<Row> rows = [];
+
+    /// <summary>What each product has for sale at each location; a product whose stock could not be read is not in it.</summary>
+    private readonly Dictionary<Guid, IReadOnlyDictionary<Guid, decimal>> free = [];
+
+    /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
+    private List<Row> sent = [];
+
+    private Guid? sourceId;
+    private FetchOrderRequest? kept;
+    private ApiResult? failure;
+    private DialogOptions opened = new();
+    private bool reading = true;
+    private bool busy;
+    private bool closed;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public OrderDetail Order { get; set; } = null!;
+
+    /// <summary>The other locations the user sees.</summary>
+    [Parameter]
+    public IReadOnlyList<BinBranchSummary> Sources { get; set; } = [];
+
+    private bool Lost => kept is not null && !busy;
+
+    /// <summary>Nothing can be changed: it is sending, or what it sent may have been written.</summary>
+    private bool Held => busy || kept is not null;
+
+    private bool CanSend => !reading && sourceId is not null && rows.Any(r => r.Quantity > 0) && rows.All(r => r.Problem is null);
+
+    private string? SourceError => OperationTexts.FieldError(failure, "sourceBranchId");
+
+    protected override async Task OnInitializedAsync()
+    {
+        opened = MudDialog.Options;
+        rows = [.. Order.Lines.Where(l => l.Waiting > 0).Select(l => new Row(l))];
+        await ReadStockAsync();
+        reading = false;
+        Choose(DefaultSource());
+    }
+
+    public void Dispose()
+    {
+        if (Lost && !closed)
+        {
+            // The page went, and the window with it: there is nobody else to say it.
+            Snackbar.Add(OrderScreen.LostFetch, Severity.Warning);
+        }
+
+        closed = true;
+    }
+
+    private async Task ReadStockAsync()
+    {
+        foreach (var (row, read) in rows.Zip(await Task.WhenAll(rows.Select(r => Stock.GetProductStockAsync(r.Line.ProductId)))))
+        {
+            if (read.Value is { } stock)
+            {
+                free[row.Line.ProductId] = stock.Levels.Branches.ToDictionary(b => b.BranchId, b => b.Available);
+            }
+            else
+            {
+                free.Remove(row.Line.ProductId);
+            }
+        }
+    }
+
+    /// <summary>What the chosen location has for sale of the product; null when that is not known.</summary>
+    private decimal? FreeOf(Row row) => sourceId is { } source ? FreeAt(row, source) : null;
+
+    private decimal? FreeAt(Row row, Guid source) => free.TryGetValue(row.Line.ProductId, out var there) ? there.GetValueOrDefault(source) : null;
+
+    /// <summary>The only other location, or the one that has more of what waits than every other: first by products it has in full, then by those it has at all.</summary>
+    private Guid? DefaultSource()
+    {
+        if (Sources is [var only])
+        {
+            return only.BranchId;
+        }
+
+        var best = Sources
+            .Select(b => (b.BranchId, Has: (rows.Count(r => FreeAt(r, b.BranchId) >= r.Line.Waiting), rows.Count(r => FreeAt(r, b.BranchId) > 0))))
+            .Where(b => b.Has.Item2 > 0)
+            .GroupBy(b => b.Has).MaxBy(g => g.Key);
+        return best?.ToList() is [var one] ? one.BranchId : null;
+    }
+
+    /// <summary>Another sender has other goods: the boxes come with what it can give of what waits.</summary>
+    private void Choose(Guid? source)
+    {
+        (sourceId, failure) = (source, null);
+        foreach (var row in rows)
+        {
+            row.Quantity = OperationTexts.Plain(Math.Min(row.Line.Waiting, FreeOf(row) ?? row.Line.Waiting)) is > 0 and var some ? some : null;
+        }
+    }
+
+    private string? QuantityError(Row row) => row.Problem ?? (failure is null ? null : OperationTexts.LineError(failure, sent.IndexOf(row), "quantity"));
+
+    private int RowOf(int line) => line < sent.Count ? rows.IndexOf(sent[line]) : line;
+
+    /// <summary>A request whose answer was lost may have been written, which the page says once the window is gone.</summary>
+    private void GiveUp()
+    {
+        var lost = Lost;
+        closed = true;
+        if (lost)
+        {
+            MudDialog.Close(DialogResult.Ok(OrderScreen.LostFetch));
+        }
+        else
+        {
+            MudDialog.Cancel();
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
+        if (busy || closed || (kept is null && !CanSend))
+        {
+            return;
+        }
+
+        if (kept is null)
+        {
+            sent = [.. rows.Where(r => r.Quantity > 0)];
+            kept = new FetchOrderRequest(Guid.NewGuid().ToString("N"), Order.Header.Version, sourceId!.Value, [.. sent.Select(r => new OrderQuantity(r.Line.ProductId, r.Quantity!.Value))]);
+        }
+
+        (busy, failure) = (true, null);
+        await MudDialog.HoldAsync(held: true, opened);
+        var result = await Orders.FetchAsync(Order.Header.Id, kept);
+        busy = false;
+        if (closed)
+        {
+            // The user went to another page and the window with it: what was not written, or may not have been, is said anyway.
+            if (!result.Succeeded)
+            {
+                Snackbar.Add(result.NoAnswer ? OrderScreen.LostFetch : TransferTexts.RefusedElsewhere(OrderScreen.Fetch, result.ErrorText), Severity.Warning);
+            }
+
+            return;
+        }
+
+        if (result.Succeeded)
+        {
+            closed = true; // answered: nothing is lost when the window goes
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+            return;
+        }
+
+        failure = result.NoAnswer ? result : OrderScreen.ForDialog(result);
+        if (!result.NoAnswer)
+        {
+            kept = null;
+            await MudDialog.HoldAsync(held: false, opened);
+            await ReadStockAsync();
+        }
+    }
+
+    private sealed class Row(OrderLine line)
+    {
+        public OrderLine Line { get; } = line;
+
+        public decimal? Quantity { get; set; }
+
+        /// <summary>What is wrong with the box by itself; what the sender has is the server's to say, since it moves.</summary>
+        public string? Problem => Quantity < 0 ? OrderQuantityRow.NegativeMessage
+            : Quantity > Line.Waiting ? $"En çok {SearchNames.Number(Line.Waiting)}: siparişte bekleyen miktar."
+            : null;
+    }
+}

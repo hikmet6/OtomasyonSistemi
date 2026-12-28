@@ -24,6 +24,9 @@ internal sealed record PickSource(
 {
     /// <summary>Where the goods go, for a transfer; it has no customer.</summary>
     public Guid? TargetBranchId { get; init; }
+
+    /// <summary>The order at that location the transfer fetches the goods for (T2-08), as urgent as it is.</summary>
+    public TransferOrder? Order { get; init; }
 }
 
 /// <summary>
@@ -78,7 +81,7 @@ internal static class PickSources
             _ => throw Unknown(source.Kind),
         };
 
-    /// <summary>The lists whose own code or whose source's code contains <paramref name="code"/>.</summary>
+    /// <summary>The lists whose own code, whose source's code or the code of the order their transfer fetches for contains <paramref name="code"/>.</summary>
     public static IQueryable<PickList> WithCode(InventoryDbContext db, IQueryable<PickList> lists, string code)
     {
         IQueryable<CustomerOrder> orders = db.CustomerOrders;
@@ -86,7 +89,16 @@ internal static class PickSources
         return lists.Where(l => l.Code.Contains(code)
             || ((l.SourceDocumentKind == DocumentKind.Reservation || l.SourceDocumentKind == DocumentKind.CustomerOrder)
                 && orders.Any(o => o.Id == l.SourceDocumentId && o.Code.Contains(code)))
-            || (l.SourceDocumentKind == DocumentKind.Transfer && transfers.Any(t => t.Id == l.SourceDocumentId && t.Code.Contains(code))));
+            || (l.SourceDocumentKind == DocumentKind.Transfer && transfers.Any(t => t.Id == l.SourceDocumentId
+                && (t.Code.Contains(code) || orders.Any(o => o.Id == t.OrderId && o.Code.Contains(code))))));
+    }
+
+    /// <summary>The documents goods are picked for that are urgent (T2-08, K10): orders, and the transfers that fetch for one.</summary>
+    public static IQueryable<Guid> Urgent(InventoryDbContext db)
+    {
+        IQueryable<CustomerOrder> orders = db.CustomerOrders.Where(o => o.Priority == OrderPriority.Urgent);
+        IQueryable<Transfer> transfers = db.Transfers;
+        return orders.Select(o => o.Id).Concat(from t in transfers join o in orders on t.OrderId equals o.Id select t.Id);
     }
 
     /// <summary>The lists of one document; an order's under either of its kinds.</summary>
@@ -169,7 +181,8 @@ internal static class PickSources
             .ToDictionaryAsync(g => (g.DocumentId, g.ProductId), g => g.Quantity, cancellationToken);
         var orderIds = transfers.Select(t => t.OrderId).OfType<Guid>().Distinct().ToList();
         var orders = orderIds.Count == 0 ? [] : await db.CustomerOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id))
-            .Select(o => new { o.Id, o.Priority, o.DeliveryDate }).ToDictionaryAsync(o => o.Id, cancellationToken);
+            .Select(o => new { o.Id, o.DeliveryDate, Named = new TransferOrder(o.Id, o.Code, o.Priority, o.CancelledAt != null) })
+            .ToDictionaryAsync(o => o.Id, cancellationToken);
         return [.. transfers.Select(transfer =>
         {
             var open = transfer.Status == TransferStatus.Preparing;
@@ -185,11 +198,12 @@ internal static class PickSources
                 transfer.Code,
                 open,
                 order?.DeliveryDate,
-                order?.Priority ?? OrderPriority.Normal,
+                order?.Named.Priority ?? OrderPriority.Normal,
                 left.Where(l => l.Quantity > 0).ToDictionary(l => l.ProductId, l => l.Quantity),
                 left.ToDictionary(l => l.ProductId, l => l.Quantity))
             {
                 TargetBranchId = transfer.TargetBranchId,
+                Order = order?.Named,
             };
         })];
     }

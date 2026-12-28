@@ -215,6 +215,9 @@ public sealed record OrderListItem(
     /// <summary>How many of the waiting products have free goods at the location ("Mal geldi").</summary>
     public int ArrivedCount { get; init; }
 
+    /// <summary>Goods for it are asked for from another location and did not arrive yet ("Depodan", T2-08).</summary>
+    public bool IsFetching { get; init; }
+
     public DateTimeOffset? CancelledAt { get; init; }
 
     public string? CancelReason { get; init; }

@@ -132,6 +132,12 @@ public interface IOrdersClient
 
     Task<ApiResult<OrderOperationResult>> ChangeQuantitiesAsync(Guid id, ChangeOrderQuantitiesRequest request);
 
+    /// <summary>"Depodan getir" (T2-08): asks another location for goods the order waits for; the answer names the transfer.</summary>
+    Task<ApiResult<OrderOperationResult>> FetchAsync(Guid id, FetchOrderRequest request);
+
+    /// <summary>"İsteği geri çek": gives up a transfer nothing of which is picked yet.</summary>
+    Task<ApiResult<OrderOperationResult>> WithdrawFetchAsync(Guid id, Guid transferId, WithdrawFetchRequest request);
+
     /// <summary>The prices of the document by themselves (T2-04, K20); written sales keep theirs.</summary>
     Task<ApiResult<OrderOperationResult>> ChangePricesAsync(Guid id, ChangeOrderPricesRequest request);
 

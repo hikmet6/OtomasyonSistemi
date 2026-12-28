@@ -317,8 +317,12 @@ internal sealed partial class CustomerOrderService
             .ToDictionaryAsync(g => g.DocumentId, g => g.Count, cancellationToken);
         var orderIds = orders.Where(r => r.Type == CustomerOrderType.Order).Select(r => r.Id).ToList();
         ILookup<Guid, WaitingProduct> waiting = Array.Empty<WaitingProduct>().ToLookup(w => w.OrderId);
+        HashSet<Guid> fetching = [];
         if (orderIds.Count > 0)
         {
+            fetching = await db.Transfers.AsNoTracking()
+                .Where(t => t.OrderId != null && orderIds.Contains(t.OrderId.Value) && (t.Status == TransferStatus.Preparing || t.Status == TransferStatus.OnTheWay))
+                .Select(t => t.OrderId!.Value).ToHashSetAsync(cancellationToken);
             foreach (var count in await db.OrderLines.AsNoTracking().Where(l => orderIds.Contains(l.OrderId) && l.Quantity > 0)
                 .GroupBy(l => l.OrderId).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken))
             {
@@ -356,6 +360,7 @@ internal sealed partial class CustomerOrderService
                 IsOverdue = isOpen && r.Type == CustomerOrderType.Order && OrderRules.IsOverdue(r.DeliveryDate, today),
                 WaitingCount = waiting[r.Id].Count(),
                 ArrivedCount = waiting[r.Id].Count(w => w.HasArrived),
+                IsFetching = isOpen && fetching.Contains(r.Id),
                 CancelledAt = r.CancelledAt,
                 CancelReason = r.CancelReason,
                 ConvertedAt = r.ConvertedAt,

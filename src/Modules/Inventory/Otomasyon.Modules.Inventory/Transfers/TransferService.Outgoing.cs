@@ -55,6 +55,7 @@ internal sealed partial class TransferService
         var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
         var conditions = await db.StorageConditions.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
         var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
+        var orders = await OrdersAsync(page, cancellationToken);
         return (new OutgoingTransferPage(total, [.. page.Select(t => new OutgoingTransfer(
             t.Id,
             t.Code,
@@ -69,6 +70,9 @@ internal sealed partial class TransferService
                     g.ProductId, products[g.ProductId].InternalCode, products[g.ProductId].Designation,
                     units.GetValueOrDefault(products[g.ProductId].BaseUnitId) ?? string.Empty,
                     g.ConditionId, conditions.GetValueOrDefault(g.ConditionId) ?? string.Empty, g.Quantity))
-                .OrderBy(l => l.InternalCode, StringComparer.Ordinal).ThenBy(l => l.ConditionName, StringComparer.Ordinal)]))]), null);
+                .OrderBy(l => l.InternalCode, StringComparer.Ordinal).ThenBy(l => l.ConditionName, StringComparer.Ordinal)])
+        {
+            Order = t.OrderId is { } orderId ? orders[orderId] : null,
+        })]), null);
     }
 }

@@ -48,6 +48,12 @@ public static class TransferTexts
         _ => "Reddedildi",
     };
 
+    /// <summary>Beside picked goods whose order was cancelled (T2-08, K7): they are not sent any more.</summary>
+    public const string OrderCancelled = "Sipariş iptal edildi: malı rafa geri alın";
+
+    /// <summary>The order a transfer fetches goods for, as its pages and its pick list's head it.</summary>
+    public const string Order = "Müşteri siparişi";
+
     /// <summary>What a closed transfer says when nothing of it arrived; its table says where the goods are (K6).</summary>
     public const string NothingArrived = "Gönderilen malın hiçbiri teslim alınmadı: gönderende kaldı ya da kayıp yazıldı.";
 
@@ -115,11 +121,27 @@ public static class TransferScreen
 {
     /// <summary>
     /// Whether a live signal concerns this transfer's screen: it names it, or it names none, as one merged from two transfers
-    /// does, and touches one of its two locations.
+    /// does, and touches one of its two locations. The orders and the pick lists concern only a transfer that fetches goods for
+    /// an order (T2-08): that order, or a signal that names none.
     /// </summary>
-    public static bool Concerns(LiveSignal signal, Guid id, TransferDetail? shown) => signal.DocumentId == id
-        || ((signal.Wide || signal.DocumentId is null)
-            && (LiveMatch.Concerns(signal, shown?.Header.SourceBranchId) || LiveMatch.Concerns(signal, shown?.Header.TargetBranchId)));
+    public static bool Concerns(LiveSignal signal, Guid id, TransferDetail? shown)
+    {
+        var order = shown?.Header.Order;
+        if (signal.Topic != LiveTopic.Transfers && order is null)
+        {
+            return false;
+        }
+
+        return signal.DocumentId == id || (order is not null && signal.DocumentId == order.Id)
+            || ((signal.Wide || signal.DocumentId is null)
+                && (LiveMatch.Concerns(signal, shown?.Header.SourceBranchId) || LiveMatch.Concerns(signal, shown?.Header.TargetBranchId)));
+    }
+
+    /// <summary>What still waits at the sender belongs to an order that was cancelled: the vehicle does not take it (T2-08, K7).</summary>
+    public static bool IsOrderCancelled(TransferItem transfer) => transfer is { Status: TransferStatus.Preparing, Order.IsCancelled: true };
+
+    /// <summary>Goods are still to be picked, sent or taken over: how urgent they are says something.</summary>
+    public static bool IsOpen(TransferItem transfer) => transfer.Status is TransferStatus.Preparing or TransferStatus.OnTheWay;
 
     /// <summary>Where goods sent on from a location most likely go: to the only other warehouse, or to the only other location.</summary>
     public static Guid? DefaultTarget(IReadOnlyList<BranchInfo> places, Guid source)
@@ -153,9 +175,13 @@ public static class TransferScreen
     public static bool NothingArrived(TransferDetail transfer) =>
         transfer.Header.Status == TransferStatus.Received && transfer.Lines.All(l => l.Received == 0);
 
-    /// <summary>A pick list can be opened: none is open and something of what was asked for is not picked yet (K10).</summary>
+    /// <summary>
+    /// A pick list can be opened: none is open and something of what was asked for is not picked yet (K10). A transfer that
+    /// fetches goods for an order is picked as far as it has them set aside (T2-08): what was cut from it nobody can pick.
+    /// </summary>
     public static bool MayPick(TransferDetail transfer) =>
-        transfer is { CanPick: true, Header.Status: TransferStatus.Preparing, OpenPickList: null } && transfer.Lines.Any(l => l.Quantity > (l.InOutgoing ?? 0));
+        transfer is { CanPick: true, Header.Status: TransferStatus.Preparing, OpenPickList: null }
+        && transfer.Lines.Any(l => transfer.Header.Order is null ? l.Quantity > (l.InOutgoing ?? 0) : l.Allocated > 0);
 
     /// <summary>What "Araç çıktı" sends: everything the screen shows in Gidecekler (K8).</summary>
     public static IReadOnlyList<TransferGoodsLine> Leaving(TransferDetail transfer) =>

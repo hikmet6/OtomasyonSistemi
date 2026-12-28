@@ -76,7 +76,15 @@
             <MudTh>Teslim</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Transfer"><b class="doc-code">@context.Code</b></MudTd>
+            <MudTd DataLabel="Transfer">
+                <div class="cell-value">
+                    <b class="doc-code">@context.Code</b>
+                    @if (context.Order is { } order)
+                    {
+                        <div><TransferOrderLink Order="order" Urgent="TransferScreen.IsOpen(context)" /></div>
+                    }
+                </div>
+            </MudTd>
             <MudTd DataLabel="Nereden → nereye"><div class="cell-value">@TransferTexts.Route(context.SourceBranchCode, context.TargetBranchCode)</div></MudTd>
             <MudTd DataLabel="Durum">
                 <div class="cell-value">
