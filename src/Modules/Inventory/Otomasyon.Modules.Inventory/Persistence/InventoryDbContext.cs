@@ -35,6 +35,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     /// <summary>The goods a location took over by transfer, the latest first (T2-06, K3).</summary>
     public const string MovementTargetBranchIndex = "IX_StockMovements_ToBranchId_CreatedAt";
 
+    /// <summary>The lines whose goods went to an order (T2-08): what a transfer brought is found from the order by it.</summary>
+    public const string LineTargetDocumentIndex = "IX_StockMovementLines_ToOrder";
+
     public const string ConditionNameIndex ="IX_StorageConditions_CompanyId_SearchKey";
 
     public const string MovementsTrigger = "TR_StockMovements_Immutable";
@@ -396,6 +399,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             line.HasIndex(l => new { l.ProductId, l.Id });
             line.HasIndex(l => l.FromBinId).HasFilter("[FromBinId] IS NOT NULL");
             line.HasIndex(l => l.ToBinId).HasFilter("[ToBinId] IS NOT NULL");
+            // What came into an order's areas, also under another document: a transfer taken over (T2-08).
+            line.HasIndex(l => l.ToDocumentId).HasFilter("[ToDocumentKind] IN (1, 2)").HasDatabaseName(LineTargetDocumentIndex)
+                .IncludeProperties(l => l.MovementId);
             line.HasIndex(l => new { l.MovementId, l.LineNo }).IsUnique();
             line.ToTable(t =>
             {

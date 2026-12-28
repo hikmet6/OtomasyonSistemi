@@ -17,6 +17,10 @@
             <div>Tarih: <b>@OperationTexts.Time(shown.CreatedAt)</b></div>
             <div>Nereden: <b>@shown.SourceBranchName</b> (@shown.SourceBranchCode)</div>
             <div>Nereye: <b>@shown.TargetBranchName</b> (@shown.TargetBranchCode)</div>
+            @if (shown.OrderCode is { } order)
+            {
+                <div>Müşteri siparişi: <b>@order</b></div>
+            }
         </div>
         <table>
             <thead>

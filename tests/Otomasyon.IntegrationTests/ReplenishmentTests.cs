@@ -59,6 +59,91 @@ public sealed class ReplenishmentTests(OtomasyonApiFactory factory) : IClassFixt
         Assert.Equal((10m, 0m, 0m, 20m), (row.Available, row.OnTheWay, row.Requested, row.Suggested));
     }
 
+    /// <summary>
+    /// K8, examples F and D: what is fetched for a customer does not fill the shop, wherever it is on its way, and is off the
+    /// sender's Satılabilir once; of what the customer no longer wants, the shop has as much coming. The report says the same.
+    /// </summary>
+    [Fact]
+    public async Task Bound_goods_are_not_the_shops_except_what_nobody_wants()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var product = (await route.Source.LeveledAsync(route.Target.Branch.Id, 2, 5)).Id;
+        await route.Source.ReceiveAsync(product, "A-01", 20);
+        (var order, route) = await route.FetchedAsync(await route.Target.OrderedAsync((product, 3)), (product, 3));
+
+        Assert.Equal((0m, 0m, 17m, 5m), await BothAsync());
+        await route.Source.PostedAsync(route.Picking(product, 2));
+        Assert.Equal((0m, 0m, 17m, 5m), await BothAsync());
+
+        // Two are picked and the customer wants one: the other is the shop's, and what nobody picked is the depot's again.
+        order = await route.ChangedAsync(order, product, 1);
+        Assert.Equal((0m, 1m, 18m, 4m), await BothAsync());
+        await route.Source.Admin.DispatchedAsync(route.Document.Id);
+        Assert.Equal((1m, 0m, 18m, 4m), await BothAsync());
+
+        // A cancelled order wants none of it, which covers the min.
+        await route.CancelledAsync(order);
+        Assert.Null(await route.SuggestionAsync(product));
+        Assert.DoesNotContain((await route.Target.Admin.MinMaxAsync($"branchId={route.Target.Branch.Id}")).Items, r => r.ProductId == product);
+
+        async Task<(decimal OnTheWay, decimal Requested, decimal Free, decimal Suggested)> BothAsync()
+        {
+            var suggested = Numbers(await route.SuggestionAsync(product));
+            var row = (await route.Target.Admin.MinMaxAsync($"branchId={route.Target.Branch.Id}")).Items.Single(r => r.ProductId == product);
+            Assert.Equal((suggested.OnTheWay, suggested.Requested, suggested.OnTheWay + suggested.Requested), (row.OnTheWay, row.Requested, row.OnHand));
+            return suggested;
+        }
+    }
+
+    /// <summary>K8: what the order got or holds already is not wanted a second time, and its need is met first by what comes first.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_an_order_has_already_leaves_more_of_the_bound_goods_to_the_shop(bool delivered)
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var product = (await route.Source.LeveledAsync(route.Target.Branch.Id, 10, 20)).Id;
+        await route.Source.ReceiveAsync(product, "A-01", 30);
+        await route.Target.ReceiveAsync(product, "B-01", 2);
+        var order = await route.Target.OrderedAsync((product, 7));
+        (order, var sent) = await route.FetchedAsync(order, (product, 3));
+        (order, var asked) = await route.FetchedAsync(order, (product, 2));
+        await sent.Source.PostedAsync(sent.Picking(product, 3));
+        await sent.Source.Admin.DispatchedAsync(sent.Document.Id);
+        await asked.Source.PostedAsync(asked.Picking(product, 2));
+        if (delivered)
+        {
+            await route.Target.Admin.ActedAsync(order.Header.Id, "deliver", new DeliverOrderRequest(
+                Key, [new DeliverLine(product, 2) { FromBinId = route.Target.Bin("B-01").Id }]));
+        }
+        else
+        {
+            var list = await route.Target.Admin.PickListOpenedAsync(order.Header.Id);
+            await route.Target.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Target.Bin("B-01").Id, 2));
+        }
+
+        // Of 7 it has 2 and 5 come: nothing is over. Of 6, one is, and the three on the way are the customer's first.
+        Assert.Equal((0m, 0m), Coming(await route.SuggestionAsync(product)));
+        await route.ChangedAsync(order, product, 6);
+        Assert.Equal((0m, 1m), Coming(await route.SuggestionAsync(product)));
+
+        static (decimal, decimal) Coming(ReplenishmentItem? row) => (row!.OnTheWay, row.Requested);
+    }
+
+    /// <summary>K8: bound goods are off the sender's Satılabilir already, the requests of its other transfers are not.</summary>
+    [Fact]
+    public async Task Only_requests_that_hold_nothing_are_taken_off_what_is_free()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var product = (await route.Source.LeveledAsync(route.Target.Branch.Id, 10, 20)).Id;
+        await route.Source.ReceiveAsync(product, "A-01", 30);
+        await route.FetchedAsync(await route.Target.OrderedAsync((product, 4)), (product, 4));
+        await route.OpenedAsync(new TransferProduct(product, 5));
+
+        var row = (await route.SuggestionAsync(product))!;
+        Assert.Equal((5m, 30m - 4m - 5m, 15m), (row.Requested, row.Free, row.Suggested));
+    }
+
     [Fact]
     public async Task Picked_goods_of_an_open_transfer_are_counted_once()
     {
@@ -111,10 +196,10 @@ public sealed class ReplenishmentTests(OtomasyonApiFactory factory) : IClassFixt
 
         Assert.Equal(0m, await route.AtSourceAsync(product, BinKind.Outgoing));
         Assert.Equal((7m, 0m, 43m, 23m), Numbers(await route.SuggestionAsync(product)));
-
-        static (decimal OnTheWay, decimal Requested, decimal Free, decimal Suggested) Numbers(ReplenishmentItem? row) =>
-            (row!.OnTheWay, row.Requested, row.Free, row.Suggested);
     }
+
+    private static (decimal OnTheWay, decimal Requested, decimal Free, decimal Suggested) Numbers(ReplenishmentItem? row) =>
+        (row!.OnTheWay, row.Requested, row.Free, row.Suggested);
 
     /// <summary>What the receiving location has promised to others is not its own to sell: orders, Ayrılanlar, and what it picked to send on.</summary>
     [Fact]

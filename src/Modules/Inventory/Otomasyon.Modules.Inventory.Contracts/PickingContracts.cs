@@ -213,7 +213,11 @@ public sealed record OpenPickList(Guid Id, string Code);
 
 /// <summary>A product of a document that waits for delivery: how much was picked into Gidecekler and how much lies in Ayrılanlar.</summary>
 public sealed record OutgoingLine(
-    Guid ProductId, string InternalCode, string Designation, string BaseUnitName, decimal Outgoing, decimal Reserved);
+    Guid ProductId, string InternalCode, string Designation, string BaseUnitName, decimal Outgoing, decimal Reserved)
+{
+    /// <summary>What transfers are still to bring of it for the document (T2-08).</summary>
+    public decimal Coming { get; init; }
+}
 
 /// <summary>An open order or reservation with goods that wait for delivery at its location (Gidecekler ve Teslim, T2-04).</summary>
 public sealed record OutgoingOrder(

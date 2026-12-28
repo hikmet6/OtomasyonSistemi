@@ -1605,6 +1605,12 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
                     b.HasIndex("ToConditionId");
 
+                    b.HasIndex("ToDocumentId")
+                        .HasDatabaseName("IX_StockMovementLines_ToOrder")
+                        .HasFilter("[ToDocumentKind] IN (1, 2)");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ToDocumentId"), new[] { "MovementId" });
+
                     b.HasIndex("MovementId", "LineNo")
                         .IsUnique();
 

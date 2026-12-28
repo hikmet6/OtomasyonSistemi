@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.Modules.Inventory.Operations;
@@ -64,6 +65,7 @@ internal sealed partial class CustomerOrderService
                 g.Key.DocumentId, g.Key.ProductId, Outgoing = g.Sum(s => s.BinKind == BinKind.Outgoing ? s.Quantity : 0m), All = g.Sum(s => s.Quantity),
             })
             .ToListAsync(cancellationToken)).ToLookup(g => g.DocumentId);
+        var coming = (await OrderGoods.ComingAsync(db, ids, cancellationToken)).ToLookup(c => (c.OrderId, c.ProductId), c => c.Quantity);
         var products = await catalog.FindManyAsync([.. goods.SelectMany(g => g).Select(g => g.ProductId).Distinct()], cancellationToken);
         var unitNames = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
         var partyNames = await parties.FindManyAsync([.. page.Select(o => o.PartyId).Distinct()], cancellationToken);
@@ -84,7 +86,10 @@ internal sealed partial class CustomerOrderService
                 .Where(g => products.ContainsKey(g.ProductId))
                 .Select(g => new OutgoingLine(
                     g.ProductId, products[g.ProductId].InternalCode, products[g.ProductId].Designation,
-                    unitNames.GetValueOrDefault(products[g.ProductId].BaseUnitId) ?? string.Empty, g.Outgoing, g.All - g.Outgoing))
+                    unitNames.GetValueOrDefault(products[g.ProductId].BaseUnitId) ?? string.Empty, g.Outgoing, g.All - g.Outgoing)
+                {
+                    Coming = coming[(o.Id, g.ProductId)].Sum(),
+                })
                 .OrderBy(l => l.InternalCode, StringComparer.Ordinal)]))]), null);
     }
 

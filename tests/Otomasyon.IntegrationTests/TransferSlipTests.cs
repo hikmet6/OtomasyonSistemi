@@ -137,6 +137,21 @@ public sealed class TransferSlipTests(OtomasyonApiFactory factory) : IClassFixtu
         }
     }
 
+    /// <summary>T2-08, K14: goods for an order travel under its number, and the paper says neither whose it is nor for how much.</summary>
+    [Fact]
+    public async Task The_slip_of_bound_goods_names_the_order_and_not_the_customer()
+    {
+        var (order, route, _) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(5, 2);
+        var (unbound, _) = await PickedAsync(route);
+        var plain = (await unbound.Source.Admin.DispatchedAsync(unbound.Document.Id)).Slip!;
+        using var here = await route.Source.OperatorAsync([TransferPermissions.View], BranchAccessLevel.View);
+
+        var text = await here.GetStringAsync(Address(route, (await route.ReadAsync()).Slips[0].Id), Ct);
+        Assert.Equal(order.Header.Code, JsonSerializer.Deserialize<DispatchSlip>(text, JsonSerializerOptions.Web)!.OrderCode);
+        Assert.All([order.Header.PartyName, "price", "party"], word => Assert.DoesNotContain(word, text, StringComparison.OrdinalIgnoreCase));
+        Assert.Null(JsonSerializer.Deserialize<DispatchSlip>(await here.GetStringAsync(Address(unbound, plain.Id), Ct), JsonSerializerOptions.Web)!.OrderCode);
+    }
+
     [Fact]
     public async Task A_slip_is_read_under_its_own_transfer_by_who_sees_the_transfer()
     {

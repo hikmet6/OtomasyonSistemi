@@ -221,8 +221,7 @@ internal sealed class MovementQueries(
             // A code names one document: its kind and id together seek the (DocumentKind, DocumentId) index (review 15, M-1).
             if (documents is [var document])
             {
-                var (codeKind, codeId) = (document.Kind, document.Id);
-                query = query.Where(m => m.DocumentKind == codeKind && m.DocumentId == codeId);
+                query = OfDocument(query, document.Kind, document.Id);
             }
             else
             {
@@ -231,12 +230,15 @@ internal sealed class MovementQueries(
             }
         }
 
-        if (filter.DocumentKind is { } documentKind)
+        if (filter is { DocumentKind: { } namedKind, DocumentId: { } namedId })
+        {
+            query = OfDocument(query, namedKind, namedId);
+        }
+        else if (filter.DocumentKind is { } documentKind)
         {
             query = query.Where(m => m.DocumentKind == documentKind);
         }
-
-        if (filter.DocumentId is { } documentId)
+        else if (filter.DocumentId is { } documentId)
         {
             query = query.Where(m => m.DocumentId == documentId);
         }
@@ -305,8 +307,7 @@ internal sealed class MovementQueries(
             // A code names one document: its kind and id together seek the (DocumentKind, DocumentId) index (review 15, M-1).
             if (documents is [var document])
             {
-                var (codeKind, codeId) = (document.Kind, document.Id);
-                query = query.Where(l => l.DocumentKind == codeKind && l.DocumentId == codeId);
+                query = OfDocument(query, document.Kind, document.Id);
             }
             else
             {
@@ -315,12 +316,15 @@ internal sealed class MovementQueries(
             }
         }
 
-        if (filter.DocumentKind is { } documentKind)
+        if (filter is { DocumentKind: { } namedKind, DocumentId: { } namedId })
+        {
+            query = OfDocument(query, namedKind, namedId);
+        }
+        else if (filter.DocumentKind is { } documentKind)
         {
             query = query.Where(l => l.DocumentKind == documentKind);
         }
-
-        if (filter.DocumentId is { } documentId)
+        else if (filter.DocumentId is { } documentId)
         {
             query = query.Where(l => l.DocumentId == documentId);
         }
@@ -352,6 +356,40 @@ internal sealed class MovementQueries(
 
         return query;
     }
+
+    /// <summary>
+    /// The movements of one document. An order's are its own and those that brought goods into its areas under another document, a
+    /// transfer taken over for it (T2-08, K14): two seeks of two indexes put together, since either-or in one predicate would
+    /// read the ledger through. The kinds of the lines are literals: a filtered index is matched to constants only.
+    /// </summary>
+    private IQueryable<MovementRecord> OfDocument(IQueryable<MovementRecord> query, DocumentKind kind, Guid id)
+    {
+        if (!IsOrder(kind))
+        {
+            return query.Where(m => m.DocumentKind == kind && m.DocumentId == id);
+        }
+
+        var ids = db.Movements.Where(m => m.DocumentKind == kind && m.DocumentId == id).Select(m => m.MovementId)
+            .Union(IntoOrder(id).Select(l => l.MovementId));
+        return query.Where(m => ids.Contains(m.MovementId));
+    }
+
+    /// <summary>The ledger lines of one document; of what a transfer brought, only those that went to the order.</summary>
+    private IQueryable<MovementLineRecord> OfDocument(IQueryable<MovementLineRecord> query, DocumentKind kind, Guid id)
+    {
+        if (!IsOrder(kind))
+        {
+            return query.Where(l => l.DocumentKind == kind && l.DocumentId == id);
+        }
+
+        var ids = db.MovementLines.Where(l => l.DocumentKind == kind && l.DocumentId == id).Select(l => l.LineId).Union(IntoOrder(id).Select(l => l.LineId));
+        return query.Where(l => ids.Contains(l.LineId));
+    }
+
+    private static bool IsOrder(DocumentKind kind) => kind is DocumentKind.Reservation or DocumentKind.CustomerOrder;
+
+    private IQueryable<MovementLineRecord> IntoOrder(Guid id) =>
+        db.MovementLines.Where(l => (l.ToDocumentKind == DocumentKind.Reservation || l.ToDocumentKind == DocumentKind.CustomerOrder) && l.ToDocumentId == id);
 
     /// <summary>The documents a typed code names (K4), looked up in <c>reporting.Documents</c>; null when no code was typed.</summary>
     private async Task<List<DocumentRecord>?> DocumentsAsync(MovementFilter filter, CancellationToken cancellationToken) =>

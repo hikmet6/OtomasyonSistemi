@@ -24,7 +24,8 @@ internal sealed class TransferExportSource(TransferService transfers, InventoryE
         Task.FromResult<IReadOnlyList<ExportColumn>>(
         [
             new ExcelColumn("Transfer no", ExcelColumnKind.Code), new ExcelColumn("Gönderen lokasyon", ExcelColumnKind.Code),
-            new ExcelColumn("Teslim alan lokasyon", ExcelColumnKind.Code), new ExcelColumn("Durum"), new ExcelColumn("Ürün sayısı", ExcelColumnKind.Integer),
+            new ExcelColumn("Teslim alan lokasyon", ExcelColumnKind.Code), new ExcelColumn("Sipariş no", ExcelColumnKind.Code), new ExcelColumn("Durum"),
+            new ExcelColumn("Ürün sayısı", ExcelColumnKind.Integer),
             new ExcelColumn("Açılış", ExcelColumnKind.Date), new ExcelColumn("Açan"), new ExcelColumn("Araç çıkışı", ExcelColumnKind.Date),
             new ExcelColumn("Teslim", ExcelColumnKind.Date), new ExcelColumn("Not"),
         ]);
@@ -35,7 +36,7 @@ internal sealed class TransferExportSource(TransferService transfers, InventoryE
             var page = InventoryExport.Checked(await transfers.ListAsync(Filter(context, skip, take), cancellationToken));
             return [.. page.Items.Select(t => (IReadOnlyList<object?>)
             [
-                t.Code, t.SourceBranchCode, t.TargetBranchCode, StatusText(t.Status), t.LineCount, t.CreatedAt, t.CreatedByName, t.DispatchedAt, t.ReceivedAt, t.Note,
+                t.Code, t.SourceBranchCode, t.TargetBranchCode, t.Order?.Code, StatusText(t.Status), t.LineCount, t.CreatedAt, t.CreatedByName, t.DispatchedAt, t.ReceivedAt, t.Note,
             ])];
         }, cancellationToken);
 
@@ -71,7 +72,8 @@ internal sealed class TransferLineExportSource(TransferService transfers, Invent
         Task.FromResult<IReadOnlyList<ExportColumn>>(
         [
             new ExcelColumn("Transfer no", ExcelColumnKind.Code), new ExcelColumn("Gönderen lokasyon", ExcelColumnKind.Code),
-            new ExcelColumn("Teslim alan lokasyon", ExcelColumnKind.Code), new ExcelColumn("Durum"), new ExcelColumn("Açılış", ExcelColumnKind.Date),
+            new ExcelColumn("Teslim alan lokasyon", ExcelColumnKind.Code), new ExcelColumn("Sipariş no", ExcelColumnKind.Code), new ExcelColumn("Durum"),
+            new ExcelColumn("Açılış", ExcelColumnKind.Date),
             new ExcelColumn("Araç çıkışı", ExcelColumnKind.Date), new ExcelColumn("Teslim", ExcelColumnKind.Date),
             new ExcelColumn("Ürün kodu", ExcelColumnKind.Code), new ExcelColumn("Tanım"), new ExcelColumn("Birim"),
             new ExcelColumn("İstenen", ExcelColumnKind.Number), new ExcelColumn("Toplanan", ExcelColumnKind.Number),
@@ -91,7 +93,7 @@ internal sealed class TransferLineExportSource(TransferService transfers, Invent
 
             return (page!.Value.Transfers, page.Value.Lines.Select(l => (IReadOnlyList<object?>)
             [
-                l.Transfer.Code, l.Transfer.SourceBranchCode, l.Transfer.TargetBranchCode, TransferExportSource.StatusText(l.Transfer.Status),
+                l.Transfer.Code, l.Transfer.SourceBranchCode, l.Transfer.TargetBranchCode, l.Transfer.Order?.Code, TransferExportSource.StatusText(l.Transfer.Status),
                 l.Transfer.CreatedAt, l.Transfer.DispatchedAt, l.Transfer.ReceivedAt, l.InternalCode, l.Designation, l.BaseUnitName,
                 l.Quantity, l.Picked, l.Sent, l.Added, l.Received, l.Kept, l.Lost, l.OnTheWay,
             ]));

@@ -74,7 +74,10 @@ internal sealed partial class TransferService
             source?.Name ?? string.Empty,
             target?.Code ?? string.Empty,
             target?.Name ?? string.Empty,
-            await SlipLinesAsync(slip.MovementId, cancellationToken)), null);
+            await SlipLinesAsync(slip.MovementId, cancellationToken))
+        {
+            OrderCode = (await OrdersAsync([transfer], cancellationToken)).Values.SingleOrDefault()?.Code,
+        }, null);
     }
 
     private async Task<IReadOnlyList<DispatchSlipLine>> SlipLinesAsync(Guid movementId, CancellationToken cancellationToken)

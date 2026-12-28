@@ -305,7 +305,11 @@ public sealed record DispatchSlip(
     string SourceBranchName,
     string TargetBranchCode,
     string TargetBranchName,
-    IReadOnlyList<DispatchSlipLine> Lines);
+    IReadOnlyList<DispatchSlipLine> Lines)
+{
+    /// <summary>The number of the customer order the goods are for (T2-08); null without one. Never whose order it is.</summary>
+    public string? OrderCode { get; init; }
+}
 
 /// <summary>What left of a product in one lot and storage condition, in base units.</summary>
 public sealed record DispatchSlipLine(

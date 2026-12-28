@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.Modules.Reporting.Persistence;
 
@@ -82,6 +83,82 @@ public sealed class TransferReportTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal(($"Gidecekler {code} · {from.Code} · Kutulu", $"Yoldaki {code} · {from.Code} · Kutulu"),
             (Assert.Single((await here.MovementAsync(sent)).Lines).Source, Assert.Single((await here.MovementAsync(sent)).Lines).Target));
         Assert.False((await here.MovementAsync(sent)).CanReverse);
+    }
+
+    /// <summary>
+    /// T2-08, K14: goods taken over into an order's Gidecekler came under the transfer's document, and the order's history shows
+    /// them too: the arrival alone, by its code and by its id, in both lists and the files, to who sees where they arrived.
+    /// </summary>
+    [Fact]
+    public async Task What_came_for_an_order_is_seen_from_the_order_as_from_the_transfer()
+    {
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(8, 3);
+        order = await route.ChangedAsync(order, product, 2);
+        var taken = (await route.Target.Admin.TakenOverAsync(route.Document.Id)).Operation.MovementId;
+        var given = (await route.DeliveredAsync(order, product, 2)).Operation!.MovementId;
+        var (code, transfer) = (order.Header.Code, (await route.ReadAsync()).Header.Code);
+        using var there = await route.Target.OperatorAsync(Reader);
+        var admin = route.Source.Admin;
+
+        var detail = await there.MovementAsync(taken);
+        Assert.Equal((MovementTexts(transfer), 2), (detail.Header.Document, detail.Lines.Count));
+        Assert.Equal(
+            [$"Gelenler · {route.Target.Branch.Code} · Kutulu", $"Gidecekler {code} · {route.Target.Branch.Code} · Kutulu"],
+            detail.Lines.Select(l => l.Target).Order(StringComparer.Ordinal));
+
+        foreach (var client in new[] { admin, there })
+        {
+            foreach (var query in new[] { $"?document={code}", $"?documentKind=CustomerOrder&documentId={order.Header.Id}" })
+            {
+                Assert.Equal([given, taken], (await client.MovementsAsync(query)).Items.Select(m => m.Id));
+                var lines = (await client.MovementLinesAsync(query)).Items;
+                Assert.Equal([given, taken], lines.Select(l => l.MovementId));
+                Assert.Equal((2m, $"Gidecekler {code} · {route.Target.Branch.Code} · Kutulu"), (lines[1].Quantity, lines[1].Target));
+            }
+
+            Assert.Equal([taken], (await client.MovementsAsync($"?document={code}&documentKind=Transfer")).Items.Select(m => m.Id));
+            Assert.Contains(taken, (await client.MovementsAsync($"?document={transfer}")).Items.Select(m => m.Id));
+        }
+
+        foreach (var key in new[] { "hareketler", "hareket-satirlari" })
+        {
+            Assert.Equal(3, (await ReportExportTests.FileAsync(admin, key, $"document={code}")).Rows.Count);
+        }
+
+        static string MovementTexts(string transferCode) => $"Transfer · {transferCode}";
+    }
+
+    /// <summary>The history of an order finds what came for it by an index of its own, not by reading the ledger through.</summary>
+    [Fact]
+    public async Task What_came_for_an_order_is_found_by_its_index()
+    {
+        await using var own = new OtomasyonApiFactory();
+        var (order, route, _) = await (await TransferRoute.CreateAsync(own)).OnTheWayAsync(5, 2);
+        await route.Target.Admin.TakenOverAsync(route.Document.Id);
+        await using var scope = own.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+
+        // The optimizer reads a table of a few rows through whatever its indexes are; this tells it of a ledger some years old.
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE STATISTICS inventory.StockMovementLines WITH ROWCOUNT = 1000000, PAGECOUNT = 25000; "
+            + "UPDATE STATISTICS inventory.StockMovements WITH ROWCOUNT = 300000, PAGECOUNT = 8000;", Ct);
+
+        foreach (var read in new Func<Task>[]
+        {
+            () => route.Source.Admin.MovementsAsync($"?document={order.Header.Code}"),
+            () => route.Source.Admin.MovementLinesAsync($"?document={order.Header.Code}"),
+        })
+        {
+            var before = await SeeksAsync();
+            await read();
+            Assert.True(await SeeksAsync() > before);
+        }
+
+        Task<int> SeeksAsync() => db.Database.SqlQuery<int>($"""
+            SELECT CAST(ISNULL(SUM(s.user_seeks), 0) AS int) AS [Value] FROM sys.dm_db_index_usage_stats s
+            JOIN sys.indexes i ON i.object_id = s.object_id AND i.index_id = s.index_id
+            WHERE s.database_id = DB_ID() AND i.name = {InventoryDbContext.LineTargetDocumentIndex}
+            """).SingleAsync(Ct);
     }
 
     /// <summary>E-5: the text names the sender's Yoldaki, but the id of a place goes only to who may see its location.</summary>

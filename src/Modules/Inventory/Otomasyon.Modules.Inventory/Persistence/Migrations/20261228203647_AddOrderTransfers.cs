@@ -35,6 +35,14 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                 column: "OrderId",
                 filter: "[OrderId] IS NOT NULL");
 
+            migrationBuilder.CreateIndex(
+                name: "IX_StockMovementLines_ToOrder",
+                schema: "inventory",
+                table: "StockMovementLines",
+                column: "ToDocumentId",
+                filter: "[ToDocumentKind] IN (1, 2)")
+                .Annotation("SqlServer:Include", new[] { "MovementId" });
+
             migrationBuilder.AddCheckConstraint(
                 name: "CK_TransferLines_Allocated",
                 schema: "inventory",
@@ -70,6 +78,11 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                 name: "IX_Transfers_OrderId",
                 schema: "inventory",
                 table: "Transfers");
+
+            migrationBuilder.DropIndex(
+                name: "IX_StockMovementLines_ToOrder",
+                schema: "inventory",
+                table: "StockMovementLines");
 
             migrationBuilder.DropCheckConstraint(
                 name: "CK_TransferLines_Allocated",

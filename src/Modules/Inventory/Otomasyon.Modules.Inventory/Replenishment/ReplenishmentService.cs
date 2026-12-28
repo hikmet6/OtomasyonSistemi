@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Inventory.Transfers;
@@ -113,12 +114,13 @@ internal sealed partial class ReplenishmentService(
     /// What open transfers bring to these locations (K3): the goods in Yoldaki of those that left (missing and added ones too,
     /// until they are taken over or decided on) and all that those being prepared ask for. A transfer leaves with everything it
     /// has in Gidecekler and is not picked for again, so each is one or the other; one query, so that none is caught as both.
+    /// Goods bound to an order are the customer's: of those only what the order no longer wants comes to the location (T2-08, K8).
     /// </summary>
     private async Task<Dictionary<(Guid ProductId, Guid BranchId), (decimal OnTheWay, decimal Requested)>> ComingAsync(
         IReadOnlyList<Guid> branchIds, CancellationToken cancellationToken)
     {
         // Named here: an expression cannot use the context's own names for the transfer tables.
-        IQueryable<Transfer> arriving = db.Transfers.Where(t => branchIds.Contains(t.TargetBranchId));
+        IQueryable<Transfer> arriving = db.Transfers.Where(t => branchIds.Contains(t.TargetBranchId) && t.OrderId == null);
         IQueryable<TransferLine> lines = db.TransferLines;
         var onTheWay =
             from q in db.StockQuants
@@ -131,15 +133,67 @@ internal sealed partial class ReplenishmentService(
             join t in arriving on l.TransferId equals t.Id
             where t.Status == TransferStatus.Preparing
             select new { l.ProductId, BranchId = t.TargetBranchId, OnTheWay = 0m, Requested = l.Quantity };
-        return await onTheWay.Concat(requested)
+        var coming = await onTheWay.Concat(requested)
             .GroupBy(x => new { x.ProductId, x.BranchId })
             .Select(g => new { g.Key.ProductId, g.Key.BranchId, OnTheWay = g.Sum(x => x.OnTheWay), Requested = g.Sum(x => x.Requested) })
             .ToDictionaryAsync(x => (x.ProductId, x.BranchId), x => (x.OnTheWay, x.Requested), cancellationToken);
+        foreach (var (key, unwanted) in await UnwantedAsync(branchIds, cancellationToken))
+        {
+            var others = coming.GetValueOrDefault(key);
+            coming[key] = (others.OnTheWay + unwanted.OnTheWay, others.Requested + unwanted.Requested);
+        }
+
+        return coming;
+    }
+
+    /// <summary>
+    /// What transfers bound to orders bring beyond what the orders still need (K8): taken over, it goes to Gelenler. An order's
+    /// need is met first by what is on the way, which arrives first, so what is over is of what is still being prepared.
+    /// </summary>
+    private async Task<Dictionary<(Guid ProductId, Guid BranchId), (decimal OnTheWay, decimal Requested)>> UnwantedAsync(
+        IReadOnlyList<Guid> branchIds, CancellationToken cancellationToken)
+    {
+        // Named here: an expression cannot use the context's own names for the transfer and order tables.
+        IQueryable<Transfer> transfers = db.Transfers;
+        IQueryable<CustomerOrderLine> orderLines = db.OrderLines;
+        var bound = await (
+            from t in transfers
+            join o in db.CustomerOrders on t.OrderId equals (Guid?)o.Id
+            where branchIds.Contains(t.TargetBranchId) && (t.Status == TransferStatus.Preparing || t.Status == TransferStatus.OnTheWay)
+            select new { t.Id, OrderId = o.Id, t.TargetBranchId, IsOnTheWay = t.Status == TransferStatus.OnTheWay, IsCancelled = o.CancelledAt != null })
+            .ToDictionaryAsync(t => t.Id, cancellationToken);
+        if (bound.Count == 0)
+        {
+            return [];
+        }
+
+        var orderIds = bound.Values.Select(t => t.OrderId).Distinct().ToList();
+        var goods = await OrderGoods.ReadAsync(db, orderIds, cancellationToken);
+        var wanted = await orderLines.AsNoTracking().Where(l => orderIds.Contains(l.OrderId))
+            .ToDictionaryAsync(l => (l.OrderId, l.ProductId), l => l.Quantity, cancellationToken);
+        var unwanted = new Dictionary<(Guid, Guid), (decimal OnTheWay, decimal Requested)>();
+        foreach (var product in (await OrderGoods.ComingAsync(db, orderIds, cancellationToken)).Where(c => bound.ContainsKey(c.TransferId)).GroupBy(c => (c.OrderId, c.ProductId)))
+        {
+            var there = goods.GetValueOrDefault(product.Key);
+            var need = OrderRules.Takeable(wanted.GetValueOrDefault(product.Key), there.Delivered, there.Held, bound[product.First().TransferId].IsCancelled);
+            var sent = product.Where(c => bound[c.TransferId].IsOnTheWay).Sum(c => c.Quantity);
+            var over = Math.Max(0m, sent - need);
+            var asked = Math.Max(0m, product.Sum(c => c.Quantity) - need) - over;
+            if (over + asked > 0)
+            {
+                var key = (product.Key.ProductId, bound[product.First().TransferId].TargetBranchId);
+                var others = unwanted.GetValueOrDefault(key);
+                unwanted[key] = (others.OnTheWay + over, others.Requested + asked);
+            }
+        }
+
+        return unwanted;
     }
 
     /// <summary>
     /// Boşta (K4): Satılabilir of the sending location less what other transfers being prepared there still have to pick. What
-    /// was picked for them has left Satılabilir already. The location's own min is not kept back.
+    /// was picked for them has left Satılabilir already, and so has all that a transfer bound to an order asks for: it is
+    /// allocated (T2-08, K8). The location's own min is not kept back.
     /// </summary>
     private async Task<Dictionary<Guid, decimal>> FreeAsync(Guid branchId, IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken)
     {
@@ -149,7 +203,7 @@ internal sealed partial class ReplenishmentService(
             return [];
         }
 
-        IQueryable<Transfer> preparing = db.Transfers.Where(t => t.SourceBranchId == branchId && t.Status == TransferStatus.Preparing);
+        IQueryable<Transfer> preparing = db.Transfers.Where(t => t.SourceBranchId == branchId && t.Status == TransferStatus.Preparing && t.OrderId == null);
         IQueryable<TransferLine> lines = db.TransferLines;
         var goods = db.StockQuants.Where(q => q.DocumentKind == DocumentKind.Transfer && q.Quantity > 0 && q.BinKind == BinKind.Outgoing);
         var open = await (

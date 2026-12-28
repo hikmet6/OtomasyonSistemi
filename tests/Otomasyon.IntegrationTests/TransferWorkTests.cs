@@ -148,6 +148,28 @@ public sealed class TransferWorkTests(OtomasyonApiFactory factory) : IClassFixtu
         }
     }
 
+    /// <summary>T2-08, K14: the files of the transfers name the order the goods go to, that of the orders' goods what still comes.</summary>
+    [Fact]
+    public async Task The_files_name_the_order_of_bound_goods_and_what_comes_for_it()
+    {
+        var start = await TransferRoute.CreateAsync(factory);
+        var product = (await start.Source.BearingAsync()).Id;
+        await start.Source.ReceiveAsync(product, "A-01", 9);
+        await start.Target.ReceiveAsync(product, "B-01", 1);
+        var (order, route) = await start.FetchedAsync(await start.Target.OrderedAsync((product, 4)), (product, 3));
+        await route.OpenedAsync(new TransferProduct(product, 1));
+        var list = await route.Target.Admin.PickListOpenedAsync(order.Header.Id);
+        await route.Target.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Target.Bin("B-01").Id, 1));
+
+        foreach (var key in new[] { "transferler", "transfer-satirlari" })
+        {
+            Assert.Equal([string.Empty, order.Header.Code], Column((await FileAsync(route.Source.Admin, key, $"branchId={route.Source.Branch.Id}")).Rows, "Sipariş no"));
+        }
+
+        var goods = (await FileAsync(route.Target.Admin, "gidecekler", $"branchId={route.Target.Branch.Id}")).Rows;
+        Assert.Equal(("1", "3"), (Assert.Single(Column(goods, "Gidecekler")), Assert.Single(Column(goods, "Depodan gelen"))));
+    }
+
     [Fact]
     public async Task The_files_write_the_transfers_and_their_products_as_the_screen_shows_them()
     {
