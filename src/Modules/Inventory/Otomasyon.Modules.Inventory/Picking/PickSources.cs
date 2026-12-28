@@ -170,7 +170,7 @@ internal static class PickSources
         {
             var open = transfer.Status == TransferStatus.Preparing;
             var left = lines[transfer.Id].OrderBy(l => l.LineNo)
-                .Select(l => (l.ProductId, Quantity: open ? Math.Max(0m, l.Quantity - outgoing.GetValueOrDefault((transfer.Id, l.ProductId))) : 0m)).ToList();
+                .Select(l => (l.ProductId, Quantity: open ? TransferRules.Unpicked(l.Quantity, outgoing.GetValueOrDefault((transfer.Id, l.ProductId))) : 0m)).ToList();
             return new PickSource(
                 new DocumentRef(DocumentKind.Transfer, transfer.Id),
                 transfer.SourceBranchId,

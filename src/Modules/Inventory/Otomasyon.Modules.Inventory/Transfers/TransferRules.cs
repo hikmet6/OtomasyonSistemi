@@ -29,6 +29,12 @@ internal static class TransferRules
     public static string SlipCodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"SF-{number:D6}");
 
     /// <summary>
+    /// What a transfer being prepared still has to pick of a product: what it asks for less what lies in Gidecekler for it. A
+    /// pick list plans it, and it is not free for another transfer (T2-07).
+    /// </summary>
+    public static decimal Unpicked(decimal wanted, decimal inOutgoing) => Math.Max(0m, wanted - inOutgoing);
+
+    /// <summary>
     /// Locks the header for the rest of the transaction (K7) if the transfer is still being prepared; false when it is not. The
     /// update changes nothing: it waits for a cancelling or a departure in progress and then sees what that one wrote.
     /// </summary>

@@ -239,7 +239,7 @@ internal sealed partial class TransferService(
         return Conflict(StockPosting.BusyMessage);
     }
 
-    private async Task<OperationProblem?> CheckBranchesAsync(Guid sourceBranchId, Guid targetBranchId, CancellationToken cancellationToken)
+    internal async Task<OperationProblem?> CheckBranchesAsync(Guid sourceBranchId, Guid targetBranchId, CancellationToken cancellationToken)
     {
         if (sourceBranchId == Guid.Empty)
         {
