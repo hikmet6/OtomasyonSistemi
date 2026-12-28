@@ -250,6 +250,16 @@ Seçenekler: a) Müşteri zorunlu (tanınmayan için "Perakende" carisi). b) Bo�
 
 **Karar (2026-12-22):** denetleyici, önerildiği gibi: a — müşteri zorunlu (tanınmayan için "Perakende" carisi).
 
+### S32. Aynı araçla iki müşterinin malı gidiyorsa sevk kağıdı nasıl olsun? **[geri dönüşsüz/veri biçimi]**
+
+Bağlam: Siparişe bağlı mal depodan transferle gelir; transferin ve sevk fişinin numarası kalıcıdır.
+
+Seçenekler: a) Her siparişin kendi transfer (`TR-`) ve sevk fişi (`SF-`) numarası olur; araçta iki kağıt gider. b) Tek transfer ve tek fiş; her satırda sipariş numarası yazar.
+
+Önerim: a.
+
+**Karar (2026-12-28):** sahip: a — her siparişin kendi `TR-` ve `SF-` numarası olur.
+
 ## 09 – Dağıtım ve rafa geri al
 
 ### S20. Dağıtıma çıkan mal ne zaman satılmış sayılsın? **[geri dönüşsüz/veri biçimi]**
