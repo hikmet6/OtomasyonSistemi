@@ -45,6 +45,34 @@ internal static class OrderFetchTestData
         return (order, bound, product);
     }
 
+    /// <summary>Asked for, picked and sent: all of <paramref name="quantity"/> is on the way.</summary>
+    public static async Task<(OrderDetail Order, TransferRoute Route, Guid Product)> OnTheWayAsync(this TransferRoute start, decimal stock, decimal quantity)
+    {
+        var (order, route, product) = await start.BoundAsync(stock, quantity);
+        await route.Source.PostedAsync(route.Picking(product, quantity));
+        await route.Source.Admin.DispatchedAsync(route.Document.Id);
+        return (await route.OrderAsync(order), route, product);
+    }
+
+    /// <summary>What lies in one kind of place at the shop.</summary>
+    public static async Task<decimal> AtShopAsync(this TransferRoute route, Guid product, BinKind kind) =>
+        (await route.Target.QuantsAsync(product)).Where(q => q.BranchId == route.Target.Branch.Id && q.BinKind == kind).Sum(q => q.Quantity);
+
+    public static Task<OrderOperationResult> DeliveredAsync(this TransferRoute route, OrderDetail order, Guid product, decimal quantity) =>
+        route.Target.Admin.ActedAsync(
+            order.Header.Id, "deliver", new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(product, quantity)]));
+
+    /// <summary>Cancels the order as it stands; its goods at the shop go to the shelves named.</summary>
+    public static async Task<OrderDetail> CancelledAsync(this TransferRoute route, OrderDetail order, params OrderReturnShelf[] shelves) =>
+        (await route.Target.Admin.ActedAsync(order.Header.Id, "cancel", new CancelOrderRequest(
+            StockOperationTestData.NewKey(), (await route.OrderAsync(order)).Header.Version, Shelves: shelves))).Order;
+
+    /// <summary>Sets what the order as it stands wants of the product; <paramref name="returned"/> goes back to shelves with it.</summary>
+    public static async Task<OrderDetail> ChangedAsync(this TransferRoute route, OrderDetail order, Guid product, decimal quantity, decimal returned = 0) =>
+        (await route.Target.Admin.ActedAsync(order.Header.Id, "quantities", new ChangeOrderQuantitiesRequest(
+            StockOperationTestData.NewKey(), (await route.OrderAsync(order)).Header.Version, [new OrderQuantity(product, quantity)],
+            returned == 0 ? null : [new ReturnLine(product, returned)]))).Order;
+
     /// <summary>An urgent order at the shop, for this day.</summary>
     public static async Task<OrderDetail> UrgentAsync(this TransferRoute route, Guid product, decimal quantity, DateOnly? day = null)
     {

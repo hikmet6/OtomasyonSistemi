@@ -153,6 +153,27 @@ internal sealed partial class CustomerOrderService
         return Of(outcome, transferId);
     }
 
+    /// <summary>
+    /// The transfers of an order that have not left, in id order, and the rows their products have at the senders: what a
+    /// cancelled or lowered order locks and may free (K7). Read before the locks: a transfer opened since changed the order,
+    /// whose version the operation is held to, and one that left since is found so under its lock.
+    /// </summary>
+    private async Task<(List<Guid> Transfers, List<(Guid BranchId, Guid ProductId)> Rows)> PreparingAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        IQueryable<Transfer> transfers = db.Transfers.AsNoTracking().Where(t => t.OrderId == orderId && t.Status == TransferStatus.Preparing);
+        var found = await (from t in transfers join l in db.TransferLines on t.Id equals l.TransferId select new { t.Id, t.SourceBranchId, l.ProductId })
+            .ToListAsync(cancellationToken);
+        return ([.. found.Select(f => f.Id).Distinct().Order()], [.. found.Select(f => (f.SourceBranchId, f.ProductId))]);
+    }
+
+    private static async Task LockTransfersAsync(InventoryDbContext context, IEnumerable<Guid> transferIds, CancellationToken cancellationToken)
+    {
+        foreach (var id in transferIds)
+        {
+            await TransferRules.LockAsync(context, id, cancellationToken);
+        }
+    }
+
     private static OrderOutcome Of(OrderOutcome outcome, Guid transferId) =>
         outcome.Result is { } result ? outcome with { Result = result with { TransferId = transferId } } : outcome;
 

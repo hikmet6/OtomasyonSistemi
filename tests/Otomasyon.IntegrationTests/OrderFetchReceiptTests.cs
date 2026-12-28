@@ -22,30 +22,8 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
     private async Task<(OrderDetail Order, TransferRoute Route, Guid Product)> BoundAsync(decimal stock, decimal quantity) =>
         await (await TransferRoute.CreateAsync(factory)).BoundAsync(stock, quantity);
 
-    /// <summary>Asked for, picked and sent: all of <paramref name="quantity"/> is on the way.</summary>
-    private async Task<(OrderDetail Order, TransferRoute Route, Guid Product)> OnTheWayAsync(decimal stock, decimal quantity)
-    {
-        var (order, route, product) = await BoundAsync(stock, quantity);
-        await route.Source.PostedAsync(route.Picking(product, quantity));
-        await route.Source.Admin.DispatchedAsync(route.Document.Id);
-        return (await route.OrderAsync(order), route, product);
-    }
-
-    private static async Task<decimal> AtShopAsync(TransferRoute route, Guid product, BinKind kind) =>
-        (await route.Target.QuantsAsync(product)).Where(q => q.BranchId == route.Target.Branch.Id && q.BinKind == kind).Sum(q => q.Quantity);
-
     private static async Task<TransferGoodsLine> GoodsAsync(TransferRoute route, Guid product, decimal quantity) =>
         new(product, (await route.ReadAsync()).Goods.First(g => g.ProductId == product).ConditionId, quantity);
-
-    private static Task<OrderOperationResult> DeliveredAsync(TransferRoute route, OrderDetail order, Guid product, decimal quantity) =>
-        route.Target.Admin.ActedAsync(order.Header.Id, "deliver", new DeliverOrderRequest(Key, [new DeliverLine(product, quantity)]));
-
-    private static async Task<OrderDetail> CancelledAsync(TransferRoute route, OrderDetail order) =>
-        (await route.Target.Admin.ActedAsync(order.Header.Id, "cancel", new CancelOrderRequest(Key, (await route.OrderAsync(order)).Header.Version))).Order;
-
-    private static async Task<OrderDetail> ChangedAsync(TransferRoute route, OrderDetail order, Guid product, decimal quantity) =>
-        (await route.Target.Admin.ActedAsync(order.Header.Id, "quantities", new ChangeOrderQuantitiesRequest(
-            Key, (await route.OrderAsync(order)).Header.Version, [new OrderQuantity(product, quantity)]))).Order;
 
     /// <summary>The flow table of the brief, step by step: the shop's Satılabilir never rises and the customer's goods are sold once.</summary>
     [Fact]
@@ -63,7 +41,7 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
 
         Assert.Equal([new OrderQuantity(product, 3)], taken.ForOrder);
         Assert.Equal(TransferStatus.Received, taken.Transfer.Header.Status);
-        Assert.Equal((3m, 0m), (await AtShopAsync(route, product, BinKind.Outgoing), await AtShopAsync(route, product, BinKind.Incoming)));
+        Assert.Equal((3m, 0m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
         var there = await route.OrderAsync(order);
         Assert.Equal(((3m, 0m, 3m, 0m, 0m, 0m), (0m, 0m)), (there.State(), there.Fetching()));
         var arrived = there.History[0];
@@ -75,7 +53,7 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
         // Goods of a customer are nobody else's to sell at the shop either.
         Assert.False((await route.Target.PostAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product, 1, branchId: route.Target.Branch.Id)]))).Succeeded);
 
-        var closed = (await DeliveredAsync(route, order, product, 3)).Order;
+        var closed = (await route.DeliveredAsync(order, product, 3)).Order;
         Assert.Equal((3m, 3m, 0m, 0m, 0m, 0m), closed.State());
         Assert.NotNull((await route.Target.OrderRowAsync(order.Header.Id)).ClosedAt);
         Assert.Equal(1, await route.Target.InventoryAsync(db => db.StockMovements.CountAsync(m => m.DocumentId == order.Header.Id && m.Kind == MovementKind.Deliver, Ct)));
@@ -113,7 +91,7 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
         var (order, route, product) = await BoundAsync(stock: 3, quantity: 3);
         await route.Source.PostedAsync(route.Picking(product, 3));
         var form = (await route.ReadAsync()).Departure();
-        await CancelledAsync(route, order);
+        await route.CancelledAsync(order);
 
         using var refused = await route.Source.Admin.DispatchTransferAsync(route.Document.Id, form);
 
@@ -128,17 +106,17 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
     [Fact]
     public async Task Surplus_and_excess_go_to_Gelenler()
     {
-        var (order, route, product) = await OnTheWayAsync(stock: 9, quantity: 3);
-        await ChangedAsync(route, order, product, 1);
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 9, quantity: 3);
+        await route.ChangedAsync(order, product, 1);
 
         var taken = await route.Target.Admin.TakenOverAsync(route.Document.Id);
 
         Assert.Equal([new OrderQuantity(product, 1)], taken.ForOrder);
-        Assert.Equal((1m, 2m), (await AtShopAsync(route, product, BinKind.Outgoing), await AtShopAsync(route, product, BinKind.Incoming)));
+        Assert.Equal((1m, 2m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
         Assert.Equal((6m, 2m), await route.AssertAllocationsAsync(product));
 
         // Those two are allocated to it when it wants four after all; four more turn up in the vehicle.
-        order = await ChangedAsync(route, order, product, 4);
+        order = await route.ChangedAsync(order, product, 4);
         Assert.Equal((4m, 0m, 1m, 2m, 1m, 0m), order.State());
         using (var reported = await route.Target.Admin.ReportSurplusAsync(route.Document.Id, new ReportSurplusRequest(Key, product, 4)))
         {
@@ -158,7 +136,7 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal([new OrderQuantity(product, 3)], taken.ForOrder);
         var after = await route.OrderAsync(order);
         Assert.Equal(((4m, 0m, 4m, 0m, 0m), (0m, 0m)), ((after.State().Quantity, after.State().Delivered, after.State().Held, after.State().Allocated, after.State().Waiting), after.Fetching()));
-        Assert.Equal((4m, 3m), (await AtShopAsync(route, product, BinKind.Outgoing), await AtShopAsync(route, product, BinKind.Incoming)));
+        Assert.Equal((4m, 3m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
         Assert.Equal((2m, 3m), await route.AssertAllocationsAsync(product));
     }
 
@@ -166,13 +144,13 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
     [Fact]
     public async Task Goods_of_a_cancelled_order_are_free_where_they_arrive()
     {
-        var (order, route, product) = await OnTheWayAsync(stock: 3, quantity: 3);
-        await CancelledAsync(route, order);
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 3, quantity: 3);
+        await route.CancelledAsync(order);
 
         var taken = await route.Target.Admin.TakenOverAsync(route.Document.Id);
 
         Assert.Empty(taken.ForOrder);
-        Assert.Equal((0m, 3m), (await AtShopAsync(route, product, BinKind.Outgoing), await AtShopAsync(route, product, BinKind.Incoming)));
+        Assert.Equal((0m, 3m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
         var row = await route.Target.OrderRowAsync(order.Header.Id);
         Assert.NotNull(row.CancelledAt);
         Assert.NotNull(row.ClosedAt);
@@ -184,8 +162,8 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
     [Fact]
     public async Task A_receipt_sent_again_is_answered_as_written()
     {
-        var (order, route, product) = await OnTheWayAsync(stock: 5, quantity: 5);
-        await ChangedAsync(route, order, product, 4);
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 5, quantity: 5);
+        await route.ChangedAsync(order, product, 4);
         var form = new ReceiveTransferRequest(Key, [await GoodsAsync(route, product, 2), await GoodsAsync(route, product, 3)]);
 
         var answers = await StartLine.RunAsync(6, async _ =>
@@ -193,14 +171,14 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
             using var response = await route.Target.Admin.ReceiveTransferAsync(route.Document.Id, form);
             return await PickingTestData.ReadAsync<TransferOperationResult>(response);
         });
-        await DeliveredAsync(route, order, product, 4);
+        await route.DeliveredAsync(order, product, 4);
         using var late = await route.Target.Admin.ReceiveTransferAsync(route.Document.Id, form);
         var again = await PickingTestData.ReadAsync<TransferOperationResult>(late);
 
         Assert.All([.. answers, again], a => Assert.Equal([new OrderQuantity(product, 4)], a.ForOrder));
         Assert.Single(answers.Append(again).Select(a => a.Operation.MovementId).Distinct());
         Assert.True(again.Operation.AlreadyPosted);
-        Assert.Equal((0m, 1m), (await AtShopAsync(route, product, BinKind.Outgoing), await AtShopAsync(route, product, BinKind.Incoming)));
+        Assert.Equal((0m, 1m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
 
         using var other = await route.Target.Admin.ReceiveTransferAsync(route.Document.Id, form with { Lines = [await GoodsAsync(route, product, 5)] });
         Assert.Equal((HttpStatusCode.Conflict, StockPosting.KeyReusedMessage), (other.StatusCode, (await StockOperationTestData.ProblemAsync(other)).GetProperty("title").GetString()));
@@ -211,8 +189,8 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
     [Fact]
     public async Task More_than_is_on_the_way_is_refused_on_the_line_of_the_form()
     {
-        var (order, route, product) = await OnTheWayAsync(stock: 5, quantity: 5);
-        await ChangedAsync(route, order, product, 2);
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 5, quantity: 5);
+        await route.ChangedAsync(order, product, 2);
 
         using var refused = await route.Target.Admin.ReceiveTransferAsync(
             route.Document.Id, new ReceiveTransferRequest(Key, [await GoodsAsync(route, product, 1), await GoodsAsync(route, product, 6)]));
@@ -232,13 +210,13 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
     [InlineData("kept")]
     public async Task Missing_goods_stay_bound_until_decided(string answer)
     {
-        var (order, route, product) = await OnTheWayAsync(stock: 3, quantity: 3);
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 3, quantity: 3);
         var one = await GoodsAsync(route, product, 1);
         await route.Target.Admin.TakenOverAsync(route.Document.Id, one with { Quantity = 2 });
-        Assert.Equal((2m, 1m), (await AtShopAsync(route, product, BinKind.Outgoing), await route.AtSourceAsync(product, BinKind.InTransit)));
+        Assert.Equal((2m, 1m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtSourceAsync(product, BinKind.InTransit)));
         Assert.Equal((1m, 0m), (await route.OrderAsync(order)).Fetching());
 
-        var delivered = (await DeliveredAsync(route, order, product, 2)).Order;
+        var delivered = (await route.DeliveredAsync(order, product, 2)).Order;
         Assert.Equal((3m, 2m, 0m, 0m, 0m, 0m), delivered.State());
         Assert.Null((await route.Target.OrderRowAsync(order.Header.Id)).ClosedAt);
 
@@ -270,7 +248,7 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
     [Fact]
     public async Task The_engine_gives_goods_only_to_the_transfers_own_order_and_no_more_than_it_needs()
     {
-        var (order, route, product) = await OnTheWayAsync(stock: 9, quantity: 3);
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 9, quantity: 3);
         var stranger = await route.Target.WriteOrderAsync(product, 5, 0);
         var plain = route.For(await route.OpenedAsync(new TransferProduct(product, 2)));
         await plain.Source.PostedAsync(plain.Picking(product, 2));
@@ -293,14 +271,14 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
             Lines = [route.Arrival(product, 1) with { To = new StockTarget(route.Target.Area(BinKind.Outgoing).Id) }],
         })).Failure!.Code);
 
-        await ChangedAsync(route, order, product, 2);
+        await route.ChangedAsync(order, product, 2);
         var over = await route.Source.PostAsync(Give(route, order.Header.Id, 3));
         Assert.Equal((PostingFailureCode.Conflict, StockPosting.OrderNeedsLessMessage), (over.Failure!.Code, over.Failure.Message));
 
-        await CancelledAsync(route, order);
+        await route.CancelledAsync(order);
         var gone = await route.Source.PostAsync(Give(route, order.Header.Id, 1));
         Assert.Equal((PostingFailureCode.Conflict, StockPosting.OrderNeedsLessMessage), (gone.Failure!.Code, gone.Failure.Message));
-        Assert.Equal((0m, 0m), (await AtShopAsync(route, product, BinKind.Outgoing), await AtShopAsync(route, product, BinKind.Incoming)));
+        Assert.Equal((0m, 0m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
         Assert.Equal((4m, 0m), await route.AssertAllocationsAsync(product));
     }
 
@@ -311,7 +289,7 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
     [Fact]
     public async Task An_order_lowered_meanwhile_gets_what_it_needs_now()
     {
-        var (order, route, product) = await OnTheWayAsync(stock: 3, quantity: 3);
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 3, quantity: 3);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         Task<TransferOperationResult> receiving;
@@ -335,7 +313,7 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
         }
 
         Assert.Equal([new OrderQuantity(product, 1)], (await receiving).ForOrder);
-        Assert.Equal((1m, 2m), (await AtShopAsync(route, product, BinKind.Outgoing), await AtShopAsync(route, product, BinKind.Incoming)));
+        Assert.Equal((1m, 2m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
         Assert.Equal((0m, 2m), await route.AssertAllocationsAsync(product));
     }
 
@@ -354,7 +332,7 @@ public sealed class OrderFetchReceiptTests(OtomasyonApiFactory factory) : IClass
         var taken = await route.Target.Admin.TakenOverAsync(route.Document.Id);
 
         Assert.Empty(taken.ForOrder);
-        Assert.Equal((0m, 2m), (await AtShopAsync(route, product, BinKind.Outgoing), await AtShopAsync(route, product, BinKind.Incoming)));
+        Assert.Equal((0m, 2m), (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Incoming)));
         Assert.Equal((0m, 2m), (await route.OrderAsync(waiting)).Fetching());
         Assert.Equal((0m, 2m), await route.AssertAllocationsAsync(product));
     }

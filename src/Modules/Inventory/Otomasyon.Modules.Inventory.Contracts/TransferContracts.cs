@@ -83,6 +83,12 @@ public sealed record SendIncomingRequest(
 /// <summary>Cancels a transfer nothing of which has left; its goods in Gidecekler go back to a shelf first (K13b).</summary>
 public sealed record CancelTransferRequest(string? Reason);
 
+/// <summary>
+/// The customer order a transfer fetches goods for (Bağlı transfer, T2-08), as both ends see it: its code, how urgent it is
+/// and whether it was cancelled since; never whose it is.
+/// </summary>
+public sealed record TransferOrder(Guid Id, string Code, OrderPriority Priority, bool IsCancelled);
+
 /// <summary>A transfer in a list: from where, to where and where it stands.</summary>
 public sealed record TransferItem(
     Guid Id,
@@ -104,6 +110,9 @@ public sealed record TransferItem(
     /// are only on their way are not missing.
     /// </summary>
     public bool HasMissing { get; init; }
+
+    /// <summary>The order it fetches goods for; null for any other transfer.</summary>
+    public TransferOrder? Order { get; init; }
 }
 
 public sealed record TransferPage(int Total, IReadOnlyList<TransferItem> Items);

@@ -79,6 +79,13 @@ internal sealed partial class StockPosting
                 : await db.TransferLines.AsNoTracking().Where(l => l.TransferId == transferId).Select(l => l.ProductId).ToListAsync(cancellationToken));
         }
 
+        if (header.NewDocument?.Elsewhere is { Count: > 0 } elsewhere)
+        {
+            var own = products.Distinct().ToList();
+            await AllocationStore.LockAsync(db, own.Select(id => (branchId, id)).Concat(elsewhere), cancellationToken);
+            return new HeldAllocations(await AllocationStore.ReadAsync(db, branchId, own, cancellationToken)) { BranchId = branchId, BoundTo = boundTo };
+        }
+
         return new HeldAllocations(await AllocationStore.LockAsync(db, branchId, products, cancellationToken)) { BranchId = branchId, BoundTo = boundTo };
     }
 
@@ -316,7 +323,8 @@ internal sealed partial class StockPosting
     /// Brings a bound transfer into step with a movement under it (T2-08, K3), at its sender: a picking uses up what the transfer
     /// has allocated, so Satılabilir does not go down twice, and takes no more than that; goods that go back to a shelf or
     /// Gelenler, taken back or their picking undone, are allocated to it again as far as the order still waits for them, and are
-    /// free otherwise. What stayed at the sender after all, or was lost, the order waits for again, and its history says so (K7).
+    /// free otherwise; the last goods that went back unwanted close the transfer, which has nothing left to bring (K7). What
+    /// stayed at the sender after all, or was lost, the order waits for again, and its history says so.
     /// The headers come after the balances, the transfer's first.
     /// </summary>
     private async Task<PostingFailure?> SettleTransferAsync(
@@ -372,6 +380,12 @@ internal sealed partial class StockPosting
             {
                 await SetFetchedAsync(held, transfer.Id, product.Key, current, wanted, cancellationToken);
             }
+        }
+
+        if (movement.Kind != MovementKind.Pick)
+        {
+            await TransferService.CloseEmptyAsync(
+                db, transfer.Id, actor.UserId, order.CancelledAt is null ? TransferService.OrderLoweredReason : TransferService.OrderCancelledReason, clock.GetUtcNow(), cancellationToken);
         }
 
         return null;
@@ -551,6 +565,14 @@ internal sealed partial class StockPosting
             .OrderBy(e => e.CreatedAt).ThenBy(e => e.PreviousQuantity)
             .Select(e => new { e.MovementId, e.CreatedAt, e.PreviousQuantity })
             .ToListAsync(cancellationToken);
+        // Goods fetched for the order came under their transfer's movement (T2-08, K5), but it had them all the same.
+        IQueryable<Transfer> bound = db.Transfers.AsNoTracking().Where(t => t.OrderId == orderId);
+        var fetched = await (
+            from t in bound
+            join m in db.StockMovements on t.Id equals m.DocumentId
+            join l in db.StockMovementLines on m.Id equals l.MovementId
+            where m.DocumentKind == DocumentKind.Transfer && m.Kind == MovementKind.TransferReceipt && l.ProductId == productId && l.ToDocumentId == orderId
+            select new { m.CreatedAt, l.Quantity }).ToListAsync(cancellationToken);
         var most = lines.Where(l => undone.Contains(l.Id)).Select(l => (l.Id, l.CreatedAt)).Append((original.Id, original.CreatedAt)).Distinct()
             .Max(m => WantedAt(m.Id, m.CreatedAt));
         return raised > most
@@ -563,7 +585,8 @@ internal sealed partial class StockPosting
         {
             var change = changes.FirstOrDefault(e => e.MovementId == id || e.CreatedAt > at);
             var had = lines.Where(l => l.CreatedAt < at).Sum(l => (l.IsToOrder ? l.Quantity : 0m) - (l.IsFromOrder ? l.Quantity : 0m)
-                + (l.Kind == MovementKind.Deliver ? l.Quantity : l.UndoneKind == MovementKind.Deliver ? -l.Quantity : 0m));
+                + (l.Kind == MovementKind.Deliver ? l.Quantity : l.UndoneKind == MovementKind.Deliver ? -l.Quantity : 0m))
+                + fetched.Where(f => f.CreatedAt < at).Sum(f => f.Quantity);
             return Math.Max(change is null ? now : change.PreviousQuantity ?? 0m, had);
         }
     }

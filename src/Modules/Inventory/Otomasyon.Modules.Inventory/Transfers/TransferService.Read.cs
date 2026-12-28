@@ -187,6 +187,7 @@ internal sealed partial class TransferService
         var missing = (await WithMissing().Where(t => ids.Contains(t.Id)).Select(t => t.Id).ToListAsync(cancellationToken)).ToHashSet();
         var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
         var names = await users.FindManyAsync([.. transfers.Select(t => t.CreatedBy).OfType<Guid>().Distinct()], cancellationToken);
+        var orders = await OrdersAsync(transfers, cancellationToken);
         return [.. transfers.Select(t => new TransferItem(
             t.Id,
             t.Code,
@@ -203,6 +204,16 @@ internal sealed partial class TransferService
             counts.GetValueOrDefault(t.Id))
         {
             HasMissing = missing.Contains(t.Id),
+            Order = t.OrderId is { } orderId ? orders[orderId] : null,
         })];
+    }
+
+    /// <summary>The orders the transfers fetch goods for (T2-08), by id.</summary>
+    private async Task<Dictionary<Guid, TransferOrder>> OrdersAsync(IEnumerable<Transfer> transfers, CancellationToken cancellationToken)
+    {
+        var ids = transfers.Select(t => t.OrderId).OfType<Guid>().Distinct().ToList();
+        return ids.Count == 0 ? [] : await db.CustomerOrders.AsNoTracking().Where(o => ids.Contains(o.Id))
+            .Select(o => new TransferOrder(o.Id, o.Code, o.Priority, o.CancelledAt != null))
+            .ToDictionaryAsync(o => o.Id, cancellationToken);
     }
 }

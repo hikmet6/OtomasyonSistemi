@@ -122,6 +122,17 @@ public sealed class OrderRulesTests
         Assert.Equal(["undated", "later-new", "later-old", "soon", "urgent"], AllocationTrim.Order(shares).Select(s => s.Code));
     }
 
+    /// <summary>Two transfers fetch for one order (T2-08): everything else is the same, so the newer one gives way.</summary>
+    [Fact]
+    public void Trimming_takes_the_newer_of_an_orders_two_transfers_first()
+    {
+        var older = Share("TR-000001", OrderPriority.Normal, null, 1);
+        var newer = older with { Code = "TR-000002" };
+
+        Assert.Equal([newer, older], AllocationTrim.Order([older, newer]));
+        Assert.Equal([newer, older], AllocationTrim.Order([newer, older]));
+    }
+
     [Fact]
     public void Trimming_cuts_only_the_shortage()
     {

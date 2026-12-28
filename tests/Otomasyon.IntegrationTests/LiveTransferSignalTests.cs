@@ -106,6 +106,49 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
         });
     }
 
+    /// <summary>T2-08, K7: a cancelled or lowered order tells the depot, and a depot that cancels tells the order's location.</summary>
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("lower")]
+    [InlineData("depot")]
+    public async Task Giving_up_an_orders_goods_tells_the_other_side(string by)
+    {
+        var admin = await factory.AdministratorAsync();
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory, admin.Http)).BoundAsync(stock: 6, quantity: 5);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        switch (by)
+        {
+            case "cancel":
+                await route.CancelledAsync(order);
+                break;
+            case "lower":
+                await route.ChangedAsync(order, product, 4);
+                break;
+            default:
+                using (var cancelled = await admin.Http.CancelTransferAsync(route.Document.Id, "Depoda yok"))
+                {
+                    Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+                }
+
+                break;
+        }
+
+        // Signals of one topic sent close together are joined, and then name no document: every screen of that topic reads.
+        static bool Names(LiveSignal signal, Guid id) => signal.DocumentId is not { } named || named == id;
+
+        await listener.WaitForAsync(s => s.Topic == LiveTopic.Picking && Names(s, route.Document.Id) && s.TouchesBranch(route.Source.Branch.Id));
+        await Task.Delay(LiveListener.Quiet, TestContext.Current.CancellationToken);
+        var signals = listener.Received;
+        foreach (var branch in new[] { route.Source.Branch.Id, route.Target.Branch.Id })
+        {
+            Assert.Contains(signals, s => s.Topic == LiveTopic.Transfers && Names(s, route.Document.Id) && s.TouchesBranch(branch) && s.TouchesProduct(product));
+            Assert.Contains(signals, s => s.Topic == LiveTopic.Reservations && Names(s, order.Header.Id) && s.TouchesBranch(branch) && s.TouchesProduct(product));
+        }
+
+        Assert.Contains(signals, s => s.Topic == LiveTopic.Stock && s.TouchesBranch(route.Source.Branch.Id) && s.TouchesProduct(product));
+    }
+
     /// <summary>K12, K13: the vehicle's departure tells both ends and closes the list for whoever watches it; so does each arrival.</summary>
     [Fact]
     public async Task The_vehicle_leaving_and_the_goods_arriving_tell_both_locations()

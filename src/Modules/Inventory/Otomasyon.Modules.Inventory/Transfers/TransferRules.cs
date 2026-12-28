@@ -41,6 +41,8 @@ internal static class TransferRules
     /// <summary>Why the order waits again for goods a bound transfer does not bring (T2-08, K13), as its history says it after the transfer's code.</summary>
     public const string WithdrawnWord = "Geri çekildi";
 
+    public const string SenderCancelledWord = "Depo iptal etti";
+
     public const string NotSentWord = "Gönderilmedi";
 
     public const string KeptWord = "Gönderende kaldı";

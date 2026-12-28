@@ -29,10 +29,11 @@ internal static class CustomerOrderEndpoints
         api.MapPost("/orders/{id:guid}/convert", ConvertAsync).RequireAuthorization(create).PublishesOrder();
         api.MapPost("/orders/{id:guid}/allocate", AllocateAsync).RequireAuthorization(create).PublishesOrder();
         // More needs Create, less needs Cancel (K18): the service asks, line by line.
-        api.MapPost("/orders/{id:guid}/quantities", ChangeQuantitiesAsync).RequireAuthorization(view).PublishesOrder();
+        api.MapPost("/orders/{id:guid}/quantities", ChangeQuantitiesAsync).RequireAuthorization(view).PublishesOrder().PublishesCutFetches();
         api.MapPost("/orders/{id:guid}/cancel", CancelAsync)
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsCancel))
-            .PublishesOrder(closesPickList: true);
+            .PublishesOrder(closesPickList: true)
+            .PublishesCutFetches();
         // "Depodan getir" and "İsteği geri çek" (T2-08, K9): no transfer permission is asked for; the service asks for the locations.
         api.MapPost("/orders/{id:guid}/fetches", FetchAsync).RequireAuthorization(create).PublishesOrder().PublishesFetch();
         api.MapPost("/orders/{id:guid}/fetches/{transferId:guid}/withdraw", WithdrawFetchAsync).RequireAuthorization(create).PublishesOrder().PublishesFetch();

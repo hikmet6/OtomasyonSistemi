@@ -3,6 +3,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
@@ -13,6 +14,11 @@ namespace Otomasyon.Modules.Inventory.Transfers;
 /// </summary>
 internal sealed partial class TransferService
 {
+    /// <summary>The reasons a bound transfer is cancelled with when its order no longer wants what it was to bring (K7).</summary>
+    public const string OrderCancelledReason = "Sipariş iptal edildi";
+
+    public const string OrderLoweredReason = "Sipariş azaltıldı";
+
     /// <summary>Adds a transfer that fetches goods for the order, all of each line allocated at the sender; the caller holds the rows and adds the totals.</summary>
     public static void AddBound(
         InventoryDbContext context, Guid id, CustomerOrder order, string code, Guid sourceBranchId, IReadOnlyList<(Guid ProductId, decimal Quantity)> lines)
@@ -61,10 +67,77 @@ internal sealed partial class TransferService
     }
 
     /// <summary>
-    /// The vehicle left (K3): what the bound transfer still had allocated was not sent, so it is free at the sender and the
-    /// order waits for it again. The posting holds the rows, and this step the headers.
+    /// Frees what the order no longer wants of the goods its transfers that have not left still have to pick (K7), the newest
+    /// transfer first; what is picked or on its way stays and is counted first. A cancelled order wants nothing. The pick lists
+    /// of a cancelled order's transfers close, and so does every transfer here that has nothing left to bring. The caller holds
+    /// the rows at the senders, then <paramref name="transferIds"/>, then the order, which is <paramref name="work"/>.
     /// </summary>
-    private async Task ReleaseUnsentAsync(InventoryDbContext context, Transfer transfer, CustomerOrder order, DateTimeOffset now, CancellationToken cancellationToken)
+    public static async Task CutAsync(
+        InventoryDbContext context, OrderWork work, IReadOnlyCollection<Guid> transferIds, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var over = work.Order.CancelledAt is not null;
+        var transfers = await context.Transfers.AsNoTracking().Where(t => transferIds.Contains(t.Id) && t.Status == TransferStatus.Preparing)
+            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Code).ToListAsync(cancellationToken);
+        if (transfers.Count == 0)
+        {
+            return;
+        }
+
+        var preparing = transfers.Select(t => t.Id).ToList();
+        var lines = await context.TransferLines.Where(l => preparing.Contains(l.TransferId)).ToListAsync(cancellationToken);
+        var cut = new HashSet<Guid>();
+        foreach (var product in lines.GroupBy(l => l.ProductId).OrderBy(g => g.Min(l => l.LineNo)).ThenBy(g => g.Key))
+        {
+            var unpicked = product.Sum(l => l.AllocatedQuantity);
+            var excess = unpicked - (over ? 0m : Math.Max(0m, work.Needs(product.Key) - (work.Goods.GetValueOrDefault(product.Key).Coming - unpicked)));
+            foreach (var transfer in transfers)
+            {
+                if (product.SingleOrDefault(l => l.TransferId == transfer.Id) is not { } line || Math.Min(line.AllocatedQuantity, excess) is not (> 0 and var freed))
+                {
+                    continue;
+                }
+
+                line.AllocatedQuantity -= freed;
+                excess -= freed;
+                cut.Add(transfer.Id);
+                await AllocationStore.AddAsync(context, transfer.SourceBranchId, product.Key, -freed, cancellationToken);
+                work.Record(OrderEventKind.RequestReleased, product.Key, quantity: freed, note: TransferRules.ReleasedNote(transfer.Code, TransferRules.WithdrawnWord));
+            }
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        foreach (var transfer in transfers.Where(t => over || cut.Contains(t.Id)).OrderBy(t => t.Id))
+        {
+            await CloseEmptyAsync(context, transfer.Id, userId, over ? OrderCancelledReason : OrderLoweredReason, now, cancellationToken);
+            if (over)
+            {
+                await PickSources.CloseListsAsync(context, new DocumentRef(DocumentKind.Transfer, transfer.Id), now, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Cancels a bound transfer being prepared that has nothing left to bring: nothing allocated and nothing in Gidecekler. Its
+    /// open pick list closes with it. The caller holds the transfer and its order.
+    /// </summary>
+    public static async Task CloseEmptyAsync(
+        InventoryDbContext context, Guid id, Guid userId, string reason, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (!await context.TransferLines.AnyAsync(l => l.TransferId == id && l.AllocatedQuantity > 0, cancellationToken)
+            && !await HoldsAsync(context, id, BinKind.Outgoing, cancellationToken)
+            && await SetCancelledAsync(context, id, userId, reason, now, cancellationToken) > 0)
+        {
+            await PickSources.CloseListsAsync(context, new DocumentRef(DocumentKind.Transfer, id), now, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// What the bound transfer still had allocated will not be sent, since the vehicle left without it (K3) or the sender
+    /// cancelled (K7), as <paramref name="why"/> says: it is free at the sender and the order waits for it again. The caller
+    /// holds the rows and the headers and saves.
+    /// </summary>
+    private async Task ReleaseUnsentAsync(
+        InventoryDbContext context, Transfer transfer, CustomerOrder order, string why, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var freed = await ReleaseAsync(context, transfer.Id, cancellationToken);
         if (freed.Count == 0)
@@ -77,7 +150,7 @@ internal sealed partial class TransferService
             await AllocationStore.AddAsync(context, transfer.SourceBranchId, productId, -quantity, cancellationToken);
             context.OrderEvents.Add(OrderHistory.Entry(
                 order.CompanyId, order.Id, OrderEventKind.RequestReleased, user.UserId, now, productId,
-                quantity: quantity, note: TransferRules.ReleasedNote(transfer.Code, TransferRules.NotSentWord)));
+                quantity: quantity, note: TransferRules.ReleasedNote(transfer.Code, why)));
         }
 
         await context.CustomerOrders.Where(o => o.Id == order.Id).ExecuteUpdateAsync(

@@ -76,6 +76,9 @@ internal sealed class OrderWork
         return there.Delivered + there.Held;
     }
 
+    /// <summary>What the order wants of the product less what it got and holds: from the shelf, from elsewhere, or waiting.</summary>
+    public decimal Needs(Guid productId) => Math.Max(0m, (lines.GetValueOrDefault(productId)?.Quantity ?? 0m) - Bound(productId));
+
     public decimal Waiting(Guid productId)
     {
         var there = goods.GetValueOrDefault(productId);

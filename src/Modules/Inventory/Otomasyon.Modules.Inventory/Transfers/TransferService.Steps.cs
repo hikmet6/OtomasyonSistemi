@@ -88,7 +88,7 @@ internal sealed partial class TransferService
                 return new PostingFailure(PostingFailureCode.Conflict, OrderCancelledMessage);
             }
 
-            await ReleaseUnsentAsync(context, transfer, order, now, cancellationToken);
+            await ReleaseUnsentAsync(context, transfer, order, TransferRules.NotSentWord, now, cancellationToken);
         }
 
         await PickSources.CloseListsAsync(context, new DocumentRef(DocumentKind.Transfer, transfer.Id), now, cancellationToken);

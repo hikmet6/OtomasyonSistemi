@@ -2,8 +2,10 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Inventory.Transfers;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -218,11 +220,15 @@ public sealed class OrderFetchConcurrencyTests(OtomasyonApiFactory factory) : IC
     [Theory]
     [InlineData("return")]
     [InlineData("dispatch")]
+    [InlineData("cancel")]
     public async Task The_order_is_locked_before_the_pick_list(string step)
     {
         var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).BoundAsync(stock: 3, quantity: 3);
         var list = await route.Source.Admin.TransferListOpenedAsync(route.Document.Id);
-        await route.Source.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Source.Bin("A-01").Id, 2));
+        if (step != "cancel")
+        {
+            await route.Source.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Source.Bin("A-01").Id, 2));
+        }
 
         var departure = (await route.ReadAsync()).Departure();
         await using var scope = factory.Services.CreateAsyncScope();
@@ -231,8 +237,13 @@ public sealed class OrderFetchConcurrencyTests(OtomasyonApiFactory factory) : IC
         await using (var other = await db.Database.BeginTransactionAsync(Ct))
         {
             await db.Database.SqlQuery<Guid>($"SELECT Id AS [Value] FROM inventory.Reservations WITH (UPDLOCK, ROWLOCK) WHERE Id = {order.Header.Id}").ToListAsync(Ct);
-            answer = step == "dispatch" ? route.Source.Admin.DispatchTransferAsync(route.Document.Id, departure) : route.Source.Admin.ReturnTransferAsync(route.Document.Id, new ReturnTransferRequest(
-                StockOperationTestData.NewKey(), [new TransferReturnLine(product, 1, route.Source.Bin("A-01").Id)]));
+            answer = step switch
+            {
+                "dispatch" => route.Source.Admin.DispatchTransferAsync(route.Document.Id, departure),
+                "cancel" => route.Source.Admin.CancelTransferAsync(route.Document.Id, "Depoda yok"),
+                _ => route.Source.Admin.ReturnTransferAsync(route.Document.Id, new ReturnTransferRequest(
+                    StockOperationTestData.NewKey(), [new TransferReturnLine(product, 1, route.Source.Bin("A-01").Id)])),
+            };
             var deadline = DateTime.UtcNow.AddSeconds(20);
             while (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID").SingleAsync(Ct) == 0)
             {
@@ -247,7 +258,231 @@ public sealed class OrderFetchConcurrencyTests(OtomasyonApiFactory factory) : IC
 
         using var returned = await answer;
         Assert.Equal(HttpStatusCode.OK, returned.StatusCode);
-        Assert.Equal((step == "dispatch" ? 1m : 0m, 0m), await route.AssertAllocationsAsync(product));
+        Assert.Equal((step switch { "dispatch" => 1m, "cancel" => 3m, _ => 0m }, 0m), await route.AssertAllocationsAsync(product));
+    }
+
+    /// <summary>
+    /// K6 without a race: a picking that may cut the allocations of others takes its own transfer's header before any order's, so
+    /// it already holds that one while it waits for the orders.
+    /// </summary>
+    [Fact]
+    public async Task A_picking_that_cuts_others_locks_its_transfer_before_the_orders()
+    {
+        var start = await TransferRoute.CreateAsync(factory);
+        var (first, route, product) = await start.BoundAsync(stock: 3, quantity: 2);
+        var second = (await start.FetchedAsync(await route.Target.OrderedAsync((product, 1)), (product, 1))).Order;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        Task<PostedMovement> picking;
+        await using (var other = await db.Database.BeginTransactionAsync(Ct))
+        {
+            await AllocationStore.LockOrderAsync(db, first.Header.Id, Ct);
+            await AllocationStore.LockOrderAsync(db, second.Header.Id, Ct);
+            picking = route.Source.PostedAsync(
+                route.Picking(product, 2) with { OverrideAllocation = true }, route.Source.Actor with { MayOverrideAllocation = true });
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID").SingleAsync(Ct) == 0)
+            {
+                if (picking.IsCompleted)
+                {
+                    await picking;
+                }
+
+                Assert.True(DateTime.UtcNow < deadline, "The picking never reached the orders.");
+                await Task.Delay(50, Ct);
+            }
+
+            Assert.Empty(await db.Database.SqlQuery<Guid>(
+                $"SELECT Id AS [Value] FROM inventory.Transfers WITH (UPDLOCK, READPAST) WHERE Id = {route.Document.Id}").ToListAsync(Ct));
+            await other.RollbackAsync(Ct);
+        }
+
+        await picking;
+        Assert.Equal((0m, 0m), await route.AssertAllocationsAsync(product));
+    }
+
+    /// <summary>
+    /// K6 without a race, for giving up: whoever cancels holds the allocation rows of the depot when it waits for the transfer,
+    /// and the order's header not yet, with a movement or without one.
+    /// </summary>
+    [Theory]
+    [InlineData("depot")]
+    [InlineData("order")]
+    [InlineData("order with goods")]
+    public async Task Giving_up_takes_its_locks_in_the_one_order(string by)
+    {
+        var start = await TransferRoute.CreateAsync(factory);
+        var (product, here) = ((await start.Source.BearingAsync()).Id, (await start.Source.BearingAsync()).Id);
+        await start.Source.ReceiveAsync(product, "A-01", 3);
+        await start.Target.ReceiveAsync(here, "B-01", 1);
+        var (order, route) = await start.FetchedAsync(await start.Target.OrderedAsync((product, 3), (here, 1)), (product, 3));
+        if (by == "order with goods")
+        {
+            var own = await route.Target.Admin.PickListOpenedAsync(order.Header.Id);
+            await route.Target.Admin.PickedAsync(own.Header.Id, new PickLineRequest(own.Lines[0].Id, route.Target.Bin("B-01").Id, 1));
+            order = await route.OrderAsync(order);
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        Task<HttpResponseMessage> answer;
+        await using (var other = await db.Database.BeginTransactionAsync(Ct))
+        {
+            await TransferRules.LockAsync(db, route.Document.Id, Ct);
+            answer = by == "depot"
+                ? route.Source.Admin.CancelTransferAsync(route.Document.Id, "Depoda yok")
+                : route.Target.Admin.OrderActionAsync(order.Header.Id, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), order.Header.Version));
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID").SingleAsync(Ct) == 0)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "It never had to wait.");
+                await Task.Delay(50, Ct);
+            }
+
+            Assert.Empty(await db.Database.SqlQuery<Guid>(
+                $"SELECT ProductId AS [Value] FROM inventory.ProductAllocations WITH (UPDLOCK, READPAST) WHERE ProductId = {product} AND BranchId = {route.Source.Branch.Id}").ToListAsync(Ct));
+            Assert.Equal([order.Header.Id], await db.Database.SqlQuery<Guid>(
+                $"SELECT Id AS [Value] FROM inventory.Reservations WITH (UPDLOCK, READPAST) WHERE Id = {order.Header.Id}").ToListAsync(Ct));
+            await other.RollbackAsync(Ct);
+        }
+
+        using var cancelled = await answer;
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        Assert.Equal((3m, 0m), await route.AssertAllocationsAsync(product));
+    }
+
+    /// <summary>
+    /// K7 against every step of the depot: whichever is first, the order's side goes through, the depot's step is written or
+    /// refused, and nothing is left behind: what the transfer still has is picked and can be put back, which closes it.
+    /// </summary>
+    [Theory]
+    [InlineData("cancel", "pick")]
+    [InlineData("cancel", "dispatch")]
+    [InlineData("cancel", "return")]
+    [InlineData("cancel", "depot")]
+    [InlineData("lower", "pick")]
+    [InlineData("lower", "dispatch")]
+    [InlineData("lower", "return")]
+    [InlineData("lower", "depot")]
+    public async Task Giving_up_against_the_depot(string side, string step)
+    {
+        var start = await TransferRoute.CreateAsync(factory);
+        using var watch = await DeadlockWatch.StartAsync(start.Source);
+        var (written, gaveUp) = (0, 0);
+        for (var round = 0; round < Rounds / 2; round++)
+        {
+            var (order, route, product) = await start.BoundAsync(stock: 5, quantity: 3);
+            if (step is "dispatch" or "return")
+            {
+                await route.Source.PostedAsync(route.Picking(product, 2));
+            }
+
+            order = await route.OrderAsync(order);
+            var departure = (await route.ReadAsync()).Departure();
+
+            var late = TimeSpan.FromMilliseconds(5 * round);
+            var done = await StartLine.RunAsync(2, async i =>
+            {
+                // The depot's step is the shorter one: started a little later each round, it is the first in some and the second in others.
+                if (i == 0)
+                {
+                    await Task.Delay(late, Ct);
+                }
+
+                if (i == 0 && step == "pick")
+                {
+                    return (await route.Source.PostAsync(route.Picking(product, 3))).Succeeded;
+                }
+
+                using var response = i == 1
+                    ? side == "cancel"
+                        ? await route.Target.Admin.OrderActionAsync(order.Header.Id, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), order.Header.Version))
+                        : await route.Target.Admin.OrderActionAsync(order.Header.Id, "quantities", new ChangeOrderQuantitiesRequest(
+                            StockOperationTestData.NewKey(), order.Header.Version, [new OrderQuantity(product, 1)]))
+                    : step switch
+                    {
+                        "dispatch" => await route.Source.Admin.DispatchTransferAsync(route.Document.Id, departure),
+                        "return" => await route.Source.Admin.ReturnTransferAsync(route.Document.Id, new ReturnTransferRequest(
+                            StockOperationTestData.NewKey(), [new TransferReturnLine(product, 2, route.Source.Bin("A-01").Id)])),
+                        _ => await route.Source.Admin.CancelTransferAsync(route.Document.Id, "Depoda yok"),
+                    };
+                Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
+                return response.StatusCode == HttpStatusCode.OK;
+            });
+
+            (written, gaveUp) = (written + (done[0] ? 1 : 0), gaveUp + (done[1] ? 1 : 0));
+            Assert.True(done[0] || done[1]);
+            await route.AssertAllocationsAsync(product);
+            if (!done[1])
+            {
+                continue; // The depot changed the order first, and its page is told to read it again.
+            }
+
+            var transfer = await route.ReadAsync();
+            var left = await route.AtSourceAsync(product, BinKind.Outgoing);
+            var kept = side == "cancel" ? 0m : 1m;
+            var allocated = await route.Source.InventoryAsync(db => db.TransferLines.Where(l => l.TransferId == route.Document.Id).SumAsync(l => l.AllocatedQuantity, Ct));
+            Assert.True(allocated <= Math.Max(0m, kept - left), $"{allocated} allocated, {left} picked");
+            Assert.Equal(transfer.Header.Status == TransferStatus.Preparing, allocated + left > 0);
+            if (transfer.Header.Status == TransferStatus.Preparing && left > 0)
+            {
+                await route.Source.PostedAsync(route.Return(product, left));
+                Assert.Equal(kept == 0 ? TransferStatus.Cancelled : TransferStatus.Preparing, (await route.ReadAsync()).Header.Status);
+                Assert.Equal((5m - kept, 0m), await route.AssertAllocationsAsync(product));
+            }
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"Of {Rounds / 2}: the depot's step was written {written} times, the order's {gaveUp}.");
+        Assert.Empty(watch.Lost);
+    }
+
+    /// <summary>
+    /// K6 for a cancelling with a movement: two locations each cancel an order that holds goods there and fetches the same
+    /// product from the other. Each needs the rows of both, and takes them in one order.
+    /// </summary>
+    [Fact]
+    public async Task Two_locations_cancel_orders_that_fetch_from_each_other()
+    {
+        var there = await TransferRoute.CreateAsync(factory);
+        var back = there with { Source = there.Target, Target = there.Source };
+        using var watch = await DeadlockWatch.StartAsync(there.Source);
+        for (var round = 0; round < Rounds; round++)
+        {
+            var product = (await there.Source.BearingAsync()).Id;
+            await there.Source.ReceiveAsync(product, "A-01", 4);
+            await there.Target.ReceiveAsync(product, "B-01", 4);
+            var orders = new List<OrderDetail>();
+            foreach (var route in new[] { there, back })
+            {
+                var order = await route.Target.OrderedAsync((product, 2));
+                var shelf = route == there ? "B-01" : "A-01";
+                await route.Target.PostedAsync(new PostingRequest(
+                    MovementKind.Pick,
+                    [new PostingLine(product, 2, From: new StockSource(BinId: route.Target.Bin(shelf).Id), To: new StockTarget(
+                        route.Target.Area(BinKind.Outgoing).Id, Document: new DocumentRef(DocumentKind.CustomerOrder, order.Header.Id)))],
+                    Document: new DocumentRef(DocumentKind.CustomerOrder, order.Header.Id)));
+                orders.Add(order);
+            }
+
+            // Raised only now, so each shop's own shelf gives four and one more, which comes in afterwards, is asked of the other.
+            orders = [await there.ChangedAsync(orders[0], product, 5), await back.ChangedAsync(orders[1], product, 5)];
+            await there.Source.ReceiveAsync(product, "A-01", 1);
+            await there.Target.ReceiveAsync(product, "B-01", 1);
+            orders = [(await there.FetchedAsync(orders[0], (product, 1))).Order, (await back.FetchedAsync(orders[1], (product, 1))).Order];
+
+            await StartLine.RunAsync(2, async i =>
+            {
+                var route = i == 0 ? there : back;
+                using var response = await route.Target.Admin.OrderActionAsync(
+                    orders[i].Header.Id, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), orders[i].Header.Version));
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                return true;
+            });
+
+            Assert.Equal((5m, 5m), await there.AssertAllocationsAsync(product));
+        }
+
+        Assert.Empty(watch.Lost);
     }
 
     private static PostingRequest Past(StockWorld world, string shelf, params Guid[] products) => new(

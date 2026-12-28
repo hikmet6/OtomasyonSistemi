@@ -69,22 +69,41 @@ internal static partial class LiveFilters
     /// be picked.
     /// </summary>
     public static TBuilder PublishesFetch<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder => builder.PublishesFetches(written => written.Order.Fetches.Where(f => f.TransferId == written.TransferId));
+
+    /// <summary>
+    /// The same after an order was cancelled or its quantities changed (T2-08, K7): for each of its transfers that has not left
+    /// or was closed, one of which it may have cut or closed.
+    /// </summary>
+    public static TBuilder PublishesCutFetches<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.PublishesFetches(written => written.Order.Fetches.Where(f => f.Status is TransferStatus.Preparing or TransferStatus.Cancelled));
+
+    private static TBuilder PublishesFetches<TBuilder>(this TBuilder builder, Func<OrderOperationResult, IEnumerable<OrderFetch>> changed)
         where TBuilder : IEndpointConventionBuilder =>
         builder.AddEndpointFilter(async (context, next) =>
         {
             var result = await next(context);
-            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: OrderOperationResult { TransferId: { } id } written }
-                && written.Order.Fetches.FirstOrDefault(f => f.TransferId == id) is { } fetch)
+            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: OrderOperationResult written })
             {
-                Guid[] products = [.. fetch.Lines.Select(l => l.ProductId)];
-                Publish(context.HttpContext, new LiveSignal(LiveTopic.Transfers, products, [], [fetch.SourceBranchId, written.Order.Header.BranchId], id));
-                Publish(context.HttpContext, new LiveSignal(LiveTopic.Reservations, products, [], [fetch.SourceBranchId], written.Order.Header.Id));
-                Publish(context.HttpContext, new LiveSignal(LiveTopic.Stock, products, [], [fetch.SourceBranchId]));
-                Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [fetch.SourceBranchId], id));
+                foreach (var fetch in changed(written))
+                {
+                    Guid[] products = [.. fetch.Lines.Select(l => l.ProductId)];
+                    Publish(context.HttpContext, new LiveSignal(LiveTopic.Transfers, products, [], [fetch.SourceBranchId, written.Order.Header.BranchId], fetch.TransferId));
+                    PublishSender(context.HttpContext, products, fetch.SourceBranchId, written.Order.Header.Id);
+                    Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [fetch.SourceBranchId], fetch.TransferId));
+                }
             }
 
             return result;
         });
+
+    /// <summary>What changes at the sender with what a bound transfer has allocated there: its orders' allocation and Satılabilir.</summary>
+    private static void PublishSender(HttpContext http, Guid[] products, Guid branchId, Guid orderId)
+    {
+        Publish(http, new LiveSignal(LiveTopic.Reservations, products, [], [branchId], orderId));
+        Publish(http, new LiveSignal(LiveTopic.Stock, products, [], [branchId]));
+    }
 
     /// <summary>
     /// Live signals of the pick list endpoints (T2-04, K23): the list, and after a picking its order too, whose goods and
@@ -138,6 +157,14 @@ internal static partial class LiveFilters
                 if (changesPicking)
                 {
                     Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [header.SourceBranchId], header.Id));
+                }
+
+                // Cancelled without a movement, so the engine told nobody: the order waits again (T2-08, K7).
+                if (header is { Status: TransferStatus.Cancelled, Order: { } order })
+                {
+                    Guid[] products = [.. transfer.Lines.Select(l => l.ProductId)];
+                    PublishSender(context.HttpContext, products, header.SourceBranchId, order.Id);
+                    Publish(context.HttpContext, new LiveSignal(LiveTopic.Reservations, products, [], [header.TargetBranchId], order.Id));
                 }
             }
 

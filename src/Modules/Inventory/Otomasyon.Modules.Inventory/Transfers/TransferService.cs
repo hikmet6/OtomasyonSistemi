@@ -5,6 +5,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Stock;
@@ -66,7 +67,6 @@ internal sealed partial class TransferService(
 
     public const string OrderCancelledMessage = "Bu transferin siparişi iptal edildi; malı rafa geri alın.";
 
-    public const string BoundMessage = "Bu transfer bir müşteri siparişinin malını getiriyor; sipariş sayfasından geri çekilir.";
 
     public const string ReturnFirstMessage = "Bu transferin malı Gidecekler'de; önce rafa geri alın.";
 
@@ -164,7 +164,7 @@ internal sealed partial class TransferService(
     /// İptal (K13b): with a reason, while nothing has left and nothing of it lies in Gidecekler. The header is changed first,
     /// which is the lock a picking waits for (K7), and its open pick list closes after it; then the goods are looked for: one
     /// written before it is seen, one that waits finds the transfer cancelled. The same cancelling sent again is answered as it
-    /// stands.
+    /// stands. One that fetches goods for an order (T2-08, K7) frees what it has allocated here, and the order waits for it again.
     /// </summary>
     public async Task<TransferOutcome> CancelAsync(Guid id, CancelTransferRequest request, CancellationToken cancellationToken)
     {
@@ -174,11 +174,6 @@ internal sealed partial class TransferService(
             return problem;
         }
 
-        // What a bound transfer has allocated would be left behind (T2-08, K2): only its order gives it up.
-        if (transfer!.OrderId is not null)
-        {
-            return Conflict(BoundMessage);
-        }
 
         var reason = request.Reason?.Trim();
         if (string.IsNullOrEmpty(reason))
@@ -194,12 +189,25 @@ internal sealed partial class TransferService(
         var refused = await WriteAsync(async ct =>
         {
             var now = clock.GetUtcNow();
+            if (transfer!.OrderId is not null)
+            {
+                await AllocationStore.LockAsync(
+                    db, transfer.SourceBranchId, await db.TransferLines.Where(l => l.TransferId == id).Select(l => l.ProductId).ToListAsync(ct), ct);
+            }
+
             if (await SetCancelledAsync(db, id, user.UserId, reason, now, ct) == 0)
             {
                 var stands = await db.Transfers.AsNoTracking().SingleAsync(t => t.Id == id, ct);
                 return stands.Status != TransferStatus.Cancelled ? Conflict(LeftMessage)
                     : stands.CancelReason == reason && stands.CancelledBy == user.UserId ? null
                     : Conflict(CancelledMessage);
+            }
+
+            if (transfer.OrderId is { } orderId)
+            {
+                await ReleaseUnsentAsync(
+                    db, transfer, (await AllocationStore.LockOrderAsync(db, orderId, ct))!, TransferRules.SenderCancelledWord, now, ct);
+                await db.SaveChangesAsync(ct);
             }
 
             await PickSources.CloseListsAsync(db, new DocumentRef(DocumentKind.Transfer, id), now, ct);
@@ -218,6 +226,7 @@ internal sealed partial class TransferService(
     {
         for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
         {
+            db.ChangeTracker.Clear();
             await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken))
             {
                 try

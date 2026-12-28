@@ -258,16 +258,4 @@ public sealed class OrderFetchTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal((7m, 0m), await route.AssertAllocationsAsync(product));
     }
 
-    /// <summary>Until step 5 gives the depot its own way (K7), a bound transfer ends from the order's side only: nothing it holds is left behind.</summary>
-    [Fact]
-    public async Task The_depot_does_not_cancel_a_bound_transfer_and_leave_its_allocation_behind()
-    {
-        var (_, route, product) = await (await TransferRoute.CreateAsync(factory)).BoundAsync(stock: 10, quantity: 3);
-
-        using var cancelled = await route.Source.Admin.CancelTransferAsync(route.Document.Id, "Depoda yok");
-
-        Assert.Equal(HttpStatusCode.Conflict, cancelled.StatusCode);
-        Assert.Contains(TransferService.BoundMessage, await cancelled.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
-        Assert.Equal((7m, 0m), await route.AssertAllocationsAsync(product));
-    }
 }

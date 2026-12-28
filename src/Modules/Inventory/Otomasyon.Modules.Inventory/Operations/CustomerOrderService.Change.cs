@@ -4,6 +4,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Inventory.Transfers;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -27,7 +28,8 @@ internal sealed partial class CustomerOrderService
 
     /// <summary>
     /// Sets the quantities the order wants (whole quantities, not differences). More is allocated as far as it is free; less
-    /// frees what waits first, then what is allocated. Below what is delivered never; below what is delivered and lies in
+    /// frees what waits first, then what is allocated here, then what is not picked yet of the goods other locations send for it
+    /// (T2-08, K7). Below what is delivered never; below what is delivered and lies in
     /// Ayrılanlar and Gidecekler only when <see cref="ChangeOrderQuantitiesRequest.Returns"/> takes the difference back to shelves,
     /// which is one Unreserve movement with the change as its document step.
     /// </summary>
@@ -59,7 +61,7 @@ internal sealed partial class CustomerOrderService
             OperationProblem? Change(OrderWork work) => SetQuantities(work, wanted!, returns, mayRaise, mayLower);
             if (returns.Count == 0)
             {
-                return await WriteAsync(order, form, request.Version!, [], Change, cancellationToken);
+                return await WriteAndCutAsync(order, form, request.Version!, Change, cancellationToken);
             }
 
             var detail = await ReadDetailAsync(order, cancellationToken);
@@ -117,7 +119,7 @@ internal sealed partial class CustomerOrderService
 
             changed = true;
             work.Record(OrderEventKind.QuantityChanged, product.Id, before, quantity);
-            work.Release(product.Id, quantity - bound);
+            work.Release(product.Id, Math.Max(0m, quantity - bound - work.Goods.GetValueOrDefault(product.Id).Coming));
             line.Quantity = quantity;
             line.EnteredQuantity = null;
             if (quantity > before)
@@ -188,7 +190,7 @@ internal sealed partial class CustomerOrderService
     }
 
     /// <summary>
-    /// Cancels an order (K14): its allocation is freed, what lies in Ayrılanlar and Gidecekler goes back to shelves in the same
+    /// Cancels an order (K14): its allocation is freed, at the senders of its transfers too, what lies in Ayrılanlar and Gidecekler goes back to shelves in the same
     /// operation (the shelf chosen, or the suggested one), its open pick list closes with it (T2-04, K19), and the quantities stay as they were. Nothing delivered comes back; the
     /// document is never deleted. Undoing the return movement opens the order again.
     /// </summary>
@@ -223,7 +225,7 @@ internal sealed partial class CustomerOrderService
             List<ReturnLine> returns = [.. detail.Lines.Where(l => l.Remaining > 0).Select(l => new ReturnLine(l.ProductId, l.Remaining, shelves.GetValueOrDefault(l.ProductId)))];
             if (returns.Count == 0)
             {
-                return await WriteAsync(order, form, request.Version!, [], Cancel, cancellationToken);
+                return await WriteAndCutAsync(order, form, request.Version!, Cancel, cancellationToken);
             }
 
             (posted, var refused) = await PostReturnAsync(order, form, request.Version!, returns, detail, reason, Cancel, cancellationToken);
@@ -298,6 +300,34 @@ internal sealed partial class CustomerOrderService
     private static string Day(DateOnly? day) => day?.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture) ?? "yok";
 
     /// <summary>
+    /// Writes a change without a movement that may leave the order wanting less, and frees with it what its transfers no longer
+    /// have to pick (T2-08, K7).
+    /// </summary>
+    private async Task<OperationProblem?> WriteAndCutAsync(
+        CustomerOrder order, OrderForm form, byte[] version, Func<OrderWork, OperationProblem?> change, CancellationToken cancellationToken)
+    {
+        var (transfers, rows) = await PreparingAsync(order.Id, cancellationToken);
+        return await WriteAsync(
+            order, form, version, [], rows,
+            before: async ct =>
+            {
+                await LockTransfersAsync(db, transfers, ct);
+                return null;
+            },
+            async (work, ct) =>
+            {
+                if (change(work) is { } refused)
+                {
+                    return refused;
+                }
+
+                await TransferService.CutAsync(db, work, transfers, form.UserId, form.At, ct);
+                return null;
+            },
+            after: null, cancellationToken);
+    }
+
+    /// <summary>
     /// Takes goods of the order back to shelves with <paramref name="change"/> as the document step of the movement (K9: the
     /// engine locks first, the header comes after the balances). The movement carries the form's key too.
     /// </summary>
@@ -318,9 +348,11 @@ internal sealed partial class CustomerOrderService
             return (null, invalid);
         }
 
+        var (transfers, rows) = await PreparingAsync(order.Id, cancellationToken);
         var step = PostingDocumentHeader.ForMovement(
             async (context, movementId, ct) =>
             {
+                await LockTransfersAsync(context, transfers, ct);
                 if (await AllocationStore.LockOrderAsync(context, order.Id, ct) is not { } current || !current.RowVersion.AsSpan().SequenceEqual(version))
                 {
                     return ToFailure(Changed());
@@ -332,10 +364,11 @@ internal sealed partial class CustomerOrderService
                     return ToFailure(refused);
                 }
 
+                await TransferService.CutAsync(context, work, transfers, form.UserId, form.At, ct);
                 await work.SaveAsync(settle: false, ct);
                 return null;
             },
-            OrderModel.EventKeyIndex);
+            OrderModel.EventKeyIndex) with { Elsewhere = rows };
         var outcome = await operations.PostAsync(
             prepared.Value! with { Request = prepared.Value!.Request with { Fingerprint = "order:" + Convert.ToHexString(form.Hash), NewDocument = step } }, cancellationToken);
         return (outcome.Result, outcome.Problem);
