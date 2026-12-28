@@ -38,3 +38,5 @@ Blocked by: 01, 04, 05, T1-15
 - Fatura aşaması `DeliveryNotes.Id`'ye bağlanır ve geçerli fiyatı okur; faturalanan fiyatın dondurulması orada eklenir.
 
 **2026-12-28 — 05'ten devir (ADR 0019).** Bulunamayanlar raporu hazırdır (`/sayim/bulunamayanlar`); yeniden yazılmaz.
+
+**2026-12-28 — 06'dan devir (ADR 0020).** Transfer hareketleri (20-23) satış değildir; "Transfer kaybı" (23) fire de değildir, ayrı sayılır. Teslim alma iki lokasyonludur (`ToBranchId`).

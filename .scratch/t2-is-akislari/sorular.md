@@ -206,6 +206,26 @@ Seçenekler: a) Gidecekler'e girer, "Araç çıktı" ile yola geçer. b) Toplan�
 
 **Karar (2026-12-22):** denetleyici, önerildiği gibi: a — mal Gidecekler'de bekler, "Araç çıktı" ile yola geçer.
 
+### S30. Teslim alırken gönderilenden fazla ya da listede olmayan mal çıkarsa ne olsun? **[geri dönüşsüz/veri biçimi]**
+
+Bağlam: Mal deftere göre hâlâ gönderenin rafındadır; alanın stoğuna girmesi gönderenin stoğunu düşürür.
+
+Seçenekler: a) Alan kişi "fazla mal" diye yazar; gönderen lokasyonun sorumlusu onaylarsa transfere eklenir ve teslim alınır, reddederse gerekçe yazar. Onaya kadar alanın stoğunda görünmez. b) Alan kişi doğrudan teslim alır; gönderenin stoğundan kendiliğinden düşer.
+
+Önerim: a.
+
+**Karar (2026-12-28):** sahip: a — fazla mal bildirilir, gönderenin sorumlusu onaylar ya da gerekçeyle reddeder.
+
+### S31. Sevk fişi nasıl numaralansın? **[geri dönüşsüz/veri biçimi]**
+
+Bağlam: Fazla mal sonradan eklenince aynı transferin ikinci bir fişi olabilir.
+
+Seçenekler: a) Her "Araç çıktı" kendi numarasını alır (`SF-000001`); transfer `TR-000001` ile kalır. b) Fişte yalnız transfer numarası yazar.
+
+Önerim: a.
+
+**Karar (2026-12-28):** sahip: a — her "Araç çıktı" kendi `SF-` numarasını alır.
+
 ## 07 – İkmal
 
 ### S18. İkmal önerisi mağazayı hangi seviyeye tamamlasın? **[sonradan değişebilir]**

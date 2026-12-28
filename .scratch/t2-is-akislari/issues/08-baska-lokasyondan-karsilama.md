@@ -28,3 +28,5 @@ Blocked by: 04, 06
 **2026-12-27 — 04'ten devir (ADR 0017, 0018).** Listenin lokasyonu kaynak belgeden gelir; bağlı transfer kaynak belgedir.
 
 **2026-12-28 — 05'ten devir (ADR 0019).** Liste kaynağı `PickSources`'a eklenince "Bulunamadı", sayım görevi ve öneri sırası kendiliğinden çalışır; kaynak türüne bağlı bir şey yazılmadı.
+
+**2026-12-28 — 06'dan devir (ADR 0020).** Teslim alma (tür 21) bugün yalnız hedefin Gelenler'ine indirir; siparişe bağlı transferde hedef Gidecekler ve belgenin siparişe dönmesi için motor kuralı bu işte yazılır. Siparişe bağlı malın başka müşteriye verilmemesi de buradadır. Siparişe bağlı transfer, "Depodan getir", acil öncelik ve hedefin istek açması 06'da yapılmadı.

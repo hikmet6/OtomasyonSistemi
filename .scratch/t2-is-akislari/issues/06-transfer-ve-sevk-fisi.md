@@ -1,6 +1,6 @@
 # 06 – Transfer ve sevk fişi
 
-Status: needs-triage
+Status: ready-for-human
 Blocked by: 02, 04
 
 ## Kapsam
@@ -14,11 +14,11 @@ Blocked by: 02, 04
 
 ## Kabul ölçütleri
 
-- Parti (giriş tarihi, tedarikçi, maliyet) lokasyon değişirken korunur.
-- Yoldaki mal satılabilir sayılmaz; iki lokasyonun toplamı transfer boyunca tutar.
-- Yalnız bir lokasyona erişimi olan kullanıcı kendi tarafını görür, öteki tarafın fazlasını görmez.
-- Eksik teslim alınan mal sorumlu karar verene kadar Yoldaki'de görünür; üç karardan her biri izli bir kayıt bırakır.
-- Raporlarda Yoldaki mal gönderen lokasyonda sayılır.
+- [x] Parti (giriş tarihi, tedarikçi, maliyet) lokasyon değişirken korunur.
+- [x] Yoldaki mal satılabilir sayılmaz; iki lokasyonun toplamı transfer boyunca tutar.
+- [x] Yalnız bir lokasyona erişimi olan kullanıcı kendi tarafını görür, öteki tarafın fazlasını görmez.
+- [x] Eksik teslim alınan mal sorumlu karar verene kadar Yoldaki'de görünür; üç karardan her biri izli bir kayıt bırakır.
+- [x] Raporlarda Yoldaki mal gönderen lokasyonda sayılır.
 
 ## Kararlar
 
@@ -47,3 +47,22 @@ Blocked by: 02, 04
 - Gidecekler'den rafa dönüş (`Unreserve`, kaynak Gidecekler) transfer için de kullanılabilir. "Araç çıktı" yeni hareket türü ister.
 
 **2026-12-28 — 05'ten devir (ADR 0019).** Liste kaynağı `PickSources`'a eklenince "Bulunamadı", sayım görevi ve öneri sırası kendiliğinden çalışır; kaynak türüne bağlı bir şey yazılmadı. Bulunamayanlar'daki "Sipariş no" sütunu kaynak belgenin kodunu taşımalıdır.
+
+**2026-12-28 — yapılan (ADR 0020; commit 1edcf36..98a301d).**
+- Transfer belgesi (`TR-`): açma, kaynakta toplama listesi, Gidecekler, "Araç çıktı" + sevk fişi (`SF-`) çıktısı, hedefte "Teslim al" (tam ya da kısmi) → Gelenler → raflama; iptal ve "Rafa geri al".
+- Yolda eksik kalan: bulundu (yeniden teslim alma), gönderende kalmış (rafa ya da Gelenler'e), kayıp (gerekçeyle). Fazla mal: bildir, "Sevke ekle" ya da "Reddet".
+- "Depoya gönder" (raflama ve yeni transfer ekranı); tek mal kabulün listesinden yalnız o kabulün malı gider; tahsisli malda aşma izni ister, Hasarlı'da tutulan mal gönderilemez.
+- Hareket türleri 20-23 ve `ToBranchId`; Hareket Geçmişi teslim almayı iki tarafa gösterir. Maliyet erişimi partiyi teslim alan lokasyonu da sayar.
+- Ekranlar `/transferler` (`durum=toplanacak` / `arac-bekleyen` / `gelecek` / `fark`; yön `yon=giden|gelen`), Gidecekler'de "Transferler" bölümü, dört Bekleyen İşler sayacı, Excel.
+- İzinler `Inventory.Transfers.View/Create/Receive/Resolve/Export`.
+- Sayı kutuları: "1.5" 1,5, "1.500" 1500 okunur; kur ve ölçü kutularında tek nokta ondalıktır; okunamayan kutu varken kayıt yapılmaz.
+
+**İncelemede kararlaşanlar.**
+- "Eksik var" sunucuda tek kuraldır; K6'nın sözünden ayrılır (ADR 0020).
+- Yanıtı kaybolan "Depoya gönder"den vazgeçilince sayfa uyarır, Gelenler'i yeniden okur ve gönderileni temizler.
+- Excel başlığı "Teslim alan lokasyon"dur.
+- "Araç çıktı" Gidecekler'deki malın tümünü gönderir; eksik toplanmışsa onay ister. Teslim alma geri alınmaz (hedefte sayım ya da ters transfer). Açılmış transferin satırı değiştirilmez (iptal edip yeniden açılır).
+- "Gelecek transfer", son teslim almadan sonra fazla mal eklenen transferi de sayar. Bekleyen İşler yalnız İşlem erişimi olan lokasyonları sayar.
+- Kabul edilen sonuçlar (geri gelen malın eski mal kabulü, eski listenin geri alınması, maliyetin okunması) ADR 0020'dedir.
+
+**Sahipte kalan kontroller:** bir sevk fişinin gerçek yazıcıda basılması (öbür yazıcı kontrolleriyle).

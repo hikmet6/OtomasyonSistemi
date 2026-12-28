@@ -105,7 +105,7 @@ Kontrolü bitmiş, raflanmayı bekleyen malın durduğu **Alan**.
 _Avoid_: bekleme alanı
 
 **Gidecekler** (Outgoing):
-**Lokasyon**'dan çıkmaya hazır, her biri bir **Müşteri Siparişi**'ne veya **Transfer**'e bağlı malın durduğu **Alan**. Mal buraya yalnız **Toplama** ile girer; **Teslim** edilir ya da rafa geri alınır. Aynı adlı ekran (`/gidecekler`) teslim bekleyen belgeleri listeler.
+**Lokasyon**'dan çıkmaya hazır, her biri bir **Müşteri Siparişi**'ne veya **Transfer**'e bağlı malın durduğu **Alan**. Mal buraya **Toplama** ya da **Depoya gönder** ile girer; sipariş malı **Teslim** edilir, transfer malı **Araç çıktı** ile yola geçer, ikisi de rafa geri alınabilir. Aynı adlı ekran (`/gidecekler`) teslim bekleyen belgeleri ve transferleri listeler.
 
 **Ayrılanlar** (Reserved):
 **Müşteri Siparişi**'ne bağlı, müşteri için kenara konmuş malın durduğu **Alan** (**Ayırma**'lar ve ayırmadan dönüşen **Sipariş**'ler).
@@ -115,7 +115,7 @@ Satılamayan malın, fire, iade ya da rafa dönüş kararı verilene kadar durdu
 _Avoid_: bozuk alanı
 
 **Yoldaki** (In transit):
-**Lokasyon**lar arasında araçta olan malı gösteren sanal **Alan**.
+**Lokasyon**lar arasında araçta olan malı gösteren sanal **Alan**. Mal burada **Transfer**'ine bağlı durur ve teslim alınana kadar gönderen **Lokasyon**'undur.
 
 **Tutulan mal** (Held goods):
 Bir **Mal Kabul**'de karar bekleyen mal (hasarlı, sağlam fazla, iade edilecek): **Hasarlı**'da o mal kabule bağlı durur. Satılamaz, ayrılamaz, raflanamaz; fire, rafa dönüş, muhafaza değişikliği ve Raf Taşı onu göremez ("MK-000001 · karar bekliyor"). Yalnız **Uyuşmazlık** kararı ya da mal kabulün iptali çıkarır.
@@ -168,7 +168,7 @@ Stoğu değiştiren ve sonradan değiştirilemeyen kayıt; hata ancak ters **Har
 Bir **Stok Kartı**'nın bir **Raf** ya da **Alan**'da, bir **Parti** ve **Muhafaza Durumu**'nda (belge alanlarında, ve **Tutulan mal** için **Hasarlı**'da, bir belgeye bağlı) duran miktarı; temel birimdedir ve hiçbir zaman eksiye düşmez.
 
 **Ters Hareket** (Reversal):
-Yanlış bir **Hareket**'i geri alan, kaynağı ve hedefi yer değiştirmiş **Hareket**; bir **Hareket** yalnızca bir kez ters çevrilir. Hareket Geçmişi'ndeki "Geri al" düğmesiyle yazılır (`MovementKind.Reversal`, tür adı "Ters hareket"); ters hareketin tersi alınmaz. **Mal Kabul** hareketleri buradan geri alınmaz; belge ekranından geri alınır.
+Yanlış bir **Hareket**'i geri alan, kaynağı ve hedefi yer değiştirmiş **Hareket**; bir **Hareket** yalnızca bir kez ters çevrilir. Hareket Geçmişi'ndeki "Geri al" düğmesiyle yazılır (`MovementKind.Reversal`, tür adı "Ters hareket"); ters hareketin tersi alınmaz. **Mal Kabul** hareketleri buradan geri alınmaz; belge ekranından geri alınır. **Transfer** hareketleri (araç çıktı, teslim alma, gönderende kalan, kayıp, transferden rafa geri alma) da geri alınmaz; transfer ekranından düzeltilir.
 
 **Gerekçe** (Reason):
 Fire, Raf Düzelt, Hasarlıya al ve düzeltme girişi gibi işlemlerde seçilen neden; işleme göre ayrı listelerden seçilir ve Tanımlar › Gerekçeler'den düzenlenir. **Hareket**'e gerekçenin adı (varsa notuyla: "Diğer: kırık kutu") yazılır; gerekçeyi sonradan değiştirmek ya da pasife almak eski kayıtları değiştirmez.
@@ -203,11 +203,11 @@ Belgedeki miktarla sayılan miktar arasındaki eksik, fazla ya da hasarlı fark;
 Bir **Mal Kabul**'ün partileriyle **Gelenler**'e giren maldan orada hiç kalmaması. Saklanmaz, türetilir (`ShelvingState`) ve **Raflama Listesi**'ne bakmaz: mal satışla ya da başka yoldan çıkınca da görünür.
 
 **Toplama Listesi** (Pick list):
-Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağını öneren ve çalışanın değiştirebildiği liste; koduyla (`TL-000001`) anılır. Stok yazmaz, ayırmaz, kilitlemez. Bugün yalnız **Sipariş**'in **Tahsis**li miktarı için açılır; siparişin aynı anda tek açık listesi olur. Kapanış türleri (`PickCloseKind`): bütün satırlar toplandı, gerekçeyle "Listeyi kapat" (yeniden açılmaz), ya da alınacak bir şey kalmadı. Satırında mal rafta yoksa **Bulunamadı işareti** konur.
+Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağını öneren ve çalışanın değiştirebildiği liste; koduyla (`TL-000001`) anılır. Stok yazmaz, ayırmaz, kilitlemez. **Sipariş**'in **Tahsis**li miktarı ya da **Transfer**'in Gidecekler'de henüz olmayan miktarı için açılır; kaynağın aynı anda tek açık listesi olur. Kapanış türleri (`PickCloseKind`): bütün satırlar toplandı, gerekçeyle "Listeyi kapat" (yeniden açılmaz), ya da alınacak bir şey kalmadı. Satırında mal rafta yoksa **Bulunamadı işareti** konur.
 _Avoid_: picklist
 
 **Toplama** (Pick, `MovementKind.Pick`):
-Malın **Raf** ya da **Gelenler**'den **Gidecekler**'e siparişe bağlı alınması. **Tahsis**'ten düşer; önerilenden başka raftan ya da başka miktarda yapılabilir.
+Malın **Raf** ya da **Gelenler**'den **Gidecekler**'e siparişe ya da transfere bağlı alınması. Siparişte **Tahsis**'ten düşer; önerilenden başka raftan ya da başka miktarda yapılabilir.
 _Avoid_: picking (arayüzde)
 
 **Müşteri Siparişi** (Customer order):
@@ -239,7 +239,21 @@ Yazılmış bir satışın ya da **Teslim**'in fiyatını sonradan yazan, yalnı
 _Avoid_: fiyat güncelleme
 
 **Transfer**:
-Malın bir **Lokasyon**'dan diğerine **Yoldaki** üzerinden taşınması.
+Malın bir **Lokasyon**'dan diğerine **Yoldaki** üzerinden taşınması ve bunun belgesi (`TR-000001`): Hazırlanıyor → Yolda → Teslim alındı, ya da İptal (`TransferStatus`). Yolda eksik kalan mala gönderen karar verir: bulundu (teslim alınır), gönderende kalmış ya da kayıp. Fazla çıkan malı alıcı bildirir; gönderen "Sevke ekle" ya da "Reddet" der.
+
+**Depoya gönder** (Send incoming, `SendIncoming`):
+**Gelenler**'deki malı tek adımda yeni bir **Transfer** açıp **Gidecekler**'e almak; **Toplama Listesi** açılmaz. Bir **Mal Kabul**'ün listesinden yalnız o kabulün malı gider.
+
+**Araç çıktı** (Dispatch, `TransferDispatch`):
+Transferin **Gidecekler**'deki malının **Yoldaki**'ye geçmesi.
+
+**Sevk Fişi** (Dispatch slip, `TransferDispatchSlip`):
+Bir aracın götürdüğünün numaralı, yazdırılan kaydı (`SF-000001`): nereden, nereye, ürün ve miktar, imza yerleri. Her **Araç çıktı** ve her "Sevke ekle" bir fiş alır. Fiyat ve raf taşımaz; silinmez.
+_Avoid_: irsaliye, teslim fişi (o **Teslim** içindir)
+
+**Teslim al** (Receive, `TransferReceipt`):
+Hedef **Lokasyon**'un yoldaki malı kendi **Gelenler**'ine alması; kısmi olabilir.
+_Avoid_: mal kabul (o tedarikçiden gelen mal içindir)
 
 **İkmal** (Replenishment):
 Mağazada azalan ürünlerin depodan **Transfer**le tamamlanması.
@@ -304,7 +318,7 @@ Kullanıcının kutucuktaki yıldızla ana sayfaya sabitlediği ekran ya da rapo
 _Avoid_: yer imi, sık kullanılan
 
 **Bekleyen İşler** (Pending work):
-Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, toplanacak sipariş, teslim bekleyen mal, açık ve onay bekleyen sayım, sayımı başlamamış **Sayım Görevi**, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
+Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, toplanacak sipariş, teslim bekleyen mal, toplanacak, araç bekleyen ve gelecek **Transfer**, transfer farkı, açık ve onay bekleyen sayım, sayımı başlamamış **Sayım Görevi**, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
 _Avoid_: görev listesi, bildirim
 
 **Canlı Güncelleme** (Live update):
@@ -312,7 +326,7 @@ Sunucunun bağlı cihazlara "bir şey değişti" dediği ince **Sinyal**; veri t
 _Avoid_: bildirim, push, anlık veri
 
 **Sinyal / Konu** (Live signal, topic):
-**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8`, `Picking = 9` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. `Reservations` müşteri siparişlerinin konusudur. Konu numaraları değişmez; yeni konu yeni numara alır.
+**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8`, `Picking = 9`, `Transfers = 10` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. `Reservations` müşteri siparişlerinin konusudur. Konu numaraları değişmez; yeni konu yeni numara alır.
 _Avoid_: olay, event (stok yazıldı olayı Inventory içidir)
 
 **Tara** (Scan):

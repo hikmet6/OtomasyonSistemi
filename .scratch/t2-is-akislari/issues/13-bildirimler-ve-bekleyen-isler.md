@@ -37,3 +37,5 @@ Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 **2026-12-27 — 04'ten devir (ADR 0017, 0018).** "Toplanacak" ve "Teslim bekleyen" Bekleyen İşler kaynakları eklendi (`/api/orders/summary`), burada yalnız denetlenir; "Toplanacak"ta acil siparişin ayrılması `Priority` ile yapılır. Canlı konu `LiveTopic.Picking = 9`.
 
 **2026-12-28 — 05'ten devir (ADR 0019).** "Sayım görevi" Bekleyen İşler kaynağı hazırdır (`GET /api/counts/summary`), burada yalnız denetlenir; S27'ye göre bildirim üretmez.
+
+**2026-12-28 — 06'dan devir (ADR 0020).** "Gelen transfer" bildiriminin kaynağı Yolda olan ve aracından henüz teslim alınmamış transferdir. Dört Bekleyen İşler kaynağı hazırdır ("Toplanacak", "Araç bekleyen", "Gelecek transfer", "Transfer farkı"; `GET /api/transfers/summary`), burada yalnız denetlenir. Canlı konu `LiveTopic.Transfers = 10`.

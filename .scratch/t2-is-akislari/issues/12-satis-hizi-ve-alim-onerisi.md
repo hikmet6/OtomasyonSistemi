@@ -29,3 +29,5 @@ Blocked by: 06, 11
 ## Comments
 
 **2026-12-22 — 03'ten devir.** Satılabilir artık tahsis düşülmüş gelir. Siparişlerde bekleyen miktarın talebe katılıp katılmayacağı bu işte kararlaştırılır.
+
+**2026-12-28 — 06'dan devir (ADR 0020).** Eldeki = Raf + Gelenler − tahsis + Yoldaki + transfer belgesiyle Gidecekler'de duran mal. Çelişki 6'nın metni sonuncuyu saymaz; o mal da şirketindir ve yeniden alınacak gibi önerilmemelidir.

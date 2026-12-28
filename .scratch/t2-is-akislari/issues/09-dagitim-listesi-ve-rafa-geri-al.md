@@ -31,3 +31,5 @@ Blocked by: 04, 08
 - "Rafa geri alınacaklar", Gidecekler'den `Unreserve` üstüne kurulur.
 
 **2026-12-28 — 05'ten devir (ADR 0019).** Yeni bir öneri yeri açılırsa sıra `PickOrder.Sort`'tan geçmelidir.
+
+**2026-12-28 — 06'dan devir (ADR 0020).** Transferde Gidecekler'den rafa dönüş transfer ayrıntısındadır (`Unreserve`, yalnız Hazırlanıyor). Orada önceki raf ya da muhafaza önerisi yoktur, rafı kullanıcı seçer; öneri (S21) bu işte yapılır.
