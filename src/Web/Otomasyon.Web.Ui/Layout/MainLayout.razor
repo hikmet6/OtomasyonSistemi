@@ -8,9 +8,12 @@
 @implements IDisposable
 
 <MudThemeProvider />
-<MudPopoverProvider />
-<MudDialogProvider />
-<MudSnackbarProvider />
+@* The app's frame carries no-print: a page that prints (the shelving list) leaves it on the screen. *@
+<div class="no-print">
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+</div>
 
 <AuthorizeView>
     <Authorized Context="auth">
@@ -18,7 +21,7 @@
             @* The top bar (issue 16b, K6): search, location, bell and the user menu. Below the md breakpoint the search is an
                icon that opens the field over the bar, and the location shows its code only. *@
             <MudHidden Breakpoint="Breakpoint.SmAndDown" @bind-Hidden="narrow" />
-            <MudAppBar Elevation="1">
+            <MudAppBar Elevation="1" Class="no-print">
                 @if (narrow && searchOpen)
                 {
                     <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Color="Color.Inherit" Edge="Edge.Start" aria-label="Aramayı kapat"
@@ -78,7 +81,7 @@
                     </MudMenu>
                 }
             </MudAppBar>
-            <MudDrawer @bind-Open="drawerOpen" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md" Elevation="1">
+            <MudDrawer @bind-Open="drawerOpen" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md" Elevation="1" Class="no-print">
                 <NavMenu />
             </MudDrawer>
             <MudMainContent>

@@ -2,8 +2,11 @@
 
 @* A page meant for the printer: MudBlazor's providers and nothing else, so no app bar or menu reaches the paper. *@
 <MudThemeProvider />
-<MudPopoverProvider />
-<MudDialogProvider />
-<MudSnackbarProvider />
+@* What the library draws over the page (a notification just shown, a window) is on screen, not on the paper (T2-06, A-5). *@
+<div class="no-print">
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+</div>
 
 @Body

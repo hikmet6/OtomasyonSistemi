@@ -5,7 +5,7 @@
 
 @* The phone's bottom bar (issue 16b, K7): Ara, Tara, Görevler and Menü, shown below the md breakpoint only. The button of
    the screen on show is marked. *@
-<MudPaper Elevation="8" Square="true" Class="bottom-bar" role="navigation" aria-label="Alt menü">
+<MudPaper Elevation="8" Square="true" Class="bottom-bar no-print" role="navigation" aria-label="Alt menü">
     <MudButton Variant="Variant.Text" Color="@(Active("/urun-ara") ? Color.Primary : Color.Default)" Class="bottom-bar-button"
                OnClick="SearchAsync" aria-current="@(Active("/urun-ara") ? "page" : null)">
         <span class="bottom-bar-inner"><MudIcon Icon="@Icons.Material.Filled.Search" /><span>Ara</span></span>

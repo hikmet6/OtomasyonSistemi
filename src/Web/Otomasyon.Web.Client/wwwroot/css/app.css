@@ -676,6 +676,13 @@ code {
     }
 }
 
+/* What is on the screen only: the app's frame, notifications and windows, the bar above a sheet (T2-06). */
+@media print {
+    .no-print, #blazor-error-ui {
+        display: none !important;
+    }
+}
+
 /* A button or a cross that has no other class of its own is still wide and high enough for a finger. */
 .touch-target {
     min-height: 44px;
