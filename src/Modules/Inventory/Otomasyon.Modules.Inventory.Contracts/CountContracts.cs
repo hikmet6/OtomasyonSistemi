@@ -211,7 +211,7 @@ public static class ShelfMissTexts
     {
         ShelfMissState.Open => "Sayım bekliyor",
         ShelfMissState.Counted => "Sayıldı",
-        ShelfMissState.BinClosed => "Raf kapatıldı",
+        ShelfMissState.BinClosed => "Raf pasife alındı",
         _ => "Geri alındı",
     };
 

@@ -22,7 +22,7 @@
                 @if (Changed(context))
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@PickingTexts.SuggestionChanged</MudChip>
-                    <div class="mud-text-secondary">Burada şimdi @SearchNames.Number(context.OnSuggested) var@(context.SuggestedCountPending ? "; sayım bekliyor" : string.Empty).</div>
+                    <div class="mud-text-secondary">@(context.SuggestedCountPending ? PickingTexts.CountPending : $"Burada şimdi {SearchNames.Number(context.OnSuggested)} var").</div>
                 }
                 else if (context is { SuggestedCountPending: true, Remaining: > 0 })
                 {

@@ -61,7 +61,7 @@
         {
             <MudChip T="CountTab" Value="CountTab.Pending" Variant="@Facet(CountTab.Pending)" Class="search-facet">Onay bekleyenler@(summary is { } s2 ? $" ({s2.PendingApproval})" : string.Empty)</MudChip>
         }
-        <MudChip T="CountTab" Value="CountTab.Tasks" Variant="@Facet(CountTab.Tasks)" Class="search-facet">Görevler@(summary is { } s3 ? $" ({s3.OpenTasks})" : string.Empty)</MudChip>
+        <MudChip T="CountTab" Value="CountTab.Tasks" Variant="@Facet(CountTab.Tasks)" Class="search-facet">Sayım görevleri@(summary is { } s3 ? $" ({s3.OpenTasks})" : string.Empty)</MudChip>
         <MudChip T="CountTab" Value="CountTab.Uncounted" Variant="@Facet(CountTab.Uncounted)" Class="search-facet">Sayılmamış raflar</MudChip>
         <MudChip T="CountTab" Value="CountTab.Done" Variant="@Facet(CountTab.Done)" Class="search-facet">Geçmiş</MudChip>
         <MudChip T="CountTab" Value="CountTab.Cancelled" Variant="@Facet(CountTab.Cancelled)" Class="search-facet">İptal edilenler</MudChip>
@@ -255,6 +255,7 @@
         var mine = ++generation;
         if (OwnList)
         {
+            error = null; // the tab before had it; this one says its own
             var tabSummary = await Counts.GetSummaryAsync(branchId);
             if (mine == generation)
             {
@@ -288,7 +289,7 @@
     /// <summary>
     /// The live read (K12): the first page and the counts are read again under the same tab and location and replace what is
     /// shown when they are in (a failed read keeps it); once "Daha fazla" brought more, the bar offers Yenile instead.
-    /// Sayılmamış raflar and Görevler read their own lists. A load or "Daha fazla" in flight is never dropped: the read waits for it (review
+    /// Sayılmamış raflar and Sayım görevleri read their own lists. A load or "Daha fazla" in flight is never dropped: the read waits for it (review
     /// 17 platform I-1).
     /// </summary>
     private async Task ReloadSilentlyAsync()

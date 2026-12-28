@@ -31,7 +31,7 @@ public sealed class CountTasksScreenTests
         await using var office = new Office { Tasks = [Waiting(Depo, "AA01"), Waiting(Depo, "AA02") with { OpenCountId = Guid.NewGuid(), OpenCountCode = "SAY-000012", OpenCountStatus = CountStatus.PendingApproval }] };
         var html = await office.OpenAsync();
 
-        Assert.All(["Görevler (2)", "AA01", "DEPO", "Ayşe", "28.12.2026 09:05", "6205 ZZ, 7203 B", "SAY-000012 aç", "Onay bekliyor"],
+        Assert.All(["Sayım görevleri (2)", "Kaç kez", "AA01", "DEPO", "Ayşe", "28.12.2026 09:05", "6205 ZZ, 7203 B", "SAY-000012 aç", "Onay bekliyor"],
             text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.Single(office.Screen.Buttons("Sayıma başla")); // the other shelf is being counted
         Assert.Equal($"/sayim/{office.Tasks[1].OpenCountId}", office.Screen.Button("SAY-000012 aç").Href);
@@ -81,12 +81,42 @@ public sealed class CountTasksScreenTests
         }
 
         var html = await office.HtmlAsync();
-        Assert.Contains("Görevler (60)", html, StringComparison.Ordinal);
+        Assert.Contains("Sayım görevleri (60)", html, StringComparison.Ordinal);
         Assert.Contains(">AA50<", html, StringComparison.Ordinal);
         Assert.DoesNotContain(">AA51<", html, StringComparison.Ordinal);
 
         await office.Screen.ClickAsync("Daha fazla göster (50 / 60)");
         Assert.Contains(">AA60<", await office.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The shelves of the location before must not stand under the name of the new one, nor "none" for one that was not read (P-6).</summary>
+    [Fact]
+    public async Task A_new_location_that_cannot_be_read_shows_no_shelves_of_the_one_before()
+    {
+        await using var office = new Office { Tasks = [Waiting(Depo, "AA01")] };
+        Assert.Contains("AA01", await office.OpenAsync(), StringComparison.Ordinal);
+
+        office.TasksFail = true;
+        await office.Screen.RunAsync(() => office.Screen.Parts<MudSelect<Guid?>>().First().ValueChanged.InvokeAsync(Magaza));
+
+        var html = await office.HtmlAsync();
+        Assert.Contains("Sunucuya ulaşılamadı.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<b>AA01</b>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Sayım bekleyen raf yok.", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>What went wrong on the tab before says nothing about this one (P-10).</summary>
+    [Fact]
+    public async Task An_error_of_another_tab_goes_when_the_tasks_are_opened()
+    {
+        await using var office = new Office { ListFails = true };
+        await office.OpenAsync();
+        await office.GoToAsync("/sayim?sekme=acik");
+        Assert.Contains("Sayımlar okunamadı.", await office.HtmlAsync(), StringComparison.Ordinal);
+
+        await office.GoToAsync("/sayim?sekme=gorev");
+
+        Assert.DoesNotContain("Sayımlar okunamadı.", await office.HtmlAsync(), StringComparison.Ordinal);
     }
 
     private sealed class Office : IAsyncDisposable
@@ -107,7 +137,7 @@ public sealed class CountTasksScreenTests
                 {
                     nameof(ICountsClient.GetSummaryAsync) => ApiResult<CountSummary>.Success(new(1, 0, 0, LocksEntry: false, OpenTasks: Tasks.Count, TasksToCount: Tasks.Count(t => t.OpenCountId is null))),
                     nameof(ICountsClient.GetTasksAsync) => Page((CountTaskQuery)args[0]!),
-                    nameof(ICountsClient.ListAsync) => ApiResult<CountList>.Success(new(0, [])),
+                    nameof(ICountsClient.ListAsync) => ListFails ? ApiResult<CountList>.Failed(["Sayımlar okunamadı."]) : ApiResult<CountList>.Success(new(0, [])),
                     nameof(ICountsClient.StartAsync) => Start((StartCountRequest)args[0]!),
                     _ => throw new NotSupportedException(name),
                 })));
@@ -130,13 +160,17 @@ public sealed class CountTasksScreenTests
 
         public IReadOnlyList<CountTaskItem> Tasks { get; set; } = [];
 
+        public bool TasksFail { get; set; }
+
+        public bool ListFails { get; init; }
+
         public List<string> Questions { get; } = [];
 
         public List<StartCountRequest> Started { get; } = [];
 
         public Guid Count { get; } = Guid.NewGuid();
 
-        private object Page(CountTaskQuery query) => ApiResult<CountTaskList>.Success(new(Tasks.Count, [.. Tasks.Skip(query.Skip).Take(query.Take)]));
+        private object Page(CountTaskQuery query) => TasksFail ? ApiResult<CountTaskList>.Failed(["Sunucuya ulaşılamadı."]) : ApiResult<CountTaskList>.Success(new(Tasks.Count, [.. Tasks.Skip(query.Skip).Take(query.Take)]));
 
         private object Start(StartCountRequest request)
         {
@@ -153,12 +187,25 @@ public sealed class CountTasksScreenTests
 
         public Task<string> HtmlAsync() => Screen.HtmlAsync(root);
 
+        /// <summary>A link to another tab of the open page.</summary>
+        public Task GoToAsync(string address) => Screen.RunAsync(() =>
+        {
+            Navigation.Follow(address);
+            return Task.CompletedTask;
+        });
+
         public ValueTask DisposeAsync() => Screen.DisposeAsync();
     }
 
     private sealed class Recorded : NavigationManager
     {
         public Recorded() => Initialize("https://localhost/", "https://localhost/sayim?sekme=gorev");
+
+        public void Follow(string address)
+        {
+            Uri = ToAbsoluteUri(address).AbsoluteUri;
+            NotifyLocationChanged(isInterceptedLink: true);
+        }
 
         protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).AbsoluteUri;
     }

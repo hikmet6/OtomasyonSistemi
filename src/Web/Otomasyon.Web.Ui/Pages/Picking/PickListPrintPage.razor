@@ -48,7 +48,7 @@
                             <td>@stop.LotNo</td>
                             <td class="a4-number">@SearchNames.Number(stop.Quantity) @stop.Line.BaseUnitName</td>
                             <td class="a4-box"></td>
-                            <td class="a4-tick"></td>
+                            <td class="a4-tick">@(PickingScreen.MayMark(stop) ? null : "—")</td>
                         </tr>
                     }
                 </tbody>

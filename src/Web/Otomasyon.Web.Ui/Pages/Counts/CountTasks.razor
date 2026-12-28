@@ -2,7 +2,7 @@
 @inject LiveUpdates Live
 @implements IDisposable
 
-@* Görevler (T2-05, K11): the shelves where goods were not found while picking, the oldest first. They name the cards and no
+@* Sayım görevleri (T2-05, K11): the shelves where goods were not found while picking, the oldest first. They name the cards and no
    quantity, since the count is blind. A shelf that is being counted opens its count instead of starting another. *@
 @if (error is not null)
 {
@@ -12,7 +12,7 @@
     <HeaderContent>
         <MudTh>Raf</MudTh>
         <MudTh>Bulunamayan ürünler</MudTh>
-        <MudTh>İşaret</MudTh>
+        <MudTh>Kaç kez</MudTh>
         <MudTh>Açan</MudTh>
         <MudTh>Açılış</MudTh>
         <MudTh></MudTh>
@@ -20,7 +20,7 @@
     <RowTemplate>
         <MudTd DataLabel="Raf"><div class="cell-value"><b>@context.BinCode</b> <span class="mud-text-secondary">@context.BranchCode</span></div></MudTd>
         <MudTd DataLabel="Bulunamayan ürünler"><div class="cell-value">@string.Join(", ", context.Products)</div></MudTd>
-        <MudTd DataLabel="İşaret">@context.MissCount</MudTd>
+        <MudTd DataLabel="Kaç kez">@context.MissCount</MudTd>
         <MudTd DataLabel="Açan">@context.OpenedByName</MudTd>
         <MudTd DataLabel="Açılış">@CountTexts.Moment(context.OpenedAt)</MudTd>
         <MudTd>
@@ -41,7 +41,10 @@
         </MudTd>
     </RowTemplate>
     <NoRecordsContent>
-        <MudText>Sayım bekleyen raf yok.</MudText>
+        @if (list is not null)
+        {
+            <MudText>Sayım bekleyen raf yok.</MudText>
+        }
     </NoRecordsContent>
 </MudTable>
 @if (list is { } shown && shown.Items.Count < shown.Total)
@@ -85,7 +88,8 @@
     {
         if (shownFor != (true, BranchId))
         {
-            (shownFor, pages, loading) = ((true, BranchId), 1, true);
+            // What is shown belongs to the location before; should the read fail, it must not stay under the new one (P-6).
+            (shownFor, pages, loading, list, error) = ((true, BranchId), 1, true, null, null);
             await ReadAsync();
         }
     }

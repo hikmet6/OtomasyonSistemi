@@ -50,7 +50,7 @@
             }
         </MudSelect>
     </MudItem>
-    <MudItem xs="12" sm="6" md="2">
+    <MudItem xs="12" sm="6" md="4" lg="3">
         @if (branches.FirstOrDefault(b => b.BranchId == branchId) is { } here)
         {
             <BinPicker Value="bin" ValueChanged="BinChangedAsync" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="shelves" Label="Raf" Placeholder="AA01" />
@@ -73,7 +73,7 @@
         <MudTh>Tarih</MudTh>
         <MudTh>Raf</MudTh>
         <MudTh>Ürün</MudTh>
-        <MudTh>İşaret</MudTh>
+        <MudTh>Sonuç</MudTh>
         <MudTh>Eksik</MudTh>
         <MudTh>Toplanan</MudTh>
         <MudTh>Sistem</MudTh>
@@ -84,7 +84,7 @@
         <MudTd DataLabel="Tarih"><div class="cell-value">@CountTexts.Moment(context.At) <span class="mud-text-secondary">@context.ByName</span></div></MudTd>
         <MudTd DataLabel="Raf"><div class="cell-value"><b>@context.BinCode</b> <span class="mud-text-secondary">@context.BranchCode</span></div></MudTd>
         <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b> @context.BrandName <span class="mud-text-secondary"><span class="doc-code">@context.InternalCode</span> · @context.ConditionName</span></div></MudTd>
-        <MudTd DataLabel="İşaret">@ShelfMissTexts.Name(context.IsShort)</MudTd>
+        <MudTd DataLabel="Sonuç">@ShelfMissTexts.Name(context.IsShort)</MudTd>
         <MudTd DataLabel="Eksik">@SearchNames.Number(context.Missing) @context.BaseUnitName</MudTd>
         <MudTd DataLabel="Toplanan">@SearchNames.Number(context.Picked)</MudTd>
         <MudTd DataLabel="Sistem">@SearchNames.Number(context.System)</MudTd>

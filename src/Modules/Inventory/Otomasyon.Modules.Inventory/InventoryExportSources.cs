@@ -330,7 +330,7 @@ internal sealed class MissingExportSource(CountService counts, InventoryExportSn
         [
             new ExcelColumn("Tarih", ExcelColumnKind.Date), new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code), new ExcelColumn("Raf kodu", ExcelColumnKind.Code),
             new ExcelColumn("İç kod", ExcelColumnKind.Code), new ExcelColumn("Tam kod", ExcelColumnKind.Code), new ExcelColumn("Marka"), new ExcelColumn("Muhafaza"),
-            new ExcelColumn("Birim"), new ExcelColumn("İşaret"), new ExcelColumn("Eksik", ExcelColumnKind.Number), new ExcelColumn("Toplanan", ExcelColumnKind.Number),
+            new ExcelColumn("Birim"), new ExcelColumn("Sonuç"), new ExcelColumn("Eksik", ExcelColumnKind.Number), new ExcelColumn("Toplanan", ExcelColumnKind.Number),
             new ExcelColumn("Sistem", ExcelColumnKind.Number), new ExcelColumn("Sipariş no", ExcelColumnKind.Code), new ExcelColumn("Liste no", ExcelColumnKind.Code),
             new ExcelColumn("İşaretleyen"), new ExcelColumn("Görev durumu"), new ExcelColumn("Sayım no", ExcelColumnKind.Code),
             new ExcelColumn("Sayımda sayılan", ExcelColumnKind.Number), new ExcelColumn("Sayımda sistem", ExcelColumnKind.Number),

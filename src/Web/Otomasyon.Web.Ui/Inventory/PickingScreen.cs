@@ -70,15 +70,26 @@ public static class PickingScreen
     /// Whether a live signal concerns an open list's screen (K23). A picking signal names the list, or its order when the order
     /// was cancelled or a movement of it undone. Stock and the orders' changes count when they touch one of the list's
     /// products at its location, or its order. A count may have closed the task of a shelf that a line was not sent to (T2-05,
-    /// K13), and its signal names no list, so every one counts.
+    /// K13), and its signal names no list, so every one counts; but a signal that names locations concerns only their lists.
     /// </summary>
     public static bool Concerns(LiveSignal signal, Guid listId, PickListDetail? shown)
     {
-        var order = shown is not null && signal.DocumentId == shown.Header.SourceDocument.Id;
-        return signal.Topic == LiveTopic.Counts || (signal.Topic == LiveTopic.Picking
-            ? signal.Wide || signal.DocumentId is null || signal.DocumentId == listId || order
-            : shown is not null
-                && (order || (LiveMatch.Concerns(signal, shown.Header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId)))));
+        if (signal.Topic == LiveTopic.Picking && signal.DocumentId == listId)
+        {
+            return true;
+        }
+
+        if (shown is not null && signal.Topic != LiveTopic.Counts && signal.DocumentId == shown.Header.SourceDocument.Id)
+        {
+            return true;
+        }
+
+        return LiveMatch.Concerns(signal, shown?.Header.BranchId) && signal.Topic switch
+        {
+            LiveTopic.Counts => true,
+            LiveTopic.Picking => signal.Wide || signal.DocumentId is null,
+            _ => shown is not null && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId)),
+        };
     }
 
     /// <summary>Whether "Bulunamadı" can be said of a stop (T2-05, K9): only a shelf is counted, not Gelenler.</summary>

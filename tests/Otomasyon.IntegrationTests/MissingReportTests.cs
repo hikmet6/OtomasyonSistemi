@@ -206,7 +206,7 @@ public sealed class MissingReportTests(OtomasyonApiFactory factory) : IClassFixt
         });
         var html = await screen.HtmlAsync(await screen.ShowAsync<MissingPage>([]));
 
-        Assert.All(["28.12.2026 09:05", "AA01", "DEPO", "6205 ZZ", "SKF", "Eksik", "Bulunamadı", "MS-000042", "TL-000007", "Ayşe", "Sayıldı", "SAY-000012", "Sayım bekliyor"],
+        Assert.All(["Sonuç", "28.12.2026 09:05", "AA01", "DEPO", "6205 ZZ", "SKF", "Eksik", "Bulunamadı", "MS-000042", "TL-000007", "Ayşe", "Sayıldı", "SAY-000012", "Sayım bekliyor"],
             text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.Contains($"/sayim/{row.CountId}", html, StringComparison.Ordinal);
         Assert.DoesNotContain("/siparisler/", html, StringComparison.Ordinal); // no right to open the order

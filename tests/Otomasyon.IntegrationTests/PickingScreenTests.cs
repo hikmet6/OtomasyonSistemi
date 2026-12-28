@@ -56,6 +56,12 @@ public sealed class PickingScreenTests
 
         // A count that closes a shelf's task names its own document, not the list (T2-05, K13).
         Assert.True(Concerns(new LiveSignal(LiveTopic.Counts, [], [], [Branch], Guid.NewGuid()), detail));
+        Assert.True(Concerns(new LiveSignal(LiveTopic.Counts, [], [], [], Guid.NewGuid()), detail)); // a count's own signal names no location
+
+        // A mark or a counted shelf of another location sends this list nowhere else (P-11).
+        Assert.False(Concerns(new LiveSignal(LiveTopic.Counts, [], [], [Guid.NewGuid()]), detail));
+        Assert.False(Concerns(new LiveSignal(LiveTopic.Picking, [], [], [Guid.NewGuid()]), detail));
+        Assert.True(Concerns(new LiveSignal(LiveTopic.Counts, [], [], [Guid.NewGuid(), Branch]), detail));
     }
 
     [Fact]
@@ -198,7 +204,7 @@ public sealed class PickingScreenTests
     [Fact]
     public async Task The_a4_sheet_names_the_order_and_what_is_left_in_shelf_order_with_boxes_to_write_in()
     {
-        var detail = Detail(Line("AA10", 4, 9), Line("AA2", 2, 2) with { InternalCode = "GRS-1", Designation = "Lityum Gres", LotNo = "L-7" }, Line("AA3", 0, 9) with { InternalCode = "BITTI-1" });
+        var detail = Detail(Line("GELENLER", 1, 1), Line(null, 1, 0), Line("AA10", 4, 9), Line("AA2", 2, 2) with { InternalCode = "GRS-1", Designation = "Lityum Gres", LotNo = "L-7" }, Line("AA3", 0, 9) with { InternalCode = "BITTI-1" });
         await using var screen = ComponentRenderer.Create(services =>
             services.AddSingleton(Fake.Of<IPickingClient>((_, _) => Task.FromResult<object>(ApiResult<PickListDetail>.Success(detail)))));
 
@@ -207,6 +213,8 @@ public sealed class PickingScreenTests
         Assert.All(["TL-000007", "MS-000042", "Çelik Makina", "30.12.2026", "Acil", "RLM-1", "6205 ZZ", "SKF", "Kutulu", "L-7", "Toplanan", "<th>Yok</th>", "colspan=\"9\""], text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.True(html.IndexOf(">AA2<", StringComparison.Ordinal) < html.IndexOf(">AA10<", StringComparison.Ordinal), "The sheet does not follow the shelves.");
         Assert.DoesNotContain("BITTI-1", html, StringComparison.Ordinal);
+        // "Yok" is ticked where it can be entered: at the two shelves, not at Gelenler or without a place (P-7).
+        Assert.Equal((2, 2), (html.Split("<td class=\"a4-tick\"></td>").Length - 1, html.Split("<td class=\"a4-tick\">—</td>").Length - 1));
         // The head of the table repeats on every page of the paper (P-7).
         Assert.Contains("Toplama listesi TL-000007 · MS-000042",
             html[html.IndexOf("<thead>", StringComparison.Ordinal)..html.IndexOf("</thead>", StringComparison.Ordinal)], StringComparison.Ordinal);
@@ -305,8 +313,11 @@ public sealed class PickingScreenTests
         Assert.Contains("Bulunamadı · AA01 · ", open, StringComparison.Ordinal);
         Assert.Contains("Ayşe", open, StringComparison.Ordinal);
         Assert.Contains("Raf seçin", open, StringComparison.Ordinal);
-        Assert.Contains("sayım bekliyor", open, StringComparison.Ordinal);
-        await screen.ClickAsync("Geri al");
+        Assert.Contains("Raf sayım bekliyor", open, StringComparison.Ordinal);
+        Assert.DoesNotContain("Burada şimdi", open, StringComparison.Ordinal); // the system's number is not for the one who counts (B-1)
+        Assert.Contains("Burada şimdi 1 var.", await DrawnAsync(two, true), StringComparison.Ordinal);
+        await DrawnAsync(marked, false);
+        await screen.ClickAsync("Geri al", first: false);
         Assert.Equal([marked.Misses[0].Id], withdrawn);
         Assert.DoesNotContain("Geri al", await DrawnAsync(marked, false, canWithdraw: false), StringComparison.Ordinal);
 
@@ -316,7 +327,7 @@ public sealed class PickingScreenTests
         }, true);
         Assert.Contains("Eksik · AA01 · ", counted, StringComparison.Ordinal);
         Assert.Contains("sayıldı (SAY-000012)", counted, StringComparison.Ordinal);
-        Assert.Contains("raf kapatıldı", counted, StringComparison.Ordinal);
+        Assert.Contains("raf pasife alındı", counted, StringComparison.Ordinal);
         Assert.DoesNotContain("Geri al", counted, StringComparison.Ordinal);
     }
 
@@ -330,7 +341,7 @@ public sealed class PickingScreenTests
 
         var html = await screen.HtmlAsync(await screen.ShowAsync<PickListLines>(new() { [nameof(PickListLines.Lines)] = (IReadOnlyList<PickListLineInfo>)[line] }));
 
-        Assert.Contains("Sayım bekliyor", html, StringComparison.Ordinal);
+        Assert.Contains("Raf sayım bekliyor", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Öneri değişti", html, StringComparison.Ordinal);
     }
 
@@ -362,7 +373,7 @@ public sealed class PickingScreenTests
 
         var html = await screen.HtmlAsync(await screen.ShowAsync<PickFromPaper>(new() { [nameof(PickFromPaper.List)] = Detail(Line("AA10", 4, 9), Line("GELENLER", 2, 2)) }));
 
-        Assert.All(["value=\"AA10\"", "value=\"Gelenler\"", "Toplanan (Adet)", "+ Başka raftan", "Toplananları kaydet", "satırdaki Bulunamadı ile işaretleyin."],
+        Assert.All(["value=\"AA10\"", "value=\"Gelenler\"", "Toplanan (Adet)", "+ Başka raftan", "Toplananları kaydet", "Önce toplananları kaydedin; sonra bulunamayanları satırdaki Bulunamadı ile işaretleyin."],
             text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.DoesNotContain("value=\"4\"", html, StringComparison.Ordinal);
     }

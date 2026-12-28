@@ -40,8 +40,11 @@ public static class PickingTexts
     /// <summary>A line whose suggested shelf no longer covers what is left (K8).</summary>
     public const string SuggestionChanged = "Öneri değişti";
 
-    /// <summary>The suggested shelf is still the place, though another line's goods were not found there (T2-05, K8).</summary>
-    public const string CountPending = "Sayım bekliyor";
+    /// <summary>
+    /// The suggested shelf waits for its count (T2-05, K8). Nothing is said of what the system has there: the worker has just
+    /// seen otherwise, and the one who counts must not know it (B-1).
+    /// </summary>
+    public const string CountPending = "Raf sayım bekliyor";
 
     /// <summary>"Bulunamadı" (T2-05): the button, the mark, and the reason a list with one is closed with.</summary>
     public const string NotFound = "Bulunamadı";
@@ -89,7 +92,7 @@ public static class PickingTexts
     public static string? MarkOutcome(ShelfMissInfo miss) => miss switch
     {
         { IsTaskOpen: true } => null,
-        { CloseKind: CountTaskCloseKind.BinClosed } => "raf kapatıldı",
+        { CloseKind: CountTaskCloseKind.BinClosed } => "raf pasife alındı",
         { CountCode: { } code } => $"sayıldı ({code})",
         _ => "sayıldı",
     };
