@@ -15,7 +15,8 @@ namespace Otomasyon.Modules.Inventory.Replenishment;
 /// the stock and the open transfers. It writes nothing; a transfer is opened by <see cref="TransferService"/>.
 /// </summary>
 internal sealed partial class ReplenishmentService(
-    InventoryDbContext db, StockAvailability stock, TransferService transfers, IProductCatalog catalog, IBranchDirectory branches, BinAccess access)
+    InventoryDbContext db, InventoryExportSnapshot snapshot, StockAvailability stock, TransferService transfers, IProductCatalog catalog, IBranchDirectory branches,
+    BinAccess access)
 {
     public const string NoTargetMessage = "Teslim alan lokasyona erişiminiz yok.";
 
@@ -45,6 +46,11 @@ internal sealed partial class ReplenishmentService(
             return (null, new OperationProblem(StatusCodes.Status403Forbidden, NoTargetMessage));
         }
 
+        return (await snapshot.ReadAsync(() => ReadSuggestionsAsync(sourceBranchId, targetBranchId, q, cancellationToken), cancellationToken), null);
+    }
+
+    private async Task<ReplenishmentList> ReadSuggestionsAsync(Guid sourceBranchId, Guid targetBranchId, string? q, CancellationToken cancellationToken)
+    {
         var needy = (await HoldingsAsync([targetBranchId], q, cancellationToken)).Where(h => h.IsBelowMin).ToList();
         var cards = await catalog.FindManyAsync([.. needy.Select(h => h.Level.ProductId)], cancellationToken);
         needy.RemoveAll(h => !cards.TryGetValue(h.Level.ProductId, out var card) || !card.IsActive || card.TrackingType == TrackingType.Serial);
@@ -59,7 +65,7 @@ internal sealed partial class ReplenishmentService(
         var page = suggested.Take(TransferLimits.MaxLines).ToList();
         var units = await catalog.GetUnitNamesAsync([.. page.Select(x => x.Card.BaseUnitId).Distinct()], cancellationToken);
         var brands = await catalog.GetBrandNamesAsync([.. page.Select(x => x.Card.BrandId).Distinct()], cancellationToken);
-        return (new ReplenishmentList(
+        return new ReplenishmentList(
             [.. page.Select(x => new ReplenishmentItem(
                 x.Card.Id,
                 x.Card.InternalCode,
@@ -75,13 +81,16 @@ internal sealed partial class ReplenishmentService(
                 x.Free,
                 x.Quantity))],
             suggested.Count,
-            needy.Count - suggested.Count), null);
+            needy.Count - suggested.Count);
     }
 
     private static OperationProblem? CheckText(string? text) =>
         text?.Trim().Length is > 0 and < MinTextLength ? OperationProblem.Invalid("q", ShortTextMessage) : null;
 
-    /// <summary>Every card with a level at these locations, with what each of them has of it; passive cards too.</summary>
+    /// <summary>
+    /// Every card with a level at these locations, with what each of them has of it; passive cards too. Read it in a snapshot:
+    /// goods taken over between its queries would be missing from both.
+    /// </summary>
     private async Task<List<LocationHolding>> HoldingsAsync(IReadOnlyList<Guid> branchIds, string? text, CancellationToken cancellationToken)
     {
         var levels = await catalog.ListLocationLevelsAsync(branchIds, text, cancellationToken);

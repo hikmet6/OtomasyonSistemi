@@ -40,6 +40,7 @@ internal static class InventoryExport
 /// One SNAPSHOT transaction around all the pages of one export (engine review of T2-04, E-2), as the reports' exports read
 /// theirs (ADR 0013): a slip or a list written meanwhile moves no row to another page, so none is in the file twice and none
 /// is missing. Readers take no locks, so nothing waits for the export; it ends after the last page, or with the request.
+/// A screen whose one answer comes from several queries reads them the same way (<see cref="ReadAsync"/>, T2-07).
 /// </summary>
 internal sealed class InventoryExportSnapshot(InventoryDbContext db)
 {
@@ -78,6 +79,23 @@ internal sealed class InventoryExportSnapshot(InventoryDbContext db)
 
         await EndAsync(cancellationToken);
         return rows;
+    }
+
+    /// <summary>
+    /// One answer from several queries: goods that move between two places meanwhile are seen in one of them, never in both or in
+    /// neither. Inside an export's snapshot it reads in that one.
+    /// </summary>
+    public async Task<T> ReadAsync<T>(Func<Task<T>> read, CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is not null)
+        {
+            return await read();
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Snapshot, cancellationToken);
+        var answer = await read();
+        await transaction.CommitAsync(cancellationToken);
+        return answer;
     }
 
     private async Task BeginAsync(CancellationToken cancellationToken)

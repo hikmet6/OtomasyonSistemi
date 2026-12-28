@@ -116,6 +116,34 @@ public sealed class ReplenishmentTests(OtomasyonApiFactory factory) : IClassFixt
             (row!.OnTheWay, row.Requested, row.Free, row.Suggested);
     }
 
+    /// <summary>What the receiving location has promised to others is not its own to sell: orders, Ayrılanlar, and what it picked to send on.</summary>
+    [Fact]
+    public async Task Goods_the_store_owes_to_others_do_not_cover_its_min()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var (depot, store) = (route.Source, route.Target);
+        var product = (await depot.LeveledAsync(store.Branch.Id, 30, 50)).Id;
+        await depot.ReceiveAsync(product, "A-01", 100);
+        await store.ReceiveAsync(product, "B-01", 40);
+        Assert.Null(await route.SuggestionAsync(product));
+
+        await store.OrderedAsync((product, 5));
+        var order = new DocumentRef(DocumentKind.CustomerOrder, Guid.NewGuid());
+        await store.PostedAsync(new PostingRequest(
+            MovementKind.Reserve,
+            [new PostingLine(product, 4, From: new StockSource(BinId: store.Bin("B-01").Id), To: new StockTarget(store.Area(BinKind.Reserved).Id, Document: order))],
+            Document: order));
+        var back = await new TransferRoute(store, depot, route.Document).OpenedAsync(new TransferProduct(product, 6));
+        var list = await store.Admin.TransferListOpenedAsync(back.Header.Id);
+        await store.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, store.Bin("B-01").Id, 3));
+
+        // 40 less 5 allocated, 4 in Ayrılanlar and 3 in Gidecekler.
+        var row = (await route.SuggestionAsync(product))!;
+        Assert.Equal((28m, 0m, 0m, 22m), (row.Available, row.OnTheWay, row.Requested, row.Suggested));
+        var reported = Assert.Single((await store.Admin.MinMaxAsync($"branchId={store.Branch.Id}")).Items);
+        Assert.Equal((28m, 28m, 2m), (reported.Available, reported.OnHand, reported.Difference));
+    }
+
     [Fact]
     public async Task Missing_goods_count_until_the_sender_decides()
     {

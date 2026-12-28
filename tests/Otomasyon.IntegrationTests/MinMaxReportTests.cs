@@ -98,6 +98,30 @@ public sealed class MinMaxReportTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal(all.Items.Select(r => r.InternalCode).Order(StringComparer.Ordinal), all.Items.Select(r => r.InternalCode));
     }
 
+    /// <summary>One card at two locations: each row has the stock, the coming goods and the levels of its own location.</summary>
+    [Fact]
+    public async Task Every_row_is_of_its_own_location()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var (depot, store) = (route.Source, route.Target);
+        var card = await depot.LeveledAsync(depot.Branch.Id, 50, null);
+        await depot.SavedAgainAsync(card.Id, true, new(depot.Branch.Id, 50, null), new(store.Branch.Id, 9, null));
+        await depot.ReceiveAsync(card.Id, "A-01", 40);
+        await store.ReceiveAsync(card.Id, "B-01", 3);
+        await route.OpenedAsync(new TransferProduct(card.Id, 2));
+
+        var rows = (await depot.Admin.MinMaxAsync("q=" + card.InternalCode)).Items;
+        Assert.Equal(2, rows.Count);
+        Assert.Equal((40m, 0m, 40m, 50m, 10m), Of(depot));
+        Assert.Equal((3m, 2m, 5m, 9m, 4m), Of(store));
+
+        (decimal, decimal, decimal, decimal?, decimal) Of(StockWorld world)
+        {
+            var row = rows.Single(r => r.BranchId == world.Branch.Id);
+            return (row.Available, row.Requested, row.OnHand, row.Min, row.Difference);
+        }
+    }
+
     /// <summary>K10: the file holds every row of the chosen kind under the screen's filters, for the holder of the stock files' permission.</summary>
     [Fact]
     public async Task The_file_has_the_screens_rows()

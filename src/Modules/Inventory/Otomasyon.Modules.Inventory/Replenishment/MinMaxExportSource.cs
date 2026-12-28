@@ -5,9 +5,9 @@ namespace Otomasyon.Modules.Inventory.Replenishment;
 
 /// <summary>
 /// "Excel'e aktar" for Min Altı / Maks Üstü (T2-07, K10): the rows of the screen under its filters (<c>branchId</c>,
-/// <c>kind</c>, <c>q</c>), in one snapshot, with the permission of the stock files.
+/// <c>kind</c>, <c>q</c>), read at once and in one snapshot by the service, with the permission of the stock files.
 /// </summary>
-internal sealed class MinMaxExportSource(ReplenishmentService replenishment, InventoryExportSnapshot snapshot) : ListExportSource
+internal sealed class MinMaxExportSource(ReplenishmentService replenishment) : ListExportSource
 {
     public override string Key => "min-alti-maks-ustu";
 
@@ -27,13 +27,12 @@ internal sealed class MinMaxExportSource(ReplenishmentService replenishment, Inv
             new ExcelColumn("Aktif", ExcelColumnKind.Boolean),
         ]);
 
-    protected override Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        snapshot.PageAsync(int.MaxValue, async () =>
-        {
-            var list = InventoryExport.Checked(await replenishment.EveryLevelAsync(context.Id("branchId"), context.Text("kind"), context.Text("q"), cancellationToken));
-            return [.. list.Items.Select(r => (IReadOnlyList<object?>)
-            [
-                r.BranchCode, r.InternalCode, r.BrandName, r.Designation, r.Available, r.OnTheWay, r.Requested, r.OnHand, r.Min, r.Max, r.Difference, r.BaseUnitName, r.IsActive,
-            ])];
-        }, cancellationToken);
+    protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken)
+    {
+        var list = InventoryExport.Checked(await replenishment.EveryLevelAsync(context.Id("branchId"), context.Text("kind"), context.Text("q"), cancellationToken));
+        return [.. list.Items.Select(r => (IReadOnlyList<object?>)
+        [
+            r.BranchCode, r.InternalCode, r.BrandName, r.Designation, r.Available, r.OnTheWay, r.Requested, r.OnHand, r.Min, r.Max, r.Difference, r.BaseUnitName, r.IsActive,
+        ])];
+    }
 }

@@ -67,7 +67,7 @@ internal sealed partial class ReplenishmentService
             visible = [only];
         }
 
-        var holdings = await HoldingsAsync(visible, q, cancellationToken);
+        var holdings = await snapshot.ReadAsync(() => HoldingsAsync(visible, q, cancellationToken), cancellationToken);
         var above = holdings.Where(h => h.IsAboveMax).ToList();
         var below = holdings.Where(h => h.IsBelowMin).ToList();
 
