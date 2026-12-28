@@ -123,6 +123,27 @@ public sealed class CountPendingOrderTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(5m, Current(marked.Lines[0]).Sum(c => c.Item2));
     }
 
+    /// <summary>Both lines marked a shelf, the later one two: it has the fewest places left, so it chooses first (E-7).</summary>
+    [Fact]
+    public async Task The_line_that_marked_the_most_shelves_chooses_first()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02", "AA03");
+        var product = (await world.BearingAsync()).Id;
+        await world.ReceiveAsync(product, "AA01", 5, Today.AddDays(-30));
+        await world.ReceiveAsync(product, "AA01", 3, Today.AddDays(-20));
+        await world.ReceiveAsync(product, "AA02", 5, Today.AddDays(-10));
+        await world.ReceiveAsync(product, "AA03", 3, Today);
+        var list = await world.ListedAsync((product, 8));
+        Assert.Equal([("AA01", 5m), ("AA01", 3m)], list.Lines.Select(l => (l.SuggestedBinCode!, l.Planned)));
+
+        await world.Admin.MarkedMissingAsync(list.Header.Id, list.Lines[0], world.Bin("AA01").Id);
+        await world.Admin.MarkedMissingAsync(list.Header.Id, list.Lines[1], world.Bin("AA01").Id);
+        var marked = await world.Admin.MarkedMissingAsync(list.Header.Id, list.Lines[1], world.Bin("AA03").Id);
+
+        Assert.Equal([("AA02", 3m)], Current(marked.Lines[1]));
+        Assert.Equal([("AA02", 2m), ("AA03", 3m)], Current(marked.Lines[0]).OrderBy(c => c.Item1));
+    }
+
     /// <summary>A place that is not the suggested one can be marked too, and is not named again to that line.</summary>
     [Fact]
     public async Task A_place_named_instead_is_left_out_too_once_the_line_marked_it()
