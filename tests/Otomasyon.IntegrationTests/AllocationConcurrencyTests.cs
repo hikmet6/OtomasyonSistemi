@@ -63,6 +63,40 @@ public sealed class AllocationConcurrencyTests(OtomasyonApiFactory factory) : IC
         }
     }
 
+    /// <summary>T2-06, K19: "Depoya gönder" past the orders, beside sales past them.</summary>
+    [Fact]
+    public async Task Goods_sent_on_from_Gelenler_cut_the_orders_by_exactly_what_they_take()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var world = route.Source;
+        var may = world.Actor with { MayOverrideAllocation = true };
+        for (var round = 0; round < Rounds; round++)
+        {
+            var product = await world.BearingAsync();
+            await world.ReceiveAsync(product.Id, BinAreas.IncomingCode, 6);
+            await world.ReceiveAsync(product.Id, "A-01", 4);
+            var first = await world.WriteOrderAsync(product.Id, 5, 5);
+            var second = await world.WriteOrderAsync(product.Id, 5, 5);
+
+            var written = await StartLine.RunAsync(4, async i =>
+            {
+                if (i >= 2)
+                {
+                    return (await world.PostAsync(new PostingRequest(
+                        MovementKind.Sale, [StockWorld.Out(product.Id, 1, world.Bin("A-01").Id)], OverrideAllocation: true), may)).Succeeded;
+                }
+
+                using var response = await world.Admin.SendIncomingAsync(new SendIncomingRequest(
+                    StockOperationTestData.NewKey(), world.Branch.Id, route.Target.Branch.Id, [new(product.Id, 2)], OverrideAllocation: true));
+                return response.StatusCode == HttpStatusCode.OK;
+            });
+
+            Assert.All(written, Assert.True);
+            Assert.Equal(4m, await world.AllocatedAsync(first, product.Id) + await world.AllocatedAsync(second, product.Id));
+            Assert.Equal([0m], await world.AssertAllocationsAsync(product.Id));
+        }
+    }
+
     [Fact]
     public async Task Two_products_sold_in_opposite_order_against_two_orders_all_go_through()
     {
