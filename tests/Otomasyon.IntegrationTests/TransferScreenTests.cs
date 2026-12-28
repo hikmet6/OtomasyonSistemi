@@ -719,7 +719,30 @@ public sealed class TransferScreenTests
 
         Assert.Equal(3, shop.Sent.Count);
         Assert.All(shop.Sent, sent => Assert.Same(shop.Sent[0], sent));
+        await shop.UntilAsync(() => shop.Screen.Parts<MudDialogContainer>().Count == 0);
         Assert.Single(shop.Said);
+        Assert.DoesNotContain("yanıt gelmedi", shop.Said[0], StringComparison.Ordinal);
+    }
+
+    /// <summary>N-1: a window that closes with the server's answer says nothing of a lost one; the page says that the step is written.</summary>
+    [Theory]
+    [InlineData("Araç çıktı")]
+    [InlineData("Teslim al")]
+    [InlineData("Rafa geri al")]
+    [InlineData("Transferi iptal et")]
+    [InlineData("Gönderende kalmış")]
+    [InlineData("Kayıp yaz")]
+    [InlineData("Fazla mal bildir")]
+    [InlineData("Sevke ekle")]
+    [InlineData("Reddet")]
+    public async Task A_written_step_is_not_said_to_be_lost(string step)
+    {
+        await using var shop = new Shop();
+        var after = await shop.TypedAsync(step);
+        shop.Written = () => after;
+        await shop.ConfirmAsync(step);
+        await shop.UntilAsync(() => shop.Screen.Parts<MudDialogContainer>().Count == 0 && shop.Said.Count > 0);
+        Assert.DoesNotContain("yanıt gelmedi", Assert.Single(shop.Said), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -977,6 +1000,7 @@ public sealed class TransferScreenTests
         Assert.Equal([new(Bearing, 10), new(Grease, 4)], form.Lines!);
         Assert.Same(form, shop.Sent[1]);
         Assert.Equal($"https://localhost/transferler/{shop.Now.Header.Id}", shop.Address);
+        await shop.QuietlyClosedAsync();
     }
 
     /// <summary>
@@ -1004,6 +1028,7 @@ public sealed class TransferScreenTests
         Assert.Equal([new(Bearing, 3, ConditionId: Boxed)], form.Lines!);
         Assert.Same(form, shop.Sent[1]);
         Assert.Equal($"https://localhost/transferler/{shop.Now.Header.Id}", shop.Address);
+        await shop.QuietlyClosedAsync();
     }
 
     /// <summary>S-6: the list of one receipt sends on only what that receipt brought, as "Listeyi aç" shelves only that.</summary>
@@ -1017,6 +1042,7 @@ public sealed class TransferScreenTests
         await shop.WindowOfAsync("Depoya gönder");
         await shop.ConfirmAsync("Depoya gönder");
         Assert.Equal(new DocumentRef(DocumentKind.GoodsReceipt, receipt), Assert.IsType<SendIncomingRequest>(shop.Sent[0]).SourceDocument);
+        await shop.QuietlyClosedAsync();
     }
 
     /// <summary>
@@ -1195,6 +1221,7 @@ public sealed class TransferScreenTests
         Assert.NotEqual(first.IdempotencyKey, second.IdempotencyKey);
         Assert.Equal([new(Bearing, 10)], second.Lines!);
         Assert.Equal($"https://localhost/transferler/{shop.Now.Header.Id}", shop.Address);
+        await shop.QuietlyClosedAsync();
     }
 
     [Fact]
@@ -1430,6 +1457,13 @@ public sealed class TransferScreenTests
         {
             _ = Screen.ClickAsync(step);
             await UntilAsync(() => Screen.Parts<MudDialogContainer>().Count == 1);
+        }
+
+        /// <summary>What was sent is written: no window is left, and nothing was said besides opening the transfer (N-1).</summary>
+        public async Task QuietlyClosedAsync()
+        {
+            await UntilAsync(() => Screen.Parts<MudDialogContainer>().Count == 0);
+            Assert.Empty(Said);
         }
 
         /// <summary>The user goes to another page: the windows go with the address.</summary>

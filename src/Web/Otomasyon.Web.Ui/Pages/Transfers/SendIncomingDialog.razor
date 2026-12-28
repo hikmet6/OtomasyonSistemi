@@ -88,12 +88,13 @@
 
     public void Dispose()
     {
-        closed = true;
-        if (Lost && !givenUp)
+        if (Lost && !closed && !givenUp)
         {
             // The page went, and the window with it: there is nobody else to say it.
             Snackbar.Add(TransferTexts.LostSending, Severity.Warning);
         }
+
+        closed = true;
     }
 
     /// <summary>The page says what became of a request that is given up.</summary>
@@ -131,6 +132,7 @@
 
         if (result.Succeeded)
         {
+            closed = true; // answered: nothing is lost when the window goes
             MudDialog.Close(DialogResult.Ok(result.Value));
             return;
         }
