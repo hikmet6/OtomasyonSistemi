@@ -44,7 +44,7 @@
                     }
                 </MudItem>
                 <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Cari</MudText><MudText>@(header.PartyName ?? MovementTexts.None)</MudText></MudItem>
-                <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@(header.BranchCode ?? MovementTexts.None)</MudText></MudItem>
+                <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@ReportTexts.Location(header.BranchCode, header.ToBranchCode)</MudText></MudItem>
                 <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Gerekçe</MudText><MudText>@(header.Reason ?? MovementTexts.None)</MudText></MudItem>
                 @if (header.Note is { Length: > 0 } text)
                 {

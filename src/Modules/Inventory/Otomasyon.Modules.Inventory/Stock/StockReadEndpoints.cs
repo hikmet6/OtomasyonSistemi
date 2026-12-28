@@ -70,6 +70,9 @@ internal static class StockReadEndpoints
         var orderIds = balances.Where(b => CustomerOrderService.IsOrder(b.DocumentKind)).Select(b => b.DocumentId).Distinct().ToList();
         var orderCodes = orderIds.Count == 0 ? [] : await db.CustomerOrders.AsNoTracking()
             .Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Code, cancellationToken);
+        var transferIds = balances.Where(b => b.DocumentKind == DocumentKind.Transfer).Select(b => b.DocumentId).Distinct().ToList();
+        var transferCodes = transferIds.Count == 0 ? [] : await db.Transfers.AsNoTracking()
+            .Where(t => transferIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Code, cancellationToken);
         var productIds = balances.Select(b => b.ProductId).Distinct().ToList();
         var allocated = bin.Kind is not (BinKind.Shelf or BinKind.Incoming) ? [] : await db.ProductAllocations.AsNoTracking()
             .Where(a => a.BranchId == bin.BranchId && a.Quantity > 0 && productIds.Contains(a.ProductId))
@@ -84,7 +87,8 @@ internal static class StockReadEndpoints
                     b.ProductId, product.InternalCode, product.Designation, product.BaseUnitId, b.BatchId, b.ReceiptDate, b.ConditionId, b.Quantity,
                     new DocumentRef(b.DocumentKind, b.DocumentId))
                 {
-                    DocumentCode = receiptCodes.GetValueOrDefault(b.DocumentId) ?? orderCodes.GetValueOrDefault(b.DocumentId),
+                    DocumentCode = receiptCodes.GetValueOrDefault(b.DocumentId) ?? orderCodes.GetValueOrDefault(b.DocumentId)
+                        ?? transferCodes.GetValueOrDefault(b.DocumentId),
                     LotNo = b.LotNo,
                     AllocatedAtBranch = allocated.GetValueOrDefault(b.ProductId),
                 };

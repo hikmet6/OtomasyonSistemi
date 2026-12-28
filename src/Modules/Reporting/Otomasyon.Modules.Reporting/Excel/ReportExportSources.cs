@@ -70,8 +70,8 @@ internal sealed class MovementExportSource(MovementQueries queries, ExportSnapsh
         Task.FromResult(ReportExport.Columns(
             new ExcelColumn("Tarih", ExcelColumnKind.Date), new ExcelColumn("Saat"), new ExcelColumn("Tür"), new ExcelColumn("Belge", ExcelColumnKind.Code),
             new ExcelColumn("Kullanıcı"), new ExcelColumn("Cari kodu", ExcelColumnKind.Code), new ExcelColumn("Cari"),
-            new ExcelColumn("Lokasyon", ExcelColumnKind.Code), new ExcelColumn("Kalem sayısı", ExcelColumnKind.Integer), new ExcelColumn("Ürünler", Width: 60),
-            new ExcelColumn("Gerekçe"), new ExcelColumn("Açıklama"), new ExcelColumn("Durum")));
+            new ExcelColumn("Lokasyon", ExcelColumnKind.Code), new ExcelColumn("Varış lokasyonu", ExcelColumnKind.Code),
+            new ExcelColumn("Kalem sayısı", ExcelColumnKind.Integer), new ExcelColumn("Ürünler", Width: 60), new ExcelColumn("Gerekçe"), new ExcelColumn("Açıklama"), new ExcelColumn("Durum")));
 
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
         snapshot.ReadAsync(take, async () =>
@@ -82,7 +82,7 @@ internal sealed class MovementExportSource(MovementQueries queries, ExportSnapsh
             return [.. page.Items.Select(m => (IReadOnlyList<object?>)
             [
                 m.CreatedAt, ReportExport.Time(m.CreatedAt), m.KindName, m.Document, m.UserName, m.PartyCode, m.PartyName, m.BranchCode,
-                m.LineCount, m.Products, m.Reason, m.Note, ReportExport.Status(m.ReversedByMovementId),
+                m.ToBranchCode, m.LineCount, m.Products, m.Reason, m.Note, ReportExport.Status(m.ReversedByMovementId),
             ])];
         }, cancellationToken);
 }
@@ -104,7 +104,7 @@ internal sealed class MovementLineExportSource(MovementQueries queries, ExportSn
         Task.FromResult(ReportExport.Columns(
             new ExcelColumn("Tarih", ExcelColumnKind.Date), new ExcelColumn("Saat"), new ExcelColumn("Tür"), new ExcelColumn("Belge", ExcelColumnKind.Code),
             new ExcelColumn("Kullanıcı"), new ExcelColumn("Cari kodu", ExcelColumnKind.Code), new ExcelColumn("Cari"),
-            new ExcelColumn("Lokasyon", ExcelColumnKind.Code), new ExcelColumn("Kalem", ExcelColumnKind.Integer),
+            new ExcelColumn("Lokasyon", ExcelColumnKind.Code), new ExcelColumn("Varış lokasyonu", ExcelColumnKind.Code), new ExcelColumn("Kalem", ExcelColumnKind.Integer),
             new ExcelColumn("İç kod", ExcelColumnKind.Code), new ExcelColumn("Tam kod", ExcelColumnKind.Code), new ExcelColumn("Marka"),
             new ExcelColumn("Miktar", ExcelColumnKind.Number), new ExcelColumn("Birim"), new ExcelColumn("Girilen"),
             new ExcelColumn("Kaynak", Width: 30), new ExcelColumn("Hedef", Width: 30), new ExcelColumn("Muhafaza"),
@@ -126,7 +126,7 @@ internal sealed class MovementLineExportSource(MovementQueries queries, ExportSn
             var page = await queries.LinesAsync(filter, skip, take, counted: false, cancellationToken);
             return [.. page.Items.Select(l => (IReadOnlyList<object?>)
             [
-                l.CreatedAt, ReportExport.Time(l.CreatedAt), l.KindName, l.Document, l.UserName, l.PartyCode, l.PartyName, l.BranchCode, l.LineNo,
+                l.CreatedAt, ReportExport.Time(l.CreatedAt), l.KindName, l.Document, l.UserName, l.PartyCode, l.PartyName, l.BranchCode, l.ToBranchCode, l.LineNo,
                 l.InternalCode, l.Designation, l.BrandName, l.Quantity, l.BaseUnit, l.QuantityText, l.Source, l.Target, l.Condition, l.ReceiptDate, l.LotNo,
                 l.Reason,
                 l.PurchasePrice?.Amount, l.PurchasePrice?.Currency, l.PurchasePrice?.Rate, l.UnitCost?.Amount,

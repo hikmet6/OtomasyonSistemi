@@ -12,7 +12,8 @@ using Otomasyon.Modules.Reporting.Persistence;
 namespace Otomasyon.Modules.Reporting.Movements;
 
 /// <summary>
-/// Hareket Geçmişi (issue 15): the movements at the locations the user may see, the latest first, as a list of
+/// Hareket Geçmişi (issue 15): the movements at the locations the user may see, either of its two when it is at two (a
+/// transfer taken over, T2-06 K15), the latest first, as a list of
 /// movements (Liste), of ledger lines (Ayrıntılı Liste) or one movement with its lines. Each read has two steps (K8): a
 /// thin page of keys over the filters, then the details of that page alone (names of users, parties and locations from
 /// the modules' contracts, cards from the catalog), so a deep page or the Excel file's long run costs the keys only. A
@@ -122,11 +123,11 @@ internal sealed class MovementQueries(
         var (skip, take) = query.Page();
         var found = await db.Movements
             .Where(m => m.MovementId == id)
-            .Select(m => new { m.BranchId, m.Kind, m.DocumentKind, m.ReversedByMovementId, m.LineCount })
+            .Select(m => new { m.BranchId, m.ToBranchId, m.Kind, m.DocumentKind, m.ReversedByMovementId, m.LineCount })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new ReportRefusedException(StatusCodes.Status404NotFound, NotFoundMessage, "id");
         var scope = await access.ScopeAsync(null, cancellationToken);
-        if (!scope.All && (found.BranchId is not { } at || !scope.Branches.Contains(at)))
+        if (!scope.All && !new[] { found.BranchId, found.ToBranchId }.OfType<Guid>().Any(scope.Branches.Contains))
         {
             throw new ReportRefusedException(StatusCodes.Status403Forbidden, ReportRules.NoStockAccessMessage, "id");
         }
@@ -169,7 +170,7 @@ internal sealed class MovementQueries(
         if (!scope.All)
         {
             var visible = scope.Nullable;
-            movements = movements.Where(m => visible.Contains(m.BranchId));
+            movements = movements.Where(m => visible.Contains(m.BranchId) || visible.Contains(m.ToBranchId));
         }
 
         var ids = await movements.Select(m => m.CreatedBy!.Value).Distinct().ToListAsync(cancellationToken);
@@ -197,12 +198,12 @@ internal sealed class MovementQueries(
         if (!scope.All)
         {
             var visible = scope.Nullable;
-            query = query.Where(m => visible.Contains(m.BranchId));
+            query = query.Where(m => visible.Contains(m.BranchId) || visible.Contains(m.ToBranchId));
         }
 
         if (filter.BranchId is { } branchId)
         {
-            query = query.Where(m => m.BranchId == branchId);
+            query = query.Where(m => m.BranchId == branchId || m.ToBranchId == branchId);
         }
 
         if (filter.ProductId is { } productId)
@@ -281,12 +282,12 @@ internal sealed class MovementQueries(
         if (!scope.All)
         {
             var visible = scope.Nullable;
-            query = query.Where(l => visible.Contains(l.BranchId));
+            query = query.Where(l => visible.Contains(l.BranchId) || visible.Contains(l.ToBranchId));
         }
 
         if (filter.BranchId is { } branchId)
         {
-            query = query.Where(l => l.BranchId == branchId);
+            query = query.Where(l => l.BranchId == branchId || l.ToBranchId == branchId);
         }
 
         if (filter.ProductId is { } productId)
@@ -409,7 +410,11 @@ internal sealed class MovementQueries(
                 m.LineCount,
                 summary,
                 m.ReversesMovementId,
-                m.ReversedByMovementId);
+                m.ReversedByMovementId)
+            {
+                ToBranchId = m.ToBranchId,
+                ToBranchCode = names.Branch(m.ToBranchId),
+            };
         })];
     }
 
@@ -435,6 +440,7 @@ internal sealed class MovementQueries(
             var baseUnit = card is null ? string.Empty : units.GetValueOrDefault(card.BaseUnitId) ?? string.Empty;
             var enteredUnit = l.EnteredUnitId is { } unitId ? units.GetValueOrDefault(unitId) : null;
             var branch = names.Branch(l.BranchId);
+            var arrived = names.Branch(l.ToBranchId);
             var party = names.Party(l.PartyId);
             var priced = l.Kind != MovementKind.Reversal;
             var condition = l.ToBinId is not null
@@ -469,7 +475,7 @@ internal sealed class MovementQueries(
                 l.FromBinId,
                 MovementTexts.Place(l.FromBinCode, l.FromBinKind, branch, l.FromConditionName, l.FromConditionUnspecified == true, l.FromDocumentKind, l.FromDocumentId, l.FromDocumentCode),
                 l.ToBinId,
-                MovementTexts.Place(l.ToBinCode, l.ToBinKind, branch, l.ToConditionName, l.ToConditionUnspecified == true, l.ToDocumentKind, l.ToDocumentId, l.ToDocumentCode),
+                MovementTexts.Place(l.ToBinCode, l.ToBinKind, arrived ?? branch, l.ToConditionName, l.ToConditionUnspecified == true, l.ToDocumentKind, l.ToDocumentId, l.ToDocumentCode),
                 condition,
                 l.ReceiptDate,
                 l.LotNo,
@@ -477,6 +483,8 @@ internal sealed class MovementQueries(
                 l.ReversedByMovementId)
             {
                 BrandName = card is null ? null : brands.GetValueOrDefault(card.BrandId),
+                ToBranchId = l.ToBranchId,
+                ToBranchCode = arrived,
                 BatchId = l.BatchId,
                 PurchasePrice = priced && seesCost && MovementTexts.PriceIsPurchase(l.Kind) ? Price(l.UnitPrice, l.PriceCurrency, l.PriceRate) : null,
                 SalePrice = priced && seesPrice && MovementTexts.PriceIsSale(l.Kind) ? Price(l.UnitPrice, l.PriceCurrency, l.PriceRate) : null,

@@ -50,6 +50,10 @@ public static class ReportTexts
     public static (string Kind, string Code) DocumentParts(string document) =>
         document.LastIndexOf(" · ", StringComparison.Ordinal) is >= 0 and var at ? (document[..(at + 3)], document[(at + 3)..]) : (document, string.Empty);
 
+    /// <summary>A movement's location, "DEPO1 → DEPO2" when the goods arrived at a second one (a transfer taken over).</summary>
+    public static string Location(string? code, string? arrivedAt) =>
+        code is null ? MovementTexts.None : arrivedAt is null ? code : $"{code} → {arrivedAt}";
+
     /// <summary>A quantity with its unit: "12 Adet".</summary>
     public static string Amount(decimal quantity, string? unit) => MovementTexts.Quantity(quantity, unit);
 
@@ -70,7 +74,7 @@ public static class ReportTexts
 
     /// <summary>
     /// A document's link when the user may open its screen (Ayrılanlar needs Reservations.View, Sayım Counts.View, Mal Kabul
-    /// Receiving.View, Raflama Putaway.View); null otherwise, so the code shows as plain text instead of leading to
+    /// Receiving.View, Raflama Putaway.View, Transferler Transfers.View); null otherwise, so the code shows as plain text instead of leading to
     /// "yetkiniz yok" (review 15, platform M3).
     /// </summary>
     public static string? OpenableLink(string? link, ClaimsPrincipal user) => link switch
@@ -80,6 +84,7 @@ public static class ReportTexts
         _ when link.StartsWith("/sayim/", StringComparison.Ordinal) => user.HasPermission(InventoryPermissions.CountsView) ? link : null,
         _ when link.StartsWith("/mal-kabul/", StringComparison.Ordinal) => user.HasPermission(InventoryPermissions.ReceivingView) ? link : null,
         _ when link.StartsWith("/raflama/", StringComparison.Ordinal) => user.HasPermission(PutawayPermissions.View) ? link : null,
+        _ when link.StartsWith("/transferler/", StringComparison.Ordinal) => user.HasPermission(TransferPermissions.View) ? link : null,
         _ => link,
     };
 

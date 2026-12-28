@@ -3,9 +3,9 @@ using Otomasyon.Modules.Inventory.Contracts;
 namespace Otomasyon.Modules.Reporting.Persistence;
 
 /// <summary>
-/// <c>reporting.Movements</c>: one row per stock movement. <see cref="BranchId"/> is the location of its first line (the
-/// target bin's, else the source bin's; a movement stays at one location, T2's transfer will widen this);
-/// <see cref="ReversedByMovementId"/> is the reversal of this movement, if any.
+/// <c>reporting.Movements</c>: one row per stock movement. <see cref="BranchId"/> is its location, and
+/// <see cref="ToBranchId"/> the one the goods arrived at when a transfer is taken over, the only movement at two locations
+/// (T2-06); <see cref="ReversedByMovementId"/> is the reversal of this movement, if any.
 /// </summary>
 internal sealed class MovementRecord
 {
@@ -38,11 +38,14 @@ internal sealed class MovementRecord
     public int LineCount { get; set; }
 
     public Guid? BranchId { get; set; }
+
+    public Guid? ToBranchId { get; set; }
 }
 
 /// <summary>
 /// <c>reporting.MovementLines</c>: one row per ledger line with its movement's header, the names of its bins and
-/// conditions, its batch and its document codes. <see cref="BranchId"/> is the target bin's location, else the source's.
+/// conditions, its batch and its document codes. <see cref="BranchId"/> and <see cref="ToBranchId"/> are the movement's: the
+/// source bin is at the first, the target bin at the second when there is one.
 /// </summary>
 internal sealed class MovementLineRecord
 {
@@ -83,6 +86,8 @@ internal sealed class MovementLineRecord
     public decimal? EnteredQuantity { get; set; }
 
     public Guid? BranchId { get; set; }
+
+    public Guid? ToBranchId { get; set; }
 
     public Guid? FromBinId { get; set; }
 
@@ -141,7 +146,7 @@ internal sealed class MovementLineRecord
     public decimal? PriceRate { get; set; }
 }
 
-/// <summary><c>reporting.Documents</c>: the documents that carry a code (Müşteri siparişi <c>MS-…</c>, Ayırma <c>AYR-…</c>, Sayım <c>SAY-…</c>).</summary>
+/// <summary><c>reporting.Documents</c>: the documents that carry a code (Müşteri siparişi <c>MS-…</c>, Ayırma <c>AYR-…</c>, Transfer <c>TR-…</c>, Sayım <c>SAY-…</c>).</summary>
 internal sealed class DocumentRecord
 {
     public DocumentKind Kind { get; set; }

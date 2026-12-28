@@ -137,7 +137,7 @@
             <MudTd DataLabel="Belge">
                 <DocumentCell Text="@context.Document" Link="@ReportTexts.OpenableLink(context.DocumentLink, viewer)" />
             </MudTd>
-            <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+            <MudTd DataLabel="Lokasyon">@ReportTexts.Location(context.BranchCode, context.ToBranchCode)</MudTd>
             <MudTd DataLabel="Kullanıcı">@context.UserName</MudTd>
             <MudTd DataLabel="Cari">@context.PartyName</MudTd>
             <MudTd DataLabel="Gerekçe">@context.Reason</MudTd>

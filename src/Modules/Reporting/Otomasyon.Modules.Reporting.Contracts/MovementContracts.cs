@@ -27,7 +27,13 @@ public sealed record MovementRow(
     int LineCount,
     string Products,
     Guid? ReversesMovementId,
-    Guid? ReversedByMovementId);
+    Guid? ReversedByMovementId)
+{
+    /// <summary>The location the goods arrived at, when the movement is at two (a transfer taken over, T2-06); null for every other movement.</summary>
+    public Guid? ToBranchId { get; init; }
+
+    public string? ToBranchCode { get; init; }
+}
 
 /// <summary>
 /// A page of movements, the latest first. <see cref="Total"/> counts at most <see cref="ReportLimits.MovementTotalCap"/>;
@@ -111,6 +117,11 @@ public sealed record MovementLineRow(
 {
     /// <summary>The card's brand: with the full code it names the card (Marka + Tam kod), review 15 M5.</summary>
     public string? BrandName { get; init; }
+
+    /// <summary>The location the goods arrived at, when the movement is at two (a transfer taken over, T2-06); null for every other movement.</summary>
+    public Guid? ToBranchId { get; init; }
+
+    public string? ToBranchCode { get; init; }
 
     /// <summary>The line's batch: the movement detail's price dialog writes its purchase price (T2-01, K10).</summary>
     public Guid BatchId { get; init; }

@@ -112,11 +112,16 @@ internal sealed class CostService(
         return (new CostWritten(await DetailAsync(batch, branches, cancellationToken), branches), null);
     }
 
-    /// <summary>The locations where the batch came into stock: its lines that put goods in from nowhere (an entry, an opening, a surplus).</summary>
+    /// <summary>
+    /// The locations where the batch came into stock: where its lines put goods in from nowhere (an entry, an opening, a
+    /// surplus), and where a transfer of it was taken over (T2-06, K14): who holds the goods has their cost too.
+    /// </summary>
     private async Task<List<Guid>> BranchesAsync(Guid batchId, CancellationToken cancellationToken) =>
         await db.StockMovementLines.AsNoTracking()
-            .Where(l => l.BatchId == batchId && l.FromBinId == null)
-            .Join(db.StockMovements, l => l.MovementId, m => m.Id, (l, m) => m.BranchId)
+            .Where(l => l.BatchId == batchId)
+            .Join(db.StockMovements, l => l.MovementId, m => m.Id, (l, m) => new { l.FromBinId, m.Kind, m.BranchId, m.ToBranchId })
+            .Where(x => x.FromBinId == null || x.Kind == MovementKind.TransferReceipt)
+            .Select(x => x.FromBinId == null ? x.BranchId : x.ToBranchId)
             .Where(b => b != null)
             .Select(b => b!.Value)
             .Distinct()

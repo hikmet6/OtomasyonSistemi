@@ -197,6 +197,9 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                     b.Property<byte?>("ToBinKind")
                         .HasColumnType("tinyint");
 
+                    b.Property<Guid?>("ToBranchId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("ToConditionId")
                         .HasColumnType("uniqueidentifier");
 
@@ -269,6 +272,9 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid?>("ReversesMovementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ToBranchId")
                         .HasColumnType("uniqueidentifier");
 
                     b.ToTable((string)null);

@@ -17,7 +17,8 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// The reports at the size of the business (issue 15, step 10): 50,001 cards, 150,000 positive and 60,000 zero balances,
-/// two locations with 1,000 shelves each (and a small one with 3,000 movements, and an empty one), about 280,000 movements (1–3 lines; entries, sales, moves, reservations, count
+/// two locations with 1,000 shelves each (and a small one with 3,000 movements, one that has nothing but 3,000 transfers taken
+/// over, and an empty one), about 280,000 movements (1–3 lines; entries, sales, moves, reservations, count
 /// differences; 6 users; 12 months; a party and a document on part of them), 200 opening movements of 500 lines and 2,000
 /// reversals: over 600,000 ledger lines. Every read is over HTTP, the median of 10 after a warm-up. Writes the numbers to
 /// <c>otomasyon-reports.txt</c> in the temp folder. Explicit: it runs only when asked
@@ -44,6 +45,7 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         var second = await StockWorld.CreateAsync(factory, true);
         var small = await StockWorld.CreateAsync(factory, true, [.. Enumerable.Range(1, 20).Select(i => $"C{i:00}")]);
         var empty = await StockWorld.CreateAsync(factory, true, "E01");
+        var receiving = await StockWorld.CreateAsync(factory, true, "T01");
         var template = await first.BearingAsync("6204 2RS C3");
         await EquivalenceRecomputeBenchmark.CloneAsync(factory, template.Id, await factory.VersionAsync());
         var otherBrand = await first.Admin.CreateBrandAsync();
@@ -56,6 +58,7 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         await FillAsync(first, second, template.CategoryId, otherBrand.Id, child.Id);
         await RenameShelvesAsync(first.Branch.Id, "K-A00", "Z", 50);
         await FillSmallAsync(first, small, SmallMovements);
+        await FillArrivalsAsync(first, receiving, SmallMovements);
         setup.Stop();
 
         var size = await SizeAsync();
@@ -113,6 +116,12 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         await Measure($"Restricted to a small location ({SmallMovements.ToString("N0", CultureInfo.InvariantCulture)} movements): Liste first page", $"/api/reports/movements?branchId={small.Branch.Id}&take=50", 300, smallReader);
         await Measure("Restricted to a small location: Ayrıntılı first page", $"/api/reports/movement-lines?branchId={small.Branch.Id}&take=50", 300, smallReader);
         await Measure("Restricted to a small location: the user list", "/api/reports/movements/users", 300, smallReader);
+        // At two locations (T2-06, K15): a location whose only movements are the goods it took over is found by ToBranchId.
+        var receivingReader = await receiving.OperatorAsync([InventoryPermissions.MovementsView], BranchAccessLevel.View);
+        await Measure("Restricted to a location of arrivals only: Liste first page, no filter", "/api/reports/movements?take=50", 300, receivingReader);
+        await Measure("Restricted to a location of arrivals only: Liste first page, its location", $"/api/reports/movements?branchId={receiving.Branch.Id}&take=50", 300, receivingReader);
+        await Measure("Restricted to a location of arrivals only: Ayrıntılı first page", $"/api/reports/movement-lines?branchId={receiving.Branch.Id}&take=50", 300, receivingReader);
+        await Measure("Restricted to a location of arrivals only: the user list", "/api/reports/movements/users", 300, receivingReader);
         await Measure("Administrator: the user list", "/api/reports/movements/users", 300);
         await Measure("Stok Durumu Liste, first page (all locations)", "/api/reports/stock-status?take=50", 500);
         await Measure("Stok Durumu Liste: brand (2,000 cards)", $"/api/reports/stock-status?brandId={otherBrand.Id}", 500);
@@ -521,6 +530,31 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
                 (Id, MovementId, [LineNo], ProductId, Quantity, FromBinId, FromConditionId, FromDocumentKind, FromDocumentId, ToDocumentKind, ToDocumentId, BatchId)
                 SELECT NEWID(), rv.Id, l.[LineNo], l.ProductId, l.Quantity, l.ToBinId, l.ToConditionId, 0, '{none}', 0, '{none}', l.BatchId
                 FROM #rv rv JOIN inventory.StockMovementLines l ON l.MovementId = rv.Original;
+            """;
+        await db.Database.ExecuteSqlRawAsync(sql, Ct);
+    }
+
+    /// <summary>The arrivals of a location (T2-06): <paramref name="count"/> transfers of one line taken over from the first location over the year.</summary>
+    private async Task FillArrivalsAsync(StockWorld first, StockWorld receiving, int count)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        var companyId = await db.Bins.Where(b => b.BranchId == first.Branch.Id).Select(b => b.CompanyId).FirstAsync(Ct);
+        var sql = $"""
+            SET NOCOUNT ON;
+            SELECT TOP ({count}) NEWID() AS Id, NEWID() AS TransferId, ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS n INTO #m
+                FROM sys.all_objects a CROSS JOIN sys.all_objects b;
+            SELECT TOP (1000) b.Id, b.ProductId, ROW_NUMBER() OVER (ORDER BY b.Id) - 1 AS n INTO #bt FROM inventory.Batches b;
+            INSERT INTO inventory.StockMovements (Id, CompanyId, Kind, DocumentKind, DocumentId, CreatedAt, CreatedBy, BranchId, ToBranchId)
+                SELECT m.Id, '{companyId}', 21, 3, m.TransferId, DATEADD(second, m.n * 10400, CAST('2026-01-01T00:00:30+00:00' AS datetimeoffset)),
+                       '{first.AdminId}', '{first.Branch.Id}', '{receiving.Branch.Id}'
+                FROM #m m;
+            INSERT INTO inventory.StockMovementLines
+                (Id, MovementId, [LineNo], ProductId, Quantity, FromBinId, FromConditionId, FromDocumentKind, FromDocumentId, ToBinId, ToConditionId, ToDocumentKind, ToDocumentId, BatchId)
+                SELECT NEWID(), m.Id, 1, bt.ProductId, 1, '{first.Area(BinKind.InTransit).Id}', '{first.Boxed}', 3, m.TransferId,
+                       '{receiving.Area(BinKind.Incoming).Id}', '{first.Boxed}', 0, '{Guid.Empty}', bt.Id
+                FROM #m m JOIN #bt bt ON bt.n = m.n % 1000;
             """;
         await db.Database.ExecuteSqlRawAsync(sql, Ct);
     }

@@ -183,6 +183,21 @@ public sealed class MovementTextsTests
     }
 
     [Fact]
+    public void A_transfer_links_to_its_screen_for_whoever_sees_the_transfers_and_its_arrival_names_both_locations()
+    {
+        static System.Security.Claims.ClaimsPrincipal With(params string[] permissions) =>
+            new(new System.Security.Claims.ClaimsIdentity(permissions.Select(p => new System.Security.Claims.Claim(Otomasyon.Web.Ui.Auth.UserClaims.Permission, p)), "Test"));
+        var link = MovementTexts.DocumentLink(DocumentKind.Transfer, Id);
+
+        Assert.Equal($"/transferler/{Id}", link);
+        Assert.Equal(link, ReportTexts.OpenableLink(link, With(TransferPermissions.View)));
+        Assert.Null(ReportTexts.OpenableLink(link, With(InventoryPermissions.MovementsView)));
+        Assert.Equal("DEPO1", ReportTexts.Location("DEPO1", null));
+        Assert.Equal("DEPO1 → DEPO2", ReportTexts.Location("DEPO1", "DEPO2"));
+        Assert.Equal(MovementTexts.None, ReportTexts.Location(null, null));
+    }
+
+    [Fact]
     public void A_document_links_only_for_a_user_who_may_open_its_screen()
     {
         static System.Security.Claims.ClaimsPrincipal With(params string[] permissions) =>
