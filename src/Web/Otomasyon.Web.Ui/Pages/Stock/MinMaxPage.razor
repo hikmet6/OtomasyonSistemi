@@ -29,7 +29,7 @@
     </MudItem>
     <MudItem xs="12" sm="4">
         <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="@ReplenishmentTexts.CodeLabel" Clearable="true" MaxLength="100"
-                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                      Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
     </MudItem>
 </MudGrid>
 

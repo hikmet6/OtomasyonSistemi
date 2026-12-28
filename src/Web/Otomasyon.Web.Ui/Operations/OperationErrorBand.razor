@@ -7,7 +7,7 @@
     {
         <MudAlert Severity="Severity.Warning" Class="mb-2">@OperationTexts.Shortage(failure, available, requested, Unit ?? string.Empty)</MudAlert>
     }
-    @foreach (var message in OperationTexts.BandErrors(failure, ShownElsewhere, LineFields, NumberLines, RowOf).Distinct())
+    @foreach (var message in OperationTexts.BandErrors(failure, ShownElsewhere, LineFields, NumberLines, RowOf, LineName).Distinct())
     {
         <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@message</MudAlert>
     }
@@ -77,6 +77,10 @@
     /// <summary>The row the user sees for the index of a sent line, when a form sends only its filled rows (R7).</summary>
     [Parameter]
     public Func<int, int>? RowOf { get; set; }
+
+    /// <summary>What a sent line is called instead of its number, on a page whose rows have none: the product's code.</summary>
+    [Parameter]
+    public Func<int, string?>? LineName { get; set; }
 
     protected override async Task OnInitializedAsync()
     {

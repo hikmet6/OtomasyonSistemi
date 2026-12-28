@@ -42,7 +42,7 @@
     }
     <MudItem xs="12" sm="4" md="2">
         <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
-                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                      Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
     </MudItem>
     @if (mayPickProduct)
     {

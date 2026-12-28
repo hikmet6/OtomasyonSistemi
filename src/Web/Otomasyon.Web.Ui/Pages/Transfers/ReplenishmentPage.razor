@@ -7,6 +7,7 @@
 @inject LocationPreference Location
 @inject NavigationManager Navigation
 @inject UnreadNumbers Unread
+@inject IScrollManager Scroll
 @inject LiveUpdates Live
 @implements IDisposable
 
@@ -40,7 +41,7 @@
     </MudItem>
     <MudItem xs="12" sm="4">
         <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="@ReplenishmentTexts.CodeLabel" Clearable="true" MaxLength="100"
-                      Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held" />
+                      Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" Disabled="Held" />
     </MudItem>
 </MudGrid>
 
@@ -71,10 +72,10 @@
     {
         @foreach (var row in rows.Take(shown))
         {
-            <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
+            <MudPaper @key="row" id="@RowId(row)" Outlined="true" Class="pa-2 mb-2 clear-of-bar">
                 <MudCheckBox T="bool" Value="row.Selected" ValueChanged="value => row.Selected = value" Color="Color.Primary" Disabled="Held" Class="touch-target">@Product(row)</MudCheckBox>
                 <div>Satılabilir @SearchNames.Number(row.Item.Available) · Yolda @SearchNames.Number(row.Item.OnTheWay) · İstenen @SearchNames.Number(row.Item.Requested)</div>
-                <div class="mb-1">Min @SearchNames.Number(row.Item.Min) / Maks @ReplenishmentTexts.Level(row.Item.Max) · Depoda boşta @SearchNames.Number(row.Item.Free)</div>
+                <div class="mb-1">Min @SearchNames.Number(row.Item.Min) / Maks @ReplenishmentTexts.Level(row.Item.Max) · Gönderende boşta @SearchNames.Number(row.Item.Free)</div>
                 @Quantity(row)
             </MudPaper>
         }
@@ -90,14 +91,14 @@
                     <th>Yolda</th>
                     <th>İstenen</th>
                     <th>Min / Maks</th>
-                    <th>Depoda boşta</th>
+                    <th>Gönderende boşta</th>
                     <th>Miktar</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach (var row in rows.Take(shown))
                 {
-                    <tr @key="row">
+                    <tr @key="row" id="@RowId(row)" class="clear-of-bar">
                         <td><MudCheckBox T="bool" Value="row.Selected" ValueChanged="value => row.Selected = value" Color="Color.Primary" Disabled="Held" aria-label="@($"{row.Item.InternalCode} seç")" /></td>
                         <td>@Product(row)</td>
                         <td>@SearchNames.Number(row.Item.Available)</td>
@@ -121,21 +122,40 @@ else if (!loading && error is null)
     <MudText>@ReplenishmentTexts.Nothing</MudText>
 }
 
-@if (lostSaid is not null)
-{
-    <LostTransferNotice Text="@lostSaid" />
-}
-@if (stale)
-{
-    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@ReplenishmentTexts.Stale</MudAlert>
-}
-@if (dropped > 0)
-{
-    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@dropped seçili ürün artık önerilmiyor.</MudAlert>
-}
 <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2 mb-2" Disabled="Held" />
-<TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" />
+@* What a press came to is said in the bar itself: the list may be thousands of pixels long, and the bar is always in view. *@
 <div class="count-bar">
+    @if (Lost || failureShown || lostSaid is not null || readError is not null || stale || dropped.Count > 0)
+    {
+        <div class="bar-said" role="status">
+            <div class="bar-said-text">
+                @if (lostSaid is not null)
+                {
+                    <LostTransferNotice Text="@lostSaid" />
+                }
+                @if (readError is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@readError</MudAlert>
+                }
+                @if (stale)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@ReplenishmentTexts.Stale</MudAlert>
+                }
+                @if (dropped.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@dropped.Count seçili ürün artık önerilmiyor.</MudAlert>
+                }
+                @if (Lost || failureShown)
+                {
+                    <TransferStepNotice Failure="failure" Lost="Lost" LineName="line => line < sent.Count ? sent[line].Item.InternalCode : null" />
+                }
+            </div>
+            @if (!Lost)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Class="touch-target" aria-label="Mesajı kapat" OnClick="PutAway" />
+            }
+        </div>
+    }
     <MudText Class="align-self-center">@Selected.Count() seçili</MudText>
     @if (Lost)
     {
@@ -147,10 +167,6 @@ else if (!loading && error is null)
 
 @code {
     private const int PageSize = 50;
-
-    private static readonly string[] lineFields = ["quantity", "unitId", "productId"];
-
-    private static readonly string[] shownElsewhere = ["sourceBranchId", "targetBranchId"];
 
     private IReadOnlyList<StockBranchSummary> places = [];
     private Guid? sourceId;
@@ -168,9 +184,17 @@ else if (!loading && error is null)
     private List<Row> sent = [];
     private string? note;
     private ApiResult? failure;
+
+    // The refusal is said in the bar until it is put away; its row keeps the message.
+    private bool failureShown;
     private string? lostSaid;
+
+    /// <summary>Why the list could not be read again before a request.</summary>
+    private string? readError;
     private bool stale;
-    private int dropped;
+
+    /// <summary>The chosen products that left the list and have not come back to it.</summary>
+    private readonly HashSet<Guid> dropped = [];
     private bool busy;
 
     /// <summary>The request on its way, or whose answer was lost: it may have opened the transfer, so the same one goes again.</summary>
@@ -190,17 +214,21 @@ else if (!loading && error is null)
 
         public bool Selected { get; set; }
 
-        public decimal? Quantity { get; set; } = item.Suggested;
+        public decimal? Quantity { get; private set; } = item.Suggested;
 
-        /// <summary>The suggestion as it is now; a quantity the user did not change follows it.</summary>
+        private bool typed;
+
+        /// <summary>The user's quantity: it stays, also when it is what was or comes to be suggested.</summary>
+        public void Type(decimal? quantity) => (Quantity, typed) = (quantity, true);
+
+        /// <summary>The suggestion as it is now; a quantity the user did not type follows it.</summary>
         public void Take(ReplenishmentItem now)
         {
-            if (Quantity == Item.Suggested)
+            Item = now;
+            if (!typed)
             {
                 Quantity = now.Suggested;
             }
-
-            Item = now;
         }
     }
 
@@ -216,21 +244,23 @@ else if (!loading && error is null)
 
     private string? Text => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
+    private static string RowId(Row row) => $"ikmal-{row.Item.ProductId}";
+
     private static RenderFragment Product(Row row) =>
         @<span><b>@row.Item.Designation</b> @row.Item.BrandName <span class="mud-text-secondary doc-code">@row.Item.InternalCode</span></span>;
 
     private RenderFragment Quantity(Row row) =>
         @<div>
             <div class="d-flex align-center" style="gap: 8px">
-                <div class="flex-grow-1">
-                    <QuantityField AllowsFraction="row.Item.AllowsFraction" Quantity="row.Quantity" QuantityChanged="value => row.Quantity = value" Disabled="Held"
+                <div class="flex-grow-1 whole-number">
+                    <QuantityField AllowsFraction="row.Item.AllowsFraction" Quantity="row.Quantity" QuantityChanged="row.Type" Disabled="Held"
                                    Error="@(LineError(row, "quantity") ?? LineError(row, "unitId") ?? LineError(row, "productId"))" />
                 </div>
                 <span>@row.Item.BaseUnitName</span>
             </div>
             @if (row.Quantity > row.Item.Free)
             {
-                <MudText Typo="Typo.caption" Color="Color.Warning">Depoda boşta: @SearchNames.Number(row.Item.Free)</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Warning">Gönderende boşta: @SearchNames.Number(row.Item.Free)</MudText>
             }
         </div>;
 
@@ -304,7 +334,8 @@ else if (!loading && error is null)
     private async Task LoadAsync()
     {
         var mine = ++generation;
-        (rows, sent, failure, total, withoutStock, shown, dropped, stale, waiting) = ([], [], null, 0, 0, PageSize, 0, false, false);
+        (rows, sent, failure, total, withoutStock, shown, waiting) = ([], [], null, 0, 0, PageSize, false);
+        ClearNews();
         Unread.Forget(null);
         if (sourceId is not { } source || targetId is not { } target)
         {
@@ -343,7 +374,8 @@ else if (!loading && error is null)
             row.Take(item);
             return row;
         })];
-        dropped += known.Values.Count(r => r.Selected);
+        dropped.UnionWith(known.Values.Where(r => r.Selected).Select(r => r.Item.ProductId));
+        dropped.ExceptWith(list.Items.Select(i => i.ProductId));
         (total, withoutStock) = (list.Total, list.WithoutStock);
     }
 
@@ -391,6 +423,20 @@ else if (!loading && error is null)
         await LoadAsync();
     }
 
+    /// <summary>What was said of the last press is over: another press, or another list.</summary>
+    private void ClearNews()
+    {
+        (failureShown, readError, stale) = (false, null, false);
+        dropped.Clear();
+    }
+
+    /// <summary>The user has read it: the bar is small again, so it does not cover the list.</summary>
+    private void PutAway()
+    {
+        ClearNews();
+        lostSaid = null;
+    }
+
     /// <summary>
     /// Whether every chosen row is still suggested at least as much as the user saw (K8). If not, the new list is shown and
     /// nothing is sent. A list that cannot be read stops the sending too.
@@ -405,11 +451,10 @@ else if (!loading && error is null)
 
         if (!read.Succeeded)
         {
-            error = read.ErrorText;
+            readError = read.ErrorText;
             return false;
         }
 
-        error = null;
         var now = read.Value!.Items.ToDictionary(i => i.ProductId, i => i.Suggested);
         if (Selected.All(r => now.TryGetValue(r.Item.ProductId, out var suggested) && suggested >= r.Item.Suggested))
         {
@@ -433,7 +478,7 @@ else if (!loading && error is null)
         if (kept is null)
         {
             generation++; // A live read on its way would change the rows under the request.
-            (stale, dropped) = (false, 0);
+            ClearNews();
             if (!await StillSuggestedAsync())
             {
                 busy = false;
@@ -460,19 +505,26 @@ else if (!loading && error is null)
             return;
         }
 
-        failure = result;
+        (failure, failureShown) = (result, true);
         if (!result.NoAnswer)
         {
             kept = null;
-            ShowRefusedRows();
+            await ShowRefusedRowsAsync();
             await ReadWhatWaitedAsync();
         }
     }
 
-    /// <summary>A refused row may be further down than what is drawn: its message must be seen.</summary>
-    private void ShowRefusedRows()
+    /// <summary>A refused row may be further down than what is drawn or seen: they are drawn, and the first is brought into view.</summary>
+    private async Task ShowRefusedRowsAsync()
     {
-        var last = rows.FindLastIndex(r => lineFields.Any(field => LineError(r, field) is not null));
-        shown = Math.Max(shown, last + 1);
+        var refused = rows.Where(r => sent.IndexOf(r) is var line and >= 0 && OperationTexts.LineErrors(failure, line).Count > 0).ToList();
+        if (refused.Count == 0)
+        {
+            return;
+        }
+
+        shown = Math.Max(shown, rows.IndexOf(refused[^1]) + 1);
+        StateHasChanged();
+        await Scroll.ScrollIntoViewAsync("#" + RowId(refused[0]), ScrollBehavior.Smooth);
     }
 }

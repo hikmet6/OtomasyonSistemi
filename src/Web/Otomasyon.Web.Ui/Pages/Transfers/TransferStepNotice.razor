@@ -11,7 +11,7 @@
 }
 else
 {
-    <OperationErrorBand Failure="Failure" LineFields="LineFields" ShownElsewhere="ShownElsewhere" NumberLines="true" RowOf="RowOf" OnOverride="OnOverride" />
+    <OperationErrorBand Failure="Failure" LineFields="LineFields" ShownElsewhere="ShownElsewhere" NumberLines="true" RowOf="RowOf" LineName="LineName" OnOverride="OnOverride" />
 }
 
 @code {
@@ -33,6 +33,10 @@ else
 
     [Parameter]
     public Func<int, int>? RowOf { get; set; }
+
+    /// <summary>What a sent line is called instead of its number.</summary>
+    [Parameter]
+    public Func<int, string?>? LineName { get; set; }
 
     /// <summary>Sends the step again past the orders' allocation; without it the band only names the orders.</summary>
     [Parameter]

@@ -286,6 +286,29 @@ code {
     border-top: 1px solid var(--mud-palette-lines-default);
 }
 
+/* What a press came to, above the buttons of the bar (T2-07): a long message scrolls in its own box, so it neither pushes
+   the buttons out of a phone's screen nor covers the list. */
+.bar-said {
+    flex: 1 1 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+}
+
+.bar-said-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-height: 30vh;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+}
+
+/* A row brought into view stands in the part of the screen the bar and its message leave free, not behind them. */
+.clear-of-bar {
+    scroll-margin-bottom: 40vh;
+}
+
 .count-same td {
     color: var(--mud-palette-text-secondary);
 }
@@ -683,6 +706,11 @@ code {
     }
 }
 
+/* A number box in a table's cell: the columns beside it may not press it narrower than "12345,678". */
+.whole-number {
+    min-width: 136px;
+}
+
 /* A button or a cross that has no other class of its own is still wide and high enough for a finger. */
 .touch-target {
     min-height: 44px;
@@ -699,10 +727,13 @@ code {
 }
 
 /* Eight columns beside the open menu are wider than the screen of a small computer: the cells stand closer, and "Topla"
-   stays at the right edge when the table still has to scroll (browser check B-1). Bulunamayanlar has as many. */
+   stays at the right edge when the table still has to scroll (browser check B-1). Bulunamayanlar has as many. The cells of
+   a MudSimpleTable (İkmal Önerisi) have no class of their own. */
 @media (min-width: 600px) {
     .pick-lines .mud-table-cell,
-    .close-cells .mud-table-cell {
+    .close-cells .mud-table-cell,
+    .close-cells.mud-simple-table th,
+    .close-cells.mud-simple-table td {
         padding-left: 6px !important;
         padding-right: 6px !important;
         padding-inline-start: 6px !important;

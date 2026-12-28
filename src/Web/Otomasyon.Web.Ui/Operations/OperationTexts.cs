@@ -71,7 +71,7 @@ public static partial class OperationTexts
     /// </summary>
     public static IReadOnlyList<string> BandErrors(
         ApiResult result, IReadOnlyCollection<string>? shownElsewhere, IReadOnlyCollection<string>? lineFields, bool numberLines,
-        Func<int, int>? rowOf = null)
+        Func<int, int>? rowOf = null, Func<int, string?>? lineName = null)
     {
         if (result.Fields.Count == 0)
         {
@@ -86,7 +86,7 @@ public static partial class OperationTexts
                 var name = field.IndexOf('.', StringComparison.Ordinal) is var dot and >= 0 ? field[(dot + 1)..] : string.Empty;
                 if (lineFields?.Contains(name) != true)
                 {
-                    messages.AddRange(texts.Select(text => numberLines ? $"Satır {(rowOf?.Invoke(line) ?? line) + 1}: {text}" : text));
+                    messages.AddRange(texts.Select(text => numberLines ? $"{lineName?.Invoke(line) ?? $"Satır {(rowOf?.Invoke(line) ?? line) + 1}"}: {text}" : text));
                 }
             }
             else if (shownElsewhere?.Contains(field) != true)
