@@ -106,6 +106,45 @@ internal sealed partial class PickListService(
             return problem;
         }
 
+        var list = new PickList { Id = id, CompanyId = companyId, Code = string.Empty, BranchId = default, Note = note };
+        if (document.Kind != DocumentKind.Transfer)
+        {
+            return await OpenAsync(document, list, cancellationToken);
+        }
+
+        // What a transfer still wants changes with every return, so it is read under the transfer's lock, which the list is
+        // written under too. A number once drawn stays with the form when a deadlock starts it over.
+        for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
+        {
+            await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
+            {
+                try
+                {
+                    await TransferRules.LockPreparingAsync(db, document.Id, cancellationToken);
+                    var outcome = await OpenAsync(document, list, cancellationToken);
+                    if (outcome.Created)
+                    {
+                        await transaction.CommitAsync(cancellationToken);
+                    }
+
+                    return outcome;
+                }
+                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
+                {
+                    db.ChangeTracker.Clear();
+                }
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * attempt), cancellationToken);
+        }
+
+        return new OperationProblem(StatusCodes.Status409Conflict, StockPosting.BusyMessage);
+    }
+
+    /// <summary>Steps 2 to 5 of <see cref="OpenAsync(OpenPickListRequest, CancellationToken)"/> for a document that is there.</summary>
+    private async Task<PickOutcome<PickListDetail>> OpenAsync(DocumentRef document, PickList list, CancellationToken cancellationToken)
+    {
+        var (id, sourceId) = (list.Id, document.Id);
         var forTransfer = document.Kind == DocumentKind.Transfer;
         var field = forTransfer ? "transferId" : "orderId";
         var source = (await PickSources.ReadAsync(db, [document], cancellationToken))[document];
@@ -126,16 +165,9 @@ internal sealed partial class PickListService(
         }
 
         var planned = await PlanAsync(source, cancellationToken);
-        db.PickLists.Add(new PickList
-        {
-            Id = id,
-            CompanyId = companyId,
-            Code = await db.NextPickListCodeAsync(cancellationToken),
-            BranchId = source.BranchId,
-            SourceDocumentKind = source.Document.Kind,
-            SourceDocumentId = source.Document.Id,
-            Note = note,
-        });
+        list.Code = list.Code.Length > 0 ? list.Code : await db.NextPickListCodeAsync(cancellationToken);
+        (list.BranchId, list.SourceDocumentKind, list.SourceDocumentId) = (source.BranchId, source.Document.Kind, source.Document.Id);
+        db.PickLists.Add(list);
         db.PickListLines.AddRange(planned.Select((line, i) => new PickListLine
         {
             Id = Guid.CreateVersion7(),

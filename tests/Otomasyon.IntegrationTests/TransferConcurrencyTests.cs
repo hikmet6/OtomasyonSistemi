@@ -222,6 +222,68 @@ public sealed class TransferConcurrencyTests(OtomasyonApiFactory factory) : ICla
         }
     }
 
+    /// <summary>
+    /// A-8: a list is planned under the transfer's lock. Opened while goods go back to a shelf, it plans them as well or is
+    /// closed with their return; it never stays open planning too little.
+    /// </summary>
+    [Fact]
+    public async Task A_list_opened_while_picked_goods_go_back_plans_all_that_is_wanted()
+    {
+        var shared = await TransferRoute.CreateAsync(factory);
+        var opened = 0;
+        for (var round = 0; round < Rounds; round++)
+        {
+            var product = await shared.Source.BearingAsync();
+            await shared.Source.ReceiveAsync(product.Id, "A-01", 5);
+            var route = shared.For(await shared.OpenedAsync(new TransferProduct(product.Id, 5)));
+            await route.PickedAsync(product.Id, 4);
+            var admin = route.Source.Admin;
+            var form = new ReturnTransferRequest(StockOperationTestData.NewKey(), [new TransferReturnLine(product.Id, 4, route.Source.Bin("A-02").Id)]);
+
+            var responses = await StartLine.RunAsync(2, async i =>
+            {
+                await Task.Delay((round % 2 == i ? 1 : 0) * round, Ct);
+                return i == 0 ? await admin.ReturnTransferAsync(route.Document.Id, form) : await admin.OpenTransferListAsync(route.Document.Id);
+            });
+
+            Assert.Equal(2, await SucceededAsync(responses));
+            if ((await route.ReadAsync()).OpenPickList is { } open)
+            {
+                opened++;
+                Assert.Equal(5m, (await admin.PickListAsync(open.Id)).Lines.Sum(l => l.Planned));
+            }
+        }
+
+        Assert.InRange(opened, 1, Rounds);
+    }
+
+    [Fact]
+    public async Task A_list_waits_for_whoever_holds_the_transfer()
+    {
+        var shared = await TransferRoute.CreateAsync(factory);
+        var product = await shared.Source.BearingAsync();
+        await shared.Source.ReceiveAsync(product.Id, "A-01", 5);
+        var route = shared.For(await shared.OpenedAsync(new TransferProduct(product.Id, 5)));
+        var id = route.Document.Id;
+
+        var opening = await route.Source.InventoryAsync(async db =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+            // An update lock lets readers pass: only a list that asks for the lock itself waits here.
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM inventory.Transfers WITH (UPDLOCK, ROWLOCK) WHERE Id = {id}", Ct);
+            var open = route.Source.Admin.OpenTransferListAsync(id);
+            await Task.Delay(1000, Ct);
+            Assert.False(open.IsCompleted);
+            await db.Transfers.Where(t => t.Id == id).ExecuteUpdateAsync(set => set.SetProperty(t => t.Status, TransferStatus.OnTheWay), Ct);
+            await transaction.CommitAsync(Ct);
+            return open;
+        });
+
+        using var refused = await opening;
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Null((await route.ReadAsync()).OpenPickList);
+    }
+
     [Fact]
     public async Task A_return_sent_twice_at_once_is_one_return_and_both_are_answered()
     {
