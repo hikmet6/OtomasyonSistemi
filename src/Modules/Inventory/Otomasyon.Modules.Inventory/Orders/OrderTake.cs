@@ -55,7 +55,8 @@ internal static class OrderTake
             }
 
             var there = goods.GetValueOrDefault(productId);
-            var over = there.Delivered + there.Held + (delivers ? lines.Where(l => l.ProductId == productId).Sum(l => l.Quantity) : 0m) - wanted;
+            // What is to come from another location is not given from the shelf too (T2-08, K4).
+            var over = there.Delivered + there.Held + there.Coming + (delivers ? lines.Where(l => l.ProductId == productId).Sum(l => l.Quantity) : 0m) - wanted;
             if (over > 0)
             {
                 var asked = lines.Where(l => l.FromShelf && l.ProductId == productId).Sum(l => l.Quantity);

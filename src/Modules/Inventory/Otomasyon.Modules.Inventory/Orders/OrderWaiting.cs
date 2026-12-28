@@ -48,7 +48,7 @@ internal static class OrderWaiting
             .Select(r => (Row: r, Goods: goods.GetValueOrDefault((r.OrderId, r.ProductId))))
             .Select(r => new WaitingProduct(
                 r.Row.OrderId, r.Row.ProductId,
-                OrderRules.Waiting(r.Row.Quantity, r.Goods.Delivered, r.Goods.Held, r.Row.AllocatedQuantity),
+                OrderRules.Waiting(r.Row.Quantity, r.Goods.Delivered, r.Goods.Held, r.Row.AllocatedQuantity, r.Goods.Coming),
                 OrderRules.Free(r.Row.Stock, r.Row.Allocated)))
             .Where(w => w.Waiting > 0)];
     }

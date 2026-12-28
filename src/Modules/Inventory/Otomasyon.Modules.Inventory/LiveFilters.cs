@@ -64,6 +64,29 @@ internal static partial class LiveFilters
         });
 
     /// <summary>
+    /// Live signals of a transfer the order side opened or gave up (T2-08, K10), on top of <see cref="PublishesOrder"/>: the
+    /// transfer to both of its ends, and to the sender what changed there: its orders' allocation, Satılabilir and what is to
+    /// be picked.
+    /// </summary>
+    public static TBuilder PublishesFetch<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.AddEndpointFilter(async (context, next) =>
+        {
+            var result = await next(context);
+            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: OrderOperationResult { TransferId: { } id } written }
+                && written.Order.Fetches.FirstOrDefault(f => f.TransferId == id) is { } fetch)
+            {
+                Guid[] products = [.. fetch.Lines.Select(l => l.ProductId)];
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Transfers, products, [], [fetch.SourceBranchId, written.Order.Header.BranchId], id));
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Reservations, products, [], [fetch.SourceBranchId], written.Order.Header.Id));
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Stock, products, [], [fetch.SourceBranchId]));
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [fetch.SourceBranchId], id));
+            }
+
+            return result;
+        });
+
+    /// <summary>
     /// Live signals of the pick list endpoints (T2-04, K23): the list, and after a picking its order too, whose goods and
     /// allocation it changed. A transfer (T2-06) hears of every write, at both ends: its page offers a list, or names the open
     /// one. The engine sent Stock with the movement.

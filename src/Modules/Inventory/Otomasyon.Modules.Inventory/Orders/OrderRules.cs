@@ -6,7 +6,7 @@ namespace Otomasyon.Modules.Inventory.Orders;
 /// <summary>
 /// The arithmetic of customer orders and their allocation (T2-03), without a database. Per product and location,
 /// Satılabilir = Raf + Gelenler - allocated, and allocated never exceeds Raf + Gelenler. Per line, what waits is what is
-/// wanted less what is delivered, held (Ayrılanlar and Gidecekler) and allocated.
+/// wanted less what is delivered, held (Ayrılanlar and Gidecekler), allocated and to come from another location (Bağlı, T2-08).
 /// </summary>
 internal static class OrderRules
 {
@@ -20,15 +20,16 @@ internal static class OrderRules
     public static decimal Free(decimal stock, decimal allocated) => AvailableStock.Of(stock, allocated);
 
     /// <summary>What an order line still waits for; a line of a reservation has no quantity and never waits.</summary>
-    public static decimal Waiting(decimal? quantity, decimal delivered, decimal held, decimal allocated) =>
-        quantity is { } wanted ? Math.Max(0m, wanted - delivered - held - allocated) : 0m;
+    public static decimal Waiting(decimal? quantity, decimal delivered, decimal held, decimal allocated, decimal coming = 0m) =>
+        quantity is { } wanted ? Math.Max(0m, wanted - delivered - held - allocated - coming) : 0m;
 
     /// <summary>
     /// What an order may still take of a product, from a shelf or into its areas (T2-04, K7, K17): what it wants less what it
-    /// got and holds. A reservation takes nothing this way, nor does a cancelled order.
+    /// got and holds and what is <paramref name="coming"/> for it: that is not taken from the shelf a second time (T2-08, K4). A
+    /// reservation takes nothing this way, nor does a cancelled order.
     /// </summary>
-    public static decimal Takeable(decimal? quantity, decimal delivered, decimal held, bool cancelled) =>
-        quantity is { } wanted && !cancelled ? Math.Max(0m, wanted - delivered - held) : 0m;
+    public static decimal Takeable(decimal? quantity, decimal delivered, decimal held, bool cancelled, decimal coming = 0m) =>
+        quantity is { } wanted && !cancelled ? Math.Max(0m, wanted - delivered - held - coming) : 0m;
 
     /// <summary>
     /// Whether goods a reversal of <paramref name="undone"/> puts into <paramref name="to"/> are the order's again though no
@@ -44,10 +45,11 @@ internal static class OrderRules
     /// A line's allocation after a posting under its order (K10.1): goods the order had set aside that went back to a shelf
     /// (<paramref name="returned"/>) are allocated to it again; goods it took from a shelf or Gelenler
     /// (<paramref name="taken"/>) use its allocation up, so they do not lower Satılabilir twice; and it never holds more
-    /// than is still wanted.
+    /// than is still wanted and not <paramref name="coming"/> from elsewhere.
     /// </summary>
-    public static decimal Settle(decimal allocated, decimal returned, decimal taken, decimal quantity, decimal delivered, decimal held, bool cancelled) =>
-        cancelled ? 0m : Math.Min(Math.Max(0m, allocated + returned - taken), Math.Max(0m, quantity - delivered - held));
+    public static decimal Settle(
+        decimal allocated, decimal returned, decimal taken, decimal quantity, decimal delivered, decimal held, bool cancelled, decimal coming = 0m) =>
+        cancelled ? 0m : Math.Min(Math.Max(0m, allocated + returned - taken), Math.Max(0m, quantity - delivered - held - coming));
 
     /// <summary>Null for no date or one from today to a year ahead.</summary>
     public static string? CheckDeliveryDate(DateOnly? delivery, DateOnly today) =>

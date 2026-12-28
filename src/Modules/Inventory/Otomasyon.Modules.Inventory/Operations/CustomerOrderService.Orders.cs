@@ -95,8 +95,7 @@ internal sealed partial class CustomerOrderService
         string? code = null;
         var form = new OrderForm(user.UserId ?? Guid.Empty, clock.GetUtcNow(), request.IdempotencyKey!, hash);
         var refused = await WriteAsync(
-            request.BranchId,
-            _ => Task.FromResult<IEnumerable<Guid>>(wanted!.Select(w => w.Product.Id)),
+            _ => Task.FromResult(wanted!.Select(w => (request.BranchId, w.Product.Id))),
             async (_, ct) =>
             {
                 var order = new CustomerOrder
@@ -547,40 +546,61 @@ internal sealed partial class CustomerOrderService
     /// </summary>
     private Task<OperationProblem?> WriteAsync(
         CustomerOrder order, OrderForm form, byte[] version, IEnumerable<Guid> more, Func<OrderWork, OperationProblem?> change, CancellationToken cancellationToken) =>
+        WriteAsync(order, form, version, more, null, null, (work, _) => Task.FromResult(change(work)), null, cancellationToken);
+
+    /// <summary>
+    /// The same with what a transfer of the order adds (T2-08, K6): the products at its sender (<paramref name="elsewhere"/>),
+    /// locked together with the order's; <paramref name="before"/> the order's header is locked, where the transfer's comes;
+    /// and what is written <paramref name="after"/> the order.
+    /// </summary>
+    private Task<OperationProblem?> WriteAsync(
+        CustomerOrder order, OrderForm form, byte[] version, IEnumerable<Guid> more, IReadOnlyCollection<(Guid BranchId, Guid ProductId)>? elsewhere,
+        Func<CancellationToken, Task<OperationProblem?>>? before, Func<OrderWork, CancellationToken, Task<OperationProblem?>> change,
+        Func<CancellationToken, Task>? after, CancellationToken cancellationToken) =>
         WriteAsync(
-            order.BranchId,
-            async ct => (await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id).Select(l => l.ProductId).ToListAsync(ct)).Union(more),
+            async ct => (await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id).Select(l => l.ProductId).ToListAsync(ct))
+                .Union(more).Select(id => (order.BranchId, id)).Concat(elsewhere ?? []),
             async (locked, ct) =>
             {
+                if (before is not null && await before(ct) is { } wrong)
+                {
+                    return wrong;
+                }
+
                 if (await AllocationStore.LockOrderAsync(db, order.Id, ct) is not { } current || !current.RowVersion.AsSpan().SequenceEqual(version))
                 {
                     return Changed();
                 }
 
                 var work = await OrderWork.LoadAsync(db, current, form, more, isNew: false, ct);
-                if (work.Lines.Keys.Any(id => !locked.Contains(id)))
+                if (work.Lines.Keys.Any(id => !locked.Contains((order.BranchId, id))))
                 {
                     throw new OrderMoved();
                 }
 
-                if (change(work) is { } refused)
+                if (await change(work, ct) is { } refused)
                 {
                     return refused;
                 }
 
                 await work.SaveAsync(settle: true, ct);
+                if (after is not null)
+                {
+                    await after(ct);
+                }
+
                 return null;
             },
             cancellationToken);
 
     /// <summary>
     /// One transaction of an order operation without a movement, in the lock order of every posting (K9): the allocation
-    /// rows of <paramref name="products"/>, then whatever <paramref name="write"/> locks. A deadlock or an order that moved
+    /// <paramref name="rows"/>, then whatever <paramref name="write"/> locks. A deadlock or an order that moved
     /// meanwhile starts it over, with the posting engine's limit.
     /// </summary>
     private async Task<OperationProblem?> WriteAsync(
-        Guid branchId, Func<CancellationToken, Task<IEnumerable<Guid>>> products,
-        Func<HashSet<Guid>, CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
+        Func<CancellationToken, Task<IEnumerable<(Guid BranchId, Guid ProductId)>>> rows,
+        Func<HashSet<(Guid BranchId, Guid ProductId)>, CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
     {
         for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
         {
@@ -589,8 +609,8 @@ internal sealed partial class CustomerOrderService
             {
                 try
                 {
-                    var locked = await AllocationStore.LockAsync(db, branchId, await products(cancellationToken), cancellationToken);
-                    if (await write([.. locked.Keys], cancellationToken) is { } refused)
+                    var locked = await AllocationStore.LockAsync(db, await rows(cancellationToken), cancellationToken);
+                    if (await write(locked, cancellationToken) is { } refused)
                     {
                         db.ChangeTracker.Clear();
                         return refused;
@@ -604,7 +624,8 @@ internal sealed partial class CustomerOrderService
                 {
                 }
                 catch (DbUpdateException exception) when (
-                    ApiProblems.IsUniqueViolation(exception, OrderModel.EventKeyIndex) || ApiProblems.IsUniqueViolation(exception, OrderModel.PrimaryKey))
+                    ApiProblems.IsUniqueViolation(exception, OrderModel.EventKeyIndex) || ApiProblems.IsUniqueViolation(exception, OrderModel.PrimaryKey)
+                    || ApiProblems.IsUniqueViolation(exception, TransferModel.PrimaryKey))
                 {
                     // The same form, sent twice at once: the other one won.
                     db.ChangeTracker.Clear();

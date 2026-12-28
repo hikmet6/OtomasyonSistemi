@@ -225,7 +225,8 @@ internal sealed partial class CustomerOrderService
                     {
                         Quantity = row?.Quantity ?? 0m,
                         Allocated = row?.AllocatedQuantity ?? 0m,
-                        Waiting = order.CancelledAt is null ? OrderRules.Waiting(row?.Quantity, there.Delivered, there.Held, row?.AllocatedQuantity ?? 0m) : 0m,
+                        Coming = there.Coming,
+                        Waiting = order.CancelledAt is null ? OrderRules.Waiting(row?.Quantity, there.Delivered, there.Held, row?.AllocatedQuantity ?? 0m, there.Coming) : 0m,
                         Free = OrderRules.Free(stock[productId], allocated[productId]),
                     };
                 }
@@ -258,6 +259,7 @@ internal sealed partial class CustomerOrderService
             })],
             DeliveryNotes = await notes.OfOrderAsync(order.Id, cancellationToken),
             OpenPickList = isOrder ? await pickLists.OpenForScreenAsync(order.Document, cancellationToken) : null,
+            Fetches = isOrder ? await FetchesAsync(order.Id, cancellationToken) : [],
         };
     }
 

@@ -33,6 +33,9 @@ internal static class CustomerOrderEndpoints
         api.MapPost("/orders/{id:guid}/cancel", CancelAsync)
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsCancel))
             .PublishesOrder(closesPickList: true);
+        // "Depodan getir" and "İsteği geri çek" (T2-08, K9): no transfer permission is asked for; the service asks for the locations.
+        api.MapPost("/orders/{id:guid}/fetches", FetchAsync).RequireAuthorization(create).PublishesOrder().PublishesFetch();
+        api.MapPost("/orders/{id:guid}/fetches/{transferId:guid}/withdraw", WithdrawFetchAsync).RequireAuthorization(create).PublishesOrder().PublishesFetch();
         api.MapGet("/orders", ListAsync).RequireAuthorization(view);
         api.MapGet("/orders/outgoing", OutgoingAsync).RequireAuthorization(view);
         api.MapGet("/orders/summary", SummaryAsync).RequireAuthorization(view);
@@ -85,6 +88,14 @@ internal static class CustomerOrderEndpoints
     private static async Task<IResult> CancelAsync(
         Guid id, CancelOrderRequest request, CustomerOrderService orders, CancellationToken cancellationToken) =>
         (await orders.CancelAsync(id, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> FetchAsync(
+        Guid id, FetchOrderRequest request, CustomerOrderService orders, CancellationToken cancellationToken) =>
+        (await orders.FetchAsync(id, request, cancellationToken)).ToHttp();
+
+    private static async Task<IResult> WithdrawFetchAsync(
+        Guid id, Guid transferId, WithdrawFetchRequest request, CustomerOrderService orders, CancellationToken cancellationToken) =>
+        (await orders.WithdrawFetchAsync(id, transferId, request, cancellationToken)).ToHttp();
 
     private static async Task<IResult> ListAsync(
         Guid? branchId, Guid? partyId, CustomerOrderType? type, string? state, string? q, int? skip, int? take, CustomerOrderService orders,

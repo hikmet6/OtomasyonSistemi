@@ -1,0 +1,185 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Orders;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
+using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Inventory.Transfers;
+
+namespace Otomasyon.Modules.Inventory.Operations;
+
+/// <summary>
+/// "Depodan getir" and "İsteği geri çek" (T2-08): goods an order waits for are asked from another location by a transfer bound
+/// to the order, which has all of them allocated there from the start.
+/// </summary>
+internal sealed partial class CustomerOrderService
+{
+    public const string FetchFromHereMessage = "Mal siparişin lokasyonundan başka bir lokasyondan istenir.";
+
+    public const string NoViewAtSourceMessage = "Gönderen lokasyona erişiminiz yok.";
+
+    public const string AlreadyPickedMessage = "Depo topladı; rafa geri almayı depo yapar.";
+
+    /// <summary>The reason a transfer given up from the order's side is cancelled with.</summary>
+    public const string WithdrawnReason = "Sipariş isteği geri çekti";
+
+    /// <summary>
+    /// Asks another location for goods the order waits for, at most what waits (K9): in one transaction the transfer is opened
+    /// and all of it allocated at the sender, or nothing is written (K2). The caller works at the order's location and sees
+    /// the sender; the requests of other transfers are not taken off what is free there, they hold nothing.
+    /// </summary>
+    public async Task<OrderOutcome> FetchAsync(Guid id, FetchOrderRequest request, CancellationToken cancellationToken)
+    {
+        string? code = null;
+        var transferId = TransferRules.FetchIdFor(await company.GetCompanyIdAsync(cancellationToken), request.IdempotencyKey ?? string.Empty);
+        IEnumerable<object?> body = [request.SourceBranchId, .. (request.Lines ?? []).SelectMany(l => l is null ? new object?[] { null } : [l.ProductId, l.Quantity])];
+        var outcome = await ChangeAsync(id, "fetch", request.IdempotencyKey, request.Version, body, ordersOnly: true, async (order, form) =>
+        {
+            if (await CheckSourceAsync(request.SourceBranchId, order.BranchId, cancellationToken) is { } wrongSource)
+            {
+                return wrongSource;
+            }
+
+            var (wanted, problem) = await ResolveQuantitiesAsync(request.Lines, cancellationToken);
+            if (problem is not null)
+            {
+                return problem;
+            }
+
+            if (wanted!.Find(w => w.Quantity == 0) is { } nothing)
+            {
+                return OperationProblem.Invalid($"lines[{nothing.Index}].quantity", StockQuantityRules.Check(0m)!);
+            }
+
+            var products = wanted.Select(w => w.Product.Id).ToList();
+            return await WriteAsync(
+                order, form, request.Version!, [], [.. products.Select(p => (request.SourceBranchId, p))], before: null,
+                async (work, ct) =>
+                {
+                    var stock = await AllocationStore.StockAsync(db, request.SourceBranchId, products, ct);
+                    var allocated = await AllocationStore.ReadAsync(db, request.SourceBranchId, products, ct);
+                    foreach (var (index, product, quantity) in wanted)
+                    {
+                        if (work.Lines.GetValueOrDefault(product.Id) is not { Quantity: > 0 })
+                        {
+                            return OperationProblem.Invalid($"lines[{index}].productId", NotInOrderMessage);
+                        }
+
+                        if (work.Waiting(product.Id) is var waiting && quantity > waiting)
+                        {
+                            return TooMuch(index, $"Sipariş bu üründen {Amount(waiting)} bekliyor; fazlası istenmez.", waiting);
+                        }
+
+                        if (OrderRules.Free(stock[product.Id], allocated[product.Id]) is var free && quantity > free)
+                        {
+                            return TooMuch(index, $"Gönderen lokasyonda satılabilir {Amount(Math.Max(0m, free))} var.", Math.Max(0m, free));
+                        }
+                    }
+
+                    // Drawn when nothing can refuse the transfer any more, and once however often the attempt starts over.
+                    code ??= await db.NextTransferCodeAsync(ct);
+                    TransferService.AddBound(db, transferId, work.Order, code, request.SourceBranchId, [.. wanted.Select(w => (w.Product.Id, w.Quantity))]);
+                    foreach (var line in wanted)
+                    {
+                        work.Record(OrderEventKind.Requested, line.Product.Id, quantity: line.Quantity, note: code);
+                    }
+
+                    return null;
+                },
+                after: async ct =>
+                {
+                    foreach (var line in wanted.OrderBy(w => w.Product.Id))
+                    {
+                        await AllocationStore.AddAsync(db, request.SourceBranchId, line.Product.Id, line.Quantity, ct);
+                    }
+                },
+                cancellationToken);
+        }, cancellationToken);
+        return Of(outcome, transferId);
+
+        static OperationProblem TooMuch(int index, string message, decimal available) =>
+            new(StatusCodes.Status400BadRequest, message, $"lines[{index}].quantity", available);
+    }
+
+    /// <summary>
+    /// Gives a request up while nothing of it is picked (K7): the transfer is cancelled, its open pick list closes with it, and
+    /// what it had allocated is free at the sender and waits on the order again. No stock moves.
+    /// </summary>
+    public async Task<OrderOutcome> WithdrawFetchAsync(Guid id, Guid transferId, WithdrawFetchRequest request, CancellationToken cancellationToken)
+    {
+        var outcome = await ChangeAsync(id, "withdraw", request.IdempotencyKey, request.Version, [transferId], ordersOnly: true, async (order, form) =>
+        {
+            // A transfer's order, sender and products never change, so they are read before the locks.
+            var transfer = await db.Transfers.AsNoTracking().SingleOrDefaultAsync(t => t.Id == transferId && t.OrderId == order.Id, cancellationToken);
+            if (transfer is null)
+            {
+                return new OperationProblem(StatusCodes.Status404NotFound, TransferService.NotFoundMessage);
+            }
+
+            var products = await db.TransferLines.Where(l => l.TransferId == transferId).Select(l => l.ProductId).ToListAsync(cancellationToken);
+            var source = new DocumentRef(DocumentKind.Transfer, transferId);
+            List<(Guid ProductId, decimal Quantity)> freed = [];
+            return await WriteAsync(
+                order, form, request.Version!, [], [.. products.Select(p => (transfer.SourceBranchId, p))],
+                before: ct => TransferService.CancelPreparingAsync(db, transferId, form.UserId, WithdrawnReason, form.At, AlreadyPickedMessage, ct),
+                async (work, ct) =>
+                {
+                    freed = await TransferService.ReleaseAsync(db, transferId, ct);
+                    var note = $"{transfer.Code} · Geri çekildi";
+                    foreach (var (productId, quantity) in freed)
+                    {
+                        work.Record(OrderEventKind.RequestReleased, productId, quantity: quantity, note: note);
+                    }
+
+                    // A count may have taken all it had: the form's key is kept with an entry all the same.
+                    if (freed.Count == 0)
+                    {
+                        work.Record(OrderEventKind.RequestReleased, products[0], quantity: 0m, note: note);
+                    }
+
+                    return null;
+                },
+                after: async ct =>
+                {
+                    await PickSources.CloseListsAsync(db, source, form.At, ct);
+                    foreach (var (productId, quantity) in freed.OrderBy(f => f.ProductId))
+                    {
+                        await AllocationStore.AddAsync(db, transfer.SourceBranchId, productId, -quantity, ct);
+                    }
+                },
+                cancellationToken);
+        }, cancellationToken);
+        return Of(outcome, transferId);
+    }
+
+    private static OrderOutcome Of(OrderOutcome outcome, Guid transferId) =>
+        outcome.Result is { } result ? outcome with { Result = result with { TransferId = transferId } } : outcome;
+
+    private async Task<OperationProblem?> CheckSourceAsync(Guid sourceBranchId, Guid branchId, CancellationToken cancellationToken) =>
+        sourceBranchId == Guid.Empty ? OperationProblem.Invalid("sourceBranchId", "Gönderen lokasyonu seçin.")
+        : sourceBranchId == branchId ? OperationProblem.Invalid("sourceBranchId", FetchFromHereMessage)
+        : await branches.FindAsync(sourceBranchId, cancellationToken) is null ? OperationProblem.Invalid("sourceBranchId", "Lokasyon bulunamadı.")
+        : !await access.CanViewAsync(sourceBranchId, cancellationToken) ? new OperationProblem(StatusCodes.Status403Forbidden, NoViewAtSourceMessage)
+        : null;
+
+    /// <summary>The transfers bound to the order, the newest first, with what each is still to bring.</summary>
+    private async Task<List<OrderFetch>> FetchesAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        var transfers = await db.Transfers.AsNoTracking().Where(t => t.OrderId == orderId)
+            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Code).ToListAsync(cancellationToken);
+        if (transfers.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = transfers.Select(t => t.Id).ToList();
+        var lines = (await db.TransferLines.AsNoTracking().Where(l => ids.Contains(l.TransferId)).OrderBy(l => l.LineNo).ToListAsync(cancellationToken))
+            .ToLookup(l => l.TransferId);
+        var coming = (await OrderGoods.ComingAsync(db, [orderId], cancellationToken)).ToLookup(c => (c.TransferId, c.ProductId), c => c.Quantity);
+        var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
+        return [.. transfers.Select(t => new OrderFetch(
+            t.Id, t.Code, t.SourceBranchId, codes.GetValueOrDefault(t.SourceBranchId) ?? string.Empty, t.Status, t.CreatedAt,
+            [.. lines[t.Id].Select(l => new OrderFetchLine(l.ProductId, l.Quantity, coming[(t.Id, l.ProductId)].Sum()))]))];
+    }
+}

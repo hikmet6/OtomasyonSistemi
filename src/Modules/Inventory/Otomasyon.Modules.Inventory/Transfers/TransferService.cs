@@ -61,6 +61,8 @@ internal sealed partial class TransferService(
 
     public const string LeftMessage = "Yola çıkmış transfer iptal edilmez.";
 
+    public const string BoundMessage = "Bu transfer bir müşteri siparişinin malını getiriyor; sipariş sayfasından geri çekilir.";
+
     public const string ReturnFirstMessage = "Bu transferin malı Gidecekler'de; önce rafa geri alın.";
 
     public const string NotPreparingMessage = "Transfer artık hazırlanmıyor; malı rafa geri alınmaz.";
@@ -167,6 +169,12 @@ internal sealed partial class TransferService(
             return problem;
         }
 
+        // What a bound transfer has allocated would be left behind (T2-08, K2): only its order gives it up.
+        if (transfer!.OrderId is not null)
+        {
+            return Conflict(BoundMessage);
+        }
+
         var reason = request.Reason?.Trim();
         if (string.IsNullOrEmpty(reason))
         {
@@ -181,18 +189,7 @@ internal sealed partial class TransferService(
         var refused = await WriteAsync(async ct =>
         {
             var now = clock.GetUtcNow();
-            var cancelled = await db.Transfers
-                .Where(t => t.Id == id && t.Status == TransferStatus.Preparing)
-                .ExecuteUpdateAsync(
-                    set => set
-                        .SetProperty(t => t.Status, TransferStatus.Cancelled)
-                        .SetProperty(t => t.CancelledAt, now)
-                        .SetProperty(t => t.CancelledBy, user.UserId)
-                        .SetProperty(t => t.CancelReason, reason)
-                        .SetProperty(t => t.UpdatedAt, now)
-                        .SetProperty(t => t.UpdatedBy, user.UserId),
-                    ct);
-            if (cancelled == 0)
+            if (await SetCancelledAsync(db, id, user.UserId, reason, now, ct) == 0)
             {
                 var stands = await db.Transfers.AsNoTracking().SingleAsync(t => t.Id == id, ct);
                 return stands.Status != TransferStatus.Cancelled ? Conflict(LeftMessage)

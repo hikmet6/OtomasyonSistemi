@@ -59,6 +59,18 @@ public sealed class OrderRulesTests
     public void An_order_still_takes_what_it_wants_less_what_it_got_and_holds(int quantity, int delivered, int held, int takeable) =>
         Assert.Equal(takeable, OrderRules.Takeable(quantity, delivered, held, cancelled: false));
 
+    /// <summary>T2-08, K4: what a bound transfer brings does not wait, is not taken from the shelf and leaves no room for an allocation.</summary>
+    [Theory]
+    [InlineData(8, 1, 2, 3, 2)]
+    [InlineData(8, 0, 0, 8, 0)]
+    [InlineData(5, 0, 2, 4, 0)] // Lowered since: never below zero.
+    public void What_comes_from_another_location_is_not_asked_for_here_too(int quantity, int delivered, int held, int coming, int left)
+    {
+        Assert.Equal(left, OrderRules.Waiting(quantity, delivered, held, 0, coming));
+        Assert.Equal(left, OrderRules.Takeable(quantity, delivered, held, cancelled: false, coming));
+        Assert.Equal(left, OrderRules.Settle(quantity, 0, 0, quantity, delivered, held, cancelled: false, coming));
+    }
+
     [Fact]
     public void A_reservation_or_a_cancelled_order_takes_nothing_more()
     {
@@ -152,7 +164,7 @@ public sealed class OrderRulesTests
         Assert.Equal((1, 2), ((int)OrderPriority.Normal, (int)OrderPriority.Urgent));
         Assert.Equal(
             [("Created", 1), ("LinesAdded", 2), ("QuantityChanged", 3), ("Allocated", 4), ("AllocationReleased", 5), ("AllocationTrimmed", 6),
-                ("Converted", 7), ("Cancelled", 8), ("HeaderChanged", 9), ("Reopened", 10)],
+                ("Converted", 7), ("Cancelled", 8), ("HeaderChanged", 9), ("Reopened", 10), ("Requested", 11), ("Arrived", 12), ("RequestReleased", 13)],
             Enum.GetValues<OrderEventKind>().Select(k => (k.ToString(), (int)k)));
     }
 }

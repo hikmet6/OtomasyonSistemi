@@ -148,7 +148,7 @@ internal static class PickSources
                 lines[order.Id].ToDictionary(l => l.ProductId, l =>
                 {
                     var there = goods.GetValueOrDefault((order.Id, l.ProductId));
-                    return OrderRules.Takeable(l.Quantity, there.Delivered, there.Held, !open);
+                    return OrderRules.Takeable(l.Quantity, there.Delivered, there.Held, !open, there.Coming);
                 }));
         })];
     }

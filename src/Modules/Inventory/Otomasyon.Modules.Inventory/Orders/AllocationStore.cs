@@ -8,18 +8,41 @@ using Otomasyon.Modules.Inventory.Persistence;
 namespace Otomasyon.Modules.Inventory.Orders;
 
 /// <summary>
-/// The allocation rows of products at a location, for the posting engine and the order operations alike (T2-03, K9). The
-/// one lock order everywhere is: these rows in product order, then shelves, batches, balances, the order's header and
-/// lines, the movement. Whoever may lower Raf + Gelenler or changes an allocation holds the row first, so under the lock
-/// the stock and the allocation read here can only be changed by this transaction (others may still add stock).
+/// The allocation rows of products at a location, for the posting engine and the order operations alike (T2-03, K9). Whoever
+/// may lower Raf + Gelenler or changes an allocation holds the row first, so under the lock the stock and the allocation read
+/// here can only be changed by this transaction (others may still add stock).
+/// <para>
+/// The one lock order everywhere (T2-03, K9; T2-08, K6), each step only after the ones before it:
+/// (1) these rows, all of them at once, by location and then by product; (2) shelves; (3) batches; (4) balances;
+/// (5) the header of a transfer and its lines; (6) the header of an order and its lines, several in id order;
+/// (7) the pick list; (8) the movement. An operation that needs only some of them skips the others and never goes back.
+/// A row that a transaction itself opened (a new transfer) is no lock anybody can wait for in the wrong order.
+/// </para>
 /// </summary>
 internal static class AllocationStore
 {
     private const int ChunkSize = 200;
 
     /// <summary>
+    /// Locks rows of several locations at once (T2-08, K6), location by location in id order, whichever is the order's and
+    /// whichever the sender's.
+    /// </summary>
+    public static async Task<HashSet<(Guid BranchId, Guid ProductId)>> LockAsync(
+        InventoryDbContext db, IEnumerable<(Guid BranchId, Guid ProductId)> rows, CancellationToken cancellationToken)
+    {
+        var wanted = rows.ToHashSet();
+        foreach (var branch in wanted.GroupBy(r => r.BranchId).OrderBy(g => g.Key))
+        {
+            await LockAsync(db, branch.Key, branch.Select(r => r.ProductId), cancellationToken);
+        }
+
+        return wanted;
+    }
+
+    /// <summary>
     /// Locks the rows until the transaction ends, opening missing ones at zero, and returns what is allocated of each product.
-    /// Two transactions opening the same row: the second waits for the first and then finds it.
+    /// Two transactions opening the same row: the second waits for the first and then finds it. For one location only: a
+    /// transaction that needs two takes them together.
     /// </summary>
     public static async Task<Dictionary<Guid, decimal>> LockAsync(
         InventoryDbContext db, Guid branchId, IEnumerable<Guid> productIds, CancellationToken cancellationToken)

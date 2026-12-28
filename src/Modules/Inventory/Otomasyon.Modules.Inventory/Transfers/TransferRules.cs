@@ -18,6 +18,9 @@ internal static class TransferRules
     /// </summary>
     public static Guid IdFor(Guid companyId, string key) => Hashed($"transfer:{companyId:D}:{key}");
 
+    /// <summary>The id of the transfer "Depodan getir" opens for an order, made from the form's key in the same way (T2-08, K6).</summary>
+    public static Guid FetchIdFor(Guid companyId, string key) => Hashed($"transfer-order:{companyId:D}:{key}");
+
     /// <summary>The id of a report of surplus goods, made from its form's key in the same way.</summary>
     public static Guid SurplusIdFor(Guid companyId, string key) => Hashed($"transfer-surplus:{companyId:D}:{key}");
 

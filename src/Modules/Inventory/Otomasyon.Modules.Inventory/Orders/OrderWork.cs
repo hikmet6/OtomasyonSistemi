@@ -76,10 +76,13 @@ internal sealed class OrderWork
         return there.Delivered + there.Held;
     }
 
-    public decimal Waiting(Guid productId) =>
-        lines.GetValueOrDefault(productId) is { } line
-            ? OrderRules.Waiting(line.Quantity, goods.GetValueOrDefault(productId).Delivered, goods.GetValueOrDefault(productId).Held, line.AllocatedQuantity)
+    public decimal Waiting(Guid productId)
+    {
+        var there = goods.GetValueOrDefault(productId);
+        return lines.GetValueOrDefault(productId) is { } line
+            ? OrderRules.Waiting(line.Quantity, there.Delivered, there.Held, line.AllocatedQuantity, there.Coming)
             : 0m;
+    }
 
     /// <summary>The product's line, opened when there is none.</summary>
     public CustomerOrderLine LineOf(Guid productId)

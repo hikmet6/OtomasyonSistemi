@@ -140,8 +140,9 @@ internal static class OrderTestData
         world.InventoryAsync(db => db.OrderEvents.AsNoTracking().Where(e => e.OrderId == id).OrderBy(e => e.CreatedAt).ThenBy(e => e.Id).ToListAsync(Ct));
 
     /// <summary>
-    /// The invariants of every commit (K4, K7) for the products at the world's location: the total is the sum of the lines,
-    /// it is no more than Raf + Gelenler, and no balance is below zero. Returns Satılabilir of each product.
+    /// The invariants of every commit (K4, K7; T2-08, K2) for the products at the world's location: the total is what order
+    /// lines have there and what bound transfers being prepared there have, it is no more than Raf + Gelenler, no other
+    /// transfer has any, and no balance is below zero. Returns Satılabilir of each product.
     /// </summary>
     public static async Task<decimal[]> AssertAllocationsAsync(this StockWorld world, params Guid[] productIds)
     {
@@ -149,12 +150,15 @@ internal static class OrderTestData
         for (var i = 0; i < productIds.Length; i++)
         {
             var id = productIds[i];
-            var (total, lines, quants) = await world.InventoryAsync(async db => (
+            var (total, lines, transfers, quants) = await world.InventoryAsync(async db => (
                 await db.ProductAllocations.Where(a => a.ProductId == id && a.BranchId == world.Branch.Id).Select(a => a.Quantity).SingleOrDefaultAsync(Ct),
                 await (from l in db.OrderLines join o in db.CustomerOrders on l.OrderId equals o.Id where l.ProductId == id && o.BranchId == world.Branch.Id select l.AllocatedQuantity).SumAsync(Ct),
+                await (from l in db.TransferLines join t in db.Transfers on l.TransferId equals t.Id where l.ProductId == id && t.SourceBranchId == world.Branch.Id
+                       select new { l.AllocatedQuantity, IsBound = t.OrderId != null, t.Status }).ToListAsync(Ct),
                 await db.StockQuants.AsNoTracking().Where(q => q.ProductId == id && q.BranchId == world.Branch.Id).ToListAsync(Ct)));
             var stock = quants.Where(q => q.BinKind is BinKind.Shelf or BinKind.Incoming).Sum(q => q.Quantity);
-            Assert.Equal(lines, total);
+            Assert.All(transfers.Where(t => !t.IsBound || t.Status != TransferStatus.Preparing), t => Assert.Equal(0, t.AllocatedQuantity));
+            Assert.Equal(lines + transfers.Sum(t => t.AllocatedQuantity), total);
             Assert.True(total <= stock, $"{total} allocated of {stock}");
             Assert.All(quants, q => Assert.True(q.Quantity >= 0));
             await world.AssertLedgerMatchesBalancesAsync(id);

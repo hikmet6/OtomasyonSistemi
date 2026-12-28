@@ -259,6 +259,12 @@ public sealed record OrderLine(
     /// <summary>What is set aside for it of the goods on shelves and in Gelenler (Tahsisli).</summary>
     public decimal Allocated { get; init; }
 
+    /// <summary>
+    /// What transfers from other locations are to bring for it (Bağlı, T2-08): set aside or picked there, or on the way. It does
+    /// not wait and is not taken from this location's shelves too.
+    /// </summary>
+    public decimal Coming { get; init; }
+
     /// <summary>What it still wants and nobody has set aside (Bekleyen).</summary>
     public decimal Waiting { get; init; }
 
@@ -291,6 +297,9 @@ public sealed record OrderDetail(OrderListItem Header, IReadOnlyList<OrderLine> 
 
     /// <summary>The open pick list of the order (T2-04); null when it has none, and for a user who may not see pick lists.</summary>
     public OpenPickList? OpenPickList { get; init; }
+
+    /// <summary>The transfers that fetch or fetched goods for the order (T2-08), the newest first.</summary>
+    public IReadOnlyList<OrderFetch> Fetches { get; init; } = [];
 }
 
 /// <summary>
@@ -308,6 +317,9 @@ public sealed record OrderSummary(int Open, int Expired, int DeliveryOverdue = 0
 public sealed record OrderOperationResult(OrderDetail Order, StockOperationResult? Operation)
 {
     public bool Replayed { get; init; }
+
+    /// <summary>The transfer "Depodan getir" opened or "İsteği geri çek" gave up; null for the other operations.</summary>
+    public Guid? TransferId { get; init; }
 }
 
 /// <summary>

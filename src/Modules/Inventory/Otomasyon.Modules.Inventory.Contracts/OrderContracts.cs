@@ -86,6 +86,31 @@ public sealed record ConvertOrderRequest(string? IdempotencyKey, byte[]? Version
 /// <summary>"Tahsis et": allocates what is free to the waiting products of an order, or only to <see cref="ProductIds"/>.</summary>
 public sealed record AllocateOrderRequest(string? IdempotencyKey, byte[]? Version, IReadOnlyList<Guid>? ProductIds = null);
 
+/// <summary>
+/// "Depodan getir" (T2-08): asks another location for products an order waits for, at most what waits, in base units. All of
+/// it is set aside there at once, or nothing is asked for. The transfer's id is made from the key.
+/// </summary>
+public sealed record FetchOrderRequest(string? IdempotencyKey, byte[]? Version, Guid SourceBranchId, IReadOnlyList<OrderQuantity>? Lines);
+
+/// <summary>"İsteği geri çek": gives up a transfer that fetches goods for the order, while nothing of it is picked.</summary>
+public sealed record WithdrawFetchRequest(string? IdempotencyKey, byte[]? Version);
+
+/// <summary>A transfer that fetches goods for an order (Bağlı transfer, T2-08): from where, and where it stands.</summary>
+public sealed record OrderFetch(
+    Guid TransferId,
+    string Code,
+    Guid SourceBranchId,
+    string SourceBranchCode,
+    TransferStatus Status,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<OrderFetchLine> Lines);
+
+/// <summary>
+/// A product of an <see cref="OrderFetch"/>, in base units: what was asked for, and what of it is still to come (set aside or
+/// picked at the sender, or on the way).
+/// </summary>
+public sealed record OrderFetchLine(Guid ProductId, decimal Quantity, decimal Coming);
+
 /// <summary>The shelf a product goes back to; without one it goes to the suggested shelf.</summary>
 public sealed record OrderReturnShelf(Guid ProductId, Guid ToBinId);
 

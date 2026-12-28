@@ -39,6 +39,47 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
         });
     }
 
+    /// <summary>T2-08, K10: goods asked for an order and given up tell both ends of the transfer and the orders; the depot's lists and Satılabilir move too.</summary>
+    [Fact]
+    public async Task Asking_for_an_orders_goods_and_giving_them_up_tell_both_locations()
+    {
+        var admin = await factory.AdministratorAsync();
+        var route = await TransferRoute.CreateAsync(factory, admin.Http);
+        var product = (await route.Source.BearingAsync()).Id;
+        await route.Source.ReceiveAsync(product, "A-01", 5);
+        var order = await route.Target.OrderedAsync((product, 3));
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        async Task ToldAsync(Func<Task<Guid>> write)
+        {
+            var before = listener.Received.Count;
+            var id = await write();
+            await listener.WaitForAsync(s => s.Topic == LiveTopic.Picking && s.DocumentId == id);
+            await Task.Delay(LiveListener.Quiet, TestContext.Current.CancellationToken);
+            var signals = listener.Received.Skip(before).ToList();
+            foreach (var branch in new[] { route.Source.Branch.Id, route.Target.Branch.Id })
+            {
+                Assert.Contains(signals, s => s.Topic == LiveTopic.Transfers && s.DocumentId == id && s.TouchesBranch(branch) && s.TouchesProduct(product));
+                Assert.Contains(signals, s => s.Topic == LiveTopic.Reservations && s.DocumentId == order.Header.Id && s.TouchesBranch(branch) && s.TouchesProduct(product));
+                Assert.Contains(signals, s => s.Topic == LiveTopic.Stock && s.TouchesBranch(branch) && s.TouchesProduct(product));
+            }
+
+            Assert.Contains(signals, s => s.Topic == LiveTopic.Picking && s.BranchIds.SequenceEqual([route.Source.Branch.Id]));
+        }
+
+        TransferRoute bound = route;
+        await ToldAsync(async () =>
+        {
+            (_, bound) = await route.FetchedAsync(order, (product, 3));
+            return bound.Document.Id;
+        });
+        await ToldAsync(async () =>
+        {
+            await bound.WithdrawnAsync(order.Header.Id, bound.Document.Id);
+            return bound.Document.Id;
+        });
+    }
+
     /// <summary>K12, K13: the vehicle's departure tells both ends and closes the list for whoever watches it; so does each arrival.</summary>
     [Fact]
     public async Task The_vehicle_leaving_and_the_goods_arriving_tell_both_locations()

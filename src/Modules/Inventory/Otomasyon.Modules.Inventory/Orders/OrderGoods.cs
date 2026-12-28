@@ -15,14 +15,23 @@ internal readonly record struct ProductGoods(decimal Reserved, decimal Delivered
 
     /// <summary>The part of <see cref="Held"/> that lies in Gidecekler.</summary>
     public decimal InOutgoing { get; init; }
+
+    /// <summary>
+    /// What transfers bound to the order are to bring (Bağlı, T2-08, K4): allocated or picked at the sender, or on the way. No
+    /// part of <see cref="Held"/>: it is the order's when it is taken over.
+    /// </summary>
+    public decimal Coming { get; init; }
 }
+
+/// <summary>Goods a transfer is to bring to its order, allocated at the sender or on their way.</summary>
+internal sealed record ComingGoods(Guid OrderId, Guid TransferId, Guid ProductId, decimal Quantity);
 
 /// <summary>Reads the goods of orders. The one place that tells delivered and held, for the screens, the engine and the order operations alike.</summary>
 internal static class OrderGoods
 {
     /// <summary>
     /// The goods of <paramref name="orderIds"/> per order and product. A reversal counts as the signed opposite of the
-    /// movement it reverses, so the totals stay true (issue 15). Two queries, whatever the number of orders.
+    /// movement it reverses, so the totals stay true (issue 15). A fixed number of queries, whatever the number of orders.
     /// </summary>
     public static async Task<Dictionary<(Guid OrderId, Guid ProductId), ProductGoods>> ReadAsync(
         InventoryDbContext db, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken)
@@ -68,9 +77,40 @@ internal static class OrderGoods
             {
                 goods[(row.DocumentId, row.ProductId)] = goods.GetValueOrDefault((row.DocumentId, row.ProductId)) with { Held = row.Quantity, InOutgoing = row.Outgoing };
             }
+
+            foreach (var row in await ComingAsync(db, chunk, cancellationToken))
+            {
+                var current = goods.GetValueOrDefault((row.OrderId, row.ProductId));
+                goods[(row.OrderId, row.ProductId)] = current with { Coming = current.Coming + row.Quantity };
+            }
         }
 
         return goods;
+    }
+
+    /// <summary>
+    /// What each transfer bound to one of the orders is still to bring, per product. Its lines have something allocated only
+    /// while it is prepared, and all its balance is on the way to the order: in the sender's Gidecekler or Yoldaki, until it is
+    /// taken over or the sender decided about what did not come.
+    /// </summary>
+    public static async Task<List<ComingGoods>> ComingAsync(InventoryDbContext db, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken)
+    {
+        // Named here: an expression cannot use the context's own names for the transfer tables.
+        IQueryable<Transfer> bound = db.Transfers.AsNoTracking().Where(t => t.OrderId != null && orderIds.Contains(t.OrderId.Value));
+        var allocated = await (
+            from t in bound
+            join l in db.TransferLines on t.Id equals l.TransferId
+            where l.AllocatedQuantity > 0
+            select new ComingGoods(t.OrderId!.Value, t.Id, l.ProductId, l.AllocatedQuantity))
+            .ToListAsync(cancellationToken);
+        var moving = await (
+            from t in bound
+            join q in db.StockQuants on t.Id equals q.DocumentId
+            where q.DocumentKind == DocumentKind.Transfer && q.Quantity > 0
+            group q.Quantity by new { t.OrderId, t.Id, q.ProductId } into g
+            select new ComingGoods(g.Key.OrderId!.Value, g.Key.Id, g.Key.ProductId, g.Sum()))
+            .ToListAsync(cancellationToken);
+        return [.. allocated, .. moving];
     }
 
     /// <summary>The goods of one order by product.</summary>

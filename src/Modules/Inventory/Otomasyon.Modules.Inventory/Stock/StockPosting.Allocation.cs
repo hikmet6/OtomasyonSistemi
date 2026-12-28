@@ -274,7 +274,8 @@ internal sealed partial class StockPosting
 
             var current = row?.AllocatedQuantity ?? 0m;
             var settled = OrderRules.Settle(
-                current, returned.GetValueOrDefault(productId), taken.GetValueOrDefault(productId), quantity, delivered, there, cancelled);
+                current, returned.GetValueOrDefault(productId), taken.GetValueOrDefault(productId), quantity, delivered, there, cancelled,
+                goods.GetValueOrDefault(productId).Coming);
             if (settled != current)
             {
                 await SetAllocatedAsync(held, order.BranchId, order.Id, productId, current, settled, actor, cancellationToken);
