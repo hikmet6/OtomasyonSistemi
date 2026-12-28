@@ -178,8 +178,6 @@ public sealed class SnapshotIsolationTests(SnapshotApiFactory factory) : IClassF
             route.Document.Id, new ReportSurplusRequest(StockOperationTestData.NewKey(), product, 1));
         var report = (await PickingTestData.ReadAsync<TransferDetail>(reporting)).Surpluses[0];
 
-        // The connections the rejection may get have all been in a snapshot.
-        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => route.SuggestedAsync()));
         await using var scope = factory.Services.CreateAsyncScope();
         await using var other = new SqlConnection(scope.ServiceProvider.GetRequiredService<InventoryDbContext>().Database.GetConnectionString());
         await other.OpenAsync(Ct);
@@ -188,6 +186,9 @@ public sealed class SnapshotIsolationTests(SnapshotApiFactory factory) : IClassF
             "UPDATE [inventory].[TransferSurpluses] SET [State] = 3, [ResolveReason] = N'Bizim değil', [ResolvedAt] = SYSDATETIMEOFFSET() WHERE [Id] = @id", other, deciding);
         decide.Parameters.AddWithValue("@id", report.Id);
         Assert.Equal(1, await decide.ExecuteNonQueryAsync(Ct));
+
+        // Only now, with the deciding connection taken: every connection the rejection may get has been in a snapshot.
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => route.SuggestedAsync()));
 
         var rejecting = route.Source.Admin.RejectSurplusAsync(route.Document.Id, report.Id, "Bizden çıkmadı");
         await using var waiting = new SqlCommand("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID", other, deciding);
