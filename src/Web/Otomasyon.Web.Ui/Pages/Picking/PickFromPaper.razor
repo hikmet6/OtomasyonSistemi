@@ -85,8 +85,9 @@
     [Parameter, EditorRequired]
     public PickListDetail List { get; set; } = null!;
 
+    /// <summary>What was sent and what it wrote.</summary>
     [Parameter]
-    public EventCallback<PickResult> OnPicked { get; set; }
+    public EventCallback<(PickRequest Sent, PickResult Written)> OnPicked { get; set; }
 
     /// <summary>A refusal: the list may have changed meanwhile, the page reads it again.</summary>
     [Parameter]
@@ -201,6 +202,6 @@
 
         keys.Succeeded();
         past.Succeeded();
-        await OnPicked.InvokeAsync(result.Value!);
+        await OnPicked.InvokeAsync((request, result.Value!));
     }
 }

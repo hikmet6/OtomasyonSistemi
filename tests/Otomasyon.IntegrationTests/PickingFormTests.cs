@@ -569,6 +569,79 @@ public sealed class PickingFormTests
     }
 
     /// <summary>
+    /// Goods taken from the very shelf since the mark was lost: they were found, so the mark is not asked for again and the
+    /// next one is about the shelf the line goes to now (P-12).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_lost_mark_is_forgotten_once_its_line_is_picked_from_its_shelf(bool paper)
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        shop.MarkAnswer = _ => new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
+        await shop.MarkAsync();
+        shop.MarkAnswer = null;
+
+        await PickTwoAsync(shop, paper, Shop.MovedTo(Other, shop.Line with { Remaining = 2 }));
+        await shop.MarkAsync();
+
+        Assert.StartsWith("AC05 rafında 6205 bulunamadı mı?", shop.Questions[^1], StringComparison.Ordinal);
+        Assert.Equal((2, Other.Id), (shop.Marks.Count, shop.Marks[^1].BinId));
+        Assert.NotEqual(shop.Marks[0].IdempotencyKey, shop.Marks[1].IdempotencyKey);
+    }
+
+    /// <summary>The list that comes with the picking shows the mark: it was written, so it is said and not dropped in silence.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_lost_mark_that_a_pickings_list_shows_is_a_success(bool paper)
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        shop.MarkAnswer = _ => new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
+        await shop.MarkAsync();
+
+        await PickTwoAsync(shop, paper, Shop.Marked(shop.Line with { Remaining = 2 }));
+
+        Assert.Contains("AA01 rafı sayım listesinde.", shop.Said);
+        Assert.DoesNotContain("Sunucuya ulaşılamadı.", shop.Said);
+    }
+
+    /// <summary>A picking from another shelf says nothing of the marked one.</summary>
+    [Fact]
+    public async Task A_lost_mark_stays_when_its_line_is_picked_from_another_shelf()
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        shop.MarkAnswer = _ => new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
+        await shop.MarkAsync();
+        shop.MarkAnswer = null;
+
+        await PickTwoAsync(shop, paper: false, Shop.MovedTo(Other, shop.Line with { Remaining = 2 }), Other);
+        Assert.Equal(Other.Id, shop.Taken(0).Bin);
+        await shop.MarkAsync();
+
+        Assert.StartsWith("AA01 rafında 6205 için", shop.Questions[^1], StringComparison.Ordinal);
+        Assert.Equal(shop.Marks[0], shop.Marks[1]);
+    }
+
+    /// <summary>Two of the line are taken, by the panel or by the paper form; <paramref name="after"/> is the line in the answer.</summary>
+    private static async Task PickTwoAsync(Shop shop, bool paper, PickListLineInfo after, BinInfo? from = null)
+    {
+        await shop.Screen.ClickAsync(paper ? "Toplananları gir" : "Topla", first: paper);
+        if (from is not null)
+        {
+            await shop.PaperBinAsync(0, from);
+        }
+
+        await shop.TypeAsync(2);
+        shop.Line = after;
+        await (paper ? shop.Screen.ClickAsync("Toplananları kaydet") : shop.PickAsync());
+        Assert.Single(shop.Sent);
+    }
+
+    /// <summary>
     /// What was found and typed but not taken yet would be lost with the mark, and the mark would say that nothing was there
     /// (P-1). A quantity that only came ready says nothing, and neither does an emptied box.
     /// </summary>

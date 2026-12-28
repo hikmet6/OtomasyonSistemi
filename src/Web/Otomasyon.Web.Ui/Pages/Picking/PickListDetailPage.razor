@@ -439,7 +439,7 @@
             bin = null;
         }
 
-        Written(written.List);
+        Written(written.List, picked);
     }
 
     /// <summary>"Bulunamadı" of a line's own row.</summary>
@@ -604,17 +604,27 @@
         await (result.NoAnswer ? Task.CompletedTask : ReloadSilentlyAsync());
     }
 
-    private void PickedFromPaper(PickResult written)
+    private void PickedFromPaper((PickRequest Sent, PickResult Written) paper)
     {
+        var written = paper.Written;
         fromPaper = false;
         Snackbar.Add(written.Operation.AlreadyPosted ? "Toplananlar daha önce kaydedilmişti." : "Toplananlar kaydedildi.", Severity.Success);
         Reset();
-        Written(written.List);
+        Written(written.List, paper.Sent);
     }
 
-    private void Written(PickListDetail list)
+    /// <summary>
+    /// A picking was written. A lost mark the list shows ends as a success; one it does not show is given up when goods of its
+    /// line were just taken from its shelf (P-12): they were found, so it is not asked for again.
+    /// </summary>
+    private void Written(PickListDetail list, PickRequest sent)
     {
         Show(list);
+        if (lostMark?.Request is { } lost && sent.Lines!.Any(l => l.LineId == lost.LineId && l.FromBinId == lost.BinId))
+        {
+            TakeLostMark();
+        }
+
         if (!list.Header.IsOpen)
         {
             Snackbar.Add(PickingTexts.ClosedNotice(list.Header.CloseKind), Severity.Info);
