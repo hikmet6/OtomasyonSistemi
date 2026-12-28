@@ -41,3 +41,7 @@ Blocked by: 02, 04
 - Transferden Gelenler'e inen mal ek iş olmadan raflama listesine girer (kaynak transfer belgesi olabilir).
 
 **2026-12-22 — 03'ten devir (ADR 0016).** Sipariş belgesi olmayan bir transfer çıkışı tahsisi aşamaz (tanınmayan yeni hareket türü reddedilir); aşma izni aynıdır, formu `OverrideAllocation` taşımalıdır. Kabul ölçütünün "transferde" kısmı (issue 03) burada denenir.
+
+**2026-12-27 — 04'ten devir (ADR 0017, 0018).**
+- Toplama listesi aynı tablolarla açılır (`SourceDocumentKind` = transfer, `PickSources`'a yeni kaynak); toplama, transfer belgesiyle `Pick` hareketidir. Transfer tahsisi aşamaz (politika hazır).
+- Gidecekler'den rafa dönüş (`Unreserve`, kaynak Gidecekler) transfer için de kullanılabilir. "Araç çıktı" yeni hareket türü ister.

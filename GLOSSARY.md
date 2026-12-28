@@ -105,7 +105,7 @@ Kontrolü bitmiş, raflanmayı bekleyen malın durduğu **Alan**.
 _Avoid_: bekleme alanı
 
 **Gidecekler** (Outgoing):
-**Lokasyon**'dan çıkmaya hazır, her biri bir **Müşteri Siparişi**'ne veya **Transfer**'e bağlı malın durduğu **Alan**.
+**Lokasyon**'dan çıkmaya hazır, her biri bir **Müşteri Siparişi**'ne veya **Transfer**'e bağlı malın durduğu **Alan**. Mal buraya yalnız **Toplama** ile girer; **Teslim** edilir ya da rafa geri alınır. Aynı adlı ekran (`/gidecekler`) teslim bekleyen belgeleri listeler.
 
 **Ayrılanlar** (Reserved):
 **Müşteri Siparişi**'ne bağlı, müşteri için kenara konmuş malın durduğu **Alan** (**Ayırma**'lar ve ayırmadan dönüşen **Sipariş**'ler).
@@ -203,8 +203,12 @@ Belgedeki miktarla sayılan miktar arasındaki eksik, fazla ya da hasarlı fark;
 Bir **Mal Kabul**'ün partileriyle **Gelenler**'e giren maldan orada hiç kalmaması. Saklanmaz, türetilir (`ShelvingState`) ve **Raflama Listesi**'ne bakmaz: mal satışla ya da başka yoldan çıkınca da görünür.
 
 **Toplama Listesi** (Pick list):
-Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağını öneren ve çalışanın değiştirebildiği liste.
+Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağını öneren ve çalışanın değiştirebildiği liste; koduyla (`TL-000001`) anılır. Stok yazmaz, ayırmaz, kilitlemez. Bugün yalnız **Sipariş**'in **Tahsis**li miktarı için açılır; siparişin aynı anda tek açık listesi olur. Kapanış türleri (`PickCloseKind`): bütün satırlar toplandı, gerekçeyle "Listeyi kapat" (yeniden açılmaz), ya da alınacak bir şey kalmadı.
 _Avoid_: picklist
+
+**Toplama** (Pick, `MovementKind.Pick`):
+Malın **Raf** ya da **Gelenler**'den **Gidecekler**'e siparişe bağlı alınması. **Tahsis**'ten düşer; önerilenden başka raftan ya da başka miktarda yapılabilir.
+_Avoid_: picking (arayüzde)
 
 **Müşteri Siparişi** (Customer order):
 Bir müşteri için ayrılan ya da hazırlanan ürünleri tutan belge (`CustomerOrder`); türü **Ayırma** veya **Sipariş**'tir (`CustomerOrderType`). Koduyla (`MS-000001`) anılır; T2 öncesi ayırmalar `AYR-` numarasını korur. Önceliği Normal ya da Acil'dir (`OrderPriority`); Acil'in tahsisi en son budanır.
@@ -218,10 +222,21 @@ Bir **Ayırma**'nın son günü; varsayılan açılış gününden 7 gün sonrad
 _Avoid_: rezervasyon süresi, vade
 
 **Sipariş** (Order):
-İstenen miktarları satırlarında tutan **Müşteri Siparişi** (`CustomerOrderType.Order`): mal rafta kalır, eldeki kadarı **Tahsis** edilir, kalanı **Bekleyen** durur. İsteğe bağlı teslim tarihi vardır; geçince uyarılır. Toplanıp **Gidecekler**'e konması ve raftan teslimi henüz yoktur.
+İstenen miktarları satırlarında tutan **Müşteri Siparişi** (`CustomerOrderType.Order`): mal rafta kalır, eldeki kadarı **Tahsis** edilir, kalanı **Bekleyen** durur. İsteğe bağlı teslim tarihi vardır; geçince uyarılır. Mal **Toplama** ile **Gidecekler**'e alınıp oradan ya da tezgahta raftan doğrudan **Teslim** edilir.
 
 **Teslim** (Delivery):
-**Müşteri Siparişi**'ndeki malın müşteriye verilmesi; teslim edilen miktar satış olarak stoktan düşer.
+**Müşteri Siparişi**'ndeki malın müşteriye verilmesi; teslim edilen miktar satış olarak stoktan düşer. Kısmi olabilir; kalan belgeye bağlı durur. Teslim ederken fiyat girilmez, belgedeki fiyat yazılır. Her teslim bir **Teslim Fişi** alır.
+
+**Teslim Fişi** (Delivery note, `DeliveryNote`):
+Bir **Teslim**'in ya da tezgah satışının numaralı kaydı (`TF-000001`); müşteri ve isteğe bağlı **Teslim alan** taşır. Ürün ve miktar **Hareket**'ten, fiyat geçerli satış fiyatından okunur. Silinmez; hareketi geri alınınca "İptal edildi" görünür. Fatura ya da irsaliye değildir.
+_Avoid_: irsaliye, sevk fişi (o **Transfer** içindir)
+
+**Teslim alan** (Received by):
+Malı fiilen alan kişinin adı; isteğe bağlıdır ve yalnız **Teslim Fişi**'nde durur.
+
+**Satış Fiyatı Düzeltmesi** (Sale price correction):
+Yazılmış bir satışın ya da **Teslim**'in fiyatını sonradan yazan, yalnız eklenen kayıt; **Hareket** başına ürün için, temel birim fiyatıdır. Geçerli satış fiyatı son düzeltmedir. Boş fiyatı fiyat gören doldurur; yazılmış fiyatı `Inventory.Price.Change` (başlangıçta Şube Sorumlusu ve Yönetici) değiştirir.
+_Avoid_: fiyat güncelleme
 
 **Transfer**:
 Malın bir **Lokasyon**'dan diğerine **Yoldaki** üzerinden taşınması.
@@ -282,7 +297,7 @@ Kullanıcının kutucuktaki yıldızla ana sayfaya sabitlediği ekran ya da rapo
 _Avoid_: yer imi, sık kullanılan
 
 **Bekleyen İşler** (Pending work):
-Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, açık ve onay bekleyen sayım, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
+Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, toplanacak sipariş, teslim bekleyen mal, açık ve onay bekleyen sayım, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
 _Avoid_: görev listesi, bildirim
 
 **Canlı Güncelleme** (Live update):
@@ -290,7 +305,7 @@ Sunucunun bağlı cihazlara "bir şey değişti" dediği ince **Sinyal**; veri t
 _Avoid_: bildirim, push, anlık veri
 
 **Sinyal / Konu** (Live signal, topic):
-**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. `Reservations` müşteri siparişlerinin konusudur. Konu numaraları değişmez; yeni konu yeni numara alır.
+**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8`, `Picking = 9` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. `Reservations` müşteri siparişlerinin konusudur. Konu numaraları değişmez; yeni konu yeni numara alır.
 _Avoid_: olay, event (stok yazıldı olayı Inventory içidir)
 
 **Tara** (Scan):
@@ -303,7 +318,7 @@ _Avoid_: tarama ekranı, barkod okuyucu
 Bir işi yapan kullanıcılara birlikte verilen **İzin**lerin adı (ör. Depo Personeli).
 
 **İzin** (Permission):
-Bir modüldeki bir özelliğin bir işlemini yapma yetkisi; **Kanal** bazında verilir.
+Bir modüldeki bir özelliğin bir işlemini yapma yetkisi; **Kanal** bazında verilir. Toplama ve teslim izinleri: `Inventory.PickList.View` (görüntüle), `.Execute` (topla), `.Export`; `Inventory.DeliveryNotes.View`, `.Export`; `Inventory.Price.Change` (yazılmış satış fiyatını değiştir).
 
 **Kişisel İzin** (User permission):
 **Rol**den bağımsız olarak bir kullanıcıya verilen (Ver) ya da ondan alınan (Engelle) **İzin**; Engelle her zaman kazanır.

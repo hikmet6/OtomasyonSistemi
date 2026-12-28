@@ -24,3 +24,5 @@ Blocked by: 04, 06
 ## Comments
 
 **2026-12-22 — 03'ten devir (ADR 0016).** Satıra kaynak lokasyon kolonu bu iştedir. `ProductAllocations` zaten lokasyon bazlıdır; bugün sipariş yalnız kendi lokasyonunda tahsis eder.
+
+**2026-12-27 — 04'ten devir (ADR 0017, 0018).** Listenin lokasyonu kaynak belgeden gelir; bağlı transfer kaynak belgedir.

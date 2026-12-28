@@ -23,3 +23,9 @@ Blocked by: 04, 08
 
 - S20 (sahip): satış, araç dönüp "teslim edildi" işaretlenince yazılır.
 - S21: rafa geri alınırken eski muhafaza durumu hazır gelir, değiştirilebilir.
+
+## Comments
+
+**2026-12-27 — 04'ten devir (ADR 0017, 0018).**
+- Dağıtımdaki satış yine teslimdir (`Deliver` + teslim fişi) ve araç dönünce yazılır (S20).
+- "Rafa geri alınacaklar", Gidecekler'den `Unreserve` üstüne kurulur.

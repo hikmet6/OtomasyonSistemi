@@ -47,4 +47,10 @@ Sipariş kodu, kullanıcının **kendi lokasyonunda** gizli değildir. Tahsis re
 
 - **Kalıcı biçimler:** `MS-` serisi, defterde `DocumentKind` 2, `CustomerOrderType`, `OrderPriority`, `OrderEventKind` sayıları. Yeni `MovementKind` ve canlı konu yoktur; `Reservations = 2` sipariş konusudur.
 - **Geri dönüş.** Reporting göçü (`AddCustomerOrderViews`) Inventory'den önce geri alınır (ADR 0013), ama Inventory `AddCustomerOrders`, `inventory.Reservations`'ta `DocumentKind = 2` satır varsa geri dönmeyi reddeder (THROW 50002); o anda view'ler çoktan eski haline dönmüştür. **Geri dönüşe başlamadan önce** bakılır: `SELECT COUNT(*) FROM inventory.Reservations WHERE DocumentKind = 2`. Satır varsa yedekten dönülür. Yarıda kalırsa bu sürümü yeniden başlatmak view'leri ileri göçürür.
-- **Açık kalanlar:** toplanmamış Siparişin raftan teslimi ve fiyatı tek başına düzeltme (04); başka lokasyondan karşılama (08). O zamana kadar Ayrılanlar'da malı olmayan Sipariş teslim edilemez, yalnız değiştirilir ve iptal edilir.
+- **Açık kalanlar:** başka lokasyondan karşılama (08). Raftan teslim ve fiyatı tek başına değiştirme T2-04'te geldi.
+
+## T2-04 ile değişenler (ADR 0017, 0018)
+
+- Toplama (`Pick`, Raf/Gelenler → Gidecekler) ve raftan doğrudan teslim siparişin kendi tahsisini tüketir; ikisi de "reddet" politikasındadır.
+- **Raftan doğrudan teslim geri alınınca tahsis geri yazılır** (mal siparişe yeniden ayrılır, istenen miktarı aşmadan).
+- **Geri alma siparişin istediğini artırabilir, sınırlıdır.** Geri alınan hareketin getirdiği mal istenen miktarı aşıyorsa miktar yükseltilir, ama: (E-1) siparişin, bu hareket ya da daha önce geri alınmış bir hareket yazıldığında istediğinden fazlasına çıkmaz; (E-9) bu yüzden iki rafa dönüş hangi sırayla geri alınırsa alınsın aynı sonucu verir; (E-10) o hareketten sonra aynı üründen raftan toplanmış ya da teslim edilmiş mal duruyorsa reddedilir, yoksa aynı mal iki kez verilirdi; (P-24) sonradan alınıp yine rafa dönen mal bu sayıma girmez. Ret 409'dur ve önce o teslimin ya da toplamanın geri alınmasını söyler.

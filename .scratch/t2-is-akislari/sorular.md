@@ -142,6 +142,26 @@ Seçenekler: a) Evet, tezgahta tek adım (raf seçilerek). b) Hayır, önce topl
 
 **Karar (2026-12-22):** denetleyici, önerildiği gibi: a — tezgahta raf seçilerek tek adımda teslim edilebilir.
 
+### S28. Siparişsiz tezgah satışında da numaralı teslim fişi kesilsin mi? **[geri dönüşsüz/veri biçimi]**
+
+Bağlam: S11 sipariş ve ayırma teslimlerini söylüyor; tezgahtan doğrudan "Sat" sipariş değildir. İleride bir fatura birkaç fişi kapsayacak; geçmiş satışa sonradan fiş verilemez.
+
+Seçenekler: a) Hayır, fiş yalnız sipariş ve ayırma teslimlerinde. b) Evet, her tezgah satışına da fiş numarası verilsin.
+
+Önerim: a; veresiye verip sonradan toplu fatura kestiğiniz tezgah satışları çoksa b.
+
+**Karar (2026-12-27):** sahip: b — her tezgah satışı da numaralı teslim fişi alır.
+
+### S29. Teslim ederken fiyat yazılmazsa, siparişte konuşulan fiyat satışa yazılsın mı? **[geri dönüşsüz/veri biçimi]**
+
+Bağlam: Satışa yazılan fiyat stok defterinde değiştirilemez. Fiyat görme yetkisi olmayan çalışan teslim ettiğinde satış fiyatsız kalıyor.
+
+Seçenekler: a) Evet, siparişteki fiyat kendiliğinden yazılır. b) Hayır, yalnız teslimde elle yazılan yazılır.
+
+Önerim: a.
+
+**Karar (2026-12-27):** sahip: teslim ederken fiyat olmaz; fiyat sipariş ya da satış sırasında olur; yetkisi olan fiyatı değiştirir. Uygulaması: teslim ekranında fiyat alanı yoktur, belgedeki fiyat satışa yazılır; yetkili açık belgede ve yazılmış satışta fiyatı değiştirir (yazılmış satışta izli düzeltme kaydı; defter değişmez).
+
 ## 05 – Bulunamadı
 
 ### S14. "Bulunamadı" denince o raf kilitlensin mi? **[sonradan değişebilir]**

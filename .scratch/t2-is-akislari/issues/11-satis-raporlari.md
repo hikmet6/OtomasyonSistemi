@@ -30,3 +30,9 @@ Blocked by: 01, 04, 05, T1-15
 - Uyuşmazlıklar raporu 01'de yapıldı.
 
 **2026-12-22 — 03'ten devir.** Satış yine `Deliver` + `Sale`'dir; teslimler iki belge türüyle gelir (`DocumentKind.Reservation` ve `CustomerOrder`), ikisi de sayılır.
+
+**2026-12-27 — 04'ten devir (ADR 0017, 0018).**
+- Satış = `Sale` + `Deliver`, ters hareket eksi. Tutar geçerli satış fiyatındandır (`reporting.MovementLines` verir).
+- Ters hareket satırı fiyat taşımaz; asıl hareketin geçerli fiyatıyla düşülür.
+- Fiş kodu `DeliveryNotes.MovementId` ile bağlanır. 27.12.2026 öncesi satış ve teslimin fişi yoktur.
+- Fatura aşaması `DeliveryNotes.Id`'ye bağlanır ve geçerli fiyatı okur; faturalanan fiyatın dondurulması orada eklenir.
