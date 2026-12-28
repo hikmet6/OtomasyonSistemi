@@ -158,7 +158,7 @@
 
     // The transfer itself, a picking for it and an undone one: all name it.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => TransferScreen.Concerns(s, Id), () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => TransferScreen.Concerns(s, Id, detail), () => InvokeAsync(ReloadSilentlyAsync));
 
     public void Dispose() => live?.Dispose();
 

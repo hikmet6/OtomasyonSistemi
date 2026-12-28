@@ -1,5 +1,6 @@
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.Web.Ui.Inventory;
@@ -41,8 +42,13 @@ public static class TransferTexts
 /// <summary>What the transfer screens decide by themselves (T2-06), apart from the pages so it can be tested.</summary>
 public static class TransferScreen
 {
-    /// <summary>Whether a live signal concerns this transfer's screen: it names it, or says that everything changed.</summary>
-    public static bool Concerns(LiveSignal signal, Guid id) => signal.Wide || signal.DocumentId == id;
+    /// <summary>
+    /// Whether a live signal concerns this transfer's screen: it names it, or it names none, as one merged from two transfers
+    /// does, and touches one of its two locations.
+    /// </summary>
+    public static bool Concerns(LiveSignal signal, Guid id, TransferDetail? shown) => signal.DocumentId == id
+        || ((signal.Wide || signal.DocumentId is null)
+            && (LiveMatch.Concerns(signal, shown?.Header.SourceBranchId) || LiveMatch.Concerns(signal, shown?.Header.TargetBranchId)));
 
     /// <summary>Some of it came and some is still on the way (K6: nothing stores it).</summary>
     public static bool IsShort(TransferDetail transfer) =>

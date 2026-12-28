@@ -65,7 +65,7 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
     protected override void OnInitialized()
     {
         (latest, opened) = (Transfer, MudDialog.Options);
-        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => TransferScreen.Concerns(s, Transfer.Header.Id), () => InvokeAsync(ReadAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => TransferScreen.Concerns(s, Transfer.Header.Id, Transfer), () => InvokeAsync(ReadAsync));
     }
 
     public void Dispose()

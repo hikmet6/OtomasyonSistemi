@@ -65,7 +65,8 @@ internal static partial class LiveFilters
 
     /// <summary>
     /// Live signals of the pick list endpoints (T2-04, K23): the list, and after a picking its order too, whose goods and
-    /// allocation it changed, or its transfer, to both ends (T2-06). The engine sent Stock with the movement.
+    /// allocation it changed. A transfer (T2-06) hears of every write, at both ends: its page offers a list, or names the open
+    /// one. The engine sent Stock with the movement.
     /// </summary>
     public static TBuilder PublishesPicking<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder =>
@@ -78,12 +79,14 @@ internal static partial class LiveFilters
             {
                 var header = list.Header;
                 Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [header.BranchId], header.Id));
-                if (picked is not null)
+                Guid[] products = [.. list.Lines.Select(l => l.ProductId).Distinct()];
+                if (header.TargetBranchId is { } target)
                 {
-                    Guid[] products = [.. list.Lines.Select(l => l.ProductId).Distinct()];
-                    Publish(context.HttpContext, header.TargetBranchId is { } target
-                        ? new LiveSignal(LiveTopic.Transfers, products, [], [header.BranchId, target], header.SourceDocument.Id)
-                        : new LiveSignal(LiveTopic.Reservations, products, [], [header.BranchId], header.SourceDocument.Id));
+                    Publish(context.HttpContext, new LiveSignal(LiveTopic.Transfers, products, [], [header.BranchId, target], header.SourceDocument.Id));
+                }
+                else if (picked is not null)
+                {
+                    Publish(context.HttpContext, new LiveSignal(LiveTopic.Reservations, products, [], [header.BranchId], header.SourceDocument.Id));
                 }
             }
 
@@ -95,8 +98,8 @@ internal static partial class LiveFilters
     /// Stock with the movement, if there was one.
     /// </summary>
     /// <param name="builder">The endpoint.</param>
-    /// <param name="closesPickList">The write closes the transfer's open pick list with it (K13b): Picking too, with the transfer.</param>
-    public static TBuilder PublishesTransfer<TBuilder>(this TBuilder builder, bool closesPickList = false)
+    /// <param name="changesPicking">The write closes the transfer's open pick list (K13b), or changes what it still takes: Picking too, with the transfer.</param>
+    public static TBuilder PublishesTransfer<TBuilder>(this TBuilder builder, bool changesPicking = false)
         where TBuilder : IEndpointConventionBuilder =>
         builder.AddEndpointFilter(async (context, next) =>
         {
@@ -109,7 +112,7 @@ internal static partial class LiveFilters
                 var header = transfer.Header;
                 Publish(context.HttpContext, new LiveSignal(
                     LiveTopic.Transfers, [.. transfer.Lines.Select(l => l.ProductId)], [], [header.SourceBranchId, header.TargetBranchId], header.Id));
-                if (closesPickList)
+                if (changesPicking)
                 {
                     Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [header.SourceBranchId], header.Id));
                 }

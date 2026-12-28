@@ -19,10 +19,10 @@ internal static class TransferEndpoints
         api.MapGet("/transfers", ListAsync).RequireAuthorization(view);
         api.MapGet("/transfers/outgoing", OutgoingAsync).RequireAuthorization(view);
         api.MapGet("/transfers/{id:guid}", DetailAsync).RequireAuthorization(view);
-        api.MapPost("/transfers/{id:guid}/return", ReturnAsync).RequireAuthorization(create).PublishesTransfer();
-        api.MapPost("/transfers/{id:guid}/dispatch", DispatchAsync).RequireAuthorization(create).PublishesTransfer(closesPickList: true);
+        api.MapPost("/transfers/{id:guid}/return", ReturnAsync).RequireAuthorization(create).PublishesTransfer(changesPicking: true);
+        api.MapPost("/transfers/{id:guid}/dispatch", DispatchAsync).RequireAuthorization(create).PublishesTransfer(changesPicking: true);
         api.MapPost("/transfers/{id:guid}/receive", ReceiveAsync).RequireAuthorization(receive).PublishesTransfer();
-        api.MapPost("/transfers/{id:guid}/cancel", CancelAsync).RequireAuthorization(create).PublishesTransfer(closesPickList: true);
+        api.MapPost("/transfers/{id:guid}/cancel", CancelAsync).RequireAuthorization(create).PublishesTransfer(changesPicking: true);
     }
 
     private static async Task<IResult> OpenAsync(OpenTransferRequest request, TransferService transfers, CancellationToken cancellationToken) =>

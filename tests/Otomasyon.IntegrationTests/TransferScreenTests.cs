@@ -375,6 +375,25 @@ public sealed class TransferScreenTests
         Assert.Single(shop.Screen.Buttons("Teslim al"));
     }
 
+    /// <summary>Two signals of a burst become one without a document: at one of the transfer's locations it may be this transfer.</summary>
+    [Fact]
+    public void A_signal_that_names_no_transfer_concerns_those_of_its_locations()
+    {
+        var (shown, other) = (Picked(), Guid.NewGuid());
+        LiveSignal Of(Guid? document, params Guid[] branches) => new(LiveTopic.Transfers, [Bearing], [], branches, document);
+        bool Concerns(LiveSignal signal, bool known = true) => TransferScreen.Concerns(signal, shown.Header.Id, known ? shown : null);
+
+        Assert.True(Concerns(Of(shown.Header.Id, Source, Target)));
+        Assert.False(Concerns(Of(other, Source, Target)));
+        Assert.True(Concerns(Of(null, Source)));
+        Assert.True(Concerns(Of(null, other, Target)));
+        Assert.True(Concerns(Of(null)));
+        Assert.False(Concerns(Of(null, other)));
+        Assert.True(Concerns(Of(null, other), known: false)); // not read yet: it may be
+        Assert.True(Concerns(LiveSignal.Everything(LiveTopic.Transfers)));
+        Assert.False(Concerns(Of(null, other) with { Wide = true }));
+    }
+
     [Fact]
     public async Task The_list_asks_for_the_direction_and_the_state_chosen()
     {
