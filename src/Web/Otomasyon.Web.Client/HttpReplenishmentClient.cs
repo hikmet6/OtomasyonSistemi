@@ -9,5 +9,8 @@ internal sealed class HttpReplenishmentClient(HttpClient http) : IReplenishmentC
 {
     private readonly ApiHttp api = new(http);
 
+    public Task<ApiResult<ReplenishmentList>> GetSuggestionsAsync(Guid sourceBranchId, Guid targetBranchId, string? text) =>
+        api.GetAsync<ReplenishmentList>($"api/replenishment?sourceBranchId={sourceBranchId}&targetBranchId={targetBranchId}{(text is null ? null : $"&q={Uri.EscapeDataString(text)}")}");
+
     public Task<ApiResult<MinMaxList>> GetLevelsAsync(MinMaxQuery query) => api.GetAsync<MinMaxList>($"api/replenishment/levels?{query.ToQueryString()}");
 }

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.IntegrationTests;
@@ -154,6 +155,14 @@ public sealed class StockReadEndpointTests(OtomasyonApiFactory factory) : IClass
         var only = Assert.Single(seen!);
         Assert.Equal((world.Branch.Id, world.Branch.Code, world.Branch.Name), (only.BranchId, only.Code, only.Name));
         Assert.Contains(all!, b => b.BranchId == other.Id);
+        Assert.False(only.CanOperate); // Görüntüle; the administrator works everywhere (T2-07, K7)
+        Assert.All(all!, b => Assert.True(b.CanOperate));
+        using var made = await world.Admin.PostAsJsonAsync("/api/branches", new CreateBranchRequest("M" + Guid.NewGuid().ToString("N")[..7].ToUpperInvariant(), "Mağaza", BranchType.Store), Ct);
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        all = await world.Admin.GetFromJsonAsync<List<StockBranchSummary>>("/api/stock/branches", Ct);
+        var types = (await world.Admin.GetFromJsonAsync<List<BranchInfo>>("/api/branches", Ct))!.ToDictionary(b => b.Id, b => b.Type == BranchType.Warehouse);
+        Assert.All(all!, b => Assert.Equal(types[b.BranchId], b.IsWarehouse));
+        Assert.Equal(2, all!.Select(b => b.IsWarehouse).Distinct().Count());
         Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(blind, "/api/stock/branches"));
     }
 

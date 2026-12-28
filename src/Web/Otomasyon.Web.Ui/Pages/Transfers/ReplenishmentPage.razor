@@ -1,0 +1,478 @@
+@page "/ikmal"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + TransferPermissions.Create)]
+@using Otomasyon.Web.Ui.Operations
+@inject IReplenishmentClient Replenishment
+@inject ITransfersClient Transfers
+@inject IStockClient Stock
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject UnreadNumbers Unread
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* İkmal Önerisi (T2-07, K7 and K8): what the receiving location is short of and the sending one has free. The chosen rows
+   become one transfer through the opening every transfer has; a suggestion writes nothing itself. *@
+<PageTitle>@ReplenishmentTexts.Title</PageTitle>
+
+@* Tells the page whether the table fits; below that every row is a card. *@
+<MudHidden Breakpoint="Breakpoint.SmAndDown" @bind-Hidden="narrow" />
+
+<MudText Typo="Typo.h4" Class="mb-3">@ReplenishmentTexts.Title</MudText>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4">
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="sourceId" ValueChanged="SourceChangedAsync" Label="Gönderen" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" Error="@(FieldError("sourceBranchId") is not null)" ErrorText="@FieldError("sourceBranchId")">
+            @foreach (var branch in places.Where(b => b.CanOperate))
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="targetId" ValueChanged="TargetChangedAsync" Label="Teslim alan" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" Error="@(FieldError("targetBranchId") is not null)" ErrorText="@FieldError("targetBranchId")">
+            @foreach (var branch in places.Where(b => b.BranchId != sourceId))
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="@ReplenishmentTexts.CodeLabel" Clearable="true" MaxLength="100"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held" />
+    </MudItem>
+</MudGrid>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+}
+@if (withoutStock > 0)
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+        @withoutStock ürün min altında ama gönderende boşta mal yok.
+        <MudLink Href="@($"/min-maks-raporu?lokasyon={targetId}")">@ReplenishmentTexts.ReportTitle</MudLink>
+    </MudAlert>
+}
+@if (total > rows.Count && rows.Count > 0)
+{
+    <MudText Typo="Typo.body2" Class="mb-2">İlk @rows.Count gösteriliyor (toplam @total)</MudText>
+}
+
+@if (rows.Count > 0)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target mb-1" Disabled="Held" OnClick="SelectAll">@(AllSelected ? "Seçimi kaldır" : "Tümünü seç")</MudButton>
+    @if (narrow)
+    {
+        @foreach (var row in rows.Take(shown))
+        {
+            <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
+                <MudCheckBox T="bool" Value="row.Selected" ValueChanged="value => row.Selected = value" Color="Color.Primary" Disabled="Held" Class="touch-target">@Product(row)</MudCheckBox>
+                <div>Satılabilir @SearchNames.Number(row.Item.Available) · Yolda @SearchNames.Number(row.Item.OnTheWay) · İstenen @SearchNames.Number(row.Item.Requested)</div>
+                <div class="mb-1">Min @SearchNames.Number(row.Item.Min) / Maks @ReplenishmentTexts.Level(row.Item.Max) · Depoda boşta @SearchNames.Number(row.Item.Free)</div>
+                @Quantity(row)
+            </MudPaper>
+        }
+    }
+    else
+    {
+        <MudSimpleTable Dense="true" Outlined="true" Class="close-cells">
+            <thead>
+                <tr>
+                    <th></th>
+                    <th>Ürün</th>
+                    <th>Satılabilir</th>
+                    <th>Yolda</th>
+                    <th>İstenen</th>
+                    <th>Min / Maks</th>
+                    <th>Depoda boşta</th>
+                    <th>Miktar</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in rows.Take(shown))
+                {
+                    <tr @key="row">
+                        <td><MudCheckBox T="bool" Value="row.Selected" ValueChanged="value => row.Selected = value" Color="Color.Primary" Disabled="Held" aria-label="@($"{row.Item.InternalCode} seç")" /></td>
+                        <td>@Product(row)</td>
+                        <td>@SearchNames.Number(row.Item.Available)</td>
+                        <td>@SearchNames.Number(row.Item.OnTheWay)</td>
+                        <td>@SearchNames.Number(row.Item.Requested)</td>
+                        <td>@SearchNames.Number(row.Item.Min) / @ReplenishmentTexts.Level(row.Item.Max)</td>
+                        <td>@SearchNames.Number(row.Item.Free)</td>
+                        <td>@Quantity(row)</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+    @if (shown < rows.Count)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" OnClick="() => shown += PageSize">Daha fazla göster (@shown / @rows.Count)</MudButton>
+    }
+}
+else if (!loading && error is null)
+{
+    <MudText>@ReplenishmentTexts.Nothing</MudText>
+}
+
+@if (lostSaid is not null)
+{
+    <LostTransferNotice Text="@lostSaid" />
+}
+@if (stale)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@ReplenishmentTexts.Stale</MudAlert>
+}
+@if (dropped > 0)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@dropped seçili ürün artık önerilmiyor.</MudAlert>
+}
+<MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2 mb-2" Disabled="Held" />
+<TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" />
+<div class="count-bar">
+    <MudText Class="align-self-center">@Selected.Count() seçili</MudText>
+    @if (Lost)
+    {
+        <MudButton Variant="Variant.Outlined" Class="op-action" OnClick="GiveUpAsync">Formu değiştir</MudButton>
+    }
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SwapHoriz" Disabled="@(busy || !Complete)"
+               OnClick="OpenAsync">@(Lost ? TransferTexts.Resend : "Transfer aç")</MudButton>
+</div>
+
+@code {
+    private const int PageSize = 50;
+
+    private static readonly string[] lineFields = ["quantity", "unitId", "productId"];
+
+    private static readonly string[] shownElsewhere = ["sourceBranchId", "targetBranchId"];
+
+    private IReadOnlyList<StockBranchSummary> places = [];
+    private Guid? sourceId;
+    private Guid? targetId;
+    private string? text;
+    private List<Row> rows = [];
+    private int shown = PageSize;
+    private int total;
+    private int withoutStock;
+    private bool loading = true;
+    private bool narrow;
+    private string? error;
+
+    /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
+    private List<Row> sent = [];
+    private string? note;
+    private ApiResult? failure;
+    private string? lostSaid;
+    private bool stale;
+    private int dropped;
+    private bool busy;
+
+    /// <summary>The request on its way, or whose answer was lost: it may have opened the transfer, so the same one goes again.</summary>
+    private OpenTransferRequest? kept;
+
+    // Which list the page waits for; an answer to an older question is dropped.
+    private int generation;
+
+    // A signal came while the list had to stand still: it is read once it may move.
+    private bool waiting;
+    private bool disposed;
+    private LiveRefresher? live;
+
+    private sealed class Row(ReplenishmentItem item)
+    {
+        public ReplenishmentItem Item { get; private set; } = item;
+
+        public bool Selected { get; set; }
+
+        public decimal? Quantity { get; set; } = item.Suggested;
+
+        /// <summary>The suggestion as it is now; a quantity the user did not change follows it.</summary>
+        public void Take(ReplenishmentItem now)
+        {
+            if (Quantity == Item.Suggested)
+            {
+                Quantity = now.Suggested;
+            }
+
+            Item = now;
+        }
+    }
+
+    private bool Held => busy || kept is not null;
+
+    private bool Lost => kept is not null && !busy;
+
+    private IEnumerable<Row> Selected => rows.Where(r => r.Selected);
+
+    private bool AllSelected => rows.All(r => r.Selected);
+
+    private bool Complete => !loading && sourceId is not null && targetId is not null && targetId != sourceId && Selected.Any() && Selected.All(r => r.Quantity > 0);
+
+    private string? Text => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    private static RenderFragment Product(Row row) =>
+        @<span><b>@row.Item.Designation</b> @row.Item.BrandName <span class="mud-text-secondary doc-code">@row.Item.InternalCode</span></span>;
+
+    private RenderFragment Quantity(Row row) =>
+        @<div>
+            <div class="d-flex align-center" style="gap: 8px">
+                <div class="flex-grow-1">
+                    <QuantityField AllowsFraction="row.Item.AllowsFraction" Quantity="row.Quantity" QuantityChanged="value => row.Quantity = value" Disabled="Held"
+                                   Error="@(LineError(row, "quantity") ?? LineError(row, "unitId") ?? LineError(row, "productId"))" />
+                </div>
+                <span>@row.Item.BaseUnitName</span>
+            </div>
+            @if (row.Quantity > row.Item.Free)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Warning">Depoda boşta: @SearchNames.Number(row.Item.Free)</MudText>
+            }
+        </div>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        live = new LiveRefresher(Live, ReplenishmentTexts.Topics, s => ReplenishmentTexts.Concerns(s, sourceId, targetId), () => InvokeAsync(RefreshAsync));
+        var seen = await Stock.GetStockBranchesAsync();
+        places = seen.Value ?? [];
+        var sources = places.Where(b => b.CanOperate).ToList();
+        sourceId = (sources.FirstOrDefault(b => b.IsWarehouse) ?? sources.FirstOrDefault())?.BranchId;
+        var preferred = await Location.InitialAsync([.. places.Select(b => b.BranchId)]);
+        targetId = DefaultTarget(preferred);
+        error = !seen.Succeeded ? seen.ErrorText
+            : sourceId is null ? "Transfer yapabileceğiniz bir lokasyon yok."
+            : targetId is null ? "Mal gönderilebilecek başka bir lokasyon görmüyorsunuz."
+            : null;
+        await LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    /// <summary>The store the user works from, else the first store, else the first location that is not the sender (K7).</summary>
+    private Guid? DefaultTarget(Guid? preferred)
+    {
+        var others = places.Where(b => b.BranchId != sourceId).ToList();
+        var stores = others.Where(b => !b.IsWarehouse).ToList();
+        return (stores.FirstOrDefault(b => b.BranchId == preferred) ?? stores.FirstOrDefault() ?? others.FirstOrDefault())?.BranchId;
+    }
+
+    private async Task SourceChangedAsync(Guid? value)
+    {
+        sourceId = value;
+        if (targetId == value)
+        {
+            targetId = DefaultTarget(null);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task TargetChangedAsync(Guid? value)
+    {
+        targetId = value;
+        await LoadAsync();
+    }
+
+    private async Task TextChangedAsync(string? value)
+    {
+        text = value;
+        await LoadAsync();
+    }
+
+    private void SelectAll()
+    {
+        var select = !AllSelected;
+        foreach (var row in rows)
+        {
+            row.Selected = select;
+        }
+    }
+
+    private string? FieldError(string field) => OperationTexts.FieldError(failure, field);
+
+    private string? LineError(Row row, string field) => OperationTexts.LineError(failure, sent.IndexOf(row), field);
+
+    /// <summary>The list of the chosen locations and search from the start: nothing is chosen, and the quantities are the suggestions.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        (rows, sent, failure, total, withoutStock, shown, dropped, stale, waiting) = ([], [], null, 0, 0, PageSize, 0, false, false);
+        Unread.Forget(null);
+        if (sourceId is not { } source || targetId is not { } target)
+        {
+            loading = false;
+            return;
+        }
+
+        (loading, error) = (true, null);
+        var read = await Replenishment.GetSuggestionsAsync(source, target, Text);
+        if (mine != generation || disposed)
+        {
+            return;
+        }
+
+        loading = false;
+        error = read.Succeeded ? null : read.ErrorText;
+        if (read.Succeeded)
+        {
+            Show(read.Value!);
+        }
+
+        await ReadWhatWaitedAsync();
+    }
+
+    /// <summary>The list as it is now, with the choices and typed quantities of the rows that are still in it.</summary>
+    private void Show(ReplenishmentList list)
+    {
+        var known = rows.ToDictionary(r => r.Item.ProductId);
+        rows = [.. list.Items.Select(item =>
+        {
+            if (!known.Remove(item.ProductId, out var row))
+            {
+                return new Row(item);
+            }
+
+            row.Take(item);
+            return row;
+        })];
+        dropped += known.Values.Count(r => r.Selected);
+        (total, withoutStock) = (list.Total, list.WithoutStock);
+    }
+
+    /// <summary>The live read (ADR 0014). While a request is on its way or its answer is lost the list stands still.</summary>
+    private async Task RefreshAsync()
+    {
+        if (loading || Held)
+        {
+            waiting = true;
+            return;
+        }
+
+        if (sourceId is not { } source || targetId is not { } target)
+        {
+            return;
+        }
+
+        waiting = false;
+        var mine = generation;
+        var read = await Replenishment.GetSuggestionsAsync(source, target, Text);
+        if (disposed || mine != generation)
+        {
+            waiting |= Held; // Overtaken by a request: read again if that one is refused.
+            return;
+        }
+
+        if (read.Succeeded)
+        {
+            error = null;
+            Show(read.Value!);
+        }
+
+        StateHasChanged();
+    }
+
+    private Task ReadWhatWaitedAsync() => waiting ? RefreshAsync() : Task.CompletedTask;
+
+    /// <summary>
+    /// The lost request may have opened its transfer: the page says so, and everything is chosen anew from a new list, so that
+    /// the same goods do not go twice by one more press.
+    /// </summary>
+    private async Task GiveUpAsync()
+    {
+        (kept, lostSaid) = (null, TransferTexts.LostOpening);
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Whether every chosen row is still suggested at least as much as the user saw (K8). If not, the new list is shown and
+    /// nothing is sent. A list that cannot be read stops the sending too.
+    /// </summary>
+    private async Task<bool> StillSuggestedAsync()
+    {
+        var read = await Replenishment.GetSuggestionsAsync(sourceId!.Value, targetId!.Value, Text);
+        if (disposed)
+        {
+            return false;
+        }
+
+        if (!read.Succeeded)
+        {
+            error = read.ErrorText;
+            return false;
+        }
+
+        error = null;
+        var now = read.Value!.Items.ToDictionary(i => i.ProductId, i => i.Suggested);
+        if (Selected.All(r => now.TryGetValue(r.Item.ProductId, out var suggested) && suggested >= r.Item.Suggested))
+        {
+            return true;
+        }
+
+        stale = true;
+        waiting = false;
+        Show(read.Value);
+        return false;
+    }
+
+    private async Task OpenAsync()
+    {
+        if (await Unread.StopAsync(null) || busy || !Complete)
+        {
+            return;
+        }
+
+        (busy, failure) = (true, null);
+        if (kept is null)
+        {
+            generation++; // A live read on its way would change the rows under the request.
+            (stale, dropped) = (false, 0);
+            if (!await StillSuggestedAsync())
+            {
+                busy = false;
+                await ReadWhatWaitedAsync();
+                return;
+            }
+
+            sent = [.. Selected];
+            kept = new OpenTransferRequest(
+                Guid.NewGuid().ToString("N"), sourceId!.Value, targetId!.Value, [.. sent.Select(r => new TransferProduct(r.Item.ProductId, r.Quantity!.Value))],
+                string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        }
+
+        var result = await Transfers.OpenAsync(kept);
+        busy = false;
+        if (disposed)
+        {
+            return;
+        }
+
+        if (result.Succeeded)
+        {
+            Navigation.NavigateTo($"/transferler/{result.Value!.Header.Id}");
+            return;
+        }
+
+        failure = result;
+        if (!result.NoAnswer)
+        {
+            kept = null;
+            ShowRefusedRows();
+            await ReadWhatWaitedAsync();
+        }
+    }
+
+    /// <summary>A refused row may be further down than what is drawn: its message must be seen.</summary>
+    private void ShowRefusedRows()
+    {
+        var last = rows.FindLastIndex(r => lineFields.Any(field => LineError(r, field) is not null));
+        shown = Math.Max(shown, last + 1);
+    }
+}

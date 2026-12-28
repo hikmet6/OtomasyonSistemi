@@ -1275,6 +1275,13 @@ public sealed class TransferScreenTests
         Assert.False(TransferScreen.Shows(sent, OnTheWay() with { Header = OnTheWay().Header with { Status = TransferStatus.Cancelled } }));
     }
 
+    /// <summary>A transfer just opened, for another page's tests.</summary>
+    internal static TransferDetail OpenedAs(Guid id)
+    {
+        var picked = Picked();
+        return picked with { Header = picked.Header with { Id = id } };
+    }
+
     private static string? KeyOf(object sent) => sent switch
     {
         DispatchTransferRequest dispatch => dispatch.IdempotencyKey,
@@ -1567,16 +1574,17 @@ public sealed class TransferScreenTests
         }
 
         public ValueTask DisposeAsync() => Screen.DisposeAsync();
+    }
 
-        private sealed class Navigation : NavigationManager
+    /// <summary>Goes where a page sends the user, without a browser.</summary>
+    internal sealed class Navigation : NavigationManager
+    {
+        public Navigation() => Initialize("https://localhost/", "https://localhost/");
+
+        protected override void NavigateToCore(string uri, NavigationOptions options)
         {
-            public Navigation() => Initialize("https://localhost/", "https://localhost/");
-
-            protected override void NavigateToCore(string uri, NavigationOptions options)
-            {
-                Uri = ToAbsoluteUri(uri).AbsoluteUri;
-                NotifyLocationChanged(isInterceptedLink: false);
-            }
+            Uri = ToAbsoluteUri(uri).AbsoluteUri;
+            NotifyLocationChanged(isInterceptedLink: false);
         }
     }
 }

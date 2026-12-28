@@ -21,6 +21,9 @@ public sealed record MinMaxQuery(MinMaxKind Kind = MinMaxKind.Below, Guid? Branc
 /// <summary>The replenishment API of T2-07 as the screens use it; it only reads. Every call returns a result instead of throwing.</summary>
 public interface IReplenishmentClient
 {
+    /// <summary>What to send from one location to another, by a part of its code when <paramref name="text"/> says one.</summary>
+    Task<ApiResult<ReplenishmentList>> GetSuggestionsAsync(Guid sourceBranchId, Guid targetBranchId, string? text);
+
     /// <summary>The cards outside their levels.</summary>
     Task<ApiResult<MinMaxList>> GetLevelsAsync(MinMaxQuery query);
 }

@@ -100,13 +100,19 @@ internal static class StockReadEndpoints
 
     /// <summary>
     /// The locations whose stock the caller may see, in the order the stock lists them: with the stock permission alone,
-    /// without the bins one (review 08 platform M1).
+    /// without the bins one (review 08 platform M1). İkmal Önerisi chooses its two locations from them (T2-07, K7).
     /// </summary>
-    private static async Task<IResult> BranchesAsync(StockAvailability availability, IBranchDirectory branches, CancellationToken cancellationToken)
+    private static async Task<IResult> BranchesAsync(
+        StockAvailability availability, IBranchDirectory branches, BinAccess access, CancellationToken cancellationToken)
     {
+        var operated = (await access.ListAsync(cancellationToken)).Where(e => e.Level == BranchAccessLevel.Operate).Select(e => e.BranchId).ToHashSet();
         var ids = await availability.VisibleBranchesAsync(cancellationToken) ?? [];
         var named = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id);
-        return Results.Ok(ids.Where(named.ContainsKey).Select(id => new StockBranchSummary(id, named[id].Code, named[id].Name)).ToList());
+        return Results.Ok(ids.Where(named.ContainsKey).Select(id => new StockBranchSummary(id, named[id].Code, named[id].Name)
+        {
+            CanOperate = operated.Contains(id),
+            IsWarehouse = named[id].Type == BranchType.Warehouse,
+        }).ToList());
     }
 
     /// <summary>A product's stock at the locations the caller may see: the totals per location and every balance behind them.</summary>

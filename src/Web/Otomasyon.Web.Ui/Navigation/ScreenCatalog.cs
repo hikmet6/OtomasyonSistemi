@@ -82,6 +82,8 @@ public static class ScreenCatalog
             has => has(PickListPermissions.View)),
         new("transferler", TransferTexts.Title, "/transferler", Icons.Material.Filled.SwapHoriz, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
             has => has(TransferPermissions.View)),
+        new("ikmal", ReplenishmentTexts.Title, "/ikmal", Icons.Material.Filled.MoveDown, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
+            has => has(TransferPermissions.Create) && has(InventoryPermissions.StockView)),
         new("uyusmazliklar", "Uyuşmazlıklar", "/uyusmazliklar", Icons.Material.Filled.ReportProblem, ScreenGroup.DepoIslemleri, ScreenKind.Report,
             has => has(InventoryPermissions.ReceivingView)),
 
