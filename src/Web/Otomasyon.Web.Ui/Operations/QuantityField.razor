@@ -16,9 +16,9 @@
             }
         </MudSelect>
     }
-    else if (Form is { } single)
+    else if ((Form?.BaseUnitName ?? BaseUnitName) is { } single)
     {
-        <MudText Typo="Typo.body2" Class="op-quantity-base">@single.BaseUnitName</MudText>
+        <MudText Typo="Typo.body2" Class="op-quantity-base">@single</MudText>
     }
 </div>
 
@@ -29,6 +29,10 @@
     /// <summary>Whether the base unit takes fractions, for a page that knows the unit without its form; null while no product is chosen.</summary>
     [Parameter]
     public bool? AllowsFraction { get; set; }
+
+    /// <summary>The base unit's name, for the same page; it stands beside the box, where a phone does not cut it off.</summary>
+    [Parameter]
+    public string? BaseUnitName { get; set; }
 
     [Parameter]
     public decimal? Quantity { get; set; }

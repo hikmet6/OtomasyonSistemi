@@ -106,7 +106,7 @@
                 <span>@orderOver</span>
                 @if (orderCancelled && send)
                 {
-                    <PutBackLink BranchId="header.SourceBranchId" />
+                    <PutBackLink Kind="DocumentKind.Transfer" Code="@header.Code" BranchId="header.SourceBranchId" />
                 }
             </div>
         </MudAlert>

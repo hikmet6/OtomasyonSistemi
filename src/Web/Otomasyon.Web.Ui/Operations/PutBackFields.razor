@@ -1,5 +1,6 @@
 @* Goods that go back to a shelf (T2-09, K5, K6), on "Rafa Geri Al" and in "Rafa geri al" of an order and a transfer: what they are
    and where they came from; the shelf, the condition and the quantity are the user's. The suggested shelf is written only after a tap. *@
+<div role="group" aria-label="@PutBackScreen.NameOf(Row, DocumentCode)">
 <MudText Typo="Typo.body1"><b>@Row.Designation</b> <span class="mud-text-secondary">@Row.InternalCode</span></MudText>
 <MudText Typo="Typo.body2">
     <b>@SearchNames.Number(Row.Quantity) @Row.BaseUnitName</b> <span class="mud-text-secondary">· Parti @OperationTexts.Date(Row.ReceiptDate)@(Row.TracksCondition ? $" · {Row.ConditionName}" : string.Empty)</span>
@@ -7,7 +8,7 @@
 @if (Row.PreviousBinCode is { } previous)
 {
     <MudText Typo="Typo.body2" Class="mt-1">Önceki raf</MudText>
-    <MudText Typo="Typo.h4" Class="doc-code">@PutBackScreen.Place(previous)</MudText>
+    <MudText Typo="Typo.h4" HtmlTag="div" Class="doc-code">@PutBackScreen.Place(previous)</MudText>
 }
 @if (Row.Reason is { } reason)
 {
@@ -16,17 +17,18 @@
 <MudGrid Spacing="2" Class="mt-1">
     <MudItem xs="12" sm="@(Row.TracksCondition ? 5 : 8)">
         <BinPicker @ref="picker" Value="Entry.Bin" ValueChanged="BinChosenAsync" BranchId="BranchId" BranchCode="@BranchCode" Label="@Label"
-                   HelperText="@BinHint" Error="@BinError" Disabled="Disabled" />
+                   HelperText="@BinHint" Error="@Said("toBinId", BinError)" Disabled="Disabled" />
         @if (Entry.Bin is null && Row.SuggestedBinCode is { } suggested)
         {
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target mb-1" Disabled="Disabled" OnClick="() => picker!.ResolveAsync(suggested)">Önerilen: @PutBackScreen.Place(suggested) · kullan</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target mb-1" Disabled="Disabled" OnClick="() => picker!.ResolveAsync(suggested)"
+                       aria-label="@($"{Take(suggested)}: {PutBackScreen.NameOf(Row, DocumentCode)}")">@Take(suggested)</MudButton>
         }
     </MudItem>
     @if (Row.TracksCondition)
     {
-        <MudItem xs="7" sm="4">
+        <MudItem xs="12" sm="3">
             <MudSelect T="Guid" Value="Entry.ConditionId" ValueChanged="ConditionChosenAsync" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled"
-                       Error="@(ConditionError is not null)" ErrorText="@ConditionError">
+                       Error="@(Said("toConditionId", ConditionError) is not null)" ErrorText="@Said("toConditionId", ConditionError)">
                 @foreach (var (id, name) in Choices)
                 {
                     <MudSelectItem T="Guid" Value="id">@name</MudSelectItem>
@@ -34,17 +36,22 @@
             </MudSelect>
         </MudItem>
     }
-    <MudItem xs="@(Row.TracksCondition ? 5 : 12)" sm="@(Row.TracksCondition ? 3 : 4)">
-        <QuantityField Quantity="Entry.Quantity" QuantityChanged="QuantityTypedAsync" AllowsFraction="Row.BaseUnitAllowsFraction"
-                       Label="@($"{QuantityLabel} ({Row.BaseUnitName})")" Error="@QuantityError" Disabled="Disabled" />
+    <MudItem xs="12" sm="4">
+        <QuantityField Quantity="Entry.Quantity" QuantityChanged="QuantityTypedAsync" AllowsFraction="Row.BaseUnitAllowsFraction" BaseUnitName="@Row.BaseUnitName"
+                       Label="@QuantityLabel" Error="@(Entry.Problem ?? Said("quantity", QuantityError))" Disabled="Disabled" />
     </MudItem>
 </MudGrid>
+</div>
 
 @code {
     private BinPicker? picker;
 
     [Parameter, EditorRequired]
     public PutBackEntry Entry { get; set; } = null!;
+
+    /// <summary>The number of the order or transfer, for the names that are read aloud.</summary>
+    [Parameter, EditorRequired]
+    public string DocumentCode { get; set; } = string.Empty;
 
     [Parameter, EditorRequired]
     public Guid BranchId { get; set; }
@@ -83,6 +90,11 @@
 
     private PutBackRow Row => Entry.Row;
 
+    private static string Take(string suggested) => $"Önerilen: {PutBackScreen.Place(suggested)} · kullan";
+
+    /// <summary>What the server said of a box, while the box still says what was sent.</summary>
+    private string? Said(string field, string? error) => Entry.Mended.Contains(field) ? null : error;
+
     /// <summary>The conditions that may be given, and the one the goods have, whatever became of it.</summary>
     private IEnumerable<(Guid Id, string Name)> Choices => Conditions.Any(c => c.IsActive && c.Id == Row.ConditionId)
         ? Active
@@ -93,18 +105,21 @@
     private Task BinChosenAsync(BinInfo? value)
     {
         Entry.Bin = value;
+        Entry.Mended.Add("toBinId");
         return Changed.InvokeAsync();
     }
 
     private Task ConditionChosenAsync(Guid value)
     {
         Entry.ConditionId = value;
+        Entry.Mended.Add("toConditionId");
         return Changed.InvokeAsync();
     }
 
     private Task QuantityTypedAsync(decimal? value)
     {
         Entry.Quantity = value;
+        Entry.Mended.Add("quantity");
         return Changed.InvokeAsync();
     }
 }

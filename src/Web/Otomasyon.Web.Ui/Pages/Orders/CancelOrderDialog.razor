@@ -10,7 +10,7 @@
         @if (ready.Count > 0)
         {
             <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
-                <div>@OrderScreen.GoesToPutBack</div>
+                <div>@PutBackScreen.GoesThere</div>
                 @foreach (var line in ready)
                 {
                     <div><b>@line.Designation</b> <span class="mud-text-secondary">@line.InternalCode</span> · @SearchNames.Number(line.Remaining) @line.BaseUnitName</div>

@@ -282,9 +282,9 @@ public sealed class DeliveryScreenTests
     {
         var html = await DialogAsync<CancelOrderDialog>(Order(CustomerOrderType.Order, Line("A", 5, reserved: reserved), Line("B", 5, outgoing: outgoing)));
 
-        Assert.Equal(reserved + outgoing > 0, html.Contains("Hazırlanmış mal rafa geri alınacaklar listesine düşer.", StringComparison.Ordinal));
+        Assert.Equal(reserved + outgoing > 0, html.Contains("Hazırlanmış mal Rafa Geri Al sayfasına düşer.", StringComparison.Ordinal));
         Assert.Equal((reserved > 0, outgoing > 0), (html.Contains("· 2 Adet", StringComparison.Ordinal), html.Contains("· 3 Adet", StringComparison.Ordinal)));
-        Assert.DoesNotContain("Raf", html.Replace("rafa", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.DoesNotContain("Raf", html.Replace("Rafa Geri Al sayfasına", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -39,7 +39,7 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
         <MudText Typo="Typo.h4">@header.Code</MudText>
         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@OrderTexts.TypeName(header.Type)</MudChip>
-        @if (header.Priority == OrderPriority.Urgent && !cancelled)
+        @if (header.Priority == OrderPriority.Urgent && !cancelled && !header.OnlyPutBack)
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Warning">Acil</MudChip>
         }
@@ -97,7 +97,7 @@
                 <span>@goesBack</span>
                 @if (CanOperate)
                 {
-                    <PutBackLink BranchId="header.BranchId" />
+                    <PutBackLink Kind="header.DocumentKind" Code="@header.Code" BranchId="header.BranchId" />
                 }
             </div>
         </MudAlert>
@@ -175,7 +175,7 @@
             </RowTemplate>
         </MudTable>
         <MudText Typo="Typo.caption" Class="mb-3 d-block">
-            Gidecekler: toplanmış, teslim bekleyen mal. @(anyReserved ? "Ayrılanlar: Ayrılanlar alanında duran mal. " : string.Empty)Tahsisli: rafta ya da Gelenler'de bu sipariş için tutulan mal. @(anyComing ? "Yolda/istenen: başka lokasyondan gelecek mal. " : string.Empty)Bekleyen: henüz olmayan mal.
+            Gidecekler: @(cancelled ? "toplanmış mal; sipariş iptal edildiği için rafa geri alınacak" : "toplanmış, teslim bekleyen mal"). @(anyReserved ? "Ayrılanlar: Ayrılanlar alanında duran mal. " : string.Empty)Tahsisli: rafta ya da Gelenler'de bu sipariş için tutulan mal. @(anyComing ? "Yolda/istenen: başka lokasyondan gelecek mal. " : string.Empty)Bekleyen: henüz olmayan mal.
         </MudText>
     }
     else

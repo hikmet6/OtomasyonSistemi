@@ -30,7 +30,7 @@ internal sealed class PutBackExportSource(PutBackService putBacks, InventoryExpo
             var list = InventoryExport.Checked(await putBacks.ListAsync(context.Id("branchId"), cancellationToken));
             return [.. list.Documents.SelectMany(d => d.Rows.Select(r => (IReadOnlyList<object?>)
             [
-                d.Code, d.OrderCode, d.PartyName, d.BranchCode, PutBackTexts.Why(d.IsCancelled), r.InternalCode, r.Designation, r.Quantity, r.BaseUnitName,
+                d.Code, d.OrderCode, d.PartyName, d.BranchCode, PutBackTexts.Why(d), r.InternalCode, r.Designation, r.Quantity, r.BaseUnitName,
                 r.ReceiptDate, r.TracksCondition ? r.ConditionName : null, r.PreviousBinCode, r.SuggestedBinCode, r.Reason,
             ]))];
         }, cancellationToken);

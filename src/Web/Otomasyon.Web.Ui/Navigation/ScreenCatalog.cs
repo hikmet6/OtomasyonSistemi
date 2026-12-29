@@ -79,7 +79,7 @@ public static class ScreenCatalog
             has => has(InventoryPermissions.ReceivingView)),
         new("raflama-listeleri", "Raflama Listeleri", "/raflama", Icons.Material.Filled.AllInbox, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
             has => has(PutawayPermissions.View)),
-        new("rafa-geri-al", PutBackScreen.Title, "/rafa-geri-al", Icons.Material.Filled.Undo, ScreenGroup.DepoIslemleri, ScreenKind.Screen, CanPutBack),
+        new("rafa-geri-al", PutBackScreen.Title, "/rafa-geri-al", Icons.Material.Filled.Undo, ScreenGroup.DepoIslemleri, ScreenKind.Screen, has => CanPutBack(has)),
         new("toplama-listeleri", PickingTexts.Title, "/toplama", Icons.Material.Filled.ShoppingCartCheckout, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
             has => has(PickListPermissions.View)),
         new("transferler", TransferTexts.Title, "/transferler", Icons.Material.Filled.SwapHoriz, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
@@ -197,9 +197,18 @@ public static class ScreenCatalog
     /// </summary>
     public static bool CanOperate(Func<string, bool> has, params string[] anyOf) => CanQueryBins(has) && anyOf.Any(has);
 
-    /// <summary>Rafa Geri Al (T2-09): the goods of an order or of a transfer; the list itself is read with the orders' view.</summary>
-    public static bool CanPutBack(Func<string, bool> has) =>
-        has(InventoryPermissions.ReservationsView) && CanOperate(has, InventoryPermissions.ReservationsCancel, TransferPermissions.Create);
+    /// <summary>
+    /// Rafa Geri Al (T2-09): an order's goods are put back by who may cancel it, a transfer's by who may send it; the list itself is
+    /// read with the orders' view. The one rule for the menu, the counter, the page and, with the <paramref name="kind"/> of its
+    /// document, a link that leads there: the page does not list a document of a kind the user may not put back.
+    /// </summary>
+    public static bool CanPutBack(Func<string, bool> has, DocumentKind? kind = null) =>
+        has(InventoryPermissions.ReservationsView) && CanOperate(has, kind switch
+        {
+            null => [InventoryPermissions.ReservationsCancel, TransferPermissions.Create],
+            DocumentKind.Transfer => [TransferPermissions.Create],
+            _ => [InventoryPermissions.ReservationsCancel],
+        });
 
     /// <summary>Raf Sayımı: the count list and screens read bins and stock forms, so they need both views too (issue 12).</summary>
     public static bool CanCount(Func<string, bool> has) => CanOperate(has, InventoryPermissions.CountsView);

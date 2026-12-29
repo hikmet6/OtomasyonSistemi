@@ -3,27 +3,37 @@
 @inject UnreadNumbers Unread
 
 @* Rafa geri al (issue 11; an order's goods stay set aside for it on the shelf, T2-03): all the order holds, a row for each batch, condition and
-   place it came from (T2-09, K6); an empty shelf is the suggested one. What the order does not want any more is put back from "Rafa Geri Al" too. *@
+   place it came from (T2-09, K6); an empty shelf is the suggested one. What the order does not want any more is put back from "Rafa Geri Al" too:
+   of a lowered order that part alone is filled in, and the window says how much is still for the order. *@
 <MudDialog>
     <DialogContent>
+        @if (split)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+                @foreach (var line in Order.Lines.Where(l => l.Remaining > 0))
+                {
+                    <div><b>@line.Designation</b>: @PutBackScreen.Parts(line) (@line.BaseUnitName)</div>
+                }
+            </MudAlert>
+        }
         @foreach (var row in rows)
         {
             <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
-                <PutBackFields Entry="row" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Conditions="conditions" Changed="StateHasChanged" Label="Raf" QuantityLabel="Geri alınacak"
+                <PutBackFields Entry="row" DocumentCode="@Order.Header.Code" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Conditions="conditions" Changed="StateHasChanged" Label="Raf" QuantityLabel="Geri alınacak"
                                BinHint="@($"Boş bırakılırsa önerilen raf: {(row.Row.SuggestedBinCode is { } suggested ? PutBackScreen.Place(suggested) : "yok")}")"
                                BinError="@LineError(row, "toBinId")" QuantityError="@LineError(row, "quantity")" ConditionError="@LineError(row, "toConditionId")" />
             </MudPaper>
         }
         @if (Order.Header is { Type: CustomerOrderType.Order, CancelledAt: null })
         {
-            <MudText Typo="Typo.caption" Class="d-block mb-2">Mal rafta bu siparişe tahsisli kalır. Siparişten düşmek için "Miktarları değiştir" kullanın.</MudText>
+            <MudText Typo="Typo.caption" Class="d-block mb-2">@(split ? "Sipariş için olan mal rafta bu siparişe tahsisli kalır; fazlası kalmaz." : "Mal rafta bu siparişe tahsisli kalır.") Siparişten düşmek için "Miktarları değiştir" kullanın.</MudText>
         }
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
         <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Rafa geri al</MudButton>
+        <MudButton Class="touch-target" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Error" Variant="Variant.Filled" Disabled="@(busy || rows.Any(r => r.Problem is not null))" OnClick="SendAsync">Rafa geri al</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -39,6 +49,7 @@
 
     private readonly IdempotencyKeyHolder keys = new();
     private List<PutBackEntry> rows = [];
+    private bool split;
     private IReadOnlyList<StorageConditionInfo> conditions = [];
     private string? note;
     private ApiResult? failure;
@@ -46,7 +57,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        rows = [.. Order.Held.Select(h => new PutBackEntry(h))];
+        (rows, split) = (PutBackScreen.RowsOf(Order), PutBackScreen.IsSplit(Order));
         conditions = (await Inventory.GetStorageConditionsAsync()).Value ?? [];
     }
 
@@ -66,11 +77,12 @@
             return;
         }
 
-        if (busy)
+        if (busy || rows.Any(r => r.Problem is not null))
         {
             return;
         }
 
+        rows.ForEach(r => r.Mended.Clear());
         sent = [.. rows.Where(r => r.Quantity is > 0)];
         var request = new ReturnOrderRequest(
             null,

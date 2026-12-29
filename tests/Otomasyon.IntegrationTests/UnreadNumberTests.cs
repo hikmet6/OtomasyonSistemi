@@ -205,6 +205,22 @@ public sealed partial class UnreadNumberTests
         MudSelect<Guid?> Select(string label) => screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == label);
     }
 
+    /// <summary>
+    /// A page whose cards are sent one by one asks for the pressed card's boxes alone (T2-09): the boxes must then say which card they
+    /// are in, or nothing would stop.
+    /// </summary>
+    [Fact]
+    public void A_page_that_asks_for_one_card_tells_its_boxes_which_card_they_are_in()
+    {
+        var byCard = RepoFiles.UiPages().Where(f => OfOneCard().IsMatch(File.ReadAllText(f))).ToList();
+
+        Assert.Equal(["PutBackPage.razor"], byCard.Select(Path.GetFileName));
+        Assert.All(byCard, f => Assert.Contains("<CascadingValue Name=\"@UnreadNumbers.Part\" Value=\"card\"", File.ReadAllText(f), StringComparison.Ordinal));
+    }
+
+    [GeneratedRegex(@"Unread\.StopAsync\([^(),]+,")]
+    private static partial Regex OfOneCard();
+
     private static bool IsTransferStep(string text) => text.Contains("@inherits TransferStepDialog<", StringComparison.Ordinal) || text.Contains("@inherits OnTheWayDialog<", StringComparison.Ordinal);
 
     private static CategorySummary Category(Guid id, Guid[] sizes) => new(id, null, "Rulman", "RLM", false, 12, EquivalenceMode.Automatic,

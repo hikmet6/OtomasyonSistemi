@@ -5,6 +5,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Search;
 
@@ -24,10 +25,10 @@ public sealed record PendingSource(
     string Key, string Title, IReadOnlyList<string> Permissions, string Route, bool BranchIndependent, Func<PendingReads, Task<ApiResult<PendingCount>>> Fetch,
     bool PartOfTotal = true)
 {
-    /// <summary>Work that more than one permission lets do, each a part of it: one of these is needed besides; null when there is no such choice.</summary>
-    public IReadOnlyList<string>? AnyOf { get; init; }
+    /// <summary>The rule of the page the row leads to, when it says more than <see cref="Permissions"/> can; null when those are all.</summary>
+    public Func<Func<string, bool>, bool>? Opens { get; init; }
 
-    public bool IsFor(Func<string, bool> has) => Permissions.All(has) && AnyOf?.Any(has) != false;
+    public bool IsFor(Func<string, bool> has) => Permissions.All(has) && Opens?.Invoke(has) != false;
 }
 
 /// <summary>A row of the panel, the bell and Görevler; <see cref="Error"/> is set when its source could not be read.</summary>
@@ -152,11 +153,10 @@ public sealed class PendingWork
             PendingRoutes.Discrepancies, false, async reads => Map(await reads.ReceiptSummary(), s => new PendingCount(s.OpenDiscrepancies))),
         new("raflanacak", "Raflanacak", [PutawayPermissions.View, PutawayPermissions.Perform],
             PendingRoutes.Putaway, false, async reads => Map(await reads.PutawaySummary(), s => new PendingCount(s.Waiting))),
-        // An order's goods are put back by who may cancel it, a transfer's by who may send it (T2-09).
         new("rafa-geri-al", PutBackTexts.Title, [InventoryPermissions.ReservationsView],
             PendingRoutes.PutBack, false, async reads => Map(await reads.PutBackSummary(), s => new PendingCount(s.Documents)))
         {
-            AnyOf = [InventoryPermissions.ReservationsCancel, TransferPermissions.Create],
+            Opens = has => ScreenCatalog.CanPutBack(has),
         },
         new("toplanacak", "Toplanacak", [InventoryPermissions.ReservationsView, PickListPermissions.Execute],
             PendingRoutes.ToPick, false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.ToPick))),

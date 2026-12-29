@@ -8,7 +8,7 @@
         @foreach (var row in rows)
         {
             <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
-                <PutBackFields Entry="row" BranchId="Transfer.Header.SourceBranchId" BranchCode="@Transfer.Header.SourceBranchCode" Conditions="conditions" Changed="StateHasChanged"
+                <PutBackFields Entry="row" DocumentCode="@Transfer.Header.Code" BranchId="Transfer.Header.SourceBranchId" BranchCode="@Transfer.Header.SourceBranchCode" Conditions="conditions" Changed="StateHasChanged"
                                QuantityLabel="Geri alınacak" BinHint="@(Incomplete(row) ? "Raf seçin." : null)" Disabled="Held"
                                BinError="@LineError(row, "toBinId")" QuantityError="@LineError(row, "quantity")" ConditionError="@LineError(row, "toConditionId")" />
             </MudPaper>
@@ -18,7 +18,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || rows.Any(Incomplete) || !rows.Any(r => r.Quantity > 0))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Return)</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || rows.Any(r => Incomplete(r) || r.Problem is not null) || !rows.Any(r => r.Quantity > 0))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Return)</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -51,7 +51,8 @@
     protected override ReturnTransferRequest? Compose(string key)
     {
         sent = [.. rows.Where(r => r is { Quantity: > 0, Bin: not null })];
-        return sent.Count == 0 ? null : new ReturnTransferRequest(
+        rows.ForEach(r => r.Mended.Clear());
+        return sent.Count == 0 || rows.Any(r => r.Problem is not null) ? null : new ReturnTransferRequest(
             key,
             [.. sent.Select(r => new TransferReturnLine(r.Row.ProductId, r.Quantity!.Value, r.Bin!.Id)
             {

@@ -24,7 +24,7 @@
                 <div role="status">
                     @if (row.PutBack > 0)
                     {
-                        <MudText Typo="Typo.body2" Class="d-block">@OrderScreen.GoesToPutBack <b>@SearchNames.Number(row.PutBack) @row.Line.BaseUnitName</b></MudText>
+                        <MudText Typo="Typo.body2" Class="d-block">@PutBackScreen.GoesThere <b>@SearchNames.Number(row.PutBack) @row.Line.BaseUnitName</b></MudText>
                     }
                     @if (row.LeftOver > 0)
                     {

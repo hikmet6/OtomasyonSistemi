@@ -53,6 +53,10 @@
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="@(opening || context.Order?.IsCancelled == true)"
                                    OnClick="() => DispatchAsync(context)">@TransferTexts.Dispatch</MudButton>
                     }
+                    @if (context.Order?.IsCancelled == true && MaySend(context.SourceBranchId))
+                    {
+                        <PutBackLink Kind="DocumentKind.Transfer" Code="@context.Code" BranchId="context.SourceBranchId" />
+                    }
                     <MudButton Variant="Variant.Text" Class="touch-target" Href="@($"/transferler/{context.TransferId}")">Transfer</MudButton>
                 </div>
             </MudTd>

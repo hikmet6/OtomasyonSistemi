@@ -187,6 +187,11 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         Assert.True(entry.Visible(k => reads.Contains(k) || k == InventoryPermissions.ReservationsCancel));
         Assert.False(entry.Visible(k => reads.Contains(k) || k == InventoryPermissions.ReservationsDeliver));
         Assert.Equal(("Rafa Geri Al", ScreenGroup.DepoIslemleri), (entry.Title, entry.Group));
+
+        // A document's link asks for the right to that kind of document.
+        Assert.Equal((true, false), (May(InventoryPermissions.ReservationsCancel, DocumentKind.CustomerOrder), May(InventoryPermissions.ReservationsCancel, DocumentKind.Transfer)));
+        Assert.Equal((false, true), (May(TransferPermissions.Create, DocumentKind.CustomerOrder), May(TransferPermissions.Create, DocumentKind.Transfer)));
+        bool May(string right, DocumentKind kind) => ScreenCatalog.CanPutBack(k => reads.Contains(k) || k == right, kind);
     }
 
     [Fact]

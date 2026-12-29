@@ -35,9 +35,11 @@ public sealed class UnreadNumbers
     /// The first thing a save does: true when it may not go on. The box says why, and the user is taken to it. While every box
     /// is readable the answer is there at once, so a second press of the button finds the page busy as before.
     /// </summary>
-    public async Task<bool> StopAsync(IMudDialogInstance? window)
+    /// <param name="window">The window that saves; null for the page itself.</param>
+    /// <param name="part">Of a page that saves one card at a time, the card: the boxes of the others are not asked. Null asks them all.</param>
+    public async Task<bool> StopAsync(IMudDialogInstance? window, object? part = null)
     {
-        if (First(window) is not { } box)
+        if (First(window, part) is not { } box)
         {
             return false;
         }
@@ -45,7 +47,6 @@ public sealed class UnreadNumbers
         await box.FocusAsync();
         return true;
     }
-
 
     /// <summary>The page puts new boxes in the place of these (another filter): what stood in them no longer counts, though they are still drawn.</summary>
     public void Forget(IMudDialogInstance? window) => boxes.RemoveAll(b => ReferenceEquals(b.Window, window));
@@ -60,5 +61,6 @@ public sealed class UnreadNumbers
 
     internal void Leave(IUnreadBox box) => boxes.Remove(box);
 
-    private IUnreadBox? First(IMudDialogInstance? window) => boxes.FirstOrDefault(b => b.IsUnread && ReferenceEquals(b.Window, window));
+    private IUnreadBox? First(IMudDialogInstance? window, object? part = null) =>
+        boxes.FirstOrDefault(b => b.IsUnread && ReferenceEquals(b.Window, window) && (part is null || ReferenceEquals(b.Part, part)));
 }

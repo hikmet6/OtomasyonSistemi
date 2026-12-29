@@ -54,8 +54,12 @@ public static class PutBackTexts
 
     public const string Lowered = "Azaltıldı";
 
+    /// <summary>A transfer is not cancelled itself, but the order it was picked for.</summary>
+    public const string ItsOrderCancelled = "Sipariş iptal edildi";
+
     /// <summary>Why the goods of a document go back.</summary>
-    public static string Why(bool isCancelled) => isCancelled ? OrderTexts.Cancelled : Lowered;
+    public static string Why(PutBackDocument document) =>
+        document.Kind == DocumentKind.Transfer ? ItsOrderCancelled : document.IsCancelled ? OrderTexts.Cancelled : Lowered;
 }
 
 /// <summary>How many documents the list has, for Bekleyen İşler.</summary>

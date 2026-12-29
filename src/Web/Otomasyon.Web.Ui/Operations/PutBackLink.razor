@@ -1,12 +1,19 @@
-@* The way to "Rafa Geri Al" from a document that has goods on it (T2-09), for who may open the page. *@
+@* The way to "Rafa Geri Al" from a document that has goods on it (T2-09), for who finds the document there. *@
 <AuthorizeView Context="viewer">
-    @if (ScreenCatalog.CanPutBack(viewer.User.HasPermission))
+    @if (ScreenCatalog.CanPutBack(viewer.User.HasPermission, Kind))
     {
-        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Undo" Href="@PutBackScreen.Address(BranchId)">@PutBackScreen.ToList</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Undo" Href="@PutBackScreen.Address(BranchId)" aria-label="@($"{PutBackScreen.ToList}: {Code}")">@PutBackScreen.ToList</MudButton>
     }
 </AuthorizeView>
 
 @code {
+    [Parameter, EditorRequired]
+    public DocumentKind Kind { get; set; }
+
+    /// <summary>The document's number, for who hears the link in a list of many.</summary>
+    [Parameter, EditorRequired]
+    public string Code { get; set; } = string.Empty;
+
     /// <summary>The location the goods lie at.</summary>
     [Parameter, EditorRequired]
     public Guid BranchId { get; set; }

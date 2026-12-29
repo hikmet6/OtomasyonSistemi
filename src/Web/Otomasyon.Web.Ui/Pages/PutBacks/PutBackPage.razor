@@ -15,6 +15,12 @@
    it was sent, whatever the list shows by then, and "Yeniden gönder" sends the very same request. *@
 <PageTitle>@PutBackScreen.Title</PageTitle>
 
+@if (refused)
+{
+    <MudAlert Severity="Severity.Warning">@PutBackScreen.Refused</MudAlert>
+    return;
+}
+
 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
     <MudText Typo="Typo.h4">@PutBackScreen.Title</MudText>
     <MudSpacer />
@@ -47,20 +53,23 @@ else if (!loading && cards.Count == 0)
     var document = group.First().Document;
     <section @key="document.Id" class="mb-4">
         <div class="d-flex flex-wrap align-center mb-1" style="gap: 8px">
-            <b><DocumentCodeLink Code="@document.Code" Document="new DocumentRef(document.Kind, document.Id)" /></b>
-            <MudChip T="string" Size="Size.Small" Color="@(document.IsCancelled ? Color.Error : Color.Warning)">@PutBackTexts.Why(document.IsCancelled)</MudChip>
+            <MudText Typo="Typo.body1" HtmlTag="h5"><b><DocumentCodeLink Code="@document.Code" Document="new DocumentRef(document.Kind, document.Id)" /></b></MudText>
+            <MudChip T="string" Size="Size.Small" Color="@(document.IsCancelled ? Color.Error : Color.Warning)">@PutBackTexts.Why(document)</MudChip>
             <span>@(document.OrderCode is { } order ? $"{OrderTexts.TypeName(CustomerOrderType.Order)} {order}" : document.PartyName)</span>
             <span class="mud-text-secondary">@document.BranchCode</span>
         </div>
         @foreach (var card in group)
         {
             <MudPaper @key="card" Outlined="true" Class="pa-3 mb-2">
-                <PutBackFields Entry="card.Goods" BranchId="document.BranchId" BranchCode="@document.BranchCode" Conditions="conditions" Changed="StateHasChanged"
+                <CascadingValue Name="@UnreadNumbers.Part" Value="card" IsFixed="true">
+                <PutBackFields Entry="card.Goods" DocumentCode="@document.Code" BranchId="document.BranchId" BranchCode="@document.BranchCode" Conditions="conditions" Changed="StateHasChanged"
                                Disabled="@(sending is not null || card.Kept is not null)" BinError="@LineError(card, "toBinId")" QuantityError="@LineError(card, "quantity")"
                                ConditionError="@LineError(card, "toConditionId")" />
+                </CascadingValue>
                 <TransferStepNotice Failure="card.Failure" Lost="@(card.Kept is not null && card != sending)" LineFields="lineFields" />
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mt-2" StartIcon="@Icons.Material.Filled.MoveDown"
-                           Disabled="@(sending is not null || !card.Ready)" OnClick="() => PutAsync(card)">@(card.Kept is not null && card != sending ? TransferTexts.Resend : PutBackScreen.Put)</MudButton>
+                           Disabled="@(sending is not null || !card.Ready)" OnClick="() => PutAsync(card)"
+                           aria-label="@($"{Press(card)}: {PutBackScreen.NameOf(card.Goods.Row, document.Code)}")">@Press(card)</MudButton>
             </MudPaper>
         }
     </section>
@@ -74,6 +83,10 @@ else if (!loading && cards.Count == 0)
     [SupplyParameterFromQuery(Name = "lokasyon")]
     public Guid? Lokasyon { get; set; }
 
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private bool refused;
     private List<BinBranchSummary> branches = [];
     private IReadOnlyList<StorageConditionInfo> conditions = [];
     private Guid? branchId;
@@ -97,7 +110,7 @@ else if (!loading && cards.Count == 0)
 
         public ApiResult? Failure { get; set; }
 
-        public bool Ready => Kept is not null || (Goods.Bin is not null && Goods.Quantity > 0);
+        public bool Ready => Kept is not null || (Goods is { Bin: not null, Quantity: > 0, Problem: null });
 
         public void Follow(PutBackDocument document, PutBackRow row)
         {
@@ -121,10 +134,18 @@ else if (!loading && cards.Count == 0)
             [new TransferReturnLine(Row.ProductId, Quantity, Bin.Id) { FromBatchId = Row.BatchId, FromConditionId = Row.ConditionId, ToConditionId = ConditionId }]);
     }
 
+    private string Press(Card card) => card.Kept is not null && card != sending ? TransferTexts.Resend : PutBackScreen.Put;
+
     private static string? LineError(Card card, string field) => OperationTexts.LineError(card.Failure, 0, field);
 
     protected override async Task OnInitializedAsync()
     {
+        refused = !ScreenCatalog.CanPutBack((await AuthState).User.HasPermission);
+        if (refused)
+        {
+            return;
+        }
+
         // Goods of any document picked, delivered or put back at the location, or a cancellation elsewhere that ends a transfer's order.
         live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Stock, LiveTopic.Picking],
             s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(() => ReadAsync(live: true)));
@@ -202,11 +223,13 @@ else if (!loading && cards.Count == 0)
 
     private async Task PutAsync(Card card)
     {
-        if (await Unread.StopAsync(null) || sending is not null || !card.Ready)
+        // One press is one card. A card that is sent again has its boxes switched off, so nothing typed anywhere holds it up.
+        if (await Unread.StopAsync(null, card) || sending is not null || !card.Ready)
         {
             return;
         }
 
+        card.Goods.Mended.Clear();
         var sent = card.Kept ??= new Request(Guid.NewGuid().ToString("N"), card.Goods.Row, card.Goods.Bin!, card.Goods.Quantity!.Value, card.Goods.NewConditionId);
         (sending, card.Failure) = (card, null);
         ApiResult result;
@@ -251,8 +274,9 @@ else if (!loading && cards.Count == 0)
             return;
         }
 
+        // The refusal may say that the list was read again: when that fails, it is said too.
         card.Failure = result;
-        await ReadAsync(live: true);
+        await ReadAsync();
         if (!cards.Contains(card))
         {
             // The goods went another way meanwhile and the card with them, so the reason is said outside it.

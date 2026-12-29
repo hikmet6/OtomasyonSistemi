@@ -114,7 +114,7 @@
                     {
                         <span class="mud-text-secondary">@OrderTexts.TypeName(context.Type)</span>
                     }
-                    @if (context.Priority == OrderPriority.Urgent && !context.IsCancelled)
+                    @if (context.Priority == OrderPriority.Urgent && context.Deliverable > 0)
                     {
                         <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@OrderTexts.PriorityName(context.Priority)</MudChip>
                     }
@@ -141,9 +141,9 @@
                     }
                     @if (context.PutBack > 0 && Operates(context.BranchId))
                     {
-                        <PutBackLink BranchId="context.BranchId" />
+                        <PutBackLink Kind="DocumentKind.CustomerOrder" Code="@context.Code" BranchId="context.BranchId" />
                     }
-                    <MudButton Variant="Variant.Text" Size="Size.Small" Href="@($"/siparisler/{context.OrderId}")">@OrderTexts.TypeName(context.Type)</MudButton>
+                    <MudButton Variant="Variant.Text" Class="touch-target" Href="@($"/siparisler/{context.OrderId}")">@OrderTexts.TypeName(context.Type)</MudButton>
                 </div>
             </MudTd>
         </RowTemplate>

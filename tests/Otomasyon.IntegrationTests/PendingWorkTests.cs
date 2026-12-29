@@ -149,16 +149,21 @@ public sealed class PendingWorkTests
         foreach (var right in new[] { InventoryPermissions.ReservationsCancel, TransferPermissions.Create })
         {
             var pending = world.Pending();
-            await pending.UseAsync(new[] { InventoryPermissions.ReservationsView, right }.Contains, Depo);
+            await pending.UseAsync(new[] { InventoryPermissions.ReservationsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, right }.Contains, Depo);
             Assert.Equal([("Rafa geri alınacak", 3, "/rafa-geri-al")], pending.Rows.Select(r => (r.Source.Title, r.Count, r.Source.Route)));
 
             var blind = world.Pending();
             await blind.UseAsync(p => p == right, Depo);
             Assert.Empty(blind.Rows);
+
+            // The page needs the shelves too: no counter leads to a page that does not open (review I-4).
+            var shelfless = world.Pending();
+            await shelfless.UseAsync(new[] { InventoryPermissions.ReservationsView, InventoryPermissions.StockView, right }.Contains, Depo);
+            Assert.DoesNotContain(shelfless.Rows, r => r.Source.Key == "rafa-geri-al");
         }
 
         Assert.Equal([Depo, Depo], world.PutBackBranches);
-        await world.Pending().UseAsync(new[] { InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver }.Contains, Depo);
+        await world.Pending().UseAsync(new[] { InventoryPermissions.ReservationsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.ReservationsDeliver }.Contains, Depo);
         Assert.Equal(2, world.PutBackBranches.Count);
         Assert.Equal("raflanacak", PendingWork.Sources[PendingWork.Sources.ToList().FindIndex(s => s.Key == "rafa-geri-al") - 1].Key);
     }
