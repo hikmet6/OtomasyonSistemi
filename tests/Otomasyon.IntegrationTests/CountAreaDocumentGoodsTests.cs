@@ -1,5 +1,6 @@
 using System.Net;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Counts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using State = Otomasyon.Modules.Inventory.Contracts.CountDocumentState;
@@ -249,6 +250,143 @@ public sealed class CountAreaDocumentGoodsTests(OtomasyonApiFactory factory) : I
             await world.QuantityAsync(over, BinAreas.IncomingCode), await world.QuantityAsync(shortOf, BinAreas.IncomingCode), await world.QuantityAsync(other, BinAreas.IncomingCode)));
     }
 
+    private static async Task CancelledAsync(StockWorld world, ReceiptDetail receipt) => await SucceededAsync(world.Admin.CancelReceiptAsync(
+        receipt.Id, new CancelReceiptRequest((await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi")).Id)));
+
+    /// <summary>The goods of a receipt cancelled since the finish and entered again are the ones that were counted, though the second is younger.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Goods_whose_receipt_was_entered_again_since_the_finish_are_not_added_again(bool wasControlled)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var (product, other) = ((await world.GreaseAsync()).Id, (await world.GreaseAsync()).Id);
+        var first = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(product, 10, 10, 0));
+        var id = await FinishedAsync(world, CountTestData.Pile(product, 10), CountTestData.Pile(other, 1));
+        if (wasControlled)
+        {
+            await world.Admin.ControlledAsync(first);
+        }
+
+        await CancelledAsync(world, first);
+        var again = await world.Admin.ControlledAsync(await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(product, 10, 10, 0)));
+
+        using var refused = await world.Admin.ApproveCountAsync(id, await ApprovalAsync(world, id));
+
+        Assert.Equal((HttpStatusCode.Conflict, CountRules.BookedSinceMessage(again.Code)), await CountTestData.RefusedAsync(refused));
+        Assert.Equal(10m, await world.QuantityAsync(product, BinAreas.IncomingCode));
+    }
+
+    /// <summary>A receipt that came later has nothing to do with one cancelled before the finish, of other goods, at another location or opened since.</summary>
+    [Fact]
+    public async Task A_later_receipt_passes_when_no_receipt_of_its_goods_that_stood_there_was_cancelled_since()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var elsewhere = await StockWorld.CreateAsync(factory, world.Admin, true, "AA01");
+        var (product, other) = ((await world.GreaseAsync()).Id, (await world.GreaseAsync()).Id);
+        await CancelledAsync(world, await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(product, 5, 5, 0)));
+        var ofOther = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(other, 5, 5, 0));
+        var there = await elsewhere.Admin.ReceiptWithAsync(elsewhere, ReceiptTestData.Line(product, 5, 5, 0));
+        var id = await FinishedAsync(world, CountTestData.Pile(product, 3));
+        await CancelledAsync(world, ofOther);
+        await CancelledAsync(elsewhere, there);
+        await CancelledAsync(world, await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(product, 5, 5, 0)));
+        await world.Admin.ControlledAsync(await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(product, 7, 7, 0)));
+
+        await SucceededAsync(world.Admin.ApproveCountAsync(id, await ApprovalAsync(world, id)));
+
+        Assert.Equal(10m, await world.QuantityAsync(product, BinAreas.IncomingCode));
+    }
+
+    private static Task KeptAsync(TransferRoute route, TransferDetail transfer, Guid product, decimal quantity) => SucceededAsync(route.Source.Admin.KeepTransferAsync(
+        transfer.Header.Id, new KeepTransferRequest(Key, [new TransferKeptLine(product, route.Source.Unspecified, quantity, route.Source.Bin("A-01").Id)], "Araçta yokmuş")));
+
+    /// <summary>Kept before the finish, of other goods, on the way to another location or sent since: none of them was counted here.</summary>
+    [Fact]
+    public async Task A_later_transfer_passes_when_none_of_its_goods_that_was_on_the_way_here_was_kept_since()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var elsewhere = route with { Target = await StockWorld.CreateAsync(factory, route.Source.Admin, true, "C-01") };
+        var (product, other) = ((await route.Source.GreaseAsync()).Id, (await route.Source.GreaseAsync()).Id);
+        await route.Source.ReceiveAsync(product, "A-01", 20);
+        await route.Source.ReceiveAsync(other, "A-01", 20);
+        async Task<TransferDetail> SentAsync(TransferRoute way, Guid what)
+        {
+            var transfer = await PickedAsync(way, what, 2);
+            await way.Source.Admin.DispatchedAsync(transfer.Header.Id);
+            return transfer;
+        }
+
+        await KeptAsync(route, await SentAsync(route, product), product, 2);
+        var (ofOther, there) = (await SentAsync(route, other), await SentAsync(elsewhere, product));
+        var id = await FinishedAsync(route.Target, CountTestData.Pile(product, 3));
+        await KeptAsync(route, ofOther, other, 2);
+        await KeptAsync(elsewhere, there, product, 2);
+        await KeptAsync(route, await SentAsync(route, product), product, 2);
+        await route.Target.Admin.TakenOverAsync((await SentAsync(route, product)).Header.Id);
+
+        await SucceededAsync(route.Target.Admin.ApproveCountAsync(id, await ApprovalAsync(route.Target, id)));
+
+        Assert.Equal(5m, await route.AtTargetAsync(product));
+    }
+
+    /// <summary>
+    /// A take-over cannot be undone and a transfer that left cannot be cancelled, but one said to have stayed at the sender can be
+    /// sent again: its goods may be the ones that were counted. Kept and not sent again it stops nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Goods_of_a_transfer_kept_at_the_sender_and_sent_again_since_are_not_added_again(bool isSentAgain)
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var product = (await route.Source.GreaseAsync()).Id;
+        await route.Source.ReceiveAsync(product, "A-01", 5);
+        var first = await PickedAsync(route, product, 5);
+        await route.Source.Admin.DispatchedAsync(first.Header.Id);
+        var id = await FinishedAsync(route.Target, CountTestData.Pile(product, 5));
+        await KeptAsync(route, first, product, 5);
+        if (!isSentAgain)
+        {
+            await SucceededAsync(route.Target.Admin.ApproveCountAsync(id, await ApprovalAsync(route.Target, id)));
+            return;
+        }
+
+        var again = await PickedAsync(route, product, 5);
+        await route.Source.Admin.DispatchedAsync(again.Header.Id);
+        await route.Target.Admin.TakenOverAsync(again.Header.Id);
+
+        using var refused = await route.Target.Admin.ApproveCountAsync(id, await ApprovalAsync(route.Target, id));
+
+        Assert.Equal((HttpStatusCode.Conflict, CountRules.BookedSinceMessage(again.Header.Code)), await CountTestData.RefusedAsync(refused));
+        Assert.Equal(5m, await route.AtTargetAsync(product));
+    }
+
+    /// <summary>What came and was undone since the finish says nothing; the undoing of what the count saw does.</summary>
+    [Fact]
+    public async Task A_movement_undone_since_the_finish_is_not_shown_and_an_undoing_of_an_older_one_is()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var (over, shortOf) = ((await world.GreaseAsync()).Id, (await world.GreaseAsync()).Id);
+        var older = await world.ReceiveIntoIncomingAsync(shortOf, 5);
+        await world.ReceiveIntoIncomingAsync(shortOf, 5);
+        var id = await FinishedAsync(world, CountTestData.Pile(over, 3), CountTestData.Pile(shortOf, 8));
+        var before = (await world.Admin.ReviewAsync(id)).Stamp;
+        foreach (var product in new[] { over, shortOf })
+        {
+            var wrong = await world.ReceiveIntoIncomingAsync(product, 4);
+            Assert.True((await world.ReverseAsync(wrong.MovementId, "yanlış giriş")).Succeeded);
+        }
+
+        var review = await world.Admin.ReviewAsync(id);
+        Assert.Empty(review.MovedSinceFinish);
+        Assert.Equal(before, review.Stamp);
+
+        Assert.True((await world.ReverseAsync(older.MovementId, "yanlış giriş")).Succeeded);
+        var moved = Assert.Single((await world.Admin.ReviewAsync(id)).MovedSinceFinish);
+        Assert.Equal((shortOf, MovementKind.Reversal, false, 5m), (moved.ProductId, moved.Kind, moved.CameIn, moved.Quantity));
+    }
+
     /// <summary>A control undone since booked nothing that stands: it does not send the count back.</summary>
     [Fact]
     public async Task A_control_undone_since_does_not_refuse_the_approval()
@@ -258,7 +396,7 @@ public sealed class CountAreaDocumentGoodsTests(OtomasyonApiFactory factory) : I
         var receipt = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(product, 10, 10, 0));
         var id = await FinishedAsync(world, CountTestData.Pile(product, 10));
         await world.Admin.ControlledAsync(receipt);
-        await SucceededAsync(world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest((await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi")).Id)));
+        await CancelledAsync(world, receipt);
 
         await SucceededAsync(world.Admin.ApproveCountAsync(id, await ApprovalAsync(world, id)));
 

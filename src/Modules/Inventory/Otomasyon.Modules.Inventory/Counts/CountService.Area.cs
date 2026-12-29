@@ -17,7 +17,9 @@ internal sealed partial class CountService
     /// receipt opened before the finish whose control came after it, a transfer that had left before it. Null when there is
     /// none. All of these stand in Gelenler until they are booked, whatever place they are booked into (Hasarlı, Gidecekler of an
     /// order); in Hasarlı only what was booked there counts. Any other entry is not what was counted (F-9), and one that was undone
-    /// since left nothing to add to.
+    /// since left nothing to add to. A document entered again since is the exception: when a receipt of the same goods that was open at
+    /// the finish was cancelled after it, or a transfer on its way then was said to have stayed at the sender, a younger one may
+    /// bring the very goods that were counted, so it counts as well.
     /// </summary>
     private static Task<string?> BookedSinceAsync(
         InventoryDbContext context, CountSession count, IReadOnlyList<Guid> products, CancellationToken cancellationToken) =>
@@ -27,9 +29,13 @@ internal sealed partial class CountService
          where products.Contains(l.ProductId) && m.CreatedAt >= count.SubmittedAt && !context.StockMovements.Any(r => r.ReversesMovementId == m.Id)
              && (target.Id == count.BinId || (target.BranchId == count.BranchId && context.Bins.Any(b => b.Id == count.BinId && b.Kind == BinKind.Incoming)))
          let code = m.Kind == MovementKind.GoodsReceipt
-             ? context.GoodsReceipts.Where(r => r.Id == m.DocumentId && r.CreatedAt < count.SubmittedAt).Select(r => r.Code).FirstOrDefault()
+             ? context.GoodsReceipts.Where(r => r.Id == m.DocumentId && (r.CreatedAt < count.SubmittedAt
+                 || context.GoodsReceipts.Any(o => o.BranchId == count.BranchId && o.CreatedAt < count.SubmittedAt && o.CancelledAt >= count.SubmittedAt
+                     && context.GoodsReceiptLines.Any(g => g.ReceiptId == o.Id && g.ProductId == l.ProductId)))).Select(r => r.Code).FirstOrDefault()
              : m.Kind == MovementKind.TransferReceipt
-                 ? context.Set<Transfer>().Where(t => t.Id == m.DocumentId && t.DispatchedAt < count.SubmittedAt).Select(t => t.Code).FirstOrDefault()
+                 ? context.Set<Transfer>().Where(t => t.Id == m.DocumentId && (t.DispatchedAt < count.SubmittedAt
+                     || context.StockMovements.Any(k => k.Kind == MovementKind.TransferReturn && k.CreatedAt >= count.SubmittedAt && k.Lines.Any(g => g.ProductId == l.ProductId)
+                         && context.Set<Transfer>().Any(o => o.Id == k.DocumentId && o.TargetBranchId == count.BranchId && o.DispatchedAt < count.SubmittedAt)))).Select(t => t.Code).FirstOrDefault()
                  : null
          where code != null
          orderby m.CreatedAt, l.LineNo
@@ -38,6 +44,7 @@ internal sealed partial class CountService
     /// <summary>
     /// What moved since the finish in the direction of a difference: goods that left of a product counted short, goods that came
     /// of one counted over. A movement written late is among them, and no rule can tell it from one that happened late (F-9).
+    /// One that was undone since and its undoing changed nothing between them and are left out.
     /// </summary>
     private async Task<List<MovedGoods>> MovedSinceFinishAsync(
         CountSession count, HashSet<Guid> shortages, HashSet<Guid> surpluses, CancellationToken cancellationToken)
@@ -47,6 +54,7 @@ internal sealed partial class CountService
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
             where m.CreatedAt >= count.SubmittedAt
+                && !db.StockMovements.Any(o => o.ReversesMovementId == m.Id || (o.Id == m.ReversesMovementId && o.CreatedAt >= count.SubmittedAt))
                 && ((l.FromBinId == count.BinId && left.Contains(l.ProductId)) || (l.ToBinId == count.BinId && came.Contains(l.ProductId)))
             select new
             {

@@ -171,7 +171,7 @@ public static class CountTexts
     public const string InDocumentsTitle = "Bu üründen belgede ya da yolda olan mal";
 
     /// <summary>What goods in a document mean for the difference, over or short (review E-C-1): no rule can tell, the approver may know.</summary>
-    public const string MaybeCounted = "Sayılmış olabilir; emin değilseniz 'Yeniden say' deyin.";
+    public const string MaybeCounted = "Sayılmış ya da yerinden alınmış olabilir; emin değilseniz 'Yeniden say' deyin.";
 
     /// <summary>Goods in a document, after its code: "Kontrolü bitmemiş mal kabul · 6205 · RLM-1 · 10 Adet".</summary>
     public static string InDocument(CountDocumentGoods goods) =>
@@ -180,7 +180,7 @@ public static class CountTexts
     private static string StateOf(CountDocumentGoods goods) => goods.State switch
     {
         CountDocumentState.AwaitingControl => "Kontrolü bitmemiş mal kabul",
-        CountDocumentState.HeldInDamaged => "Hasarlı'da, karar bekliyor",
+        CountDocumentState.HeldInDamaged => "Hasarlı'da, mal kabule bağlı",
         CountDocumentState.InOutgoing => "Gidecekler'de",
         CountDocumentState.InReserved => "Ayrılanlar'da",
         CountDocumentState.ComingHere => "Yolda, buraya geliyor; teslim alınmamış",

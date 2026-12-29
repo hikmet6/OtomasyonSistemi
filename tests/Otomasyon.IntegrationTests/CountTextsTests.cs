@@ -209,12 +209,12 @@ public sealed class CountTextsTests
         var goods = new CountDocumentGoods(
             new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid()), "MK-000012", CountDocumentState.AwaitingControl, Guid.NewGuid(), "RLM-1", "6205", 10, "Adet");
         Assert.Equal("Bu üründen belgede ya da yolda olan mal", CountTexts.InDocumentsTitle);
-        Assert.Equal("Sayılmış olabilir; emin değilseniz 'Yeniden say' deyin.", CountTexts.MaybeCounted);
+        Assert.Equal("Sayılmış ya da yerinden alınmış olabilir; emin değilseniz 'Yeniden say' deyin.", CountTexts.MaybeCounted);
         Assert.Equal("Kontrolü bitmemiş mal kabul · 6205 · RLM-1 · 10 Adet", CountTexts.InDocument(goods));
         Assert.Equal("Kontrolü bitmemiş mal kabul · 6205 · RLM-1 · miktarı girilmemiş", CountTexts.InDocument(goods with { Quantity = 0 }));
         Assert.Equal(
             [
-                "Kontrolü bitmemiş mal kabul", "Hasarlı'da, karar bekliyor", "Gidecekler'de", "Ayrılanlar'da", "Yolda, buraya geliyor; teslim alınmamış",
+                "Kontrolü bitmemiş mal kabul", "Hasarlı'da, mal kabule bağlı", "Gidecekler'de", "Ayrılanlar'da", "Yolda, buraya geliyor; teslim alınmamış",
                 "Buradan gönderildi, karşıda teslim alınmamış", "Fazla geldi, gönderenin kararını bekliyor", "Buradan fazla gitmiş, kararı verilmemiş",
                 "Hazırlanıyor, araç çıkışı işaretlenmemiş", "Raflanacak, raflandığı işaretlenmemiş", "Gelenler'den toplanacak, toplandığı işaretlenmemiş",
             ],
