@@ -225,6 +225,9 @@ public sealed record OutgoingLine(
 {
     /// <summary>What transfers are still to bring of it for the document (T2-08).</summary>
     public decimal Coming { get; init; }
+
+    /// <summary>What of the goods in both areas the customer does not get and goes back to a shelf (T2-09).</summary>
+    public decimal PutBack { get; init; }
 }
 
 /// <summary>An open order or reservation with goods that wait for delivery at its location (Gidecekler ve Teslim, T2-04).</summary>
@@ -240,6 +243,16 @@ public sealed record OutgoingOrder(
     DateOnly? DeliveryDate,
     decimal Outgoing,
     decimal Reserved,
-    IReadOnlyList<OutgoingLine> Lines);
+    IReadOnlyList<OutgoingLine> Lines)
+{
+    /// <summary>The order was cancelled: nothing of it is delivered, all of it goes back to a shelf (T2-09).</summary>
+    public bool IsCancelled { get; init; }
+
+    /// <summary>What of its goods goes back to a shelf ("Rafa geri alınacak").</summary>
+    public decimal PutBack => Lines.Sum(l => l.PutBack);
+
+    /// <summary>What of its goods the customer still gets.</summary>
+    public decimal Deliverable => Outgoing + Reserved - PutBack;
+}
 
 public sealed record OutgoingOrderPage(int Total, IReadOnlyList<OutgoingOrder> Items);

@@ -69,7 +69,7 @@ internal sealed class OrderWork
 
     public decimal Free(Guid productId) => OrderRules.Free(stock[productId], allocated[productId]);
 
-    /// <summary>What of the product is delivered or lies in the order's areas: the least the order can want.</summary>
+    /// <summary>What of the product is delivered or lies in the order's areas; more than the order wants when it was lowered (T2-09).</summary>
     public decimal Bound(Guid productId)
     {
         var there = goods.GetValueOrDefault(productId);
@@ -146,8 +146,10 @@ internal sealed class OrderWork
         {
             var closed = OrderClosure.IsClosed(
                 Order.CancelledAt is not null,
-                [.. lines.Values.Where(l => l.Quantity is not null).Select(l =>
-                    new ClosureLine(l.Quantity!.Value, goods.GetValueOrDefault(l.ProductId).Delivered, goods.GetValueOrDefault(l.ProductId).Held))]);
+                [.. lines.Keys.Union(goods.Keys)
+                    .Select(p => (Quantity: lines.GetValueOrDefault(p)?.Quantity, There: goods.GetValueOrDefault(p)))
+                    .Where(l => l.Quantity is not null || l.There.Held > 0)
+                    .Select(l => new ClosureLine(l.Quantity ?? 0m, l.There.Delivered, l.There.Held))]);
             Order.ClosedAt = closed ? Order.ClosedAt ?? form.At : null;
         }
 

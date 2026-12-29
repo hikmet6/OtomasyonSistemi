@@ -265,6 +265,15 @@ public sealed record OrderLine(
     /// <summary>The part of <see cref="Remaining"/> that lies in Ayrılanlar.</summary>
     public decimal InReserved => Remaining - InOutgoing;
 
+    /// <summary>
+    /// The part of <see cref="Remaining"/> the customer does not get, because the order was cancelled or lowered: it goes back to
+    /// a shelf ("Rafa geri alınacak", T2-09). Always 0 on a reservation.
+    /// </summary>
+    public decimal PutBack { get; init; }
+
+    /// <summary>The part of <see cref="Remaining"/> that can be delivered.</summary>
+    public decimal Deliverable => Remaining - PutBack;
+
     /// <summary>What is set aside for it of the goods on shelves and in Gelenler (Tahsisli).</summary>
     public decimal Allocated { get; init; }
 

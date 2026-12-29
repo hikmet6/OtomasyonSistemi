@@ -38,18 +38,17 @@ public sealed class OrderScreenTests
     }
 
     [Fact]
-    public void Only_changed_quantities_go_and_goods_in_Ayrilanlar_go_back_as_far_as_the_quantity_needs()
+    public void Only_changed_quantities_go_and_the_goods_nobody_wants_then_are_named()
     {
         var (untouched, more, less, below) = (Line(5), Line(5, held: 3), Line(8, delivered: 1, held: 4, allocated: 2), Line(4, delivered: 3, held: 1));
-        var shelf = new BinInfo(Guid.NewGuid(), Guid.NewGuid(), "M", BinKind.Shelf, "A-01", null, true, true);
-        List<OrderQuantityRow> rows = [new(untouched), new(more) { Quantity = 9 }, new(less) { Quantity = 2, ToBin = shelf }, new(below) { Quantity = 3 }];
+        List<OrderQuantityRow> rows = [new(untouched), new(more) { Quantity = 9 }, new(less) { Quantity = 2 }, new(below) { Quantity = 3 }];
 
         var request = OrderQuantityRow.Request(Order(untouched, more, less, below), rows);
 
         Assert.Equal([1, 2], request.Version);
         Assert.Equal([(more.ProductId, 9m), (less.ProductId, 2m), (below.ProductId, 3m)], request.Lines.Select(l => (l.ProductId, l.Quantity)));
-        // 1 delivered and 4 held against 2 wanted: three go back. Down to the delivered: all that lies there.
-        Assert.Equal([new ReturnLine(less.ProductId, 3, shelf.Id), new ReturnLine(below.ProductId, 1)], request.Returns);
+        // 1 delivered and 4 held against 2 wanted: three are over. Down to the delivered: all that lies there.
+        Assert.Equal([0m, 0m, 3m, 1m], rows.Select(r => r.PutBack));
         Assert.Empty(OrderQuantityRow.Request(Order(more), [new(more) { Quantity = null }]).Lines);
     }
 
@@ -100,20 +99,20 @@ public sealed class OrderScreenTests
     }
 
     [Fact]
-    public void A_quantity_box_does_not_go_below_what_is_delivered_nor_ask_for_a_shelf_then()
+    public void A_quantity_box_does_not_go_below_what_is_delivered_nor_name_goods_to_put_back_then()
     {
         // Polish round, P-6: 3 delivered and 2 in Ayrılanlar of 8 wanted.
         var row = new OrderQuantityRow(Line(8, delivered: 3, held: 2)) { Quantity = 2 };
 
         Assert.Equal("3 teslim edildi; miktar bunun altına inemez.", row.Problem(mayRaise: true, mayLower: true));
         Assert.Equal(OrderTexts.LowerForbidden, row.Problem(mayRaise: true, mayLower: false));
-        Assert.Equal(0, row.Return);
+        Assert.Equal(0, row.PutBack);
         row.Quantity = -1;
-        Assert.Equal(0, row.Return);
+        Assert.Equal(0, row.PutBack);
 
         row.Quantity = 3;
         Assert.Null(row.Problem(mayRaise: true, mayLower: true));
-        Assert.Equal(2, row.Return);
+        Assert.Equal(2, row.PutBack);
     }
 
     [Fact]

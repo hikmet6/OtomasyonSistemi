@@ -281,8 +281,11 @@ public sealed class AllocationEngineTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal((0m, 0m), (await world.AllocatedAsync(order, product.Id), (await world.AssertAllocationsAsync(product.Id))[0]));
     }
 
-    [Fact]
-    public async Task Goods_that_come_back_to_a_cancelled_order_open_it_again()
+    /// <summary>T2-09, K3: the engine changes neither what an order wants nor that it is cancelled; the goods are over and lie there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Goods_an_undone_return_brings_back_neither_raise_the_order_nor_revive_it(bool cancelled)
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
         var product = await world.BearingAsync();
@@ -290,53 +293,22 @@ public sealed class AllocationEngineTests(OtomasyonApiFactory factory) : IClassF
         var order = await world.WriteOrderAsync(product.Id, 4, 4);
         var document = new DocumentRef(DocumentKind.CustomerOrder, order);
         await world.PostedAsync(new PostingRequest(MovementKind.Reserve, [IntoArea(world, product.Id, 4, BinKind.Reserved, document)], Document: document));
-        var cancelling = PostingDocumentHeader.ForMovement(async (db, _, ct) =>
-        {
-            await db.CustomerOrders.Where(o => o.Id == order).ExecuteUpdateAsync(set => set.SetProperty(o => o.CancelledAt, DateTimeOffset.UtcNow), ct);
-            return null;
-        });
-        var cancel = await world.PostedAsync(new PostingRequest(MovementKind.Unreserve,
-            [new PostingLine(product.Id, 4, From: new StockSource(world.Branch.Id, Document: document), To: new StockTarget(world.Bin("A-01").Id))],
-            Document: document, NewDocument: cancelling));
-        var cancelled = await world.OrderRowAsync(order);
-        Assert.True(cancelled.CancelledAt is not null && cancelled.ClosedAt is not null);
-        Assert.Equal((0m, 5m), (await world.AllocatedAsync(order, product.Id), (await world.AssertAllocationsAsync(product.Id))[0]));
-
-        var undone = await world.ReverseAsync(cancel.MovementId, "Müşteri vazgeçmedi");
-
-        Assert.True(undone.Succeeded, undone.Failure?.Message);
-        var open = await world.OrderRowAsync(order);
-        Assert.Equal(((DateTimeOffset?)null, (DateTimeOffset?)null), (open.CancelledAt, open.ClosedAt));
-        Assert.Equal(OrderEventKind.Reopened, (await world.EventsAsync(order))[^1].Kind);
-        Assert.Equal([1m], await world.AssertAllocationsAsync(product.Id));
-    }
-
-    [Fact]
-    public async Task Goods_an_undone_return_brings_back_past_the_wanted_quantity_raise_it()
-    {
-        var world = await StockWorld.CreateAsync(factory, true, "A-01");
-        var (product, extra) = (await world.BearingAsync(), await world.BearingAsync());
-        await world.ReceiveAsync(product.Id, "A-01", 5);
-        await world.ReceiveAsync(extra.Id, "A-01", 5);
-        var order = await world.WriteOrderAsync(product.Id, 4, 0);
-        var document = new DocumentRef(DocumentKind.CustomerOrder, order);
-        await world.PostedAsync(new PostingRequest(MovementKind.Reserve,
-            [IntoArea(world, product.Id, 4, BinKind.Reserved, document), IntoArea(world, extra.Id, 1, BinKind.Reserved, document)], Document: document));
-        Assert.Equal(1m, (await world.OrderLineAsync(order, extra.Id)).Quantity);
+        await world.InventoryAsync(async db => cancelled
+            ? await db.CustomerOrders.Where(o => o.Id == order).ExecuteUpdateAsync(set => set.SetProperty(o => o.CancelledAt, DateTimeOffset.UtcNow), Ct)
+            : await db.OrderLines.Where(l => l.OrderId == order).ExecuteUpdateAsync(set => set.SetProperty(l => l.Quantity, 0m), Ct));
         var back = await world.PostedAsync(new PostingRequest(MovementKind.Unreserve,
-            [new PostingLine(product.Id, 3, From: new StockSource(world.Branch.Id, Document: document), To: new StockTarget(world.Bin("A-01").Id))], Document: document));
-        await world.InventoryAsync(async db => await db.OrderLines.Where(l => l.OrderId == order && l.ProductId == product.Id)
-            .ExecuteUpdateAsync(set => set.SetProperty(l => l.Quantity, 1m).SetProperty(l => l.AllocatedQuantity, 0m), Ct));
-        await world.InventoryAsync(async db => await db.ProductAllocations.Where(a => a.ProductId == product.Id)
-            .ExecuteUpdateAsync(set => set.SetProperty(a => a.Quantity, 0m), Ct));
+            [new PostingLine(product.Id, 4, From: new StockSource(world.Branch.Id, Document: document), To: new StockTarget(world.Bin("A-01").Id))], Document: document));
+        Assert.NotNull((await world.OrderRowAsync(order)).ClosedAt);
+        Assert.Equal((0m, 5m), (await world.AllocatedAsync(order, product.Id), (await world.AssertAllocationsAsync(product.Id))[0]));
 
         var undone = await world.ReverseAsync(back.MovementId, "Yanlış rafa");
 
         Assert.True(undone.Succeeded, undone.Failure?.Message);
-        Assert.Equal(4m, (await world.OrderLineAsync(order, product.Id)).Quantity);
-        var raised = (await world.EventsAsync(order))[^1];
-        Assert.Equal((OrderEventKind.QuantityChanged, 1m, 4m), (raised.Kind, raised.PreviousQuantity!.Value, raised.Quantity!.Value));
-        await world.AssertAllocationsAsync(product.Id, extra.Id);
+        var open = await world.OrderRowAsync(order);
+        Assert.Equal((cancelled, null), (open.CancelledAt is not null, open.ClosedAt));
+        Assert.Equal(cancelled ? 4m : 0m, (await world.OrderLineAsync(order, product.Id)).Quantity);
+        Assert.DoesNotContain(await world.EventsAsync(order), e => e.Kind is OrderEventKind.Reopened or OrderEventKind.QuantityChanged);
+        Assert.Equal([1m], await world.AssertAllocationsAsync(product.Id));
     }
 
     [Fact]

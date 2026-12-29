@@ -1,29 +1,28 @@
 @inject IOrdersClient Orders
 
-@* Siparişi iptal et (T2-03, K14): the allocation is freed, what lies in Ayrılanlar and Gidecekler goes back to shelves in the same
-   operation, what was delivered stays delivered, and the document stays. *@
+@* Siparişi iptal et (T2-03, K14): the allocation is freed, what lies in Ayrılanlar and Gidecekler stays there to be put back on a
+   shelf (T2-09), what was delivered stays delivered, and the document stays. *@
 <MudDialog>
     <DialogContent>
         <MudText Typo="Typo.body2" Class="mb-3">
             @Order.Header.Code iptal edilir ve tahsisi bırakılır; teslim edilen mal geri gelmez.
-            @(rows.Count > 0 ? $"{OrderTexts.HeldAt(rows.Sum(r => r.Line.Remaining), rows.Sum(r => r.Line.InOutgoing))}ki mal şu raflara döner:" : string.Empty)
         </MudText>
+        @if (ready.Count > 0)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+                <div>@OrderScreen.GoesToPutBack</div>
+                @foreach (var line in ready)
+                {
+                    <div><b>@line.Designation</b> <span class="mud-text-secondary">@line.InternalCode</span> · @SearchNames.Number(line.Remaining) @line.BaseUnitName</div>
+                }
+            </MudAlert>
+        }
         @foreach (var sentence in OrderScreen.AfterCancel(Order))
         {
             <MudText Typo="Typo.body2" Class="mb-2">@sentence</MudText>
         }
-        @foreach (var row in rows)
-        {
-            var index = rows.IndexOf(row);
-            <MudPaper Outlined="true" Class="pa-2 mb-2">
-                <MudText Typo="Typo.body2" Class="mb-1"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span> · @SearchNames.Number(row.Line.Remaining) @row.Line.BaseUnitName</MudText>
-                <BinPicker @bind-Value="row.ToBin" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Label="Raf"
-                           HelperText="@($"Boş bırakılırsa önerilen raf: {row.Line.SuggestedReturnBinCode ?? "yok"}")"
-                           Error="@OperationTexts.LineError(failure, index, "toBinId")" />
-            </MudPaper>
-        }
         <MudTextField T="string" @bind-Value="reason" Label="Gerekçe (isteğe bağlı)" MaxLength="OrderLimits.ReasonLength" Variant="Variant.Outlined" Margin="Margin.Dense" />
-        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" />
+        <OperationErrorBand Failure="failure" />
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
@@ -32,8 +31,6 @@
 </MudDialog>
 
 @code {
-    private static readonly string[] lineFields = ["toBinId"];
-
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
 
@@ -41,19 +38,12 @@
     public OrderDetail Order { get; set; } = null!;
 
     private readonly IdempotencyKeyHolder keys = new();
-    private List<Row> rows = [];
+    private List<OrderLine> ready = [];
     private string? reason;
     private ApiResult? failure;
     private bool busy;
 
-    private sealed class Row(OrderLine line)
-    {
-        public OrderLine Line { get; } = line;
-
-        public BinInfo? ToBin { get; set; }
-    }
-
-    protected override void OnInitialized() => rows = [.. Order.Lines.Where(l => l.Remaining > 0).Select(l => new Row(l))];
+    protected override void OnInitialized() => ready = [.. Order.Lines.Where(l => l.Remaining > 0)];
 
     private async Task SendAsync()
     {
@@ -62,9 +52,7 @@
             return;
         }
 
-        var request = new CancelOrderRequest(
-            null, Order.Header.Version, string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
-            [.. rows.Where(r => r.ToBin is not null).Select(r => new OrderReturnShelf(r.Line.ProductId, r.ToBin!.Id))]);
+        var request = new CancelOrderRequest(null, Order.Header.Version, string.IsNullOrWhiteSpace(reason) ? null : reason.Trim());
         busy = true;
         failure = null;
         var result = await Orders.CancelAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });

@@ -38,7 +38,7 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
     private static string ComingRefusal(int coming) =>
         $"Geri alınamıyor: siparişe bu üründen {coming} başka lokasyondan geliyor. Siparişe daha fazla mal gerekiyorsa miktarını yeniden artırın; gerekmiyorsa önce o isteği geri çekin ya da malın gelmesini bekleyin.";
 
-    /// <summary>With and without goods of the order in the shop's Gidecekler: they go back by a movement, which then cancels the transfer in its own transaction.</summary>
+    /// <summary>With and without goods of the order in the shop's Gidecekler: they stay there, and the order goes on until they are back.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -62,7 +62,14 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
         Assert.False(await IsListOpenAsync(route, list.Header.Id));
         Assert.Equal([(3m, $"{order.Fetches[0].Code} · Geri çekildi")], Released(order));
         Assert.Equal((10m, 0m), await route.AssertAllocationsAsync(product));
-        Assert.Equal((0m, 2m), await route.AssertAllocationsAsync(here));
+        Assert.Equal((0m, held ? 0m : 2m), await route.AssertAllocationsAsync(here));
+        if (held)
+        {
+            Assert.Null((await route.Target.OrderRowAsync(order.Header.Id)).ClosedAt);
+            await route.PutBackAsync(order, here, 2);
+            Assert.Equal((0m, 2m), await route.AssertAllocationsAsync(here));
+        }
+
         Assert.Equal(1, await route.Source.InventoryAsync(db => db.StockMovementLines.CountAsync(l => l.ProductId == product, Ct)));
         Assert.NotNull((await route.Target.OrderRowAsync(order.Header.Id)).ClosedAt);
     }
@@ -130,19 +137,22 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(TransferStatus.Received, (await StateAsync(route)).Status);
     }
 
-    /// <summary>What came lies in the shop's Gidecekler: the cancelling puts it away, on the shelf named or in Gelenler; a part still on the way follows.</summary>
+    /// <summary>What came lies in the shop's Gidecekler until it is put back, on a shelf or in Gelenler; a part still on the way goes to Gelenler.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task After_arrival_it_goes_back_to_a_shelf(bool named)
+    public async Task After_arrival_it_goes_back_to_a_shelf(bool shelf)
     {
         var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 5, quantity: 5);
         await route.Target.Admin.TakenOverAsync(route.Document.Id, new TransferGoodsLine(product, (await route.ReadAsync()).Goods[0].ConditionId, 3));
 
-        order = await (named ? route.CancelledAsync(order, new OrderReturnShelf(product, route.Target.Bin("B-01").Id)) : route.CancelledAsync(order));
+        order = await route.CancelledAsync(order);
+        Assert.Equal((3m, 3m, 0m), order.Unwanted(product));
+        Assert.Equal(3m, await route.AtShopAsync(product, BinKind.Outgoing));
+        await route.PutBackAsync(order, product, 3, incoming: !shelf);
 
         Assert.Equal(
-            named ? (0m, 3m, 0m) : (0m, 0m, 3m),
+            shelf ? (0m, 3m, 0m) : (0m, 0m, 3m),
             (await route.AtShopAsync(product, BinKind.Outgoing), await route.AtShopAsync(product, BinKind.Shelf), await route.AtShopAsync(product, BinKind.Incoming)));
         Assert.Equal((0m, 3m), await route.AssertAllocationsAsync(product));
         Assert.Equal((TransferStatus.OnTheWay, null, 0m), await StateAsync(route));
@@ -198,9 +208,9 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal((9m, 2m), await route.AssertAllocationsAsync(product));
     }
 
-    /// <summary>Goods taken back to the shop's shelf with the lower quantity: the movement and what the depot frees are one operation.</summary>
+    /// <summary>Goods at the shop above the lower quantity stay there; what the depot frees is part of the lowering.</summary>
     [Fact]
-    public async Task Lowering_with_goods_taken_back_frees_the_depot_too()
+    public async Task Lowering_below_the_goods_at_the_shop_frees_the_depot_too()
     {
         var route = await TransferRoute.CreateAsync(factory);
         var product = (await route.Source.BearingAsync()).Id;
@@ -210,10 +220,11 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
         var own = await route.Target.Admin.PickListOpenedAsync(order.Header.Id);
         await route.Target.Admin.PickedAsync(own.Header.Id, new PickLineRequest(own.Lines[0].Id, route.Target.Bin("B-01").Id, 2));
 
-        order = await route.ChangedAsync(order, product, 1, returned: 1);
+        order = await route.ChangedAsync(order, product, 1);
 
-        Assert.Equal((1m, 0m, 1m, 0m, 0m, 1m), order.State());
+        Assert.Equal(((1m, 0m, 2m, 0m, 0m, 0m), (2m, 1m, 1m)), (order.State(), order.Unwanted(product)));
         Assert.Equal((TransferStatus.Cancelled, "Sipariş azaltıldı", 0m), await StateAsync(route));
+        await route.PutBackAsync(order, product, 1);
         Assert.Equal((10m, 1m), await route.AssertAllocationsAsync(product));
     }
 
@@ -288,14 +299,16 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal((3m, 0m, 3m, 0m, 0m, 0m), order.State());
         Assert.Null((await route.Target.OrderRowAsync(order.Header.Id)).ClosedAt);
 
-        // One goes back with a lower quantity; undoing that brings the order back to the three it had.
-        order = await route.ChangedAsync(order, product, 2, returned: 1);
-        Assert.Equal((2m, 1m), (order.State().Held, (await route.AssertAllocationsAsync(product)).Target));
-        var back = (await route.Target.EventsAsync(order.Header.Id)).Last(e => e.MovementId is not null).MovementId!.Value;
+        // One goes back after a lower quantity; undone, it is there again and the order wants two.
+        await route.ChangedAsync(order, product, 2);
+        var back = await route.PutBackAsync(order, product, 1);
+        Assert.Equal((2m, 1m), ((await route.OrderAsync(order)).State().Held, (await route.AssertAllocationsAsync(product)).Target));
         Assert.True((await route.Target.ReverseAsync(back, "Yanlış")).Succeeded);
-        Assert.Equal((3m, 0m, 3m, 0m, 0m, 0m), (await route.OrderAsync(order)).State());
+        order = await route.OrderAsync(order);
+        Assert.Equal(((2m, 0m, 3m, 0m, 0m, 0m), (3m, 1m, 2m)), (order.State(), order.Unwanted(product)));
 
         await route.CancelledAsync(order);
+        await route.PutBackAsync(order, product, 3);
         Assert.Equal((0m, 3m), (await route.AtShopAsync(product, BinKind.Outgoing), (await route.AssertAllocationsAsync(product)).Target));
     }
 
@@ -410,13 +423,13 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(("reservation", "Bu sipariş kapandı."), await StockOperationTestData.FieldErrorAsync(response));
     }
 
-    /// <summary>R2-4: a lowering that put goods back is not undone while others are coming, but the quantity can always be raised again.</summary>
+    /// <summary>R2-4: goods put back after a lowering are not brought back while others are coming, but the quantity can always be raised again.</summary>
     [Fact]
     public async Task An_undone_lowering_is_refused_with_the_way_that_is_open()
     {
         var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).PickedOnBothSidesAsync();
-        order = await route.ChangedAsync(order, product, 2, returned: 1);
-        var back = (await route.Target.EventsAsync(order.Header.Id)).Last(e => e.MovementId is not null).MovementId!.Value;
+        await route.ChangedAsync(order, product, 2);
+        var back = await route.PutBackAsync(order, product, 1);
 
         var refused = await route.Target.ReverseAsync(back, "Yanlış");
 
@@ -430,15 +443,14 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
     }
 
     /// <summary>
-    /// The same for a cancelled order, whose quantity nobody changes any more: with more at the shop than it asked its first
-    /// transfer for, undoing would open it with goods too many on their way.
+    /// The same for a cancelled order, whose quantity nobody changes any more.
     /// </summary>
     [Fact]
-    public async Task An_undone_cancelling_is_refused_with_the_way_that_is_open()
+    public async Task An_undone_return_of_a_cancelled_order_is_refused_with_the_way_that_is_open()
     {
         var (order, route, product, _) = await (await TransferRoute.CreateAsync(factory)).DeliveredWithAnotherAsync(picked: true, deliver: false);
         await route.CancelledAsync(order);
-        var back = (await route.Target.EventsAsync(order.Header.Id)).Last(e => e.MovementId is not null).MovementId!.Value;
+        var back = await route.PutBackAsync(order, product, 3);
 
         var refused = await route.Target.ReverseAsync(back, "Yanlış");
 
@@ -447,7 +459,8 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
             (refused.Failure!.Code, refused.Failure.Message));
         await route.Source.PostedAsync(route.Return(product, 1));
         Assert.True((await route.Target.ReverseAsync(back, "Yanlış")).Succeeded);
-        Assert.Equal((true, 3m), ((await route.OrderAsync(order)).Header.IsOpen, (await route.OrderAsync(order)).State().Held));
+        order = await route.OrderAsync(order);
+        Assert.Equal((true, true, (3m, 3m, 0m)), (order.Header.IsOpen, order.Header.CancelledAt is not null, order.Unwanted(product)));
         await route.AssertAllocationsAsync(product);
     }
 
@@ -464,7 +477,8 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
         var (order, route, product, _) = await (await TransferRoute.CreateAsync(factory)).DeliveredWithAnotherAsync(picked: true, deliver: false);
         if (lowered)
         {
-            await route.ChangedAsync(order, product, 2, returned: 1);
+            await route.ChangedAsync(order, product, 2);
+            await route.PutBackAsync(order, product, 1);
         }
 
         await route.Source.PostedAsync(route.Return(product, 1));

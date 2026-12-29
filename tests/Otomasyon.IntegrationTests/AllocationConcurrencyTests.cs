@@ -427,12 +427,8 @@ public sealed class AllocationConcurrencyTests(OtomasyonApiFactory factory) : IC
                 await world.ReceiveAsync(product, "A-02", 1);
                 break;
             case 4 or 5:
-                var order = await world.Admin.ReservationAsync(id);
-                var line = order.Lines.FirstOrDefault(l => l.ProductId == product);
-                var wanted = random.Next(1, 9);
-                var back = line is null ? 0m : Math.Min(line.Remaining, Math.Max(0m, line.Delivered + line.Remaining - wanted));
                 response = await world.Admin.OrderActionAsync(id, "quantities", new ChangeOrderQuantitiesRequest(
-                    Key(), order.Header.Version, [new OrderQuantity(product, wanted)], back > 0 ? [new ReturnLine(product, back)] : null));
+                    Key(), (await world.Admin.ReservationAsync(id)).Header.Version, [new OrderQuantity(product, random.Next(1, 9))]));
                 break;
             case 6:
                 response = await world.Admin.OrderActionAsync(id, "allocate", new AllocateOrderRequest(Key(), (await world.Admin.ReservationAsync(id)).Header.Version));

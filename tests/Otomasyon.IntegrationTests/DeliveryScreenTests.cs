@@ -72,6 +72,22 @@ public sealed class DeliveryScreenTests
         Assert.False(DeliverRow.MayTakeFromShelf(Order(CustomerOrderType.Order), Line("A", 5, delivered: 5)));
     }
 
+    /// <summary>T2-09, K4: of a lowered order only what it still wants is given; a cancelled one gives nothing, from its areas or a shelf.</summary>
+    [Fact]
+    public void What_is_to_be_put_back_is_not_offered_to_the_customer()
+    {
+        var lowered = Line("A", 2, outgoing: 5) with { PutBack = 3 };
+        var unwanted = Line("B", 0, outgoing: 1) with { PutBack = 1 };
+
+        var row = Assert.Single(DeliverRow.For(Order(CustomerOrderType.Order, lowered, unwanted)));
+        Assert.Equal((lowered.ProductId, 2m), (row.Line.ProductId, row.Quantity));
+        row.Quantity = 1;
+        Assert.Equal(2m, DeliverRow.Lines([row], all: true)[0].Quantity);
+
+        var cancelled = Order(CustomerOrderType.Order, Line("A", 5, outgoing: 2, free: 9) with { PutBack = 2 });
+        Assert.Empty(DeliverRow.For(cancelled with { Header = cancelled.Header with { CancelledAt = DateTimeOffset.UnixEpoch } }));
+    }
+
     /// <summary>What another location sends for the order is not given from the shelf too: the server refuses it (T2-08, K4).</summary>
     [Fact]
     public void What_comes_from_elsewhere_is_not_offered_from_the_shelf()
@@ -259,14 +275,16 @@ public sealed class DeliveryScreenTests
     }
 
     [Theory]
-    [InlineData(2, 0, "Ayrılanlar'daki mal şu raflara döner:")]
-    [InlineData(0, 3, "Gidecekler'deki mal şu raflara döner:")]
-    [InlineData(2, 3, "Ayrılanlar ve Gidecekler'deki mal şu raflara döner:")]
-    public async Task Cancelling_an_order_names_the_area_its_goods_come_back_from(int reserved, int outgoing, string expected)
+    [InlineData(0, 0)]
+    [InlineData(2, 0)]
+    [InlineData(2, 3)]
+    public async Task Cancelling_an_order_says_which_picked_goods_are_to_be_put_back_and_asks_for_no_shelf(int reserved, int outgoing)
     {
         var html = await DialogAsync<CancelOrderDialog>(Order(CustomerOrderType.Order, Line("A", 5, reserved: reserved), Line("B", 5, outgoing: outgoing)));
 
-        Assert.Contains(expected, html, StringComparison.Ordinal);
+        Assert.Equal(reserved + outgoing > 0, html.Contains("Hazırlanmış mal rafa geri alınacaklar listesine düşer.", StringComparison.Ordinal));
+        Assert.Equal((reserved > 0, outgoing > 0), (html.Contains("· 2 Adet", StringComparison.Ordinal), html.Contains("· 3 Adet", StringComparison.Ordinal)));
+        Assert.DoesNotContain("Raf", html.Replace("rafa", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
     [Fact]

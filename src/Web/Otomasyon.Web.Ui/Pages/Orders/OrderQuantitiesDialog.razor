@@ -2,13 +2,12 @@
 @inject UnreadNumbers Unread
 
 @* Miktarları değiştir (T2-03, K14): the whole quantity each product should want. More is allocated as far as it is free;
-   less frees what waits first, then what is allocated; below what lies in Ayrılanlar the difference goes back to a shelf
-   in the same operation, and the row then asks for the shelf. *@
+   less frees what waits first, then what is allocated; below what lies ready the difference stays there, to be put back on a
+   shelf (T2-09), and the row says so. *@
 <MudDialog>
     <DialogContent>
         @foreach (var row in rows)
         {
-            var index = rows.IndexOf(row);
             <MudPaper Outlined="true" Class="pa-2 mb-2">
                 <MudText Typo="Typo.body2">
                     <b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span>
@@ -21,17 +20,12 @@
                                    aria-label="@($"{row.Line.Designation}: İstenen ({row.Line.BaseUnitName})")" HelperText="@row.Help" Validation="@FieldMessage.Keep(() => QuantityError(row))"
                                    Error="@(QuantityError(row) is not null)" ErrorText="@QuantityError(row)" />
                     </MudItem>
-                    @if (row.Return > 0)
-                    {
-                        <MudItem xs="12" sm="7">
-                            <BinPicker @bind-Value="row.ToBin" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode"
-                                       Label="@($"{SearchNames.Number(row.Return)} {row.Line.BaseUnitName} şu rafa dönsün")"
-                                       HelperText="@($"Boş bırakılırsa önerilen raf: {row.Line.SuggestedReturnBinCode ?? "yok"}")"
-                                       Error="@ReturnError(row, "toBinId")" />
-                        </MudItem>
-                    }
                 </MudGrid>
                 <div role="status">
+                    @if (row.PutBack > 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="d-block">@OrderScreen.GoesToPutBack <b>@SearchNames.Number(row.PutBack) @row.Line.BaseUnitName</b></MudText>
+                    }
                     @if (row.LeftOver > 0)
                     {
                         <MudText Typo="Typo.caption" Class="d-block">Başka lokasyondan istenen @SearchNames.Number(row.LeftOver) @row.Line.BaseUnitName fazla kalır: toplanmadıysa istekten düşer, toplandıysa gelince Gelenler'e girer.</MudText>
@@ -49,7 +43,7 @@
 
 @code {
     /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
-    private static readonly string[] lineFields = ["quantity", "toBinId"];
+    private static readonly string[] lineFields = ["quantity"];
 
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
@@ -63,10 +57,9 @@
     private readonly IdempotencyKeyHolder keys = new();
     private List<OrderQuantityRow> rows = [];
 
-    /// <summary>What the last send carried: the API counts its quantity errors over the changed rows and its shelf errors over the returned ones.</summary>
+    /// <summary>What the last send carried: the API counts its errors over the changed rows.</summary>
     private List<OrderQuantityRow> sent = [];
 
-    private List<OrderQuantityRow> returned = [];
     private bool mayRaise;
     private bool mayLower;
     private ApiResult? failure;
@@ -83,8 +76,6 @@
     private string? QuantityError(OrderQuantityRow row) =>
         row.Problem(mayRaise, mayLower) ?? (failure is null ? null : OperationTexts.LineError(failure, sent.IndexOf(row), "quantity"));
 
-    private string? ReturnError(OrderQuantityRow row, string field) => failure is null ? null : OperationTexts.LineError(failure, returned.IndexOf(row), field);
-
     private int RowOf(int line) => line < sent.Count ? rows.IndexOf(sent[line]) : line;
 
     private async Task SendAsync()
@@ -100,7 +91,7 @@
         }
 
         var request = OrderQuantityRow.Request(Order, rows);
-        (sent, returned) = ([.. OrderQuantityRow.Sent(rows)], [.. OrderQuantityRow.Returned(rows)]);
+        sent = [.. OrderQuantityRow.Sent(rows)];
         busy = true;
         failure = null;
         var result = await Orders.ChangeQuantitiesAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });

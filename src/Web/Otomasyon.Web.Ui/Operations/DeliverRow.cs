@@ -5,7 +5,7 @@ namespace Otomasyon.Web.Ui.Operations;
 
 /// <summary>
 /// One product of the Teslim et dialog (issue 11) as the user fills it: how much goes. The price is the document's (T2-04,
-/// K16). A row takes what lies ready in Gidecekler and Ayrılanlar, or ("Raftan ver", K17) goods of a shelf nobody picked.
+/// K16). A row takes what lies ready in Gidecekler and Ayrılanlar and the order still wants (T2-09, K4), or ("Raftan ver", K17) goods of a shelf nobody picked.
 /// </summary>
 public sealed class DeliverRow(OrderLine line, bool fromShelf = false)
 {
@@ -14,7 +14,7 @@ public sealed class DeliverRow(OrderLine line, bool fromShelf = false)
     public bool FromShelf { get; } = fromShelf;
 
     /// <summary>What comes ready in the box: all that is ready, or what the shelves can give of what the order still takes.</summary>
-    public decimal? Quantity { get; set; } = OperationTexts.Plain(fromShelf ? Math.Min(LeftOnShelves(line), line.Allocated + line.Free) : line.Remaining);
+    public decimal? Quantity { get; set; } = OperationTexts.Plain(fromShelf ? Math.Min(LeftOnShelves(line), line.Allocated + line.Free) : line.Deliverable);
 
     /// <summary>The shelf (or Gelenler) of a "Raftan ver" row.</summary>
     public BinInfo? Bin { get; set; }
@@ -33,7 +33,7 @@ public sealed class DeliverRow(OrderLine line, bool fromShelf = false)
 
     /// <summary>Whether "Raftan ver" is offered: an open order (never a reservation, whose goods are set aside) that still takes some.</summary>
     public static bool MayTakeFromShelf(OrderDetail order, OrderLine line) =>
-        order.Header is { Type: CustomerOrderType.Order, IsOpen: true } && LeftOnShelves(line) > 0;
+        order.Header is { Type: CustomerOrderType.Order, IsOpen: true, CancelledAt: null } && LeftOnShelves(line) > 0;
 
     /// <summary>
     /// The rows the dialog opens with: what lies ready. When nothing does (nobody picked the order), what its shelves can
@@ -41,7 +41,7 @@ public sealed class DeliverRow(OrderLine line, bool fromShelf = false)
     /// </summary>
     public static List<DeliverRow> For(OrderDetail order)
     {
-        List<DeliverRow> ready = [.. order.Lines.Where(l => l.Remaining > 0).Select(l => new DeliverRow(l))];
+        List<DeliverRow> ready = [.. order.Lines.Where(l => l.Deliverable > 0).Select(l => new DeliverRow(l))];
         return ready.Count > 0 ? ready
             : [.. order.Lines.Where(l => MayTakeFromShelf(order, l) && l.Allocated + l.Free > 0).Select(l => new DeliverRow(l, fromShelf: true))];
     }
@@ -80,5 +80,5 @@ public sealed class DeliverRow(OrderLine line, bool fromShelf = false)
     /// so a product someone added meanwhile is not delivered unseen, and less left than shown gets the API's refusal.
     /// </summary>
     public static IReadOnlyList<DeliverLine> Lines(IReadOnlyList<DeliverRow> rows, bool all) =>
-        [.. Sent(rows, all).Select(r => new DeliverLine(r.Line.ProductId, all && !r.FromShelf ? r.Line.Remaining : r.Quantity ?? 0) { FromBinId = r.Bin?.Id })];
+        [.. Sent(rows, all).Select(r => new DeliverLine(r.Line.ProductId, all && !r.FromShelf ? r.Line.Deliverable : r.Quantity ?? 0) { FromBinId = r.Bin?.Id })];
 }

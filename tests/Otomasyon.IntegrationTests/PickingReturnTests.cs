@@ -70,24 +70,19 @@ public sealed class PickingReturnTests(OtomasyonApiFactory factory) : IClassFixt
     }
 
     [Fact]
-    public async Task The_quantity_goes_below_the_picked_goods_only_with_goods_taken_back()
+    public async Task A_quantity_below_the_picked_goods_leaves_them_where_they_lie()
     {
         var (world, product, order, _) = await BothAreasAsync();
-        ChangeOrderQuantitiesRequest To(byte[] version, params ReturnLine[] returns) => new(Key, version, [new OrderQuantity(product, 1)], returns);
-        var version = (await world.Admin.ReservationAsync(order)).Header.Version;
 
-        using var without = await world.Admin.OrderActionAsync(order, "quantities", To(version));
-        var refused = await StockOperationTestData.FieldErrorAsync(without);
-        Assert.Equal("lines[0].quantity", refused.Field);
-        Assert.StartsWith("5 Ayrılanlar ve Gidecekler'de", refused.Message, StringComparison.Ordinal);
+        var lowered = await world.QuantitySetAsync(order, product, 1);
 
-        var lowered = await world.Admin.ActedAsync(order, "quantities", To(version, new ReturnLine(product, 4)));
-        Assert.Equal((1m, 0m, 1m, 0m, 0m, 9m), lowered.Order.State());
-        await world.AssertOrderHoldsAsync(order, product);
+        Assert.Equal(((1m, 0m, 5m, 0m, 0m, 5m), (5m, 4m, 1m)), (lowered.State(), lowered.Unwanted(product)));
+        Assert.Equal((3m, 2m), (await world.InAreaAsync(order, BinKind.Outgoing), await world.InAreaAsync(order, BinKind.Reserved)));
+        await world.AssertOrderHoldsAsync(order, 4m, product);
     }
 
     [Fact]
-    public async Task A_cancellation_empties_both_areas_in_one_movement_and_closes_the_list_with_it()
+    public async Task A_cancellation_closes_the_list_with_it_and_one_return_empties_both_areas()
     {
         var (world, product, order, list) = await BothAreasAsync();
         await world.Admin.ActedAsync(order, "deliver", new DeliverOrderRequest(Key, [new DeliverLine(product, 1)]));
@@ -102,7 +97,10 @@ public sealed class PickingReturnTests(OtomasyonApiFactory factory) : IClassFixt
 
         // Closed by the cancellation itself, not by the next read.
         Assert.Equal((PickCloseKind.SourceDone, cancelledAt), (kind, closedAt));
-        Assert.Equal((6m, 1m, 0m, 0m, 0m, 9m), cancelled.Order.State());
+        Assert.Equal((6m, 1m, 4m, 0m, 0m, 5m), cancelled.Order.State());
+        await world.AssertOrderHoldsAsync(order, 4m, product);
+        cancelled = await world.Admin.ActedAsync(order, "return", new ReturnOrderRequest(Key));
+        Assert.Equal((false, (6m, 1m, 0m, 0m, 0m, 9m)), (cancelled.Order.Header.IsOpen, cancelled.Order.State()));
         Assert.Equal((0m, 0m), (await world.InAreaAsync(order, BinKind.Outgoing), await world.InAreaAsync(order, BinKind.Reserved)));
         Assert.Equal(1, await world.InventoryAsync(db => db.StockMovements.CountAsync(m => m.DocumentId == order && m.Kind == MovementKind.Unreserve, Ct)));
         // The slip of what was delivered stays.

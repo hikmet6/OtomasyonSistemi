@@ -84,11 +84,17 @@ internal static class PickingTestData
     /// What every commit of T2-04 leaves: the allocation invariants, an order that got no more than it wants, and exactly one
     /// slip for each delivery and sale.
     /// </summary>
-    public static async Task AssertOrderHoldsAsync(this StockWorld world, Guid orderId, params Guid[] products)
+    public static Task AssertOrderHoldsAsync(this StockWorld world, Guid orderId, params Guid[] products) =>
+        world.AssertOrderHoldsAsync(orderId, 0m, products);
+
+    /// <summary>The same with <paramref name="putBack"/> of its goods over what it wants, or of a cancelled one, to be put back (T2-09).</summary>
+    public static async Task AssertOrderHoldsAsync(this StockWorld world, Guid orderId, decimal putBack, params Guid[] products)
     {
         await world.AssertAllocationsAsync(products);
         var order = await world.Admin.ReservationAsync(orderId);
-        Assert.All(order.Lines, l => Assert.True(l.Delivered + l.Remaining <= l.Quantity, $"{l.Delivered} + {l.Remaining} of {l.Quantity}"));
+        Assert.All(order.Lines, l => Assert.True(l.Delivered <= l.Quantity, $"{l.Delivered} of {l.Quantity}"));
+        var over = order.Lines.Sum(l => order.Header.CancelledAt is not null ? l.Remaining : Math.Max(0m, l.Delivered + l.Remaining - (l.Quantity ?? 0m)));
+        Assert.Equal((putBack, putBack), (over, order.Lines.Sum(l => l.PutBack)));
         var unslipped = await world.InventoryAsync(db => Task.FromResult(
             db.StockMovements.Count(m => m.BranchId == world.Branch.Id && m.DocumentId == orderId && m.Kind == MovementKind.Deliver)
             - order.DeliveryNotes.Count));

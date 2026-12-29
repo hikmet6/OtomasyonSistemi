@@ -169,6 +169,9 @@ public static class OrderScreen
         return parts.Count > 0 ? string.Join(", ", parts) : open ? "gelmeyecek" : "gelmedi";
     }
 
+    /// <summary>What becomes of goods picked for an order that is cancelled or lowered (T2-09, K2); the dialog names how much.</summary>
+    public const string GoesToPutBack = "Hazırlanmış mal rafa geri alınacaklar listesine düşer.";
+
     public const string ReopenMessage = "Sipariş değişti; pencereyi kapatıp yeniden açın.";
 
     public const string ResendMessage = "Sipariş bu arada değişti. Yazdığınız satırlar duruyor; kontrol edip yeniden gönderin.";
@@ -221,8 +224,8 @@ public static class OrderScreen
 
 /// <summary>
 /// One product of "Miktarları değiştir" as the user fills it (K14): the whole quantity it should want. Below what is
-/// delivered and lies in Ayrılanlar the difference goes back to a shelf in the same operation, which the dialog says and
-/// asks the shelf for; less than what is delivered cannot be asked.
+/// delivered and lies ready the difference is to be put back on a shelf (T2-09), which the dialog says; less than what is
+/// delivered cannot be asked.
 /// </summary>
 public sealed class OrderQuantityRow(OrderLine line)
 {
@@ -231,8 +234,6 @@ public sealed class OrderQuantityRow(OrderLine line)
     public OrderLine Line { get; } = line;
 
     public decimal? Quantity { get; set; } = OperationTexts.Plain(line.Quantity ?? 0m);
-
-    public BinInfo? ToBin { get; set; }
 
     public bool Changed => Quantity is { } wanted && wanted != before;
 
@@ -257,8 +258,11 @@ public sealed class OrderQuantityRow(OrderLine line)
         : wanted < before && wanted < Line.Delivered ? OrderTexts.BelowDelivered(SearchNames.Number(Line.Delivered))
         : null;
 
-    /// <summary>What must leave Ayrılanlar for the quantity asked; nothing for one that cannot be sent (below what is delivered).</summary>
-    public decimal Return => Changed && Quantity >= Line.Delivered ? Math.Clamp(Line.Delivered + Line.Remaining - Quantity!.Value, 0m, Line.Remaining) : 0m;
+    /// <summary>
+    /// What of the goods that lie ready nobody wants any more with the quantity asked, so they go to "Rafa geri alınacaklar";
+    /// nothing for a quantity that cannot be sent (below what is delivered).
+    /// </summary>
+    public decimal PutBack => Changed && Quantity >= Line.Delivered ? Math.Clamp(Line.Delivered + Line.Remaining - Quantity!.Value, 0m, Line.Remaining) : 0m;
 
     /// <summary>
     /// What of the goods that come from another location nobody waits for any more (T2-08, K7): the order's own shelf is let go
@@ -272,13 +276,9 @@ public sealed class OrderQuantityRow(OrderLine line)
     public static ChangeOrderQuantitiesRequest Request(OrderDetail order, IReadOnlyList<OrderQuantityRow> rows)
     {
         var sent = Sent(rows);
-        return new(null, order.Header.Version, [.. sent.Select(r => new OrderQuantity(r.Line.ProductId, r.Quantity!.Value))],
-            [.. Returned(rows).Select(r => new ReturnLine(r.Line.ProductId, r.Return, r.ToBin?.Id))]);
+        return new(null, order.Header.Version, [.. sent.Select(r => new OrderQuantity(r.Line.ProductId, r.Quantity!.Value))]);
     }
 
     /// <summary>The rows a send carries, in the order the API counts its line errors.</summary>
     public static IReadOnlyList<OrderQuantityRow> Sent(IReadOnlyList<OrderQuantityRow> rows) => [.. rows.Where(r => r.Changed)];
-
-    /// <summary>The rows whose goods go back, in the order the API counts the errors of <c>returns</c>.</summary>
-    public static IReadOnlyList<OrderQuantityRow> Returned(IReadOnlyList<OrderQuantityRow> rows) => [.. Sent(rows).Where(r => r.Return > 0)];
 }

@@ -15,8 +15,8 @@ public sealed class OrderChangeTests(OtomasyonApiFactory factory) : IClassFixtur
 
     private static string Key => StockOperationTestData.NewKey();
 
-    private static ChangeOrderQuantitiesRequest Quantity(OrderDetail order, Guid productId, decimal quantity, params ReturnLine[] returns) =>
-        new(Key, order.Header.Version, [new OrderQuantity(productId, quantity)], returns);
+    private static ChangeOrderQuantitiesRequest Quantity(OrderDetail order, Guid productId, decimal quantity) =>
+        new(Key, order.Header.Version, [new OrderQuantity(productId, quantity)]);
 
     /// <summary>An order of 6 of which 4 lie in Ayrılanlar and 1 is delivered, turned from a reservation; 5 more are on the shelf.</summary>
     private static async Task<(OrderDetail Order, Guid ProductId)> HeldAsync(StockWorld world)
@@ -61,35 +61,32 @@ public sealed class OrderChangeTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task Below_what_is_held_needs_the_goods_back_in_the_same_operation_and_below_the_delivered_never()
+    public async Task Below_what_is_held_the_goods_wait_to_be_put_back_and_below_the_delivered_never()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02");
         var (order, product) = await HeldAsync(world);
         var id = order.Header.Id;
         Assert.Equal((5m, 1m, 4m, 0m, 0m, 5m), order.State());
 
-        using var without = await world.Admin.OrderActionAsync(id, "quantities", Quantity(order, product, 3));
-        using var tooFew = await world.Admin.OrderActionAsync(id, "quantities", Quantity(order, product, 3, new ReturnLine(product, 1)));
-        using var tooMany = await world.Admin.OrderActionAsync(id, "quantities", Quantity(order, product, 3, new ReturnLine(product, 5)));
-        using var delivered = await world.Admin.OrderActionAsync(id, "quantities", Quantity(order, product, 0, new ReturnLine(product, 4)));
-        Assert.Equal("lines[0].quantity", (await StockOperationTestData.FieldErrorAsync(without)).Field);
-        Assert.Equal("lines[0].quantity", (await StockOperationTestData.FieldErrorAsync(tooFew)).Field);
-        Assert.Equal("returns[0].quantity", (await StockOperationTestData.FieldErrorAsync(tooMany)).Field);
-        Assert.StartsWith("1 teslim edildi", (await StockOperationTestData.FieldErrorAsync(delivered)).Message, StringComparison.Ordinal);
+        using var delivered = await world.Admin.OrderActionAsync(id, "quantities", Quantity(order, product, 0));
+        Assert.Equal(("lines[0].quantity", OrderTexts.BelowDelivered("1")), await StockOperationTestData.FieldErrorAsync(delivered));
         Assert.Equal((5m, 1m, 4m, 0m, 0m, 5m), (await world.Admin.ReservationAsync(id)).State());
 
-        var form = Quantity(order, product, 3, new ReturnLine(product, 3, world.Bin("A-02").Id));
+        var form = Quantity(order, product, 3);
         var lowered = await world.Admin.ActedAsync(id, "quantities", form);
         var again = await world.Admin.ActedAsync(id, "quantities", form);
 
-        // Three came back, one of them still wanted, so it is allocated to the order on its shelf.
-        Assert.Equal((3m, 1m, 1m, 1m, 0m, 7m), lowered.Order.State());
-        Assert.Equal((true, (3m, 1m, 1m, 1m, 0m, 7m)), (again.Replayed, again.Order.State()));
+        Assert.Null(lowered.Operation);
+        Assert.Equal(((3m, 1m, 4m, 0m, 0m, 5m), (4m, 2m, 2m)), (lowered.Order.State(), lowered.Order.Unwanted(product)));
+        Assert.Equal((true, (3m, 1m, 4m, 0m, 0m, 5m)), (again.Replayed, again.Order.State()));
+
+        // What it does not want goes back; of the third one, still wanted, a piece is allocated to it on its shelf.
+        var back = await world.Admin.ActedAsync(id, "return", new ReturnOrderRequest(Key, [new ReturnLine(product, 3, world.Bin("A-02").Id)]));
+        Assert.Equal((3m, 1m, 1m, 1m, 0m, 7m), back.Order.State());
         Assert.Equal(3m, await world.QuantityAsync(product, "A-02"));
         Assert.Equal([7m], await world.AssertAllocationsAsync(product));
-        var movement = await world.MovementAsync(lowered.Operation!.MovementId);
+        var movement = await world.MovementAsync(back.Operation!.MovementId);
         Assert.Equal((MovementKind.Unreserve, id), (movement.Kind, movement.DocumentId));
-        Assert.All(await world.EventsAsync(id), e => Assert.True(e.MovementId is null || e.MovementId == movement.Id));
     }
 
     [Fact]
@@ -111,7 +108,9 @@ public sealed class OrderChangeTests(OtomasyonApiFactory factory) : IClassFixtur
         var (order, product) = await HeldAsync(world);
         var pure = await world.OrderedAsync((product, 2));
 
-        var closed = await world.Admin.ActedAsync(order.Header.Id, "quantities", Quantity(order, product, 1, new ReturnLine(product, 4)));
+        var lowered = await world.Admin.ActedAsync(order.Header.Id, "quantities", Quantity(order, product, 1));
+        Assert.Equal((true, (4m, 4m, 0m)), (lowered.Order.Header.IsOpen, lowered.Order.Unwanted(product)));
+        var closed = await world.Admin.ActedAsync(order.Header.Id, "return", new ReturnOrderRequest(Key));
         using var late = await world.Admin.OrderActionAsync(order.Header.Id, "quantities", Quantity(closed.Order, product, 4));
         using var none = await world.Admin.OrderActionAsync(pure.Header.Id, "quantities", Quantity(pure, product, 0));
         using var same = await world.Admin.OrderActionAsync(pure.Header.Id, "quantities", Quantity(pure, product, 2));
@@ -126,19 +125,13 @@ public sealed class OrderChangeTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task A_product_raised_is_not_taken_back_to_a_shelf_in_the_same_change()
+    public async Task A_product_raised_takes_everything_that_is_free_of_what_it_waits_for()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
         var (order, product) = await HeldAsync(world);
 
-        using var refused = await world.Admin.OrderActionAsync(order.Header.Id, "quantities", Quantity(order, product, 9, new ReturnLine(product, 2)));
-        var after = await world.Admin.ReservationAsync(order.Header.Id);
+        var raised = await world.Admin.ActedAsync(order.Header.Id, "quantities", Quantity(order, product, 9));
 
-        Assert.Equal(("returns", CustomerOrderService.RaisedAndReturnedMessage), await StockOperationTestData.FieldErrorAsync(refused));
-        Assert.Equal((order.State(), order.History.Count), (after.State(), after.History.Count));
-
-        // Raised alone, it takes everything that is free of what it waits for.
-        var raised = await world.Admin.ActedAsync(order.Header.Id, "quantities", Quantity(after, product, 9));
         Assert.Equal((9m, 1m, 4m, 4m, 0m, 1m), raised.Order.State());
     }
 

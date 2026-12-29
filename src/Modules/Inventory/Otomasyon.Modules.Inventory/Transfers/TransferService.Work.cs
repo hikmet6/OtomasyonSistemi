@@ -95,6 +95,7 @@ internal sealed partial class TransferService
         // Named here: an expression cannot use the context's own names for the transfer tables.
         IQueryable<TransferLine> lines = db.TransferLines;
         IQueryable<TransferSurplus> surpluses = db.TransferSurpluses;
+        IQueryable<CustomerOrder> cancelled = db.CustomerOrders.Where(o => o.CancelledAt != null);
         var (untouched, goods, missing) = (Untouched(), Goods(), WithMissing());
         return state switch
         {
@@ -109,7 +110,9 @@ internal sealed partial class TransferService
                 && lines.Any(l => l.TransferId == t.Id && (t.OrderId != null
                     ? l.AllocatedQuantity > 0
                     : l.Quantity > goods.Where(q => q.DocumentId == t.Id && q.ProductId == l.ProductId && q.BinKind == BinKind.Outgoing).Sum(q => q.Quantity)))),
+            // What was picked for a cancelled order goes back to a shelf (T2-09, K4): "Araç çıktı" refuses it.
             AwaitingVehicleState => query.Where(t => t.Status == TransferStatus.Preparing && working.Contains(t.SourceBranchId)
+                && !cancelled.Any(o => o.Id == t.OrderId)
                 && goods.Any(q => q.DocumentId == t.Id && q.BinKind == BinKind.Outgoing)),
 
             // A vehicle nothing was taken over from yet.

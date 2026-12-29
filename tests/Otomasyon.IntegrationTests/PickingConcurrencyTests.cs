@@ -108,7 +108,7 @@ public sealed class PickingConcurrencyTests(OtomasyonApiFactory factory) : IClas
     }
 
     [Fact]
-    public async Task A_picking_and_the_cancellation_leave_no_goods_under_a_cancelled_order()
+    public async Task A_picking_and_the_cancellation_never_both_go_through()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
         for (var round = 0; round < Rounds; round++)

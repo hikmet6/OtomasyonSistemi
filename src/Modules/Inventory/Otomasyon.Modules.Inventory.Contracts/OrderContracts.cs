@@ -41,6 +41,8 @@ public enum OrderEventKind
     Converted = 7,
     Cancelled = 8,
     HeaderChanged = 9,
+
+    /// <summary>Until T2-09 undoing the return of a cancelled order opened it again. Nothing writes this any more; old histories have it.</summary>
     Reopened = 10,
 
     /// <summary>Depodan istendi (T2-08): goods were asked for from another location, by the transfer the note names.</summary>
@@ -77,12 +79,11 @@ public sealed record AllocatedOrder(Guid Id, string Code, decimal Quantity, Docu
 public sealed record OrderQuantity(Guid ProductId, decimal Quantity);
 
 /// <summary>
-/// Changes the quantities of an order (Sipariş). Less than what is delivered and lies in Ayrılanlar and Gidecekler needs
-/// <see cref="Returns"/>: those goods go back to shelves in the same operation. <see cref="Version"/> is the
-/// order's as the form read it; an order changed since answers 409.
+/// Changes the quantities of an order (Sipariş), never below what is delivered. Goods in Ayrılanlar and Gidecekler above the new
+/// quantity stay there, to be put back on a shelf (T2-09). <see cref="Version"/> is the order's as the form read it; an order
+/// changed since answers 409.
 /// </summary>
-public sealed record ChangeOrderQuantitiesRequest(
-    string? IdempotencyKey, byte[]? Version, IReadOnlyList<OrderQuantity> Lines, IReadOnlyList<ReturnLine>? Returns = null);
+public sealed record ChangeOrderQuantitiesRequest(string? IdempotencyKey, byte[]? Version, IReadOnlyList<OrderQuantity> Lines);
 
 /// <summary>Turns an open reservation into an order: the code, the goods in Ayrılanlar and the history stay (T2-03, K13).</summary>
 public sealed record ConvertOrderRequest(string? IdempotencyKey, byte[]? Version, DateOnly? DeliveryDate = null);
@@ -126,12 +127,11 @@ public sealed record OrderFetchLine(Guid ProductId, decimal Quantity, decimal Co
     public decimal Arrived { get; init; }
 }
 
-/// <summary>The shelf a product goes back to; without one it goes to the suggested shelf.</summary>
-public sealed record OrderReturnShelf(Guid ProductId, Guid ToBinId);
-
-/// <summary>Cancels an order: its allocation is freed and what lies in Ayrılanlar and Gidecekler goes back to shelves in the same operation.</summary>
-public sealed record CancelOrderRequest(
-    string? IdempotencyKey, byte[]? Version, string? Reason = null, IReadOnlyList<OrderReturnShelf>? Shelves = null);
+/// <summary>
+/// Cancels an order: its allocation is freed, and what lies in Ayrılanlar and Gidecekler stays there to be put back on a shelf
+/// (T2-09); the order is closed when the last of it is back.
+/// </summary>
+public sealed record CancelOrderRequest(string? IdempotencyKey, byte[]? Version, string? Reason = null);
 
 /// <summary>
 /// The price of a product on an open document from now on, per <see cref="OrderLine.PriceUnitName"/>; an empty price removes it.

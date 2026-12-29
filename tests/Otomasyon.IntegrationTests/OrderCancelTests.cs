@@ -6,8 +6,8 @@ using Otomasyon.Modules.Inventory.Operations;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// Cancelling an order (T2-03, K14, K15): its allocation is freed and its goods in Ayrılanlar go back to shelves in the
-/// same operation; undoing that return opens it again.
+/// Cancelling an order (T2-03, K14, K15): its allocation is freed and its goods in Ayrılanlar stay there to be put back
+/// (T2-09, K2); undoing that return leaves it cancelled.
 /// </summary>
 public sealed class OrderCancelTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
@@ -41,7 +41,7 @@ public sealed class OrderCancelTests(OtomasyonApiFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task Goods_in_Ayrilanlar_go_back_with_it_and_undoing_that_opens_the_order_again()
+    public async Task Goods_in_Ayrilanlar_go_back_after_it_and_undoing_that_leaves_the_order_cancelled()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02");
         var (a, b) = (await world.BearingAsync(), await world.BearingAsync());
@@ -55,25 +55,27 @@ public sealed class OrderCancelTests(OtomasyonApiFactory factory) : IClassFixtur
         var raised = await world.Admin.ActedAsync(id, "quantities", new ChangeOrderQuantitiesRequest(Key, converted.Order.Header.Version, [new OrderQuantity(a.Id, 6)]));
         Assert.Equal((6m, 1m, 3m, 2m, 0m, 4m), raised.Order.State(a.Id));
 
-        var cancelled = await world.Admin.ActedAsync(id, "cancel",
-            new CancelOrderRequest(Key, raised.Order.Header.Version, "Vazgeçti", [new OrderReturnShelf(b.Id, world.Bin("A-02").Id)]));
+        var cancelled = await world.CancelledAsync(id, "Vazgeçti");
+        Assert.True(cancelled.Header.IsOpen);
+        Assert.Equal(((6m, 1m, 3m, 0m, 0m, 6m), (2m, 0m, 2m, 0m, 0m, 0m)), (cancelled.State(a.Id), cancelled.State(b.Id)));
 
-        Assert.False(cancelled.Order.Header.IsOpen);
-        Assert.Equal((6m, 1m, 0m, 0m, 0m, 9m), cancelled.Order.State(a.Id));
+        var back = await world.Admin.ActedAsync(id, "return", new ReturnOrderRequest(Key, [new ReturnLine(a.Id, 3), new ReturnLine(b.Id, 2, world.Bin("A-02").Id)]));
+        Assert.False(back.Order.Header.IsOpen);
+        Assert.Equal((6m, 1m, 0m, 0m, 0m, 9m), back.Order.State(a.Id));
         Assert.Equal(2m, await world.QuantityAsync(b.Id, "A-02"));
         Assert.Equal([9m, 2m], await world.AssertAllocationsAsync(a.Id, b.Id));
-        var movement = await world.MovementAsync(cancelled.Operation!.MovementId);
-        Assert.Equal((MovementKind.Unreserve, "Vazgeçti", id), (movement.Kind, movement.Note, movement.DocumentId));
+        var movement = await world.MovementAsync(back.Operation!.MovementId);
+        Assert.Equal((MovementKind.Unreserve, id), (movement.Kind, movement.DocumentId));
 
         // Geri al on that movement, from the movement history.
         var wrong = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
         using var undo = await world.Admin.PostAsJsonAsync($"/api/stock/movements/{movement.Id}/reverse", new ReverseMovementRequest(wrong.Id, null), Ct);
         Assert.Equal(HttpStatusCode.OK, undo.StatusCode);
-        var reopened = await world.Admin.ReservationAsync(id);
-        Assert.Equal((true, null, null), (reopened.Header.IsOpen, reopened.Header.CancelledAt, reopened.Header.CancelReason));
-        Assert.Equal((6m, 1m, 3m, 0m, 2m, 6m), reopened.State(a.Id));
-        Assert.Equal((2m, 0m, 2m, 0m, 0m, 0m), reopened.State(b.Id));
-        Assert.Equal(OrderEventKind.Reopened, reopened.History[0].Kind);
+        var after = await world.Admin.ReservationAsync(id);
+        Assert.Equal((true, true, "Vazgeçti"), (after.Header.IsOpen, after.Header.CancelledAt is not null, after.Header.CancelReason));
+        Assert.Equal((6m, 1m, 3m, 0m, 0m, 6m), after.State(a.Id));
+        Assert.Equal(((3m, 3m, 0m), (2m, 2m, 0m)), (after.Unwanted(a.Id), after.Unwanted(b.Id)));
+        Assert.DoesNotContain(after.History, h => h.Kind == OrderEventKind.Reopened);
         Assert.Equal([6m, 0m], await world.AssertAllocationsAsync(a.Id, b.Id));
     }
 

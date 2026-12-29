@@ -149,10 +149,10 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
         await ToldAsync(async () => delivery = (await route.DeliveredAsync(order, product, 3)).Operation!.MovementId);
         await ToldAsync(() => route.Target.ReverseByApiAsync(delivery));
 
-        // Cancelled, its goods go back to the shelf; undone, the order is open again and what the depot picked may be sent.
+        // Cancelled, its goods at the shop go back to the shelf; undone, they lie there again and the depot reads its own part anew.
         (order, route, _) = await start.PickedOnBothSidesAsync();
         await route.CancelledAsync(order);
-        var back = (await route.Target.EventsAsync(order.Header.Id)).Last(e => e.MovementId is not null).MovementId!.Value;
+        var back = await route.PutBackAsync(order, (await route.OrderAsync(order)).Lines[0].ProductId, 3);
         await ToldAsync(() => route.Target.ReverseByApiAsync(back));
         Assert.True((await route.OrderAsync(order)).Header.IsOpen);
     }

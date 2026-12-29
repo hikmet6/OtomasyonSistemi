@@ -119,6 +119,7 @@ public sealed class OrderMigrationTests(OtomasyonApiFactory factory) : IClassFix
         var day = OrderTestData.Today.AddDays(9);
         var (dated, undated, cancelled) = (await ConvertedAsync("AYR-000051", day), await ConvertedAsync("AYR-000052", null), await ConvertedAsync("AYR-000053", null));
         await world.Admin.ActedAsync(cancelled, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), (await world.Admin.ReservationAsync(cancelled)).Header.Version));
+        await world.Admin.ActedAsync(cancelled, "return", new ReturnOrderRequest(StockOperationTestData.NewKey()));
         var before = await QuantsAsync(world, product.Id);
         var opened = DateOnly.FromDateTime((await world.OrderRowAsync(undated)).CreatedAt.UtcDateTime);
 

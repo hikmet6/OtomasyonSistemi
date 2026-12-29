@@ -11,15 +11,17 @@ internal readonly record struct OrderTakeLine(Guid ProductId, decimal Quantity, 
 
 /// <summary>
 /// Holds a movement that takes goods from the shelves for an order against what the order wants (T2-04, K7, K17), inside
-/// the posting, under the order's lock. Without it the engine would raise the order's quantity to what it got: that is
-/// meant for goods an undone return brings back, not for goods taken now.
+/// the posting, under the order's lock. Goods delivered from its own areas are held against it too (T2-09, K4): what lies there
+/// may be more than the order still wants, or be of a cancelled one, and then goes back to a shelf instead.
 /// </summary>
 internal static class OrderTake
 {
+    public const string CancelledMessage = "Bu sipariş iptal edildi; malı teslim edilmez, rafa geri alınır.";
+
     /// <summary>
     /// Runs when the balances are written and the movement is not yet: what the order holds already counts this movement,
     /// what it was delivered does not, so <paramref name="delivers"/> adds the movement's own lines. Null when the order takes
-    /// it. The order row stays locked for the rest of the posting.
+    /// it. A reservation gives what it holds and takes nothing from a shelf. The order row stays locked for the rest of the posting.
     /// </summary>
     public static async Task<PostingFailure?> CheckAsync(
         InventoryDbContext db, Guid orderId, IReadOnlyList<OrderTakeLine> lines, bool delivers, CancellationToken cancellationToken)
@@ -31,12 +33,13 @@ internal static class OrderTake
 
         if (order.Type != CustomerOrderType.Order)
         {
-            return PostingFailure.Invalid("reservation", CustomerOrderService.OrdersOnlyMessage);
+            return lines.Any(l => l.FromShelf) ? PostingFailure.Invalid("reservation", CustomerOrderService.OrdersOnlyMessage) : null;
         }
 
         if (order.ClosedAt is not null || order.CancelledAt is not null)
         {
-            return new PostingFailure(PostingFailureCode.Conflict, CustomerOrderService.OrderClosedMessage);
+            return new PostingFailure(
+                PostingFailureCode.Conflict, delivers && order.ClosedAt is null ? CancelledMessage : CustomerOrderService.OrderClosedMessage);
         }
 
         var goods = await OrderGoods.ReadAsync(db, orderId, cancellationToken);
@@ -44,17 +47,31 @@ internal static class OrderTake
         for (var i = 0; i < lines.Count; i++)
         {
             var (productId, _, fromShelf) = lines[i];
-            if (!fromShelf || lines.Take(i).Any(l => l.FromShelf && l.ProductId == productId))
+            if (lines.Take(i).Any(l => l.FromShelf == fromShelf && l.ProductId == productId))
             {
                 continue;
             }
 
-            if (rows.GetValueOrDefault(productId) is not (> 0m and var wanted))
+            var there = goods.GetValueOrDefault(productId);
+            var wanted = rows.GetValueOrDefault(productId);
+            if (!fromShelf)
+            {
+                // Out of the order's own areas; with a line from the shelf as well, that one is asked for both.
+                var given = lines.Where(l => l.ProductId == productId).Sum(l => l.Quantity);
+                if (there.Delivered + given > wanted)
+                {
+                    return new PostingFailure(
+                        PostingFailureCode.Conflict, OrderRules.OverOrderMessage, i, PostingFailure.LineField(i, "quantity"), Math.Max(0m, wanted - there.Delivered));
+                }
+
+                continue;
+            }
+
+            if (wanted <= 0)
             {
                 return PostingFailure.Invalid(PostingFailure.LineField(i, "productId"), CustomerOrderService.NotInOrderMessage, i);
             }
 
-            var there = goods.GetValueOrDefault(productId);
             // What is to come from another location is not given from the shelf too (T2-08, K4).
             var over = there.Delivered + there.Held + there.Coming + (delivers ? lines.Where(l => l.ProductId == productId).Sum(l => l.Quantity) : 0m) - wanted;
             if (over > 0)

@@ -71,6 +71,20 @@ public sealed class OrderRulesTests
         Assert.Equal(left, OrderRules.Settle(quantity, 0, 0, quantity, delivered, held, cancelled: false, coming));
     }
 
+    /// <summary>T2-09, K1: of the goods an order holds, those it does not want any more go back to a shelf.</summary>
+    [Theory]
+    [InlineData(5, 0, 5, false, 0)] // all of it wanted
+    [InlineData(8, 1, 5, false, 0)] // more wanted than there
+    [InlineData(2, 0, 5, false, 3)]
+    [InlineData(4, 2, 5, false, 3)]
+    [InlineData(2, 2, 3, false, 3)] // got all it wants
+    [InlineData(0, 0, 5, false, 5)]
+    [InlineData(null, 0, 5, false, 5)] // a product it does not have
+    [InlineData(5, 1, 4, true, 4)]
+    [InlineData(5, 5, 0, true, 0)]
+    public void What_an_order_holds_and_does_not_want_goes_back(int? quantity, int delivered, int held, bool cancelled, int putBack) =>
+        Assert.Equal(putBack, OrderRules.PutBack(quantity, delivered, held, cancelled));
+
     [Fact]
     public void A_reservation_or_a_cancelled_order_takes_nothing_more()
     {

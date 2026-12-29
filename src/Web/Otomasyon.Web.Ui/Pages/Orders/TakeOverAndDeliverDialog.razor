@@ -22,7 +22,7 @@
             @if (Ready.Count > 0)
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
-                    <div>Siparişin başka hazır malı da var: @string.Join(", ", Ready.Select(l => $"{SearchNames.Number(l.Remaining)} {l.BaseUnitName} {l.Designation}")).</div>
+                    <div>Siparişin başka hazır malı da var: @string.Join(", ", Ready.Select(l => $"{SearchNames.Number(l.Deliverable)} {l.BaseUnitName} {l.Designation}")).</div>
                     <MudCheckBox T="bool" @bind-Value="readyToo" Label="Onu da teslim et" Class="touch-target" Disabled="Held" />
                 </MudAlert>
             }
@@ -105,7 +105,7 @@
     private string? receivedBy;
 
     /// <summary>What lay ready for the order before this vehicle: given only when the user says so.</summary>
-    private IReadOnlyList<OrderLine> Ready => [.. Order.Lines.Where(l => l.Remaining > 0)];
+    private IReadOnlyList<OrderLine> Ready => [.. Order.Lines.Where(l => l.Deliverable > 0)];
 
     protected override string Step => taken is null ? TransferTexts.Receive : OrderScreen.Give;
 
@@ -138,7 +138,7 @@
             : TakeTyped().Count == 0 ? null
             : new BothSteps(
                 new ReceiveTransferRequest(key, [.. Sent.Select(r => new TransferGoodsLine(r.Goods.ProductId, r.Goods.ConditionId, r.Quantity!.Value))]),
-                Guid.NewGuid().ToString("N"), receiver, readyToo ? [.. Ready.Select(l => new OrderQuantity(l.ProductId, l.Remaining))] : []);
+                Guid.NewGuid().ToString("N"), receiver, readyToo ? [.. Ready.Select(l => new OrderQuantity(l.ProductId, l.Deliverable))] : []);
     }
 
     protected override async Task<ApiResult<TransferStepDone>> SendAsync(BothSteps request)
@@ -202,13 +202,13 @@
             return;
         }
 
-        IReadOnlyList<OrderLine> ready = now.Header.IsOpen ? [.. now.Lines.Where(l => l.Remaining > 0)] : [];
+        IReadOnlyList<OrderLine> ready = now.Header.IsOpen ? [.. now.Lines.Where(l => l.Deliverable > 0)] : [];
         give = [.. wanted.Select(w => new DeliverLine(w.ProductId, Math.Min(w.Quantity, ReadyOf(ready, w.ProductId) - (withReady ? 0 : ReadyOf(Ready, w.ProductId)))))
             .Where(g => g.Quantity > 0)];
         if (give.Count == 0)
         {
             nothingToOffer = (ready.Count == 0 ? OrderScreen.NothingWaits
-                : $"Bu araçla gelen mal bu arada verilmiş olabilir; siparişin Gidecekler'inde {string.Join(", ", ready.Select(l => Named(l.ProductId, l.Remaining).Text))} var. Vermeden önce siparişin teslim fişlerine bakın.") + rest;
+                : $"Bu araçla gelen mal bu arada verilmiş olabilir; siparişin Gidecekler'inde {string.Join(", ", ready.Select(l => Named(l.ProductId, l.Deliverable).Text))} var. Vermeden önce siparişin teslim fişlerine bakın.") + rest;
             Outcome.Undelivered = nothingToOffer;
         }
         else if (Outcome.GiveAndKeep is not null)
@@ -217,7 +217,7 @@
         }
     }
 
-    private static decimal ReadyOf(IReadOnlyList<OrderLine> ready, Guid productId) => ready.Where(l => l.ProductId == productId).Sum(l => l.Remaining);
+    private static decimal ReadyOf(IReadOnlyList<OrderLine> ready, Guid productId) => ready.Where(l => l.ProductId == productId).Sum(l => l.Deliverable);
 
     private NamedQuantity Named(Guid productId, decimal quantity) =>
         Order.Lines.FirstOrDefault(l => l.ProductId == productId) is { } line ? new(productId, quantity, line.BaseUnitName, line.Designation)

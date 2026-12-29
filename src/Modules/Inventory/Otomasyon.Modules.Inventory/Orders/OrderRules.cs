@@ -36,6 +36,14 @@ internal static class OrderRules
         quantity is { } wanted && !cancelled ? Math.Max(0m, wanted - delivered - held - coming) : 0m;
 
     /// <summary>
+    /// What of the goods an order holds in its areas the customer does not get, so that they go back to a shelf ("Rafa geri
+    /// alınacak", T2-09, K1): all of them once it is cancelled, else what is over of what it still wants. Of a product the order
+    /// does not have (<paramref name="quantity"/> null) that is all of it. The one place of this rule; a reservation is not asked.
+    /// </summary>
+    public static decimal PutBack(decimal? quantity, decimal delivered, decimal held, bool cancelled) =>
+        cancelled ? held : Math.Max(0m, held - Math.Max(0m, (quantity ?? 0m) - delivered));
+
+    /// <summary>
     /// Whether goods a reversal of <paramref name="undone"/> puts into <paramref name="to"/> are the order's again though no
     /// area of it held them (T2-04, K18): a delivery straight from a shelf that is undone, like one of picked goods.
     /// </summary>
@@ -73,7 +81,7 @@ internal readonly record struct ClosureLine(decimal Quantity, decimal Delivered,
 
 /// <summary>
 /// When a Sipariş is closed (K15): cancelled with no goods left in its areas, or every line delivered in full with none
-/// left there. Written only by the engine's settling and the order service; a reservation closes by its balance alone.
+/// left there; until then the goods nobody wants any more keep it open (T2-09). Written only by the engine's settling and the order service; a reservation closes by its balance alone.
 /// </summary>
 internal static class OrderClosure
 {

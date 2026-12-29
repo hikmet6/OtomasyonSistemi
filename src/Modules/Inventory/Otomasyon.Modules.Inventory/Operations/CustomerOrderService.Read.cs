@@ -83,7 +83,7 @@ internal sealed partial class CustomerOrderService
         {
             "open" => query.Where(r => r.ClosedAt == null),
             "expired" => query.Where(r => r.ClosedAt == null && r.ExpiresAt < today),
-            "overdue" => query.Where(r => r.Type == CustomerOrderType.Order && r.ClosedAt == null && r.DeliveryDate < today),
+            "overdue" => query.Where(r => r.Type == CustomerOrderType.Order && r.ClosedAt == null && r.CancelledAt == null && r.DeliveryDate < today),
             "arrived" => query.Where(r => arrived.Contains(r.Id)),
             "topick" => ToPick(query.Where(r => r.ClosedAt == null)),
             "closed" => query.Where(r => r.ClosedAt != null),
@@ -91,9 +91,10 @@ internal sealed partial class CustomerOrderService
         };
 
         var total = await query.CountAsync(cancellationToken);
+        // Nobody waits for a cancelled order that is only open until its goods are back on a shelf (T2-09).
         var page = await query
-            .OrderBy(r => r.ClosedAt == null && (r.ExpiresAt < today || r.DeliveryDate < today) ? 0 : 1)
-            .ThenBy(r => r.ClosedAt == null && r.Priority == OrderPriority.Urgent ? 0 : 1)
+            .OrderBy(r => r.ClosedAt == null && r.CancelledAt == null && (r.ExpiresAt < today || r.DeliveryDate < today) ? 0 : 1)
+            .ThenBy(r => r.ClosedAt == null && r.CancelledAt == null && r.Priority == OrderPriority.Urgent ? 0 : 1)
             .ThenBy(r => r.ExpiresAt ?? r.DeliveryDate ?? DateOnly.MaxValue)
             .ThenBy(r => r.Code)
             .Skip(skip ?? 0)
@@ -152,14 +153,25 @@ internal sealed partial class CustomerOrderService
             {
                 Open = g.Count(),
                 Expired = g.Count(r => r.Type == CustomerOrderType.Reservation && r.ExpiresAt < today),
-                Overdue = g.Count(r => r.Type == CustomerOrderType.Order && r.DeliveryDate < today),
+                Overdue = g.Count(r => r.Type == CustomerOrderType.Order && r.CancelledAt == null && r.DeliveryDate < today),
             })
             .SingleOrDefaultAsync(cancellationToken);
         var arrived = counts is null ? [] : await OrderWaiting.ReadAsync(db, open, arrivedOnly: true, cancellationToken);
         return (new OrderSummary(
             counts?.Open ?? 0, counts?.Expired ?? 0, counts?.Overdue ?? 0, arrived.Select(w => w.OrderId).Distinct().Count(),
             counts is null ? 0 : await ToPick(open).CountAsync(cancellationToken),
-            counts is null ? 0 : await WithGoodsWaiting(open, includeReserved: false).CountAsync(cancellationToken)), null);
+            counts is null ? 0 : await AwaitingDeliveryAsync(open, cancellationToken)), null);
+    }
+
+    /// <summary>
+    /// How many of the documents of <paramref name="open"/> have goods in Gidecekler that the customer still gets (T2-09, K4); those
+    /// of a cancelled or lowered order wait for a shelf.
+    /// </summary>
+    private async Task<int> AwaitingDeliveryAsync(IQueryable<CustomerOrder> open, CancellationToken cancellationToken)
+    {
+        var waiting = await WithGoodsWaiting(open.Where(o => o.CancelledAt == null), includeReserved: false).ToListAsync(cancellationToken);
+        return (await OrderPutBack.ReadAsync(db, waiting, cancellationToken))
+            .Where(g => g.Value is { InOutgoing: > 0, Deliverable: > 0 }).Select(g => g.Key.OrderId).Distinct().Count();
     }
 
     /// <summary>The orders of <paramref name="open"/> with something allocated: goods to be picked (T2-04, K23).</summary>
@@ -225,6 +237,7 @@ internal sealed partial class CustomerOrderService
                     {
                         Quantity = row?.Quantity ?? 0m,
                         Allocated = row?.AllocatedQuantity ?? 0m,
+                        PutBack = OrderRules.PutBack(row?.Quantity, there.Delivered, there.Held, order.CancelledAt is not null),
                         Coming = there.Coming,
                         Waiting = order.CancelledAt is null ? OrderRules.Waiting(row?.Quantity, there.Delivered, there.Held, row?.AllocatedQuantity ?? 0m, there.Coming) : 0m,
                         Free = OrderRules.Free(stock[productId], allocated[productId]),
@@ -357,10 +370,10 @@ internal sealed partial class CustomerOrderService
             {
                 Priority = r.Priority,
                 DeliveryDate = r.DeliveryDate,
-                IsOverdue = isOpen && r.Type == CustomerOrderType.Order && OrderRules.IsOverdue(r.DeliveryDate, today),
+                IsOverdue = isOpen && r.CancelledAt is null && r.Type == CustomerOrderType.Order && OrderRules.IsOverdue(r.DeliveryDate, today),
                 WaitingCount = waiting[r.Id].Count(),
                 ArrivedCount = waiting[r.Id].Count(w => w.HasArrived),
-                IsFetching = isOpen && fetching.Contains(r.Id),
+                IsFetching = isOpen && r.CancelledAt is null && fetching.Contains(r.Id),
                 CancelledAt = r.CancelledAt,
                 CancelReason = r.CancelReason,
                 ConvertedAt = r.ConvertedAt,

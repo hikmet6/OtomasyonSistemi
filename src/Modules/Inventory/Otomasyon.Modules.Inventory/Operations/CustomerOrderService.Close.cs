@@ -16,6 +16,8 @@ internal sealed partial class CustomerOrderService
 
     public const string NothingHeldMessage = "Bu siparişin Ayrılanlar'da ya da Gidecekler'de malı yok.";
 
+    public const string NothingToDeliverMessage = "Bu siparişte teslim edilecek mal yok; hazırdaki mal rafa geri alınacak.";
+
     public const string ShelfOnReservationMessage = "Ayırmada mal raftan verilmez; önce ürün ekleyin ya da belgeyi siparişe dönüştürün.";
 
     /// <summary>What a form of "all that is left" (no lines) adds to its body under its key, so it differs from one of named lines.</summary>
@@ -25,7 +27,8 @@ internal sealed partial class CustomerOrderService
 
     /// <summary>
     /// Teslim et: goods out of what the document holds in Gidecekler and Ayrılanlar to its customer (a Deliver under the
-    /// document, the customer on the movement); <see cref="DeliverOrderRequest.Lines"/> null delivers all that is left. A line
+    /// document, the customer on the movement); <see cref="DeliverOrderRequest.Lines"/> null delivers all that is left of what the
+    /// customer gets: goods the order does not want any more stay for "Rafa geri al" (T2-09, K4). A line
     /// of an order may name a shelf instead (T2-04, K17); the order then gets no more than it wants, held under its lock. The
     /// reservation closes when nothing is left. An expired reservation is delivered like any other. The sale is written with
     /// the prices of the document (T2-04, K16), whoever delivers; a line without one is delivered without one.
@@ -44,7 +47,17 @@ internal sealed partial class CustomerOrderService
         var replaying = stored is not null;
         var wanted = request.Lines ?? (replaying
             ? [.. Rebuilt(stored!).Select(l => new DeliverLine(l.ProductId, l.Quantity))]
-            : [.. detail!.Lines.Where(l => l.Remaining > 0).Select(l => new DeliverLine(l.ProductId, l.Remaining))]);
+            : [.. detail!.Lines.Where(l => l.Deliverable > 0).Select(l => new DeliverLine(l.ProductId, l.Deliverable))]);
+        if (!replaying && reservation!.CancelledAt is not null)
+        {
+            return new OperationProblem(StatusCodes.Status409Conflict, OrderTake.CancelledMessage);
+        }
+
+        if (!replaying && request.Lines is null && wanted.Count == 0 && detail!.Lines.Any(l => l.Remaining > 0))
+        {
+            return OperationProblem.Invalid("reservation", NothingToDeliverMessage);
+        }
+
         var fromShelf = wanted.Any(l => l?.FromBinId is not null);
         if (fromShelf && reservation!.Type != CustomerOrderType.Order)
         {
@@ -69,10 +82,9 @@ internal sealed partial class CustomerOrderService
         {
             ReceivedBy = request.ReceivedBy,
         };
-        Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>>? bound = fromShelf
-            ? (context, ct) => OrderTake.CheckAsync(context, id, [.. wanted.Select(l => new OrderTakeLine(l.ProductId, l.Quantity, l.FromBinId is not null))], delivers: true, ct)
-            : null;
-        return await PostAsync(reservation, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken, bound);
+        return await PostAsync(
+            reservation, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken,
+            (context, ct) => OrderTake.CheckAsync(context, id, [.. wanted.Select(l => new OrderTakeLine(l.ProductId, l.Quantity, l.FromBinId is not null))], delivers: true, ct));
     }
 
     /// <summary>
@@ -231,7 +243,7 @@ internal sealed partial class CustomerOrderService
     /// Every line that takes what the document holds names a product of it and asks no more than is left of it (400, with what
     /// is left), and there is something left at all. A line from a shelf is held against the order when it is written.
     /// </summary>
-    private static OperationProblem? CheckLeft(OrderDetail detail, IReadOnlyList<OrderTakeLine> wanted, string field = "lines")
+    private static OperationProblem? CheckLeft(OrderDetail detail, IReadOnlyList<OrderTakeLine> wanted)
     {
         if (wanted.Count > 0 && wanted.All(w => w.FromShelf))
         {
@@ -246,7 +258,7 @@ internal sealed partial class CustomerOrderService
 
         if (wanted.Count == 0)
         {
-            return OperationProblem.Invalid(field, "En az bir satır girin.");
+            return OperationProblem.Invalid("lines", "En az bir satır girin.");
         }
 
         var left = detail.Lines.ToDictionary(l => l.ProductId);
@@ -261,7 +273,7 @@ internal sealed partial class CustomerOrderService
 
             if (!left.TryGetValue(productId, out var line))
             {
-                return OperationProblem.Invalid($"{field}[{i}].productId", isOrder ? NotInOrderMessage : NotInReservationMessage);
+                return OperationProblem.Invalid($"lines[{i}].productId", isOrder ? NotInOrderMessage : NotInReservationMessage);
             }
 
             var remaining = line.Remaining;
@@ -271,14 +283,13 @@ internal sealed partial class CustomerOrderService
                 return new OperationProblem(
                     StatusCodes.Status400BadRequest,
                     $"{(isOrder ? OrderTexts.HeldAt(remaining, line.InOutgoing) + " bu üründen" : "Bu ayırmada")} {remaining.ToString("0.###", Turkish)} kaldı, {asked[productId].ToString("0.###", Turkish)} istendi.",
-                    $"{field}[{i}].quantity",
+                    $"lines[{i}].quantity",
                     remaining);
             }
         }
 
         return null;
     }
-
 
     private async Task<OrderOutcome> PostAsync(
         CustomerOrder order, StockOperation operation, StockOperationRequest form, bool wholeRest, bool replaying, CancellationToken cancellationToken,

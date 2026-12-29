@@ -467,7 +467,7 @@ public sealed class OrderFetchConcurrencyTests(OtomasyonApiFactory factory) : IC
     }
 
     /// <summary>
-    /// K6 for a cancelling with a movement: two locations each cancel an order that holds goods there and fetches the same
+    /// K6 for a cancelling: two locations each cancel an order that holds goods there and fetches the same
     /// product from the other. Each needs the rows of both, and takes them in one order.
     /// </summary>
     [Fact]
@@ -509,7 +509,8 @@ public sealed class OrderFetchConcurrencyTests(OtomasyonApiFactory factory) : IC
                 return true;
             });
 
-            Assert.Equal((5m, 5m), await there.AssertAllocationsAsync(product));
+            // The two each of them picked stay in Gidecekler, to be put back (T2-09).
+            Assert.Equal((3m, 3m), await there.AssertAllocationsAsync(product));
         }
 
         Assert.Empty(watch.Lost);

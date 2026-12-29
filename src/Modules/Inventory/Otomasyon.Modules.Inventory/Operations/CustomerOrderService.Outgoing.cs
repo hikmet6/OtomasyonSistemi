@@ -10,7 +10,7 @@ internal sealed partial class CustomerOrderService
 {
     /// <summary>
     /// The documents with goods in Gidecekler at the locations the caller may see, the urgent first, then by delivery date
-    /// and code; with <paramref name="includeReserved"/> also those with goods in Ayrılanlar only. Read from the balances.
+    /// and code, the cancelled ones, whose goods go back to a shelf (T2-09), last; with <paramref name="includeReserved"/> also those with goods in Ayrılanlar only. Read from the balances.
     /// </summary>
     public async Task<(OutgoingOrderPage? Value, OperationProblem? Problem)> OutgoingAsync(
         Guid? branchId, Guid? partyId, bool includeReserved, string? q, int? skip, int? take, CancellationToken cancellationToken)
@@ -50,21 +50,16 @@ internal sealed partial class CustomerOrderService
 
         var total = await query.CountAsync(cancellationToken);
         var page = await query
-            .OrderBy(o => o.Priority == OrderPriority.Urgent ? 0 : 1)
+            .OrderBy(o => o.CancelledAt == null ? 0 : 1)
+            .ThenBy(o => o.Priority == OrderPriority.Urgent ? 0 : 1)
             .ThenBy(o => o.DeliveryDate ?? DateOnly.MaxValue)
             .ThenBy(o => o.Code)
             .Skip(skip ?? 0)
             .Take(take ?? DefaultTake)
             .ToListAsync(cancellationToken);
         var ids = page.Select(o => o.Id).ToList();
-        var goods = (await db.StockQuants.AsNoTracking()
-            .Where(s => (s.DocumentKind == DocumentKind.Reservation || s.DocumentKind == DocumentKind.CustomerOrder) && ids.Contains(s.DocumentId) && s.Quantity > 0)
-            .GroupBy(s => new { s.DocumentId, s.ProductId })
-            .Select(g => new
-            {
-                g.Key.DocumentId, g.Key.ProductId, Outgoing = g.Sum(s => s.BinKind == BinKind.Outgoing ? s.Quantity : 0m), All = g.Sum(s => s.Quantity),
-            })
-            .ToListAsync(cancellationToken)).ToLookup(g => g.DocumentId);
+        var goods = (await OrderPutBack.ReadAsync(db, page, cancellationToken))
+            .Select(g => (g.Key.OrderId, g.Key.ProductId, Outgoing: g.Value.InOutgoing, All: g.Value.Held, g.Value.PutBack)).ToLookup(g => g.OrderId);
         var coming = (await OrderGoods.ComingAsync(db, ids, cancellationToken)).ToLookup(c => (c.OrderId, c.ProductId), c => c.Quantity);
         var products = await catalog.FindManyAsync([.. goods.SelectMany(g => g).Select(g => g.ProductId).Distinct()], cancellationToken);
         var unitNames = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
@@ -89,8 +84,12 @@ internal sealed partial class CustomerOrderService
                     unitNames.GetValueOrDefault(products[g.ProductId].BaseUnitId) ?? string.Empty, g.Outgoing, g.All - g.Outgoing)
                 {
                     Coming = coming[(o.Id, g.ProductId)].Sum(),
+                    PutBack = g.PutBack,
                 })
-                .OrderBy(l => l.InternalCode, StringComparer.Ordinal)]))]), null);
+                .OrderBy(l => l.InternalCode, StringComparer.Ordinal)])
+        {
+            IsCancelled = o.CancelledAt is not null,
+        })]), null);
     }
 
     /// <summary>

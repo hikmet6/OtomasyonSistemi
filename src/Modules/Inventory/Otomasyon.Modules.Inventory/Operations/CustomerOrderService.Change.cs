@@ -17,8 +17,6 @@ internal sealed partial class CustomerOrderService
 
     public const string NotInOrderMessage = "Bu ürün bu siparişte yok.";
 
-    public const string RaisedAndReturnedMessage = "Miktarı artırılan ürün aynı işlemde rafa geri alınamaz.";
-
     public const string RaiseForbiddenMessage = OrderTexts.RaiseForbidden;
 
     public const string LowerForbiddenMessage = OrderTexts.LowerForbidden;
@@ -29,20 +27,13 @@ internal sealed partial class CustomerOrderService
     /// <summary>
     /// Sets the quantities the order wants (whole quantities, not differences). More is allocated as far as it is free; less
     /// frees what waits first, then what is allocated here, then what is not picked yet of the goods other locations send for it
-    /// (T2-08, K7). Below what is delivered never; below what is delivered and lies in
-    /// Ayrılanlar and Gidecekler only when <see cref="ChangeOrderQuantitiesRequest.Returns"/> takes the difference back to shelves,
-    /// which is one Unreserve movement with the change as its document step.
+    /// (T2-08, K7). Below what is delivered never. Nothing moves (T2-09, K2): goods in Ayrılanlar and Gidecekler above the new
+    /// quantity lie there to be put back on a shelf, and are the order's again when it wants more once more.
     /// </summary>
     public async Task<OrderOutcome> ChangeQuantitiesAsync(Guid id, ChangeOrderQuantitiesRequest request, CancellationToken cancellationToken)
     {
-        StockOperationResult? posted = null;
-        IEnumerable<object?> body =
-        [
-            .. (request.Lines ?? []).SelectMany(l => l is null ? new object?[] { null } : [l.ProductId, l.Quantity]),
-            "returns",
-            .. (request.Returns ?? []).SelectMany(r => r is null ? new object?[] { null } : [r.ProductId, r.Quantity, r.ToBinId]),
-        ];
-        var outcome = await ChangeAsync(id, "quantities", request.IdempotencyKey, request.Version, body, ordersOnly: true, async (order, form) =>
+        IEnumerable<object?> body = (request.Lines ?? []).SelectMany(l => l is null ? new object?[] { null } : [l.ProductId, l.Quantity]);
+        return await ChangeAsync(id, "quantities", request.IdempotencyKey, request.Version, body, ordersOnly: true, async (order, form) =>
         {
             var (wanted, problem) = await ResolveQuantitiesAsync(request.Lines, cancellationToken);
             if (problem is not null)
@@ -50,36 +41,15 @@ internal sealed partial class CustomerOrderService
                 return problem;
             }
 
-            var returns = request.Returns ?? [];
             var mayRaise = await operations.MayAsync(InventoryPermissions.ReservationsCreate);
             var mayLower = await operations.MayAsync(InventoryPermissions.ReservationsCancel);
-            if (returns.Count > 0 && !mayLower)
-            {
-                return new OperationProblem(StatusCodes.Status403Forbidden, LowerForbiddenMessage);
-            }
-
-            OperationProblem? Change(OrderWork work) => SetQuantities(work, wanted!, returns, mayRaise, mayLower);
-            if (returns.Count == 0)
-            {
-                return await WriteAndCutAsync(order, form, request.Version!, Change, cancellationToken);
-            }
-
-            var detail = await ReadDetailAsync(order, cancellationToken);
-            if (CheckLeft(detail, [.. returns.Select(r => new OrderTakeLine(r?.ProductId ?? Guid.Empty, r?.Quantity ?? 0m, false))], "returns") is { } left)
-            {
-                return left;
-            }
-
-            (posted, var refused) = await PostReturnAsync(order, form, request.Version!, returns, detail, null, Change, cancellationToken);
-            return refused;
+            return await WriteAndCutAsync(order, form, request.Version!, work => SetQuantities(work, wanted!, mayRaise, mayLower), cancellationToken);
         }, cancellationToken);
-        return With(outcome, posted);
     }
 
-    private static OperationProblem? SetQuantities(
-        OrderWork work, List<WantedQuantity> wanted, IReadOnlyList<ReturnLine> returns, bool mayRaise, bool mayLower)
+    private static OperationProblem? SetQuantities(OrderWork work, List<WantedQuantity> wanted, bool mayRaise, bool mayLower)
     {
-        var changed = returns.Count > 0;
+        var changed = false;
         foreach (var (index, product, quantity) in wanted)
         {
             if (work.Lines.GetValueOrDefault(product.Id) is not { Quantity: { } before } line)
@@ -97,29 +67,16 @@ internal sealed partial class CustomerOrderService
                 return new OperationProblem(StatusCodes.Status403Forbidden, quantity > before ? RaiseForbiddenMessage : LowerForbiddenMessage);
             }
 
-            // With a movement in this transaction the goods taken back have left Ayrılanlar already.
-            var delivered = work.Goods.GetValueOrDefault(product.Id).Delivered;
-            var bound = work.Bound(product.Id);
-            if (quantity < bound)
+            var there = work.Goods.GetValueOrDefault(product.Id);
+            if (quantity < there.Delivered)
             {
                 return new OperationProblem(
-                    StatusCodes.Status400BadRequest,
-                    quantity < delivered
-                        ? OrderTexts.BelowDelivered(Amount(delivered))
-                        : $"{Amount(bound - delivered)} {OrderTexts.HeldAt(bound - delivered, work.Goods.GetValueOrDefault(product.Id).InOutgoing)}; miktarı {Amount(quantity)} yapmak için {Amount(bound - quantity)} rafa geri alın.",
-                    $"lines[{index}].quantity",
-                    bound);
-            }
-
-            // More of it is wanted: what went back would be free for this order again at once.
-            if (quantity > before && returns.Any(r => r.ProductId == product.Id))
-            {
-                return OperationProblem.Invalid("returns", RaisedAndReturnedMessage);
+                    StatusCodes.Status400BadRequest, OrderTexts.BelowDelivered(Amount(there.Delivered)), $"lines[{index}].quantity", there.Delivered);
             }
 
             changed = true;
             work.Record(OrderEventKind.QuantityChanged, product.Id, before, quantity);
-            work.Release(product.Id, Math.Max(0m, quantity - bound - work.Goods.GetValueOrDefault(product.Id).Coming));
+            work.Release(product.Id, Math.Max(0m, quantity - work.Bound(product.Id) - there.Coming));
             line.Quantity = quantity;
             line.EnteredQuantity = null;
             if (quantity > before)
@@ -142,12 +99,6 @@ internal sealed partial class CustomerOrderService
         if (work.Lines.Values.All(l => l.Quantity is null or 0m))
         {
             return OperationProblem.Invalid("lines", CancelInsteadMessage);
-        }
-
-        // Goods taken back without a smaller quantity still make an entry, so the form's key is kept.
-        if (!work.HasEntries)
-        {
-            work.Record(OrderEventKind.HeaderChanged, note: "Rafa geri alındı");
         }
 
         return null;
@@ -190,23 +141,22 @@ internal sealed partial class CustomerOrderService
     }
 
     /// <summary>
-    /// Cancels an order (K14): its allocation is freed, at the senders of its transfers too, what lies in Ayrılanlar and Gidecekler goes back to shelves in the same
-    /// operation (the shelf chosen, or the suggested one), its open pick list closes with it (T2-04, K19), and the quantities stay as they were. Nothing delivered comes back; the
-    /// document is never deleted. Undoing the return movement opens the order again.
+    /// Cancels an order (K14): its allocation is freed, at the senders of its transfers too, its open pick list closes with it
+    /// (T2-04, K19), and the quantities stay as they were. Nothing moves (T2-09, K2): what lies in Ayrılanlar and Gidecekler is to
+    /// be put back on a shelf, and the last of it closes the order. Nothing delivered comes back; the document is never deleted,
+    /// and nothing brings a cancelled order back.
     /// </summary>
     public async Task<OrderOutcome> CancelAsync(Guid id, CancelOrderRequest request, CancellationToken cancellationToken)
     {
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
-        StockOperationResult? posted = null;
-        IEnumerable<object?> body = [reason, .. (request.Shelves ?? []).SelectMany(s => s is null ? new object?[] { null } : [s.ProductId, s.ToBinId])];
-        var outcome = await ChangeAsync(id, "cancel", request.IdempotencyKey, request.Version, body, ordersOnly: true, async (order, form) =>
+        return await ChangeAsync(id, "cancel", request.IdempotencyKey, request.Version, [reason], ordersOnly: true, async (order, form) =>
         {
             if (reason?.Length > OrderLimits.ReasonLength)
             {
                 return OperationProblem.Invalid("reason", $"Gerekçe en çok {OrderLimits.ReasonLength} karakter olabilir.");
             }
 
-            OperationProblem? Cancel(OrderWork work)
+            return await WriteAndCutAsync(order, form, request.Version!, work =>
             {
                 work.Record(OrderEventKind.Cancelled, note: reason);
                 foreach (var productId in work.Lines.Values.OrderBy(l => l.LineNo).Select(l => l.ProductId))
@@ -215,23 +165,9 @@ internal sealed partial class CustomerOrderService
                 }
 
                 (work.Order.CancelledAt, work.Order.CancelledBy, work.Order.CancelReason) = (form.At, form.UserId, reason);
-
-                // Goods that came into Ayrılanlar since the form was read would keep the cancelled order open.
-                return work.Goods.Values.Any(g => g.Held > 0) ? Changed() : null;
-            }
-
-            var detail = await ReadDetailAsync(order, cancellationToken);
-            var shelves = (request.Shelves ?? []).OfType<OrderReturnShelf>().GroupBy(s => s.ProductId).ToDictionary(g => g.Key, g => (Guid?)g.First().ToBinId);
-            List<ReturnLine> returns = [.. detail.Lines.Where(l => l.Remaining > 0).Select(l => new ReturnLine(l.ProductId, l.Remaining, shelves.GetValueOrDefault(l.ProductId)))];
-            if (returns.Count == 0)
-            {
-                return await WriteAndCutAsync(order, form, request.Version!, Cancel, cancellationToken);
-            }
-
-            (posted, var refused) = await PostReturnAsync(order, form, request.Version!, returns, detail, reason, Cancel, cancellationToken);
-            return refused;
+                return null;
+            }, cancellationToken);
         }, cancellationToken);
-        return With(outcome, posted);
     }
 
     /// <summary>
@@ -327,53 +263,6 @@ internal sealed partial class CustomerOrderService
             after: null, cancellationToken);
     }
 
-    /// <summary>
-    /// Takes goods of the order back to shelves with <paramref name="change"/> as the document step of the movement (K9: the
-    /// engine locks first, the header comes after the balances). The movement carries the form's key too.
-    /// </summary>
-    private async Task<(StockOperationResult? Posted, OperationProblem? Problem)> PostReturnAsync(
-        CustomerOrder order, OrderForm form, byte[] version, IReadOnlyList<ReturnLine> returns, OrderDetail detail, string? note,
-        Func<OrderWork, OperationProblem?> change, CancellationToken cancellationToken)
-    {
-        var (lines, noShelf) = ReturnLines(returns, detail, []);
-        if (noShelf is not null)
-        {
-            return (null, noShelf);
-        }
-
-        var prepared = await operations.PrepareAsync(
-            OperationRules.For(StockOperation.Unreserve), new StockOperationRequest(form.Key, lines!, order.BranchId, Note: note), order.Document, cancellationToken);
-        if (prepared.Problem is { } invalid)
-        {
-            return (null, invalid);
-        }
-
-        var (transfers, rows) = await PreparingAsync(order.Id, cancellationToken);
-        var step = PostingDocumentHeader.ForMovement(
-            async (context, movementId, ct) =>
-            {
-                await LockTransfersAsync(context, transfers, ct);
-                if (await AllocationStore.LockOrderAsync(context, order.Id, ct) is not { } current || !current.RowVersion.AsSpan().SequenceEqual(version))
-                {
-                    return ToFailure(Changed());
-                }
-
-                var work = await OrderWork.LoadAsync(context, current, form with { MovementId = movementId }, [], isNew: false, ct);
-                if (change(work) is { } refused)
-                {
-                    return ToFailure(refused);
-                }
-
-                await TransferService.CutAsync(context, work, transfers, form.UserId, form.At, ct);
-                await work.SaveAsync(settle: false, ct);
-                return null;
-            },
-            OrderModel.EventKeyIndex) with { Elsewhere = rows };
-        var outcome = await operations.PostAsync(
-            prepared.Value! with { Request = prepared.Value!.Request with { Fingerprint = "order:" + Convert.ToHexString(form.Hash), NewDocument = step } }, cancellationToken);
-        return (outcome.Result, outcome.Problem);
-    }
-
     private static PostingFailure ToFailure(OperationProblem problem) => new(
         problem.Status switch
         {
@@ -382,7 +271,4 @@ internal sealed partial class CustomerOrderService
             _ => PostingFailureCode.Conflict,
         },
         problem.Message, Field: problem.Field, Available: problem.Available);
-
-    private static OrderOutcome With(OrderOutcome outcome, StockOperationResult? posted) =>
-        posted is not null && outcome.Result is { } result ? outcome with { Result = result with { Operation = posted } } : outcome;
 }

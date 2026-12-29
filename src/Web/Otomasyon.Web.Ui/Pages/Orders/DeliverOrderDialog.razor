@@ -14,7 +14,7 @@
                 <div class="d-flex align-center" style="gap: 8px">
                     <MudText Typo="Typo.body2" Class="flex-grow-1">
                         <b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span>
-                        · @row.Source @(row.FromShelf ? $"(sipariş {SearchNames.Number(DeliverRow.LeftOnShelves(row.Line))} {row.Line.BaseUnitName} daha alır)" : $"{SearchNames.Number(row.Line.Remaining)} {row.Line.BaseUnitName} hazır")
+                        · @row.Source @(row.FromShelf ? $"(sipariş {SearchNames.Number(DeliverRow.LeftOnShelves(row.Line))} {row.Line.BaseUnitName} daha alır)" : $"{SearchNames.Number(row.Line.Deliverable)} {row.Line.BaseUnitName} hazır")
                     </MudText>
                     @if (row.FromShelf)
                     {
@@ -34,7 +34,7 @@
                         </MudItem>
                     }
                     <MudItem xs="12" sm="4">
-                        <NumberBox @bind-Value="row.Quantity" Label="@($"Teslim ({row.Line.BaseUnitName})")" Min="0" Max="@(row.FromShelf ? null : row.Line.Remaining)"
+                        <NumberBox @bind-Value="row.Quantity" Label="@($"Teslim ({row.Line.BaseUnitName})")" Min="0" Max="@(row.FromShelf ? null : row.Line.Deliverable)"
                                    HideSpinButtons="true" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
                                    Error="@(LineError(index, "quantity") is not null)" ErrorText="@LineError(index, "quantity")"
                                    Validation="@FieldMessage.Keep(() => LineError(index, "quantity"))" />

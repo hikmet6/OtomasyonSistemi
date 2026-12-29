@@ -224,18 +224,17 @@ internal sealed partial class CustomerOrderService(
             return invalid;
         }
 
-        var posting = prepared.Value!;
+        // The header is locked first: two forms never open the same product's line at once, and a reservation that became an order
+        // since it was read takes no goods without a look at what it wants (T2-09, K3).
+        var mayChangePrice = prices.Count > 0 && await operations.MayAsync(InventoryPermissions.PriceChange);
+        var step = new PostingDocumentHeader(async (context, ct) =>
+            await AllocationStore.LockOrderAsync(context, id, ct) is not { Type: CustomerOrderType.Reservation } ? ToFailure(Changed())
+            : prices.Count > 0 ? await KeepPricesAsync(context, id, prices, mayChangePrice, ct)
+            : null);
+        var posting = prepared.Value! with { Request = prepared.Value!.Request with { NewDocument = step } };
         if (prices.Count > 0)
         {
-            var mayChangePrice = await operations.MayAsync(InventoryPermissions.PriceChange);
-
-            // The header is locked first, so two forms never open the same product's line at once.
-            var step = new PostingDocumentHeader(async (context, ct) =>
-            {
-                await AllocationStore.LockOrderAsync(context, id, ct);
-                return await KeepPricesAsync(context, id, prices, mayChangePrice, ct);
-            });
-            posting = posting with { Request = posting.Request with { Fingerprint = PriceFingerprint(prices), NewDocument = step } };
+            posting = posting with { Request = posting.Request with { Fingerprint = PriceFingerprint(prices) } };
         }
 
         var outcome = await operations.PostAsync(posting, cancellationToken);
