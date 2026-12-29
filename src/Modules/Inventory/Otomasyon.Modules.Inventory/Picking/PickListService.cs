@@ -161,7 +161,7 @@ internal sealed partial class PickListService(
 
         if (source.Allocated.Count == 0)
         {
-            return OperationProblem.Invalid(field, forTransfer ? PickSources.TransferPickedMessage : PickRules.NothingAllocatedMessage);
+            return OperationProblem.Invalid(field, source.NothingMessage);
         }
 
         var planned = await PlanAsync(source, cancellationToken);

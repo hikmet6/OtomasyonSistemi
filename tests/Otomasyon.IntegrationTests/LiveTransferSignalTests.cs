@@ -124,6 +124,39 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
             });
     }
 
+    /// <summary>R2-3, R2-2: an order that ends or opens again while a transfer is prepared for it tells the depot, whose screens say so.</summary>
+    [Fact]
+    public async Task An_order_delivered_or_opened_again_tells_the_sender()
+    {
+        var admin = await factory.AdministratorAsync();
+        var start = await TransferRoute.CreateAsync(factory, admin.Http);
+        var (order, route, product, _) = await start.DeliveredWithAnotherAsync(picked: true, deliver: false);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        async Task ToldAsync(Func<Task> write)
+        {
+            await Task.Delay(LiveListener.Quiet, TestContext.Current.CancellationToken);
+            var before = listener.Received.Count;
+            await write();
+            await Task.Delay(LiveListener.Quiet, TestContext.Current.CancellationToken);
+
+            // Merged with the order's own, which names no location, a signal is for every location and no document.
+            var told = listener.Received.Skip(before).Where(s => s.DocumentId is not { } named || named == route.Document.Id).ToList();
+            Assert.Contains(told, s => s.Topic == LiveTopic.Transfers && s.TouchesBranch(route.Source.Branch.Id) && s.TouchesBranch(route.Target.Branch.Id));
+            Assert.Contains(told, s => s.Topic == LiveTopic.Picking && Web.Ui.Live.LiveMatch.Concerns(s, route.Source.Branch.Id));
+        }
+
+        Guid delivery = default;
+        await ToldAsync(async () => delivery = (await route.DeliveredAsync(order, product, 3)).Operation!.MovementId);
+        await ToldAsync(() => route.Target.ReverseByApiAsync(delivery));
+
+        // Cancelled, its goods go back to the shelf; undone, the order is open again and what the depot picked may be sent.
+        (order, route, _) = await start.PickedOnBothSidesAsync();
+        await route.CancelledAsync(order);
+        var back = (await route.Target.EventsAsync(order.Header.Id)).Last(e => e.MovementId is not null).MovementId!.Value;
+        await ToldAsync(() => route.Target.ReverseByApiAsync(back));
+        Assert.True((await route.OrderAsync(order)).Header.IsOpen);
+    }
+
     /// <summary>T2-08, K7: a cancelled or lowered order tells the depot, and a depot that cancels tells the order's location.</summary>
     [Theory]
     [InlineData("cancel")]

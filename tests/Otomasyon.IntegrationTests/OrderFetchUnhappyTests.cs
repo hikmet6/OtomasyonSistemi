@@ -35,6 +35,9 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
     private static List<(decimal? Quantity, string? Note)> Released(OrderDetail order) =>
         [.. order.History.Where(h => h.Kind == OrderEventKind.RequestReleased).Select(h => (h.Quantity, h.Note))];
 
+    private static string ComingRefusal(int coming) =>
+        $"Geri alınamıyor: siparişe bu üründen {coming} başka lokasyondan geliyor. Siparişe daha fazla mal gerekiyorsa miktarını yeniden artırın; gerekmiyorsa önce o isteği geri çekin ya da malın gelmesini bekleyin.";
+
     /// <summary>With and without goods of the order in the shop's Gidecekler: they go back by a movement, which then cancels the transfer in its own transaction.</summary>
     [Theory]
     [InlineData(false)]
@@ -320,7 +323,7 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
         var refused = await route.Target.ReverseAsync(back.Operation!.MovementId, "Yanlış");
 
         Assert.Equal(
-            (PostingFailureCode.Conflict, "Geri alınamıyor: siparişe bu üründen 3 başka lokasyondan geliyor. Önce o isteği geri çekin ya da malın gelmesini bekleyin."),
+            (PostingFailureCode.Conflict, ComingRefusal(3)),
             (refused.Failure!.Code, refused.Failure.Message));
         order = await route.OrderAsync(order);
         Assert.Equal((0m, 3m, 0m), (order.State().Held, order.Fetching().Coming, order.State().Waiting));
@@ -344,32 +347,7 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
     [InlineData("send")]
     public async Task The_depot_ends_a_transfer_of_a_delivered_order(string way)
     {
-        var start = await TransferRoute.CreateAsync(factory);
-        var product = (await start.Source.BearingAsync()).Id;
-        await start.Source.ReceiveAsync(product, "A-01", 5);
-        var (order, first) = await start.FetchedAsync(await start.Target.OrderedAsync((product, 3)), (product, 2));
-        (order, var route) = await start.FetchedAsync(order, (product, 1));
-        await first.Source.PostedAsync(first.Picking(product, 2));
-        await first.Source.Admin.DispatchedAsync(first.Document.Id);
-        using (var reported = await first.Target.Admin.ReportSurplusAsync(first.Document.Id, new ReportSurplusRequest(Key, product, 1)))
-        {
-            Assert.Equal(HttpStatusCode.OK, reported.StatusCode);
-        }
-
-        using (var added = await first.Source.Admin.AddSurplusAsync(
-            first.Document.Id, Assert.Single((await first.ReadAsync()).Surpluses).Id, new AddSurplusRequest(Key, first.Source.Bin("A-01").Id)))
-        {
-            Assert.Equal(HttpStatusCode.OK, added.StatusCode);
-        }
-
-        if (way != "cancel")
-        {
-            await route.Source.PostedAsync(route.Picking(product, 1));
-        }
-
-        await first.Target.Admin.TakenOverAsync(first.Document.Id);
-        await route.DeliveredAsync(order, product, 3);
-        Assert.False((await route.OrderAsync(order)).Header.IsOpen);
+        var (order, route, product, _) = await (await TransferRoute.CreateAsync(factory)).DeliveredWithAnotherAsync(picked: way != "cancel");
 
         switch (way)
         {
@@ -394,6 +372,138 @@ public sealed class OrderFetchUnhappyTests(OtomasyonApiFactory factory) : IClass
         order = await route.OrderAsync(order);
         Assert.Equal((false, 3m, 0m), (order.Header.IsOpen, order.State().Delivered, order.Fetching().Coming));
         Assert.Equal(way == "send" ? (1m, 1m) : (2m, 0m), await route.AssertAllocationsAsync(product));
+    }
+
+    /// <summary>R2-2: the shop gives the request of a delivered order up as well, while nothing of it is picked; the order stays delivered.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_shop_gives_up_the_request_of_a_delivered_order(bool picked)
+    {
+        var (order, route, product, _) = await (await TransferRoute.CreateAsync(factory)).DeliveredWithAnotherAsync(picked);
+        var form = new WithdrawFetchRequest(Key, order.Header.Version);
+
+        // Twice, as a lost answer makes it.
+        for (var i = 0; i < 2; i++)
+        {
+            using var response = await route.Target.Admin.WithdrawFetchAsync(order.Header.Id, route.Document.Id, form);
+            Assert.Equal(picked ? HttpStatusCode.Conflict : HttpStatusCode.OK, response.StatusCode);
+        }
+
+        Assert.Equal((picked ? TransferStatus.Preparing : TransferStatus.Cancelled, 0m), ((await StateAsync(route)).Status, (await StateAsync(route)).Allocated));
+        order = await route.OrderAsync(order);
+        Assert.Equal((false, 3m, 0m), (order.Header.IsOpen, order.State().Delivered, order.State().Waiting));
+        Assert.Equal((picked ? 1m : 2m, 0m), await route.AssertAllocationsAsync(product)); // The other of the two left there is picked, or free again.
+        Assert.Equal(picked ? [] : [(1m, $"{(await route.ReadAsync()).Header.Code} · Geri çekildi")], Released(order));
+    }
+
+    /// <summary>A cancelled order has nothing left to give up: what is still there is picked, and the depot puts it back.</summary>
+    [Fact]
+    public async Task A_cancelled_order_gives_no_request_up()
+    {
+        var (order, route, product) = await BoundAsync(stock: 5, quantity: 3);
+        await route.Source.PostedAsync(route.Picking(product, 3));
+        order = await route.CancelledAsync(order);
+
+        using var response = await route.Target.Admin.WithdrawFetchAsync(order.Header.Id, route.Document.Id, new(Key, order.Header.Version));
+
+        Assert.Equal(("reservation", "Bu sipariş kapandı."), await StockOperationTestData.FieldErrorAsync(response));
+    }
+
+    /// <summary>R2-4: a lowering that put goods back is not undone while others are coming, but the quantity can always be raised again.</summary>
+    [Fact]
+    public async Task An_undone_lowering_is_refused_with_the_way_that_is_open()
+    {
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).PickedOnBothSidesAsync();
+        order = await route.ChangedAsync(order, product, 2, returned: 1);
+        var back = (await route.Target.EventsAsync(order.Header.Id)).Last(e => e.MovementId is not null).MovementId!.Value;
+
+        var refused = await route.Target.ReverseAsync(back, "Yanlış");
+
+        Assert.Equal(
+            (PostingFailureCode.Conflict, ComingRefusal(2)),
+            (refused.Failure!.Code, refused.Failure.Message));
+
+        order = await route.ChangedAsync(order, product, 5);
+        Assert.Equal((5m, 1m, 2m, 2m, 0m), (order.State().Quantity, order.State().Allocated, order.State().Held, order.Fetching().Coming, order.State().Waiting));
+        await route.AssertAllocationsAsync(product);
+    }
+
+    /// <summary>
+    /// The same for a cancelled order, whose quantity nobody changes any more: with more at the shop than it asked its first
+    /// transfer for, undoing would open it with goods too many on their way.
+    /// </summary>
+    [Fact]
+    public async Task An_undone_cancelling_is_refused_with_the_way_that_is_open()
+    {
+        var (order, route, product, _) = await (await TransferRoute.CreateAsync(factory)).DeliveredWithAnotherAsync(picked: true, deliver: false);
+        await route.CancelledAsync(order);
+        var back = (await route.Target.EventsAsync(order.Header.Id)).Last(e => e.MovementId is not null).MovementId!.Value;
+
+        var refused = await route.Target.ReverseAsync(back, "Yanlış");
+
+        Assert.Equal(
+            (PostingFailureCode.Conflict, "Geri alınamıyor: iptal edilen siparişin bu üründen 1 malı başka lokasyonda bekliyor ya da yolda. Önce o mal orada rafa geri alınmalı; müşteri malı yeniden istiyorsa yeni sipariş açın."),
+            (refused.Failure!.Code, refused.Failure.Message));
+        await route.Source.PostedAsync(route.Return(product, 1));
+        Assert.True((await route.Target.ReverseAsync(back, "Yanlış")).Succeeded);
+        Assert.Equal((true, 3m), ((await route.OrderAsync(order)).Header.IsOpen, (await route.OrderAsync(order)).State().Held));
+        await route.AssertAllocationsAsync(product);
+    }
+
+    /// <summary>
+    /// R2-5: a transfer closes when its last goods go back and nobody waits for them, and it names why: the order got them another
+    /// way, or was lowered.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "Siparişin beklediği mal başka yerden karşılandı")]
+    [InlineData(true, "Sipariş azaltıldı")]
+    public async Task A_transfer_nobody_waits_for_says_why_it_was_closed(bool lowered, string reason)
+    {
+        // All three of the order lie at the shop, more of them than its first transfer was asked for: the second one's piece is over.
+        var (order, route, product, _) = await (await TransferRoute.CreateAsync(factory)).DeliveredWithAnotherAsync(picked: true, deliver: false);
+        if (lowered)
+        {
+            await route.ChangedAsync(order, product, 2, returned: 1);
+        }
+
+        await route.Source.PostedAsync(route.Return(product, 1));
+
+        Assert.Equal((TransferStatus.Cancelled, reason, 0m), await StateAsync(route));
+        Assert.True((await route.OrderAsync(order)).Header.IsOpen);
+        await route.AssertAllocationsAsync(product);
+    }
+
+    /// <summary>
+    /// R2-5: a count found none of what was set aside. The transfer stays, for the goods may turn up, and asked for a list it says
+    /// what may be done instead of naming goods in Gidecekler that are not there.
+    /// </summary>
+    [Theory]
+    [InlineData(0, "Bu transfer için ayrılmış mal kalmadı; toplanacak bir şey yok. Depo transferi iptal edebilir ya da mağaza isteği geri çekebilir.")]
+    [InlineData(1, "Bu transfer için ayrılmış mal kalmadı; toplanacak bir şey yok. Gidecekler'deki malı gönderin ya da rafa geri alın.")]
+    [InlineData(3, "Bu transferin istediği malın hepsi Gidecekler'de; toplanacak mal yok.")]
+    public async Task A_transfer_a_count_emptied_says_what_may_be_done(int picked, string said)
+    {
+        var (order, route, product) = await BoundAsync(stock: 3, quantity: 3);
+        if (picked > 0)
+        {
+            await route.Source.PostedAsync(route.Picking(product, picked));
+        }
+
+        if (picked < 3)
+        {
+            await route.Source.CountedAndApprovedAsync("A-01");
+        }
+
+        using var refused = await route.Source.Admin.OpenTransferListAsync(route.Document.Id);
+
+        Assert.Equal(("transferId", said), await StockOperationTestData.FieldErrorAsync(refused));
+        Assert.Equal((TransferStatus.Preparing, null, 0m), await StateAsync(route));
+        if (picked == 0)
+        {
+            await route.WithdrawnAsync(order.Header.Id, route.Document.Id);
+            Assert.Equal(TransferStatus.Cancelled, (await StateAsync(route)).Status);
+        }
     }
 
     /// <summary>

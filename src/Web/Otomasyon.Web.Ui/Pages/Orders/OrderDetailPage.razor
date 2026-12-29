@@ -195,7 +195,7 @@
     {
         <MudText Typo="Typo.h6" Class="mb-1">Depodan gelen</MudText>
         <AuthorizeView Context="viewer">
-            @{ var mayWithdraw = header.IsOpen && CanOperate && viewer.User.HasPermission(InventoryPermissions.ReservationsCreate); }
+            @{ var mayWithdraw = header.CancelledAt is null && CanOperate && viewer.User.HasPermission(InventoryPermissions.ReservationsCreate); }
             <MudTable Items="shown.Fetches" Dense="true" T="OrderFetch" Breakpoint="Breakpoint.Sm" Class="mb-3">
                 <HeaderContent>
                     <MudTh>Transfer</MudTh>
@@ -483,8 +483,9 @@
     private async Task WithdrawAsync(OrderFetch fetch)
     {
         var asked = Id;
+        var after = detail?.Header.IsOpen == false ? "sipariş teslim edilmiş olarak kalır" : "ürünler siparişte yeniden bekler";
         var sure = await Dialogs.ShowMessageBoxAsync(
-            OrderScreen.Withdraw, $"{fetch.Code} isteği geri çekilsin mi? {fetch.SourceBranchCode} lokasyonunda tutulan mal serbest kalır, ürünler siparişte yeniden bekler.",
+            OrderScreen.Withdraw, $"{fetch.Code} isteği geri çekilsin mi? {fetch.SourceBranchCode} lokasyonunda tutulan mal serbest kalır, {after}.",
             yesText: OrderScreen.Withdraw, cancelText: "Vazgeç");
         if (sure != true || busy || Left(asked) || detail is not { } shown)
         {

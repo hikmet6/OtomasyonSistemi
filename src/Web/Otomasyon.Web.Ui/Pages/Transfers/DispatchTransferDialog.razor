@@ -30,9 +30,9 @@
             }
         }
         <div role="status">
-            @if (OrderCancelled)
+            @if (!Held && TransferScreen.OrderOver(Latest.Header) is { } over)
             {
-                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@TransferTexts.OrderCancelled</MudAlert>
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@over</MudAlert>
             }
         </div>
         <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" />

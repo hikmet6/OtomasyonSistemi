@@ -251,11 +251,10 @@ public sealed class OrderFetchScreenTests
     [Theory]
     [InlineData("permission")]
     [InlineData("operate")]
-    [InlineData("closed")]
     public async Task A_request_is_given_up_only_by_who_may_ask(string without)
     {
         await using var place = new Place(without == "permission" ? [InventoryPermissions.ReservationsView] : Seller);
-        place.Now = place.Now with { Fetches = [Request(TransferStatus.Preparing)], Header = place.Now.Header with { IsOpen = without != "closed" } };
+        place.Now = place.Now with { Fetches = [Request(TransferStatus.Preparing)] };
         place.Seen = without == "operate" ? [place.Seen[0] with { CanOperate = false }, place.Seen[1]] : place.Seen;
         await place.OpenOrderAsync();
 
@@ -769,6 +768,85 @@ public sealed class OrderFetchScreenTests
         Assert.Equal(urgent, (await place.HtmlAsync()).Contains("Acil", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// R2-2: nobody waits for the goods of a delivered order any more, and every page of the depot says what to do; "Araç çıktı"
+    /// stays open, for the shop may want them on its shelf. The order cancelled, only the shelf is left.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, "Sipariş teslim edildi; bu mal artık beklenmiyor: transferi iptal edin")]
+    [InlineData(true, false, "Sipariş teslim edildi; bu mal artık beklenmiyor: gönderirseniz mağazanın Gelenler'ine girer")]
+    [InlineData(true, true, CancelledWarning)]
+    public async Task The_depots_pages_say_that_nobody_waits_for_the_goods(bool picked, bool cancelled, string said)
+    {
+        await using var place = new Place([TransferPermissions.View, TransferPermissions.Create, PickListPermissions.View])
+        {
+            Named = Named(cancelled: cancelled) with { AnyPicked = picked },
+        };
+        async Task SaysAsync(bool says) => Assert.Equal(says, (await place.HtmlAsync()).Contains(said, StringComparison.Ordinal));
+        async Task ShowAllAsync(bool says)
+        {
+            await place.OpenTransferAsync();
+            await SaysAsync(says);
+            await place.ShowAsync<TransfersPage>();
+            await SaysAsync(says);
+            await place.ShowAsync<OutgoingTransfers>(new() { [nameof(OutgoingTransfers.MaySend)] = (Func<Guid, bool>)(_ => true) });
+            await SaysAsync(says);
+            await place.ShowAsync<PickListsPage>();
+            await SaysAsync(says);
+            await place.ShowAsync<PickListDetailPage>(new() { [nameof(PickListDetailPage.Id)] = List });
+            await SaysAsync(says);
+        }
+
+        if (!cancelled)
+        {
+            await ShowAllAsync(false);
+        }
+
+        place.Named = place.Named! with { IsClosed = true };
+        await ShowAllAsync(true);
+
+        // On the way it says nothing here: the receiving window says where the goods go. Nor does a list nobody picks from.
+        (place.Status, place.ListOpen) = (TransferStatus.OnTheWay, false);
+        await place.ShowAsync<TransfersPage>();
+        await SaysAsync(false);
+        await place.ShowAsync<PickListsPage>();
+        await SaysAsync(false);
+        await place.ShowAsync<PickListDetailPage>(new() { [nameof(PickListDetailPage.Id)] = List });
+        await SaysAsync(false);
+    }
+
+    /// <summary>R2-2: the window says it too, and sends all the same.</summary>
+    [Fact]
+    public async Task Goods_of_a_delivered_order_may_still_be_sent()
+    {
+        await using var place = new Place([TransferPermissions.View, TransferPermissions.Create]) { Named = Named() with { IsClosed = true, AnyPicked = true } };
+        await place.OpenTransferAsync();
+        Assert.False(place.Screen.Button(Dispatch).Disabled);
+
+        await place.WindowAsync(Dispatch);
+
+        Assert.Contains("gönderirseniz mağazanın Gelenler'ine girer", await place.WindowHtmlAsync(), StringComparison.Ordinal);
+        Assert.False(place.Screen.Button(Dispatch, first: false).Disabled);
+    }
+
+    /// <summary>R2-2: a delivered order's request that nobody picked can still be given up at the shop; a cancelled one's is closed already.</summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task A_request_of_an_order_that_is_over_is_given_up(bool picked, bool cancelled, bool withdraws)
+    {
+        await using var place = new Place(Seller);
+        place.Now = place.Now with
+        {
+            Header = place.Now.Header with { IsOpen = false, CancelledAt = cancelled ? DateTimeOffset.UnixEpoch : null },
+            Fetches = [Request(TransferStatus.Preparing, any: picked)],
+        };
+        await place.OpenOrderAsync();
+
+        Assert.Equal(withdraws, place.Screen.Buttons(Withdraw).Count == 1);
+    }
+
     /// <summary>Goods already on the way arrive all the same (K7), so nothing stops the receiver.</summary>
     [Fact]
     public async Task Goods_on_the_way_for_a_cancelled_order_are_taken_over()
@@ -951,7 +1029,7 @@ public sealed class OrderFetchScreenTests
         /// <summary>The order the transfer and its list fetch for; null for a transfer of its own.</summary>
         public TransferOrder? Named { get; set; } = OrderFetchScreenTests.Named();
 
-        public TransferStatus Status { get; init; } = TransferStatus.Preparing;
+        public TransferStatus Status { get; set; } = TransferStatus.Preparing;
 
         /// <summary>What the transfer still has set aside.</summary>
         public decimal Left { get; init; }
@@ -974,9 +1052,11 @@ public sealed class OrderFetchScreenTests
 
         public MudSelect<Guid?> Source => Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Nereden");
 
+        public bool ListOpen { get; set; } = true;
+
         private PickListItem Picking => new(
             List, "TL-000003", Depot, "DEPO", new DocumentRef(DocumentKind.Transfer, Transfer), "TR-000007", "→ MGZ", null, Named?.Priority ?? OrderPriority.Normal, default, "Ayşe",
-            true, null, null, null, 1, 3, 0, 3, null)
+            ListOpen, null, null, null, 1, 3, 0, 3, null)
         {
             Order = Named, TargetBranchId = Shop,
         };

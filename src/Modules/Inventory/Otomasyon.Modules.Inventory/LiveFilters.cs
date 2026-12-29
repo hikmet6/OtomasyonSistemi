@@ -79,6 +79,14 @@ internal static partial class LiveFilters
         where TBuilder : IEndpointConventionBuilder =>
         builder.PublishesFetches(written => written.Order.Fetches.Where(f => f.Status is TransferStatus.Preparing or TransferStatus.Cancelled));
 
+    /// <summary>
+    /// The same after a delivery that ended the order: nobody waits any more for what other locations still prepare for it, and
+    /// their screens say so.
+    /// </summary>
+    public static TBuilder PublishesUnwantedFetches<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.PublishesFetches(written => written.Order.Fetches.Where(f => !written.Order.Header.IsOpen && f.Status == TransferStatus.Preparing));
+
     private static TBuilder PublishesFetches<TBuilder>(this TBuilder builder, Func<OrderOperationResult, IEnumerable<OrderFetch>> changed)
         where TBuilder : IEndpointConventionBuilder =>
         builder.AddEndpointFilter(async (context, next) =>

@@ -74,7 +74,7 @@ internal sealed partial class TransferService
                     g.ConditionId, conditions.GetValueOrDefault(g.ConditionId) ?? string.Empty, g.Quantity))
                 .OrderBy(l => l.InternalCode, StringComparer.Ordinal).ThenBy(l => l.ConditionName, StringComparer.Ordinal)])
         {
-            Order = t.OrderId is { } orderId ? orders[orderId] : null,
+            Order = t.OrderId is { } orderId ? orders[orderId] with { AnyPicked = true } : null, // Listed for what lies in Gidecekler.
         })]), null);
     }
 }

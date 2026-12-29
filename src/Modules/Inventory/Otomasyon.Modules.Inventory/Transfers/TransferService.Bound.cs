@@ -21,6 +21,9 @@ internal sealed partial class TransferService
 
     public const string OrderDeliveredReason = "Sipariş teslim edildi";
 
+    /// <summary>The order wants as much as ever and got it another way: from its own shelf or with another transfer.</summary>
+    public const string OrderCoveredReason = "Siparişin beklediği mal başka yerden karşılandı";
+
     /// <summary>Adds a transfer that fetches goods for the order, all of each line allocated at the sender; the caller holds the rows and adds the totals.</summary>
     public static void AddBound(
         InventoryDbContext context, Guid id, CustomerOrder order, string code, Guid sourceBranchId, IReadOnlyList<(Guid ProductId, decimal Quantity)> lines)

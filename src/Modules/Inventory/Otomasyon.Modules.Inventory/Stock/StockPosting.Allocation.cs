@@ -384,11 +384,17 @@ internal sealed partial class StockPosting
 
         if (movement.Kind != MovementKind.Pick)
         {
+            var products = movement.Lines.Select(l => l.ProductId).Distinct().ToList();
+            var lowered = await db.OrderEvents.AnyAsync(
+                e => e.OrderId == orderId && e.Kind == OrderEventKind.QuantityChanged && e.CreatedAt > transfer.CreatedAt
+                    && e.ProductId != null && products.Contains(e.ProductId.Value) && e.Quantity < e.PreviousQuantity,
+                cancellationToken);
             await TransferService.CloseEmptyAsync(
                 db, transfer.Id, actor.UserId,
                 order.CancelledAt is not null ? TransferService.OrderCancelledReason
                     : order.ClosedAt is not null ? TransferService.OrderDeliveredReason
-                    : TransferService.OrderLoweredReason,
+                    : lowered ? TransferService.OrderLoweredReason
+                    : TransferService.OrderCoveredReason,
                 clock.GetUtcNow(), cancellationToken);
         }
 
@@ -480,7 +486,9 @@ internal sealed partial class StockPosting
             {
                 return new PostingFailure(
                     PostingFailureCode.Conflict,
-                    $"Geri alınamıyor: siparişe bu üründen {Amount(coming)} başka lokasyondan geliyor. Önce o isteği geri çekin ya da malın gelmesini bekleyin.",
+                    order.CancelledAt is not null
+                        ? $"Geri alınamıyor: iptal edilen siparişin bu üründen {Amount(coming)} malı başka lokasyonda bekliyor ya da yolda. Önce o mal orada rafa geri alınmalı; müşteri malı yeniden istiyorsa yeni sipariş açın."
+                        : $"Geri alınamıyor: siparişe bu üründen {Amount(coming)} başka lokasyondan geliyor. Siparişe daha fazla mal gerekiyorsa miktarını yeniden artırın; gerekmiyorsa önce o isteği geri çekin ya da malın gelmesini bekleyin.",
                     LineOf(productId));
             }
 
@@ -582,14 +590,7 @@ internal sealed partial class StockPosting
             .OrderBy(e => e.CreatedAt).ThenBy(e => e.PreviousQuantity)
             .Select(e => new { e.MovementId, e.CreatedAt, e.PreviousQuantity })
             .ToListAsync(cancellationToken);
-        // Goods fetched for the order came under their transfer's movement (T2-08, K5), but it had them all the same.
-        IQueryable<Transfer> bound = db.Transfers.AsNoTracking().Where(t => t.OrderId == orderId);
-        var fetched = await (
-            from t in bound
-            join m in db.StockMovements on t.Id equals m.DocumentId
-            join l in db.StockMovementLines on m.Id equals l.MovementId
-            where m.DocumentKind == DocumentKind.Transfer && m.Kind == MovementKind.TransferReceipt && l.ProductId == productId && l.ToDocumentId == orderId
-            select new { m.CreatedAt, l.Quantity }).ToListAsync(cancellationToken);
+
         var most = lines.Where(l => undone.Contains(l.Id)).Select(l => (l.Id, l.CreatedAt)).Append((original.Id, original.CreatedAt)).Distinct()
             .Max(m => WantedAt(m.Id, m.CreatedAt));
         return raised > most
@@ -597,13 +598,13 @@ internal sealed partial class StockPosting
             : null;
 
         // The quantity before the first change since that movement (the change made together with it included), and at least what
-        // the document held and had been given then, which is all a reservation has to say.
+        // the document held and had been given then, which is all a reservation has to say. Goods fetched for an order (T2-08) are
+        // not among these lines and need not be: an order never has more than it wants, and a reservation fetches none.
         decimal WantedAt(Guid id, DateTimeOffset at)
         {
             var change = changes.FirstOrDefault(e => e.MovementId == id || e.CreatedAt > at);
             var had = lines.Where(l => l.CreatedAt < at).Sum(l => (l.IsToOrder ? l.Quantity : 0m) - (l.IsFromOrder ? l.Quantity : 0m)
-                + (l.Kind == MovementKind.Deliver ? l.Quantity : l.UndoneKind == MovementKind.Deliver ? -l.Quantity : 0m))
-                + fetched.Where(f => f.CreatedAt < at).Sum(f => f.Quantity);
+                + (l.Kind == MovementKind.Deliver ? l.Quantity : l.UndoneKind == MovementKind.Deliver ? -l.Quantity : 0m));
             return Math.Max(change is null ? now : change.PreviousQuantity ?? 0m, had);
         }
     }

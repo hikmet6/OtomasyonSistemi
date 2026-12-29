@@ -102,6 +102,16 @@ internal static class MovementReversalEndpoints
             // review 17 engine I-1). The stock part went out with the posting.
             LiveFilters.Publish(http, new LiveSignal(LiveTopic.Reservations, [], [], [], document.DocumentId));
             LiveFilters.Publish(http, new LiveSignal(LiveTopic.Picking, [], [], [], document.DocumentId));
+
+            // An order that is open again waits for what is prepared for it at another location, whose screens said it does not (T2-08).
+            foreach (var fetch in await db.Transfers.AsNoTracking()
+                .Where(t => t.OrderId == document.DocumentId && t.Status == TransferStatus.Preparing)
+                .Select(t => new { t.Id, t.SourceBranchId, t.TargetBranchId })
+                .ToListAsync(cancellationToken))
+            {
+                LiveFilters.Publish(http, new LiveSignal(LiveTopic.Transfers, [], [], [fetch.SourceBranchId, fetch.TargetBranchId], fetch.Id));
+                LiveFilters.Publish(http, new LiveSignal(LiveTopic.Picking, [], [], [fetch.SourceBranchId], fetch.Id));
+            }
         }
         else if (document.DocumentKind == DocumentKind.Transfer)
         {

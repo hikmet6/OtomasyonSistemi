@@ -99,9 +99,9 @@
         </MudGrid>
     </MudPaper>
 
-    @if (orderCancelled)
+    @if (TransferScreen.OrderOver(header) is { } orderOver)
     {
-        <MudAlert Severity="Severity.Warning" Class="mb-2">@TransferTexts.OrderCancelled</MudAlert>
+        <MudAlert Severity="Severity.Warning" Class="mb-2">@orderOver</MudAlert>
     }
 
     @if (shown.OpenPickList is { } openList)

@@ -51,6 +51,18 @@ public static class TransferTexts
     /// <summary>Beside picked goods whose order was cancelled (T2-08, K7): they are not sent any more.</summary>
     public const string OrderCancelled = "Sipariş iptal edildi: malı rafa geri alın";
 
+    /// <summary>
+    /// What the sender does with goods that wait there for an order that is over (T2-08): a cancelled one's go back to a shelf, a
+    /// delivered one's need not be sent. Null while the order takes them, and for a transfer without one.
+    /// </summary>
+    public static string? OrderOver(TransferOrder? order) => order switch
+    {
+        { IsCancelled: true } => OrderCancelled,
+        { IsClosed: true, AnyPicked: true } => "Sipariş teslim edildi; bu mal artık beklenmiyor: gönderirseniz mağazanın Gelenler'ine girer",
+        { IsClosed: true } => "Sipariş teslim edildi; bu mal artık beklenmiyor: transferi iptal edin",
+        _ => null,
+    };
+
     /// <summary>The order a transfer fetches goods for, as its pages and its pick list's head it.</summary>
     public const string Order = "Müşteri siparişi";
 
@@ -148,6 +160,10 @@ public static class TransferScreen
 
     /// <summary>What still waits at the sender belongs to an order that was cancelled: the vehicle does not take it (T2-08, K7).</summary>
     public static bool IsOrderCancelled(TransferItem transfer) => transfer is { Status: TransferStatus.Preparing, Order.IsCancelled: true };
+
+    /// <summary>What <see cref="TransferTexts.OrderOver"/> says of a transfer that has not left; null when there is nothing to say.</summary>
+    public static string? OrderOver(TransferItem transfer) =>
+        transfer.Status == TransferStatus.Preparing ? TransferTexts.OrderOver(transfer.Order) : null;
 
     /// <summary>Goods are still to be picked, sent or taken over: how urgent they are says something.</summary>
     public static bool IsOpen(TransferItem transfer) => transfer.Status is TransferStatus.Preparing or TransferStatus.OnTheWay;

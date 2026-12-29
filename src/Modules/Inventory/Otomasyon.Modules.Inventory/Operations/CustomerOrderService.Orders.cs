@@ -485,7 +485,7 @@ internal sealed partial class CustomerOrderService
     /// </summary>
     private async Task<OrderOutcome> ChangeAsync(
         Guid id, string operation, string? key, byte[]? version, IEnumerable<object?> body, bool ordersOnly,
-        Func<CustomerOrder, OrderForm, Task<OperationProblem?>> write, CancellationToken cancellationToken)
+        Func<CustomerOrder, OrderForm, Task<OperationProblem?>> write, CancellationToken cancellationToken, bool deliveredToo = false)
     {
         if (CheckKey(key) is { } wrongKey)
         {
@@ -508,13 +508,18 @@ internal sealed partial class CustomerOrderService
 
         async Task<OperationProblem?> TryAsync()
         {
-            var (order, problem) = await OpenAsync(id, cancellationToken);
+            var (order, problem) = await OpenAsync(id, cancellationToken, mustBeOpen: !deliveredToo);
             if (problem is not null)
             {
                 return problem;
             }
 
-            if (!await access.CanOperateAsync(order!.BranchId, cancellationToken))
+            if (order!.CancelledAt is not null)
+            {
+                return OperationProblem.Invalid("reservation", OrderClosedMessage);
+            }
+
+            if (!await access.CanOperateAsync(order.BranchId, cancellationToken))
             {
                 return new OperationProblem(StatusCodes.Status403Forbidden, NoChangeMessage);
             }

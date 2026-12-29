@@ -166,7 +166,7 @@ public sealed class OrderFetchListTests(OtomasyonApiFactory factory) : IClassFix
         (_, route) = await route.FetchedAsync(order, (product, 3));
         var list = await route.Source.Admin.TransferListOpenedAsync(route.Document.Id);
         await route.Source.PostedAsync(route.Picking(product, 1));
-        var named = new TransferOrder(order.Header.Id, order.Header.Code, OrderPriority.Urgent, IsCancelled: false);
+        var named = new TransferOrder(order.Header.Id, order.Header.Code, OrderPriority.Urgent, IsCancelled: false) { AnyPicked = true };
 
         // Who works at the depot only, and who sees the shop too: the code is a link for the second one.
         foreach (var (client, opens) in new[]

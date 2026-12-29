@@ -56,6 +56,62 @@ internal static class OrderFetchTestData
         return (await route.OrderAsync(order), route, product);
     }
 
+    /// <summary>An order of five: two asked for from the depot and picked there, three from the shop's own shelf in its Gidecekler.</summary>
+    public static async Task<(OrderDetail Order, TransferRoute Route, Guid Product)> PickedOnBothSidesAsync(this TransferRoute route)
+    {
+        var product = (await route.Source.BearingAsync()).Id;
+        await route.Source.ReceiveAsync(product, "A-01", 2);
+        await route.Target.ReceiveAsync(product, "B-01", 3);
+        (var order, route) = await route.FetchedAsync(await route.Target.OrderedAsync((product, 5)), (product, 2));
+        var list = await route.Target.Admin.PickListOpenedAsync(order.Header.Id);
+        await route.Target.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Target.Bin("B-01").Id, 3));
+        await route.Source.PostedAsync(route.Picking(product, 2));
+        return (await route.OrderAsync(order), route, product);
+    }
+
+    /// <summary>
+    /// An order delivered in full while another of its transfers is still being prepared: of three wanted, one was asked for with
+    /// each and one not at all, and two more turned up in the first one's vehicle. Names the second.
+    /// </summary>
+    /// <param name="start">The way.</param>
+    /// <param name="picked">The second one's piece lies in the depot's Gidecekler.</param>
+    /// <param name="deliver">False: the three lie in the shop's Gidecekler, not given yet.</param>
+    public static async Task<(OrderDetail Order, TransferRoute Route, Guid Product, Guid Delivery)> DeliveredWithAnotherAsync(
+        this TransferRoute start, bool picked, bool deliver = true)
+    {
+        var product = (await start.Source.BearingAsync()).Id;
+        await start.Source.ReceiveAsync(product, "A-01", 5);
+
+        // Lowered before anything was asked for and raised after it: neither says that nobody waits for the transfers.
+        var lowered = await start.ChangedAsync(await start.Target.OrderedAsync((product, 4)), product, 2);
+        var (order, first) = await start.FetchedAsync(lowered, (product, 1));
+        (order, var route) = await start.FetchedAsync(order, (product, 1));
+        order = await start.ChangedAsync(order, product, 3);
+        await first.Source.PostedAsync(first.Picking(product, 1));
+        await first.Source.Admin.DispatchedAsync(first.Document.Id);
+        using (var reported = await first.Target.Admin.ReportSurplusAsync(first.Document.Id, new ReportSurplusRequest(StockOperationTestData.NewKey(), product, 2)))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, reported.StatusCode);
+        }
+
+        using (var added = await first.Source.Admin.AddSurplusAsync(
+            first.Document.Id, Assert.Single((await first.ReadAsync()).Surpluses).Id, new AddSurplusRequest(StockOperationTestData.NewKey(), first.Source.Bin("A-01").Id)))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, added.StatusCode);
+        }
+
+        if (picked)
+        {
+            await route.Source.PostedAsync(route.Picking(product, 1));
+        }
+
+        await first.Target.Admin.TakenOverAsync(first.Document.Id);
+        var delivery = deliver ? (await route.DeliveredAsync(order, product, 3)).Operation!.MovementId : Guid.Empty;
+        order = await route.OrderAsync(order);
+        Assert.Equal(!deliver, order.Header.IsOpen);
+        return (order, route, product, delivery);
+    }
+
     /// <summary>What lies in one kind of place at the shop.</summary>
     public static async Task<decimal> AtShopAsync(this TransferRoute route, Guid product, BinKind kind) =>
         (await route.Target.QuantsAsync(product)).Where(q => q.BranchId == route.Target.Branch.Id && q.BinKind == kind).Sum(q => q.Quantity);

@@ -159,7 +159,8 @@ internal sealed partial class ReplenishmentService(
         var bound = await (
             from t in transfers
             join o in db.CustomerOrders on t.OrderId equals (Guid?)o.Id
-            where branchIds.Contains(t.TargetBranchId) && (t.Status == TransferStatus.Preparing || t.Status == TransferStatus.OnTheWay)
+            // What is picked for a cancelled order goes back to a shelf at the sender: "Araç çıktı" refuses it (K7).
+            where branchIds.Contains(t.TargetBranchId) && (t.Status == TransferStatus.OnTheWay || (t.Status == TransferStatus.Preparing && o.CancelledAt == null))
             select new { t.Id, OrderId = o.Id, t.TargetBranchId, IsOnTheWay = t.Status == TransferStatus.OnTheWay, IsCancelled = o.CancelledAt != null })
             .ToDictionaryAsync(t => t.Id, cancellationToken);
         if (bound.Count == 0)

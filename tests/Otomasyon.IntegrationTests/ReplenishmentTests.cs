@@ -95,6 +95,25 @@ public sealed class ReplenishmentTests(OtomasyonApiFactory factory) : IClassFixt
         }
     }
 
+    /// <summary>
+    /// R2-1: what is picked for a cancelled order goes back to a shelf there and never comes, "Araç çıktı" refuses it: the shop's
+    /// shortage is asked for.
+    /// </summary>
+    [Fact]
+    public async Task Picked_goods_of_a_cancelled_order_do_not_come()
+    {
+        var start = await TransferRoute.CreateAsync(factory);
+        var product = (await start.Source.LeveledAsync(start.Target.Branch.Id, 2, 5)).Id;
+        await start.Source.ReceiveAsync(product, "A-01", 20);
+        var (order, route) = await start.FetchedAsync(await start.Target.OrderedAsync((product, 3)), (product, 3));
+        await route.Source.PostedAsync(route.Picking(product, 3));
+        await route.CancelledAsync(order);
+
+        Assert.Equal((0m, 0m, 17m, 5m), Numbers(await route.SuggestionAsync(product)));
+        var row = (await route.Target.Admin.MinMaxAsync($"branchId={route.Target.Branch.Id}")).Items.Single(r => r.ProductId == product);
+        Assert.Equal((0m, 0m, 0m), (row.OnTheWay, row.Requested, row.OnHand));
+    }
+
     /// <summary>K8: what the order got or holds already is not wanted a second time, and its need is met first by what comes first.</summary>
     [Theory]
     [InlineData(true)]

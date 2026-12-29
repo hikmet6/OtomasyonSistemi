@@ -104,7 +104,8 @@ internal sealed partial class CustomerOrderService
 
     /// <summary>
     /// Gives a request up while nothing of it is picked (K7): the transfer is cancelled, its open pick list closes with it, and
-    /// what it had allocated is free at the sender and waits on the order again. No stock moves.
+    /// what it had allocated is free at the sender and waits on the order again. No stock moves. A delivered order gives up what
+    /// is still prepared for it too, and stays delivered.
     /// </summary>
     public async Task<OrderOutcome> WithdrawFetchAsync(Guid id, Guid transferId, WithdrawFetchRequest request, CancellationToken cancellationToken)
     {
@@ -149,7 +150,7 @@ internal sealed partial class CustomerOrderService
                     }
                 },
                 cancellationToken);
-        }, cancellationToken);
+        }, cancellationToken, deliveredToo: true);
         return Of(outcome, transferId);
     }
 

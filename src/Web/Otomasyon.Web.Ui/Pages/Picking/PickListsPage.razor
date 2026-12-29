@@ -68,6 +68,10 @@
                     @if (context.Order is { } order)
                     {
                         <span>· <TransferOrderLink Order="order" /></span>
+                        @if (context.IsOpen && TransferTexts.OrderOver(order) is { } over)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@over</MudText>
+                        }
                     }
                     @if (context.Priority == OrderPriority.Urgent && context.IsOpen)
                     {
@@ -112,6 +116,10 @@
                         @if (context.Order is { } order)
                         {
                             <span>· <TransferOrderLink Order="order" /></span>
+                            @if (context.IsOpen && TransferTexts.OrderOver(order) is { } over)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@over</MudText>
+                            }
                         }
                         @if (context.Priority == OrderPriority.Urgent && context.IsOpen)
                         {

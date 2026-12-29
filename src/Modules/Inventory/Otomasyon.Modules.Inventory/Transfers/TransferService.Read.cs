@@ -192,6 +192,9 @@ internal sealed partial class TransferService
         var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
         var names = await users.FindManyAsync([.. transfers.Select(t => t.CreatedBy).OfType<Guid>().Distinct()], cancellationToken);
         var orders = await OrdersAsync(transfers, cancellationToken);
+        var picked = orders.Count == 0 ? [] : (await db.StockQuants.AsNoTracking()
+            .Where(q => q.DocumentKind == DocumentKind.Transfer && ids.Contains(q.DocumentId) && q.BinKind == BinKind.Outgoing && q.Quantity > 0)
+            .Select(q => q.DocumentId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
         return [.. transfers.Select(t => new TransferItem(
             t.Id,
             t.Code,
@@ -208,7 +211,7 @@ internal sealed partial class TransferService
             counts.GetValueOrDefault(t.Id))
         {
             HasMissing = missing.Contains(t.Id),
-            Order = t.OrderId is { } orderId ? orders[orderId] : null,
+            Order = t.OrderId is { } orderId ? orders[orderId] with { AnyPicked = picked.Contains(t.Id) } : null,
         })];
     }
 

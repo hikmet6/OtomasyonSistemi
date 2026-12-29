@@ -27,6 +27,9 @@ internal sealed record PickSource(
 
     /// <summary>The order at that location the transfer fetches the goods for (T2-08), as urgent as it is.</summary>
     public TransferOrder? Order { get; init; }
+
+    /// <summary>What is said when there is nothing to open a list for.</summary>
+    public string NothingMessage { get; init; } = PickRules.NothingAllocatedMessage;
 }
 
 /// <summary>
@@ -38,6 +41,11 @@ internal static class PickSources
     public const string TransferClosedMessage = "Bu transfer artık hazırlanmıyor; malı toplanmaz.";
 
     public const string TransferPickedMessage = "Bu transferin istediği malın hepsi Gidecekler'de; toplanacak mal yok.";
+
+    /// <summary>A bound transfer picks what is set aside for it (T2-08); a count found none of it.</summary>
+    public const string NothingLeftMessage = "Bu transfer için ayrılmış mal kalmadı; toplanacak bir şey yok. Depo transferi iptal edebilir ya da mağaza isteği geri çekebilir.";
+
+    public const string NothingLeftPickedMessage = "Bu transfer için ayrılmış mal kalmadı; toplanacak bir şey yok. Gidecekler'deki malı gönderin ya da rafa geri alın.";
 
     public const string TransferOverMessage = "Transferin istediğinden fazlası toplanmaz.";
 
@@ -203,7 +211,10 @@ internal static class PickSources
                 left.ToDictionary(l => l.ProductId, l => l.Quantity))
             {
                 TargetBranchId = transfer.TargetBranchId,
-                Order = order?.Named,
+                Order = order is null ? null : order.Named with { AnyPicked = lines[transfer.Id].Any(l => outgoing.ContainsKey((transfer.Id, l.ProductId))) },
+                NothingMessage = order is null || lines[transfer.Id].All(l => outgoing.GetValueOrDefault((transfer.Id, l.ProductId)) >= l.Quantity) ? TransferPickedMessage
+                    : lines[transfer.Id].Any(l => outgoing.ContainsKey((transfer.Id, l.ProductId))) ? NothingLeftPickedMessage
+                    : NothingLeftMessage,
             };
         })];
     }

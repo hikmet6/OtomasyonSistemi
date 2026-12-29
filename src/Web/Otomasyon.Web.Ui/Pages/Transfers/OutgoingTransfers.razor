@@ -30,9 +30,9 @@
                     @if (context.Order is { } order)
                     {
                         <div><TransferOrderLink Order="order" Urgent="true" /></div>
-                        @if (order.IsCancelled)
+                        @if (TransferTexts.OrderOver(order) is { } over)
                         {
-                            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@TransferTexts.OrderCancelled</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@over</MudText>
                         }
                     }
                 </div>
