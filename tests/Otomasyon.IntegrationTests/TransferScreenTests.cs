@@ -1000,6 +1000,8 @@ public sealed class TransferScreenTests
         Assert.Equal([new(Bearing, 10), new(Grease, 4)], form.Lines!);
         Assert.Same(form, shop.Sent[1]);
         Assert.Equal($"https://localhost/transferler/{shop.Now.Header.Id}", shop.Address);
+        await shop.Screen.LeaveAsync<NewTransferPage>();
+        Assert.Empty(shop.Screen.Service<ISnackbar>().ShownSnackbars); // the answer came: nothing to look up
         await shop.QuietlyClosedAsync();
     }
 
@@ -1153,6 +1155,21 @@ public sealed class TransferScreenTests
         Assert.Contains("href=\"/transferler\"", html, StringComparison.Ordinal);
         Assert.True(shop.Screen.Button("Transferi aç").Disabled);
         Assert.True(shop.Screen.Button("Gelenler'den gönder").Disabled);
+    }
+
+    /// <summary>T2-08: left with a lost answer on the screen, the page says once where to look, as the counter's page does.</summary>
+    [Fact]
+    public async Task A_new_transfer_left_with_a_lost_answer_says_where_to_look()
+    {
+        await using var shop = new Shop();
+        await shop.ShowAsync<NewTransferPage>();
+        await shop.AddAsync(Bearing);
+        await shop.Screen.TypeAsync("Miktar", "10");
+        shop.Answer = await LostAsync(502);
+        await shop.Screen.ClickAsync("Transferi aç");
+        await shop.Screen.LeaveAsync<NewTransferPage>();
+
+        Assert.Equal(TransferTexts.LostOpening, Assert.Single(shop.Screen.Service<ISnackbar>().ShownSnackbars).Message);
     }
 
     /// <summary>

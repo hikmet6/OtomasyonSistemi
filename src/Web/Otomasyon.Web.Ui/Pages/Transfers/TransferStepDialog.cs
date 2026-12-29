@@ -77,8 +77,11 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
     /// <summary>The step as its button says it.</summary>
     protected abstract string Step { get; }
 
-    /// <summary>What is said of a request whose answer was lost, once the window is gone.</summary>
-    protected virtual string LostText => TransferTexts.LostElsewhere(Transfer.Header.Code, Step);
+    /// <summary>What is said of a request whose answer was lost, once the window is gone; null when the page that opened it says it.</summary>
+    protected virtual string? LostText => TransferTexts.LostElsewhere(Transfer.Header.Code, Step);
+
+    /// <summary>What is said of a refusal that comes when the window is gone.</summary>
+    protected virtual string RefusedText(ApiResult refusal) => TransferTexts.RefusedElsewhere(Transfer.Header.Code, Step, refusal.ErrorText);
 
     /// <summary>The request the window stands for, with a new key; null while something is missing.</summary>
     protected abstract TRequest? Compose(string key);
@@ -102,10 +105,10 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
 
     public void Dispose()
     {
-        if (Lost && !closed)
+        if (Lost && !closed && LostText is { } said)
         {
             // Given up, or left with its page: what it sent may have been written.
-            Snackbar.Add(LostText, Severity.Warning);
+            Snackbar.Add(said, Severity.Warning);
         }
 
         closed = true;
@@ -168,9 +171,9 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
     /// <summary>The user went to another page meanwhile and the window went with it: what was not written, or may not have been, is said anyway.</summary>
     private void SayWithoutWindow(ApiResult result)
     {
-        if (!result.Succeeded)
+        if (!result.Succeeded && (result.NoAnswer ? LostText : RefusedText(result)) is { } said)
         {
-            Snackbar.Add(result.NoAnswer ? LostText : TransferTexts.RefusedElsewhere(Transfer.Header.Code, Step, result.ErrorText), Severity.Warning);
+            Snackbar.Add(said, Severity.Warning);
         }
     }
 

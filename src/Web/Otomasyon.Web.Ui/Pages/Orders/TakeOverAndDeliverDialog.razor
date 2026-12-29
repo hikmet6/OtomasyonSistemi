@@ -28,20 +28,27 @@
             }
             <MudTextField T="string" @bind-Value="receivedBy" Label="Teslim alan (isteğe bağlı)" MaxLength="100" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held" />
         }
+        else if (nothingLeft)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-2">@OrderScreen.NothingWaits</MudAlert>
+        }
         else
         {
             <MudAlert Severity="Severity.Warning" Class="mb-2">Mal teslim alındı ve siparişin Gidecekler'inde bekliyor. @(Lost ? "Müşteriye teslimin yanıtı gelmedi." : Busy ? "Müşteriye teslim yazılıyor." : "Müşteriye teslim yazılmadı.")</MudAlert>
             @foreach (var line in give)
             {
-                <MudText Typo="Typo.body2">Teslim edilecek: <b>@SearchNames.Number(line.Quantity) @NameOf(line.ProductId)</b></MudText>
+                <MudText Typo="Typo.body2">Teslim edilecek: <b>@Named(line.ProductId, line.Quantity).Text</b></MudText>
             }
         }
         <TransferStepNotice Failure="Failure" Lost="Lost" Moved="@(Moved && taken is null)" LineFields="@(taken is null ? lineFields : null)" RowOf="@(taken is null ? RowOf : null)"
-                            LineName="@(taken is null ? null : line => line < give.Count ? NameOf(give[line].ProductId) : null)" />
+                            LineName="@(taken is null ? null : line => line < refused.Count ? Named(refused[line].ProductId, 0).Name : null)" />
     </DialogContent>
     <DialogActions>
-        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">@(taken is null ? "Vazgeç" : "Kapat")</MudButton>
-        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || (taken is null && !AnyTyped))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : taken is null ? OrderScreen.TakeAndGive : OrderScreen.Give)</MudButton>
+        <MudButton Class="touch-target" Disabled="Busy" OnClick="Leave">@(taken is null ? "Vazgeç" : "Kapat")</MudButton>
+        @if (!nothingLeft)
+        {
+            <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || (taken is null && !AnyTyped))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : taken is null ? OrderScreen.TakeAndGive : OrderScreen.Give)</MudButton>
+        }
     </DialogActions>
 </MudDialog>
 
@@ -51,17 +58,41 @@
     /// <summary>One press: the receipt under its key, and the key of the delivery that follows it. Once the goods are taken over only the delivery is left.</summary>
     public sealed record BothSteps(ReceiveTransferRequest? Receive, string DeliverKey, string? ReceivedBy, IReadOnlyList<OrderQuantity> Ready);
 
+    /// <summary>What the page says when the window is gone.</summary>
+    public sealed class HandOver
+    {
+        /// <summary>The goods are taken over and the server never said that the customer got them: refused, lost or not sent. Null when nothing was taken over.</summary>
+        public string? Undelivered { get; internal set; }
+
+        /// <summary>The order took less than came: what is given and what stays. Null when all of it was the order's.</summary>
+        public string? GiveAndKeep { get; internal set; }
+    }
+
     /// <summary>The order as its page showed it when the window opened.</summary>
     [Parameter]
     public OrderDetail Order { get; set; } = null!;
 
-    /// <summary>Told as soon as the goods are taken over, whatever becomes of the delivery.</summary>
     [Parameter]
-    public Action<TransferOperationResult>? OnTaken { get; set; }
+    public HandOver Outcome { get; set; } = null!;
 
     /// <summary>The receipt, once it is written: it is never sent again.</summary>
     private TransferOperationResult? taken;
+
+    /// <summary>What the press was to give: the order's share of the receipt, and what lay ready when the user said so.</summary>
+    private IReadOnlyList<DeliverLine> wanted = [];
+
+    /// <summary>What the next delivery gives: <see cref="wanted"/>, and after a refusal at most what still lies ready.</summary>
     private IReadOnlyList<DeliverLine> give = [];
+
+    /// <summary>What of the receipt the order did not need; it lies in Gelenler.</summary>
+    private IReadOnlyList<NamedQuantity> kept = [];
+
+    /// <summary>The lines the last refusal counted.</summary>
+    private IReadOnlyList<DeliverLine> refused = [];
+    private bool nothingLeft;
+
+    /// <summary>Closed by the user's own tap: the page is still there and speaks.</summary>
+    private bool pageSpeaks;
     private bool readyToo;
     private string? receivedBy;
 
@@ -70,8 +101,17 @@
 
     protected override string Step => taken is null ? TransferTexts.Receive : OrderScreen.Give;
 
-    /// <summary>Of a delivery the order knows, not the transfer.</summary>
-    protected override string LostText => taken is null ? base.LostText : $"{Order.Header.Code} · {OrderScreen.Give} için yanıt gelmedi; kaydedilmiş olabilir. Siparişi açıp bakın.";
+    /// <summary>Of a delivery the order knows, not the transfer, and the goods are the shop's by then.</summary>
+    protected override string? LostText => taken is null ? base.LostText : pageSpeaks ? null : $"{Order.Header.Code} · {OrderScreen.MaybeGivenElsewhere}";
+
+    protected override string RefusedText(ApiResult refusal) =>
+        taken is null ? base.RefusedText(refusal) : $"{Order.Header.Code} · {OrderScreen.TakenOver(taken)} Müşteriye teslim yazılmadı: {refusal.ErrorText}";
+
+    private void Leave()
+    {
+        pageSpeaks = true;
+        MudDialog.Cancel();
+    }
 
     protected override void OnInitialized()
     {
@@ -100,8 +140,12 @@
             }
 
             taken = received.Value!;
-            give = [.. taken.ForOrder.Concat(request.Ready).GroupBy(g => g.ProductId).Select(g => new DeliverLine(g.Key, g.Sum(q => q.Quantity)))];
-            OnTaken?.Invoke(taken);
+            wanted = [.. taken.ForOrder.Concat(request.Ready).GroupBy(g => g.ProductId).Select(g => new DeliverLine(g.Key, g.Sum(q => q.Quantity)))];
+            give = wanted;
+            Outcome.Undelivered = OrderScreen.TakenOver(taken);
+            kept = [.. request.Receive!.Lines!.GroupBy(l => l.ProductId)
+                .Select(g => Named(g.Key, g.Sum(l => l.Quantity) - taken.ForOrder.Where(q => q.ProductId == g.Key).Sum(q => q.Quantity))).Where(k => k.Quantity > 0)];
+            Outcome.GiveAndKeep = kept.Count > 0 ? OrderScreen.GiveAndKeep([.. give.Select(g => Named(g.ProductId, g.Quantity))], kept) : null;
             if (Left)
             {
                 // Nobody is there to hand the goods out any more.
@@ -118,10 +162,44 @@
         }
 
         var delivered = await Orders.DeliverAsync(Order.Header.Id, new DeliverOrderRequest(request.DeliverKey, give) { ReceivedBy = request.ReceivedBy });
-        return delivered.Succeeded
-            ? ApiResult<TransferStepDone>.Success(new TransferStepDone(taken.Transfer) { Delivered = delivered.Value })
-            : ApiResult<TransferStepDone>.Failed(delivered);
+        if (delivered.Succeeded)
+        {
+            return ApiResult<TransferStepDone>.Success(new TransferStepDone(taken.Transfer) { Delivered = delivered.Value });
+        }
+
+        Outcome.Undelivered = delivered.NoAnswer ? OrderScreen.MaybeGiven : OrderScreen.TakenOver(taken);
+        if (!delivered.NoAnswer && !Left)
+        {
+            await OfferWhatLiesReadyAsync();
+        }
+
+        return ApiResult<TransferStepDone>.Failed(delivered);
     }
 
-    private string NameOf(Guid productId) => Order.Lines.FirstOrDefault(l => l.ProductId == productId) is { } line ? $"{line.BaseUnitName} {line.Designation}" : string.Empty;
+    /// <summary>The delivery was refused: somebody may have given the goods or taken them back, so the window offers no more than still lies ready.</summary>
+    private async Task OfferWhatLiesReadyAsync()
+    {
+        refused = give;
+        if ((await Orders.GetAsync(Order.Header.Id)).Value is not { } now)
+        {
+            return;
+        }
+
+        give = [.. wanted.Select(w => new DeliverLine(w.ProductId, Math.Min(w.Quantity, now.Header.IsOpen ? now.Lines.Where(l => l.ProductId == w.ProductId).Sum(l => l.Remaining) : 0)))
+            .Where(g => g.Quantity > 0)];
+        nothingLeft = give.Count == 0;
+        if (nothingLeft)
+        {
+            Outcome.Undelivered = OrderScreen.NothingWaits;
+        }
+        else if (Outcome.GiveAndKeep is not null)
+        {
+            Outcome.GiveAndKeep = OrderScreen.GiveAndKeep([.. give.Select(g => Named(g.ProductId, g.Quantity))], kept);
+        }
+    }
+
+    private NamedQuantity Named(Guid productId, decimal quantity) =>
+        Order.Lines.FirstOrDefault(l => l.ProductId == productId) is { } line ? new(productId, quantity, line.BaseUnitName, line.Designation)
+        : Transfer.Goods.FirstOrDefault(g => g.ProductId == productId) is { } goods ? new(productId, quantity, goods.BaseUnitName, goods.Designation)
+        : new(productId, quantity, string.Empty, string.Empty);
 }

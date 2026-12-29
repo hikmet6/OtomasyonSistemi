@@ -5,6 +5,12 @@ using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.Web.Ui.Operations;
 
+/// <summary>A quantity of a product as a message says it.</summary>
+public sealed record NamedQuantity(Guid ProductId, decimal Quantity, string Unit, string Name)
+{
+    public string Text => $"{SearchNames.Number(Quantity)} {Unit} {Name}";
+}
+
 /// <summary>What the order screens write (T2-03); the words of a document's state are <see cref="OrderTexts"/>.</summary>
 public static class OrderScreen
 {
@@ -82,6 +88,23 @@ public static class OrderScreen
     public static string TakenOver(TransferOperationResult taken) => taken.ForOrder.Count > 0
         ? "Mal teslim alındı; siparişin Gidecekler'inde teslimi bekliyor."
         : "Mal teslim alındı; siparişe gereken bir şey kalmadığı için Gelenler'de.";
+
+    /// <summary>The goods are taken over and nobody knows yet whether the customer has them: the slips say so, not the figures.</summary>
+    public const string MaybeGiven = "Mal teslim alındı; müşteriye teslimin yanıtı gelmedi. Vermeden önce siparişin teslim fişlerine bakın.";
+
+    /// <summary>The same for a user who is on another page by now.</summary>
+    public const string MaybeGivenElsewhere =
+        "Mal teslim alındı; müşteriye teslimin yanıtı gelmedi. Vermeden önce siparişin teslim fişlerine bakın; verilmediyse mal siparişin Gidecekler'inde bekliyor.";
+
+    /// <summary>The delivery was refused, and a colleague gave the goods meanwhile or took them back.</summary>
+    public const string NothingWaits = "Mal teslim alındı; siparişin teslim bekleyen malı kalmadı. Vermeden önce siparişin teslim fişlerine bakın.";
+
+    /// <summary>The order took less than came: what the customer gets of the goods in the user's hands, and what stays.</summary>
+    public static string GiveAndKeep(IReadOnlyList<NamedQuantity> given, IReadOnlyList<NamedQuantity> kept) =>
+        $"Müşteriye {string.Join(", ", given.Select(g => g.Text))} verin; "
+        + (given is [var one] && kept is [var rest] && one.ProductId == rest.ProductId
+            ? $"{SearchNames.Number(rest.Quantity)} {rest.Unit}" : string.Join(", ", kept.Select(k => k.Text)))
+        + " Gelenler'de.";
 
     /// <summary>What the order's page says of a request whose answer was lost and that was given up.</summary>
     public const string LostFetch = "Depodan getirme isteğine yanıt gelmedi; gönderilmiş olabilir. Siparişin \"Depodan gelen\" bölümüne bakın.";

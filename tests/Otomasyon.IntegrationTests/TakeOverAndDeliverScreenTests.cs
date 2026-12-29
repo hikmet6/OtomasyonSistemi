@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Live;
@@ -21,6 +22,8 @@ public sealed class TakeOverAndDeliverScreenTests
 {
     private const string Both = "Teslim al ve teslim et";
     private const string Waits = "Mal teslim alındı; siparişin Gidecekler'inde teslimi bekliyor.";
+    private const string MaybeGiven = "Mal teslim alındı; müşteriye teslimin yanıtı gelmedi. Vermeden önce siparişin teslim fişlerine bakın.";
+    private const string NothingWaits = "Mal teslim alındı; siparişin teslim bekleyen malı kalmadı. Vermeden önce siparişin teslim fişlerine bakın.";
 
     private static readonly Guid Shop = Guid.NewGuid();
     private static readonly Guid Order = Guid.NewGuid();
@@ -73,10 +76,10 @@ public sealed class TakeOverAndDeliverScreenTests
 
     /// <summary>F-4: filled in with what was sent, one press writes both; the delivery is exactly what went to the order.</summary>
     [Theory]
-    [InlineData("3", 3, 3)]
-    [InlineData("2", 2, 2)]
-    [InlineData("3", 3, 1)]
-    public async Task One_press_takes_over_and_gives_what_is_the_orders(string typed, int came, int forOrder)
+    [InlineData("3", 3, 3, "Teslim alındı ve teslim edildi.")]
+    [InlineData("2", 2, 2, "Teslim alındı ve teslim edildi.")]
+    [InlineData("3", 3, 1, "Müşteriye 1 Adet 6205 verin; 2 Adet Gelenler'de.")]
+    public async Task One_press_takes_over_and_gives_what_is_the_orders(string typed, int came, int forOrder, string said)
     {
         await using var place = new Place(All) { ForOrder = forOrder };
         await place.ShowAsync();
@@ -92,8 +95,46 @@ public sealed class TakeOverAndDeliverScreenTests
         Assert.Equal("Mehmet Usta", delivery.ReceivedBy);
         Assert.NotEqual(place.Received[0].Request.IdempotencyKey, delivery.IdempotencyKey);
         Assert.Equal(["receive", "deliver"], place.Calls);
-        Assert.Equal("Teslim alındı ve teslim edildi.", Assert.Single(place.Said));
+        Assert.Equal(said, Assert.Single(place.Said));
+        Assert.Equal(came != forOrder, place.StaysUntilClosed);
         Assert.Empty(place.Screen.Parts<MudDialogContainer>());
+    }
+
+    /// <summary>Several products: what is given and what stays are named each.</summary>
+    [Fact]
+    public async Task What_is_given_and_what_stays_are_told_apart()
+    {
+        await using var place = new Place(All) { ForOrder = 1, Ready = 2 };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudCheckBox<bool>>().Single().ValueChanged.InvokeAsync(true));
+        await place.Screen.ClickAsync(Both, first: false);
+
+        Assert.Equal("Müşteriye 3 Adet 6205, 2 Adet SPB 2000 verin; 2 Adet 6205 Gelenler'de.", Assert.Single(place.Said));
+    }
+
+    /// <summary>Where the goods will lie is said of the order as it is now: cancelled meanwhile, all of them are the shop's.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Goods_of_a_cancelled_order_are_said_to_go_to_Gelenler(bool before)
+    {
+        const string waited = "siparişin (MS-000042) beklediği kadarı MGZ lokasyonunun Gidecekler'ine";
+        const string cancelled = "sipariş (MS-000042) iptal edildi, gelen malın hepsi MGZ lokasyonunun Gelenler'ine girer.";
+        await using var place = new Place(All) { OrderIsCancelled = before };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        Assert.Contains(before ? cancelled : waited, await place.WindowsAsync(), StringComparison.Ordinal);
+
+        place.OrderIsCancelled = true;
+        place.Live.Send(new LiveSignal(LiveTopic.Transfers, [], [], [Shop], First));
+
+        for (var i = 0; i < 100 && !(await place.WindowsAsync()).Contains(cancelled, StringComparison.Ordinal); i++)
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Contains(cancelled, await place.WindowsAsync(), StringComparison.Ordinal);
     }
 
     /// <summary>Goods that lay ready before are said, and go along only when the user says so.</summary>
@@ -186,30 +227,111 @@ public sealed class TakeOverAndDeliverScreenTests
         await place.ShowAsync();
         await place.OpenAsync(Both);
         await place.Screen.ClickAsync(Both, first: false);
-        place.Ready = 3;
+
+        // A colleague gave as much of it meanwhile: this delivery was refused all the same.
+        place.Given = 3;
         await place.Screen.ClickAsync("Kapat");
 
-        await place.UntilAsync(() => place.Said.Count > 0);
+        await place.UntilAsync(() => place.Said.Count > 0 && place.Screen.Buttons("Teslim et").Count > 0);
         Assert.Equal(Waits, Assert.Single(place.Said));
-        Assert.NotEmpty(place.Screen.Buttons("Teslim et"));
     }
 
-    /// <summary>The answer of the delivery was lost and the window closed: the order says whether the goods were given, whatever else lies ready.</summary>
+    /// <summary>The answer of the delivery was lost and the window closed: nobody knows yet, so the page says to look at the slips, whatever the order shows or if it cannot be read.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Closed_on_a_lost_delivery_the_order_says_whether_it_was_given(bool given)
+    [InlineData(3, true)]
+    [InlineData(0, true)]
+    [InlineData(0, false)]
+    public async Task Closed_on_a_lost_delivery_the_page_says_to_look_first(int given, bool readable)
     {
         await using var place = new Place(All) { DeliverAnswer = Unanswered, Ready = 2 };
         await place.ShowAsync();
         await place.OpenAsync(Both);
         await place.Screen.ClickAsync(Both, first: false);
-        place.Given = given ? 3 : 0;
+        (place.Given, place.IsReadable) = (given, readable);
+        var reads = place.OrderReads;
         await place.Screen.ClickAsync("Kapat");
 
-        await place.UntilAsync(() => place.Said.Any(s => s.StartsWith("Mal teslim alındı", StringComparison.Ordinal)));
-        Assert.Equal(["MS-000042 · Teslim et için yanıt gelmedi; kaydedilmiş olabilir. Siparişi açıp bakın.", given ? "Mal teslim alındı ve teslim edilmiş." : Waits],
-            place.Said.Order(StringComparer.Ordinal));
+        await place.UntilAsync(() => place.OrderReads > reads && place.Said.Count > 0);
+        Assert.Equal(MaybeGiven, Assert.Single(place.Said));
+    }
+
+    /// <summary>A colleague gave some of it: the refused window offers what still lies ready, and nothing when nothing does.</summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(0, false)]
+    [InlineData(3, true)]
+    public async Task After_a_refusal_only_what_lies_ready_is_offered(int left, bool closed)
+    {
+        await using var place = new Place(All) { DeliverAnswer = Refused("Gidecekler'de bu kadar yok.") };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        place.Taken = left;
+        place.IsOpen = !closed;
+        await place.Screen.ClickAsync(Both, first: false);
+
+        var said = await place.WindowsAsync();
+        Assert.Contains("Gidecekler'de bu kadar yok.", said, StringComparison.Ordinal);
+        if (left == 0 || closed)
+        {
+            Assert.Contains(NothingWaits, said, StringComparison.Ordinal);
+            Assert.DoesNotContain("Teslim edilecek", said, StringComparison.Ordinal);
+            Assert.DoesNotContain("Gidecekler'inde bekliyor", said, StringComparison.Ordinal);
+            Assert.Empty(place.Screen.Buttons("Teslim et"));
+            await place.Screen.ClickAsync("Kapat");
+            await place.UntilAsync(() => place.Said.Count > 0);
+            Assert.Equal(NothingWaits, Assert.Single(place.Said));
+            return;
+        }
+
+        Assert.Contains("Teslim edilecek: <b>2 Adet 6205</b>", said, StringComparison.Ordinal);
+        place.DeliverAnswer = null;
+        await place.Screen.ClickAsync("Teslim et", first: false);
+        Assert.Equal([new DeliverLine(Bearing, 2)], place.Delivered[1].Lines!);
+        Assert.NotEqual(place.Delivered[0].IdempotencyKey, place.Delivered[1].IdempotencyKey);
+    }
+
+    /// <summary>The order could not be read after the refusal: the window keeps what it offered.</summary>
+    [Fact]
+    public async Task After_a_refusal_an_unreadable_order_changes_nothing()
+    {
+        await using var place = new Place(All) { DeliverAnswer = Refused("Sipariş değişti.") };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        place.IsReadable = false;
+        await place.Screen.ClickAsync(Both, first: false);
+
+        Assert.Contains("Teslim edilecek: <b>3 Adet 6205</b>", await place.WindowsAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Left during the delivery: the user hears of its fate and of the goods, which are the shop's by now.</summary>
+    [Theory]
+    [InlineData("refused", "MS-000042 · Mal teslim alındı; siparişin Gidecekler'inde teslimi bekliyor. Müşteriye teslim yazılmadı: Sipariş değişti.")]
+    [InlineData("lost", "MS-000042 · Mal teslim alındı; müşteriye teslimin yanıtı gelmedi. Vermeden önce siparişin teslim fişlerine bakın; verilmediyse mal siparişin Gidecekler'inde bekliyor.")]
+    [InlineData("lost before", "MS-000042 · Mal teslim alındı; müşteriye teslimin yanıtı gelmedi. Vermeden önce siparişin teslim fişlerine bakın; verilmediyse mal siparişin Gidecekler'inde bekliyor.")]
+    [InlineData("written", null)]
+    public async Task Left_during_the_delivery_the_goods_are_named_too(string answer, string? said)
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var place = new Place(All)
+        {
+            DeliverGate = answer == "lost before" ? Task.CompletedTask : gate.Task,
+            DeliverAnswer = answer == "written" ? null : answer == "refused" ? Refused("Sipariş değişti.") : Unanswered,
+        };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        var pressed = place.Screen.ClickAsync(Both, first: false);
+        await place.UntilAsync(() => place.Delivered.Count == 1);
+        if (answer == "lost before")
+        {
+            await pressed;
+        }
+
+        await place.Screen.LeaveAsync<OrderDetailPage>();
+        await place.Screen.LeaveAsync<MudDialogProvider>();
+        gate.SetResult();
+        await pressed.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal(said is null ? [] : [said], place.Said);
     }
 
     /// <summary>The order needs nothing any more: what came is in Gelenler, and there is nothing to give.</summary>
@@ -269,19 +391,21 @@ public sealed class TakeOverAndDeliverScreenTests
         public Place(IReadOnlyList<string> may) => Screen = ComponentRenderer.CreateFor(may, services =>
         {
             services.AddSingleton<NavigationManager>(navigation);
-            services.AddSingleton<ILiveTransport>(new FakeLiveTransport());
-            services.AddSingleton(Fake.Of<IOrdersClient>((name, args) =>
+            services.AddSingleton<ILiveTransport>(Live);
+            services.AddSingleton(Fake.Of<IOrdersClient>(async (name, args) =>
             {
                 if (name == nameof(IOrdersClient.GetAsync))
                 {
-                    return Task.FromResult<object>(ApiResult<OrderDetail>.Success(Now));
+                    OrderReads++;
+                    return IsReadable ? ApiResult<OrderDetail>.Success(Now) : ApiResult<OrderDetail>.Failed(["Okunamadı."]);
                 }
 
                 Assert.Equal(nameof(IOrdersClient.DeliverAsync), name);
                 Calls.Add("deliver");
                 Delivered.Add((DeliverOrderRequest)args[1]!);
-                return Task.FromResult<object>(DeliverAnswer is { } refusal ? ApiResult<OrderOperationResult>.Failed(refusal)
-                    : ApiResult<OrderOperationResult>.Success(new OrderOperationResult(Now, new StockOperationResult(Guid.NewGuid(), false, []))));
+                await DeliverGate;
+                return DeliverAnswer is { } refusal ? ApiResult<OrderOperationResult>.Failed(refusal)
+                    : ApiResult<OrderOperationResult>.Success(new OrderOperationResult(Now, new StockOperationResult(Guid.NewGuid(), false, [])));
             }));
             services.AddSingleton(Fake.Of<ITransfersClient>(async (name, args) =>
             {
@@ -294,6 +418,7 @@ public sealed class TakeOverAndDeliverScreenTests
                 Calls.Add("receive");
                 Received.Add(((Guid)args[0]!, (ReceiveTransferRequest)args[1]!));
                 await Gate;
+                Taken ??= ReceiveAnswer is null ? ForOrder : null;
                 return ReceiveAnswer is { } refusal ? ApiResult<TransferOperationResult>.Failed(refusal)
                     : ApiResult<TransferOperationResult>.Success(new TransferOperationResult(Vehicle((Guid)args[0]!), new StockOperationResult(Guid.NewGuid(), false, []))
                     {
@@ -309,7 +434,18 @@ public sealed class TakeOverAndDeliverScreenTests
 
         public bool WorksAtShop { get; init; } = true;
 
-        public bool IsOpen { get; init; } = true;
+        public FakeLiveTransport Live { get; } = new();
+
+        public bool IsOpen { get; set; } = true;
+
+        public bool OrderIsCancelled { get; set; }
+
+        /// <summary>What of the vehicle's bearings lies ready for the order; its share of the receipt, unless a colleague was faster.</summary>
+        public decimal? Taken { get; set; }
+
+        public bool IsReadable { get; set; } = true;
+
+        public int OrderReads { get; private set; }
 
         /// <summary>The bearing comes boxed and unboxed, so in two rows.</summary>
         public bool InTwoConditions { get; init; }
@@ -331,6 +467,21 @@ public sealed class TakeOverAndDeliverScreenTests
 
         public Task Gate { get; init; } = Task.CompletedTask;
 
+        public Task DeliverGate { get; init; } = Task.CompletedTask;
+
+        /// <summary>The one message is there until the user closes it. MudBlazor shows a message's options to its own code only.</summary>
+        public bool StaysUntilClosed
+        {
+            get
+            {
+                const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+                object shown = Screen.Service<ISnackbar>().ShownSnackbars.Single();
+                var state = shown.GetType().GetProperty("State", any)!.GetValue(shown)!;
+                var options = (SnackbarOptions)state.GetType().GetProperty("Options", any)!.GetValue(state)!;
+                return options.RequireInteraction == true;
+            }
+        }
+
         public List<string> Calls { get; } = [];
 
         public List<(Guid Transfer, ReceiveTransferRequest Request)> Received { get; } = [];
@@ -350,10 +501,12 @@ public sealed class TakeOverAndDeliverScreenTests
         };
 
         private OrderLine Line(Guid product, string code, string name) =>
-            new(product, code, name, Guid.NewGuid(), "Adet", 0, product == Bearing ? Given : 0, 0, Ready, null, null) { Quantity = 5, InOutgoing = Ready, Coming = product == Bearing ? 3 : 0 };
+            new(product, code, name, Guid.NewGuid(), "Adet", 0, product == Bearing ? Given : 0, 0, ReadyOf(product), null, null) { Quantity = 5, InOutgoing = ReadyOf(product), Coming = product == Bearing ? 3 : 0 };
+
+        private decimal ReadyOf(Guid product) => Ready + (product == Bearing && Calls.Contains("receive") ? Taken ?? 0 : 0);
 
         private TransferDetail Vehicle(Guid id) => new(
-            new TransferItem(id, CodeOf(id), Guid.NewGuid(), "DEPO", Shop, "MGZ", TransferStatus.OnTheWay, null, default, "Ayşe", null, null, 1) { Order = new TransferOrder(Order, "MS-000042", OrderPriority.Urgent, true) { CanOpen = true } },
+            new TransferItem(id, CodeOf(id), Guid.NewGuid(), "DEPO", Shop, "MGZ", TransferStatus.OnTheWay, null, default, "Ayşe", null, null, 1) { Order = new TransferOrder(Order, "MS-000042", OrderPriority.Urgent, OrderIsCancelled) { CanOpen = true, IsClosed = OrderIsCancelled } },
             [new TransferLineInfo(Bearing, "RLM-1", "6205", Guid.NewGuid(), "Adet", 3, 0, 3, 0, 3)], null, null, null)
         {
             Goods = [new TransferGoods(Bearing, "RLM-1", "6205", "Adet", false, Condition, "Kutulu", 0, 3, 0, 3),

@@ -5,6 +5,7 @@
 @inject IOrganizationClient Organization
 @inject LocationPreference Location
 @inject NavigationManager Navigation
+@inject ISnackbar Snackbar
 @inject UnreadNumbers Unread
 @inject IDialogService Dialogs
 @implements IDisposable
@@ -104,7 +105,16 @@
     // The page was left: an answer still on its way neither moves the user nor speaks (P-4).
     private bool disposed;
 
-    public void Dispose() => disposed = true;
+    public void Dispose()
+    {
+        if (Lost && !disposed)
+        {
+            // Left with the lost answer on the screen: the transfer may be there.
+            Snackbar.Add(TransferTexts.LostOpening, Severity.Warning);
+        }
+
+        disposed = true;
+    }
 
     /// <summary>The form on its way, or whose answer was lost: it may have opened the transfer, so the same one goes again.</summary>
     private OpenTransferRequest? kept;
@@ -247,6 +257,7 @@
 
         if (result.Succeeded)
         {
+            kept = null;
             Navigation.NavigateTo($"/transferler/{result.Value!.Header.Id}");
             return;
         }

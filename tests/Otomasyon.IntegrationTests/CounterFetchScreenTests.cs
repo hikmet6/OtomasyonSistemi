@@ -28,6 +28,10 @@ public sealed class CounterFetchScreenTests
     private static readonly Guid Branch = Guid.NewGuid();
     private static readonly Guid Bearing = Guid.NewGuid();
     private static readonly Guid Belt = Guid.NewGuid();
+    private static readonly Guid Grease = Guid.NewGuid();
+
+    /// <summary>A box of ten bearings.</summary>
+    private static readonly Guid Box = Guid.NewGuid();
     private static readonly PartyListItem Retail = Customer("Perakende");
     private static readonly PartyListItem Ayse = Customer("Ayşe Makina");
     private static readonly string[] Seller = [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate, InventoryPermissions.StockExitSell, InventoryPermissions.StockExitWaste];
@@ -38,7 +42,8 @@ public sealed class CounterFetchScreenTests
     private static PartyListItem Customer(string title) => new(Guid.NewGuid(), "C-" + title[..1], title, PartyKind.Company, true, false, true);
 
     private static ProductStockForm Form(Guid product) =>
-        new(product, product == Bearing ? "RLM-1" : "KYS-1", product == Bearing ? "6205" : "SPB 2000", true, Guid.NewGuid(), "Adet", false, [], true, false);
+        new(product, product == Bearing ? "RLM-1" : "KYS-1", product == Bearing ? "6205" : "SPB 2000", true, Guid.NewGuid(), "Adet", false,
+            product == Bearing ? [new ProductFormUnit(Box, "Kutu", 10)] : [], true, false);
 
     /// <summary>F-1: filled by the page that led here, the form needs one press; the order is urgent and all of it comes from the depot.</summary>
     [Fact]
@@ -46,7 +51,7 @@ public sealed class CounterFetchScreenTests
     {
         await using var place = new Place();
         await place.ShowAsync<CounterFetchPage>(Filled);
-        Assert.Contains("Depoda satılabilir: 9 Adet", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Contains("Depo lokasyonunda satılabilir: 9 Adet", await place.HtmlAsync(), StringComparison.Ordinal);
 
         await place.Screen.ClickAsync("Depodan iste");
 
@@ -90,7 +95,7 @@ public sealed class CounterFetchScreenTests
 
         await place.ChooseAsync(0, Bearing);
         Assert.Equal(Depot, place.Sender.GetState(p => p.Value));
-        Assert.Equal([Depot, Branch], place.Screen.Parts<MudSelectItem<Guid?>>().Select(i => i.Value).Where(v => v != Shop).Distinct().Select(v => v!.Value));
+        Assert.Equal([Depot, Branch], place.Screen.Parts<MudSelectItem<Guid?>>().Select(i => i.Value).Where(v => v is not null && v != Shop && v != Box).Distinct().Select(v => v!.Value));
 
         place.Free[(Branch, Belt)] = 4;
         await place.ChooseAsync(0, Belt);
@@ -100,7 +105,98 @@ public sealed class CounterFetchScreenTests
         await place.Screen.RunAsync(() => place.Sender.ValueChanged.InvokeAsync(Branch));
         await place.ChooseAsync(0, Bearing);
         Assert.Equal(Branch, place.Sender.GetState(p => p.Value));
-        Assert.Contains("Depoda satılabilir: 0 Adet", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Contains("Şube lokasyonunda satılabilir: 0 Adet", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Several rows: the only one that has goods for all of them, else the only one that has any, else nobody. A row that goes asks
+    /// again, except after the user named a sender.
+    /// </summary>
+    [Fact]
+    public async Task The_sender_is_the_one_that_has_every_line()
+    {
+        await using var place = new Place { Seen = [.. Place.Two, new(Branch, "SUBE", "Şube", false, 1, 1)] };
+        place.Free[(Branch, Belt)] = 4;
+        await place.ShowAsync<CounterFetchPage>("depodan-getir");
+        await place.ChooseAsync(0, Bearing);
+        await place.Screen.ClickAsync("Satır ekle");
+        await place.ChooseAsync(1, Belt);
+        Assert.Equal(Depot, place.Sender.GetState(p => p.Value));
+
+        await place.Screen.ClickAsync("Satırı sil");
+        Assert.Null(place.Sender.GetState(p => p.Value));
+
+        place.Free[(Depot, Belt)] = 0;
+        await place.ChooseAsync(0, Belt);
+        await place.Screen.ClickAsync("Satır ekle");
+        await place.ChooseAsync(1, Grease);
+        Assert.Equal(Branch, place.Sender.GetState(p => p.Value));
+        await place.Screen.RunAsync(() => place.Screen.Parts<ProductPicker>()[0].ValueChanged.InvokeAsync(null));
+        Assert.Null(place.Sender.GetState(p => p.Value));
+
+        await place.ChooseAsync(0, Belt);
+        await place.ChooseAsync(1, Bearing);
+        Assert.Null(place.Sender.GetState(p => p.Value));
+        await place.Screen.RunAsync(() => place.Sender.ValueChanged.InvokeAsync(Depot));
+        await place.Screen.ClickAsync("Satırı sil", first: false);
+        Assert.Equal(Depot, place.Sender.GetState(p => p.Value));
+    }
+
+    /// <summary>Nobody has it: no sender is chosen, and sent all the same the server is told so instead of opening an order that waits.</summary>
+    [Fact]
+    public async Task Without_a_sender_the_request_says_so()
+    {
+        await using var place = new Place();
+        place.Free[(Depot, Bearing)] = 0;
+        await place.ShowAsync<CounterFetchPage>("depodan-getir");
+        await place.ChooseAsync(0, Bearing);
+        Assert.Null(place.Sender.GetState(p => p.Value));
+        await place.Screen.TypeAsync("Miktar", "1");
+        await place.Screen.ClickAsync("Depodan iste");
+
+        Assert.Equal(Guid.Empty, Assert.Single(place.Sent).SourceBranchId);
+    }
+
+    /// <summary>An address may be old: only an active customer comes from it.</summary>
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public async Task The_customer_of_the_address_may_be_sold_to(bool isCustomer, bool isActive, bool chosen)
+    {
+        await using var place = new Place { AyseIs = (isCustomer, isActive) };
+        await place.ShowAsync<CounterFetchPage>(Filled);
+
+        Assert.Equal(chosen ? Ayse.Id : null, place.Screen.Parts<PartyPicker>().Single().Value?.Id);
+    }
+
+    /// <summary>What the sender has is counted in the base unit, whatever unit is typed in.</summary>
+    [Fact]
+    public async Task Too_much_is_counted_in_the_base_unit()
+    {
+        await using var place = new Place();
+        await place.ShowAsync<CounterFetchPage>(Filled);
+        await place.Screen.TypeAsync("Miktar", "1");
+        Assert.DoesNotContain("fazlası istenmez", await place.HtmlAsync(), StringComparison.Ordinal);
+
+        await place.Screen.RunAsync(() => place.Screen.Parts<QuantityField>().Single().UnitIdChanged.InvokeAsync(Box));
+
+        Assert.Contains("Depo lokasyonunda satılabilir 9 Adet var; fazlası istenmez.", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Another product has its own units, and its price was not agreed.</summary>
+    [Fact]
+    public async Task Another_product_starts_without_unit_and_price()
+    {
+        await using var place = new Place([.. Seller, InventoryPermissions.PriceView]);
+        await place.ShowAsync<CounterFetchPage>(Filled);
+        await place.Screen.TypeAsync("Fiyat", "12,5");
+        await place.Screen.RunAsync(() => place.Screen.Parts<QuantityField>().Single().UnitIdChanged.InvokeAsync(Box));
+        await place.ChooseAsync(0, Belt);
+        await place.Screen.ClickAsync("Depodan iste");
+
+        var line = Assert.Single(Assert.Single(place.Sent).Lines);
+        Assert.Equal((Belt, (Guid?)null, (decimal?)null), (line.ProductId, line.UnitId, line.UnitPrice));
     }
 
     /// <summary>The goods come to where the user works; that location is not offered as the sender, even when the address names it.</summary>
@@ -108,6 +204,7 @@ public sealed class CounterFetchScreenTests
     public async Task The_shop_does_not_send_to_itself()
     {
         await using var place = new Place { Seen = [new(Shop, "MGZ", "Mağaza", true, 1, 1), new(Depot, "DEPO", "Depo", true, 1, 1)] };
+        place.Free[(Shop, Bearing)] = 1;
         await place.ShowAsync<CounterFetchPage>($"depodan-getir?gonderen={Shop}&urun={Bearing}&miktar=3");
         await place.Screen.RunAsync(() => place.Location.ValueChanged.InvokeAsync(Shop));
         Assert.Equal(Depot, place.Sender.GetState(p => p.Value));
@@ -120,7 +217,7 @@ public sealed class CounterFetchScreenTests
     [Fact]
     public async Task More_than_the_depot_has_is_said_before_sending()
     {
-        const string said = "Depoda satılabilir 9 Adet var; fazlası istenmez.";
+        const string said = "Depo lokasyonunda satılabilir 9 Adet var; fazlası istenmez.";
         await using var place = new Place();
         await place.ShowAsync<CounterFetchPage>(Filled);
         await place.Screen.TypeAsync("Miktar", "10");
@@ -147,8 +244,8 @@ public sealed class CounterFetchScreenTests
         place.Free[(Depot, Bearing)] = 2;
         place.Live.Send(new LiveSignal(LiveTopic.Stock, [Bearing], [], [Depot]));
 
-        await place.UntilAsync(async () => (await place.HtmlAsync()).Contains("Depoda satılabilir: 2 Adet", StringComparison.Ordinal));
-        Assert.Contains("Depoda satılabilir 2 Adet var; fazlası istenmez.", await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.UntilAsync(async () => (await place.HtmlAsync()).Contains("Depo lokasyonunda satılabilir: 2 Adet", StringComparison.Ordinal));
+        Assert.Contains("Depo lokasyonunda satılabilir 2 Adet var; fazlası istenmez.", await place.HtmlAsync(), StringComparison.Ordinal);
         Assert.Equal(Depot, place.Sender.GetState(p => p.Value));
     }
 
@@ -162,13 +259,53 @@ public sealed class CounterFetchScreenTests
 
         Assert.True(place.Sender.Disabled);
         Assert.True(place.Screen.Parts<PartyPicker>().Single().Disabled);
-        Assert.Contains(TransferTexts.Lost, await place.HtmlAsync(), StringComparison.Ordinal);
+        var html = await place.HtmlAsync();
+        Assert.Contains(TransferTexts.Lost, html[html.IndexOf("role=\"status\"", StringComparison.Ordinal)..], StringComparison.Ordinal);
         place.Answer = null;
         await place.Screen.ClickAsync("Yeniden gönder");
 
         Assert.Equal(2, place.Sent.Count);
         Assert.Same(place.Sent[0], place.Sent[1]);
         Assert.EndsWith($"/siparisler/{place.Order}", place.Screen.Service<NavigationManager>().Uri, StringComparison.Ordinal);
+        await place.Screen.LeaveAsync<CounterFetchPage>();
+        Assert.Equal("MS-000042 açıldı; mal DEPO lokasyonundan istendi: TR-000007.", Assert.Single(place.Said));
+    }
+
+    /// <summary>The lost request may have taken the goods itself: what the sender still has says nothing about it.</summary>
+    [Fact]
+    public async Task A_held_form_says_nothing_of_the_senders_stock()
+    {
+        await using var place = new Place { Answer = Unanswered };
+        await place.ShowAsync<CounterFetchPage>(Filled);
+        await place.Screen.ClickAsync("Depodan iste");
+        place.Free[(Depot, Bearing)] = 1;
+        place.Live.Send(new LiveSignal(LiveTopic.Stock, [Bearing], [], [Depot]));
+        await place.UntilAsync(() => Task.FromResult(place.StockReads > 1));
+
+        var html = await place.HtmlAsync();
+        Assert.DoesNotContain("satılabilir", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("fazlası istenmez", html, StringComparison.Ordinal);
+        await place.Screen.ClickAsync("Formu değiştir");
+        Assert.Contains("Depo lokasyonunda satılabilir: 1 Adet", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Left with a lost answer on the screen, the page says once where to look.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Left_with_a_lost_answer_the_page_says_where_to_look(bool givenUp)
+    {
+        await using var place = new Place { Answer = Unanswered };
+        await place.ShowAsync<CounterFetchPage>(Filled);
+        await place.Screen.ClickAsync("Depodan iste");
+        if (givenUp)
+        {
+            await place.Screen.ClickAsync("Formu değiştir");
+        }
+
+        await place.Screen.LeaveAsync<CounterFetchPage>();
+
+        Assert.Equal(givenUp ? [] : [OrderScreen.LostCounterFetch], place.Said);
     }
 
     /// <summary>Given up instead, the page says where to look, and the same goods are not asked for again by one more press.</summary>
@@ -257,9 +394,59 @@ public sealed class CounterFetchScreenTests
         Assert.Contains("Depo (DEPO) lokasyonunda 9 Adet var", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Transferler sayfası", html, StringComparison.Ordinal);
 
+        await place.Screen.RunAsync(() => place.Screen.Parts<QuantityField>().Single().UnitIdChanged.InvokeAsync(Box));
+        Assert.Contains("&miktar=30&", place.Screen.Button("Depodan getir").Href, StringComparison.Ordinal);
+
         // Goods for the bin are not a customer's.
         await place.Screen.RunAsync(() => place.Screen.Parts<MudTabs>().Single().ActivePanelIndexChanged.InvokeAsync(2));
         Assert.Empty(place.Screen.Buttons("Depodan getir"));
+    }
+
+    /// <summary>The shop has some of it: the depot is asked for what is missing, once more is typed than there is.</summary>
+    [Fact]
+    public async Task Stock_exit_asks_for_the_missing_part()
+    {
+        await using var place = new Place();
+        place.Free[(Shop, Bearing)] = 2;
+        await place.ShowAsync<StockExitPage>("stok-cikis");
+        await place.ChooseAsync(0, Bearing);
+        Assert.Empty(place.Screen.Buttons("Depodan getir"));
+        await place.Screen.TypeAsync("Miktar", "2");
+        Assert.Empty(place.Screen.Buttons("Depodan getir"));
+
+        await place.Screen.TypeAsync("Miktar", "5");
+
+        Assert.Equal($"/depodan-getir?gonderen={Depot}&urun={Bearing}&miktar=3", place.Screen.Button("Depodan getir").Href);
+        Assert.Contains("Depo (DEPO) lokasyonunda 9 Adet var; eksik 3 Adet oradan istenir", await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudTabs>().Single().ActivePanelIndexChanged.InvokeAsync(1));
+        Assert.Single(place.Screen.Buttons("Depodan getir"));
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudTabs>().Single().ActivePanelIndexChanged.InvokeAsync(2));
+        Assert.Empty(place.Screen.Buttons("Depodan getir"));
+        Assert.DoesNotContain("lokasyonunda 9 Adet var", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The other rows of the form would go: the button asks first; an empty row is nothing to ask about.</summary>
+    [Theory]
+    [InlineData("Devam et", true)]
+    [InlineData("Vazgeç", false)]
+    public async Task Stock_exit_asks_before_other_rows_go(string answer, bool leaves)
+    {
+        await using var place = new Place();
+        await place.ShowAsync<StockExitPage>("stok-cikis");
+        await place.ChooseAsync(0, Bearing);
+        await place.Screen.TypeAsync("Miktar", "3");
+        await place.Screen.ClickAsync("Satır ekle");
+        Assert.NotNull(place.Screen.Button("Depodan getir").Href);
+        await place.ChooseAsync(1, Belt);
+        Assert.Null(place.Screen.Button("Depodan getir").Href);
+
+        var asking = place.Screen.ClickAsync("Depodan getir");
+        await place.UntilAsync(() => Task.FromResult(place.Screen.Buttons(answer).Count == 1));
+        Assert.Contains("Formdaki öbür satırlar silinir. Devam edilsin mi?", await place.WindowsAsync(), StringComparison.Ordinal);
+        await place.Screen.ClickAsync(answer);
+        await asking;
+
+        Assert.Equal(leaves ? $"https://localhost/depodan-getir?gonderen={Depot}&urun={Bearing}&miktar=3" : "https://localhost/stok-cikis", place.Screen.Service<NavigationManager>().Uri);
     }
 
     [Theory]
@@ -310,6 +497,7 @@ public sealed class CounterFetchScreenTests
 
         private readonly TransferScreenTests.Navigation navigation = new();
         private HtmlRootComponent root;
+        private HtmlRootComponent windows;
 
         public Place(params string[] may) => Screen = ComponentRenderer.CreateFor(may.Length > 0 ? may : Seller, services =>
         {
@@ -329,7 +517,11 @@ public sealed class CounterFetchScreenTests
                 nameof(IInventoryClient.GetBinsAsync) => Of<IReadOnlyList<BinInfo>>([]),
                 _ => throw new NotSupportedException(name),
             })));
-            services.AddSingleton(Fake.Of<IStockClient>((_, args) => Task.FromResult<object>(Of(StockOf((Guid)args[0]!)))));
+            services.AddSingleton(Fake.Of<IStockClient>((_, args) =>
+            {
+                StockReads++;
+                return Task.FromResult<object>(Of(StockOf((Guid)args[0]!)));
+            }));
             services.AddSingleton(Fake.Of<IStockOperationsClient>((name, args) => Task.FromResult<object>(name switch
             {
                 nameof(IStockOperationsClient.GetFormAsync) => Of(Form((Guid)args[0]!)),
@@ -341,7 +533,7 @@ public sealed class CounterFetchScreenTests
             services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => Task.FromResult<object>(name switch
             {
                 nameof(IPartiesClient.GetRetailAsync) => RetailIsThere ? Of(Retail) : ApiResult<PartyListItem>.Failed(["Bulunamadı."]),
-                nameof(IPartiesClient.GetAsync) => Of(new PartySummary(Ayse.Id, Ayse.Code, Ayse.Title, Ayse.Kind, null, null, null, null, null, true, false, true, default, null)),
+                nameof(IPartiesClient.GetAsync) => Of(new PartySummary(Ayse.Id, Ayse.Code, Ayse.Title, Ayse.Kind, null, null, null, null, null, AyseIs.Customer, false, AyseIs.Active, default, null)),
                 _ => throw new NotSupportedException(name),
             })));
             services.AddSingleton(Fake.Of<ISearchClient>((name, _) => Task.FromResult<object>(name == nameof(ISearchClient.GetCurrentDeviceAsync)
@@ -360,6 +552,10 @@ public sealed class CounterFetchScreenTests
         public Dictionary<(Guid Branch, Guid Product), decimal> Free { get; } = new() { [(Depot, Bearing)] = 9, [(Depot, Belt)] = 9 };
 
         public bool RetailIsThere { get; init; } = true;
+
+        public (bool Customer, bool Active) AyseIs { get; init; } = (true, true);
+
+        public int StockReads { get; private set; }
 
         /// <summary>What a request is answered with instead of being written.</summary>
         public ApiResult? Answer { get; set; }
@@ -389,7 +585,7 @@ public sealed class CounterFetchScreenTests
         public async Task ShowAsync<T>(string address) where T : IComponent
         {
             navigation.NavigateTo(address);
-            await Screen.ShowAsync<MudDialogProvider>([]);
+            windows = await Screen.ShowAsync<MudDialogProvider>([]);
             root = await Screen.ShowAsync<T>([]);
         }
 
@@ -409,6 +605,8 @@ public sealed class CounterFetchScreenTests
         public Task ChooseAsync(int line, Guid product) => Screen.RunAsync(() => Screen.Parts<ProductPicker>()[line].ValueChanged.InvokeAsync(Form(product)));
 
         public Task<string> HtmlAsync() => Screen.HtmlAsync(root);
+
+        public Task<string> WindowsAsync() => Screen.HtmlAsync(windows);
 
         public async Task UntilAsync(Func<Task<bool>> done)
         {

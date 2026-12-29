@@ -1,7 +1,10 @@
 @* What a chosen product has at the form's location (issue 11, Stok Çıkış): Satılabilir with what is allocated to orders
    (T2-03) and the condition split of the goods themselves, or "Bu
    lokasyonda stok yok"; with nothing to sell here, all of it allocated too, the other locations that have it (a move
-   between locations is a Transfer, T2-06). *@
+   between locations is a Transfer, T2-06). A customer's goods can be asked for there, also only the part that is missing here
+   (T2-08, K9). *@
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
 @if (Line.Product is { } product && Line.Levels is { } levels && Session.Branch is { } branch)
 {
     var here = levels.Branches.FirstOrDefault(b => b.BranchId == branch.BranchId);
@@ -19,17 +22,23 @@
     {
         <MudText Typo="Typo.caption" Color="Color.Warning" Class="mt-1">Bu lokasyonda stok yok</MudText>
     }
-    @foreach (var other in OperationTexts.OtherLocations(levels, branch.BranchId))
+    var leads = ForCustomer && mayAsk;
+    var some = Math.Max(0, here?.Available ?? 0);
+    @foreach (var other in OperationTexts.OtherLocations(levels, branch.BranchId, leads ? Line.BaseQuantity ?? 0 : 0))
     {
-        var leads = ForCustomer && mayAsk;
+        var missing = Line.BaseQuantity - some;
+        var address = OrderScreen.FetchAddress(other.BranchId, product.ProductId, missing, CustomerId);
         <div class="d-flex flex-wrap align-center mt-1" style="gap: 8px">
             <MudText Typo="Typo.caption">
-                @OperationTexts.StockThere(Session.BranchName(other.BranchId), other.Available, product.BaseUnitName, byTransfer: !leads && mayTransfer && Session.Branches.Any(b => b.BranchId == other.BranchId))
+                @OperationTexts.StockThere(Session.BranchName(other.BranchId), other.Available, product.BaseUnitName, byTransfer: !leads && mayTransfer && Session.Branches.Any(b => b.BranchId == other.BranchId))@(some > 0 ? $"; eksik {SearchNames.Number(missing ?? 0)} {product.BaseUnitName} oradan istenir" : null)
             </MudText>
-            @if (leads)
+            @if (leads && OtherRows)
             {
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Warehouse"
-                           Href="@OrderScreen.FetchAddress(other.BranchId, product.ProductId, Line.BaseQuantity, CustomerId)">@OrderScreen.Fetch</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Warehouse" OnClick="() => AskAndLeaveAsync(address)">@OrderScreen.Fetch</MudButton>
+            }
+            else if (leads)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Warehouse" Href="@address">@OrderScreen.Fetch</MudButton>
             }
         </div>
     }
@@ -49,11 +58,23 @@
     [Parameter]
     public Guid? CustomerId { get; set; }
 
+    /// <summary>Another row of the form has a product: it would go with the form, so the button asks first.</summary>
+    [Parameter]
+    public bool OtherRows { get; set; }
+
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private bool mayAsk;
     private bool mayTransfer;
+
+    private async Task AskAndLeaveAsync(string address)
+    {
+        if (await Dialogs.ShowMessageBoxAsync(OrderScreen.Fetch, "Formdaki öbür satırlar silinir. Devam edilsin mi?", yesText: "Devam et", cancelText: "Vazgeç") == true)
+        {
+            Navigation.NavigateTo(address);
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {

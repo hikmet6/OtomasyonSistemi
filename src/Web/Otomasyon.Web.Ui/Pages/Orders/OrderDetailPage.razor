@@ -524,7 +524,7 @@
 
     /// <summary>
     /// "Teslim al ve teslim et" (T2-08, K12) for the vehicle the user chose. Goods taken over and not given to the customer are
-    /// told of here too, however the window was closed: they wait in the order's Gidecekler.
+    /// told of here too, however the window was closed, in the window's words: it knows whether the delivery was refused or lost.
     /// </summary>
     private async Task TakeAndGiveAsync(OrderFetch fetch)
     {
@@ -548,10 +548,10 @@
             return;
         }
 
-        TransferOperationResult? taken = null;
+        var outcome = new TakeOverAndDeliverDialog.HandOver();
         var dialog = await Dialogs.ShowAsync<TakeOverAndDeliverDialog>($"{OrderScreen.TakeAndGive} · {fetch.Code}", new DialogParameters<TakeOverAndDeliverDialog>
         {
-            { d => d.Transfer, read.Value! }, { d => d.Order, shown }, { d => d.OnTaken, written => taken = written },
+            { d => d.Transfer, read.Value! }, { d => d.Order, shown }, { d => d.Outcome, outcome },
         }, options);
         var done = (await dialog.Result)?.Data as TransferStepDone;
         if (Left(asked))
@@ -562,20 +562,24 @@
         if (done?.Delivered is { } given)
         {
             (detail, delivered) = (given.Order, given.Operation);
+            if (outcome.GiveAndKeep is { } apart)
+            {
+                // The user has all of it in hand and gives the customer a part: the message stays until it was read.
+                Snackbar.Add(apart, Severity.Success, message => message.RequireInteraction = true);
+                return;
+            }
+
             Snackbar.Add(given.Replayed ? "Teslim alındı ve teslim edildi (bu işlem daha önce kaydedilmişti)." : "Teslim alındı ve teslim edildi.", Severity.Success);
             return;
         }
 
-        await LoadAsync();
-        if (taken is not null)
+        if (outcome.Undelivered is { } said)
         {
-            // Of a lost answer the order read just now says whether the goods were given.
-            var gone = taken.ForOrder.Count > 0 && detail is { } now && taken.ForOrder.All(g => GivenOf(now, g.ProductId) >= GivenOf(shown, g.ProductId) + g.Quantity);
-            Snackbar.Add(gone ? "Mal teslim alındı ve teslim edilmiş." : OrderScreen.TakenOver(taken), gone ? Severity.Success : Severity.Warning);
+            Snackbar.Add(said, Severity.Warning);
         }
-    }
 
-    private static decimal GivenOf(OrderDetail order, Guid productId) => order.Lines.Where(l => l.ProductId == productId).Sum(l => l.Delivered);
+        await LoadAsync();
+    }
 
     private Task ReturnAsync() => ShowAsync<ReturnOrderDialog>(ReturnTitle, "Rafa geri alındı");
 

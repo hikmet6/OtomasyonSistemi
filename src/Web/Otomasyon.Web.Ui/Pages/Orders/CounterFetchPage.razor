@@ -82,7 +82,7 @@
             @if (lines.Count > 1 && !Held)
             {
                 <MudItem xs="12" Class="d-flex justify-end">
-                    <MudButton Variant="Variant.Text" Color="Color.Error" Class="touch-target" StartIcon="@Icons.Material.Filled.Delete" OnClick="() => lines.Remove(line)">Satırı sil</MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Error" Class="touch-target" StartIcon="@Icons.Material.Filled.Delete" OnClick="() => RemoveLine(line)">Satırı sil</MudButton>
                 </MudItem>
             }
         </MudGrid>
@@ -94,11 +94,14 @@
     <MudButton Variant="Variant.Outlined" Class="touch-target mb-2" StartIcon="@Icons.Material.Filled.Add" OnClick="() => lines.Add(new OperationLineModel())"
                Disabled="@(lines.Count >= OrderLimits.MaxLines)">Satır ekle</MudButton>
 }
-@if (lostSaid)
-{
-    <LostTransferNotice Text="@OrderScreen.LostCounterFetch" Href="/siparisler" LinkText="@OrderScreen.Title" />
-}
-<TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" RowOf="line => line < sent.Count ? lines.IndexOf(sent[line]) : line" />
+@* Always there, so that a screen reader hears what comes into it. *@
+<div role="status">
+    @if (lostSaid)
+    {
+        <LostTransferNotice Text="@OrderScreen.LostCounterFetch" Role="@null" Href="/siparisler" LinkText="@OrderScreen.Title" />
+    }
+    <TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" RowOf="line => line < sent.Count ? lines.IndexOf(sent[line]) : line" />
+</div>
 <div class="count-bar">
     @if (Lost)
     {
@@ -167,6 +170,12 @@
 
     public void Dispose()
     {
+        if (Lost && !disposed)
+        {
+            // Left with the lost answer on the screen: the order may be there.
+            Snackbar.Add(OrderScreen.LostCounterFetch, Severity.Warning);
+        }
+
         disposed = true;
         live?.Dispose();
     }
@@ -215,7 +224,10 @@
         SuggestSender();
     }
 
-    /// <summary>The only one that has the goods is where they come from, until somebody says otherwise.</summary>
+    /// <summary>
+    /// Where the goods come from, until somebody says otherwise: the only one that has some of every row, else the only one that has
+    /// some of any; of several, or with nothing anywhere, the user chooses.
+    /// </summary>
     private void SuggestSender()
     {
         if (senderNamed)
@@ -223,8 +235,16 @@
             return;
         }
 
-        var having = senders.Where(b => lines.Any(l => FreeAt(l, b.BranchId) > 0)).ToList();
-        senderId = having is [var only] ? only.BranchId : senders is [var single] ? single.BranchId : null;
+        var chosen = lines.Where(l => l.Product is not null).ToList();
+        var all = senders.Where(b => chosen.Count > 0 && chosen.All(l => FreeAt(l, b.BranchId) > 0)).ToList();
+        var any = senders.Where(b => chosen.Any(l => FreeAt(l, b.BranchId) > 0)).ToList();
+        senderId = all is [var whole] ? whole.BranchId : any is [var only] ? only.BranchId : null;
+    }
+
+    private void RemoveLine(OperationLineModel line)
+    {
+        lines.Remove(line);
+        SuggestSender();
     }
 
     private void ChooseSender(Guid? value) => (senderId, senderNamed, failure) = (value, value is not null, null);
@@ -238,17 +258,20 @@
     private static decimal? FreeAt(OperationLineModel line, Guid branch) =>
         line.Levels is { } levels ? levels.Branches.FirstOrDefault(b => b.BranchId == branch)?.Available ?? 0m : null;
 
-    /// <summary>What the sender has for sale of the product; without a sender, who has any.</summary>
+    /// <summary>What the sender has for sale, by its name: it may be a shop too.</summary>
+    private string AtSender(Guid sender) => $"{senders.First(b => b.BranchId == sender).Name} lokasyonunda satılabilir";
+
+    /// <summary>What the sender has for sale of the product; without a sender, who has any. Nothing while the form is held: its own request may have taken the goods.</summary>
     private string? There(OperationLineModel line)
     {
-        if (line.Product is not { } product || line.Levels is null)
+        if (Held || line.Product is not { } product || line.Levels is null)
         {
             return null;
         }
 
         if (senderId is { } sender)
         {
-            return $"Depoda satılabilir: {SearchNames.Number(FreeAt(line, sender) ?? 0m)} {product.BaseUnitName}";
+            return $"{AtSender(sender)}: {SearchNames.Number(FreeAt(line, sender) ?? 0m)} {product.BaseUnitName}";
         }
 
         var having = senders.Select(b => (b.Name, Free: FreeAt(line, b.BranchId) ?? 0m)).Where(b => b.Free > 0).ToList();
@@ -259,13 +282,13 @@
     /// <summary>More than the sender has for sale, all rows of the product together. A guide only: the server decides.</summary>
     private string? TooMuch(OperationLineModel line)
     {
-        if (senderId is not { } sender || line.Product is not { } product || line.BaseQuantity is not > 0 || FreeAt(line, sender) is not { } free)
+        if (Held || senderId is not { } sender || line.Product is not { } product || line.BaseQuantity is not > 0 || FreeAt(line, sender) is not { } free)
         {
             return null;
         }
 
         return lines.Where(l => l.Product?.ProductId == product.ProductId).Sum(l => l.BaseQuantity ?? 0m) > free
-            ? $"Depoda satılabilir {SearchNames.Number(free)} {product.BaseUnitName} var; fazlası istenmez."
+            ? $"{AtSender(sender)} {SearchNames.Number(free)} {product.BaseUnitName} var; fazlası istenmez."
             : null;
     }
 
@@ -282,6 +305,7 @@
         (line.Product, line.UnitId, line.Levels) = (form, null, null);
         if (form is null)
         {
+            SuggestSender();
             return;
         }
 
@@ -358,6 +382,7 @@
 
         if (result.Succeeded)
         {
+            kept = null;
             var order = result.Value!.Order;
             var fetch = order.Fetches.FirstOrDefault(f => f.TransferId == result.Value.TransferId);
             Snackbar.Add($"{order.Header.Code} açıldı; mal {fetch?.SourceBranchCode} lokasyonundan istendi: {fetch?.Code}.", Severity.Success);
