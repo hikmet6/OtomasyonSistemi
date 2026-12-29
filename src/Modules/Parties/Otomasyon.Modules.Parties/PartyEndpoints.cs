@@ -36,6 +36,7 @@ internal static class PartyEndpoints
         var parties = api.MapGroup("/parties");
         parties.MapGet("/", SearchAsync).RequireAuthorization(PermissionPolicy.For(PartiesPermissions.PartiesView));
         parties.MapGet("/{id:guid}", GetAsync).RequireAuthorization(PermissionPolicy.For(PartiesPermissions.PartiesView));
+        parties.MapGet("/retail", GetRetailAsync).RequireAuthorization(PermissionPolicy.For(PartiesPermissions.PartiesView));
 
         var manage = parties.MapGroup("").RequireAuthorization(PermissionPolicy.For(PartiesPermissions.PartiesManage));
         manage.MapPost("/", CreateAsync);
@@ -126,6 +127,14 @@ internal static class PartyEndpoints
         return Results.Ok(await CanSeeDetailsAsync(user, authorization)
             ? card
             : card with { TaxNumber = null, TaxOffice = null, Phone = null, Email = null, Address = null });
+    }
+
+    /// <summary>"Perakende" for one touch (T2-08); not found once the owner made it passive or took "Müşteri" off it.</summary>
+    private static async Task<IResult> GetRetailAsync(ICompanyDirectory company, PartiesDbContext db, CancellationToken cancellationToken)
+    {
+        var id = RetailParty.IdFor(await company.GetCompanyIdAsync(cancellationToken));
+        var found = await ListItems(db.Parties.AsNoTracking().Where(p => p.Id == id && p.IsActive && p.IsCustomer), showDetails: false, cancellationToken);
+        return found is [var card] ? Results.Ok(card) : Results.NotFound();
     }
 
     /// <summary>

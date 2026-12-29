@@ -26,6 +26,7 @@ public static class PartiesModule
 
         services.AddScoped<IPartyDirectory, PartyDirectory>();
         services.AddScoped<PartyWriter>();
+        services.AddScoped<RetailParty>();
         services.AddScoped<IImportTemplate, PartyImportTemplate>();
         services.AddScoped<IExportSource, PartyExportSource>();
 
@@ -57,7 +58,10 @@ public static class PartiesModule
         return api;
     }
 
-    /// <summary>Applies the module's migrations, then gives the search key to party cards saved before it existed.</summary>
+    /// <summary>
+    /// Applies the module's migrations, gives the search key to party cards saved before it existed, and opens "Perakende" where
+    /// it is missing; the company must be there before.
+    /// </summary>
     public static async Task InitializePartiesModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
@@ -66,5 +70,6 @@ public static class PartiesModule
 
         var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(PartiesModule));
         await SearchKeyBackfill.FoldAsync<Party>(db, nameof(Party.Title), nameof(Party.TitleSearchKey), logger, cancellationToken);
+        await scope.ServiceProvider.GetRequiredService<RetailParty>().EnsureAsync(cancellationToken);
     }
 }

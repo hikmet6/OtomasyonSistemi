@@ -15,10 +15,10 @@ internal sealed record PartyProblem(string Field, string Message);
 /// </summary>
 internal sealed class PartyWriter(PartiesDbContext db, ICompanyDirectory company)
 {
-    /// <summary>Opens a card; the code comes from the sequence. Saves at once unless <paramref name="save"/> is false.</summary>
-    public async Task<(Party? Party, PartyProblem? Problem)> CreateAsync(SavePartyRequest request, bool save, CancellationToken cancellationToken)
+    /// <summary>Opens a card; the code comes from the sequence. Saves at once unless <paramref name="save"/> is false. Only "Perakende" brings its own <paramref name="id"/>.</summary>
+    public async Task<(Party? Party, PartyProblem? Problem)> CreateAsync(SavePartyRequest request, bool save, CancellationToken cancellationToken, Guid? id = null)
     {
-        var party = new Party { Id = Guid.CreateVersion7() };
+        var party = new Party { Id = id ?? Guid.CreateVersion7() };
         if (Apply(request, party) is { } problem)
         {
             return (null, problem);

@@ -97,6 +97,12 @@ public interface IPartyDirectory
 
     /// <summary>The parties with these codes (upper-cased with the invariant culture), keyed by code; an unknown code is left out (issue 13: a supplier written by code in Excel).</summary>
     Task<IReadOnlyDictionary<string, PartyReference>> FindByCodesAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// "Perakende" (T2-08): the card for a customer who gives no name, opened with the installation. The owner may rename it or
+    /// make it passive; it is found by its id, and the caller looks at whether it may be used.
+    /// </summary>
+    Task<PartyReference?> FindRetailAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>The role filter of the party search (<c>GET /api/parties?role=customer|supplier</c>).</summary>

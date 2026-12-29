@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Modules.Parties.Persistence;
 
 namespace Otomasyon.Modules.Parties;
 
-internal sealed class PartyDirectory(PartiesDbContext db) : IPartyDirectory
+internal sealed class PartyDirectory(PartiesDbContext db, ICompanyDirectory company) : IPartyDirectory
 {
     private const int Chunk = 1000;
 
@@ -13,6 +14,9 @@ internal sealed class PartyDirectory(PartiesDbContext db) : IPartyDirectory
             .Where(p => p.Id == id)
             .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive, p.IsCustomer))
             .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<PartyReference?> FindRetailAsync(CancellationToken cancellationToken = default) =>
+        await FindAsync(RetailParty.IdFor(await company.GetCompanyIdAsync(cancellationToken)), cancellationToken);
 
     public async Task<IReadOnlyDictionary<Guid, PartyReference>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
     {

@@ -53,14 +53,15 @@ public sealed class PartyTests(OtomasyonApiFactory factory) : IClassFixture<Otom
     }
 
     [Fact]
-    public async Task The_first_party_of_a_new_installation_is_C_000001()
+    public async Task The_first_party_of_a_new_installation_follows_Perakende()
     {
         await using var fresh = new OtomasyonApiFactory();
         using var admin = await fresh.SignedInAsAdministratorAsync();
 
         var party = await CreateAsync(admin, new("İlk Cari", PartyKind.Individual));
 
-        Assert.Equal("C-000001", party.Code);
+        // C-000001 is the card opened with the installation (T2-08, K11).
+        Assert.Equal("C-000002", party.Code);
     }
 
     [Fact]
@@ -318,7 +319,7 @@ public sealed class PartyTests(OtomasyonApiFactory factory) : IClassFixture<Otom
                 "INSERT INTO parties.Parties (Id, CompanyId, Code, Title, TitleSearchKey, Kind, IsCustomer, IsSupplier, IsActive, CreatedAt) " +
                 "SELECT NEWID(), (SELECT TOP 1 Id FROM org.Companies), 'C-' + RIGHT('00000' + CAST(n AS varchar(10)), 6), " +
                 "'Cari ' + CAST(n AS varchar(10)) + ' Rulman Dagitim', 'CARI ' + CAST(n AS varchar(10)) + ' RULMAN DAGITIM', 1, 1, 0, 1, SYSDATETIMEOFFSET() " +
-                "FROM (SELECT TOP 5000 ROW_NUMBER() OVER (ORDER BY a.object_id) AS n FROM sys.all_objects a CROSS JOIN sys.all_objects b) t";
+                "FROM (SELECT TOP 5000 1 + ROW_NUMBER() OVER (ORDER BY a.object_id) AS n FROM sys.all_objects a CROSS JOIN sys.all_objects b) t";
             await insert.ExecuteNonQueryAsync(Ct);
         }
 
