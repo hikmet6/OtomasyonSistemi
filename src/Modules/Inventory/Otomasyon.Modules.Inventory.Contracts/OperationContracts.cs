@@ -177,11 +177,29 @@ public sealed record DeliverOrderRequest(string? IdempotencyKey, IReadOnlyList<D
     public string? ReceivedBy { get; init; }
 }
 
-/// <summary>How much of a product goes back to a shelf (base units); <see cref="ToBinId"/> empty means the suggested shelf.</summary>
-public sealed record ReturnLine(Guid ProductId, decimal Quantity, Guid? ToBinId = null);
+/// <summary>
+/// How much of a product goes back to a shelf (base units); <see cref="ToBinId"/> empty means the suggested shelf. The batch and
+/// condition the goods have in the document's areas may be named (T2-09, K5); empty, the pick order chooses.
+/// </summary>
+public sealed record ReturnLine(Guid ProductId, decimal Quantity, Guid? ToBinId = null)
+{
+    public Guid? FromBatchId { get; init; }
+
+    public Guid? FromConditionId { get; init; }
+
+    /// <summary>The condition the goods came back in, when it is another one ("Kutulu" picked, "Açık" back); empty keeps it.</summary>
+    public Guid? ToConditionId { get; init; }
+}
 
 /// <summary>Takes goods in Gidecekler and Ayrılanlar back to shelves (they are allocated to an order again): <see cref="Lines"/> null takes back everything left, to the suggested shelves.</summary>
-public sealed record ReturnOrderRequest(string? IdempotencyKey, IReadOnlyList<ReturnLine>? Lines = null, string? Note = null);
+public sealed record ReturnOrderRequest(string? IdempotencyKey, IReadOnlyList<ReturnLine>? Lines = null, string? Note = null)
+{
+    /// <summary>
+    /// "Rafa Geri Al" sends it: only goods the order does not want any more go back (T2-09, K5). When it wants more again by the
+    /// time the goods are written, the form is refused (409) and the list is read anew.
+    /// </summary>
+    public bool OnlyUnwanted { get; init; }
+}
 
 /// <summary>Moves a reservation's last day forward (never back).</summary>
 public sealed record ExtendOrderRequest(DateOnly ExpiresAt, string? Note = null);

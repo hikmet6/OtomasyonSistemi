@@ -150,7 +150,7 @@ internal static class OperationRules
         new(StockOperation.Deliver, MovementKind.Deliver, InventoryPermissions.ReservationsDeliver,
             FieldRule.Required, FieldRule.Forbidden, FieldRule.Forbidden, null, FieldRule.Optional, SourceRule.Reserved, TargetRule.None, FieldRule.Forbidden, false),
         new(StockOperation.Unreserve, MovementKind.Unreserve, InventoryPermissions.ReservationsCancel,
-            FieldRule.Forbidden, FieldRule.Forbidden, FieldRule.Forbidden, null, FieldRule.Forbidden, SourceRule.Reserved, TargetRule.Bin, FieldRule.Forbidden, false),
+            FieldRule.Forbidden, FieldRule.Forbidden, FieldRule.Forbidden, null, FieldRule.Forbidden, SourceRule.Reserved, TargetRule.Bin, FieldRule.Optional, false),
     ];
 
     public static OperationSpec For(StockOperation operation) => All.Single(s => s.Operation == operation);

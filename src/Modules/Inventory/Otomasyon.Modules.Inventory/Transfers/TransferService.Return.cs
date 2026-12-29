@@ -10,7 +10,7 @@ internal sealed partial class TransferService
 {
     /// <summary>
     /// Rafa geri al (K11): goods of a transfer still being prepared go from Gidecekler back to the shelf named, or to Gelenler
-    /// (an Unreserve under the transfer; batch and condition stay). They are wanted again: the open pick list closes with the
+    /// (an Unreserve under the transfer; the batch stays, and the condition unless the line names the one the goods came back in, T2-09). They are wanted again: the open pick list closes with the
     /// movement, and a new one plans what is left. The same form sent again is answered from the movement it wrote, whatever the transfer's state is by then.
     /// </summary>
     public Task<TransferOutcome> ReturnAsync(Guid id, ReturnTransferRequest request, CancellationToken cancellationToken) =>
@@ -37,7 +37,8 @@ internal sealed partial class TransferService
 
         var form = new StockOperationRequest(
             request.IdempotencyKey,
-            [.. request.Lines!.Select(l => new OperationLine(l.ProductId, l.Quantity, ToBinId: l.ToBinId))],
+            [.. request.Lines!.Select(l => new OperationLine(
+                l.ProductId, l.Quantity, ToBinId: l.ToBinId, FromBatchId: l.FromBatchId, FromConditionId: l.FromConditionId, ToConditionId: l.ToConditionId))],
             transfer!.SourceBranchId,
             Note: request.Note);
         var prepared = await operations.PrepareAsync(

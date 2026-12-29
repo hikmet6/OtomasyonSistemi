@@ -285,5 +285,9 @@ public sealed class OperationRulesTests
         Assert.Equal("lines[0].toBinId", OperationRules.Check(unreserve, back with { Lines = [back.Lines[0] with { ToBinId = null }] })?.Field);
         Assert.Equal("lines[0].unitPrice", OperationRules.Check(unreserve, back with { Lines = [back.Lines[0] with { UnitPrice = 1 }] })?.Field);
         Assert.Equal("partyId", OperationRules.Check(unreserve, back with { PartyId = Party })?.Field);
+
+        // T2-09, S21: goods may come back in another condition than they were picked in; a delivery names none.
+        Assert.Null(OperationRules.Check(unreserve, back with { Lines = [back.Lines[0] with { FromBatchId = Bin, FromConditionId = Bin, ToConditionId = Party }] }));
+        Assert.Equal("lines[0].toConditionId", OperationRules.Check(deliver, delivery with { Lines = [delivery.Lines[0] with { ToConditionId = Party }] })?.Field);
     }
 }

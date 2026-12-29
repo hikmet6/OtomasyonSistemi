@@ -105,7 +105,7 @@ internal static class StorageConditionRules
         return Active(requested.Value, conditions);
     }
 
-    /// <summary>Goods back from Hasarlı keep their condition, or take a new one the category allows.</summary>
+    /// <summary>Goods back from Hasarlı, or from the areas of a document (T2-09, S21), keep their condition, or take a new one the category allows.</summary>
     public static ConditionChoice ForRestore(bool tracks, Guid source, Guid? requested, IReadOnlyList<StorageConditionInfo> conditions)
     {
         if (requested is null || requested == source)

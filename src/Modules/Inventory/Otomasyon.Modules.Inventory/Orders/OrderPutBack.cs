@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Orders;
 
@@ -41,5 +43,27 @@ internal static class OrderPutBack
             return new HeldGoods(g.Value.Held, g.Value.InOutgoing, order.Type == CustomerOrderType.Reservation ? 0m
                 : OrderRules.PutBack(quantities.GetValueOrDefault(g.Key), g.Value.Delivered, g.Value.Held, order.CancelledAt is not null));
         });
+    }
+
+    /// <summary>
+    /// Refuses a return from the list of goods the order wants again (K5), inside the posting, under the order's lock. The balances
+    /// are written by then: what the order holds no longer counts the goods that go back. A reservation wants all it holds.
+    /// </summary>
+    public static async Task<PostingFailure?> CheckAsync(
+        InventoryDbContext db, Guid orderId, IEnumerable<(Guid ProductId, decimal Quantity)> returned, CancellationToken cancellationToken)
+    {
+        var changed = new PostingFailure(PostingFailureCode.Conflict, CustomerOrderService.PutBackChangedMessage);
+        if (await AllocationStore.LockOrderAsync(db, orderId, cancellationToken) is not { Type: CustomerOrderType.Order } order)
+        {
+            return changed;
+        }
+
+        var goods = await OrderGoods.ReadAsync(db, orderId, cancellationToken);
+        var rows = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == orderId).ToDictionaryAsync(l => l.ProductId, l => l.Quantity, cancellationToken);
+        return returned.GroupBy(l => l.ProductId, l => l.Quantity).Any(g =>
+        {
+            var (there, back) = (goods.GetValueOrDefault(g.Key), g.Sum());
+            return back > OrderRules.PutBack(rows.GetValueOrDefault(g.Key), there.Delivered, there.Held + back, order.CancelledAt is not null);
+        }) ? changed : null;
     }
 }

@@ -128,7 +128,7 @@ internal sealed partial class StockPosting
                     var choice = kind switch
                     {
                         MovementKind.ConditionChange => StorageConditionRules.ForChange(line.Product.TracksStorageCondition, c.ConditionId, target.ConditionId, context.Conditions),
-                        MovementKind.RestoreFromDamaged => StorageConditionRules.ForRestore(line.Product.TracksStorageCondition, c.ConditionId, target.ConditionId, context.Conditions),
+                        MovementKind.RestoreFromDamaged or MovementKind.Unreserve => StorageConditionRules.ForRestore(line.Product.TracksStorageCondition, c.ConditionId, target.ConditionId, context.Conditions),
                         _ => StorageConditionRules.ForMove(c.ConditionId, target.ConditionId),
                     };
                     if (choice.Problem is { } problem)

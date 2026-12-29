@@ -16,12 +16,17 @@ internal sealed partial class CustomerOrderService
 
     public const string NothingHeldMessage = "Bu siparişin Ayrılanlar'da ya da Gidecekler'de malı yok.";
 
+    public const string PutBackChangedMessage = "Sipariş değişti; listeyi yenileyin.";
+
     public const string NothingToDeliverMessage = "Bu siparişte teslim edilecek mal yok; hazırdaki mal rafa geri alınacak.";
 
     public const string ShelfOnReservationMessage = "Ayırmada mal raftan verilmez; önce ürün ekleyin ya da belgeyi siparişe dönüştürün.";
 
     /// <summary>What a form of "all that is left" (no lines) adds to its body under its key, so it differs from one of named lines.</summary>
     private const string WholeRestFingerprint = "lines:rest";
+
+    /// <summary>What <see cref="ReturnOrderRequest.OnlyUnwanted"/> adds.</summary>
+    private const string OnlyUnwantedFingerprint = "only:unwanted";
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
@@ -125,9 +130,9 @@ internal sealed partial class CustomerOrderService
 
     /// <summary>
     /// İptal et ve rafa geri al: goods out of what the document holds in Gidecekler and Ayrılanlar (T2-04, K12) back to a shelf (an Unreserve under the
-    /// document; batch and condition stay). Each product goes to the shelf named, or to the suggested one (where it was
+    /// document; the batch stays, and the condition unless the line names the one the goods came back in, T2-09, K5). Each product goes to the shelf named, or to the suggested one (where it was
     /// last taken from, Gelenler when that shelf is gone or inactive); <see cref="ReturnOrderRequest.Lines"/> null
-    /// takes back all that is left.
+    /// takes back all that is left, <see cref="ReturnOrderRequest.OnlyUnwanted"/> no more than the order does not want any more.
     /// </summary>
     public Task<OrderOutcome> ReturnAsync(Guid id, ReturnOrderRequest request, CancellationToken cancellationToken) =>
         AnsweredOnceAsync(request.IdempotencyKey, () => TryReturnAsync(id, request, cancellationToken), cancellationToken);
@@ -157,7 +162,10 @@ internal sealed partial class CustomerOrderService
         }
 
         var form = new StockOperationRequest(request.IdempotencyKey, lines!, reservation!.BranchId, Note: request.Note);
-        return await PostAsync(reservation, StockOperation.Unreserve, form, request.Lines is null, replaying, cancellationToken);
+        return await PostAsync(
+            reservation, StockOperation.Unreserve, form, request.Lines is null, replaying, cancellationToken,
+            request.OnlyUnwanted ? (context, ct) => OrderPutBack.CheckAsync(context, id, lines!.Select(l => (l.ProductId, l.Quantity)), ct) : null,
+            request.OnlyUnwanted ? OnlyUnwantedFingerprint : null);
     }
 
     /// <summary>The lines of a return with their shelves: the one named, the one chosen before, or the suggested one.</summary>
@@ -179,7 +187,9 @@ internal sealed partial class CustomerOrderService
                 return (null, OperationProblem.Invalid($"lines[{i}].toBinId", NoReturnShelfMessage));
             }
 
-            lines.Add(new OperationLine(wanted[i].ProductId, wanted[i].Quantity, ToBinId: target));
+            lines.Add(new OperationLine(
+                wanted[i].ProductId, wanted[i].Quantity, ToBinId: target,
+                FromBatchId: wanted[i].FromBatchId, FromConditionId: wanted[i].FromConditionId, ToConditionId: wanted[i].ToConditionId));
         }
 
         return (lines, null);
@@ -293,7 +303,7 @@ internal sealed partial class CustomerOrderService
 
     private async Task<OrderOutcome> PostAsync(
         CustomerOrder order, StockOperation operation, StockOperationRequest form, bool wholeRest, bool replaying, CancellationToken cancellationToken,
-        Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>>? bound = null)
+        Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>>? bound = null, string? mark = null)
     {
         var prepared = await operations.PrepareAsync(
             OperationRules.For(operation), form, order.Document, cancellationToken, replaying, documentPrices: true);
@@ -302,16 +312,17 @@ internal sealed partial class CustomerOrderService
             return invalid;
         }
 
-        var posting = wholeRest
-            ? prepared.Value! with
+        var posting = prepared.Value! with
+        {
+            Request = prepared.Value!.Request with
             {
-                Request = prepared.Value!.Request with { Fingerprint = StockOperations.Fingerprint(WholeRestFingerprint, prepared.Value!.Request.Fingerprint) },
-            }
-            : prepared.Value!;
+                Fingerprint = StockOperations.Fingerprint(wholeRest ? WholeRestFingerprint : null, mark, prepared.Value!.Request.Fingerprint),
+            },
+        };
         if (bound is not null)
         {
-            // The order is locked and checked first; its slip is written only when the goods are the order's to take.
-            posting = posting with { Request = posting.Request with { NewDocument = posting.Request.NewDocument!.After(bound) } };
+            // The order is locked and checked first; the slip of a delivery is written only when the goods are the order's to take.
+            posting = posting with { Request = posting.Request with { NewDocument = posting.Request.NewDocument?.After(bound) ?? new PostingDocumentHeader(bound) } };
         }
 
         var outcome = await operations.PostAsync(posting, cancellationToken);

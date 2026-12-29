@@ -285,7 +285,16 @@ public sealed record AddSurplusRequest(string? IdempotencyKey, Guid? FromBinId =
 public sealed record RejectSurplusRequest(string? Reason);
 
 /// <summary>How much of a product (base units) goes back to which shelf or Gelenler of the sending location.</summary>
-public sealed record TransferReturnLine(Guid ProductId, decimal Quantity, Guid ToBinId);
+public sealed record TransferReturnLine(Guid ProductId, decimal Quantity, Guid ToBinId)
+{
+    /// <summary>The batch the goods have in Gidecekler; empty, the pick order chooses (T2-09, K5).</summary>
+    public Guid? FromBatchId { get; init; }
+
+    public Guid? FromConditionId { get; init; }
+
+    /// <summary>The condition the goods came back in, when it is another one; empty keeps it.</summary>
+    public Guid? ToConditionId { get; init; }
+}
 
 /// <summary>Rafa geri al (T2-06, K11): goods of a transfer that has not left go from Gidecekler back to a shelf.</summary>
 public sealed record ReturnTransferRequest(string? IdempotencyKey, IReadOnlyList<TransferReturnLine>? Lines, string? Note = null);
