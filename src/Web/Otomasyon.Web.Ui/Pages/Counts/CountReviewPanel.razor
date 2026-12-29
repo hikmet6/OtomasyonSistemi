@@ -58,9 +58,22 @@ else
             <MudTd DataLabel="Muhafaza">@context.ConditionName</MudTd>
             <MudTd DataLabel="Sayılan">@SearchNames.Number(context.Counted) @context.BaseUnitName</MudTd>
             <MudTd DataLabel="Sistem">@SearchNames.Number(context.System) @context.BaseUnitName</MudTd>
-            <MudTd DataLabel="Fark"><span class="@DifferenceClass(context.Difference)">@CountTexts.Difference(context.Difference)</span></MudTd>
+            <MudTd DataLabel="Fark">
+                <div class="cell-value">
+                    <span class="@DifferenceClass(context.Difference)">@CountTexts.Difference(context.Difference)</span>
+                    @if (context.Elsewhere.Count > 0)
+                    {
+                        <div class="mud-text-secondary">@CountElsewhereTexts.Places(context.Elsewhere)</div>
+                    }
+                </div>
+            </MudTd>
         </RowTemplate>
     </MudTable>
+
+    @if (review.Rows.Any(r => r.Elsewhere.Count > 0))
+    {
+        <MudText Typo="Typo.body2" Class="mb-2">@CountElsewhereTexts.Help</MudText>
+    }
 
     @if (Place != BinKind.Shelf)
     {

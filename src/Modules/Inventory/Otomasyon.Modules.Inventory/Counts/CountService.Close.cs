@@ -111,8 +111,10 @@ internal sealed partial class CountService
         var products = await catalog.FindManyAsync([.. system.Select(s => s.ProductId).Union(counted.Select(c => c.ProductId))], cancellationToken);
         var conditions = await db.StorageConditions.AsNoTracking().ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Priority }, cancellationToken);
         var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
-        var rows = CountDifference.Compute(
-                system, counted, p => products.GetValueOrDefault(p)?.InternalCode, c => conditions.GetValueOrDefault(c)?.Priority ?? 0)
+        var differences = CountDifference.Compute(
+            system, counted, p => products.GetValueOrDefault(p)?.InternalCode, c => conditions.GetValueOrDefault(c)?.Priority ?? 0);
+        var elsewhere = await ElsewhereAsync(count, [.. differences.Where(r => r.Difference > 0).Select(r => r.ProductId).Distinct()], cancellationToken);
+        var rows = differences
             .OrderBy(r => r.Differs ? 0 : 1)
             .Select(r =>
             {
@@ -128,7 +130,10 @@ internal sealed partial class CountService
                     units.GetValueOrDefault(unit, string.Empty),
                     r.System,
                     r.Counted,
-                    r.Difference);
+                    r.Difference)
+                {
+                    Elsewhere = r.Difference > 0 ? [.. elsewhere[r.ProductId]] : [],
+                };
             })
             .ToList();
         var entries = await EntriesSinceStartAsync(count, isArea ? count.SubmittedAt : null, cancellationToken);

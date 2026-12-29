@@ -105,7 +105,14 @@ public sealed record CountReviewRow(
     string BaseUnitName,
     decimal System,
     decimal Counted,
-    decimal Difference);
+    decimal Difference)
+{
+    /// <summary>Of a surplus: where else the location has the product (T2-10, K13), in any storage condition; the goods may only lie on the wrong shelf.</summary>
+    public IReadOnlyList<CountElsewhere> Elsewhere { get; init; } = [];
+}
+
+/// <summary>Goods of no document the system has in another place of the counted one's location, in base units.</summary>
+public sealed record CountElsewhere(string BinCode, decimal Quantity);
 
 /// <summary>
 /// Goods that came into the shelf after the count started (only possible while the count lock lets entries in, a
