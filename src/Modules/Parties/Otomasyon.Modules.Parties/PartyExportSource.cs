@@ -31,7 +31,7 @@ internal sealed class PartyExportSource(PartiesDbContext db) : IExportSource
     public async Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken)
     {
         var personal = await PartyImportTemplate.SeesPersonalAsync(context.Permissions, cancellationToken);
-        return [.. new PartyImportTemplate(db, null!).Columns
+        return [.. new PartyImportTemplate(db, null!, null!).Columns
             .Select(c => new ExportColumn(c, !personal && Personal.Contains(c.Header) ? PartiesPermissions.PartiesDetails : null))];
     }
 

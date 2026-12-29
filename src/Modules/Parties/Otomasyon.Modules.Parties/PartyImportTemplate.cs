@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Modules.Parties.Persistence;
 using Otomasyon.SharedKernel;
@@ -21,8 +22,12 @@ namespace Otomasyon.Modules.Parties;
 /// A shared tax number is a warning, not an error: one firm may keep several cards (branch or delivery cards) under one
 /// number, and the Cariler screen allows it too (issue 04, the owner's ruling).
 /// </para>
+/// <para>
+/// The code of "Perakende" with another title is an error in both modes (T2-08): in a file of another installation that code is a
+/// customer of its own, who would become the one who gives no name. The card is renamed on its own page.
+/// </para>
 /// </summary>
-internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter writer) : IImportTemplate
+internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter writer, ICompanyDirectory company) : IImportTemplate
 {
     public const string CodeColumn = "Kod";
     public const string TitleColumn = "Unvan";
@@ -181,6 +186,12 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
             {
                 return (ImportOutcome.Invalid(CodeColumn,
                     $"Cari bulunamadı: '{row[CodeColumn]}'. Yeni cari için Kod sütununu boş bırakın; kodu sistem verir."), null, null);
+            }
+
+            if (party.Id == others.RetailId && row.Has(TitleColumn) && SearchText.Fold(row[TitleColumn]) != SearchText.Fold(party.Title))
+            {
+                return (ImportOutcome.Invalid(CodeColumn,
+                    $"'{party.Code}' bu kurulumda {RetailParty.Title} carisinin kodu. Bu satır başka bir cari ise Kod sütununu boş bırakın."), null, party);
             }
 
             if (!context.Updates)
@@ -355,10 +366,10 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
             titles.TryAdd(SearchText.Fold(party.Title), party.Code);
         }
 
-        return new Others(taxNumbers, titles);
+        return new Others(taxNumbers, titles, RetailParty.IdFor(await company.GetCompanyIdAsync(cancellationToken)));
     }
 
-    private sealed record Others(Dictionary<string, List<(Guid Id, string Code)>> TaxNumbers, Dictionary<string, string> Titles);
+    private sealed record Others(Dictionary<string, List<(Guid Id, string Code)>> TaxNumbers, Dictionary<string, string> Titles, Guid RetailId);
 
     private static string ColumnOf(string field) => field switch
     {

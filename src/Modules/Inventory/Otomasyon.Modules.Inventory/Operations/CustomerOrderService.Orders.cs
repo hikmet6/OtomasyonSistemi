@@ -155,8 +155,9 @@ internal sealed partial class CustomerOrderService
                 return null;
             },
             cancellationToken);
+        // Once written, a caller who hangs up stops nothing: the sender's list is opened and the live signals of the answer go out.
         return refused is null
-            ? await FetchedAsync(await AnsweredAsync(id, null, created: true, cancellationToken))
+            ? await FetchedAsync(await AnsweredAsync(id, null, created: true, CancellationToken.None))
             : await ReplayAsync(companyId, request.IdempotencyKey!, id, hash, cancellationToken) is { } winner ? await FetchedAsync(winner)
             : refused;
 

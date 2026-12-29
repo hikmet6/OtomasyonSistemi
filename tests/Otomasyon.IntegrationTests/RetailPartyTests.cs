@@ -95,6 +95,40 @@ public sealed class RetailPartyTests(OtomasyonApiFactory factory) : IClassFixtur
         }
     }
 
+    /// <summary>
+    /// A customer file of another installation gives this card's code to a customer of its own: refused, whatever the mode, before
+    /// that customer becomes the one who gives no name.
+    /// </summary>
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("&mode=update", false)]
+    [InlineData("", true)]
+    [InlineData("&mode=update", true)]
+    public async Task A_file_does_not_make_another_customer_of_it(string mode, bool renamed)
+    {
+        await using var fresh = new OtomasyonApiFactory();
+        using var admin = await fresh.SignedInAsAdministratorAsync();
+        var card = await RetailAsync(admin);
+        if (renamed)
+        {
+            await SaveAsync(admin, card.Id, new SavePartyRequest("Tezgah Müşterisi", PartyKind.Individual, IsCustomer: true));
+        }
+
+        string[] headers = ["Kod", "Unvan", "Telefon"];
+        var strange = await admin.TryAsync("cariler", ExcelTestData.Xlsx(headers, [card.Code, renamed ? "Perakende" : "Yılmaz Makine", ""], ["", "Demir Makine", ""]), mode);
+
+        Assert.Equal((1, 1), (strange.Invalid, strange.Created));
+        var issue = Assert.Single(strange.Issues);
+        Assert.Equal(("Kod", $"'{card.Code}' bu kurulumda Perakende carisinin kodu. Bu satır başka bir cari ise Kod sütununu boş bırakın."), (issue.Column, issue.Message));
+
+        // Under its own title, written as titles are compared, the row is the card's; so is one that names no title.
+        foreach (var title in new[] { renamed ? "TEZGAH MÜŞTERİSİ" : "PERAKENDE", "" })
+        {
+            var own = await admin.TryAsync("cariler", ExcelTestData.Xlsx(headers, [card.Code, title, "0216 555 00 00"]), mode);
+            Assert.Equal((0, mode.Length > 0 ? 1 : 0, mode.Length > 0 ? 0 : 1), (own.Invalid, own.Updated, own.Unchanged));
+        }
+    }
+
     [Fact]
     public async Task Seeing_it_needs_the_right_to_see_parties()
     {

@@ -114,6 +114,35 @@ public sealed class ReplenishmentTests(OtomasyonApiFactory factory) : IClassFixt
         Assert.Equal((0m, 0m, 0m), (row.OnTheWay, row.Requested, row.OnHand));
     }
 
+    /// <summary>
+    /// What another location still prepares for an order that was delivered without it: the depot is told to cancel it, so the shop
+    /// is short of it all the same. Once picked it comes, to Gelenler.
+    /// </summary>
+    [Fact]
+    public async Task Of_a_delivered_orders_goods_only_what_was_picked_comes()
+    {
+        var (order, route, product, _) = await (await TransferRoute.CreateAsync(factory)).DeliveredWithAnotherAsync(picked: false, deliver: false);
+        await route.Source.SavedAgainAsync(product, active: true, new LocationLevel(route.Target.Branch.Id, 2, 5));
+
+        // The order holds all it wants and is open: the fourth still comes.
+        Assert.Equal((0m, 1m, 4m), await BothAsync());
+        await route.DeliveredAsync(order, product, 3);
+        Assert.Equal((0m, 0m, 5m), await BothAsync());
+        Assert.False((await route.OrderAsync(order)).Header.IsOpen);
+        await route.Source.PostedAsync(route.Picking(product, 1));
+        Assert.Equal((0m, 1m, 4m), await BothAsync());
+        await route.Source.Admin.DispatchedAsync(route.Document.Id);
+        Assert.Equal((1m, 0m, 4m), await BothAsync());
+
+        async Task<(decimal OnTheWay, decimal Requested, decimal Short)> BothAsync()
+        {
+            var row = (await route.Target.Admin.MinMaxAsync($"branchId={route.Target.Branch.Id}")).Items.Single(r => r.ProductId == product);
+            var suggested = (await route.SuggestionAsync(product))!;
+            Assert.Equal((suggested.OnTheWay, suggested.Requested, suggested.OnTheWay + suggested.Requested), (row.OnTheWay, row.Requested, row.OnHand));
+            return (row.OnTheWay, row.Requested, row.Max!.Value - row.OnHand);
+        }
+    }
+
     /// <summary>K8: what the order got or holds already is not wanted a second time, and its need is met first by what comes first.</summary>
     [Theory]
     [InlineData(true)]

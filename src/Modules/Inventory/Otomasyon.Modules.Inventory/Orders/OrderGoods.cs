@@ -23,8 +23,8 @@ internal readonly record struct ProductGoods(decimal Reserved, decimal Delivered
     public decimal Coming { get; init; }
 }
 
-/// <summary>Goods a transfer is to bring to its order, allocated at the sender or on their way.</summary>
-internal sealed record ComingGoods(Guid OrderId, Guid TransferId, Guid ProductId, decimal Quantity);
+/// <summary>Goods a transfer is to bring to its order, allocated at the sender and not picked yet (<paramref name="IsAllocated"/>) or on their way.</summary>
+internal sealed record ComingGoods(Guid OrderId, Guid TransferId, Guid ProductId, decimal Quantity, bool IsAllocated);
 
 /// <summary>Reads the goods of orders. The one place that tells delivered and held, for the screens, the engine and the order operations alike.</summary>
 internal static class OrderGoods
@@ -101,14 +101,14 @@ internal static class OrderGoods
             from t in bound
             join l in db.TransferLines on t.Id equals l.TransferId
             where l.AllocatedQuantity > 0
-            select new ComingGoods(t.OrderId!.Value, t.Id, l.ProductId, l.AllocatedQuantity))
+            select new ComingGoods(t.OrderId!.Value, t.Id, l.ProductId, l.AllocatedQuantity, true))
             .ToListAsync(cancellationToken);
         var moving = await (
             from t in bound
             join q in db.StockQuants on t.Id equals q.DocumentId
             where q.DocumentKind == DocumentKind.Transfer && q.Quantity > 0
             group q.Quantity by new { t.OrderId, t.Id, q.ProductId } into g
-            select new ComingGoods(g.Key.OrderId!.Value, g.Key.Id, g.Key.ProductId, g.Sum()))
+            select new ComingGoods(g.Key.OrderId!.Value, g.Key.Id, g.Key.ProductId, g.Sum(), false))
             .ToListAsync(cancellationToken);
         return [.. allocated, .. moving];
     }

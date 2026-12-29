@@ -148,7 +148,8 @@ internal sealed partial class ReplenishmentService(
 
     /// <summary>
     /// What transfers bound to orders bring beyond what the orders still need (K8): taken over, it goes to Gelenler. An order's
-    /// need is met first by what is on the way, which arrives first, so what is over is of what is still being prepared.
+    /// need is met first by what is on the way, which arrives first, so what is over is of what is still being prepared. Of a
+    /// delivered order what nobody picked does not come: the sender is told to cancel it.
     /// </summary>
     private async Task<Dictionary<(Guid ProductId, Guid BranchId), (decimal OnTheWay, decimal Requested)>> UnwantedAsync(
         IReadOnlyList<Guid> branchIds, CancellationToken cancellationToken)
@@ -161,7 +162,7 @@ internal sealed partial class ReplenishmentService(
             join o in db.CustomerOrders on t.OrderId equals (Guid?)o.Id
             // What is picked for a cancelled order goes back to a shelf at the sender: "Araç çıktı" refuses it (K7).
             where branchIds.Contains(t.TargetBranchId) && (t.Status == TransferStatus.OnTheWay || (t.Status == TransferStatus.Preparing && o.CancelledAt == null))
-            select new { t.Id, OrderId = o.Id, t.TargetBranchId, IsOnTheWay = t.Status == TransferStatus.OnTheWay, IsCancelled = o.CancelledAt != null })
+            select new { t.Id, OrderId = o.Id, t.TargetBranchId, IsOnTheWay = t.Status == TransferStatus.OnTheWay, IsCancelled = o.CancelledAt != null, IsClosed = o.ClosedAt != null })
             .ToDictionaryAsync(t => t.Id, cancellationToken);
         if (bound.Count == 0)
         {
@@ -173,7 +174,7 @@ internal sealed partial class ReplenishmentService(
         var wanted = await orderLines.AsNoTracking().Where(l => orderIds.Contains(l.OrderId))
             .ToDictionaryAsync(l => (l.OrderId, l.ProductId), l => l.Quantity, cancellationToken);
         var unwanted = new Dictionary<(Guid, Guid), (decimal OnTheWay, decimal Requested)>();
-        foreach (var product in (await OrderGoods.ComingAsync(db, orderIds, cancellationToken)).Where(c => bound.ContainsKey(c.TransferId)).GroupBy(c => (c.OrderId, c.ProductId)))
+        foreach (var product in (await OrderGoods.ComingAsync(db, orderIds, cancellationToken)).Where(c => bound.TryGetValue(c.TransferId, out var transfer) && !(c.IsAllocated && transfer.IsClosed)).GroupBy(c => (c.OrderId, c.ProductId)))
         {
             var there = goods.GetValueOrDefault(product.Key);
             var need = OrderRules.Takeable(wanted.GetValueOrDefault(product.Key), there.Delivered, there.Held, bound[product.First().TransferId].IsCancelled);
