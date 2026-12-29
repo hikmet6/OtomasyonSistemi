@@ -1130,7 +1130,7 @@ public sealed class TransferScreenTests
         await shop.ShowAsync<Otomasyon.Web.Ui.Pages.Putaway.NewPutawayPage>();
         await shop.Screen.TypeAsync("Listeye alınacak", "3");
         await shop.WindowOfAsync("Depoya gönder");
-        shop.Answer = new ApiResult { Errors = ["GELENLER rafında 1 var, 5 istendi."] };
+        shop.Answer = new ApiResult { Errors = ["Gelenler'de 1 var, 5 istendi."] };
         await shop.ConfirmAsync("Depoya gönder");
         shop.Incoming = [InIncoming(Bearing, 7), InIncoming(Grease, 1)];
         await shop.Screen.ClickAsync("Vazgeç");

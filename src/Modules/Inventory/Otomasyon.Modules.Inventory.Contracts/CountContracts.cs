@@ -133,7 +133,31 @@ public sealed record CountReview(
 {
     /// <summary>Goods of receipts that wait for a decision in Hasarlı (T2-10, K5): counted with the rest, but no shortage is written off them.</summary>
     public IReadOnlyList<CountHeldGoods> Held { get; init; } = [];
+
+    /// <summary>
+    /// Goods that came to the location but are not in its stock yet, of the products an area's count found too many of (T2-10):
+    /// they may have been counted. Empty for a shelf.
+    /// </summary>
+    public IReadOnlyList<CountUnbookedGoods> Unbooked { get; init; } = [];
+
+    /// <summary>
+    /// What moved through an area since its finish in the direction of a difference, the oldest first: goods that left of a
+    /// product counted short, goods that came of one counted over (T2-10). The difference may have been recorded with it. Empty for a shelf.
+    /// </summary>
+    public IReadOnlyList<CountMovedSince> MovedSinceFinish { get; init; } = [];
 }
+
+/// <summary>
+/// Goods of a receipt whose control is not finished, or of a transfer on the way to the location: what was counted of them, or
+/// what the document says when they were not. <see cref="Quantity"/> is in base units.
+/// </summary>
+public sealed record CountUnbookedGoods(
+    DocumentRef Document, string DocumentCode, Guid ProductId, string InternalCode, string Designation, decimal Quantity, string BaseUnitName);
+
+/// <summary>Goods of one movement that left the area (<see cref="CameIn"/> false) or came into it; <see cref="DocumentCode"/> is null for a movement without a document.</summary>
+public sealed record CountMovedSince(
+    Guid ProductId, string InternalCode, string Designation, MovementKind Kind, DocumentRef Document, string? DocumentCode, bool CameIn, decimal Quantity,
+    string BaseUnitName, DateTimeOffset At);
 
 /// <summary>Goods of one receipt lying in Hasarlı until its discrepancy is settled.</summary>
 public sealed record CountHeldGoods(

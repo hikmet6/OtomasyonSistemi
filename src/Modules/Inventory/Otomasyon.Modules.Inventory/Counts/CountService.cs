@@ -142,8 +142,13 @@ internal sealed partial class CountService(
 
         var holder = await db.CountSessions.AsNoTracking()
             .Where(c => c.Id == now.CountLockId || (c.BinId == bin.Id && (c.Status == CountStatus.Counting || c.Status == CountStatus.PendingApproval)))
-            .Select(c => c.Code).FirstOrDefaultAsync(cancellationToken);
-        return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.InCountMessage(holder ?? "başka bir", bin.Kind), "binId"), false);
+            .Select(c => new { c.Code, c.Status }).FirstOrDefaultAsync(cancellationToken);
+        return (null, new OperationProblem(
+            StatusCodes.Status409Conflict,
+            bin.Kind != BinKind.Shelf && holder?.Status == CountStatus.PendingApproval
+                ? CountRules.AwaitsApprovalMessage(holder.Code, bin.Kind)
+                : CountRules.InCountMessage(holder?.Code ?? "başka bir", bin.Kind),
+            "binId"), false);
     }
 
     /// <summary>The count this key opened, if any: the same shelf answers with it (200), another shelf is a key reused (409).</summary>

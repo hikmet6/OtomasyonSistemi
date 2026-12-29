@@ -169,10 +169,27 @@ public sealed class CountAreaApproveTests(OtomasyonApiFactory factory) : IClassF
 
         using var second = await world.Admin.StartCountAsync(world.Incoming());
 
-        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        // Gelenler is open, not being counted: the counter is told what the count waits for (review S-I-3).
+        var code = (await world.Admin.CountAsync(id)).Header.Code;
+        Assert.Equal((HttpStatusCode.Conflict, $"Gelenler için {code} onay bekliyor; önce onaylanmalı ya da iptal edilmeli."), await CountTestData.RefusedAsync(second));
         Assert.Null(await LockAsync(world));
         Assert.Equal(1, (await world.Admin.CountsAsync($"?state=pending&branchId={world.Branch.Id}")).Total);
         Assert.Equal(CountStatus.PendingApproval, (await world.Admin.CountAsync(id)).Header.Status);
+    }
+
+    /// <summary>A shelf is locked until its approval, so the refusal goes on naming the count that holds it.</summary>
+    [Fact]
+    public async Task A_shelf_with_a_count_waiting_for_approval_is_still_in_that_count()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = (await world.GreaseAsync()).Id;
+        var count = await world.Admin.StartedAsync(world.Bin("AA01").Id);
+        await world.Admin.CountedAsync(count.Header.Id, CountTestData.Pile(product, 1));
+        Assert.Equal(CountStatus.PendingApproval, (await world.Admin.SubmittedAsync(count.Header.Id)).Status);
+
+        using var second = await world.Admin.StartCountAsync(world.Bin("AA01").Id);
+
+        Assert.Equal((HttpStatusCode.Conflict, $"Bu raf {count.Header.Code} sayımında."), await CountTestData.RefusedAsync(second));
     }
 
     /// <summary>F-10: less is left than the difference takes; the count stays and goes back to the counter.</summary>
@@ -193,12 +210,7 @@ public sealed class CountAreaApproveTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(id, await LockAsync(world));
         Assert.Empty(await ResultsAsync(world, id));
         Assert.Equal("Gelenler sayımda; sayım bitene kadar Gelenler'den mal çıkamaz.", (await world.PostAsync(Sale(world, product, 1))).Failure!.Message);
-        var line = (await world.Admin.CountAsync(id)).Lines.Single();
-        using (var removed = await world.Admin.DeleteAsync($"/api/counts/{id}/lines/{line.LineId}", Ct))
-        {
-            Assert.True(removed.IsSuccessStatusCode);
-        }
-
+        Assert.Empty((await world.Admin.CountAsync(id)).Lines);
         await world.Admin.CountedAsync(id, CountTestData.Pile(product, 2));
         await world.Admin.SubmittedAsync(id);
         await world.Admin.ApprovedAsync(id, await ApprovalAsync(world, id));
@@ -233,11 +245,7 @@ public sealed class CountAreaApproveTests(OtomasyonApiFactory factory) : IClassF
         var id = await FinishedAsync(world, product, 7);
         var approval = await ApprovalAsync(world, id);
         await ReturnedAsync(world, id);
-        if (!sameResult)
-        {
-            await world.Admin.CountedAsync(id, CountTestData.Pile(product, 2));
-        }
-
+        await world.Admin.CountedAsync(id, CountTestData.Pile(product, sameResult ? 7 : 9));
         await world.Admin.SubmittedAsync(id);
 
         Assert.Equal((HttpStatusCode.Conflict, StampMessage), await ApprovalRefusedAsync(world, id, approval));
@@ -259,6 +267,38 @@ public sealed class CountAreaApproveTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(HttpStatusCode.BadRequest, another.StatusCode);
         Assert.Equal(id, await LockAsync(world));
         Assert.Equal(CountStatus.Counting, (await world.Admin.CountAsync(id)).Header.Status);
+    }
+
+    /// <summary>
+    /// Goods were sold while the count waited: the old lines would put them back into the stock. An area sent back is counted
+    /// from the start under the same number (review S-I-1); a shelf stayed locked and keeps its lines.
+    /// </summary>
+    [Fact]
+    public async Task An_area_sent_back_is_counted_from_the_start_and_a_shelf_goes_on()
+    {
+        var (world, product) = await WorldAsync(10);
+        await world.ReceiveAsync(product, "AA01", 10);
+        var id = await FinishedAsync(world, product, 9);
+        var shelf = await world.Admin.StartedAsync(world.Bin("AA01").Id);
+        await world.Admin.CountedAsync(shelf.Header.Id, CountTestData.Pile(product, 9));
+        await world.Admin.SubmittedAsync(shelf.Header.Id);
+        await world.PostedAsync(Sale(world, product, 6));
+
+        await ReturnedAsync(world, id, "Gelenler bu arada açıktı");
+        await ReturnedAsync(world, shelf.Header.Id);
+
+        var again = await world.Admin.CountAsync(id);
+        Assert.Empty(again.Lines);
+        Assert.Equal("Gelenler bu arada açıktı", again.ReturnNote);
+        Assert.Equal(9m, Assert.Single((await world.Admin.CountAsync(shelf.Header.Id)).Lines).Quantity);
+
+        // Nothing is kept: a finish without a line asks whether the area is empty.
+        using var empty = await world.Admin.SubmitCountAsync(id);
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+        Assert.Equal(CountRules.ConfirmEmptyAreaMessage, (await StockOperationTestData.ProblemAsync(empty)).GetProperty("errors").GetProperty("confirmEmpty")[0].GetString());
+        await world.Admin.CountedAsync(id, CountTestData.Pile(product, 4));
+        Assert.Equal(CountStatus.Approved, (await world.Admin.SubmittedAsync(id)).Status);
+        Assert.Equal(4m, await IncomingAsync(world, product));
     }
 
     /// <summary>A cancelled count leaves no result behind, and a forgotten one opens the area (F-21).</summary>
@@ -295,6 +335,7 @@ public sealed class CountAreaApproveTests(OtomasyonApiFactory factory) : IClassF
 
         Assert.Equal((8m, CountStatus.PendingApproval), (await IncomingAsync(world, product), (await world.Admin.CountAsync(id)).Header.Status));
         await ReturnedAsync(world, id);
+        await world.Admin.CountedAsync(id, CountTestData.Pile(product, 8));
         Assert.Equal(CountStatus.Approved, (await world.Admin.SubmittedAsync(id)).Status);
         Assert.Equal(8m, await IncomingAsync(world, product));
     }
@@ -403,7 +444,7 @@ public sealed class CountAreaApproveTests(OtomasyonApiFactory factory) : IClassF
     }
 
     /// <summary>
-    /// The approver approves the first finish while the count is sent back, counted on and finished again: either the first
+    /// The approver approves the first finish while the count is sent back, counted anew and finished again: either the first
     /// difference is written, or none until the second one is approved.
     /// </summary>
     [Fact]
@@ -434,8 +475,8 @@ public sealed class CountAreaApproveTests(OtomasyonApiFactory factory) : IClassF
                     return false;
                 }
 
-                // Counted on: one of the five that were short is found.
-                await world.Admin.CountedAsync(id, CountTestData.Pile(product, 1));
+                // Counted anew: one of the five that were short is found.
+                await world.Admin.CountedAsync(id, CountTestData.Pile(product, before - 4));
                 await world.Admin.SubmittedAsync(id);
                 return true;
             });
@@ -712,7 +753,7 @@ public sealed class CountAreaApproveRaceTests(LockedPostingProbeApiFactory facto
             Assert.Equal(HttpStatusCode.OK, returned.StatusCode);
             if (finishedAgain)
             {
-                await world.Admin.CountedAsync(id, CountTestData.Pile(product, 4));
+                await world.Admin.CountedAsync(id, CountTestData.Pile(product, 9));
                 await world.Admin.SubmittedAsync(id);
             }
         });
@@ -729,5 +770,25 @@ public sealed class CountAreaApproveRaceTests(LockedPostingProbeApiFactory facto
             await world.Admin.ApprovedAsync(id, approval with { Stamp = (await world.Admin.ReviewAsync(id)).Stamp });
             Assert.Equal(9m, await world.QuantityAsync(product, BinAreas.IncomingCode));
         }
+    }
+
+    /// <summary>The control of a counted receipt is finished while the approval is on its way: the approval sees it (review E-C-1).</summary>
+    [Fact]
+    public async Task Goods_booked_during_the_approval_are_not_added_again()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = (await world.GreaseAsync()).Id;
+        var receipt = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(product, 10, 10, 0));
+        var id = (await world.Admin.StartedAsync(world.Incoming())).Header.Id;
+        await world.Admin.CountedAsync(id, CountTestData.Pile(product, 10));
+        await world.Admin.SubmittedAsync(id);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.CountDifference, "Sayım farkı");
+        var approval = new ApproveCountRequest(StockOperationTestData.NewKey(), (await world.Admin.ReviewAsync(id)).Stamp, reason.Id);
+        factory.Probe.Next(_ => world.Admin.ControlledAsync(receipt));
+
+        using var refused = await world.Admin.ApproveCountAsync(id, approval);
+
+        Assert.Equal((HttpStatusCode.Conflict, CountRules.BookedSinceMessage(receipt.Code)), await CountTestData.RefusedAsync(refused));
+        Assert.Equal(10m, await world.QuantityAsync(product, BinAreas.IncomingCode));
     }
 }

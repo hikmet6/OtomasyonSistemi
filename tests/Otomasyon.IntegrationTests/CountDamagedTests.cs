@@ -56,6 +56,17 @@ public sealed class CountDamagedTests(OtomasyonApiFactory factory) : IClassFixtu
         return (quants.Where(q => q.DocumentKind == DocumentKind.GoodsReceipt).Sum(q => q.Quantity), quants.Where(q => q.DocumentKind == DocumentKind.None).Sum(q => q.Quantity));
     }
 
+    /// <summary>A refusal names the area as the screens do, not as a shelf (review S-M-7).</summary>
+    [Fact]
+    public async Task More_than_lies_in_Hasarlı_is_refused_with_its_name()
+    {
+        var (world, product, _) = await WorldAsync(5, 2);
+
+        var outcome = await world.PostAsync(new PostingRequest(MovementKind.Waste, [StockWorld.Out(product, 3, Damaged(world))], Reason: "Kırık"));
+
+        Assert.Equal("Hasarlı'da 2 var, 3 istendi.", outcome.Failure!.Message);
+    }
+
     /// <summary>F-13.</summary>
     [Theory]
     [InlineData(5, 0)]

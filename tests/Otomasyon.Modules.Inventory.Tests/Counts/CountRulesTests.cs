@@ -72,6 +72,15 @@ public sealed class CountRulesTests
     public void A_step_that_lost_to_another_says_what_the_count_became(CountStatus now, string message) =>
         Assert.Equal(message, CountRules.MovedOnMessage(now));
 
+    /// <summary>Only goods in Hasarlı wait for a decision; in Gelenler goods that are there again had left (review E-M-2).</summary>
+    [Theory]
+    [InlineData(BinKind.Damaged, true, CountRules.HeldGoodsMessage)]
+    [InlineData(BinKind.Damaged, false, CountRules.GoneSinceMessage)]
+    [InlineData(BinKind.Incoming, true, CountRules.GoneSinceMessage)]
+    [InlineData(BinKind.Incoming, false, CountRules.GoneSinceMessage)]
+    public void A_shortage_that_cannot_be_taken_waits_for_a_decision_only_in_Hasarlı(BinKind place, bool stillThere, string message) =>
+        Assert.Equal(message, CountRules.ShortOfGoodsMessage(place, stillThere));
+
     [Fact]
     public void The_lines_full_message_names_the_limit() =>
         Assert.Contains($"en çok {CountLimits.MaxLines} satır", CountRules.LinesFullMessage, StringComparison.Ordinal);

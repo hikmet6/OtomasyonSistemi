@@ -112,7 +112,7 @@ internal sealed partial class StockPosting
             var available = candidates.Sum(c => c.Quantity);
             if (available < line.Quantity)
             {
-                var where = !source.BroughtBy.IsNone ? "Kaynak belgenin malından" : binId is { } named && context.Bins.TryGetValue(named, out var bin) ? $"{bin.Code} rafında" : "Bu lokasyonda";
+                var where = !source.BroughtBy.IsNone ? "Kaynak belgenin malından" : binId is { } named && context.Bins.TryGetValue(named, out var bin) ? MovementTexts.At(bin.Code, bin.Kind) : "Bu lokasyonda";
                 return new PostingFailure(
                     PostingFailureCode.InsufficientStock, $"{where} {Amount(available)} var, {Amount(line.Quantity)} istendi.", line.Index,
                     Field("quantity"), available);

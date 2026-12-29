@@ -53,6 +53,14 @@ internal static class CountRules
     public const string CorrectedSinceMessage =
         "Sayımdan sonra bu maldan bir kayıt düzeltilmiş; fark iki kez yazılmasın diye 'Yeniden say' ile geri gönderin.";
 
+    /// <summary>Goods counted over stood in the area before they were booked, and are in the stock now (T2-10, review E-C-1).</summary>
+    public static string BookedSinceMessage(string documentCode) =>
+        $"Bu maldan sayımdan sonra {documentCode} ile giriş yapılmış; sayılan mal o olabilir. 'Yeniden say' ile geri gönderin.";
+
+    /// <summary>Why a shortage cannot be taken: all of it lies there still and waits for a decision, which only goods in Hasarlı do; or it left.</summary>
+    public static string ShortOfGoodsMessage(BinKind place, bool stillThere) =>
+        stillThere && place == BinKind.Damaged ? HeldGoodsMessage : GoneSinceMessage;
+
     public static readonly string LinesFullMessage =
         $"Bir sayımda en çok {CountLimits.MaxLines} satır olur; sayımı bitirin ve rafın kalanını yeni bir sayımla sayın.";
 
@@ -97,6 +105,10 @@ internal static class CountRules
     /// <summary>The bin is already under a count: "Bu raf SAY-000007 sayımında.", "Gelenler SAY-000007 sayımında.".</summary>
     public static string InCountMessage(string code, BinKind place = BinKind.Shelf) =>
         $"{(place == BinKind.Shelf ? "Bu raf" : MovementTexts.AreaName(place))} {code} sayımında.";
+
+    /// <summary>An area whose finished count waits for its approval: it is open, and takes no second count until then (T2-10).</summary>
+    public static string AwaitsApprovalMessage(string code, BinKind area) =>
+        $"{MovementTexts.AreaName(area)} için {code} onay bekliyor; önce onaylanmalı ya da iptal edilmeli.";
 
     /// <summary>
     /// The count id of a form's key: the first 16 bytes of SHA-256("count:" + company + ":" + key). Not a Guid v7: the same

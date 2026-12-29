@@ -57,6 +57,14 @@ public static class MovementTexts
         _ => string.Empty,
     };
 
+    /// <summary>Where goods are, in a sentence: "AA01 rafında", "Gelenler'de", "Hasarlı'da".</summary>
+    public static string At(string binCode, BinKind kind) => kind switch
+    {
+        BinKind.Shelf => $"{binCode} rafında",
+        BinKind.Incoming or BinKind.Outgoing or BinKind.InTransit => $"{AreaName(kind)}'de",
+        _ => $"{AreaName(kind)}'da",
+    };
+
     /// <summary>The name of a special area; a shelf has none (its code is its name).</summary>
     public static string AreaName(BinKind kind) => kind switch
     {

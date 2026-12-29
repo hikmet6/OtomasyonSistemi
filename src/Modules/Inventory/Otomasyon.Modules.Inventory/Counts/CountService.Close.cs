@@ -137,7 +137,20 @@ internal sealed partial class CountService
             })
             .ToList();
         var entries = await EntriesSinceStartAsync(count, isArea ? count.SubmittedAt : null, cancellationToken);
-        return (new CountReview(detail.Header, detail.Lines, rows, stamp, entries) { Held = await HeldGoodsAsync(count.BinId, cancellationToken) }, null);
+        var review = new CountReview(detail.Header, detail.Lines, rows, stamp, entries) { Held = await HeldGoodsAsync(count.BinId, cancellationToken) };
+        if (!isArea)
+        {
+            return (review, null);
+        }
+
+        // A product may be short in one condition and over in another: it is looked for on both sides.
+        var shortages = rows.Where(r => r.Difference < 0).DistinctBy(r => r.ProductId).ToDictionary(r => r.ProductId);
+        var surpluses = rows.Where(r => r.Difference > 0).DistinctBy(r => r.ProductId).ToDictionary(r => r.ProductId);
+        return (review with
+        {
+            Unbooked = await UnbookedAsync(count.BranchId, surpluses, cancellationToken),
+            MovedSinceFinish = await MovedSinceFinishAsync(count, shortages, surpluses, cancellationToken),
+        }, null);
     }
 
     /// <summary>
@@ -147,7 +160,8 @@ internal sealed partial class CountService
     /// through) whose in-transaction step closes the count, checks the shelf now holds what was counted, writes the results
     /// and lifts the lock. A refusal of the engine leaves the count waiting and locked. An area is open meanwhile, so its
     /// difference is the one kept at the finish and goes onto the stock of now (T2-10, K2); the step checks instead that it is
-    /// still that finish and that nobody put the same mistake right since (<see cref="CorrectedSinceAsync"/>).
+    /// still that finish, that nobody put the same mistake right since (<see cref="CorrectedSinceAsync"/>) and that goods counted
+    /// over were not booked since (<see cref="BookedSinceAsync"/>).
     /// </summary>
     public async Task<(ApproveCountResult? Value, OperationProblem? Problem)> ApproveAsync(Guid id, ApproveCountRequest request, CancellationToken cancellationToken)
     {
@@ -267,6 +281,11 @@ internal sealed partial class CountService
                     return new PostingFailure(PostingFailureCode.Conflict, CountRules.CorrectedSinceMessage);
                 }
 
+                if (await BookedSinceAsync(context, finish, [.. rows.Where(r => r.Difference > 0).Select(r => r.ProductId).Distinct()], ct) is { } booked)
+                {
+                    return new PostingFailure(PostingFailureCode.Conflict, CountRules.BookedSinceMessage(booked));
+                }
+
                 tasks = await CountTaskStore.CloseAsync(context, count.BinId, CountTaskCloseKind.Counted, id, reviewer, at, ct, answeredUntil: finish.SubmittedAt);
                 return null;
             }
@@ -324,9 +343,10 @@ internal sealed partial class CountService
     }
 
     /// <summary>
-    /// Sends a count back to counting ("Yeniden say"): the lines stay, the note goes to the counter. The shelf stays locked; an
-    /// area is locked again, and what its finish compared goes with that finish (T2-10, K2): the next one compares anew. The
-    /// bin's row is taken first, as every count step does, so no goods pass between the two.
+    /// Sends a count back to counting ("Yeniden say"); the note goes to the counter. A shelf stayed locked and keeps its lines. An
+    /// area was open meanwhile, so its lines say nothing any more: it is locked again and counted from the start, and what its
+    /// finish compared goes with that finish (T2-10, K2). The bin's row is taken first, as every count step does, so no goods
+    /// pass between the two.
     /// </summary>
     public async Task<(CountDetail? Value, OperationProblem? Problem)> ReturnAsync(Guid id, ReturnCountRequest request, CancellationToken cancellationToken)
     {
@@ -347,8 +367,9 @@ internal sealed partial class CountService
             return (null, OperationProblem.Invalid("note", $"Not en çok {CountLimits.NoteLength} karakter olabilir."));
         }
 
+        var isArea = await IsAreaAsync(count!.BinId, cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await CountTaskStore.HoldShelfAsync(db, count!.BinId, cancellationToken);
+        await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
         var returned = await db.CountSessions.Where(c => c.Id == id && c.Status == CountStatus.PendingApproval).ExecuteUpdateAsync(
             set => set
                 .SetProperty(c => c.Status, CountStatus.Counting)
@@ -361,6 +382,11 @@ internal sealed partial class CountService
         if (returned == 1)
         {
             await db.CountResults.Where(r => r.SessionId == id).ExecuteDeleteAsync(cancellationToken);
+            if (isArea)
+            {
+                await db.CountLines.Where(l => l.SessionId == id).ExecuteDeleteAsync(cancellationToken);
+            }
+
             var locked = await db.Bins.Where(b => b.Id == count.BinId && (b.CountLockId == null || b.CountLockId == id))
                 .ExecuteUpdateAsync(set => set.SetProperty(b => b.CountLockId, id), cancellationToken);
             if (locked == 0)
@@ -545,11 +571,10 @@ internal sealed partial class CountService
             return new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessageOf(isArea: true), "stamp");
         }
 
+        var place = await db.Bins.AsNoTracking().Where(b => b.Id == now.BinId).Select(b => b.Kind).SingleAsync(cancellationToken);
         var there = CountDifference.Totals(await SystemAsync(db, now.BinId, cancellationToken));
-        return new OperationProblem(StatusCodes.Status409Conflict,
-            lines.All(l => l.From is not { ConditionId: { } condition } || there.GetValueOrDefault((l.ProductId, condition)) >= l.Quantity)
-                ? CountRules.HeldGoodsMessage
-                : CountRules.GoneSinceMessage);
+        return new OperationProblem(StatusCodes.Status409Conflict, CountRules.ShortOfGoodsMessage(
+            place, lines.All(l => l.From is not { ConditionId: { } condition } || there.GetValueOrDefault((l.ProductId, condition)) >= l.Quantity)));
     }
 
     /// <summary>The goods of receipts that wait in Hasarlı for a decision, by receipt, the oldest first (T2-10, K5); for the approver only.</summary>

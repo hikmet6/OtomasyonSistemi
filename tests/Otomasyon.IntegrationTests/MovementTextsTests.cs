@@ -215,6 +215,15 @@ public sealed class MovementTextsTests
         Assert.Null(ReportTexts.OpenableLink(null, With(InventoryPermissions.ReservationsView)));
     }
 
+    [Theory]
+    [InlineData("AA01", BinKind.Shelf, "AA01 rafında")]
+    [InlineData(BinAreas.IncomingCode, BinKind.Incoming, "Gelenler'de")]
+    [InlineData("GİDECEKLER", BinKind.Outgoing, "Gidecekler'de")]
+    [InlineData("AYRILANLAR", BinKind.Reserved, "Ayrılanlar'da")]
+    [InlineData("HASARLI", BinKind.Damaged, "Hasarlı'da")]
+    [InlineData("YOLDAKİ", BinKind.InTransit, "Yoldaki'de")]
+    public void A_place_is_named_in_a_sentence_an_area_by_its_name(string code, BinKind kind, string text) => Assert.Equal(text, MovementTexts.At(code, kind));
+
     [Fact]
     public void Raf_icerigi_groups_by_bin_in_the_order_given_and_totals_one_unit_only()
     {

@@ -19,7 +19,7 @@ public sealed class CountAnswerContractTests
         typeof(StartCountRoundRequest), typeof(CloseCountRoundRequest), typeof(CountRoundItem), typeof(CountRoundPage), typeof(CountRoundDetail),
     ];
 
-    private static readonly string[] Forbidden = ["System", "Expected", "Difference", "Stamp", "Price", "Cost", "Had"];
+    private static readonly string[] Forbidden = ["System", "Expected", "Difference", "Stamp", "Price", "Cost", "Had", "Held", "Unbooked", "Moved"];
 
     private static IEnumerable<(Type Type, PropertyInfo Property)> Reachable(Type root, HashSet<Type> seen)
     {
@@ -83,5 +83,8 @@ public sealed class CountAnswerContractTests
         Assert.Contains("Stamp", names);
         Assert.Contains("System", names);
         Assert.Contains("Difference", names);
+        Assert.Contains("Held", names);
+        Assert.Contains("Unbooked", names);
+        Assert.Contains("MovedSinceFinish", names);
     }
 }
