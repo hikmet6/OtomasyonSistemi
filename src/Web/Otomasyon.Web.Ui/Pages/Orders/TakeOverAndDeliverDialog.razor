@@ -28,13 +28,13 @@
             }
             <MudTextField T="string" @bind-Value="receivedBy" Label="Teslim alan (isteğe bağlı)" MaxLength="100" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held" />
         }
-        else if (nothingLeft)
+        else if (nothingToOffer is not null)
         {
-            <MudAlert Severity="Severity.Warning" Class="mb-2">@OrderScreen.NothingWaits</MudAlert>
+            <MudAlert Severity="Severity.Warning" Class="mb-2">@nothingToOffer</MudAlert>
         }
         else
         {
-            <MudAlert Severity="Severity.Warning" Class="mb-2">Mal teslim alındı ve siparişin Gidecekler'inde bekliyor. @(Lost ? "Müşteriye teslimin yanıtı gelmedi." : Busy ? "Müşteriye teslim yazılıyor." : "Müşteriye teslim yazılmadı.")</MudAlert>
+            <MudAlert Severity="Severity.Warning" Class="mb-2">@(taken.ForOrder.Count > 0 ? $"Mal teslim alındı ve siparişin Gidecekler'inde bekliyor.{rest}" : OrderScreen.TakenOver(taken)) @(Lost ? "Müşteriye teslimin yanıtı gelmedi." : Busy ? "Müşteriye teslim yazılıyor." : "Müşteriye teslim yazılmadı.")</MudAlert>
             @foreach (var line in give)
             {
                 <MudText Typo="Typo.body2">Teslim edilecek: <b>@Named(line.ProductId, line.Quantity).Text</b></MudText>
@@ -45,7 +45,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="Leave">@(taken is null ? "Vazgeç" : "Kapat")</MudButton>
-        @if (!nothingLeft)
+        @if (nothingToOffer is null)
         {
             <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || (taken is null && !AnyTyped))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : taken is null ? OrderScreen.TakeAndGive : OrderScreen.Give)</MudButton>
         }
@@ -89,7 +89,15 @@
 
     /// <summary>The lines the last refusal counted.</summary>
     private IReadOnlyList<DeliverLine> refused = [];
-    private bool nothingLeft;
+
+    /// <summary>Why the window has nothing to give after a refusal; null while it has something.</summary>
+    private string? nothingToOffer;
+
+    /// <summary>The user said that what lay ready before goes along.</summary>
+    private bool withReady;
+
+    /// <summary><see cref="kept"/> as a sentence behind another one; the product has a name only when several came. Empty when nothing was kept.</summary>
+    private string rest = string.Empty;
 
     /// <summary>Closed by the user's own tap: the page is still there and speaks.</summary>
     private bool pageSpeaks;
@@ -102,10 +110,14 @@
     protected override string Step => taken is null ? TransferTexts.Receive : OrderScreen.Give;
 
     /// <summary>Of a delivery the order knows, not the transfer, and the goods are the shop's by then.</summary>
-    protected override string? LostText => taken is null ? base.LostText : pageSpeaks ? null : $"{Order.Header.Code} · {OrderScreen.MaybeGivenElsewhere}";
+    protected override string? LostText => taken is null ? base.LostText : pageSpeaks ? null
+        : $"{Order.Header.Code} · {(taken.ForOrder.Count > 0 ? OrderScreen.MaybeGivenElsewhere : OrderScreen.MaybeGiven)}{rest}";
 
     protected override string RefusedText(ApiResult refusal) =>
-        taken is null ? base.RefusedText(refusal) : $"{Order.Header.Code} · {OrderScreen.TakenOver(taken)} Müşteriye teslim yazılmadı: {refusal.ErrorText}";
+        taken is null ? base.RefusedText(refusal) : $"{Order.Header.Code} · {WhereItLies(taken)} Müşteriye teslim yazılmadı: {refusal.ErrorText}";
+
+    /// <summary>Where the goods lie that were taken over: what the order did not need is named beside its share.</summary>
+    private string WhereItLies(TransferOperationResult received) => OrderScreen.TakenOver(received) + (received.ForOrder.Count > 0 ? rest : null);
 
     private void Leave()
     {
@@ -141,15 +153,17 @@
 
             taken = received.Value!;
             wanted = [.. taken.ForOrder.Concat(request.Ready).GroupBy(g => g.ProductId).Select(g => new DeliverLine(g.Key, g.Sum(q => q.Quantity)))];
-            give = wanted;
-            Outcome.Undelivered = OrderScreen.TakenOver(taken);
+            (give, withReady) = (wanted, request.Ready.Count > 0);
             kept = [.. request.Receive!.Lines!.GroupBy(l => l.ProductId)
                 .Select(g => Named(g.Key, g.Sum(l => l.Quantity) - taken.ForOrder.Where(q => q.ProductId == g.Key).Sum(q => q.Quantity))).Where(k => k.Quantity > 0)];
+            var several = request.Receive!.Lines!.Select(l => l.ProductId).Distinct().Count() > 1;
+            rest = kept.Count > 0 ? $" {string.Join(", ", kept.Select(k => several ? k.Text : $"{SearchNames.Number(k.Quantity)} {k.Unit}"))} Gelenler'de." : string.Empty;
+            Outcome.Undelivered = WhereItLies(taken);
             Outcome.GiveAndKeep = kept.Count > 0 ? OrderScreen.GiveAndKeep([.. give.Select(g => Named(g.ProductId, g.Quantity))], kept) : null;
             if (Left)
             {
                 // Nobody is there to hand the goods out any more.
-                Said.Add($"{Transfer.Header.Code} · {OrderScreen.TakenOver(taken)}", Severity.Warning);
+                Said.Add($"{Transfer.Header.Code} · {Outcome.Undelivered}", Severity.Warning);
                 return Done(received);
             }
 
@@ -167,7 +181,7 @@
             return ApiResult<TransferStepDone>.Success(new TransferStepDone(taken.Transfer) { Delivered = delivered.Value });
         }
 
-        Outcome.Undelivered = delivered.NoAnswer ? OrderScreen.MaybeGiven : OrderScreen.TakenOver(taken);
+        Outcome.Undelivered = delivered.NoAnswer ? OrderScreen.MaybeGiven + rest : WhereItLies(taken);
         if (!delivered.NoAnswer && !Left)
         {
             await OfferWhatLiesReadyAsync();
@@ -176,7 +190,10 @@
         return ApiResult<TransferStepDone>.Failed(delivered);
     }
 
-    /// <summary>The delivery was refused: somebody may have given the goods or taken them back, so the window offers no more than still lies ready.</summary>
+    /// <summary>
+    /// The delivery was refused: somebody may have given the goods or taken them back, so the window offers no more than still lies
+    /// ready. What lay ready before the vehicle came does not stand in for its goods, unless the user said that it goes along.
+    /// </summary>
     private async Task OfferWhatLiesReadyAsync()
     {
         refused = give;
@@ -185,18 +202,22 @@
             return;
         }
 
-        give = [.. wanted.Select(w => new DeliverLine(w.ProductId, Math.Min(w.Quantity, now.Header.IsOpen ? now.Lines.Where(l => l.ProductId == w.ProductId).Sum(l => l.Remaining) : 0)))
+        IReadOnlyList<OrderLine> ready = now.Header.IsOpen ? [.. now.Lines.Where(l => l.Remaining > 0)] : [];
+        give = [.. wanted.Select(w => new DeliverLine(w.ProductId, Math.Min(w.Quantity, ReadyOf(ready, w.ProductId) - (withReady ? 0 : ReadyOf(Ready, w.ProductId)))))
             .Where(g => g.Quantity > 0)];
-        nothingLeft = give.Count == 0;
-        if (nothingLeft)
+        if (give.Count == 0)
         {
-            Outcome.Undelivered = OrderScreen.NothingWaits;
+            nothingToOffer = (ready.Count == 0 ? OrderScreen.NothingWaits
+                : $"Bu araçla gelen mal bu arada verilmiş olabilir; siparişin Gidecekler'inde {string.Join(", ", ready.Select(l => Named(l.ProductId, l.Remaining).Text))} var. Vermeden önce siparişin teslim fişlerine bakın.") + rest;
+            Outcome.Undelivered = nothingToOffer;
         }
         else if (Outcome.GiveAndKeep is not null)
         {
             Outcome.GiveAndKeep = OrderScreen.GiveAndKeep([.. give.Select(g => Named(g.ProductId, g.Quantity))], kept);
         }
     }
+
+    private static decimal ReadyOf(IReadOnlyList<OrderLine> ready, Guid productId) => ready.Where(l => l.ProductId == productId).Sum(l => l.Remaining);
 
     private NamedQuantity Named(Guid productId, decimal quantity) =>
         Order.Lines.FirstOrDefault(l => l.ProductId == productId) is { } line ? new(productId, quantity, line.BaseUnitName, line.Designation)

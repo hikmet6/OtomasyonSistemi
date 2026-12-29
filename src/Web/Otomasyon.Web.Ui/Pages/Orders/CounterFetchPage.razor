@@ -166,7 +166,10 @@
 
     private bool Lost => kept is not null && !busy;
 
-    private string? SenderError => OperationTexts.FieldError(failure, "sourceBranchId");
+    /// <summary>The sender the last request named. What the server said of it is not said of another one.</summary>
+    private Guid? askedOf;
+
+    private string? SenderError => senderId == askedOf ? OperationTexts.FieldError(failure, "sourceBranchId") : null;
 
     public void Dispose()
     {
@@ -226,11 +229,11 @@
 
     /// <summary>
     /// Where the goods come from, until somebody says otherwise: the only one that has some of every row, else the only one that has
-    /// some of any; of several, or with nothing anywhere, the user chooses.
+    /// some of any; of several, or with nothing anywhere, the user chooses. A held form shows the sender it sent; freed, it asks again.
     /// </summary>
     private void SuggestSender()
     {
-        if (senderNamed)
+        if (senderNamed || Held)
         {
             return;
         }
@@ -346,6 +349,7 @@
     {
         (kept, failure, lostSaid) = (null, null, true);
         lines.ForEach(l => l.Quantity = null);
+        SuggestSender();
     }
 
     private async Task SendAsync()
@@ -362,7 +366,7 @@
 
         if (kept is null)
         {
-            sent = [.. lines];
+            (sent, askedOf) = ([.. lines], senderId);
             // Without a sender the server says so; left out, it would open an order that waits.
             kept = new CreateOrderRequest(
                 Guid.NewGuid().ToString("N"), branch.BranchId, customer?.Id ?? Guid.Empty, null, string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
@@ -394,6 +398,7 @@
         if (!result.NoAnswer)
         {
             kept = null;
+            SuggestSender();
         }
     }
 }

@@ -289,6 +289,75 @@ public sealed class CounterFetchScreenTests
         Assert.Contains("Depo lokasyonunda satılabilir: 1 Adet", await place.HtmlAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Stock that is read while the form is held changes neither the sender it shows nor the one it sent; freed, by a refusal or by
+    /// giving up, the form suggests again.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_held_form_keeps_its_sender(bool refused)
+    {
+        await using var place = new Place { Seen = [.. Place.Two, new(Branch, "SUBE", "Şube", false, 1, 1)], Answer = Unanswered };
+        await place.ShowAsync<CounterFetchPage>("depodan-getir");
+        await place.ChooseAsync(0, Bearing);
+        await place.Screen.TypeAsync("Miktar", "1");
+        await place.Screen.ClickAsync("Satır ekle");
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        place.StockGate = gate.Task;
+        (place.Free[(Branch, Bearing)], place.Free[(Branch, Belt)], place.Free[(Depot, Belt)]) = (4, 4, 0);
+        var reading = place.ChooseAsync(1, Belt);
+        await place.Screen.ClickAsync("Depodan iste");
+        gate.SetResult();
+        await reading;
+        Assert.Equal((Depot, (Guid?)Depot), (place.Sender.GetState(p => p.Value)!.Value, place.Sent[0].SourceBranchId));
+
+        // The bearing is read again too: the branch has both, the depot one of them.
+        var reads = place.StockReads;
+        place.Live.Send(new LiveSignal(LiveTopic.Stock, [Bearing], [], [Branch]));
+        await place.UntilAsync(() => Task.FromResult(place.StockReads >= reads + 2));
+        Assert.Equal(Depot, place.Sender.GetState(p => p.Value));
+        if (refused)
+        {
+            place.Answer = new() { Errors = ["Sipariş açılamadı."] };
+            await place.Screen.ClickAsync("Yeniden gönder");
+            Assert.Same(place.Sent[0], place.Sent[1]);
+        }
+        else
+        {
+            await place.Screen.ClickAsync("Formu değiştir");
+        }
+
+        Assert.Equal(Branch, place.Sender.GetState(p => p.Value));
+    }
+
+    /// <summary>The server's word about the sender goes when another one is suggested; what it said of the rest of the form stays.</summary>
+    [Fact]
+    public async Task A_new_suggestion_takes_the_senders_error_away()
+    {
+        await using var place = new Place
+        {
+            Answer = new()
+            {
+                Errors = ["Gönderen yok.", "Müşteri pasif."],
+                Fields = new Dictionary<string, IReadOnlyList<string>> { ["sourceBranchId"] = ["Gönderen yok."], ["partyId"] = ["Müşteri pasif."] },
+            },
+        };
+        place.Free[(Depot, Bearing)] = 0;
+        await place.ShowAsync<CounterFetchPage>("depodan-getir");
+        await place.ChooseAsync(0, Bearing);
+        await place.Screen.ClickAsync("Depodan iste");
+        Assert.Equal("Gönderen yok.", place.Sender.GetState(p => p.ErrorText));
+
+        await place.ChooseAsync(0, Belt);
+
+        Assert.Equal(Depot, place.Sender.GetState(p => p.Value));
+        Assert.Null(place.Sender.GetState(p => p.ErrorText));
+        var html = await place.HtmlAsync();
+        Assert.DoesNotContain("Gönderen yok.", html, StringComparison.Ordinal);
+        Assert.Contains("Müşteri pasif.", html, StringComparison.Ordinal);
+    }
+
     /// <summary>Left with a lost answer on the screen, the page says once where to look.</summary>
     [Theory]
     [InlineData(false)]
@@ -517,10 +586,11 @@ public sealed class CounterFetchScreenTests
                 nameof(IInventoryClient.GetBinsAsync) => Of<IReadOnlyList<BinInfo>>([]),
                 _ => throw new NotSupportedException(name),
             })));
-            services.AddSingleton(Fake.Of<IStockClient>((_, args) =>
+            services.AddSingleton(Fake.Of<IStockClient>(async (_, args) =>
             {
                 StockReads++;
-                return Task.FromResult<object>(Of(StockOf((Guid)args[0]!)));
+                await StockGate;
+                return Of(StockOf((Guid)args[0]!));
             }));
             services.AddSingleton(Fake.Of<IStockOperationsClient>((name, args) => Task.FromResult<object>(name switch
             {
@@ -556,6 +626,9 @@ public sealed class CounterFetchScreenTests
         public (bool Customer, bool Active) AyseIs { get; init; } = (true, true);
 
         public int StockReads { get; private set; }
+
+        /// <summary>Stock is answered once this is done.</summary>
+        public Task StockGate { get; set; } = Task.CompletedTask;
 
         /// <summary>What a request is answered with instead of being written.</summary>
         public ApiResult? Answer { get; set; }

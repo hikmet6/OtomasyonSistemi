@@ -290,6 +290,120 @@ public sealed class TakeOverAndDeliverScreenTests
         Assert.NotEqual(place.Delivered[0].IdempotencyKey, place.Delivered[1].IdempotencyKey);
     }
 
+    /// <summary>
+    /// Of the vehicle's three some were given meanwhile. What lay ready before is not offered in their place unless the user said it
+    /// goes along; when that is all there is, the window says so instead of "nothing left".
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1, "1 Adet 6205")]
+    [InlineData(false, 0, null)]
+    [InlineData(false, -1, null)]
+    [InlineData(true, 0, "2 Adet 6205")]
+    public async Task After_a_refusal_goods_that_were_ready_before_do_not_stand_in(bool along, int left, string? offered)
+    {
+        await using var place = new Place(All) { Ready = 2, DeliverAnswer = Refused("Gidecekler'de bu kadar yok.") };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudCheckBox<bool>>().Single().ValueChanged.InvokeAsync(along));
+        place.Taken = left;
+        await place.Screen.ClickAsync(Both, first: false);
+
+        var said = await place.WindowsAsync();
+        if (offered is not null)
+        {
+            Assert.Contains($"Teslim edilecek: <b>{offered}</b>", said, StringComparison.Ordinal);
+            Assert.Equal(along ? 2 : 1, said.Split("Teslim edilecek").Length - 1);
+            return;
+        }
+
+        var lies = $"Bu araçla gelen mal bu arada verilmiş olabilir; siparişin Gidecekler'inde {2 + left} Adet 6205, 2 Adet SPB 2000 var. Vermeden önce siparişin teslim fişlerine bakın.";
+        Assert.Contains(lies, said, StringComparison.Ordinal);
+        Assert.DoesNotContain("Teslim edilecek", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("malı kalmadı", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("Teslim et<", said, StringComparison.Ordinal); // the page has its own, for what lies ready
+        await place.Screen.ClickAsync("Kapat");
+        await place.UntilAsync(() => place.Said.Count > 0);
+        Assert.Equal(lies, Assert.Single(place.Said));
+    }
+
+    /// <summary>The order took two of the three: the third is named too, in the window and after it, whatever became of the delivery.</summary>
+    [Theory]
+    [InlineData(true, 2, MaybeGiven)]
+    [InlineData(false, 2, Waits)]
+    [InlineData(false, 0, NothingWaits)]
+    public async Task What_went_to_Gelenler_is_said_of_a_failed_delivery(bool lost, int left, string said)
+    {
+        await using var place = new Place(All) { ForOrder = 2, Taken = left, DeliverAnswer = lost ? Unanswered : Refused("Sipariş değişti.") };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        await place.Screen.ClickAsync(Both, first: false);
+        Assert.Contains(" 1 Adet Gelenler'de.", await place.WindowsAsync(), StringComparison.Ordinal);
+
+        await place.Screen.ClickAsync("Kapat");
+        await place.UntilAsync(() => place.Said.Count > 0);
+        Assert.Equal($"{said} 1 Adet Gelenler'de.", Assert.Single(place.Said));
+    }
+
+    /// <summary>The order took nothing of the vehicle and only what lay ready goes to the customer: what came is in Gelenler and nowhere else.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Goods_the_order_did_not_take_are_not_said_to_wait(bool lost)
+    {
+        const string inIncoming = "Mal teslim alındı; siparişe gereken bir şey kalmadığı için Gelenler'de.";
+        await using var place = new Place(All) { ForOrder = 0, Ready = 2, DeliverAnswer = lost ? Unanswered : Refused("Sipariş değişti.") };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudCheckBox<bool>>().Single().ValueChanged.InvokeAsync(true));
+        await place.Screen.ClickAsync(Both, first: false);
+
+        var window = await place.WindowsAsync();
+        Assert.Contains(inIncoming, window, StringComparison.Ordinal);
+        Assert.DoesNotContain("Gidecekler", window, StringComparison.Ordinal);
+        await place.Screen.ClickAsync("Kapat");
+        await place.UntilAsync(() => place.Said.Count > 0);
+        Assert.Equal(lost ? $"{MaybeGiven} 3 Adet Gelenler'de." : inIncoming, Assert.Single(place.Said));
+    }
+
+    /// <summary>A refusal names the line it was about as it was sent, though the window offers fewer lines by then.</summary>
+    [Fact]
+    public async Task A_refused_line_is_named_as_it_was_sent()
+    {
+        await using var place = new Place(All)
+        {
+            Ready = 2, Taken = -2, DeliverAnswer = new() { Errors = ["Bu kadar yok."], Fields = new Dictionary<string, IReadOnlyList<string>> { ["lines[1].quantity"] = ["Bu kadar yok."] } },
+        };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudCheckBox<bool>>().Single().ValueChanged.InvokeAsync(true));
+        await place.Screen.ClickAsync(Both, first: false);
+
+        var said = await place.WindowsAsync();
+        Assert.Equal(["2 Adet SPB 2000"], said.Split("Teslim edilecek: <b>").Skip(1).Select(s => s[..s.IndexOf('<', StringComparison.Ordinal)]));
+        Assert.Contains("SPB 2000: Bu kadar yok.", said, StringComparison.Ordinal);
+    }
+
+    /// <summary>The offer shrinks and grows with what lies ready, up to what the press was to give; the last message names what was given then.</summary>
+    [Fact]
+    public async Task The_offer_follows_what_lies_ready()
+    {
+        await using var place = new Place(All) { ForOrder = 2, Taken = 1, DeliverAnswer = Refused("Gidecekler'de bu kadar yok.") };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        await place.Screen.ClickAsync(Both, first: false);
+        Assert.Contains("Teslim edilecek: <b>1 Adet 6205</b>", await place.WindowsAsync(), StringComparison.Ordinal);
+        place.Taken = 5;
+        await place.Screen.ClickAsync("Teslim et", first: false);
+        Assert.Contains("Teslim edilecek: <b>2 Adet 6205</b>", await place.WindowsAsync(), StringComparison.Ordinal);
+        place.Taken = 1;
+        await place.Screen.ClickAsync("Teslim et", first: false);
+        place.DeliverAnswer = null;
+        await place.Screen.ClickAsync("Teslim et", first: false);
+
+        Assert.Equal([2m, 1m, 2m, 1m], place.Delivered.Select(d => d.Lines!.Single().Quantity));
+        Assert.Equal("Müşteriye 1 Adet 6205 verin; 1 Adet Gelenler'de.", Assert.Single(place.Said));
+    }
+
     /// <summary>The order could not be read after the refusal: the window keeps what it offered.</summary>
     [Fact]
     public async Task After_a_refusal_an_unreadable_order_changes_nothing()
@@ -328,10 +442,34 @@ public sealed class TakeOverAndDeliverScreenTests
 
         await place.Screen.LeaveAsync<OrderDetailPage>();
         await place.Screen.LeaveAsync<MudDialogProvider>();
+        var reads = place.OrderReads;
         gate.SetResult();
         await pressed.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.Equal(said is null ? [] : [said], place.Said);
+        Assert.Equal(reads, place.OrderReads); // nobody is there to be offered the rest
+    }
+
+    /// <summary>The same when the order took a part of the vehicle, or nothing of it.</summary>
+    [Theory]
+    [InlineData(2, true, "MS-000042 · Mal teslim alındı; müşteriye teslimin yanıtı gelmedi. Vermeden önce siparişin teslim fişlerine bakın; verilmediyse mal siparişin Gidecekler'inde bekliyor. 1 Adet Gelenler'de.")]
+    [InlineData(2, false, "MS-000042 · Mal teslim alındı; siparişin Gidecekler'inde teslimi bekliyor. 1 Adet Gelenler'de. Müşteriye teslim yazılmadı: Sipariş değişti.")]
+    [InlineData(0, true, "MS-000042 · Mal teslim alındı; müşteriye teslimin yanıtı gelmedi. Vermeden önce siparişin teslim fişlerine bakın. 3 Adet Gelenler'de.")]
+    public async Task Left_during_the_delivery_the_rest_is_named_too(int forOrder, bool lost, string said)
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var place = new Place(All) { ForOrder = forOrder, Ready = 2, DeliverGate = gate.Task, DeliverAnswer = lost ? Unanswered : Refused("Sipariş değişti.") };
+        await place.ShowAsync();
+        await place.OpenAsync(Both);
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudCheckBox<bool>>().Single().ValueChanged.InvokeAsync(true));
+        var pressed = place.Screen.ClickAsync(Both, first: false);
+        await place.UntilAsync(() => place.Delivered.Count == 1);
+        await place.Screen.LeaveAsync<OrderDetailPage>();
+        await place.Screen.LeaveAsync<MudDialogProvider>();
+        gate.SetResult();
+        await pressed.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal(said, Assert.Single(place.Said));
     }
 
     /// <summary>The order needs nothing any more: what came is in Gelenler, and there is nothing to give.</summary>
