@@ -107,12 +107,15 @@ public sealed class LeftPageTests
     [Theory]
     [InlineData("Toplama listesi aç", nameof(IPickingClient.OpenAsync), true)]
     [InlineData("Toplama listesi aç", nameof(IPickingClient.OpenAsync), false)]
+    [InlineData("Teslim al ve teslim et", nameof(ITransfersClient.GetAsync), true)]
+    [InlineData("Teslim al ve teslim et", nameof(ITransfersClient.GetAsync), false)]
     [InlineData("Tahsis et", nameof(IOrdersClient.AllocateAsync), true)]
     [InlineData("Tahsis et", nameof(IOrdersClient.AllocateAsync), false)]
     public async Task An_order(string button, string holds, bool written)
     {
-        await using var place = new Place(written) { Holds = holds };
+        await using var place = new Place(written);
         await place.ShowAsync<OrderDetailPage>(new() { [nameof(OrderDetailPage.Id)] = Document });
+        place.Holds = holds;
         await place.LeftAsync<OrderDetailPage>(button);
     }
 
@@ -316,7 +319,10 @@ public sealed class LeftPageTests
 
         private static OrderDetail Order => new(
             new OrderListItem(Document, "MS-000042", CustomerOrderType.Order, DocumentKind.CustomerOrder, Depo, "DEPO", Guid.NewGuid(), "C-1", "Çelik Makina", default, null, false, true, 1, null) { Version = [7] },
-            [new OrderLine(Product, "RLM-1", "6205", Guid.NewGuid(), "Adet", 0, 0, 0, 0, null, null) { Quantity = 5, InOutgoing = 1, Allocated = 1, Free = 3, Waiting = 3 }]);
+            [new OrderLine(Product, "RLM-1", "6205", Guid.NewGuid(), "Adet", 0, 0, 0, 0, null, null) { Quantity = 5, InOutgoing = 1, Allocated = 1, Free = 3, Waiting = 3 }])
+        {
+            Fetches = [new OrderFetch(Guid.NewGuid(), "TR-000008", Magaza, "MGZ", TransferStatus.OnTheWay, default, [new OrderFetchLine(Product, 1, 1)])],
+        };
 
         private static TransferDetail Transfer(Guid id) => new(
             new TransferItem(id, "TR-000007", Depo, "DEPO", Magaza, "MGZ", TransferStatus.Preparing, null, default, "Ayşe", null, null, 1),

@@ -70,6 +70,19 @@ public static class OrderScreen
 
     public const string Withdraw = "İsteği geri çek";
 
+    public const string Give = "Teslim et";
+
+    /// <summary>Goods of the order on their way, for a customer who waits at the counter (T2-08, K12).</summary>
+    public const string TakeAndGive = "Teslim al ve teslim et";
+
+    /// <summary>The vehicle has goods for the order: some of them may be there by now.</summary>
+    public static bool IsOnTheWay(OrderFetch fetch) => fetch.Status == TransferStatus.OnTheWay && fetch.Lines.Any(l => l.Coming > 0);
+
+    /// <summary>Where goods lie that were taken over and not given to the customer.</summary>
+    public static string TakenOver(TransferOperationResult taken) => taken.ForOrder.Count > 0
+        ? "Mal teslim alındı; siparişin Gidecekler'inde teslimi bekliyor."
+        : "Mal teslim alındı; siparişe gereken bir şey kalmadığı için Gelenler'de.";
+
     /// <summary>What the order's page says of a request whose answer was lost and that was given up.</summary>
     public const string LostFetch = "Depodan getirme isteğine yanıt gelmedi; gönderilmiş olabilir. Siparişin \"Depodan gelen\" bölümüne bakın.";
 

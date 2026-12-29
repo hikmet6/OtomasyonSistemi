@@ -1,0 +1,127 @@
+@inherits OnTheWayDialog<TakeOverAndDeliverDialog.BothSteps>
+@inject IOrdersClient Orders
+@inject ISnackbar Said
+
+@* Teslim al ve teslim et (T2-08, K12): the customer waits at the counter while the vehicle brings the goods. What came is
+   counted here, filled in with what was sent, and one press writes the receipt and then the delivery of exactly what of it
+   went to the order. The two are separate documents: when the second is refused or its answer lost, the window says that the
+   goods are taken over and where they wait, and only the second goes again. *@
+<MudDialog>
+    <DialogContent>
+        @if (taken is null)
+        {
+            <MudText Typo="Typo.body2" Class="mb-2">Gelen malı sayın, başka bir miktar geldiyse düzeltin; @TransferTexts.Arrival(Latest.Header)</MudText>
+            @foreach (var row in Rows)
+            {
+                <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
+                    <OnTheWayGoods Goods="row.Goods" />
+                    <QuantityField Quantity="row.Quantity" QuantityChanged="value => row.Quantity = value" AllowsFraction="row.Goods.BaseUnitAllowsFraction"
+                                   Label="@($"Gelen ({row.Goods.BaseUnitName})")" Error="@LineError(row, "quantity")" Disabled="Held" />
+                </MudPaper>
+            }
+            @if (Ready.Count > 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+                    <div>Siparişin başka hazır malı da var: @string.Join(", ", Ready.Select(l => $"{SearchNames.Number(l.Remaining)} {l.BaseUnitName} {l.Designation}")).</div>
+                    <MudCheckBox T="bool" @bind-Value="readyToo" Label="Onu da teslim et" Class="touch-target" Disabled="Held" />
+                </MudAlert>
+            }
+            <MudTextField T="string" @bind-Value="receivedBy" Label="Teslim alan (isteğe bağlı)" MaxLength="100" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held" />
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-2">Mal teslim alındı ve siparişin Gidecekler'inde bekliyor. @(Lost ? "Müşteriye teslimin yanıtı gelmedi." : Busy ? "Müşteriye teslim yazılıyor." : "Müşteriye teslim yazılmadı.")</MudAlert>
+            @foreach (var line in give)
+            {
+                <MudText Typo="Typo.body2">Teslim edilecek: <b>@SearchNames.Number(line.Quantity) @NameOf(line.ProductId)</b></MudText>
+            }
+        }
+        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="@(Moved && taken is null)" LineFields="@(taken is null ? lineFields : null)" RowOf="@(taken is null ? RowOf : null)"
+                            LineName="@(taken is null ? null : line => line < give.Count ? NameOf(give[line].ProductId) : null)" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">@(taken is null ? "Vazgeç" : "Kapat")</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || (taken is null && !AnyTyped))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : taken is null ? OrderScreen.TakeAndGive : OrderScreen.Give)</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] lineFields = ["quantity"];
+
+    /// <summary>One press: the receipt under its key, and the key of the delivery that follows it. Once the goods are taken over only the delivery is left.</summary>
+    public sealed record BothSteps(ReceiveTransferRequest? Receive, string DeliverKey, string? ReceivedBy, IReadOnlyList<OrderQuantity> Ready);
+
+    /// <summary>The order as its page showed it when the window opened.</summary>
+    [Parameter]
+    public OrderDetail Order { get; set; } = null!;
+
+    /// <summary>Told as soon as the goods are taken over, whatever becomes of the delivery.</summary>
+    [Parameter]
+    public Action<TransferOperationResult>? OnTaken { get; set; }
+
+    /// <summary>The receipt, once it is written: it is never sent again.</summary>
+    private TransferOperationResult? taken;
+    private IReadOnlyList<DeliverLine> give = [];
+    private bool readyToo;
+    private string? receivedBy;
+
+    /// <summary>What lay ready for the order before this vehicle: given only when the user says so.</summary>
+    private IReadOnlyList<OrderLine> Ready => [.. Order.Lines.Where(l => l.Remaining > 0)];
+
+    protected override string Step => taken is null ? TransferTexts.Receive : OrderScreen.Give;
+
+    /// <summary>Of a delivery the order knows, not the transfer.</summary>
+    protected override string LostText => taken is null ? base.LostText : $"{Order.Header.Code} · {OrderScreen.Give} için yanıt gelmedi; kaydedilmiş olabilir. Siparişi açıp bakın.";
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        FillWithTheRest();
+    }
+
+    protected override BothSteps? Compose(string key)
+    {
+        var receiver = string.IsNullOrWhiteSpace(receivedBy) ? null : receivedBy.Trim();
+        return taken is not null ? new BothSteps(null, key, receiver, [])
+            : TakeTyped().Count == 0 ? null
+            : new BothSteps(
+                new ReceiveTransferRequest(key, [.. Sent.Select(r => new TransferGoodsLine(r.Goods.ProductId, r.Goods.ConditionId, r.Quantity!.Value))]),
+                Guid.NewGuid().ToString("N"), receiver, readyToo ? [.. Ready.Select(l => new OrderQuantity(l.ProductId, l.Remaining))] : []);
+    }
+
+    protected override async Task<ApiResult<TransferStepDone>> SendAsync(BothSteps request)
+    {
+        if (taken is null)
+        {
+            var received = await Transfers.ReceiveAsync(Transfer.Header.Id, request.Receive!);
+            if (!received.Succeeded)
+            {
+                return Done(received);
+            }
+
+            taken = received.Value!;
+            give = [.. taken.ForOrder.Concat(request.Ready).GroupBy(g => g.ProductId).Select(g => new DeliverLine(g.Key, g.Sum(q => q.Quantity)))];
+            OnTaken?.Invoke(taken);
+            if (Left)
+            {
+                // Nobody is there to hand the goods out any more.
+                Said.Add($"{Transfer.Header.Code} · {OrderScreen.TakenOver(taken)}", Severity.Warning);
+                return Done(received);
+            }
+
+            StateHasChanged();
+        }
+
+        if (give.Count == 0)
+        {
+            return ApiResult<TransferStepDone>.Success(new TransferStepDone(taken.Transfer));
+        }
+
+        var delivered = await Orders.DeliverAsync(Order.Header.Id, new DeliverOrderRequest(request.DeliverKey, give) { ReceivedBy = request.ReceivedBy });
+        return delivered.Succeeded
+            ? ApiResult<TransferStepDone>.Success(new TransferStepDone(taken.Transfer) { Delivered = delivered.Value })
+            : ApiResult<TransferStepDone>.Failed(delivered);
+    }
+
+    private string NameOf(Guid productId) => Order.Lines.FirstOrDefault(l => l.ProductId == productId) is { } line ? $"{line.BaseUnitName} {line.Designation}" : string.Empty;
+}

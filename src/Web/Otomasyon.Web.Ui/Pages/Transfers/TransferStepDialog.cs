@@ -17,6 +17,9 @@ public sealed record TransferStepDone(TransferDetail Transfer, bool AlreadyPoste
 {
     /// <summary>Goods taken over went straight to the order the transfer fetches them for (T2-08, K5).</summary>
     public bool ForOrder { get; init; }
+
+    /// <summary>The delivery that followed the receipt in one press (T2-08, K12).</summary>
+    public OrderOperationResult? Delivered { get; init; }
 }
 
 /// <summary>
@@ -65,11 +68,17 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
     /// <summary>Nothing in the window can be changed: it is sending, or what it sent may have been written.</summary>
     protected bool Held => Busy || kept is not null;
 
+    /// <summary>The window is gone, with the page or by its own answer: nothing it still does is seen by anybody.</summary>
+    protected bool Left => closed;
+
     /// <summary>The transfer as it was read last, live reads included; what the window sends is composed from <see cref="Transfer"/>.</summary>
     protected TransferDetail Latest => latest;
 
     /// <summary>The step as its button says it.</summary>
     protected abstract string Step { get; }
+
+    /// <summary>What is said of a request whose answer was lost, once the window is gone.</summary>
+    protected virtual string LostText => TransferTexts.LostElsewhere(Transfer.Header.Code, Step);
 
     /// <summary>The request the window stands for, with a new key; null while something is missing.</summary>
     protected abstract TRequest? Compose(string key);
@@ -96,7 +105,7 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
         if (Lost && !closed)
         {
             // Given up, or left with its page: what it sent may have been written.
-            Snackbar.Add(TransferTexts.LostElsewhere(Transfer.Header.Code, Step), Severity.Warning);
+            Snackbar.Add(LostText, Severity.Warning);
         }
 
         closed = true;
@@ -161,7 +170,7 @@ public abstract class TransferStepDialog<TRequest> : ComponentBase, IDisposable
     {
         if (!result.Succeeded)
         {
-            Snackbar.Add(result.NoAnswer ? TransferTexts.LostElsewhere(Transfer.Header.Code, Step) : TransferTexts.RefusedElsewhere(Transfer.Header.Code, Step, result.ErrorText), Severity.Warning);
+            Snackbar.Add(result.NoAnswer ? LostText : TransferTexts.RefusedElsewhere(Transfer.Header.Code, Step, result.ErrorText), Severity.Warning);
         }
     }
 

@@ -317,6 +317,42 @@ public sealed class CounterFetchTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal((10m, 0m), await route.AssertAllocationsAsync(product));
     }
 
+    /// <summary>
+    /// K12, F-4, F-5: the counter's whole way, by somebody who works at the shop only. The receipt and the delivery are two requests with
+    /// their own keys; each sent twice, the goods come once and are sold once, and the shop's own stock is never touched.
+    /// </summary>
+    [Fact]
+    public async Task The_goods_are_taken_over_and_given_once_each()
+    {
+        var (route, product, form) = await StartAsync();
+        await route.Target.ReceiveAsync(product, "B-01", 2);
+        using var seller = await SellerAsync(route, more: [TransferPermissions.View, TransferPermissions.Receive, InventoryPermissions.ReservationsDeliver]);
+        var opened = await seller.ReservedAsync(form);
+        route = route with { Document = new DocumentRef(DocumentKind.Transfer, opened.TransferId!.Value) };
+        await route.Source.PostedAsync(route.Picking(product, 3));
+        await route.Source.Admin.DispatchedAsync(route.Document.Id);
+
+        var receipt = new ReceiveTransferRequest(Key, [new TransferGoodsLine(product, (await seller.TransferAsync(route.Document.Id)).Goods[0].ConditionId, 3)]);
+        var forOrder = new List<OrderQuantity>();
+        for (var i = 0; i < 2; i++)
+        {
+            using var response = await seller.ReceiveTransferAsync(route.Document.Id, receipt);
+            forOrder.AddRange((await PickingTestData.ReadAsync<TransferOperationResult>(response)).ForOrder);
+        }
+
+        Assert.Equal([new OrderQuantity(product, 3), new OrderQuantity(product, 3)], forOrder);
+        var delivery = new DeliverOrderRequest(Key, [new DeliverLine(product, forOrder[0].Quantity)]);
+        var given = await seller.ActedAsync(opened.Order.Header.Id, "deliver", delivery);
+        var again = await seller.ActedAsync(opened.Order.Header.Id, "deliver", delivery);
+
+        Assert.Equal((false, true), (given.Replayed, again.Replayed));
+        Assert.Equal(given.Operation!.MovementId, again.Operation!.MovementId);
+        Assert.False(again.Order.Header.IsOpen);
+        Assert.Equal(3m, Assert.Single(again.Order.Lines).Delivered);
+        Assert.Single((await route.OrderAsync(again.Order)).DeliveryNotes);
+        Assert.Equal((7m, 2m), await route.AssertAllocationsAsync(product));
+    }
+
     /// <summary>Two counters want the last goods: one gets them, the other hears how much there is.</summary>
     [Fact]
     public async Task Two_counters_do_not_share_the_same_goods()

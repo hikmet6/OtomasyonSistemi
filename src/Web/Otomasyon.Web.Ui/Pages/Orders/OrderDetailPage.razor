@@ -3,6 +3,7 @@
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
 @inject IOrdersClient Orders
 @inject IPickingClient Picking
+@inject ITransfersClient Transfers
 @inject NavigationManager Navigation
 @inject IInventoryClient Inventory
 @inject IDialogService Dialogs
@@ -244,6 +245,8 @@
             @{
                 var mayCreate = auth.User.HasPermission(InventoryPermissions.ReservationsCreate);
                 var mayCancel = auth.User.HasPermission(InventoryPermissions.ReservationsCancel);
+                var arriving = auth.User.HasPermission(InventoryPermissions.ReservationsDeliver) && auth.User.HasPermission(TransferPermissions.Receive)
+                    && auth.User.HasPermission(TransferPermissions.View) ? shown.Fetches.Where(OrderScreen.IsOnTheWay).ToList() : [];
                 var mayPrice = auth.User.HasPermission(InventoryPermissions.PriceView)
                     && OrderPriceRow.AnyMayWrite(shown, mayCreate, auth.User.HasPermission(InventoryPermissions.PriceChange));
             }
@@ -251,6 +254,10 @@
                 @if (DeliverRow.For(shown).Count > 0 && auth.User.HasPermission(InventoryPermissions.ReservationsDeliver))
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="busy" OnClick="DeliverAsync">Teslim et</MudButton>
+                }
+                @foreach (var fetch in arriving)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.MoveToInbox" Disabled="busy" OnClick="() => TakeAndGiveAsync(fetch)">@(arriving.Count == 1 ? OrderScreen.TakeAndGive : $"{OrderScreen.TakeAndGive}: {fetch.Code}")</MudButton>
                 }
                 @if (PickingScreen.MayOpenFor(shown) && auth.User.HasPermission(PickListPermissions.Execute))
                 {
@@ -514,6 +521,61 @@
     }
 
     private Task DeliverAsync() => ShowAsync<DeliverOrderDialog>("Teslim et", "Teslim edildi");
+
+    /// <summary>
+    /// "Teslim al ve teslim et" (T2-08, K12) for the vehicle the user chose. Goods taken over and not given to the customer are
+    /// told of here too, however the window was closed: they wait in the order's Gidecekler.
+    /// </summary>
+    private async Task TakeAndGiveAsync(OrderFetch fetch)
+    {
+        if (busy || detail is not { } shown)
+        {
+            return;
+        }
+
+        busy = true;
+        var asked = Id;
+        var read = await Transfers.GetAsync(fetch.TransferId);
+        busy = false;
+        if (Left(asked))
+        {
+            return;
+        }
+
+        if (!read.Succeeded)
+        {
+            Snackbar.Add(read.ErrorText, Severity.Warning);
+            return;
+        }
+
+        TransferOperationResult? taken = null;
+        var dialog = await Dialogs.ShowAsync<TakeOverAndDeliverDialog>($"{OrderScreen.TakeAndGive} · {fetch.Code}", new DialogParameters<TakeOverAndDeliverDialog>
+        {
+            { d => d.Transfer, read.Value! }, { d => d.Order, shown }, { d => d.OnTaken, written => taken = written },
+        }, options);
+        var done = (await dialog.Result)?.Data as TransferStepDone;
+        if (Left(asked))
+        {
+            return;
+        }
+
+        if (done?.Delivered is { } given)
+        {
+            (detail, delivered) = (given.Order, given.Operation);
+            Snackbar.Add(given.Replayed ? "Teslim alındı ve teslim edildi (bu işlem daha önce kaydedilmişti)." : "Teslim alındı ve teslim edildi.", Severity.Success);
+            return;
+        }
+
+        await LoadAsync();
+        if (taken is not null)
+        {
+            // Of a lost answer the order read just now says whether the goods were given.
+            var gone = taken.ForOrder.Count > 0 && detail is { } now && taken.ForOrder.All(g => GivenOf(now, g.ProductId) >= GivenOf(shown, g.ProductId) + g.Quantity);
+            Snackbar.Add(gone ? "Mal teslim alındı ve teslim edilmiş." : OrderScreen.TakenOver(taken), gone ? Severity.Success : Severity.Warning);
+        }
+    }
+
+    private static decimal GivenOf(OrderDetail order, Guid productId) => order.Lines.Where(l => l.ProductId == productId).Sum(l => l.Delivered);
 
     private Task ReturnAsync() => ShowAsync<ReturnOrderDialog>(ReturnTitle, "Rafa geri alındı");
 

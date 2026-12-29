@@ -289,6 +289,7 @@ public sealed class DeliveryScreenTests
                 services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(
                     ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["okunamadı"]))));
                 services.AddSingleton(Fake.Of<IPickingClient>((name, _) => throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<ITransfersClient>((name, _) => throw new NotSupportedException(name)));
             });
 
         var html = await screen.HtmlAsync(await screen.ShowAsync<OrderDetailPage>(new() { [nameof(OrderDetailPage.Id)] = order.Header.Id }));
