@@ -210,6 +210,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
         SaleModel.Configure(builder);
         CountTaskModel.Configure(builder);
         TransferModel.Configure(builder);
+        DistributionListModel.Configure(builder);
 
         builder.Entity<CountSession>(count =>
         {

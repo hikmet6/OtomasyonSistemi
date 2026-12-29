@@ -253,6 +253,11 @@ public sealed record OutgoingOrder(
 
     /// <summary>What of its goods the customer still gets.</summary>
     public decimal Deliverable => Outgoing + Reserved - PutBack;
+
+    /// <summary>The open distribution list the order is on (T2-09, K7); null when it is on none.</summary>
+    public Guid? ListId { get; init; }
+
+    public string? ListCode { get; init; }
 }
 
 public sealed record OutgoingOrderPage(int Total, IReadOnlyList<OutgoingOrder> Items);

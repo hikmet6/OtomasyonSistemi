@@ -31,6 +31,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
             modelBuilder.HasSequence("DispatchSlipCodes", "inventory");
 
+            modelBuilder.HasSequence("DistributionListCodes", "inventory");
+
             modelBuilder.HasSequence("PickListCodes", "inventory");
 
             modelBuilder.HasSequence("PutawayCodes", "inventory");
@@ -752,6 +754,100 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.DistributionList", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.HasKey("Id")
+                        .HasName("PK_DistributionLists");
+
+                    b.HasIndex("BranchId", "CreatedAt");
+
+                    b.HasIndex("CompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("IX_DistributionLists_CompanyId_Code");
+
+                    b.ToTable("DistributionLists", "inventory");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.DistributionListLine", b =>
+                {
+                    b.Property<Guid>("ListId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.HasKey("ListId", "OrderId", "ProductId");
+
+                    b.ToTable("DistributionListItems", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("CK_DistributionListItems_Quantity", "[Quantity] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.DistributionListOrder", b =>
+                {
+                    b.Property<Guid>("ListId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsOpen")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.HasKey("ListId", "OrderId");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex(new[] { "OrderId" }, "IX_DistributionListOrders_OpenOrder")
+                        .IsUnique()
+                        .HasFilter("[IsOpen] = 1");
+
+                    b.ToTable("DistributionListOrders", "inventory");
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.GoodsReceipt", b =>
@@ -2119,6 +2215,30 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.DistributionListLine", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.DistributionListOrder", null)
+                        .WithMany()
+                        .HasForeignKey("ListId", "OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.DistributionListOrder", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.DistributionList", null)
+                        .WithMany()
+                        .HasForeignKey("ListId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.CustomerOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.GoodsReceiptDiscrepancy", b =>

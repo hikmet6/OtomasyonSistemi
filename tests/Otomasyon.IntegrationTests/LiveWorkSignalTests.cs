@@ -245,6 +245,29 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         await listener.WaitForNewAsync(Of(LiveTopic.Picking, order), () => http.ActedAsync(order, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), version)));
     }
 
+    /// <summary>T2-09, K7: Gidecekler names the list of an order, so whoever reads the orders hears of one made or closed; a refused one tells nobody.</summary>
+    [Fact]
+    public async Task A_distribution_list_made_and_closed_sends_the_orders_of_its_location()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var (_, order, _) = await world.PickedOrderAsync(1, 1);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        await Task.Delay(LiveListener.Quiet, Ct);
+
+        var list = (await world.DistributedAsync(order)).Header.Id;
+        var made = await listener.WaitForAsync(Of(LiveTopic.Reservations, list));
+        Assert.Equal([world.Branch.Id], made.BranchIds);
+        await Task.Delay(LiveListener.Quiet, Ct);
+        var before = listener.Received.Count;
+        using (await world.Admin.DistributeAsync(new CreateDistributionListRequest(StockOperationTestData.NewKey(), world.Branch.Id, [order])))
+        {
+        }
+
+        await Task.Delay(LiveListener.Quiet, Ct);
+        Assert.Equal(before, listener.Received.Count);
+        await listener.WaitForNewAsync(Of(LiveTopic.Reservations, list), () => world.ListClosedAsync(list));
+    }
+
     /// <summary>T2-05, K13: the order the shelves are suggested in changes on every list there, so no list is named.</summary>
     [Fact]
     public async Task A_mark_and_its_withdrawal_send_picking_without_a_document_and_counts()

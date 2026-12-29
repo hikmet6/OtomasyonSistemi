@@ -180,6 +180,23 @@ internal static partial class LiveFilters
         });
 
     /// <summary>
+    /// Live signals of a distribution list made or closed (T2-09, K7): the orders of its location, whose Gidecekler name the list; the
+    /// document is the list.
+    /// </summary>
+    public static TBuilder PublishesDistributionList<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.AddEndpointFilter(async (context, next) =>
+        {
+            var result = await next(context);
+            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: DistributionListDetail { Header: var list } })
+            {
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Reservations, [], [], [list.BranchId], list.Id));
+            }
+
+            return result;
+        });
+
+    /// <summary>
     /// Live signals of a "Bulunamadı" mark and its withdrawal (T2-05, K13): the location's pick lists, none of them by name,
     /// since every list there may be sent to another shelf now; and the counts, whose tasks changed.
     /// </summary>

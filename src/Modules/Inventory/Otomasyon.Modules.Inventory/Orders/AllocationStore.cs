@@ -15,7 +15,8 @@ namespace Otomasyon.Modules.Inventory.Orders;
 /// The one lock order everywhere (T2-03, K9; T2-08, K6), each step only after the ones before it:
 /// (1) these rows, all of them at once, by location and then by product; (2) shelves; (3) batches; (4) balances;
 /// (5) the header of a transfer and its lines; (6) the header of an order and its lines, several in id order;
-/// (7) the pick list; (8) the movement. An operation that needs only some of them skips the others and never goes back.
+/// (7) the pick list; (8) the movement; (9) the row of a distribution list with its rows, one list at a time and always last
+/// (T2-09, <c>DistributionListCloser</c>). An operation that needs only some of them skips the others and never goes back.
 /// A row that a transaction itself opened (a new transfer) is no lock anybody can wait for in the wrong order. A posting that
 /// cuts the allocations of others takes the headers of all their orders before its document step (StockPosting.LockHeadersAsync);
 /// the lines of a transfer it cuts need no header, for whoever writes what a line has allocated holds its row of (1).

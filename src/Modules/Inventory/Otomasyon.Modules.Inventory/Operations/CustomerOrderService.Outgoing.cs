@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Distribution;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 
@@ -61,6 +62,7 @@ internal sealed partial class CustomerOrderService
         var goods = (await OrderPutBack.ReadAsync(db, page, cancellationToken))
             .Select(g => (g.Key.OrderId, g.Key.ProductId, Outgoing: g.Value.InOutgoing, All: g.Value.Held, g.Value.PutBack)).ToLookup(g => g.OrderId);
         var coming = (await OrderGoods.ComingAsync(db, ids, cancellationToken)).ToLookup(c => (c.OrderId, c.ProductId), c => c.Quantity);
+        var lists = await DistributionListReader.OpenListsAsync(db, ids, cancellationToken);
         var products = await catalog.FindManyAsync([.. goods.SelectMany(g => g).Select(g => g.ProductId).Distinct()], cancellationToken);
         var unitNames = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
         var partyNames = await parties.FindManyAsync([.. page.Select(o => o.PartyId).Distinct()], cancellationToken);
@@ -89,6 +91,8 @@ internal sealed partial class CustomerOrderService
                 .OrderBy(l => l.InternalCode, StringComparer.Ordinal)])
         {
             IsCancelled = o.CancelledAt is not null,
+            ListId = lists.GetValueOrDefault(o.Id)?.Id,
+            ListCode = lists.GetValueOrDefault(o.Id)?.Code,
         })]), null);
     }
 
