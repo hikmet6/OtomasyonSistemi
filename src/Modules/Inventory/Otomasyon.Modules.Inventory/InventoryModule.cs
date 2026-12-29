@@ -45,6 +45,7 @@ public static class InventoryModule
         services.AddScoped<Operations.CustomerOrderService>();
         services.AddScoped<Counts.CountService>();
         services.AddScoped<Costs.CostService>();
+        services.AddScoped<PutBacks.PutBackService>();
         services.AddScoped<Operations.SalePriceService>();
         services.AddScoped<Receiving.ReceiptService>();
         services.AddScoped<StockPicker>();
@@ -165,6 +166,7 @@ public static class InventoryModule
         services.AddScoped<IExportSource, BinExportSource>();
         services.AddScoped<IExportSource, BranchExportSource>();
         services.AddScoped<IExportSource, OrderExportSource>();
+        services.AddScoped<IExportSource, PutBacks.PutBackExportSource>();
         services.AddScoped<IExportSource, CountExportSource>();
         services.AddScoped<IExportSource, CountDifferenceExportSource>();
         services.AddScoped<IExportSource, MissingExportSource>();
@@ -201,6 +203,7 @@ public static class InventoryModule
         DeliveryNoteEndpoints.Map(api);
         TransferEndpoints.Map(api);
         ReplenishmentEndpoints.Map(api);
+        PutBacks.PutBackEndpoints.Map(api);
 
         // The stock seed of issue 08 exists only in development: in any other environment the route is not there (404).
         if (api.ServiceProvider.GetRequiredService<IHostEnvironment>().IsDevelopment())

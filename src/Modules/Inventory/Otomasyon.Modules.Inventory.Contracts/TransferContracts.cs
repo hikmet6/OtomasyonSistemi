@@ -195,6 +195,12 @@ public sealed record TransferDetail(
 
     /// <summary>Hareketler: every vehicle that left, every arrival and every decision, the newest first; both sides see them (K17).</summary>
     public IReadOnlyList<TransferStep> Steps { get; init; } = [];
+
+    /// <summary>
+    /// What lies in the sender's Gidecekler while it is being prepared, by batch, condition and the shelf it came from: what "Rafa geri
+    /// al" names (T2-09, K6). Empty for who may not put it back.
+    /// </summary>
+    public IReadOnlyList<PutBackRow> Held { get; init; } = [];
 }
 
 /// <summary>

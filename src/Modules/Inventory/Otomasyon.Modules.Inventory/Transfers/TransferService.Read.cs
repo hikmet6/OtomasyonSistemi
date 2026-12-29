@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.PutBacks;
 using Otomasyon.Modules.Inventory.Picking;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
@@ -173,6 +174,8 @@ internal sealed partial class TransferService
             Surpluses = await SurplusesAsync(surpluses, products, units, slips, cancellationToken),
             Steps = await StepsAsync(moved, slips, products, units, conditions, atSource, cancellationToken),
             CanReceive = await access.CanOperateAsync(transfer.TargetBranchId, cancellationToken) && await operations.MayAsync(TransferPermissions.Receive),
+            Held = operatesSource && transfer.Status == TransferStatus.Preparing && await operations.MayAsync(TransferPermissions.Create)
+                ? await HeldShelves.OfDocumentAsync(db, catalog, id, transfer.SourceBranchId, cancellationToken) : [],
             OpenPickList = atSource ? await pickLists.OpenForScreenAsync(new DocumentRef(DocumentKind.Transfer, id), cancellationToken) : null,
         };
     }

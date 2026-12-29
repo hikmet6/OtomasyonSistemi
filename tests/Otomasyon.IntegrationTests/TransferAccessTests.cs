@@ -82,8 +82,12 @@ public sealed class TransferAccessTests(OtomasyonApiFactory factory) : IClassFix
 
             foreach (var property in element.ValueKind == JsonValueKind.Object ? element.EnumerateObject() : Enumerable.Empty<JsonProperty>())
             {
-                names.Add(property.Name);
-                Collect(property.Value, names);
+                // The sender's own shelves, for who puts the goods back there (T2-09, K6); the receiver gets none (PutBackListTests).
+                if (property.Name != "held")
+                {
+                    names.Add(property.Name);
+                    Collect(property.Value, names);
+                }
             }
         }
     }

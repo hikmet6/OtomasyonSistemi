@@ -336,6 +336,9 @@ public sealed record OrderDetail(OrderListItem Header, IReadOnlyList<OrderLine> 
 
     /// <summary>The transfers that fetch or fetched goods for the order (T2-08), the newest first.</summary>
     public IReadOnlyList<OrderFetch> Fetches { get; init; } = [];
+
+    /// <summary>What lies in the areas of the document, by batch, condition and the shelf it came from: what "Rafa geri al" names (T2-09, K6).</summary>
+    public IReadOnlyList<PutBackRow> Held { get; init; } = [];
 }
 
 /// <summary>

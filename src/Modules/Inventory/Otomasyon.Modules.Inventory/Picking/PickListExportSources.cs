@@ -116,7 +116,8 @@ internal sealed class OutgoingExportSource(CustomerOrderService orders, Inventor
             new ExcelColumn("Belge no", ExcelColumnKind.Code), new ExcelColumn("Tür"), new ExcelColumn("Müşteri"),
             new ExcelColumn("Lokasyon kodu", ExcelColumnKind.Code), new ExcelColumn("Öncelik"), new ExcelColumn("Teslim tarihi", ExcelColumnKind.Date),
             new ExcelColumn("Ürün kodu", ExcelColumnKind.Code), new ExcelColumn("Tanım"), new ExcelColumn("Gidecekler", ExcelColumnKind.Number),
-            new ExcelColumn("Ayrılanlar", ExcelColumnKind.Number), new ExcelColumn("Depodan gelen", ExcelColumnKind.Number), new ExcelColumn("Birim"),
+            new ExcelColumn("Ayrılanlar", ExcelColumnKind.Number), new ExcelColumn("Depodan gelen", ExcelColumnKind.Number),
+            new ExcelColumn(PutBackTexts.Title, ExcelColumnKind.Number), new ExcelColumn("Birim"),
         ]);
 
     protected override Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
@@ -127,7 +128,7 @@ internal sealed class OutgoingExportSource(CustomerOrderService orders, Inventor
             return (page.Items.Count, page.Items.SelectMany(o => o.Lines.Select(l => (IReadOnlyList<object?>)
             [
                 o.Code, OrderTexts.TypeName(o.Type), o.PartyName, o.BranchCode, OrderTexts.PriorityName(o.Priority), o.DeliveryDate,
-                l.InternalCode, l.Designation, l.Outgoing, l.Reserved, l.Coming, l.BaseUnitName,
+                l.InternalCode, l.Designation, l.Outgoing, l.Reserved, l.Coming, l.PutBack, l.BaseUnitName,
             ])));
         }, cancellationToken);
 }

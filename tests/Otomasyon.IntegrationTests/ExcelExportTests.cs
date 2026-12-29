@@ -49,6 +49,7 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
         ("toplama-listeleri", PickListPermissions.Export, PickListPermissions.View),
         ("toplama-satirlari", PickListPermissions.Export, PickListPermissions.View),
         ("gidecekler", PickListPermissions.Export, InventoryPermissions.ReservationsView),
+        ("rafa-geri-al", PickListPermissions.Export, InventoryPermissions.ReservationsView),
         ("teslim-fisleri", DeliveryNotePermissions.Export, DeliveryNotePermissions.View),
         ("transferler", TransferPermissions.Export, TransferPermissions.View),
         ("transfer-satirlari", TransferPermissions.Export, TransferPermissions.View),

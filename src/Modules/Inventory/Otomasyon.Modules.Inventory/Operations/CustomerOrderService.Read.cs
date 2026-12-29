@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.PutBacks;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -190,7 +191,7 @@ internal sealed partial class CustomerOrderService
         var rows = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id).ToDictionaryAsync(l => l.ProductId, cancellationToken);
         var events = await db.OrderEvents.AsNoTracking().Where(e => e.OrderId == order.Id)
             .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id).ToListAsync(cancellationToken);
-        var suggestions = await SuggestedShelvesAsync(order, cancellationToken);
+        var (shelves, incoming) = await HeldShelves.LastAsync(db, order.Id, order.BranchId, cancellationToken);
 
         // A product taken off an order before anything of it moved is no longer on it; the history still names it.
         var isOrder = order.Type == CustomerOrderType.Order;
@@ -214,7 +215,7 @@ internal sealed partial class CustomerOrderService
                 var product = products[productId];
                 var there = goods.GetValueOrDefault(productId);
                 var row = rows.GetValueOrDefault(productId);
-                var suggested = suggestions.Shelf(productId);
+                var suggested = shelves.GetValueOrDefault(productId) ?? incoming;
                 var baseUnit = unitNames.GetValueOrDefault(product.BaseUnitId) ?? string.Empty;
                 var line = new OrderLine(
                     productId,
@@ -273,42 +274,8 @@ internal sealed partial class CustomerOrderService
             DeliveryNotes = await notes.OfOrderAsync(order.Id, cancellationToken),
             OpenPickList = isOrder ? await pickLists.OpenForScreenAsync(order.Document, cancellationToken) : null,
             Fetches = isOrder ? await FetchesAsync(order.Id, cancellationToken) : [],
+            Held = await HeldShelves.OfDocumentAsync(db, catalog, order.Id, order.BranchId, cancellationToken),
         };
-    }
-
-    /// <summary>Where goods of an order go back to by default.</summary>
-    private sealed record ShelfSuggestions(Dictionary<Guid, Guid> Sources, Dictionary<Guid, SuggestedShelf> Shelves, SuggestedShelf? Incoming)
-    {
-        public SuggestedShelf? Shelf(Guid productId) => Sources.TryGetValue(productId, out var binId) && Shelves.TryGetValue(binId, out var shelf) ? shelf : Incoming;
-    }
-
-    private sealed record SuggestedShelf(Guid Id, string Code);
-
-    /// <summary>
-    /// The suggested shelf to take goods back to is where they were last taken from by a reserve or a picking (T2-04, K12), one that was reversed left out
-    /// (review 11, N6); Gelenler when it is gone, inactive or held by a count (issue 12: the engine would refuse it).
-    /// </summary>
-    private async Task<ShelfSuggestions> SuggestedShelvesAsync(CustomerOrder order, CancellationToken cancellationToken)
-    {
-        var taken = await (
-            from l in db.StockMovementLines.AsNoTracking()
-            join m in db.StockMovements on l.MovementId equals m.Id
-            where (m.DocumentKind == DocumentKind.Reservation || m.DocumentKind == DocumentKind.CustomerOrder) && m.DocumentId == order.Id
-                && (m.Kind == MovementKind.Reserve || m.Kind == MovementKind.Pick) && l.FromBinId != null && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)
-            select new { m.CreatedAt, l.LineNo, l.ProductId, l.FromBinId })
-            .ToListAsync(cancellationToken);
-        var sources = taken.GroupBy(x => x.ProductId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.LineNo).First().FromBinId!.Value);
-        var binIds = sources.Values.Distinct().ToList();
-        var bins = await db.Bins.AsNoTracking()
-            .Where(b => binIds.Contains(b.Id) || (b.BranchId == order.BranchId && b.Kind == BinKind.Incoming))
-            .Select(b => new { b.Id, b.Code, b.Kind, b.IsActive, b.BranchId, b.CountLockId })
-            .ToListAsync(cancellationToken);
-        var incoming = bins.FirstOrDefault(b => b.Kind == BinKind.Incoming && b.BranchId == order.BranchId);
-        return new ShelfSuggestions(
-            sources,
-            bins.Where(b => b.IsActive && b.CountLockId == null).ToDictionary(b => b.Id, b => new SuggestedShelf(b.Id, b.Code)),
-            incoming is null ? null : new SuggestedShelf(incoming.Id, incoming.Code));
     }
 
     /// <summary>The list rows of these documents (their state repaired already); a fixed number of queries for any count.</summary>
