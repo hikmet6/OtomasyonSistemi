@@ -20,6 +20,8 @@ internal sealed partial class StockPosting
         public bool IsActive { get; set; }
 
         public Guid? CountLockId { get; set; }
+
+        public BinKind Kind { get; set; }
     }
 
     /// <summary>
@@ -165,7 +167,7 @@ internal sealed partial class StockPosting
         foreach (var chunk in ids.Chunk(1000))
         {
             var parameters = chunk.Select((id, i) => new SqlParameter($"@b{i}", SqlDbType.UniqueIdentifier) { Value = id }).ToArray();
-            var sql = $"SELECT Id, IsActive, CountLockId FROM inventory.Bins WITH (REPEATABLEREAD, ROWLOCK) WHERE Id IN ({string.Join(", ", parameters.Select(p => p.ParameterName))})";
+            var sql = $"SELECT Id, IsActive, CountLockId, CAST(Kind AS int) AS Kind FROM inventory.Bins WITH (REPEATABLEREAD, ROWLOCK) WHERE Id IN ({string.Join(", ", parameters.Select(p => p.ParameterName))})";
             foreach (var row in await db.Database.SqlQueryRaw<BinLockRow>(sql, parameters).ToListAsync(cancellationToken))
             {
                 locked[row.Id] = row;
@@ -182,14 +184,14 @@ internal sealed partial class StockPosting
                     return PostingFailure.Invalid(Field("to"), InactiveTargetMessage, line.RequestIndex);
                 }
 
-                if (CountLockPolicy.Check(LockDirection.Entry, target.CountLockId, context.OwnCount, blocksEntry) is { } entryLock)
+                if (CountLockPolicy.Check(LockDirection.Entry, target.CountLockId, context.OwnCount, blocksEntry, target.Kind) is { } entryLock)
                 {
                     return PostingFailure.Invalid(Field("to"), entryLock, line.RequestIndex);
                 }
             }
 
             if (line.From is { } from && locked.TryGetValue(from.BinId, out var source)
-                && CountLockPolicy.Check(LockDirection.Exit, source.CountLockId, context.OwnCount, blocksEntry) is { } exitLock)
+                && CountLockPolicy.Check(LockDirection.Exit, source.CountLockId, context.OwnCount, blocksEntry, source.Kind) is { } exitLock)
             {
                 // A bin the line named is refused; a bin the pick chose got locked meanwhile, so pick again, even when another
                 // line of the posting names that bin (review 10, M-5).

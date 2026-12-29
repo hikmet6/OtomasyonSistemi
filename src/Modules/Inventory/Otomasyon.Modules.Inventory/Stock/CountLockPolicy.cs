@@ -23,7 +23,7 @@ internal sealed class CountLockOptions
 
 /// <summary>
 /// What a count lock (<c>Bin.CountLockId</c>, set by a count of issue 12) blocks: goods may never go out of a bin being
-/// counted, and may not come in while <see cref="CountLockOptions.BlocksEntry"/> says so. The count's own difference
+/// counted, a shelf or an area (T2-10), and may not come in while <see cref="CountLockOptions.BlocksEntry"/> says so. The count's own difference
 /// passes: a <see cref="MovementKind.CountAdjustment"/> that carries the very count holding the lock as its document.
 /// This is the one place the rule lives.
 /// </summary>
@@ -39,8 +39,22 @@ internal static class CountLockPolicy
 
     public static bool BlocksExit => true;
 
-    /// <summary>Why the goods may not pass the bin this way; null when they may.</summary>
-    public static string? Check(LockDirection direction, Guid? lockId, Guid? ownCount, bool blocksEntry)
+    public static string ExitMessageOf(BinKind place) => place switch
+    {
+        BinKind.Incoming => "Gelenler sayımda; sayım bitene kadar Gelenler'den mal çıkamaz.",
+        BinKind.Damaged => "Hasarlı sayımda; sayım bitene kadar Hasarlı'dan mal çıkamaz.",
+        _ => ExitMessage,
+    };
+
+    public static string EntryMessageOf(BinKind place) => place switch
+    {
+        BinKind.Incoming => "Gelenler sayımda; sayım bitene kadar Gelenler'e mal konamaz.",
+        BinKind.Damaged => "Hasarlı sayımda; sayım bitene kadar Hasarlı'ya mal konamaz.",
+        _ => EntryMessage,
+    };
+
+    /// <summary>Why the goods may not pass the bin this way; null when they may. The message names the area when it is one (T2-10, K4).</summary>
+    public static string? Check(LockDirection direction, Guid? lockId, Guid? ownCount, bool blocksEntry, BinKind place = BinKind.Shelf)
     {
         if (lockId is null || (ownCount is not null && ownCount == lockId))
         {
@@ -49,8 +63,8 @@ internal static class CountLockPolicy
 
         return direction switch
         {
-            LockDirection.Exit when BlocksExit => ExitMessage,
-            LockDirection.Entry when blocksEntry => EntryMessage,
+            LockDirection.Exit when BlocksExit => ExitMessageOf(place),
+            LockDirection.Entry when blocksEntry => EntryMessageOf(place),
             _ => null,
         };
     }

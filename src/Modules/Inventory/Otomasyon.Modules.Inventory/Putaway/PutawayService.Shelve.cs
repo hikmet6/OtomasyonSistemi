@@ -206,8 +206,10 @@ internal sealed partial class PutawayService
             return PostingFailure.Invalid("quantity", over);
         }
 
-        var counted = await context.Bins.AsNoTracking().Where(b => b.Id == toBinId).Select(b => b.CountLockId).SingleAsync(cancellationToken);
-        return counted is null ? null : PostingFailure.Invalid(PostingFailure.LineField(0, "to"), CountLockPolicy.EntryMessage, 0);
+        var target = await context.Bins.AsNoTracking().Where(b => b.Id == toBinId).Select(b => new { b.Kind, b.CountLockId }).SingleAsync(cancellationToken);
+        return CountLockPolicy.Check(LockDirection.Entry, target.CountLockId, ownCount: null, blocksEntry: true, target.Kind) is { } counted
+            ? PostingFailure.Invalid(PostingFailure.LineField(0, "to"), counted, 0)
+            : null;
     }
 
     /// <summary>

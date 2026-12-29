@@ -201,7 +201,7 @@ internal sealed partial class StockPosting
 
             // A condition change stays in its bin: a source without a bin is the target bin.
             var sameBin = kind == MovementKind.ConditionChange ? (from ?? to)?.Id == to?.Id : from is not null && to is not null && from.Id == to.Id;
-            if (MovementRules.CheckPlaces(kind, from?.Kind, to?.Kind, sameBin) is { } placeProblem)
+            if (MovementRules.CheckPlaces(kind, from?.Kind, to?.Kind, sameBin, ofCount: ownCount is not null) is { } placeProblem)
             {
                 return PostingFailure.Invalid(Field(to is not null && !MovementRules.TargetKinds(kind).Contains(to.Kind) ? "to" : "from"), placeProblem, i);
             }

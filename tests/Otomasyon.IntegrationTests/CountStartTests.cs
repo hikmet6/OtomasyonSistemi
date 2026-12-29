@@ -79,14 +79,14 @@ public sealed class CountStartTests(OtomasyonApiFactory factory) : IClassFixture
         var viewer = await world.OperatorAsync(CountTestData.Counter, BranchAccessLevel.View);
         var looker = await world.OperatorAsync([InventoryPermissions.CountsView]);
 
-        using var incoming = await world.Admin.StartCountAsync(world.Area(BinKind.Incoming).Id);
+        using var outgoing = await world.Admin.StartCountAsync(world.Area(BinKind.Outgoing).Id);
         using var inactive = await world.Admin.StartCountAsync(world.Bin("AA02").Id);
         using var missing = await world.Admin.StartCountAsync(Guid.NewGuid());
         using var viewOnly = await viewer.StartCountAsync(world.Bin("AA01").Id);
         using var noPermission = await looker.StartCountAsync(world.Bin("AA01").Id);
         using var noKey = await world.Admin.StartCountAsync(world.Bin("AA01").Id, key: " ");
 
-        Assert.Equal(("binId", CountRules.ShelvesOnlyMessage), await StockOperationTestData.FieldErrorAsync(incoming));
+        Assert.Equal(("binId", CountRules.NotCountableMessage), await StockOperationTestData.FieldErrorAsync(outgoing));
         Assert.Equal(("binId", CountRules.InactiveMessage), await StockOperationTestData.FieldErrorAsync(inactive));
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Equal((HttpStatusCode.Forbidden, CountRules.NoOperateMessage), await CountTestData.RefusedAsync(viewOnly));

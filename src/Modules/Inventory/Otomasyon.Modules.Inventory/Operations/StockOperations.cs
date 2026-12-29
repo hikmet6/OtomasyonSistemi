@@ -229,6 +229,10 @@ internal sealed partial class StockOperations(
             return (null, OperationProblem.Invalid("branchId", "Lokasyon bulunamadı."));
         }
 
+        // Goods come back out of Hasarlı alone, so it is named: while it is counted the form is told so (T2-10, K4).
+        var damaged = spec.Source == SourceRule.Damaged
+            ? await db.Bins.AsNoTracking().Where(b => b.BranchId == branch.Id && b.Kind == BinKind.Damaged).Select(b => (Guid?)b.Id).FirstOrDefaultAsync(cancellationToken)
+            : null;
         Guid? area = null;
         if (spec.Target is TargetRule.Damaged or TargetRule.Reserved)
         {
@@ -279,7 +283,7 @@ internal sealed partial class StockOperations(
                 line.ProductId,
                 line.Quantity,
                 line.UnitId,
-                Source(spec, line, branch.Id, document),
+                Source(spec, line, branch.Id, document, damaged),
                 Target(spec, line, area, document),
                 spec.EntryFields ? new NewBatch(line.ReceiptDate, line.LotNo, request.SupplierId) : null,
                 price));
@@ -357,13 +361,15 @@ internal sealed partial class StockOperations(
         return null;
     }
 
-    private static StockSource? Source(OperationSpec spec, OperationLine line, Guid branchId, DocumentRef document) => spec.Source switch
+    private static StockSource? Source(OperationSpec spec, OperationLine line, Guid branchId, DocumentRef document, Guid? damaged) => spec.Source switch
     {
         SourceRule.None => null,
         SourceRule.Reserved when line.FromBinId is null => new StockSource(branchId, null, line.FromBatchId, line.FromConditionId, document),
         SourceRule.Bin => new StockSource(null, line.FromBinId, line.FromBatchId, line.FromConditionId),
 
-        // Without a bin the smart pick chooses at the location: shelves and Gelenler, or Hasarlı for a restore.
+        SourceRule.Damaged when line.FromBinId is null && damaged is not null => new StockSource(null, damaged, line.FromBatchId, line.FromConditionId),
+
+        // Without a bin the smart pick chooses at the location, among shelves and Gelenler.
         _ => new StockSource(line.FromBinId is null ? branchId : null, line.FromBinId, line.FromBatchId, line.FromConditionId),
     };
 

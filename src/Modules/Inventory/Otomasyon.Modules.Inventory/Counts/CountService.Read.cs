@@ -81,7 +81,7 @@ internal sealed partial class CountService
             .ThenBy(c => c.Code)
             .Skip(skip ?? 0)
             .Take(take ?? DefaultTake)
-            .Select(c => new HeaderRow(c, db.Bins.Where(b => b.Id == c.BinId).Select(b => b.Code).FirstOrDefault(), db.CountLines.Count(l => l.SessionId == c.Id)))
+            .Select(c => new HeaderRow(c, db.Bins.Where(b => b.Id == c.BinId).Select(b => new BinName(b.Code, b.Kind)).FirstOrDefault(), db.CountLines.Count(l => l.SessionId == c.Id)))
             .ToListAsync(cancellationToken);
         return (new CountList(total, await HeadersAsync(page, cancellationToken)), null);
     }
@@ -183,14 +183,16 @@ internal sealed partial class CountService
     {
         var row = await db.CountSessions.AsNoTracking()
             .Where(c => c.Id == id)
-            .Select(c => new HeaderRow(c, db.Bins.Where(b => b.Id == c.BinId).Select(b => b.Code).FirstOrDefault(), db.CountLines.Count(l => l.SessionId == c.Id)))
+            .Select(c => new HeaderRow(c, db.Bins.Where(b => b.Id == c.BinId).Select(b => new BinName(b.Code, b.Kind)).FirstOrDefault(), db.CountLines.Count(l => l.SessionId == c.Id)))
             .SingleAsync(cancellationToken);
         var header = (await HeadersAsync([row], cancellationToken))[0];
         return new CountDetail(header, row.Session.ReturnNote, await LinesAsync(id, cancellationToken));
     }
 
-    /// <summary>A count, its shelf's code and how many lines it has, read in one query.</summary>
-    private sealed record HeaderRow(CountSession Session, string? BinCode, int LineCount);
+    /// <summary>A count, the code and kind of what is counted, and how many lines it has, read in one query.</summary>
+    private sealed record HeaderRow(CountSession Session, BinName? Bin, int LineCount);
+
+    private sealed record BinName(string Code, BinKind Kind);
 
     /// <summary>The list headers: location codes and the counters' names in one call each, whatever the page holds.</summary>
     private async Task<List<CountListItem>> HeadersAsync(IReadOnlyList<HeaderRow> rows, CancellationToken cancellationToken)
@@ -204,7 +206,7 @@ internal sealed partial class CountService
             r.Session.BranchId,
             codes.GetValueOrDefault(r.Session.BranchId, string.Empty),
             r.Session.BinId,
-            r.BinCode ?? string.Empty,
+            r.Bin?.Code ?? string.Empty,
             r.Session.Status,
             r.Session.CreatedAt,
             r.Session.CreatedBy,
@@ -212,7 +214,10 @@ internal sealed partial class CountService
             r.LineCount,
             CountRules.IsStale(r.Session.Status, r.Session.CreatedAt, now),
             r.Session.Note,
-            r.Session.ReviewedAt))];
+            r.Session.ReviewedAt)
+        {
+            BinKind = r.Bin?.Kind ?? BinKind.Shelf,
+        })];
     }
 
     /// <summary>The lines as entered, the newest first: cards, conditions and unit names in one call each.</summary>

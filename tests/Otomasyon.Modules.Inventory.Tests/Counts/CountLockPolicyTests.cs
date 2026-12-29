@@ -33,6 +33,16 @@ public sealed class CountLockPolicyTests
         bool exit, Guid? lockId, Guid? ownCount, bool blocksEntry, string? expected) =>
         Assert.Equal(expected, CountLockPolicy.Check(exit ? LockDirection.Exit : LockDirection.Entry, lockId, ownCount, blocksEntry));
 
+    [Theory]
+    [InlineData(BinKind.Shelf, CountLockPolicy.ExitMessage, CountLockPolicy.EntryMessage)]
+    [InlineData(BinKind.Incoming, "Gelenler sayımda; sayım bitene kadar Gelenler'den mal çıkamaz.", "Gelenler sayımda; sayım bitene kadar Gelenler'e mal konamaz.")]
+    [InlineData(BinKind.Damaged, "Hasarlı sayımda; sayım bitene kadar Hasarlı'dan mal çıkamaz.", "Hasarlı sayımda; sayım bitene kadar Hasarlı'ya mal konamaz.")]
+    public void The_message_names_the_place_that_is_counted(BinKind place, string exit, string entry)
+    {
+        Assert.Equal(exit, CountLockPolicy.Check(LockDirection.Exit, Count, null, true, place));
+        Assert.Equal(entry, CountLockPolicy.Check(LockDirection.Entry, Count, null, true, place));
+    }
+
     [Fact]
     public void Only_a_count_adjustment_carrying_a_count_is_its_own_difference()
     {

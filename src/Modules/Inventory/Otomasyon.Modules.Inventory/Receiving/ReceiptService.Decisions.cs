@@ -373,8 +373,10 @@ internal sealed partial class ReceiptService
             .Where(b => b.SourceDocumentKind == DocumentKind.GoodsReceipt && b.SourceDocumentId == receipt.Id && b.ProductId == line.ProductId && b.LotNo == line.LotNo)
             .Select(b => b.Id)
             .ToListAsync(cancellationToken);
+        // Hasarlı is named: while it is counted the step is told so, not that there are no goods (T2-10, K4).
+        var damaged = await db.Bins.AsNoTracking().Where(b => b.BranchId == receipt.BranchId && b.Kind == BinKind.Damaged).Select(b => b.Id).SingleAsync(cancellationToken);
         return (line, new StockSource(
-            receipt.BranchId, BatchId: batches.Count == 1 ? batches[0] : null, ConditionId: line.ConditionId,
+            BinId: damaged, BatchId: batches.Count == 1 ? batches[0] : null, ConditionId: line.ConditionId,
             Document: new DocumentRef(DocumentKind.GoodsReceipt, receipt.Id)));
     }
 

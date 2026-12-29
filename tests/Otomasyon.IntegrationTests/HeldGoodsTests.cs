@@ -62,14 +62,22 @@ public sealed class HeldGoodsTests(OtomasyonApiFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task A_count_never_reaches_held_goods()
+    public async Task A_counts_difference_never_reaches_held_goods()
     {
-        // Counts take shelves only (issue 12): Hasarlı, where held goods wait, is not counted (review T2-01 engine M-8).
-        var (world, productId, _) = await HeldAsync(factory);
+        // Hasarlı is counted since T2-10 (K5), but goods held there are the receipt's (review T2-01 engine M-8): the count's own
+        // movement takes none of them, whether it names their document or not.
+        var (world, productId, held) = await HeldAsync(factory);
+        var damaged = world.Area(BinKind.Damaged).Id;
+        var count = await world.Admin.StartedAsync(damaged);
+        PostingRequest Shortage(DocumentRef from) => new(MovementKind.CountAdjustment,
+            [new PostingLine(productId, 1, From: new StockSource(BinId: damaged, Document: from))],
+            Reason: "Sayım farkı", Document: new DocumentRef(DocumentKind.CountSession, count.Header.Id));
 
-        using var refused = await world.Admin.StartCountAsync(world.Area(BinKind.Damaged).Id);
+        var plain = await world.PostAsync(Shortage(DocumentRef.None));
+        var named = await world.PostAsync(Shortage(held));
 
-        Assert.Equal(("binId", Otomasyon.Modules.Inventory.Counts.CountRules.ShelvesOnlyMessage), await StockOperationTestData.FieldErrorAsync(refused));
+        Assert.Equal(PostingFailureCode.InsufficientStock, plain.Failure!.Code);
+        Assert.Equal(MovementRules.UntiedMessage, named.Failure!.Message);
         Assert.Equal(5m, (await world.QuantsAsync(productId)).Single().Quantity);
     }
 

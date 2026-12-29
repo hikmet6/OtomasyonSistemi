@@ -60,6 +60,32 @@ public sealed class MovementRulesTests
     public void Refuses_places_outside_the_kind_matrix(MovementKind kind, BinKind? from, BinKind? to) =>
         Assert.NotNull(MovementRules.CheckPlaces(kind, from, to, sameBin: false));
 
+    [Theory]
+    [InlineData(BinKind.Incoming, null, true)]
+    [InlineData(BinKind.Damaged, null, true)]
+    [InlineData(null, BinKind.Incoming, true)]
+    [InlineData(null, BinKind.Damaged, true)]
+    [InlineData(BinKind.Shelf, null, true)]
+    [InlineData(BinKind.Outgoing, null, false)]
+    [InlineData(null, BinKind.Reserved, false)]
+    [InlineData(null, BinKind.InTransit, false)]
+    public void The_difference_of_a_count_passes_the_places_that_are_counted(BinKind? from, BinKind? to, bool allowed) =>
+        Assert.Equal(allowed, MovementRules.CheckPlaces(MovementKind.CountAdjustment, from, to, sameBin: false, ofCount: true) is null);
+
+    [Theory]
+    [InlineData(MovementKind.OpeningBalance, null, BinKind.Incoming)]
+    [InlineData(MovementKind.Receipt, null, BinKind.Damaged)]
+    [InlineData(MovementKind.Sale, BinKind.Damaged, null)]
+    public void A_count_opens_no_place_for_another_kind(MovementKind kind, BinKind? from, BinKind? to) =>
+        Assert.NotNull(MovementRules.CheckPlaces(kind, from, to, sameBin: false, ofCount: true));
+
+    [Theory]
+    [InlineData(null, BinKind.Incoming)]
+    [InlineData(null, BinKind.Damaged)]
+    [InlineData(BinKind.Damaged, null)]
+    public void Without_a_count_an_adjustment_stays_on_the_shelves(BinKind? from, BinKind? to) =>
+        Assert.NotNull(MovementRules.CheckPlaces(MovementKind.CountAdjustment, from, to, sameBin: false));
+
     [Fact]
     public void A_condition_change_stays_in_the_same_bin()
     {

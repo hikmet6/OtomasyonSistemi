@@ -77,7 +77,11 @@ public sealed record CountListItem(
     int LineCount,
     bool IsStale,
     string? Note,
-    DateTimeOffset? ReviewedAt = null);
+    DateTimeOffset? ReviewedAt = null)
+{
+    /// <summary>What is counted: a shelf, Gelenler or Hasarlı (T2-10); an area is locked only while it is counted.</summary>
+    public BinKind BinKind { get; init; } = BinKind.Shelf;
+}
 
 public sealed record CountList(int Total, IReadOnlyList<CountListItem> Items);
 

@@ -13,7 +13,7 @@ using Otomasyon.SharedKernel;
 namespace Otomasyon.Modules.Inventory.Counts;
 
 /// <summary>
-/// Raf sayımı (issue 12, ADR 0010): a blind count of one shelf. Starting it writes the count and the shelf's lock in one
+/// Raf sayımı (issue 12, ADR 0010): a blind count of one shelf, or of Gelenler or Hasarlı (T2-10). Starting it writes the count and the shelf's lock in one
 /// transaction; the counter enters lines; finishing compares them with the shelf; a difference waits for an approver, whose
 /// approval writes it as one CountAdjustment movement that closes the count and lifts the lock in the same transaction.
 /// </summary>
@@ -36,8 +36,8 @@ internal sealed partial class CountService(
     public Guid? TaskClosedAt { get; private set; }
 
     /// <summary>
-    /// Starts a count: (1) its id from the key, so the form sent again is answered with the same count; (2) an active shelf
-    /// at a location the caller operates at; (3) in one transaction, the shelf's lock taken only if no count holds it (the
+    /// Starts a count: (1) its id from the key, so the form sent again is answered with the same count; (2) an active shelf,
+    /// Gelenler or Hasarlı (T2-10, K1) at a location the caller operates at; (3) in one transaction, the shelf's lock taken only if no count holds it (the
     /// update waits for postings that hold the shelf) and the count added; the filtered unique index keeps one open count
     /// per shelf whatever races. A lost race answers with the code of the count that holds the shelf.
     /// </summary>
@@ -71,9 +71,9 @@ internal sealed partial class CountService(
             return (null, new OperationProblem(StatusCodes.Status403Forbidden, CountRules.NoOperateMessage), false);
         }
 
-        if (bin.Kind != BinKind.Shelf)
+        if (!MovementRules.IsCounted(bin.Kind))
         {
-            return (null, OperationProblem.Invalid("binId", CountRules.ShelvesOnlyMessage), false);
+            return (null, OperationProblem.Invalid("binId", CountRules.NotCountableMessage), false);
         }
 
         if (!bin.IsActive)
@@ -143,7 +143,7 @@ internal sealed partial class CountService(
         var holder = await db.CountSessions.AsNoTracking()
             .Where(c => c.Id == now.CountLockId || (c.BinId == bin.Id && (c.Status == CountStatus.Counting || c.Status == CountStatus.PendingApproval)))
             .Select(c => c.Code).FirstOrDefaultAsync(cancellationToken);
-        return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.InCountMessage(holder ?? "başka bir"), "binId"), false);
+        return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.InCountMessage(holder ?? "başka bir", bin.Kind), "binId"), false);
     }
 
     /// <summary>The count this key opened, if any: the same shelf answers with it (200), another shelf is a key reused (409).</summary>

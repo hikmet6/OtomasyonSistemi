@@ -98,6 +98,9 @@ internal static class MovementRules
     /// <summary>The areas whose balances are tied to a document (a reservation, an order, a transfer).</summary>
     public static bool HoldsDocuments(BinKind kind) => DocumentAreas.Contains(kind);
 
+    /// <summary>The places a count may be made of: the shelves, Gelenler and Hasarlı (T2-10, K1).</summary>
+    public static bool IsCounted(BinKind place) => place is BinKind.Shelf or BinKind.Incoming or BinKind.Damaged;
+
     /// <summary>The goods receipt kinds (T2-01): each names its receipt, and only they touch the goods held under it.</summary>
     public static bool IsReceiptKind(MovementKind kind) =>
         kind is MovementKind.GoodsReceipt or MovementKind.ReceiptRelease or MovementKind.SupplierReturn;
@@ -265,15 +268,19 @@ internal static class MovementRules
         return null;
     }
 
-    /// <summary>Whether the bins a line touches suit the kind; null when they do.</summary>
-    public static string? CheckPlaces(MovementKind kind, BinKind? from, BinKind? to, bool sameBin)
+    /// <summary>
+    /// Whether the bins a line touches suit the kind; null when they do. The difference of a count (<paramref name="ofCount"/>)
+    /// passes every place that is counted, Gelenler and Hasarlı too (T2-10, K4); an adjustment without one, the shelves only.
+    /// </summary>
+    public static string? CheckPlaces(MovementKind kind, BinKind? from, BinKind? to, bool sameBin, bool ofCount = false)
     {
-        if (from is { } source && !SourceKinds(kind).Contains(source))
+        bool Counted(BinKind place) => ofCount && kind == MovementKind.CountAdjustment && IsCounted(place);
+        if (from is { } source && !SourceKinds(kind).Contains(source) && !Counted(source))
         {
             return $"{KindName(kind)} {PlaceName(source)} yapılamaz.";
         }
 
-        if (to is { } target && !TargetKinds(kind).Contains(target))
+        if (to is { } target && !TargetKinds(kind).Contains(target) && !Counted(target))
         {
             return $"{KindName(kind)} hedefi {PlaceName(target)} olamaz.";
         }

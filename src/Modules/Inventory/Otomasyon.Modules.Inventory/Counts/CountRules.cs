@@ -22,7 +22,7 @@ internal static class CountRules
 
     public const string KeyRequiredMessage = "İşlem anahtarı gerekli.";
 
-    public const string ShelvesOnlyMessage = "Yalnız raflar sayılır; Gelenler ve diğer alanlar sonraki sürümde.";
+    public const string NotCountableMessage = "Yalnız raflar, Gelenler ve Hasarlı sayılır.";
 
     public const string InactiveMessage = "Pasif raf sayılamaz.";
 
@@ -76,8 +76,9 @@ internal static class CountRules
         $"{internalCode} sayıldığı muhafaza durumuna artık yazılamaz (durum pasif ya da kategoride takip edilmiyor). "
         + "Sayımı \"Yeniden say\" ile geri gönderin; sayan satırın durumunu düzeltsin.";
 
-    /// <summary>The bin is already under a count: "Bu raf SAY-000007 sayımında.".</summary>
-    public static string InCountMessage(string code) => $"Bu raf {code} sayımında.";
+    /// <summary>The bin is already under a count: "Bu raf SAY-000007 sayımında.", "Gelenler SAY-000007 sayımında.".</summary>
+    public static string InCountMessage(string code, BinKind place = BinKind.Shelf) =>
+        $"{(place == BinKind.Shelf ? "Bu raf" : MovementTexts.AreaName(place))} {code} sayımında.";
 
     /// <summary>
     /// The count id of a form's key: the first 16 bytes of SHA-256("count:" + company + ":" + key). Not a Guid v7: the same
