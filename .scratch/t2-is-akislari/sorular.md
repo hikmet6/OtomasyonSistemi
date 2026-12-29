@@ -314,6 +314,22 @@ Seçenekler: a) Yalnız o an sayılan raf kilitlenir; raf raf onaylanır, satı�
 
 **Karar (2026-12-22):** denetleyici, önerildiği gibi: a — yalnız sayılan raf kilitlenir, satış sürer.
 
+### S35. Tam sayımın kendi numarası olsun mu? **[geri dönüşsüz/belge numarası]**
+
+Bağlam: Tam sayım, mağazadaki ya da depodaki bütün rafların bir dönemde sayılmasıdır. Her rafın sayımı zaten ayrı numara alır (SAY-000001).
+
+Seçenekler: a) Numarası olmasın; lokasyon ve başlama tarihiyle anılsın. b) Her tam sayım ayrıca numara alsın (TS-000001).
+
+Önerim: b (öbür bütün belgeler numaralıdır).
+
+### S36. Müşteriye ayrılmış ve gönderilmeyi bekleyen mal sayımda nasıl denetlensin? **[veri biçimi]**
+
+Bağlam: Bu mallar belli bir siparişe ya da transfere bağlıdır; raf gibi sayılıp düzeltilemez. Eksik çıkarsa düzeltme o siparişten yapılır.
+
+Seçenekler: a) Program listeyi gösterir; çalışan gözle bakar; kontrol edildiği kaydedilmez. b) Her belge için "var" ya da "eksik" işaretlenir; kimin ne zaman baktığı sayım kaydında saklanır.
+
+Önerim: a.
+
 ## 11 – Satış raporları
 
 ### S23. Satış raporuna neler girsin? **[sonradan değişebilir]**
