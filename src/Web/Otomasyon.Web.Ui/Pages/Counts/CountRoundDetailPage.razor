@@ -3,6 +3,7 @@
 @inject ICountRoundsClient Rounds
 @inject ICountsClient Counts
 @inject IDialogService Dialogs
+@inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 @inject LiveUpdates Live
 @implements IDisposable
@@ -93,7 +94,7 @@
             <MudTd DataLabel="Sayım">
                 @if (context.CountId is { } count)
                 {
-                    <span @onclick:stopPropagation="true"><MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target doc-code" Href="@($"/sayim/{count}")">@context.CountCode</MudButton></span>
+                    <span @onclick:stopPropagation="true"><MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target doc-code" Href="@CountRoundScreen.CountAddress(count, Id, filter)">@context.CountCode</MudButton></span>
                 }
                 else if (CanCount)
                 {
@@ -141,6 +142,16 @@
     [Parameter]
     public Guid Id { get; set; }
 
+    /// <summary>The filter, the place looked for and the count come back from (<see cref="CountRoundScreen.Address"/>).</summary>
+    [SupplyParameterFromQuery(Name = "durum")]
+    public string? Durum { get; set; }
+
+    [SupplyParameterFromQuery(Name = "yer")]
+    public string? Yer { get; set; }
+
+    [SupplyParameterFromQuery(Name = "sayim")]
+    public string? Sayim { get; set; }
+
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
@@ -156,6 +167,12 @@
     private bool busy;
     private bool disposed;
     private Guid loaded;
+
+    // The user's own count they began or came back from: the place it is of is where they are.
+    private Guid? lastCount;
+
+    // The address this page wrote or followed last: any other is followed, without another read.
+    private string? written;
     private readonly LatestRead read = new();
     private LiveRefresher? live;
 
@@ -191,8 +208,39 @@
             // Blazor keeps this component for another full count: nothing of the one before stays.
             loaded = Id;
             (detail, error, refused, found, pages) = (null, null, null, null, 1);
+            written = Given;
             await ReadAsync();
         }
+        else if (written != Given && detail is { } shown)
+        {
+            written = Given;
+            FollowAddress(shown);
+        }
+    }
+
+    /// <summary>The address as this page would write it: what it does not know is left out.</summary>
+    private string Given => CountRoundScreen.Address(Id, CountRoundScreen.FilterOf(Durum), CountRoundScreen.IdOf(Yer), CountRoundScreen.IdOf(Sayim));
+
+    /// <summary>Shows the page as the address says: the filter, the place looked for, and enough of the list to reach where the user was.</summary>
+    private void FollowAddress(CountRoundDetail shown)
+    {
+        filter = CountRoundScreen.FilterOf(Durum) is { } named && Choices.Contains(named) ? named : FirstFilter(shown);
+        found = shown.Places.FirstOrDefault(p => p.BinId == CountRoundScreen.IdOf(Yer)) is { } place
+            ? new(place.BinId, shown.Header.BranchId, shown.Header.BranchCode, place.Kind, place.BinCode, null, true, true) : null;
+        lastCount = CountRoundScreen.IdOf(Sayim);
+        var there = lastCount is { } count ? shown.Places.TakeWhile(p => p.CountId != count).Count() : shown.Places.Count;
+        pages = there == shown.Places.Count ? 1 : Math.Max(1, (int)Math.Ceiling(shown.Places.Take(there + 1).Count(p => CountRoundScreen.Matches(filter, p.State)) / (double)PageSize));
+    }
+
+    /// <summary>An open one opens at what the user is here for: what waits for the approver, what is left for the counter (K12).</summary>
+    private CountRoundFilter FirstFilter(CountRoundDetail shown) =>
+        !shown.Header.IsOpen ? CountRoundFilter.All : mayApprove ? CountRoundFilter.Pending : CountRoundFilter.NotCounted;
+
+    /// <summary>What is chosen goes into the address, in the place of what it said: a reload, and coming back from a count, find it again.</summary>
+    private void WriteAddress()
+    {
+        written = CountRoundScreen.Address(Id, filter, found is { } bin && detail?.Places.Any(p => p.BinId == bin.Id) == true ? bin.Id : null, lastCount);
+        Navigation.NavigateTo(written, replace: true);
     }
 
     public void Dispose()
@@ -229,29 +277,39 @@
         }
     }
 
-    /// <summary>
-    /// First shown, an open one opens at what the user is here for: what waits for the approver, what is left for the counter (K12).
-    /// </summary>
+    /// <summary>First shown, it is as the address says; ended meanwhile, it opens at everything.</summary>
     private void Show(CountRoundDetail value)
     {
-        if (detail?.Header.IsOpen != value.Header.IsOpen)
-        {
-            filter = !value.Header.IsOpen ? CountRoundFilter.All : mayApprove ? CountRoundFilter.Pending : CountRoundFilter.NotCounted;
-        }
-
+        var before = detail;
         (detail, error) = (value, null);
+        if (before is null)
+        {
+            FollowAddress(value);
+        }
+        else if (before.Header.IsOpen != value.Header.IsOpen)
+        {
+            FilterChanged(FirstFilter(value));
+        }
     }
 
-    private void FilterChanged(CountRoundFilter value) => (filter, found, pages) = (value, null, 1);
+    private void FilterChanged(CountRoundFilter value)
+    {
+        (filter, found, pages) = (value, null, 1);
+        WriteAddress();
+    }
 
-    private void Found(BinInfo? bin) => found = bin;
+    private void Found(BinInfo? bin)
+    {
+        found = bin;
+        WriteAddress();
+    }
 
     /// <summary>A tapped place: its count, or the question that begins one.</summary>
     private Task OpenAsync(CountRoundPlace place)
     {
         if (place.CountId is { } count)
         {
-            Navigation.NavigateTo($"/sayim/{count}");
+            Navigation.NavigateTo(CountRoundScreen.CountAddress(count, Id, filter));
             return Task.CompletedTask;
         }
 
@@ -277,12 +335,17 @@
 
         if (started is not null)
         {
-            Navigation.NavigateTo($"/sayim/{started.Header.Id}");
+            // The browser's back button comes back to where the user was, too.
+            lastCount = started.Header.Id;
+            WriteAddress();
+            Navigation.NavigateTo(CountRoundScreen.CountAddress(started.Header.Id, Id, filter));
         }
         else if (why is not null)
         {
-            // Somebody was faster: the place is no longer free, and the list says so.
+            // Somebody was faster: the place is no longer free, and the list says so. The row that was tapped may be far below the
+            // top of the page, so it is said where the user looks, too.
             refused = why;
+            Snackbar.Add(why, Severity.Warning);
             await ReadAsync(live: true);
         }
     }

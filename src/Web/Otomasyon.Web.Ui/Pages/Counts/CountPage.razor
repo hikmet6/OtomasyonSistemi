@@ -12,7 +12,7 @@
 
 <PageTitle>Sayım @detail?.Header.Code</PageTitle>
 
-<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/sayim" Class="mb-2">Raf Sayımı</MudButton>
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="@BackAddress" Class="mb-2">@(InRound is null ? "Raf Sayımı" : CountRoundScreen.Back)</MudButton>
 
 @if (error is not null)
 {
@@ -45,15 +45,25 @@
     @if (Sent is { } result)
     {
         <MudAlert Severity="Severity.Success" Class="mb-2">@(result.Status == CountStatus.PendingApproval ? CountTexts.Sent(header.BinCode, header.BinKind) : CountTexts.ClosedWithoutDifference(header.BinKind))</MudAlert>
-        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-3">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="NextShelfAsync">Sonraki raf</MudButton>
-            <MudButton Variant="Variant.Outlined" Class="op-action" Href="/sayim">Sayımlarıma dön</MudButton>
-        </MudStack>
     }
 
-    @if (approved)
+    @if (OffersShelf || OffersApproval)
     {
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mb-3" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="NextApprovalAsync">Sonraki onay</MudButton>
+        @* Two of them stand beside each other on a phone; the way back is then at the top alone. *@
+        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="count-next mb-3">
+            @if (OffersShelf)
+            {
+                <MudButton Variant="@NextVariant" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="NextShelfAsync">Sonraki raf</MudButton>
+            }
+            @if (OffersApproval)
+            {
+                <MudButton Variant="@NextVariant" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="NextApprovalAsync">Sonraki onay</MudButton>
+            }
+            else if (Sent is not null)
+            {
+                <MudButton Variant="Variant.Outlined" Class="op-action" Href="@BackAddress">@(InRound is null ? "Sayımlarıma dön" : CountRoundScreen.Back)</MudButton>
+            }
+        </MudStack>
     }
 
     @if (Reviewing)
@@ -71,7 +81,7 @@
         <MudPaper Outlined="true" Class="pa-2 mb-2 op-line count-entry">
             <MudGrid Spacing="2">
                 <MudItem xs="12" md="5">
-                    <ProductPicker @key="pickerTurn" Value="product" ValueChanged="ProductChosen" AutoFocus="true" Error="@entryError" />
+                    <ProductPicker @key="pickerTurn" Value="product" ValueChanged="ProductChosen" TextChanged="ProductTyped" AutoFocus="true" Error="@entryError" />
                 </MudItem>
                 @if (product is { TracksStorageCondition: true })
                 {
@@ -89,6 +99,10 @@
                                    OnEnter="AddAsync" />
                 </MudItem>
             </MudGrid>
+            @if (notAdded && Unadded)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Error" Class="mt-1">@CountTexts.NotAdded</MudText>
+            }
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-save mt-2" StartIcon="@Icons.Material.Filled.Add"
                        Disabled="@(!CountFlow.CanAdd(product, quantity))" OnClick="AddAsync">Ekle</MudButton>
         </MudPaper>
@@ -158,6 +172,14 @@
     [Parameter]
     public Guid Id { get; set; }
 
+    /// <summary>The full count the user came through (<c>?tam=</c>); one of another location, or an unknown one, is as none.</summary>
+    [SupplyParameterFromQuery(Name = "tam")]
+    public string? Tam { get; set; }
+
+    /// <summary>The filter its page had, to go back to.</summary>
+    [SupplyParameterFromQuery(Name = "durum")]
+    public string? Durum { get; set; }
+
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
@@ -170,8 +192,21 @@
     private CountStarter starter = null!;
     private SubmitCountResult? finished;
 
-    // Approved here: the next one that waits is offered (T2-10, K12).
-    private bool approved;
+    // Decided here: an approver who sent it back goes on to the next one that waits, though this one is counted again.
+    private bool decided;
+
+    // The full count that goes on at the location, once it was asked for.
+    private CountRoundItem? openRound;
+    private bool roundAsked;
+
+    // The full count of the address was read, and is none of this location's.
+    private bool strangeRound;
+
+    // The shelf offered last and not begun ("Vazgeç"): "Sonraki raf" goes on after it.
+    private (Guid BinId, string Code)? declined;
+    private string typed = string.Empty;
+    private bool notAdded;
+    private Guid? me;
     private ProductStockForm? product;
     private Guid? conditionId;
     private decimal? quantity;
@@ -191,6 +226,28 @@
     /// <summary>What this user's finish came to, as long as the count still stands there: sent back or approved since, it is no news any more.</summary>
     private SubmitCountResult? Sent => finished is { } result && detail?.Header.Status == result.Status ? result : null;
 
+    /// <summary>The user has a place to count next: they just finished one, or a full count goes on and this count is no longer being counted (review of 10b).</summary>
+    private bool OffersShelf => Sent is not null
+        || (openRound is not null && mayPerform && detail is { Header: var header } && header.Status != CountStatus.Counting && operable.Contains(header.BranchId));
+
+    /// <summary>An approver may go on from every count that waits, is closed or was just sent back (T2-10, K12).</summary>
+    private bool OffersApproval =>
+        mayApprove && detail is { Header: var header } && operable.Contains(header.BranchId) && (header.Status != CountStatus.Counting || decided);
+
+    /// <summary>While there is something to decide here, that comes first.</summary>
+    private Variant NextVariant => Reviewing ? Variant.Outlined : Variant.Filled;
+
+    /// <summary>The full count to go back to.</summary>
+    private Guid? InRound => strangeRound ? null : CountRoundScreen.IdOf(Tam);
+
+    /// <summary>Back to the full count, which goes on after the user's own count; without one, to Raf Sayımı.</summary>
+    private string BackAddress => InRound is { } round
+        ? CountRoundScreen.Address(round, CountRoundScreen.FilterOf(Durum), countId: me is not null && detail?.Header.StartedBy == me ? Id : null)
+        : "/sayim";
+
+    /// <summary>Goods stand in the boxes that no line has: finished now, they would be counted as not there.</summary>
+    private bool Unadded => product is not null || typed.Trim().Length > 0;
+
     /// <summary>What is counted: a shelf, Gelenler or Hasarlı.</summary>
     private BinKind PlaceKind => detail?.Header.BinKind ?? BinKind.Shelf;
 
@@ -206,6 +263,7 @@
         var user = (await AuthState).User;
         mayPerform = user.HasPermission(InventoryPermissions.CountsPerform);
         mayApprove = user.HasPermission(InventoryPermissions.CountsApprove);
+        me = CountRoundScreen.IdOf(user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value);
         var branchCall = Inventory.GetBinBranchesAsync();
         var conditionCall = Inventory.GetStorageConditionsAsync();
         var summaryCall = Counts.GetSummaryAsync(null);
@@ -221,7 +279,9 @@
         {
             loaded = Id;
             finished = null;
-            approved = false;
+            decided = false;
+            (openRound, roundAsked, strangeRound, declined) = (null, false, false, null);
+            shownTam = Tam;
             detail = null;
             // Blazor keeps this component for another count: nothing of the previous one stays, and its answers still on
             // their way are dropped (review 12, platform M2).
@@ -229,7 +289,17 @@
             NewEntry();
             await LoadAsync();
         }
+        else if (shownTam != Tam)
+        {
+            // The address changed and the count did not: only which full count it names is asked, and only when that is not known.
+            shownTam = Tam;
+            strangeRound = false;
+            roundAsked = roundAsked && (InRound is null || InRound == openRound?.Id);
+            await FindRoundAsync();
+        }
     }
+
+    private string? shownTam;
 
     private LiveRefresher? live;
 
@@ -259,6 +329,7 @@
         if ((await Counts.GetAsync(Id)).Value is { } value)
         {
             Show(value, turn);
+            await FindRoundAsync();
             StateHasChanged();
         }
     }
@@ -270,10 +341,45 @@
         if (result.Value is { } value)
         {
             Show(value, turn);
+            await FindRoundAsync();
         }
         else if (sheet.IsLatest(turn))
         {
             error = result.ErrorText;
+        }
+    }
+
+    /// <summary>
+    /// The full count of the location, asked for once: when the address names one, and when this count is no longer being counted, for
+    /// the user then goes on to the next place. A failed read is asked for again with the next answer.
+    /// </summary>
+    private async Task FindRoundAsync()
+    {
+        if (roundAsked || disposed || loaded != Id || detail is not { Header: var header } || (InRound is null && (header.Status == CountStatus.Counting || !mayPerform)))
+        {
+            return;
+        }
+
+        roundAsked = true;
+        StateHasChanged(); // the count is shown meanwhile
+        var asked = Id;
+        // The open one comes first in the list.
+        var rounds = await Rounds.ListAsync(new CountRoundQuery(header.BranchId, Take: 1));
+        if (Left(asked))
+        {
+            return;
+        }
+
+        roundAsked = rounds.Succeeded;
+        openRound = rounds.Value?.Items.FirstOrDefault(r => r.IsOpen);
+        if (InRound is { } named && named != openRound?.Id)
+        {
+            var round = await Rounds.GetAsync(named);
+            if (!Left(asked))
+            {
+                // Without an answer the address is believed: the page it names says itself what is wrong.
+                strangeRound = round.Value is { } known ? known.Header.BranchId != header.BranchId : !round.NoAnswer;
+            }
         }
     }
 
@@ -294,16 +400,16 @@
     private async Task ReviewedAsync(CountDetail? changed)
     {
         finished = null;
+        decided = true;
         reviewTurn++;
         if (changed is null)
         {
-            var asked = Id;
             await LoadAsync();
-            approved = !Left(asked) && detail is { Header.Status: CountStatus.Approved };
         }
         else
         {
             Show(changed, sheet.Begin());
+            await FindRoundAsync();
         }
     }
 
@@ -312,11 +418,18 @@
         product = form;
         unitId = null;
         entryError = null;
+        typed = string.Empty;
+        notAdded = false;
         conditionId = form is { TracksStorageCondition: true } ? CountFlow.DefaultCondition(conditions) : null;
     }
 
+    /// <summary>A search not finished with a product is one too that no line has.</summary>
+    private void ProductTyped(string text) => typed = text;
+
     private void NewEntry()
     {
+        typed = string.Empty;
+        notAdded = false;
         product = null;
         quantity = null;
         unitId = null;
@@ -421,6 +534,13 @@
             return;
         }
 
+        if (Unadded)
+        {
+            notAdded = true;
+            Snackbar.Add(CountTexts.NotAdded, Severity.Warning);
+            return;
+        }
+
         var dialog = await Dialogs.ShowAsync<SubmitCountDialog>("Sayımı bitir",
             new DialogParameters { ["CountId"] = Id, ["LineCount"] = sheet.StoredCount, ["Place"] = PlaceKind },
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
@@ -454,6 +574,7 @@
         {
             Show(value, turn);
             Snackbar.Add(CountTexts.Cancelled(PlaceKind), Severity.Success);
+            await FindRoundAsync();
         }
         else
         {
@@ -462,35 +583,57 @@
         }
     }
 
-    /// <summary>"Sonraki onay": the count of the location that waits for approval next.</summary>
+    /// <summary>
+    /// "Sonraki onay": the count that waits for approval next, in the full count's order while one goes on, else the one begun next
+    /// after this one. One left undecided comes back only after the others.
+    /// </summary>
     private async Task NextApprovalAsync()
     {
-        if (busy || detail is not { } shown)
+        if (busy || detail is not { Header: var header })
         {
             return;
         }
 
         busy = true;
         var asked = Id;
-        var waiting = await Counts.ListAsync(new CountListQuery(CountState.Pending, shown.Header.BranchId, Take: 1));
+        var (next, round, failure) = await FindWaitingAsync(header);
         busy = false;
         if (Left(asked))
         {
             return;
         }
 
-        if (waiting.Value?.Items.FirstOrDefault() is { } next)
+        if (next is { } id)
         {
-            Navigation.NavigateTo($"/sayim/{next.Id}");
+            Navigation.NavigateTo(CountRoundScreen.CountAddress(id, round, CountRoundScreen.FilterOf(Durum)));
             return;
         }
 
-        Snackbar.Add(waiting.Succeeded ? "Onay bekleyen sayım kalmadı." : waiting.ErrorText, waiting.Succeeded ? Severity.Info : Severity.Error);
+        Snackbar.Add(
+            failure ?? (detail is { Header.Status: CountStatus.PendingApproval } ? "Onay bekleyen başka sayım yok." : "Onay bekleyen sayım kalmadı."),
+            failure is null ? Severity.Info : Severity.Error);
+    }
+
+    private async Task<(Guid? Next, Guid? Round, string? Failure)> FindWaitingAsync(CountListItem header)
+    {
+        var (open, failure) = await OpenRoundAsync(header.BranchId);
+        if (failure is not null)
+        {
+            return (null, null, failure);
+        }
+
+        if (open is not null)
+        {
+            return (CountRoundScreen.NextWaiting(open.Places, header.BinId)?.CountId, open.Header.Id, null);
+        }
+
+        var waiting = await Counts.ListAsync(new CountListQuery(CountState.Pending, header.BranchId, Take: 200));
+        return waiting.Value is { } list ? (CountFlow.NextWaiting(list.Items, header)?.Id, InRound, null) : (null, null, waiting.ErrorText);
     }
 
     /// <summary>
     /// "Sonraki raf": while a full count goes on at the location, its next place (T2-10, K8); else the next uncounted shelf with stock,
-    /// in walking order. Either is opened with the start question.
+    /// in walking order. Either is opened with the start question; after "Vazgeç" the next press goes on after that shelf.
     /// </summary>
     private async Task NextShelfAsync()
     {
@@ -506,7 +649,7 @@
 
         busy = true;
         var asked = Id;
-        var (next, none, failed) = await FindNextAsync(shown.Header);
+        var (next, round, none, failed) = await FindNextAsync(shown.Header);
         if (Left(asked))
         {
             busy = false;
@@ -534,31 +677,63 @@
 
         if (started is not null)
         {
-            Navigation.NavigateTo($"/sayim/{started.Header.Id}");
+            Navigation.NavigateTo(CountRoundScreen.CountAddress(started.Header.Id, round, CountRoundScreen.FilterOf(Durum)));
+        }
+        else if (refused is null)
+        {
+            declined = (place.BinId, place.Code);
         }
     }
 
-    /// <summary>The place "Sonraki raf" goes to; without one, why not.</summary>
-    private async Task<((Guid BinId, string Code, BinKind Kind)? Place, string None, bool Failed)> FindNextAsync(CountListItem header)
+    /// <summary>The place "Sonraki raf" goes to, and the full count it is of; without a place, why not.</summary>
+    private async Task<((Guid BinId, string Code, BinKind Kind)? Place, Guid? Round, string None, bool Failed)> FindNextAsync(CountListItem header)
     {
-        // The open full count comes first in the list.
-        var rounds = await Rounds.ListAsync(new CountRoundQuery(header.BranchId, Take: 1));
-        if (!rounds.Succeeded)
+        var (open, failure) = await OpenRoundAsync(header.BranchId);
+        if (failure is not null)
         {
-            return (null, rounds.ErrorText, true);
+            return (null, null, failure, true);
         }
 
-        if (rounds.Value!.Items.FirstOrDefault() is { IsOpen: true } open)
+        if (open is not null)
         {
-            var round = await Rounds.GetAsync(open.Id);
-            return round.Value is not { } full ? (null, round.ErrorText, true)
-                : CountRoundScreen.NextPlace(full.Places, header.BinId) is { } place ? ((place.BinId, place.BinCode, place.Kind), string.Empty, false)
-                : (null, CountRoundScreen.NoneLeft, false);
+            return CountRoundScreen.NextPlace(open.Places, declined?.BinId ?? header.BinId) is { } place
+                ? ((place.BinId, place.BinCode, place.Kind), open.Header.Id, string.Empty, false)
+                : (null, null, CountRoundScreen.NoneLeft, false);
         }
 
         var shelves = await Counts.GetUncountedAsync(new UncountedQuery(header.BranchId));
-        return shelves.Value is not { } list ? (null, shelves.ErrorText, true)
-            : CountFlow.NextShelf(list.Items, PlaceKind == BinKind.Shelf ? header.BinCode : null) is { } shelf ? ((shelf.BinId, shelf.Code, BinKind.Shelf), string.Empty, false)
-            : (null, "Sayılmamış stoklu raf kalmadı.", false);
+        if (shelves.Value is not { } list)
+        {
+            return (null, null, shelves.ErrorText, true);
+        }
+
+        var next = CountFlow.NextShelf(list.Items, declined?.Code ?? (PlaceKind == BinKind.Shelf ? header.BinCode : null))
+            // Nothing but the shelf the user would not begin.
+            ?? list.Items.FirstOrDefault(s => s.BinId == declined?.BinId && s.OpenCountCode is null);
+        return next is { } shelf ? ((shelf.BinId, shelf.Code, BinKind.Shelf), InRound, string.Empty, false)
+            : (null, null, "Sayılmamış stoklu raf kalmadı.", false);
+    }
+
+    /// <summary>The full count that goes on at the location, with its places as they stand now; null without one.</summary>
+    private async Task<(CountRoundDetail? Round, string? Failure)> OpenRoundAsync(Guid branchId)
+    {
+        if (openRound is { } known)
+        {
+            var same = await Rounds.GetAsync(known.Id);
+            if (same.Value is not { Header.IsOpen: false })
+            {
+                return (same.Value, same.Succeeded ? null : same.ErrorText);
+            }
+        }
+
+        // The open one comes first in the list.
+        var rounds = await Rounds.ListAsync(new CountRoundQuery(branchId, Take: 1));
+        if (rounds.Value?.Items.FirstOrDefault() is not { IsOpen: true } open)
+        {
+            return (null, rounds.Succeeded ? null : rounds.ErrorText);
+        }
+
+        var round = await Rounds.GetAsync(open.Id);
+        return (round.Value, round.Succeeded ? null : round.ErrorText);
     }
 }

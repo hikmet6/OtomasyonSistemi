@@ -171,7 +171,7 @@ public sealed class LeftPageTests
         await using var place = new Place(written) { FullCount = true };
         await place.ShowAsync<CountPage>(new() { [nameof(CountPage.Id)] = Document });
         await place.Screen.ClickAsync("Sayımı bitir (0)");
-        place.Holds = nameof(ICountRoundsClient.ListAsync);
+        place.Holds = nameof(ICountRoundsClient.GetAsync);
         await place.LeftAsync<CountPage>("Sonraki raf");
     }
 
@@ -214,6 +214,7 @@ public sealed class LeftPageTests
         private readonly bool written;
         private readonly List<string> windows = [];
         private Task pressed = Task.CompletedTask;
+        private bool finished;
 
         public Place(bool written)
         {
@@ -250,6 +251,7 @@ public sealed class LeftPageTests
                         }
 
                         windows.Add((string)args[0]!);
+                        finished |= (string)args[0]! == "Sayımı bitir";
                         return Task.FromResult<object>(Fake.Of<IDialogReference>((_, _) => Task.FromResult<object>(DialogResult.Ok(new SubmitCountResult(CountStatus.Approved)))));
                     }));
                 });
@@ -270,11 +272,16 @@ public sealed class LeftPageTests
             {
                 asked.TrySetResult();
                 await answers.Task;
-                return typeof(T) == typeof(ICountRoundsClient) ? FullCounts(name, written) : Answer(typeof(T), name, args, written);
+                return Reply<T>(name, args, written);
             }
 
-            return typeof(T) == typeof(ICountRoundsClient) ? FullCounts(name, true) : Answer(typeof(T), name, args, true);
+            return Reply<T>(name, args, true);
         }));
+
+        private object Reply<T>(string name, object?[] args, bool succeeds) =>
+            typeof(T) == typeof(ICountRoundsClient) ? FullCounts(name, succeeds)
+            : typeof(T) == typeof(ICountsClient) ? Counts(name, args, succeeds)
+            : Answer(typeof(T), name, args, succeeds);
 
         public Task ShowAsync<T>(Dictionary<string, object?>? parameters = null) where T : IComponent => Screen.ShowAsync<T>(parameters ?? []);
 
@@ -307,6 +314,12 @@ public sealed class LeftPageTests
             Assert.Empty(windows);
             Assert.Empty(Screen.Service<ISnackbar>().ShownSnackbars.Select(s => s.Message));
         }
+
+        /// <summary>The count finished on its page stands as finished from then on.</summary>
+        private object Counts(string name, object?[] args, bool succeeds) =>
+            finished && succeeds && name == nameof(ICountsClient.GetAsync) && Answer(typeof(ICountsClient), name, args, true) is ApiResult<CountDetail> { Value: { } count }
+                ? ApiResult<CountDetail>.Success(count with { Header = count.Header with { Status = CountStatus.Approved } })
+                : Answer(typeof(ICountsClient), name, args, succeeds);
 
         private object FullCounts(string name, bool succeeds)
         {

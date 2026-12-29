@@ -50,7 +50,30 @@ public sealed class CountRoundScreenTests
         Assert.Equal("AA05", Next(places, places[5].BinId)); // round again
         Assert.Equal("AA05", Next(places, Guid.NewGuid())); // a shelf that is not in it
         Assert.Null(Next(places[..4], places[0].BinId));
-        Assert.Null(Next([places[4]], places[4].BinId)); // never the one just left
+        Assert.Equal("AA05", Next([places[4]], places[4].BinId)); // cancelled or put off: it is still left, but the last to come
+    }
+
+    /// <summary>Review of 10b, 3: one left undecided comes back only after the others.</summary>
+    [Fact]
+    public void The_next_count_to_approve_is_the_first_that_waits_after_this_one_and_then_from_the_start()
+    {
+        var places = Each();
+        string? Next(IReadOnlyList<CountRoundPlace> of, Guid current) => CountRoundScreen.NextWaiting(of, current)?.BinCode;
+
+        Assert.Equal("AA03", Next(places, places[1].BinId));
+        Assert.Equal("AA04", Next(places, places[2].BinId)); // one of before the full count, too
+        Assert.Equal("AA03", Next(places, places[3].BinId));
+        Assert.Equal("AA03", Next(places, Guid.NewGuid()));
+        Assert.Null(Next(places[..3], places[2].BinId));
+
+        CountListItem Item(int number, int hour) => new(
+            Guid.NewGuid(), $"SAY-{number:D6}", Depo, "DEPO", Guid.NewGuid(), "AA02", CountStatus.PendingApproval, new(2026, 12, 29, hour, 0, 0, TimeSpan.Zero), null, null, 0, false, null);
+        CountListItem[] waiting = [Item(3, 9), Item(1, 8), Item(2, 8)];
+        Assert.Equal("SAY-000002", CountFlow.NextWaiting(waiting, waiting[1])?.Code);
+        Assert.Equal("SAY-000003", CountFlow.NextWaiting(waiting, waiting[2])?.Code);
+        Assert.Equal("SAY-000001", CountFlow.NextWaiting(waiting, waiting[0])?.Code);
+        Assert.Equal("SAY-000003", CountFlow.NextWaiting(waiting, Item(9, 8))?.Code); // decided, so no more in the list
+        Assert.Null(CountFlow.NextWaiting([waiting[0]], waiting[0]));
     }
 
     [Fact]
@@ -69,7 +92,9 @@ public sealed class CountRoundScreenTests
 
         Assert.StartsWith("AA05 rafı sayıma açılacak. Sayım bitip onaylanana kadar raftan mal çıkamaz.", Assert.Single(office.Questions), StringComparison.Ordinal);
         Assert.Equal(office.Places[4].BinId, Assert.Single(office.Started).BinId);
-        Assert.EndsWith($"/sayim/{office.NewCount}", office.Navigation.Uri, StringComparison.Ordinal);
+        // Its count knows the way back, and the page the user left where they were, for the browser's back button.
+        Assert.Equal($"/sayim/{office.NewCount}?tam={office.Id}&durum=sayilmadi", office.Navigation.At);
+        Assert.Equal([($"/sayim/tam/{office.Id}?durum=sayilmadi&sayim={office.NewCount}", true), (office.Navigation.At, false)], office.Navigation.Went);
     }
 
     [Fact]
@@ -80,10 +105,10 @@ public sealed class CountRoundScreenTests
 
         await office.FilterAsync(CountRoundFilter.Counting);
         Assert.True(office.Screen.KeepsItsTaps(office.Screen.Button("SAY-AA02"))); // else the row opens it a second time
-        Assert.Equal($"/sayim/{office.Places[1].CountId}", office.Screen.Button("SAY-AA02").Href);
+        Assert.Equal($"/sayim/{office.Places[1].CountId}?tam={office.Id}&durum=sayiliyor", office.Screen.Button("SAY-AA02").Href);
 
         await office.TapAsync("AA02");
-        Assert.EndsWith($"/sayim/{office.Places[1].CountId}", office.Navigation.Uri, StringComparison.Ordinal);
+        Assert.Equal(office.Screen.Button("SAY-AA02").Href, office.Navigation.At);
         Assert.Empty(office.Questions);
 
         await office.TapAsync(BinAreas.IncomingCode);
@@ -121,7 +146,66 @@ public sealed class CountRoundScreenTests
         var html = await office.HtmlAsync();
         Assert.Contains("Bu raf SAY-000007 sayımında.", html, StringComparison.Ordinal);
         Assert.Single(office.Screen.Buttons("Sıradaki raf: AA02"));
-        Assert.Equal("https://localhost/", office.Navigation.Uri);
+        Assert.Empty(office.Navigation.Went);
+        // The message stands at the top of the page, and the row tapped may be far below it.
+        Assert.Equal(["Bu raf SAY-000007 sayımında."], office.Said);
+    }
+
+    /// <summary>Review of 10b, 1: the page is found again as it was left, by a reload and by the way back from a count.</summary>
+    [Fact]
+    public async Task The_address_keeps_the_filter_and_the_place_looked_for()
+    {
+        await using var office = new Office(Counter) { Places = Each() };
+        await office.OpenAsync();
+        await office.FilterAsync(CountRoundFilter.Counted);
+        Assert.Equal([($"/sayim/tam/{office.Id}?durum=sayildi", true)], office.Navigation.Went);
+        await office.Screen.RunAsync(() => office.Screen.Parts<BinPicker>().Single().ValueChanged.InvokeAsync(
+            new(office.Places[1].BinId, Depo, "DEPO", BinKind.Shelf, "AA02", null, true, true)));
+        Assert.Equal($"/sayim/tam/{office.Id}?durum=sayildi&yer={office.Places[1].BinId}", office.Navigation.At);
+        Assert.Contains("<b>AA02</b>", await office.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Equal(1, office.Reads); // the address is no reason to read again
+
+        // A link to the same page as it stood elsewhere is followed, without another read either.
+        await office.Screen.RunAsync(() => { office.Navigation.NavigateTo($"/sayim/tam/{office.Id}?durum=sayiliyor"); return Task.CompletedTask; });
+        Assert.Contains("<b>AA02</b>", await office.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Null(office.Screen.Parts<BinPicker>().Single().Value);
+        Assert.Equal(1, office.Reads);
+
+        await using var again = new Office(Counter) { Places = office.Places };
+        var html = await again.OpenAsync($"?durum=sayildi&yer={office.Places[2].BinId}");
+        Assert.Contains("<b>AA03</b>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<b>AA01</b>", html, StringComparison.Ordinal);
+        Assert.Equal((office.Places[2].BinId, "AA03"), again.Screen.Parts<BinPicker>().Single().Value is { } shown ? (shown.Id, shown.Code) : default);
+        await again.FilterAsync(CountRoundFilter.Counted);
+        Assert.Contains("<b>AA01</b>", await again.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("?durum=olmayan&yer=olmayan&sayim=olmayan", "AA05")]
+    [InlineData("?durum=sayildi", "AA01")]
+    [InlineData("?durum=onay", "AA03")]
+    public async Task What_the_address_says_wrong_is_ignored(string query, string shown)
+    {
+        await using var office = new Office(Counter) { Places = Each() };
+        Assert.Contains($"<b>{shown}</b>", await office.OpenAsync(query), StringComparison.Ordinal);
+        Assert.Empty(office.Navigation.Went);
+
+        // An ended one has no counts under way.
+        await using var ended = new Office(Counter) { Places = Each(), Open = false };
+        var html = await ended.OpenAsync("?durum=sayiliyor");
+        Assert.Contains("<b>AA05</b>", html, StringComparison.Ordinal);
+        Assert.Contains("<b>AA01</b>", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>Back from a count of the user's own, the list reaches to where they were.</summary>
+    [Fact]
+    public async Task Back_from_a_count_the_list_is_drawn_as_far_as_it()
+    {
+        await using var office = new Office(Counter) { Places = [.. Enumerable.Range(1, 210).Select(i => At($"R{i:D3}", i == 120 ? CountRoundPlaceState.Pending : CountRoundPlaceState.NotCounted))] };
+        var html = await office.OpenAsync($"?durum=sayilmadi&sayim={office.Places[119].CountId}");
+
+        Assert.Contains("<b>R121</b>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<b>R160</b>", html, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -377,6 +461,241 @@ public sealed class CountRoundScreenTests
         Assert.Single(failing.Begun);
     }
 
+    /// <summary>Review of 10b, 1: a count opened on the way through a full count goes back to it, under the filter it had; it is read once.</summary>
+    [Fact]
+    public async Task A_count_opened_from_a_full_count_goes_back_to_it()
+    {
+        await using var office = new Office(Counter) { Places = Each(), Mine = true };
+        await office.OpenCountAsync(office.Places[1].BinId, CountStatus.Counting, $"?tam={office.Id}&durum=sayilmadi");
+
+        var back = office.Screen.Button(CountRoundScreen.Back).Href!;
+        Assert.Equal($"/sayim/tam/{office.Id}?durum=sayilmadi&sayim={office.Counted}", back);
+        Assert.Empty(office.Screen.Buttons("Raf Sayımı"));
+        Assert.Empty(office.Screen.Buttons("Sonraki raf")); // still being counted
+        Assert.Equal((1, 0), (office.RoundLists, office.Reads));
+
+        await office.Screen.ClickAsync("Sayımı bitir (0)");
+        Assert.Equal([back, back], office.Screen.Buttons(CountRoundScreen.Back).Select(b => b.Href));
+        Assert.Empty(office.Screen.Buttons("Sayımlarıma dön"));
+        Assert.Equal((1, 0), (office.RoundLists, office.Reads));
+
+        // Another's count is no place where this user was.
+        await using var other = new Office(Counter) { Places = Each() };
+        await other.OpenCountAsync(other.Places[1].BinId, CountStatus.Counting, $"?tam={other.Id}&durum=olmayan");
+        Assert.Equal($"/sayim/tam/{other.Id}", other.Screen.Button(CountRoundScreen.Back).Href);
+    }
+
+    public enum Named
+    {
+        Nothing,
+        NoId,
+        Unknown,
+        OfAnotherLocation,
+        EndedHere,
+        NotAnswered,
+    }
+
+    [Theory]
+    [InlineData(Named.Nothing, false)]
+    [InlineData(Named.NoId, false)]
+    [InlineData(Named.Unknown, false)]
+    [InlineData(Named.OfAnotherLocation, false)]
+    [InlineData(Named.EndedHere, true)]
+    [InlineData(Named.NotAnswered, true)] // believed: the page it names says itself what is wrong
+    public async Task Only_a_full_count_of_the_location_is_gone_back_to(Named named, bool back)
+    {
+        await using var office = new Office(Counter) { Places = Each() };
+        var id = Guid.NewGuid();
+        office.OtherRounds[id] = named switch
+        {
+            Named.OfAnotherLocation => office.RoundOf(id, Magaza),
+            Named.EndedHere => office.RoundOf(id, Depo),
+            Named.NotAnswered => ApiResult<CountRoundDetail>.Failed(new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true }),
+            _ => ApiResult<CountRoundDetail>.Failed(["Tam sayım bulunamadı."]),
+        };
+        await office.OpenCountAsync(office.Places[1].BinId, CountStatus.Approved, named == Named.Nothing ? string.Empty : named == Named.NoId ? "?tam=olmayan" : $"?tam={id}");
+
+        Assert.Equal(back ? $"/sayim/tam/{id}" : "/sayim", office.Screen.Button(back ? CountRoundScreen.Back : "Raf Sayımı").Href);
+        Assert.Single(office.Screen.Buttons("Sonraki raf")); // the open one goes on whichever the address names
+    }
+
+    /// <summary>Review of 10b, 2: whatever became of a count, who counts there goes on to the next place.</summary>
+    [Theory]
+    [InlineData(CountStatus.PendingApproval, true, true, true, true)] // a reload, or an answer that was lost
+    [InlineData(CountStatus.Approved, true, true, true, true)]
+    [InlineData(CountStatus.Cancelled, true, true, true, true)]
+    [InlineData(CountStatus.Counting, true, true, true, false)]
+    [InlineData(CountStatus.Approved, false, true, true, false)]
+    [InlineData(CountStatus.Approved, true, false, true, false)]
+    [InlineData(CountStatus.Approved, true, true, false, false)]
+    public async Task While_a_full_count_goes_on_every_count_leads_to_the_next_place(CountStatus status, bool counts, bool operates, bool open, bool offered)
+    {
+        await using var office = new Office(counts ? Counter : [InventoryPermissions.CountsView]) { Places = Each(), Operates = operates, Open = open };
+        await office.OpenCountAsync(office.Places[0].BinId, status, counts ? string.Empty : $"?tam={office.Id}");
+
+        Assert.Equal(offered ? 1 : 0, office.Screen.Buttons("Sonraki raf").Count);
+        Assert.Empty(office.Screen.Buttons("Sonraki onay"));
+    }
+
+    /// <summary>A finish whose answer was lost, or a count closed on another device: the live read brings the way on.</summary>
+    [Fact]
+    public async Task A_count_closed_elsewhere_offers_the_next_place_too()
+    {
+        await using var office = new Office(Counter) { Places = Each() };
+        await office.OpenCountAsync(office.Places[1].BinId, CountStatus.Counting);
+        Assert.Equal(0, office.RoundLists);
+
+        office.Becomes(CountStatus.Approved);
+        await office.UntilAsync("Sonraki raf");
+        Assert.Equal(1, office.RoundLists);
+    }
+
+    [Fact]
+    public async Task After_giving_up_a_count_the_next_place_is_offered()
+    {
+        await using var office = new Office(Counter) { Places = Each() };
+        await office.OpenCountAsync(office.Places[1].BinId, CountStatus.Counting);
+
+        await office.Screen.ClickAsync("İptal et");
+
+        Assert.Single(office.Screen.Buttons("Sonraki raf"));
+    }
+
+    /// <summary>Ended on another device since: what is left then is a shelf with stock, as without a full count.</summary>
+    [Fact]
+    public async Task A_full_count_ended_meanwhile_is_not_gone_on_with()
+    {
+        await using var office = new Office(Counter) { Places = Each() };
+        await office.OpenCountAsync(office.Places[1].BinId, CountStatus.Approved);
+        office.Open = false;
+
+        await office.Screen.ClickAsync("Sonraki raf");
+
+        Assert.StartsWith("ZZ01 rafı", Assert.Single(office.Questions), StringComparison.Ordinal);
+        Assert.Equal($"/sayim/{office.NewCount}", office.Navigation.At);
+    }
+
+    [Fact]
+    public async Task A_failed_look_for_the_full_count_is_made_again_with_the_next_answer()
+    {
+        await using var office = new Office(Counter) { Places = Each(), RoundListFails = true };
+        await office.OpenCountAsync(office.Places[1].BinId, CountStatus.Approved);
+        Assert.Empty(office.Screen.Buttons("Sonraki raf"));
+
+        office.RoundListFails = false;
+        office.Becomes(CountStatus.Approved);
+        await office.UntilAsync("Sonraki raf");
+    }
+
+    /// <summary>Who counts and approves goes on either way; on a phone the two stand beside each other, and the way back at the top alone.</summary>
+    [Fact]
+    public async Task Who_counts_and_approves_goes_on_either_way_after_an_approval()
+    {
+        await using var office = new Office(Approver) { Places = Each() };
+        await office.OpenCountAsync(office.Places[1].BinId, CountStatus.Counting, $"?tam={office.Id}");
+        await office.Screen.ClickAsync("Sayımı bitir (0)");
+        Assert.Single(office.Screen.Buttons(CountRoundScreen.Back));
+
+        await office.Screen.ClickAsync("Onayla ve düzelt");
+        Assert.Equal((1, 1), (office.Screen.Buttons("Sonraki raf").Count, office.Screen.Buttons("Sonraki onay").Count));
+
+        await office.Screen.ClickAsync("Sonraki raf");
+        Assert.Equal(office.Places[4].BinId, Assert.Single(office.Started).BinId);
+        Assert.Equal($"/sayim/{office.NewCount}?tam={office.Id}", office.Navigation.At);
+    }
+
+    /// <summary>"Vazgeç" to one shelf is no reason to be offered it for ever.</summary>
+    [Fact]
+    public async Task After_a_shelf_not_begun_the_next_one_is_offered()
+    {
+        await using var office = new Office(Counter) { Places = Each(), Answer = false };
+        await office.OpenCountAsync(office.Places[1].BinId, CountStatus.Approved);
+
+        for (var i = 0; i < 3; i++)
+        {
+            await office.Screen.ClickAsync("Sonraki raf");
+        }
+
+        Assert.Equal(["AA05 rafı", "Gelenler sayıma", "AA05 rafı"], office.Questions.Select(q => string.Join(' ', q.Split(' ').Take(2))));
+        Assert.Empty(office.Said);
+
+        // The only one left is asked about again.
+        var all = office.Places;
+        office.Places = all[..5];
+        await office.Screen.ClickAsync("Sonraki raf");
+        Assert.StartsWith("AA05 rafı", office.Questions[^1], StringComparison.Ordinal);
+        Assert.Equal(4, office.Questions.Count);
+
+        // It is of the count left behind: from another one the way goes on after that one's own shelf.
+        office.Places = all;
+        await office.GoOnAsync(Guid.NewGuid(), CountStatus.Approved, all[2].BinId);
+        await office.Screen.ClickAsync("Sonraki raf");
+        Assert.StartsWith("AA05 rafı", office.Questions[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Without_a_full_count_a_shelf_not_begun_is_passed_over_too()
+    {
+        await using var office = new Office(Counter) { Open = false, Answer = false, Uncounted = ["ZZ01", "ZZ02"] };
+        await office.OpenCountAsync(Guid.NewGuid(), CountStatus.Counting);
+        await office.Screen.ClickAsync("Sayımı bitir (0)");
+        for (var i = 0; i < 3; i++)
+        {
+            await office.Screen.ClickAsync("Sonraki raf");
+        }
+
+        office.Uncounted = ["ZZ01"];
+        await office.Screen.ClickAsync("Sonraki raf");
+        Assert.Equal(["ZZ01", "ZZ02", "ZZ01", "ZZ01"], office.Questions.Select(q => q.Split(' ')[0]));
+    }
+
+    [Fact]
+    public async Task A_full_count_that_cannot_be_read_is_not_said_to_be_through()
+    {
+        await using var office = new Office(Approver) { Places = Each() };
+        await office.OpenCountAsync(office.Places[0].BinId, CountStatus.Approved);
+        office.ReadFails = true;
+
+        await office.Screen.ClickAsync("Sonraki raf");
+        await office.Screen.ClickAsync("Sonraki onay");
+
+        Assert.All(office.Said, s => Assert.Equal("Sunucuya ulaşılamadı.", s));
+        Assert.NotEmpty(office.Said);
+        Assert.Empty(office.Questions);
+        Assert.Empty(office.Navigation.Went);
+
+        // Nor when it is not known whether one goes on at all.
+        await using var other = new Office(Counter) { Open = false, RoundListFails = true };
+        await other.OpenCountAsync(Guid.NewGuid(), CountStatus.Counting);
+        await other.Screen.ClickAsync("Sayımı bitir (0)");
+        await other.Screen.ClickAsync("Sonraki raf");
+        Assert.Equal("Sunucuya ulaşılamadı.", other.Said[^1]);
+        Assert.Empty(other.Questions);
+    }
+
+    /// <summary>Review of 10b: a product chosen or typed that no line has would be counted as not there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_count_is_not_finished_with_a_product_not_added(bool chosen)
+    {
+        await using var office = new Office(Counter) { Open = false };
+        await office.OpenCountAsync(Guid.NewGuid(), CountStatus.Counting);
+        var box = office.Screen.Parts<ProductPicker>().Single();
+        var form = new ProductStockForm(Guid.NewGuid(), "RLM000001", "6204", true, Guid.NewGuid(), "Adet", false, [], false, false);
+        await office.Screen.RunAsync(() => chosen ? box.ValueChanged.InvokeAsync(form) : box.TextChanged.InvokeAsync("6204"));
+
+        await office.Screen.ClickAsync("Sayımı bitir (0)");
+        Assert.Equal([CountTexts.NotAdded], office.Said);
+        Assert.Contains(CountTexts.NotAdded, await office.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Contains("Sayımı bitir", await office.HtmlAsync(), StringComparison.Ordinal);
+
+        await office.Screen.RunAsync(() => chosen ? box.ValueChanged.InvokeAsync(null) : box.TextChanged.InvokeAsync(" "));
+        Assert.DoesNotContain(CountTexts.NotAdded, await office.HtmlAsync(), StringComparison.Ordinal);
+        await office.Screen.ClickAsync("Sayımı bitir (0)");
+        Assert.Contains("Sayım gönderildi", await office.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     /// <summary>While a full count goes on, "Sonraki raf" goes to its next place, an empty shelf or Gelenler too.</summary>
     [Fact]
     public async Task The_next_shelf_after_a_count_is_the_next_place_of_the_full_count()
@@ -412,32 +731,78 @@ public sealed class CountRoundScreenTests
     [Fact]
     public async Task After_an_approval_the_next_waiting_count_is_offered()
     {
-        await using var office = new Office(Approver) { Waiting = [Guid.NewGuid()] };
+        await using var office = new Office(Approver) { Open = false, Waiting = [Guid.NewGuid()] };
         await office.OpenCountAsync(Guid.NewGuid(), CountStatus.PendingApproval);
-        Assert.Empty(office.Screen.Buttons("Sonraki onay"));
 
         await office.Screen.ClickAsync("Onayla ve düzelt");
         await office.Screen.ClickAsync("Sonraki onay");
 
-        Assert.EndsWith($"/sayim/{office.Waiting[0]}", office.Navigation.Uri, StringComparison.Ordinal);
+        Assert.Equal($"/sayim/{office.Waiting[0]}", office.Navigation.At);
         Assert.Equal((CountState.Pending, (Guid?)Depo), office.Lists[^1] is var asked ? (asked.State, asked.BranchId) : default);
     }
 
+    /// <summary>In a full count the next one is the next place that waits, so one left undecided is passed by (review of 10b, 3).</summary>
     [Fact]
-    public async Task The_next_count_does_not_offer_what_the_one_before_did_and_one_cancelled_elsewhere_offers_none()
+    public async Task A_count_left_undecided_is_passed_by()
     {
-        await using var office = new Office(Approver) { Waiting = [Guid.NewGuid()] };
+        await using var office = new Office(Approver) { Places = Each() };
+        await office.OpenCountAsync(office.Places[2].BinId, CountStatus.PendingApproval, $"?tam={office.Id}&durum=onay");
+        await office.Screen.ClickAsync("Sonraki onay");
+        Assert.Equal($"/sayim/{office.Places[3].CountId}?tam={office.Id}&durum=onay", office.Navigation.At);
+
+        await office.GoOnAsync(office.Places[3].CountId!.Value, CountStatus.PendingApproval, office.Places[3].BinId);
+        await office.Screen.ClickAsync("Sonraki onay");
+        Assert.Equal($"/sayim/{office.Places[2].CountId}?tam={office.Id}&durum=onay", office.Navigation.At); // round again
+
+        office.Places = office.Places[..3];
+        await office.GoOnAsync(office.Places[2].CountId!.Value, CountStatus.PendingApproval, office.Places[2].BinId);
+        await office.Screen.ClickAsync("Sonraki onay");
+        Assert.Equal("Onay bekleyen başka sayım yok.", office.Said[^1]);
+    }
+
+    [Theory]
+    [InlineData(CountStatus.PendingApproval, true, true, true)]
+    [InlineData(CountStatus.Approved, true, true, true)]
+    [InlineData(CountStatus.Cancelled, true, true, true)]
+    [InlineData(CountStatus.Counting, true, true, false)]
+    [InlineData(CountStatus.PendingApproval, false, true, false)]
+    [InlineData(CountStatus.PendingApproval, true, false, false)] // nothing to decide where the user may not
+    public async Task An_approver_goes_on_from_every_count_that_waits_or_is_closed(CountStatus status, bool approves, bool operates, bool offered)
+    {
+        await using var office = new Office(approves ? Approver : Counter) { Open = false, Operates = operates };
+        await office.OpenCountAsync(Guid.NewGuid(), status);
+        Assert.Equal(offered ? 1 : 0, office.Screen.Buttons("Sonraki onay").Count);
+    }
+
+    /// <summary>K13's advice is to cancel: the way on is there then too, and after "Yeniden say".</summary>
+    [Theory]
+    [InlineData("İptal et")]
+    [InlineData("Yeniden say")]
+    public async Task After_a_count_was_cancelled_or_sent_back_the_next_one_is_offered(string button)
+    {
+        await using var office = new Office(Approver) { Open = false, Waiting = [Guid.NewGuid()] };
         await office.OpenCountAsync(Guid.NewGuid(), CountStatus.PendingApproval);
-        await office.Screen.ClickAsync("Onayla ve düzelt");
-        Assert.Single(office.Screen.Buttons("Sonraki onay"));
 
-        await office.GoOnAsync(office.Waiting[0], CountStatus.PendingApproval);
+        await office.Screen.ClickAsync(button);
+        await office.Screen.ClickAsync("Sonraki onay");
+
+        Assert.Equal($"/sayim/{office.Waiting[0]}", office.Navigation.At);
+
+        // What was decided there says nothing of the next one.
+        await office.GoOnAsync(office.Waiting[0], CountStatus.Counting);
         Assert.Empty(office.Screen.Buttons("Sonraki onay"));
+    }
 
-        office.CancelledElsewhere = true;
+    [Fact]
+    public async Task A_count_cancelled_elsewhere_offers_the_next_one_too()
+    {
+        await using var office = new Office(Approver) { Open = false, Waiting = [Guid.NewGuid()], CancelledElsewhere = true };
+        await office.OpenCountAsync(Guid.NewGuid(), CountStatus.PendingApproval);
+
         await office.Screen.ClickAsync("Onayla ve düzelt");
+
         Assert.Empty(office.Screen.Buttons("Onayla ve düzelt"));
-        Assert.Empty(office.Screen.Buttons("Sonraki onay"));
+        Assert.Single(office.Screen.Buttons("Sonraki onay"));
     }
 
     /// <summary>The page was left while the next one was looked for (T2-06, P-4).</summary>
@@ -446,7 +811,7 @@ public sealed class CountRoundScreenTests
     [InlineData(false)]
     public async Task The_next_waiting_count_moves_nobody_who_left(bool one)
     {
-        await using var office = new Office(Approver) { Waiting = one ? [Guid.NewGuid()] : [] };
+        await using var office = new Office(Approver) { Open = false, Waiting = one ? [Guid.NewGuid()] : [] };
         await office.OpenCountAsync(Guid.NewGuid(), CountStatus.PendingApproval);
         await office.Screen.ClickAsync("Onayla ve düzelt");
         var said = office.Said.Count;
@@ -458,24 +823,19 @@ public sealed class CountRoundScreenTests
         gate.SetResult();
         await pressed;
 
-        Assert.Equal("https://localhost/", office.Navigation.Uri);
+        Assert.Empty(office.Navigation.Went);
         Assert.Equal(said, office.Said.Count);
     }
 
     [Fact]
-    public async Task With_nothing_left_to_approve_it_says_so_and_a_cancelled_count_offers_none()
+    public async Task With_nothing_left_to_approve_it_says_so()
     {
-        await using var office = new Office(Approver);
+        await using var office = new Office(Approver) { Open = false };
         await office.OpenCountAsync(Guid.NewGuid(), CountStatus.PendingApproval);
         await office.Screen.ClickAsync("Onayla ve düzelt");
         await office.Screen.ClickAsync("Sonraki onay");
         Assert.Contains("Onay bekleyen sayım kalmadı.", office.Said);
-        Assert.Equal("https://localhost/", office.Navigation.Uri);
-
-        await using var other = new Office(Approver);
-        await other.OpenCountAsync(Guid.NewGuid(), CountStatus.PendingApproval);
-        await other.Screen.ClickAsync("İptal et");
-        Assert.Empty(other.Screen.Buttons("Sonraki onay"));
+        Assert.Empty(office.Navigation.Went);
     }
 
     private sealed class Office : IAsyncDisposable
@@ -484,6 +844,8 @@ public sealed class CountRoundScreenTests
         private HtmlRootComponent root;
         private CountStatus status;
         private Guid counted;
+        private static readonly Guid me = Guid.NewGuid();
+        private readonly Dictionary<string, Guid> shelves = [];
 
         /// <summary>With <paramref name="windows"/> a dialog is drawn; else it is answered here.</summary>
         public Office(string[] permissions, bool windows = false) => (rights, Screen) = (permissions, ComponentRenderer.CreateFor(permissions, services =>
@@ -495,6 +857,7 @@ public sealed class CountRoundScreenTests
 
             services.AddSingleton<ILiveTransport>(Live);
             services.AddSingleton<NavigationManager>(Navigation);
+            services.AddSupplyValueFromQueryProvider();
             services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
             services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
             services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Aygıt yok."]))));
@@ -504,7 +867,7 @@ public sealed class CountRoundScreenTests
                 return name switch
                 {
                     nameof(ICountRoundsClient.ListAsync) => List((CountRoundQuery)args[0]!),
-                    nameof(ICountRoundsClient.GetAsync) => Get(),
+                    nameof(ICountRoundsClient.GetAsync) => Get((Guid)args[0]!),
                     nameof(ICountRoundsClient.StartAsync) => Begin((StartCountRoundRequest)args[0]!),
                     nameof(ICountRoundsClient.CloseAsync) => End((CloseCountRoundRequest)args[1]!),
                     _ => throw new NotSupportedException(name),
@@ -518,8 +881,9 @@ public sealed class CountRoundScreenTests
                     nameof(ICountsClient.GetSummaryAsync) => ApiResult<CountSummary>.Success(Summary),
                     nameof(ICountsClient.ListAsync) => Counts((CountListQuery)args[0]!),
                     nameof(ICountsClient.StartAsync) => Start((StartCountRequest)args[0]!),
-                    nameof(ICountsClient.GetAsync) => ApiResult<CountDetail>.Success(Count(counted, status)),
-                    nameof(ICountsClient.GetUncountedAsync) => ApiResult<UncountedBinList>.Success(new(1, 0, [new(Guid.NewGuid(), "ZZ01", true, null, null, null)])),
+                    nameof(ICountsClient.GetAsync) => ApiResult<CountDetail>.Success(Count(counted, status, Mine ? me : null)),
+                    nameof(ICountsClient.GetUncountedAsync) => ApiResult<UncountedBinList>.Success(new(
+                        Uncounted.Count, 0, [.. Uncounted.Select(c => new UncountedBin(shelves.TryGetValue(c, out var id) ? id : shelves[c] = Guid.NewGuid(), c, true, null, null, null))])),
                     nameof(ICountsClient.GetReviewAsync) => ApiResult<CountReview>.Success(new(Count(counted, status).Header, [], [], "stamp", [])),
                     nameof(ICountsClient.ApproveAsync) => Approve(),
                     nameof(ICountsClient.CancelAsync) => ApiResult<CountDetail>.Success(Count(counted, status = CountStatus.Cancelled)),
@@ -536,7 +900,7 @@ public sealed class CountRoundScreenTests
             services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name == nameof(IInventoryClient.GetBinBranchesAsync)
                 ? ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", Operates, 9, 9)])
                 : ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]))));
-        }));
+        }, me));
 
         public ComponentRenderer Screen { get; }
 
@@ -585,6 +949,22 @@ public sealed class CountRoundScreenTests
         /// <summary>What the window "Tam sayımı başlat" is closed with.</summary>
         public TaskCompletionSource<object> Window { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>Shelves with stock that nobody counted lately.</summary>
+        public IReadOnlyList<string> Uncounted { get; set; } = ["ZZ01"];
+
+        /// <summary>The user began the count shown.</summary>
+        public bool Mine { get; init; }
+
+        /// <summary>The id of the count shown.</summary>
+        public Guid Counted { get; private set; }
+
+        /// <summary>What reading any other full count comes to.</summary>
+        public Dictionary<Guid, ApiResult<CountRoundDetail>> OtherRounds { get; } = [];
+
+        public bool RoundListFails { get; set; }
+
+        public int RoundLists { get; private set; }
+
         public int Reads { get; private set; }
 
         public List<string> Questions { get; } = [];
@@ -607,16 +987,26 @@ public sealed class CountRoundScreenTests
 
         public CountRoundDetail Detail => new(Item(Id, "TS-000004", Open), "Depo", Places) { CanOperate = Operates };
 
+        /// <summary>An ended one of a location.</summary>
+        public ApiResult<CountRoundDetail> RoundOf(Guid id, Guid branch) =>
+            ApiResult<CountRoundDetail>.Success(new(Item(id, "TS-000001", false) with { BranchId = branch }, "Depo", Places));
+
         private ApiResult<CountRoundPage> List(CountRoundQuery query)
         {
+            RoundLists++;
+            if (RoundListFails)
+            {
+                return ApiResult<CountRoundPage>.Failed(["Sunucuya ulaşılamadı."]);
+            }
+
             CountRoundItem[] items = [.. Open ? [Detail.Header] : Array.Empty<CountRoundItem>(), .. Enumerable.Range(1, Ended).Reverse().Select(i => Item(Guid.NewGuid(), $"TS-{i:D6}", false))];
             return ApiResult<CountRoundPage>.Success(new(items.Length, [.. items.Skip(query.Skip).Take(query.Take)]));
         }
 
-        private ApiResult<CountRoundDetail> Get()
+        private ApiResult<CountRoundDetail> Get(Guid id)
         {
             Reads++;
-            return ReadFails ? ApiResult<CountRoundDetail>.Failed(["Sunucuya ulaşılamadı."]) : ApiResult<CountRoundDetail>.Success(Detail);
+            return OtherRounds.TryGetValue(id, out var other) ? other : ReadFails ? ApiResult<CountRoundDetail>.Failed(["Sunucuya ulaşılamadı."]) : ApiResult<CountRoundDetail>.Success(Detail);
         }
 
         private ApiResult<CountRoundDetail> Begin(StartCountRoundRequest request)
@@ -674,8 +1064,8 @@ public sealed class CountRoundScreenTests
             return ApiResult<ApproveCountResult>.Success(new(Guid.NewGuid(), false, 1, 0));
         }
 
-        private static CountDetail Count(Guid bin, CountStatus status) => new(
-            new CountListItem(Guid.NewGuid(), "SAY-000013", Depo, "DEPO", bin, "AA02", status, default, null, null, 0, false, null), null, []);
+        private static CountDetail Count(Guid bin, CountStatus status, Guid? by = null) => new(
+            new CountListItem(Guid.NewGuid(), "SAY-000013", Depo, "DEPO", bin, "AA02", status, default, by, null, 0, false, null), null, []);
 
         private void AddDialogs(IServiceCollection services) => services.AddSingleton(Fake.Of<IDialogService>((name, args) =>
         {
@@ -691,26 +1081,41 @@ public sealed class CountRoundScreenTests
                 return Task.FromResult<object>(Fake.Of<IDialogReference>((_, _) => Window.Task));
             }
 
+            if ((string)args[0]! == "Yeniden say")
+            {
+                status = CountStatus.Counting;
+                return Task.FromResult<object>(Fake.Of<IDialogReference>((_, _) => Task.FromResult<object>(DialogResult.Ok(Count(counted, status)))));
+            }
+
             status = CountStatus.PendingApproval;
             return Task.FromResult<object>(Fake.Of<IDialogReference>((_, _) => Task.FromResult<object>(DialogResult.Ok(new SubmitCountResult(CountStatus.PendingApproval)))));
         }));
 
-        public async Task<string> OpenAsync()
+        public async Task<string> OpenAsync(string query = "")
         {
+            Navigation.Start($"/sayim/tam/{Id}{query}");
             root = await Screen.ShowAsync<CountRoundDetailPage>(new() { [nameof(CountRoundDetailPage.Id)] = Id });
             return await HtmlAsync();
         }
 
-        public async Task OpenCountAsync(Guid bin, CountStatus now)
+        public async Task OpenCountAsync(Guid bin, CountStatus now, string query = "")
         {
-            (counted, status) = (bin, now);
-            root = await Screen.ShowAsync<CountPage>(new() { [nameof(CountPage.Id)] = Guid.NewGuid() });
+            (counted, status, Counted) = (bin, now, Guid.NewGuid());
+            Navigation.Start($"/sayim/{Counted}{query}");
+            root = await Screen.ShowAsync<CountPage>(new() { [nameof(CountPage.Id)] = Counted });
+        }
+
+        /// <summary>Another device moved the count on.</summary>
+        public void Becomes(CountStatus now)
+        {
+            status = now;
+            Live.Send(new LiveSignal(LiveTopic.Counts, [], [], [Depo]));
         }
 
         /// <summary>The same page, for another count.</summary>
-        public Task GoOnAsync(Guid id, CountStatus now)
+        public Task GoOnAsync(Guid id, CountStatus now, Guid? bin = null)
         {
-            status = now;
+            (status, counted) = (now, bin ?? counted);
             return Screen.RunAsync(() => Screen.Root<CountPage>().SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(CountPage.Id)] = id })));
         }
 
@@ -761,6 +1166,20 @@ public sealed class CountRoundScreenTests
     {
         public Recorded() => Initialize("https://localhost/", "https://localhost/");
 
-        protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).AbsoluteUri;
+        /// <summary>Where the page took the user, and whether in the place of where they were.</summary>
+        public List<(string To, bool Replace)> Went { get; } = [];
+
+        /// <summary>The address without the host.</summary>
+        public string At => new Uri(Uri).PathAndQuery;
+
+        /// <summary>The address a page is opened at.</summary>
+        public void Start(string uri) => Uri = ToAbsoluteUri(uri).AbsoluteUri;
+
+        protected override void NavigateToCore(string uri, NavigationOptions options)
+        {
+            Uri = ToAbsoluteUri(uri).AbsoluteUri;
+            Went.Add((At, options.ReplaceHistoryEntry));
+            NotifyLocationChanged(false);
+        }
     }
 }

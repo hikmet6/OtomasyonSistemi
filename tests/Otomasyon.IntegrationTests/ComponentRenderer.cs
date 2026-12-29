@@ -49,9 +49,10 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     }
 
     /// <summary>A renderer for a whole page: the shared UI's own services and a signed-in user with these permissions; its clients are the test's.</summary>
-    public static ComponentRenderer CreateFor(IEnumerable<string> permissions, Action<IServiceCollection> clients) => Create(services =>
+    public static ComponentRenderer CreateFor(IEnumerable<string> permissions, Action<IServiceCollection> clients, Guid? userId = null) => Create(services =>
     {
-        var user = new ClaimsPrincipal(new ClaimsIdentity(permissions.Select(p => new Claim(UserClaims.Permission, p)), "test"));
+        var user = new ClaimsPrincipal(new ClaimsIdentity(
+            [.. permissions.Select(p => new Claim(UserClaims.Permission, p)), .. userId is { } id ? [new Claim(ClaimTypes.NameIdentifier, id.ToString())] : Array.Empty<Claim>()], "test"));
         services.AddAuthorizationCore();
         services.AddOtomasyonUi();
         services.AddCascadingValue(_ => Task.FromResult(new AuthenticationState(user)));

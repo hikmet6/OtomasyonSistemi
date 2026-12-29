@@ -28,6 +28,9 @@ public static class CountTexts
         _ => "Raftaki her ürünü sayıp ekleyin.",
     } + " Listede olmayan ürünler 0 sayılır." + (place == BinKind.Incoming ? $" {NotYetBooked}" : string.Empty);
 
+    /// <summary>"Sayımı bitir" while a product stands in the boxes that is no line yet (review of 10b).</summary>
+    public const string NotAdded = "Yazdığınız ürün eklenmedi; önce Ekle'ye basın.";
+
     public const string StaleChip = "24 saatten uzun süredir açık";
 
     public const string NeverCounted = "Hiç sayılmadı";

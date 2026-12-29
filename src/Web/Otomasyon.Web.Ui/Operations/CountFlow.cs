@@ -21,6 +21,16 @@ public static class CountFlow
     }
 
     /// <summary>
+    /// "Sonraki onay" without a full count: the count that was begun first after <paramref name="current"/>, from the oldest when none
+    /// was, so that one left undecided does not come back at once; never the current one.
+    /// </summary>
+    public static CountListItem? NextWaiting(IEnumerable<CountListItem> waiting, CountListItem current)
+    {
+        var others = waiting.Where(c => c.Id != current.Id).OrderBy(c => c.StartedAt).ThenBy(c => c.Code, StringComparer.Ordinal).ToList();
+        return others.FirstOrDefault(c => c.StartedAt > current.StartedAt || (c.StartedAt == current.StartedAt && string.CompareOrdinal(c.Code, current.Code) > 0)) ?? others.FirstOrDefault();
+    }
+
+    /// <summary>
     /// Whether "Ekle" (or Enter in the quantity box) may put a line on the sheet: a card is chosen and a quantity above zero
     /// is entered. Adding clears both at once, so a second press before the answer adds nothing.
     /// </summary>
