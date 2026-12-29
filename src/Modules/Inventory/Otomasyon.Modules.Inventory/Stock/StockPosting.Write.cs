@@ -162,12 +162,15 @@ internal sealed partial class StockPosting
     private async Task<PostingFailure?> CheckLockedBinsAsync(PostingContext context, IReadOnlyList<PlannedLine> lines, CancellationToken cancellationToken)
     {
         var blocksEntry = countLock.CurrentValue.BlocksEntry;
+        // A count's own difference holds its bin alone from here on: its step looks at what else passed the bin and closes the
+        // bin's task (T2-10, K2), and taking the exclusive lock only then would deadlock with a posting that waits here.
+        var hint = context.OwnCount is null ? "REPEATABLEREAD" : "XLOCK, HOLDLOCK";
         var ids = lines.SelectMany(l => new[] { l.From?.BinId, l.To?.BinId }).OfType<Guid>().Distinct().Order().ToList();
         var locked = new Dictionary<Guid, BinLockRow>(ids.Count);
         foreach (var chunk in ids.Chunk(1000))
         {
             var parameters = chunk.Select((id, i) => new SqlParameter($"@b{i}", SqlDbType.UniqueIdentifier) { Value = id }).ToArray();
-            var sql = $"SELECT Id, IsActive, CountLockId, CAST(Kind AS int) AS Kind FROM inventory.Bins WITH (REPEATABLEREAD, ROWLOCK) WHERE Id IN ({string.Join(", ", parameters.Select(p => p.ParameterName))})";
+            var sql = $"SELECT Id, IsActive, CountLockId, CAST(Kind AS int) AS Kind FROM inventory.Bins WITH ({hint}, ROWLOCK) WHERE Id IN ({string.Join(", ", parameters.Select(p => p.ParameterName))})";
             foreach (var row in await db.Database.SqlQueryRaw<BinLockRow>(sql, parameters).ToListAsync(cancellationToken))
             {
                 locked[row.Id] = row;

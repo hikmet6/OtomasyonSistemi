@@ -94,8 +94,10 @@ internal sealed class CountLine : IAuditable
 }
 
 /// <summary>
-/// What a closed count compared, per (product, condition): the shelf's quantity at the close and the counted total. Only
-/// added, never changed: the difference report and the audit trail read it; a key zero on both sides is not written.
+/// What a count compared, per (product, condition): the system's quantity and the counted total; a key zero on both sides is
+/// not written. A shelf's are written at the close. An area's are written at the finish, since it opens then, and wait for the
+/// approval, which writes this very difference (T2-10, K2); sent back or cancelled, they are deleted. Those of a closed count
+/// are never changed: the difference report and the audit trail read them.
 /// </summary>
 internal sealed class CountResult
 {

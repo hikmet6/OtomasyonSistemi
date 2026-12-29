@@ -11,8 +11,9 @@ internal sealed partial class CountService
 {
     /// <summary>
     /// Finishes counting. No line needs "Raf boş". Compared with the shelf: no difference closes the count at once (results
-    /// written, Onaylandı, the lock lifted, no movement); a difference waits for an approver and the shelf stays locked. The
-    /// counter learns only which of the two happened. Finishing again answers the same; a cancelled count is closed.
+    /// written, Onaylandı, the lock lifted, no movement); a difference waits for an approver and the shelf stays locked. An
+    /// area (Gelenler, Hasarlı) opens again even then: what was compared is kept as the count's results, in this very
+    /// transaction, and the approval writes that difference later (T2-10, K2). The counter learns only which of the two happened. Finishing again answers the same; a cancelled count is closed.
     /// </summary>
     public async Task<(SubmitCountResult? Value, OperationProblem? Problem)> SubmitAsync(Guid id, SubmitCountRequest request, CancellationToken cancellationToken)
     {
@@ -43,7 +44,7 @@ internal sealed partial class CountService
                 : (new SubmitCountResult(now), null);
         }
 
-        var counted = await CountedAsync(id, cancellationToken);
+        var counted = await CountedAsync(db, id, cancellationToken);
         if (counted.Count == 0 && !request.ConfirmEmpty)
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -54,6 +55,12 @@ internal sealed partial class CountService
         var at = clock.GetUtcNow();
         if (rows.Any(r => r.Differs))
         {
+            if (await IsAreaAsync(count.BinId, cancellationToken))
+            {
+                await WriteResultsAsync(db, id, rows, cancellationToken);
+                await ReleaseAsync(db, count.BinId, id, cancellationToken);
+            }
+
             await db.CountSessions.Where(c => c.Id == id).ExecuteUpdateAsync(
                 set => set
                     .SetProperty(c => c.Status, CountStatus.PendingApproval)
@@ -81,8 +88,8 @@ internal sealed partial class CountService
     }
 
     /// <summary>
-    /// What an approver sees of a count waiting for approval: the lines, per key the counted, the system's quantity and the
-    /// difference (differing keys first), the stamp to send back, and goods that came into the shelf since the start.
+    /// What an approver sees of a count waiting for approval: the lines, per key the counted, the system's quantity (of an area,
+    /// the one at the finish) and the difference (differing keys first), the stamp to send back, and goods that came in since the start.
     /// </summary>
     public async Task<(CountReview? Value, OperationProblem? Problem)> ReviewAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -97,8 +104,8 @@ internal sealed partial class CountService
             return (null, OperationProblem.Invalid("count", count.Status == CountStatus.Counting ? CountRules.NotFinishedMessage : CountRules.NotPendingMessage));
         }
 
-        var system = await SystemAsync(db, count.BinId, cancellationToken);
-        var counted = await CountedAsync(id, cancellationToken);
+        var isArea = await IsAreaAsync(count.BinId, cancellationToken);
+        var (system, counted, stamp) = await ComparedAsync(db, count, isArea, cancellationToken);
         var detail = await DetailOfAsync(id, cancellationToken);
         var products = await catalog.FindManyAsync([.. system.Select(s => s.ProductId).Union(counted.Select(c => c.ProductId))], cancellationToken);
         var conditions = await db.StorageConditions.AsNoTracking().ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Priority }, cancellationToken);
@@ -123,8 +130,8 @@ internal sealed partial class CountService
                     r.Difference);
             })
             .ToList();
-        var entries = await EntriesSinceStartAsync(count, cancellationToken);
-        return (new CountReview(detail.Header, detail.Lines, rows, CountReviewStamp.Compute(system, counted), entries), null);
+        var entries = await EntriesSinceStartAsync(count, isArea ? count.SubmittedAt : null, cancellationToken);
+        return (new CountReview(detail.Header, detail.Lines, rows, stamp, entries), null);
     }
 
     /// <summary>
@@ -132,7 +139,9 @@ internal sealed partial class CountService
     /// waits for approval; (3) the reason of scope CountDifference, its note when it asks for one; (4) the stamp the approver
     /// saw still matches the shelf and the count; (5) one CountAdjustment movement carrying the count (its own lock lets it
     /// through) whose in-transaction step closes the count, checks the shelf now holds what was counted, writes the results
-    /// and lifts the lock. A refusal of the engine leaves the count waiting and locked.
+    /// and lifts the lock. A refusal of the engine leaves the count waiting and locked. An area is open meanwhile, so its
+    /// difference is the one kept at the finish and goes onto the stock of now (T2-10, K2); the step checks instead that it is
+    /// still that finish and that nobody put the same mistake right since (<see cref="CorrectedSinceAsync"/>).
     /// </summary>
     public async Task<(ApproveCountResult? Value, OperationProblem? Problem)> ApproveAsync(Guid id, ApproveCountRequest request, CancellationToken cancellationToken)
     {
@@ -189,12 +198,12 @@ internal sealed partial class CountService
             return (null, OperationProblem.Invalid(wrongNote));
         }
 
-        var system = await SystemAsync(db, count.BinId, cancellationToken);
-        var counted = await CountedAsync(id, cancellationToken);
-        if (!string.Equals(CountReviewStamp.Compute(system, counted), request.Stamp, StringComparison.OrdinalIgnoreCase))
+        var isArea = await IsAreaAsync(count.BinId, cancellationToken);
+        var (system, counted, stamp) = await ComparedAsync(db, count, isArea, cancellationToken);
+        if (!string.Equals(stamp, request.Stamp, StringComparison.OrdinalIgnoreCase))
         {
             return await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken)
-                ?? (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessage, "stamp"));
+                ?? (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessageOf(isArea), "stamp"));
         }
 
         var rows = CountDifference.Compute(system, counted);
@@ -238,6 +247,24 @@ internal sealed partial class CountService
                     Field: "count");
             }
 
+            if (isArea)
+            {
+                // The engine holds the area's row exclusively for its own count, so nothing passes the area while this looks.
+                var finish = await context.CountSessions.AsNoTracking().SingleAsync(c => c.Id == id, ct);
+                if (!string.Equals((await ComparedAsync(context, finish, isArea: true, ct)).Stamp, request.Stamp, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new PostingFailure(PostingFailureCode.Conflict, CountRules.StampMessageOf(isArea: true), Field: "stamp");
+                }
+
+                if (await CorrectedSinceAsync(context, count.BinId, finish.SubmittedAt!.Value, [.. lines.Select(l => l.ProductId).Distinct()], ct))
+                {
+                    return new PostingFailure(PostingFailureCode.Conflict, CountRules.CorrectedSinceMessage);
+                }
+
+                tasks = await CountTaskStore.CloseAsync(context, count.BinId, CountTaskCloseKind.Counted, id, reviewer, at, ct, answeredUntil: finish.SubmittedAt);
+                return null;
+            }
+
             // The shelf must now hold what was counted, key by key: anything else means it changed since the stamp.
             var after = CountDifference.Totals(await SystemAsync(context, count.BinId, ct));
             if (after.Count != countedTotals.Count(t => t.Value != 0)
@@ -276,17 +303,28 @@ internal sealed partial class CountService
             cancellationToken);
         if (outcome.Failure is { } failure)
         {
-            return await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken) ?? (null, StockOperations.FromFailure(failure));
+            if (await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken) is { } closed)
+            {
+                return closed;
+            }
+
+            return (null, isArea && failure.Code == PostingFailureCode.InsufficientStock
+                ? await ShortOfGoodsAsync(id, request.Stamp, cancellationToken)
+                : StockOperations.FromFailure(failure));
         }
 
         TaskClosedAt = tasks > 0 ? count.BranchId : null;
         return (new ApproveCountResult(outcome.Posted!.MovementId, outcome.Posted.AlreadyPosted, shortages, surpluses), null);
     }
 
-    /// <summary>Sends a count back to counting ("Yeniden say"): the lines stay, the shelf stays locked, the note goes to the counter.</summary>
+    /// <summary>
+    /// Sends a count back to counting ("Yeniden say"): the lines stay, the note goes to the counter. The shelf stays locked; an
+    /// area is locked again, and what its finish compared goes with that finish (T2-10, K2): the next one compares anew. The
+    /// bin's row is taken first, as every count step does, so no goods pass between the two.
+    /// </summary>
     public async Task<(CountDetail? Value, OperationProblem? Problem)> ReturnAsync(Guid id, ReturnCountRequest request, CancellationToken cancellationToken)
     {
-        var (_, problem) = await OperableAsync(id, cancellationToken);
+        var (count, problem) = await OperableAsync(id, cancellationToken);
         if (problem is not null)
         {
             return (null, problem);
@@ -303,6 +341,8 @@ internal sealed partial class CountService
             return (null, OperationProblem.Invalid("note", $"Not en çok {CountLimits.NoteLength} karakter olabilir."));
         }
 
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await CountTaskStore.HoldShelfAsync(db, count!.BinId, cancellationToken);
         var returned = await db.CountSessions.Where(c => c.Id == id && c.Status == CountStatus.PendingApproval).ExecuteUpdateAsync(
             set => set
                 .SetProperty(c => c.Status, CountStatus.Counting)
@@ -312,8 +352,21 @@ internal sealed partial class CountService
                 .SetProperty(c => c.UpdatedAt, clock.GetUtcNow())
                 .SetProperty(c => c.UpdatedBy, user.UserId),
             cancellationToken);
-        if (returned == 0)
+        if (returned == 1)
         {
+            await db.CountResults.Where(r => r.SessionId == id).ExecuteDeleteAsync(cancellationToken);
+            var locked = await db.Bins.Where(b => b.Id == count.BinId && (b.CountLockId == null || b.CountLockId == id))
+                .ExecuteUpdateAsync(set => set.SetProperty(b => b.CountLockId, id), cancellationToken);
+            if (locked == 0)
+            {
+                throw new InvalidOperationException($"Count {id} went back to counting, but another count holds its bin {count.BinId}.");
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        else
+        {
+            await transaction.RollbackAsync(cancellationToken);
             var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => new { c.Status, c.ReturnNote }).SingleAsync(cancellationToken);
             // Sent back already with this note (a repeated tap) is answered the same.
             if (now.Status != CountStatus.Counting || now.ReturnNote != note)
@@ -326,7 +379,8 @@ internal sealed partial class CountService
     }
 
     /// <summary>
-    /// Cancels an open count: nothing is written to stock, the lines stay for the record, the lock is lifted. A counting
+    /// Cancels an open count: nothing is written to stock, the lines stay for the record, the lock is lifted, what an area's
+    /// finish compared is dropped (T2-10). A counting
     /// count by one who counts or approves; a count waiting for approval only by an approver. Cancelling again answers the same.
     /// </summary>
     public async Task<(CountDetail? Value, OperationProblem? Problem)> CancelAsync(Guid id, CancelCountRequest request, CancellationToken cancellationToken)
@@ -376,6 +430,7 @@ internal sealed partial class CountService
                     : (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.MovedOnMessage(now), "count"));
             }
 
+            await db.CountResults.Where(r => r.SessionId == id).ExecuteDeleteAsync(cancellationToken);
             await ReleaseAsync(db, count.BinId, id, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -435,6 +490,52 @@ internal sealed partial class CountService
         return new ApproveCountResult(movementId, true, results.Count(d => d < 0), results.Count(d => d > 0));
     }
 
+    /// <summary>Whether an area is counted (Gelenler, Hasarlı), not a shelf: it is locked only while it is counted (T2-10, K2).</summary>
+    private Task<bool> IsAreaAsync(Guid binId, CancellationToken cancellationToken) =>
+        db.Bins.AsNoTracking().AnyAsync(b => b.Id == binId && b.Kind != BinKind.Shelf, cancellationToken);
+
+    /// <summary>
+    /// What a finished count compares and the stamp of it: a shelf, which is still locked, as it stands; an area as it stood at
+    /// the finish. An area's stamp carries the finish too: one sent back and finished again is another one, even with the same numbers.
+    /// </summary>
+    private static async Task<(List<CountKeyQuantity> System, List<CountKeyQuantity> Counted, string Stamp)> ComparedAsync(
+        InventoryDbContext context, CountSession count, bool isArea, CancellationToken cancellationToken)
+    {
+        var counted = await CountedAsync(context, count.Id, cancellationToken);
+        var system = !isArea
+            ? await SystemAsync(context, count.BinId, cancellationToken)
+            : await context.CountResults.AsNoTracking()
+                .Where(r => r.SessionId == count.Id && r.SystemQuantity > 0)
+                .Select(r => new CountKeyQuantity(r.ProductId, r.ConditionId, r.SystemQuantity))
+                .ToListAsync(cancellationToken);
+        return (system, counted, CountReviewStamp.Compute(system, counted, isArea ? count.SubmittedAt : null));
+    }
+
+    /// <summary>
+    /// Whether the record of any of these products in the area was put right since the count was finished: a movement from before
+    /// it was undone, or a correction or a condition change was written. No goods moved then, so the mistake the count found may
+    /// be gone from the book already, and its difference would write it a second time. What came, went or was undone after the
+    /// finish alone changes nothing the counter saw.
+    /// </summary>
+    private static Task<bool> CorrectedSinceAsync(
+        InventoryDbContext context, Guid binId, DateTimeOffset finishedAt, IReadOnlyList<Guid> products, CancellationToken cancellationToken) =>
+        (from l in context.StockMovementLines.AsNoTracking()
+         join m in context.StockMovements on l.MovementId equals m.Id
+         where products.Contains(l.ProductId) && m.CreatedAt >= finishedAt
+             && (l.FromBinId == binId || l.ToBinId == binId)
+             && (m.Kind == MovementKind.Correction || m.Kind == MovementKind.ConditionChange
+                 || (m.Kind == MovementKind.Reversal && context.StockMovements.Any(o => o.Id == m.ReversesMovementId && o.CreatedAt < finishedAt)))
+         select l.Id).AnyAsync(cancellationToken);
+
+    /// <summary>What an area's approval answers when it finds less than its shortage: another finish came meanwhile, or the goods left since this one.</summary>
+    private async Task<OperationProblem> ShortOfGoodsAsync(Guid id, string stamp, CancellationToken cancellationToken)
+    {
+        var now = await db.CountSessions.AsNoTracking().SingleAsync(c => c.Id == id, cancellationToken);
+        return string.Equals((await ComparedAsync(db, now, isArea: true, cancellationToken)).Stamp, stamp, StringComparison.OrdinalIgnoreCase)
+            ? new OperationProblem(StatusCodes.Status409Conflict, CountRules.GoneSinceMessage)
+            : new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessageOf(isArea: true), "stamp");
+    }
+
     /// <summary>
     /// What the shelf holds per key: its balances outside any document (a shelf holds none), over zero. Called with the
     /// posting's context inside its transaction, it sees the balances the movement just changed.
@@ -446,19 +547,22 @@ internal sealed partial class CountService
             .Select(g => new CountKeyQuantity(g.Key.ProductId, g.Key.ConditionId, g.Sum(q => q.Quantity)))
             .ToListAsync(cancellationToken);
 
-    private async Task<List<CountKeyQuantity>> CountedAsync(Guid id, CancellationToken cancellationToken) =>
-        await db.CountLines.AsNoTracking()
+    private static async Task<List<CountKeyQuantity>> CountedAsync(InventoryDbContext context, Guid id, CancellationToken cancellationToken) =>
+        await context.CountLines.AsNoTracking()
             .Where(l => l.SessionId == id)
             .Select(l => new CountKeyQuantity(l.ProductId, l.ConditionId, l.Quantity))
             .ToListAsync(cancellationToken);
 
-    /// <summary>Goods put on the shelf since the count started by anything but the count itself (only while entries are let in).</summary>
-    private async Task<List<CountEntrySinceStart>> EntriesSinceStartAsync(CountSession count, CancellationToken cancellationToken)
+    /// <summary>
+    /// Goods put on the shelf since the count started by anything but the count itself (only while entries are let in). What came
+    /// into an area after <paramref name="until"/>, its finish, has no part in the difference.
+    /// </summary>
+    private async Task<List<CountEntrySinceStart>> EntriesSinceStartAsync(CountSession count, DateTimeOffset? until, CancellationToken cancellationToken)
     {
         var entries = await (
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
-            where l.ToBinId == count.BinId && m.CreatedAt >= count.CreatedAt
+            where l.ToBinId == count.BinId && m.CreatedAt >= count.CreatedAt && (until == null || m.CreatedAt < until)
                 && !(m.DocumentKind == DocumentKind.CountSession && m.DocumentId == count.Id)
             orderby m.CreatedAt, l.LineNo
             select new { l.ProductId, l.Quantity, m.CreatedAt })
@@ -483,7 +587,7 @@ internal sealed partial class CountService
         })];
     }
 
-    /// <summary>The results of a closed count, per key that is not zero on both sides.</summary>
+    /// <summary>What a count compared, per key that is not zero on both sides: with the close of a shelf's, with the finish of an area's.</summary>
     private static async Task WriteResultsAsync(InventoryDbContext context, Guid id, IReadOnlyList<CountComparison> rows, CancellationToken cancellationToken)
     {
         context.CountResults.AddRange(rows.Select(r => new CountResult

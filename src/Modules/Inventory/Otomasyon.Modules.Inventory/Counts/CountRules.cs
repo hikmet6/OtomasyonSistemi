@@ -8,7 +8,7 @@ namespace Otomasyon.Modules.Inventory.Counts;
 /// <summary>
 /// The shelf count rules that need no database (issue 12, ADR 0010): the count's id comes from the form's key, so the
 /// same form sent twice is the same count; its code; and which step each status allows. Counting and PendingApproval
-/// are open and hold the shelf's lock.
+/// are open and hold the shelf's lock (an area's only while it is counted, T2-10).
 /// </summary>
 internal static class CountRules
 {
@@ -38,6 +38,15 @@ internal static class CountRules
 
     public const string StampMessage = "Rafın stoğu ya da sayım siz bakarken değişti; ekranı yenileyin.";
 
+    public const string AreaStampMessage = "Sayım siz bakarken değişti; ekranı yenileyin.";
+
+    /// <summary>An area's shortage can no longer be taken: the goods left after the finish (T2-10, K2).</summary>
+    public const string GoneSinceMessage = "Sayımdan sonra buradan mal çıkmış; 'Yeniden say' ile geri gönderin.";
+
+    /// <summary>The mistake an area's count found may have been put right since; its difference would write it twice (T2-10, K2).</summary>
+    public const string CorrectedSinceMessage =
+        "Sayımdan sonra bu maldan bir kayıt düzeltilmiş; fark iki kez yazılmasın diye 'Yeniden say' ile geri gönderin.";
+
     public static readonly string LinesFullMessage =
         $"Bir sayımda en çok {CountLimits.MaxLines} satır olur; sayımı bitirin ve rafın kalanını yeni bir sayımla sayın.";
 
@@ -58,6 +67,9 @@ internal static class CountRules
     public const string ApprovedMessage = "Sayım onaylandı.";
 
     public const string CancelledMessage = "Sayım iptal edildi.";
+
+    /// <summary>The numbers the approver saw are not those of now; an area's stock has no part in it.</summary>
+    public static string StampMessageOf(bool isArea) => isArea ? AreaStampMessage : StampMessage;
 
     /// <summary>What a step that met (or lost to) another step on the same count answers: what the count became (review 12, M-4).</summary>
     public static string MovedOnMessage(CountStatus now) => now switch
@@ -92,7 +104,7 @@ internal static class CountRules
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"SAY-{number:D6}");
 
-    /// <summary>Counting and PendingApproval are open: the shelf is locked.</summary>
+    /// <summary>Counting and PendingApproval are open: the shelf is locked; an area only while Counting (T2-10).</summary>
     public static bool IsOpen(CountStatus status) => status is CountStatus.Counting or CountStatus.PendingApproval;
 
     public static bool CanEditLines(CountStatus status) => status == CountStatus.Counting;

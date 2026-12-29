@@ -19,14 +19,24 @@ internal static class CountTaskStore
         await context.Database.SqlQueryRaw<Guid>(
             "SELECT Id AS [Value] FROM inventory.Bins WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE Id = {0}", binId).ToListAsync(cancellationToken);
 
-    /// <summary>Closes the shelf's open task, if it has one. The shelf's row must be held.</summary>
+    /// <summary>
+    /// Closes the shelf's open task, if it has one. The shelf's row must be held. A count that looked at the place earlier (an
+    /// area's, finished before its approval) answers only what was asked until then: with <paramref name="answeredUntil"/> a
+    /// task opened later stays open, and so does one that got a mark later.
+    /// </summary>
     public static Task<int> CloseAsync(
-        InventoryDbContext context, Guid binId, CountTaskCloseKind kind, Guid? countId, Guid? by, DateTimeOffset at, CancellationToken cancellationToken) =>
-        context.CountTasks.Where(t => t.BinId == binId && t.ClosedAt == null).ExecuteUpdateAsync(
+        InventoryDbContext context, Guid binId, CountTaskCloseKind kind, Guid? countId, Guid? by, DateTimeOffset at, CancellationToken cancellationToken,
+        DateTimeOffset? answeredUntil = null)
+    {
+        var misses = context.ShelfMisses;
+        return context.CountTasks.Where(t => t.BinId == binId && t.ClosedAt == null
+            && (answeredUntil == null || (t.CreatedAt < answeredUntil
+                && !misses.Any(m => m.TaskId == t.Id && m.WithdrawnAt == null && m.CreatedAt >= answeredUntil)))).ExecuteUpdateAsync(
             set => set
                 .SetProperty(t => t.ClosedAt, at)
                 .SetProperty(t => t.ClosedBy, by)
                 .SetProperty(t => t.CloseKind, kind)
                 .SetProperty(t => t.CountId, countId),
             cancellationToken);
+    }
 }

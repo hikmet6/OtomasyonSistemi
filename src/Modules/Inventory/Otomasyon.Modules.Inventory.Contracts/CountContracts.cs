@@ -1,8 +1,8 @@
 namespace Otomasyon.Modules.Inventory.Contracts;
 
 /// <summary>
-/// Where a count (Sayım, issue 12) stands. Counting and PendingApproval are open: the shelf stays locked. The numbers are
-/// stored; never renumber them.
+/// Where a count (Sayım, issue 12) stands. Counting and PendingApproval are open: the shelf stays locked, an
+/// area (Gelenler, Hasarlı) only while it is counted (T2-10). The numbers are stored; never renumber them.
 /// </summary>
 public enum CountStatus
 {
