@@ -322,6 +322,8 @@ Seçenekler: a) Numarası olmasın; lokasyon ve başlama tarihiyle anılsın. b)
 
 Önerim: b (öbür bütün belgeler numaralıdır).
 
+**Karar (2026-12-29):** sahip: b — her tam sayım numara alır (`TS-000001`).
+
 ### S36. Müşteriye ayrılmış ve gönderilmeyi bekleyen mal sayımda nasıl denetlensin? **[veri biçimi]**
 
 Bağlam: Bu mallar belli bir siparişe ya da transfere bağlıdır; raf gibi sayılıp düzeltilemez. Eksik çıkarsa düzeltme o siparişten yapılır.
@@ -329,6 +331,8 @@ Bağlam: Bu mallar belli bir siparişe ya da transfere bağlıdır; raf gibi say
 Seçenekler: a) Program listeyi gösterir; çalışan gözle bakar; kontrol edildiği kaydedilmez. b) Her belge için "var" ya da "eksik" işaretlenir; kimin ne zaman baktığı sayım kaydında saklanır.
 
 Önerim: a.
+
+**Karar (2026-12-29):** sahip: a — program listeyi gösterir, gözle bakılır, kontrol kaydedilmez.
 
 ## 11 – Satış raporları
 
