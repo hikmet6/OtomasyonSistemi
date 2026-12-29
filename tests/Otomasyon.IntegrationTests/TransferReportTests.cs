@@ -9,6 +9,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.Modules.Reporting.Persistence;
+using Otomasyon.Web.Ui.Reports;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -128,6 +129,62 @@ public sealed class TransferReportTests(OtomasyonApiFactory factory) : IClassFix
         static string MovementTexts(string transferCode) => $"Transfer · {transferCode}";
     }
 
+    /// <summary>
+    /// "Hareketleri gör" sends the document's kind beside its code: what the depot sent under its own document stays in both
+    /// lists, their counts and their files; for an Ayırma that became an order too, whose goods lie under the kind it was written
+    /// with.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_way_from_an_order_to_its_movements_keeps_what_came_for_it(bool? oldReservation)
+    {
+        var start = await TransferRoute.CreateAsync(factory);
+        var product = (await start.Source.BearingAsync()).Id;
+        await start.Source.ReceiveAsync(product, "A-01", 5);
+        var own = 0;
+        OrderDetail order;
+        if (oldReservation is { } old)
+        {
+            var (shop, customer) = (start.Target, await start.Target.Admin.CreatePartyAsync(isSupplier: false));
+            await shop.ReceiveAsync(product, "B-01", 1);
+            var form = StockOperationTestData.Reservation(shop, customer.Id, new OperationLine(product, 1));
+            var id = old ? await shop.OldReservationAsync(form, "AYR-" + Random.Shared.Next(100_000, 999_999)) : (await shop.Admin.ReservedAsync(form)).Order.Header.Id;
+            order = await shop.Admin.ReservationAsync(id);
+            order = (await shop.Admin.ActedAsync(id, "convert", new ConvertOrderRequest(StockOperationTestData.NewKey(), order.Header.Version))).Order;
+            order = await start.ChangedAsync(order, product, 3);
+            own = 1; // What was set aside in the shop.
+        }
+        else
+        {
+            order = await start.Target.OrderedAsync((product, 2));
+        }
+
+        (order, var route) = await start.FetchedAsync(order, (product, 2));
+        await route.Source.PostedAsync(route.Picking(product, 2));
+        await route.Source.Admin.DispatchedAsync(route.Document.Id);
+        var taken = (await route.Target.Admin.TakenOverAsync(route.Document.Id)).Operation.MovementId;
+        Assert.Equal(oldReservation == true ? DocumentKind.Reservation : DocumentKind.CustomerOrder, order.Header.DocumentKind);
+        await route.DeliveredAsync(order, product, 2);
+
+        var filters = ReportTexts.ReadMovementAddress(ReportTexts.ParseQuery(ReportTexts.DocumentMovements(order.Header.DocumentKind, order.Header.Code))).Filters();
+        var admin = route.Source.Admin;
+        var movements = await admin.MovementsAsync("?" + filters);
+        var lines = await admin.MovementLinesAsync("?" + filters);
+        Assert.Equal((2 + own, 2 + own), (movements.Total, lines.Total));
+        Assert.Contains(taken, movements.Items.Select(m => m.Id));
+        Assert.Contains(taken, lines.Items.Select(l => l.MovementId));
+        foreach (var key in new[] { "hareketler", "hareket-satirlari" })
+        {
+            Assert.Equal(3 + own, (await ReportExportTests.FileAsync(admin, key, filters!)).Rows.Count);
+        }
+
+        // Another kind than the document's asks for its movements of that kind, in the lines too.
+        Assert.Equal([taken], (await admin.MovementLinesAsync($"?document={order.Header.Code}&documentKind=Transfer")).Items.Select(l => l.MovementId));
+        Assert.Empty((await admin.MovementsAsync($"?document={order.Header.Code}&documentKind=GoodsReceipt")).Items);
+    }
+
     /// <summary>The history of an order finds what came for it by an index of its own, not by reading the ledger through.</summary>
     [Fact]
     public async Task What_came_for_an_order_is_found_by_its_index()
@@ -147,6 +204,8 @@ public sealed class TransferReportTests(OtomasyonApiFactory factory) : IClassFix
         {
             () => route.Source.Admin.MovementsAsync($"?document={order.Header.Code}"),
             () => route.Source.Admin.MovementLinesAsync($"?document={order.Header.Code}"),
+            () => route.Source.Admin.MovementsAsync($"?document={order.Header.Code}&documentKind=CustomerOrder"),
+            () => route.Source.Admin.MovementLinesAsync($"?document={order.Header.Code}&documentKind=CustomerOrder"),
         })
         {
             var before = await SeeksAsync();

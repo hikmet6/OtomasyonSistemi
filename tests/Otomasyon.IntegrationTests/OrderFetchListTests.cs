@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -94,6 +96,64 @@ public sealed class OrderFetchListTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal(first, rows.Select(l => l.Code));
         Assert.Equal([OrderPriority.Urgent, OrderPriority.Urgent, OrderPriority.Normal, OrderPriority.Normal], rows.Select(l => l.Priority));
         Assert.Equal([.. first, done.Header.Code], (await source.Admin.PickListsAsync(query + "&state=all")).Items.Select(l => l.Code));
+    }
+
+    /// <summary>K10: the same of the transfers themselves, in their list and in Gidecekler; below them each list keeps its order.</summary>
+    [Fact]
+    public async Task Urgent_transfers_stand_first_while_they_are_open()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var (source, product) = (route.Source, (await route.Source.BearingAsync()).Id);
+        await source.ReceiveAsync(product, "A-01", 50);
+        async Task<TransferRoute> UrgentAsync() => (await route.FetchedAsync(await route.UrgentAsync(product, 1), (product, 1))).Route;
+        async Task<string> PickedAsync(TransferRoute bound)
+        {
+            await source.PostedAsync(bound.Picking(product, 1));
+            return (await bound.ReadAsync()).Header.Code;
+        }
+
+        var oldest = await PickedAsync(route.For(await route.OpenedAsync(new TransferProduct(product, 1))));
+        var first = await PickedAsync(await UrgentAsync());
+        var slow = await PickedAsync((await route.FetchedAsync(await route.Target.OrderedAsync((product, 1)), (product, 1))).Route);
+        var second = await PickedAsync(await UrgentAsync());
+        var over = await UrgentAsync();
+        var ended = (await over.ReadAsync()).Header.Code;
+        await over.WithdrawnAsync((await over.ReadAsync()).Header.Order!.Id, over.Document.Id);
+        var newest = await PickedAsync(route.For(await route.OpenedAsync(new TransferProduct(product, 1))));
+
+        var query = $"branchId={source.Branch.Id}";
+        async Task<IEnumerable<string>> ListAsync(string more = "") => (await source.Admin.TransfersAsync(query + more)).Items.Select(t => t.Code);
+        async Task<IEnumerable<string>> OutgoingAsync(string more = "") =>
+            (await source.Admin.GetFromJsonAsync<OutgoingTransferPage>($"/api/transfers/outgoing?{query}{more}", Ct))!.Items.Select(t => t.Code);
+
+        Assert.Equal([second, first, newest, slow, oldest], await ListAsync());
+        Assert.Equal([first, newest], await ListAsync("&skip=1&take=2"));
+        Assert.Equal([second, first, newest, ended, slow, oldest], await ListAsync("&state=all"));
+        Assert.Equal([first, second, oldest, slow, newest], await OutgoingAsync());
+        Assert.Equal([second, oldest], await OutgoingAsync("&skip=1&take=2"));
+    }
+
+    /// <summary>B-3: who takes goods over is told that nothing goes to an order that is over: cancelled, or delivered from elsewhere.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_transfer_says_that_its_order_is_over(bool cancelled)
+    {
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(5, 2);
+        async Task<(bool, bool)> StandsAsync() => (await route.ReadAsync()).Header.Order is { } named ? (named.IsCancelled, named.IsClosed) : default;
+        Assert.Equal((false, false), await StandsAsync());
+        if (cancelled)
+        {
+            await route.CancelledAsync(order);
+        }
+        else
+        {
+            // Closed the way a delivery closes it.
+            await route.Target.InventoryAsync(db => db.CustomerOrders.Where(o => o.Id == order.Header.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(o => o.ClosedAt, DateTimeOffset.UtcNow), Ct));
+        }
+
+        Assert.Equal((cancelled, true), await StandsAsync());
     }
 
     [Fact]

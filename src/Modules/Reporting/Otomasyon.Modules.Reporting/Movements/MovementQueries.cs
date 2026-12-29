@@ -234,7 +234,7 @@ internal sealed class MovementQueries(
         {
             query = OfDocument(query, namedKind, namedId);
         }
-        else if (filter.DocumentKind is { } documentKind)
+        else if (filter.DocumentKind is { } documentKind && !IsNamed(documents, documentKind))
         {
             query = query.Where(m => m.DocumentKind == documentKind);
         }
@@ -320,7 +320,7 @@ internal sealed class MovementQueries(
         {
             query = OfDocument(query, namedKind, namedId);
         }
-        else if (filter.DocumentKind is { } documentKind)
+        else if (filter.DocumentKind is { } documentKind && !IsNamed(documents, documentKind))
         {
             query = query.Where(l => l.DocumentKind == documentKind);
         }
@@ -391,9 +391,26 @@ internal sealed class MovementQueries(
     private IQueryable<MovementLineRecord> IntoOrder(Guid id) =>
         db.MovementLines.Where(l => (l.ToDocumentKind == DocumentKind.Reservation || l.ToDocumentKind == DocumentKind.CustomerOrder) && l.ToDocumentId == id);
 
-    /// <summary>The documents a typed code names (K4), looked up in <c>reporting.Documents</c>; null when no code was typed.</summary>
-    private async Task<List<DocumentRecord>?> DocumentsAsync(MovementFilter filter, CancellationToken cancellationToken) =>
-        filter.DocumentCode is not { } code ? null : await db.Documents.Where(d => d.Code == code).ToListAsync(cancellationToken);
+    /// <summary>
+    /// The documents a typed code names (K4), looked up in <c>reporting.Documents</c>; null when no code was typed. With a kind
+    /// beside the code only that kind's, when the code names one.
+    /// </summary>
+    private async Task<List<DocumentRecord>?> DocumentsAsync(MovementFilter filter, CancellationToken cancellationToken)
+    {
+        if (filter.DocumentCode is not { } code)
+        {
+            return null;
+        }
+
+        var named = await db.Documents.Where(d => d.Code == code).ToListAsync(cancellationToken);
+        return filter.DocumentKind is { } kind && IsNamed(named, kind) ? named.FindAll(d => d.Kind == kind) : named;
+    }
+
+    /// <summary>
+    /// The code names a document of this kind, so the kind says nothing more: asked of each movement as well, it would take away
+    /// what came for an order under a transfer (T2-08, K14).
+    /// </summary>
+    private static bool IsNamed(List<DocumentRecord>? documents, DocumentKind kind) => documents?.Exists(d => d.Kind == kind) == true;
 
     /// <summary>The page's movements, in the order of <paramref name="ids"/>.</summary>
     private async Task<List<MovementRow>> RowsAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken)

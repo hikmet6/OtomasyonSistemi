@@ -181,7 +181,7 @@ internal static class PickSources
             .ToDictionaryAsync(g => (g.DocumentId, g.ProductId), g => g.Quantity, cancellationToken);
         var orderIds = transfers.Select(t => t.OrderId).OfType<Guid>().Distinct().ToList();
         var orders = orderIds.Count == 0 ? [] : await db.CustomerOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id))
-            .Select(o => new { o.Id, o.DeliveryDate, Named = new TransferOrder(o.Id, o.Code, o.Priority, o.CancelledAt != null) })
+            .Select(o => new { o.Id, o.DeliveryDate, Named = new TransferOrder(o.Id, o.Code, o.Priority, o.CancelledAt != null) { IsClosed = o.ClosedAt != null } })
             .ToDictionaryAsync(o => o.Id, cancellationToken);
         return [.. transfers.Select(transfer =>
         {

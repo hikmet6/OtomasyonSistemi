@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
 
@@ -10,8 +11,8 @@ namespace Otomasyon.Modules.Inventory.Transfers;
 internal sealed partial class TransferService
 {
     /// <summary>
-    /// The transfers with goods in Gidecekler at the sending locations the caller may see, the oldest first, each with its
-    /// goods by product and condition. Read from the balances.
+    /// The transfers with goods in Gidecekler at the sending locations the caller may see, those of an urgent order first (T2-08,
+    /// K10), then the oldest, each with its goods by product and condition. Read from the balances.
     /// </summary>
     public async Task<(OutgoingTransferPage? Value, OperationProblem? Problem)> OutgoingAsync(
         Guid? branchId, string? q, int? skip, int? take, CancellationToken cancellationToken)
@@ -44,7 +45,8 @@ internal sealed partial class TransferService
         }
 
         var total = await query.CountAsync(cancellationToken);
-        var page = await query.OrderBy(t => t.CreatedAt).ThenBy(t => t.Code).Skip(skip ?? 0).Take(take ?? DefaultTake).ToListAsync(cancellationToken);
+        var urgent = PickSources.Urgent(db);
+        var page = await query.OrderByDescending(t => urgent.Contains(t.Id)).ThenBy(t => t.CreatedAt).ThenBy(t => t.Code).Skip(skip ?? 0).Take(take ?? DefaultTake).ToListAsync(cancellationToken);
         var ids = page.Select(t => t.Id).ToList();
         var goods = (await db.StockQuants.AsNoTracking()
             .Where(s => s.DocumentKind == DocumentKind.Transfer && ids.Contains(s.DocumentId) && s.Quantity > 0 && s.BinKind == BinKind.Outgoing)

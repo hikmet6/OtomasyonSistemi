@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
 
@@ -21,8 +22,8 @@ internal sealed partial class TransferService
     internal sealed record Filter(Guid? BranchId, string? Direction, string? State, string? Q, int? Skip, int? Take);
 
     /// <summary>
-    /// The transfers from or to the locations the caller may see (K15), the newest first, a page of them. With a location only
-    /// its own; the direction is seen from there: "out" what it sends (Giden), "in" what comes to it (Gelen). The states are the
+    /// The transfers from or to the locations the caller may see (K15), a page of them: the open ones of an urgent order first
+    /// (T2-08, K10), then the newest. With a location only its own; the direction is seen from there: "out" what it sends (Giden), "in" what comes to it (Gelen). The states are the
     /// document's and the kinds of work of Bekleyen İşler (<see cref="InState"/>).
     /// </summary>
     public async Task<(TransferPage? Value, OperationProblem? Problem)> ListAsync(Filter filter, CancellationToken cancellationToken)
@@ -70,8 +71,10 @@ internal sealed partial class TransferService
         }
 
         var total = await query.CountAsync(cancellationToken);
+        var urgent = PickSources.Urgent(db);
         var page = await query
-            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Code)
+            .OrderByDescending(t => (t.Status == TransferStatus.Preparing || t.Status == TransferStatus.OnTheWay) && urgent.Contains(t.Id))
+            .ThenByDescending(t => t.CreatedAt).ThenByDescending(t => t.Code)
             .Skip(filter.Skip ?? 0).Take(filter.Take ?? DefaultTake)
             .ToListAsync(cancellationToken);
         return (new TransferPage(total, await HeadersAsync(page, cancellationToken)), null);
@@ -220,7 +223,7 @@ internal sealed partial class TransferService
 
         var seen = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToHashSet();
         return (await db.CustomerOrders.AsNoTracking().Where(o => ids.Contains(o.Id))
-            .Select(o => new { o.BranchId, Order = new TransferOrder(o.Id, o.Code, o.Priority, o.CancelledAt != null) })
+            .Select(o => new { o.BranchId, Order = new TransferOrder(o.Id, o.Code, o.Priority, o.CancelledAt != null) { IsClosed = o.ClosedAt != null } })
             .ToListAsync(cancellationToken))
             .ToDictionary(o => o.Order.Id, o => o.Order with { CanOpen = seen.Contains(o.BranchId) });
     }

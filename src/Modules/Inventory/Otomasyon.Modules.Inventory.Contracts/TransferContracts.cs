@@ -91,6 +91,9 @@ public sealed record TransferOrder(Guid Id, string Code, OrderPriority Priority,
 {
     /// <summary>The caller may see the order's location, so with the right to see orders its code is a link.</summary>
     public bool CanOpen { get; init; }
+
+    /// <summary>The order takes no goods any more: it was cancelled, or delivered. What still comes for it is its location's.</summary>
+    public bool IsClosed { get; init; }
 }
 
 /// <summary>A transfer in a list: from where, to where and where it stands.</summary>
