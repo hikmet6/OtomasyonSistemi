@@ -8,7 +8,7 @@
    are read from the customer's card as the page opens, for who may see them, and kept nowhere; prices are never on it. *@
 <PageTitle>@DistributionListTexts.One @detail?.Header.Code</PageTitle>
 
-<A4Page BackHref="@DistributionScreen.Address(Id)" BackText="Listeye dön" Ready="ready" Error="@error">
+<A4Page BackHref="@DistributionScreen.Address(Id)" BackText="Listeye dön" Ready="ready" Error="@error" Warning="@warning">
     @if (detail is { Header: var header } list)
     {
         <div class="slip-company"><b>@list.CompanyName</b><div>@list.BranchName</div></div>
@@ -29,7 +29,7 @@
                 {
                     <tr @key="order.OrderId">
                         <td>
-                            <div><b class="a4-keep">@order.Code</b>@(order.State == DistributionState.Cancelled ? $" · {DistributionListTexts.State(order.State)}" : null)</div>
+                            <div><b class="a4-keep">@order.Code</b>@(order.State == DistributionState.NotDelivered ? null : $" · {DistributionListTexts.State(order.State)}")</div>
                             <div><b>@order.PartyName</b></div>
                             @if (cards.GetValueOrDefault(order.PartyId) is { } card)
                             {
@@ -51,7 +51,7 @@
                         <td>
                             @foreach (var goods in order.Goods)
                             {
-                                <div><b>@SearchNames.Number(goods.Quantity) @goods.BaseUnitName</b> · @goods.Designation (@goods.InternalCode)</div>
+                                <div><b>@goods.Designation</b> (@goods.InternalCode)<br />@DistributionScreen.PaperText(goods, header.IsOpen)</div>
                             }
                         </td>
                         <td class="a4-sign"></td>
@@ -77,10 +77,11 @@
     private bool mayRead;
     private bool ready;
     private string? error;
+    private string? warning;
 
     protected override async Task OnParametersSetAsync()
     {
-        ready = false;
+        (ready, warning) = (false, null);
         cards.Clear();
         mayRead = (await AuthState).User is var user && user.HasPermission(PartiesPermissions.PartiesDetails) && user.HasPermission(PartiesPermissions.PartiesView);
         var result = await Lists.GetAsync(Id);
@@ -95,6 +96,7 @@
             // "Yazdır" waits until every card was answered; one that could not be read says so on the paper.
             var waiting = new Queue<Guid>(detail.Orders.Select(o => o.PartyId).Distinct());
             await Task.WhenAll(Enumerable.Range(0, ReadsAtOnce).Select(_ => ReadCardsAsync(waiting)));
+            warning = detail.Orders.Count(o => !cards.ContainsKey(o.PartyId)) is > 0 and var unread ? DistributionScreen.AddressesUnread(unread) : null;
         }
 
         ready = true;

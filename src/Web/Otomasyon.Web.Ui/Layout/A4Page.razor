@@ -18,6 +18,10 @@
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-2" />
     }
+    else if (Warning is not null)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mt-2">@Warning</MudAlert>
+    }
 </div>
 @if (Ready)
 {
@@ -39,6 +43,10 @@
 
     [Parameter]
     public string? Error { get; set; }
+
+    /// <summary>What to know before the sheet is printed; it does not reach the paper.</summary>
+    [Parameter]
+    public string? Warning { get; set; }
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; }

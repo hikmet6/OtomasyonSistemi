@@ -6,7 +6,8 @@
 
 @* Seçilenleri teslim et (T2-09, K8): a card for each order of the list that still has something to give, taken along unless the
    user leaves it out. One press delivers them one after the other, each as its own delivery with its own slip; one that is refused
-   stops no other. A card whose answer was lost stays as it was sent, and "Yeniden gönder" sends the very same request. *@
+   stops no other. A card whose answer was lost stays as it was sent, and "Yeniden gönder" sends the very same request. Every
+   delivery names the list, so the server gives no more than the list has left, whatever else was picked for the order. *@
 <MudDialog>
     <DialogContent>
         @foreach (var card in cards)
@@ -36,25 +37,36 @@
                     {
                         <div><b>@SearchNames.Number(line.Quantity) @Goods(card, line.ProductId)?.BaseUnitName</b> · @Goods(card, line.ProductId)?.Designation</div>
                     }
+                    @if (Lines(card).Count == 0)
+                    {
+                        <MudText Class="mt-1">@DistributionScreen.NothingLeftOfQuantity</MudText>
+                    }
                     <MudTextField T="string" @bind-Value="card.ReceivedBy" Label="Teslim alan (isteğe bağlı)" MaxLength="100" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2"
-                                  Disabled="@(busy || card.Kept is not null)" />
+                                  Disabled="@(busy || card.Kept is not null)" UserAttributes="@(new() { ["aria-label"] = $"Teslim alan: {card.Order.Code}" })" />
                 }
                 @if (card.Given is null)
                 {
                     <TransferStepNotice Failure="card.Failure" Lost="@(card.Kept is not null && card != sending)" />
                     @if (card.Kept is not null && card != sending)
                     {
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target mt-2" Disabled="busy" OnClick="() => SendAsync([card])">@TransferTexts.Resend</MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target mt-2" Disabled="busy" OnClick="() => SendAsync([card])"
+                                   aria-label="@($"{TransferTexts.Resend}: {card.Order.Code}")">@TransferTexts.Resend</MudButton>
                     }
                     else if (Why(card) is null)
                     {
-                        <MudButton Variant="Variant.Text" Class="touch-target mt-1" Disabled="busy" OnClick="() => ChangeAsync(card)">@DistributionScreen.ChangeQuantity</MudButton>
+                        <MudButton Variant="Variant.Text" Class="touch-target mt-1" Disabled="busy" OnClick="() => ChangeAsync(card)"
+                                   aria-label="@($"{DistributionScreen.ChangeQuantity}: {card.Order.Code}")">@DistributionScreen.ChangeQuantity</MudButton>
                     }
                 }
             </MudPaper>
         }
     </DialogContent>
     <DialogActions>
+        @if (Total is { } total)
+        {
+            @* Beside the buttons: the cards are longer than the screen, and this line is seen wherever the user has scrolled to. *@
+            <MudText Typo="Typo.body2" Class="flex-grow-1 mx-2" role="status">@total</MudText>
+        }
         <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Close()">Kapat</MudButton>
         @if (cards.Any(c => c.Given is null))
         {
@@ -64,7 +76,7 @@
 </MudDialog>
 
 @code {
-    private static readonly DialogOptions quantityOptions = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+    private static readonly DialogOptions quantityOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
 
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
@@ -88,6 +100,9 @@
 
         public string? ReceivedBy { get; set; }
 
+        /// <summary>What "Miktarı değiştir" said, by product; null gives all that can be given.</summary>
+        public IReadOnlyDictionary<Guid, decimal>? Quantities { get; set; }
+
         public IdempotencyKeyHolder Keys { get; } = new();
 
         /// <summary>The request whose answer is awaited or was lost, as it was sent.</summary>
@@ -99,14 +114,28 @@
     }
 
     /// <summary>What the next press sends; a card whose answer was lost goes by its own button.</summary>
-    private List<Card> Chosen => [.. cards.Where(c => c is { Chosen: true, Given: null, Kept: null } && Why(c) is null)];
+    private List<Card> Chosen => [.. cards.Where(c => c is { Chosen: true, Given: null, Kept: null } && Lines(c).Count > 0)];
 
     /// <summary>Why nothing of the order can be given; never of one that may have been given already.</summary>
     private static string? Why(Card card) => card.Kept is null ? DistributionScreen.NothingToGive(card.Order) : null;
 
-    /// <summary>What goes to the customer: what was sent when it was, otherwise what the list has left and the order still gives.</summary>
+    /// <summary>
+    /// What goes to the customer: what was sent when it was, otherwise what the user said, and no more than the list has left and the
+    /// order still gives.
+    /// </summary>
     private static IReadOnlyList<DeliverLine> Lines(Card card) =>
-        card.Kept?.Lines ?? [.. card.Order.Goods.Where(g => g.Deliverable > 0).Select(g => new DeliverLine(g.ProductId, g.Deliverable))];
+        card.Kept?.Lines ?? [.. card.Order.Goods
+            .Select(g => new DeliverLine(g.ProductId, Math.Min(g.Deliverable, card.Quantities?.GetValueOrDefault(g.ProductId) ?? g.Deliverable))).Where(l => l.Quantity > 0)];
+
+    /// <summary>What became of the orders sent, once there were several.</summary>
+    private string? Total
+    {
+        get
+        {
+            var (given, lost, refused) = (cards.Count(c => c.Given is not null), cards.Count(c => c.Kept is not null), cards.Count(c => c.Failure is not null && c.Kept is null));
+            return !busy && given + lost + refused > 1 ? DistributionScreen.Total(given, refused, lost) : null;
+        }
+    }
 
     private static DistributionGoods? Goods(Card card, Guid product) => card.Order.Goods.FirstOrDefault(g => g.ProductId == product);
 
@@ -135,12 +164,18 @@
         busy = true;
         await MudDialog.HoldAsync(held: true, opened);
         var refused = false;
-        foreach (var card in chosen)
+        for (var i = 0; i < chosen.Count; i++)
         {
+            var card = chosen[i];
             await SendAsync(card);
             if (disposed)
             {
                 // Nobody sees the rest any more: it stays in Gidecekler and on the list.
+                if (chosen.Count - i - 1 is > 0 and var left)
+                {
+                    Said.Add(DistributionScreen.NotReached(left), Severity.Warning);
+                }
+
                 return;
             }
 
@@ -164,7 +199,10 @@
     {
         if (card.Kept is null)
         {
-            var request = new DeliverOrderRequest(null, Lines(card)) { ReceivedBy = string.IsNullOrWhiteSpace(card.ReceivedBy) ? null : card.ReceivedBy.Trim() };
+            var request = new DeliverOrderRequest(null, Lines(card))
+            {
+                ReceivedBy = string.IsNullOrWhiteSpace(card.ReceivedBy) ? null : card.ReceivedBy.Trim(), DistributionListId = List.Header.Id,
+            };
             card.Kept = request with { IdempotencyKey = card.Keys.KeyFor(request) };
         }
 
@@ -206,7 +244,7 @@
         }
     }
 
-    /// <summary>"Miktarı değiştir": the order's own window, with what the order can give now; what it writes is this card's delivery.</summary>
+    /// <summary>"Miktarı değiştir": a window over this one asks for the figures and gives them back to the card, which sends them.</summary>
     private async Task ChangeAsync(Card card)
     {
         if (busy)
@@ -214,31 +252,18 @@
             return;
         }
 
-        busy = true;
-        card.Failure = null;
-        var order = await Orders.GetAsync(card.Order.OrderId);
-        if (disposed)
+        var dialog = await Dialogs.ShowAsync<CardQuantitiesDialog>(
+            $"{DistributionScreen.ChangeQuantity} · {card.Order.Code} · {card.Order.PartyName}",
+            new DialogParameters
+            {
+                [nameof(CardQuantitiesDialog.Goods)] = card.Order.Goods.Where(g => g.Deliverable > 0).ToList(),
+                [nameof(CardQuantitiesDialog.Quantities)] = Lines(card).ToDictionary(l => l.ProductId, l => l.Quantity),
+                [nameof(CardQuantitiesDialog.ReceivedBy)] = card.ReceivedBy,
+            },
+            quantityOptions);
+        if (await dialog.Result is { Canceled: false, Data: CardQuantitiesDialog.Answer said })
         {
-            return;
+            (card.Quantities, card.ReceivedBy, card.Chosen) = (said.Quantities, said.ReceivedBy, true);
         }
-
-        if (order.Value is not { } shown)
-        {
-            (card.Failure, busy) = (order, false);
-            return;
-        }
-
-        var dialog = await Dialogs.ShowAsync<DeliverOrderDialog>(
-            $"Teslim et · {shown.Header.Code} · {shown.Header.PartyName}", new DialogParameters { ["Order"] = shown }, quantityOptions);
-        if (await dialog.Result is { Canceled: false, Data: OrderOperationResult result })
-        {
-            card.Given = result;
-        }
-        else if (!disposed)
-        {
-            await ReadAgainAsync();
-        }
-
-        busy = false;
     }
 }

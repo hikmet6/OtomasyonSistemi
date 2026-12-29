@@ -1,0 +1,66 @@
+@inject UnreadNumbers Unread
+
+@* "Miktarı değiştir" of a card of "Seçilenleri teslim et" (T2-09, K8): how much of what the list has left goes to the customer, and
+   who took it. It writes nothing: the figures go back to the card, which sends them with its own key like any other. *@
+<MudDialog>
+    <DialogContent>
+        @foreach (var row in rows)
+        {
+            <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
+                <MudText Typo="Typo.body2" Class="mb-1">
+                    <b>@row.Goods.Designation</b> <span class="mud-text-secondary">@row.Goods.InternalCode</span> · en çok @SearchNames.Number(row.Goods.Deliverable) @row.Goods.BaseUnitName
+                </MudText>
+                <NumberBox @bind-Value="row.Quantity" Label="@($"Teslim ({row.Goods.BaseUnitName})")" Min="0" Max="row.Goods.Deliverable" HideSpinButtons="true"
+                           Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudPaper>
+        }
+        <MudTextField T="string" @bind-Value="receivedBy" Label="Teslim alan (isteğe bağlı)" MaxLength="100" Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(!rows.Any(r => r.Quantity > 0))" OnClick="SaveAsync">Tamam</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// <summary>What the window gives back: the quantity of each product, 0 for one that stays, and "Teslim alan".</summary>
+    public sealed record Answer(IReadOnlyDictionary<Guid, decimal> Quantities, string? ReceivedBy);
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>What the list has of the order and can be given now.</summary>
+    [Parameter]
+    public IReadOnlyList<DistributionGoods> Goods { get; set; } = [];
+
+    /// <summary>The figures of the card.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<Guid, decimal> Quantities { get; set; } = new Dictionary<Guid, decimal>();
+
+    [Parameter]
+    public string? ReceivedBy { get; set; }
+
+    private List<Row> rows = [];
+    private string? receivedBy;
+
+    private sealed class Row(DistributionGoods goods, decimal quantity)
+    {
+        public DistributionGoods Goods { get; } = goods;
+
+        public decimal? Quantity { get; set; } = OperationTexts.Plain(quantity);
+    }
+
+    protected override void OnInitialized()
+    {
+        rows = [.. Goods.Select(g => new Row(g, Quantities.GetValueOrDefault(g.ProductId)))];
+        receivedBy = ReceivedBy;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!await Unread.StopAsync(MudDialog))
+        {
+            MudDialog.Close(DialogResult.Ok(new Answer(rows.ToDictionary(r => r.Goods.ProductId, r => r.Quantity ?? 0m), receivedBy)));
+        }
+    }
+}

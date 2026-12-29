@@ -60,7 +60,7 @@
         <MudText Typo="Typo.h6" Class="mb-1">Siparişler ve ayırmalar</MudText>
     }
 
-    @if (kept is not null || items.Any(o => MayList(auth.User, o)))
+    @if (kept is not null || chosen.Count > 0 || items.Any(o => MayList(auth.User, o)))
     {
         <div class="mb-2">
             <div class="d-flex flex-wrap align-center" style="gap: 8px">
@@ -75,8 +75,24 @@
                     <MudText Typo="Typo.body2">@(chosen.Count > DistributionListLimits.MaxOrders ? DistributionScreen.TooMany : "Aynı araçla gidecek siparişleri işaretleyin.")</MudText>
                 }
             </div>
+            @* What was chosen, also when the filter does not show it any more. *@
+            @if (chosen.Count > 0)
+            {
+                <div class="d-flex flex-wrap mt-2" style="gap: 8px">
+                    @foreach (var (id, order) in Chosen)
+                    {
+                        <MudButton @key="id" Variant="Variant.Outlined" Class="touch-target rounded-pill" EndIcon="@Icons.Material.Filled.Close" Disabled="@(making || kept is not null)"
+                                   OnClick="() => Choose(id, null)" aria-label="@DistributionScreen.TakeOut(order.Code)">@order.Code</MudButton>
+                    }
+                </div>
+            }
             <TransferStepNotice Failure="notMade" Lost="@(kept is not null && !making)" />
         </div>
+    }
+
+    @if (dropped is not null)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@dropped</MudAlert>
     }
 
     <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
@@ -100,15 +116,15 @@
                     @if (MayList(auth.User, context))
                     {
                         <span class="d-inline-block" @onclick:stopPropagation="true">
-                            <MudCheckBox T="bool" Value="chosen.Contains(context.OrderId)" ValueChanged="value => Choose(context, value)" Class="touch-target"
-                                         Disabled="@(making || kept is not null || (ChosenAt is { } at && at != context.BranchId))"
+                            <MudCheckBox T="bool" Value="chosen.ContainsKey(context.OrderId)" ValueChanged="value => Choose(context.OrderId, value ? context : null)" Class="touch-target"
+                                         Disabled="@(making || kept is not null || Elsewhere(context))"
                                          UserAttributes="@(new() { ["aria-label"] = $"{context.Code} dağıtım listesine" })" />
                         </span>
                     }
                     <b class="doc-code">@context.Code</b>
                     @if (context.ListId is { } list)
                     {
-                        <span @onclick:stopPropagation="true"><MudLink Href="@DistributionScreen.Address(list)" Class="ml-1"><span class="doc-code">@context.ListCode</span></MudLink></span>
+                        <span @onclick:stopPropagation="true"><MudLink Href="@DistributionScreen.Address(list)" Class="ml-1 touch-link"><span class="doc-code">@context.ListCode</span></MudLink></span>
                     }
                     @if (context.Type == CustomerOrderType.Reservation)
                     {
@@ -121,6 +137,10 @@
                     @if (context.PutBack > 0)
                     {
                         <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">@PutBackTexts.Title</MudChip>
+                    }
+                    @if (MayList(auth.User, context) && Elsewhere(context))
+                    {
+                        <div class="mud-text-secondary">@DistributionScreen.OneLocation</div>
                     }
                 </div>
             </MudTd>
@@ -180,8 +200,11 @@
     private string? delivered;
     private StockOperationResult? written;
 
-    /// <summary>The orders ticked for a distribution list, all of one location and all shown.</summary>
-    private readonly HashSet<Guid> chosen = [];
+    /// <summary>The orders chosen for a distribution list, all of one location; the filter in use may show none of them.</summary>
+    private readonly Dictionary<Guid, (string Code, Guid BranchId)> chosen = [];
+
+    /// <summary>What a read took out of the choice.</summary>
+    private string? dropped;
 
     /// <summary>The list asked for whose answer is awaited or was lost, as it was sent.</summary>
     private CreateDistributionListRequest? kept;
@@ -229,7 +252,13 @@
     private bool MayList(System.Security.Claims.ClaimsPrincipal user, OutgoingOrder order) => Listable(order) && MayDeliver(user, order);
 
     /// <summary>The location of what is ticked: a list has one.</summary>
-    private Guid? ChosenAt => items.FirstOrDefault(o => chosen.Contains(o.OrderId))?.BranchId;
+    private Guid? ChosenAt => chosen.Count == 0 ? null : chosen.Values.First().BranchId;
+
+    private bool Elsewhere(OutgoingOrder order) => ChosenAt is { } at && at != order.BranchId;
+
+    /// <summary>What is chosen in the order it stands in the table, which is the order of the paper; then what is not shown.</summary>
+    private IEnumerable<KeyValuePair<Guid, (string Code, Guid BranchId)>> Chosen =>
+        chosen.OrderBy(c => items.FindIndex(o => o.OrderId == c.Key) is >= 0 and var row ? row : int.MaxValue).ThenBy(c => c.Value.Code, StringComparer.Ordinal);
 
     /// <summary>Who may send a transfer's vehicle, at a location the user may operate at.</summary>
     private bool MaySend(System.Security.Claims.ClaimsPrincipal user, Guid branch) =>
@@ -326,10 +355,16 @@
         await LoadAsync();
     }
 
-    private void Choose(OutgoingOrder order, bool value)
+    /// <summary>Chooses an order for the list, or takes it out again when there is none.</summary>
+    private void Choose(Guid id, OutgoingOrder? order)
     {
-        _ = value ? chosen.Add(order.OrderId) : chosen.Remove(order.OrderId);
-        notMade = null;
+        chosen.Remove(id);
+        if (order is not null)
+        {
+            chosen[id] = (order.Code, order.BranchId);
+        }
+
+        (notMade, dropped) = (null, null);
     }
 
     /// <summary>
@@ -343,8 +378,8 @@
             return;
         }
 
-        kept ??= new CreateDistributionListRequest(Guid.NewGuid().ToString("N"), ChosenAt!.Value, [.. items.Where(o => chosen.Contains(o.OrderId)).Select(o => o.OrderId)]);
-        (making, notMade) = (true, null);
+        kept ??= new CreateDistributionListRequest(Guid.NewGuid().ToString("N"), ChosenAt!.Value, [.. Chosen.Select(c => c.Key)]);
+        (making, notMade, dropped) = (true, null, null);
         var made = await Lists.CreateAsync(kept);
         making = false;
         if (disposed)
@@ -373,11 +408,17 @@
         await LoadAsync();
     }
 
-    /// <summary>What is ticked and not shown any more, or can go on no list by now, is not ticked any more: its box is gone too.</summary>
-    private void Show(IReadOnlyList<OutgoingOrder> page)
+    /// <summary>
+    /// A chosen order that is read and can go on no list by now is chosen no more, and the page says so; one that is not read stays.
+    /// While a list may have been made and its answer was lost, the orders on it are no news.
+    /// </summary>
+    private void Show(IEnumerable<OutgoingOrder> page)
     {
         items = [.. page];
-        chosen.IntersectWith(items.Where(Listable).Select(o => o.OrderId));
+        if (kept is null && items.Where(o => !Listable(o) && chosen.Remove(o.OrderId)).Select(o => o.Code).ToList() is { Count: > 0 } gone)
+        {
+            dropped = DistributionScreen.Dropped(gone);
+        }
     }
 
     /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
@@ -451,7 +492,7 @@
         loading = false;
         if (page.Succeeded)
         {
-            items.AddRange(page.Value!.Items);
+            Show([.. items, .. page.Value!.Items]);
             total = page.Value.Total;
         }
         else

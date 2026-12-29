@@ -54,7 +54,7 @@
         {
             <MudPaper @key="order.OrderId" Outlined="true" Class="pa-3 mb-2">
                 <div class="d-flex flex-wrap align-center mb-1" style="gap: 8px">
-                    <MudLink Href="@($"/siparisler/{order.OrderId}")"><b class="doc-code">@order.Code</b></MudLink>
+                    <MudLink Href="@($"/siparisler/{order.OrderId}")" Class="touch-link"><b class="doc-code">@order.Code</b></MudLink>
                     <span>@order.PartyName <span class="mud-text-secondary">@order.PartyCode</span></span>
                     <MudChip T="string" Size="Size.Small" Color="@DistributionScreen.ColorOf(order.State)">@DistributionListTexts.State(order.State)</MudChip>
                 </div>
@@ -72,7 +72,7 @@
                         <span>Teslim fişi:</span>
                         @foreach (var slip in order.Slips)
                         {
-                            <MudLink @key="slip.Id" Href="@SalePriceScreen.SlipAddress(slip.Id)"><span class="doc-code">@slip.Code</span></MudLink>
+                            <MudLink @key="slip.Id" Href="@SalePriceScreen.SlipAddress(slip.Id)" Class="touch-link"><span class="doc-code">@slip.Code</span></MudLink>
                         }
                     </div>
                 }

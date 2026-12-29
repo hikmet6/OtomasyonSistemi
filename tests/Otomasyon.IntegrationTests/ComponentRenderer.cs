@@ -122,6 +122,16 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     /// <summary>Every button that says exactly <paramref name="text"/>, in the order they were drawn.</summary>
     public IReadOnlyList<MudButton> Buttons(string text) => [.. Parts<MudButton>().Where(b => TextOf(b.ChildContent).Trim() == text)];
 
+    /// <summary>Whether a tap on this part stays with it: an element around it, in the same markup, keeps clicks from the row that opens on one.</summary>
+    public bool KeepsItsTaps(IComponent part) => components.Any(id =>
+    {
+        var frames = Frames(id);
+        return Enumerable.Range(0, frames.Count).Any(i => frames[i].FrameType == RenderTreeFrameType.Element
+            && frames.Skip(i).Take(frames[i].ElementSubtreeLength).Any(f => f.FrameType == RenderTreeFrameType.Component && ReferenceEquals(f.Component, part))
+            && frames.Skip(i + 1).TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute)
+                .Any(f => f.AttributeName == "__internal_stopPropagation_onclick" && f.AttributeValue is true));
+    });
+
     /// <summary>Taps the one row (a paper the page listens to) that names <paramref name="text"/>.</summary>
     public Task TapAsync(string text)
     {
