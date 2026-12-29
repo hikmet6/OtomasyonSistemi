@@ -76,3 +76,7 @@ ADR 0006
 - **Firma adı ilk açılıştan önce ayarlanır:** `Organization:CompanyName` (ortam değişkeni `Organization__CompanyName`). Teslim fişi bu adı basar; firma satırı yalnız ilk açılışta oluşur ve değiştiren bir ekran yoktur. Ayarlanmazsa fişte "Firma" yazar.
 - **Sahip kontrolleri:** iPhone tuş takımında virgülle miktar ve fiyat girilir; toplama listesi ve teslim fişi gerçek yazıcıda A4 basılır; iPhone kamerasıyla bir toplama yapılır.
 - **Geri dönüş:** Reporting `AddSalePriceViews` Inventory `AddPickingAndDelivery`'den önce geri alınır; toplama, teslim fişi ya da fiyat düzeltmesi varsa geri dönülmez, yedekten dönülür (ADR 0017).
+
+**2026-12-29 — T2-08'den.**
+- Depodan mal isteyecek satış personeline depoda **Görüntüle** erişimi verilir; yoksa "Depodan getir" düğmesi görünmez.
+- "Perakende" carisi ilk açılışta cari serisinden bir kod alır. Başka kurulumda hazırlanmış bir cari Excel'inde o kod başka bir unvanla geçerse satır reddedilir; Kod sütunu boş bırakılır (ADR 0021).

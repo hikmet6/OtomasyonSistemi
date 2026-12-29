@@ -54,3 +54,17 @@ Sipariş kodu, kullanıcının **kendi lokasyonunda** gizli değildir. Tahsis re
 - Toplama (`Pick`, Raf/Gelenler → Gidecekler) ve raftan doğrudan teslim siparişin kendi tahsisini tüketir; ikisi de "reddet" politikasındadır.
 - **Raftan doğrudan teslim geri alınınca tahsis geri yazılır** (mal siparişe yeniden ayrılır, istenen miktarı aşmadan).
 - **Geri alma siparişin istediğini artırabilir, sınırlıdır.** Geri alınan hareketin getirdiği mal istenen miktarı aşıyorsa miktar yükseltilir, ama: (E-1) siparişin, bu hareket ya da daha önce geri alınmış bir hareket yazıldığında istediğinden fazlasına çıkmaz; (E-9) bu yüzden iki rafa dönüş hangi sırayla geri alınırsa alınsın aynı sonucu verir; (E-10) o hareketten sonra aynı üründen raftan toplanmış ya da teslim edilmiş mal duruyorsa reddedilir, yoksa aynı mal iki kez verilirdi; (P-24) sonradan alınıp yine rafa dönen mal bu sayıma girmez. Ret 409'dur ve önce o teslimin ya da toplamanın geri alınmasını söyler.
+
+## T2-08 ile değişenler (ADR 0021)
+
+Yukarıdaki metin T2-08 öncesini anlatır. Siparişe bağlı transferle şunlar değişti:
+
+- **Tahsis iki yerdedir.** `ProductAllocations`, sipariş satırlarının yanında o lokasyondan çıkan bağlı transfer satırlarının tahsisini de içerir. Motor tahsis satırlarını sipariş belgeli hareketler gibi bağlı transferin her hareketinde de alır. Tahsis açılışta, ürün eklemede, miktar artırmada, "Tahsis et"te ve "Depodan getir"de (gönderende) yazılır. 409 yanıtı tahsisi tutan transferi de (`TR-`) söyleyebilir.
+- **Bekleyen** = istenen − teslim edilen − belge alanındaki − tahsisli − Bağlı.
+- **Kilit sırası** iki lokasyonu kapsar: tahsis satırları (lokasyon, ürün) sırasıyla → raflar → partiler → bakiyeler → transfer → siparişler (kimlik sırasıyla) → toplama listesi → hareket. Hareketsiz sipariş işlemleri de gönderenin satırlarını ve önce transfer başlığını alır.
+- **Rafa geri alınan mal** yalnız siparişin hâlâ istediği ve başka yerden gelmeyen kadarı yeniden tahsis edilir.
+- **Tahsis azalması** depoda `RequestReleased` olarak da yazılır (`AllocationReleased` sipariş satırınınkidir).
+- **Geri alma** için yeni bir ret vardır: başka lokasyondan mal gelirken, rafa geri almanın geri alınması aynı malı iki kez verecekse 409.
+- **E-9** ("iki rafa dönüş hangi sırayla geri alınırsa alınsın aynı sonucu verir") mal gelirken doğru değildir: sipariş 6, rafa dönüşler 2 ve 4, yolda 2 iken hangisi önce geri alınırsa o geçer, öbürü 409 alır.
+- **Görünürlük:** depo, bağlı transferin `MS-` numarasını görür; müşteriyi görmez.
+- Açık kalan "başka lokasyondan karşılama (08)" bağlı transferle yapıldı.

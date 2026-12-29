@@ -105,7 +105,7 @@ Kontrolü bitmiş, raflanmayı bekleyen malın durduğu **Alan**.
 _Avoid_: bekleme alanı
 
 **Gidecekler** (Outgoing):
-**Lokasyon**'dan çıkmaya hazır, her biri bir **Müşteri Siparişi**'ne veya **Transfer**'e bağlı malın durduğu **Alan**. Mal buraya **Toplama** ya da **Depoya gönder** ile girer; sipariş malı **Teslim** edilir, transfer malı **Araç çıktı** ile yola geçer, ikisi de rafa geri alınabilir. Aynı adlı ekran (`/gidecekler`) teslim bekleyen belgeleri ve transferleri listeler.
+**Lokasyon**'dan çıkmaya hazır, her biri bir **Müşteri Siparişi**'ne veya **Transfer**'e bağlı malın durduğu **Alan**. Mal buraya **Toplama** ya da **Depoya gönder** ile girer; **Bağlı transfer**'in malı hedefte **Teslim al** ile doğrudan siparişin Gidecekler'ine girer. Sipariş malı **Teslim** edilir, transfer malı **Araç çıktı** ile yola geçer, ikisi de rafa geri alınabilir. Aynı adlı ekran (`/gidecekler`) teslim bekleyen belgeleri ve transferleri listeler.
 
 **Ayrılanlar** (Reserved):
 **Müşteri Siparişi**'ne bağlı, müşteri için kenara konmuş malın durduğu **Alan** (**Ayırma**'lar ve ayırmadan dönüşen **Sipariş**'ler).
@@ -147,19 +147,19 @@ _Avoid_: üretim tarihi
 Raflar ve **Gelenler**'deki miktardan **Tahsis**'in düşülmüş hali (`AvailableStock`): Satılabilir = Raf + Gelenler − tahsis. Ürün ve lokasyon bütünü için hesaplanır.
 
 **Tahsis** (Allocation):
-Bir **Sipariş**'e yazılmış ama henüz raftan alınmamış miktar; **Satılabilir Stok**'tan düşülür. Stok hareketi değildir: raf, parti ve **Muhafaza Durumu** seçmez. Lokasyondaki Raf + Gelenler'i hiçbir zaman aşmaz. Gelen mal kendiliğinden tahsis edilmez.
+Bir **Sipariş**'e yazılmış ama henüz raftan alınmamış miktar; **Satılabilir Stok**'tan düşülür. Stok hareketi değildir: raf, parti ve **Muhafaza Durumu** seçmez. **Bağlı transfer** açılırken miktarı gönderen lokasyonda transfere tahsis edilir. Lokasyondaki Raf + Gelenler'i hiçbir zaman aşmaz. Gelen mal kendiliğinden tahsis edilmez.
 
 **Tahsisli** (Allocated):
-Bir ürünün bir **Lokasyon**'da açık **Sipariş**'lere tahsis edilmiş toplamı (`Allocated`, `ProductAllocations`); arama, **Raf Sorgula** ve **Stok Durumu** gösterir.
+Bir ürünün bir **Lokasyon**'da açık **Sipariş**'lere tahsis edilmiş toplamı, başka lokasyondaki siparişler için oradan çıkacak **Bağlı transfer**'lerinki dahil (`Allocated`, `ProductAllocations`); arama, **Raf Sorgula** ve **Stok Durumu** gösterir.
 
 **Bekleyen** (Waiting):
-**Sipariş** satırının henüz karşılanmamış miktarı: istenen − teslim edilen − belge **Alan**'ındaki − tahsisli. Stok yetmeyen sipariş de kaydedilir; bekleyen mal gelince uyarılır.
+**Sipariş** satırının henüz karşılanmamış miktarı: istenen − teslim edilen − belge **Alan**'ındaki − tahsisli − **Bağlı transfer** ile gelecek olan. Stok yetmeyen sipariş de kaydedilir; bekleyen mal gelince uyarılır.
 
 **Eldeki** (On hand, `OnHand`):
-**İkmal Önerisi**'nde ve **Min Altı / Maks Üstü**'nde bir ürünün bir **Lokasyon**'da min/maks ile karşılaştırılan miktarı: **Satılabilir Stok** + Yolda + İstenen. Yolda (`OnTheWay`): bu lokasyona gelen Yolda durumundaki **Transfer**'lerin **Yoldaki**'de duran malı (karar bekleyen eksik ve "Sevke ekle" ile eklenen fazla dahil). İstenen (`Requested`): bu lokasyona Hazırlanıyor durumundaki transferlerin satır miktarı; bunun **Gidecekler**'e toplanmış kısmı ayrıca eklenmez. Lokasyonun kendi **Ayrılanlar**, **Gidecekler** ve **Hasarlı** malı, **Kontrolde**, **Bekleyen** sipariş miktarı ve oradan çıkacak açık transferler sayılmaz. Alım Önerisi'nin eldeki tanımı bundan farklıdır.
+**İkmal Önerisi**'nde ve **Min Altı / Maks Üstü**'nde bir ürünün bir **Lokasyon**'da min/maks ile karşılaştırılan miktarı: **Satılabilir Stok** + Yolda + İstenen. Yolda (`OnTheWay`): bu lokasyona gelen Yolda durumundaki **Transfer**'lerin **Yoldaki**'de duran malı (karar bekleyen eksik ve "Sevke ekle" ile eklenen fazla dahil). İstenen (`Requested`): bu lokasyona Hazırlanıyor durumundaki transferlerin satır miktarı; bunun **Gidecekler**'e toplanmış kısmı ayrıca eklenmez. Lokasyonun kendi **Ayrılanlar**, **Gidecekler** ve **Hasarlı** malı, **Kontrolde**, **Bekleyen** sipariş miktarı ve oradan çıkacak açık transferler sayılmaz. **Bağlı transfer**'in malı müşterinindir ve sayılmaz; yalnız siparişin artık istemediği fazlası sayılır. Alım Önerisi'nin eldeki tanımı bundan farklıdır.
 
 **Gönderende boşta** (Free at the source, `Free`):
-**İkmal Önerisi**'nde gönderen **Lokasyon**'un yeni bir transfere verebileceği miktar: **Satılabilir Stok** eksi o lokasyondan çıkan Hazırlanıyor durumundaki **Transfer**'lerin henüz toplanmamış miktarı; sıfırın altına inmez. Gönderenin kendi min'i korunmaz.
+**İkmal Önerisi**'nde gönderen **Lokasyon**'un yeni bir transfere verebileceği miktar: **Satılabilir Stok** eksi o lokasyondan çıkan Hazırlanıyor durumundaki **Transfer**'lerin henüz toplanmamış miktarı; sıfırın altına inmez. **Bağlı transfer**'in miktarı ayrıca düşülmez: tahsisi Satılabilir'den zaten düşmüştür. Gönderenin kendi min'i korunmaz.
 _Avoid_: depoda boşta (gönderen mağaza da olabilir)
 
 **Tahsisi aşma** (Allocation override):
@@ -210,7 +210,7 @@ Belgedeki miktarla sayılan miktar arasındaki eksik, fazla ya da hasarlı fark;
 Bir **Mal Kabul**'ün partileriyle **Gelenler**'e giren maldan orada hiç kalmaması. Saklanmaz, türetilir (`ShelvingState`) ve **Raflama Listesi**'ne bakmaz: mal satışla ya da başka yoldan çıkınca da görünür.
 
 **Toplama Listesi** (Pick list):
-Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağını öneren ve çalışanın değiştirebildiği liste; koduyla (`TL-000001`) anılır. Stok yazmaz, ayırmaz, kilitlemez. **Sipariş**'in **Tahsis**li miktarı ya da **Transfer**'in Gidecekler'de henüz olmayan miktarı için açılır; kaynağın aynı anda tek açık listesi olur. Kapanış türleri (`PickCloseKind`): bütün satırlar toplandı, gerekçeyle "Listeyi kapat" (yeniden açılmaz), ya da alınacak bir şey kalmadı. Satırında mal rafta yoksa **Bulunamadı işareti** konur.
+Bir çıkış için hangi **Raf**tan, hangi **Parti**'den ne kadar alınacağını öneren ve çalışanın değiştirebildiği liste; koduyla (`TL-000001`) anılır. Stok yazmaz, ayırmaz, kilitlemez. **Sipariş**'in **Tahsis**li miktarı ya da **Transfer**'in Gidecekler'de henüz olmayan miktarı (**Bağlı transfer**'de tahsisli miktarı) için açılır; kaynağın aynı anda tek açık listesi olur. Kapanış türleri (`PickCloseKind`): bütün satırlar toplandı, gerekçeyle "Listeyi kapat" (yeniden açılmaz), ya da alınacak bir şey kalmadı. Satırında mal rafta yoksa **Bulunamadı işareti** konur.
 _Avoid_: picklist
 
 **Toplama** (Pick, `MovementKind.Pick`):
@@ -247,6 +247,18 @@ _Avoid_: fiyat güncelleme
 
 **Transfer**:
 Malın bir **Lokasyon**'dan diğerine **Yoldaki** üzerinden taşınması ve bunun belgesi (`TR-000001`): Hazırlanıyor → Yolda → Teslim alındı, ya da İptal (`TransferStatus`). Yolda eksik kalan mala gönderen karar verir: bulundu (teslim alınır), gönderende kalmış ya da kayıp. Fazla çıkan malı alıcı bildirir; gönderen "Sevke ekle" ya da "Reddet" der.
+
+**Bağlı transfer** (Bound transfer, `Transfer.OrderId`):
+Bir **Sipariş** için başka **Lokasyon**'dan mal getiren **Transfer**. Açılırken miktarı gönderende **Tahsis** edilir; mal hedefte siparişin ihtiyacı kadar **Gidecekler**'e, fazlası **Gelenler**'e girer. Bir siparişin birden çok bağlı transferi olabilir; bağ sonradan çözülmez. Siparişte gelecek miktar (**Bağlı**, `Coming`) saklanmaz, hesaplanır ve sipariş sayfasında "Yolda/istenen" diye görünür.
+
+**Depodan getir** (Fetch):
+Bir müşterinin malını başka **Lokasyon**'dan **Bağlı transfer** ile istemek: sipariş sayfasında siparişin **Bekleyen** miktarı için; tezgahta (`/depodan-getir`, Stok Çıkış ve ürün penceresinden) Acil **Sipariş**, transfer ve deponun **Toplama Listesi** tek basışta. Toplanmamış istek "İsteği geri çek" ile bırakılır.
+
+**Teslim al ve teslim et**:
+Yoldaki malı tezgahta tek basışta almak ve müşteriye vermek: önce **Teslim al**, sonra siparişe giren miktarın **Teslim**'i; iki ayrı belgedir.
+
+**Perakende** (Retail customer):
+Ad vermeyen müşterinin carisi. Kurulumla açılır, sıradan bir müşteri kartıdır ve adı değiştirilebilir; pasife alınırsa tezgahtaki düğmesi görünmez. Tezgahın müşterisiz satışı bundan ayrıdır.
 
 **Depoya gönder** (Send incoming, `SendIncoming`):
 **Gelenler**'deki malı tek adımda yeni bir **Transfer** açıp **Gidecekler**'e almak; **Toplama Listesi** açılmaz. Bir **Mal Kabul**'ün listesinden yalnız o kabulün malı gider.

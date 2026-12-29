@@ -33,3 +33,5 @@ Blocked by: 04, 08
 **2026-12-28 — 05'ten devir (ADR 0019).** Yeni bir öneri yeri açılırsa sıra `PickOrder.Sort`'tan geçmelidir.
 
 **2026-12-28 — 06'dan devir (ADR 0020).** Transferde Gidecekler'den rafa dönüş transfer ayrıntısındadır (`Unreserve`, yalnız Hazırlanıyor). Orada önceki raf ya da muhafaza önerisi yoktur, rafı kullanıcı seçer; öneri (S21) bu işte yapılır.
+
+**2026-12-29 — 08'den devir (ADR 0021).** İptal edilmiş siparişin depoda toplanmış malı (bağlı transferin Gidecekler'i) da "rafa geri alınacak"tır; bugün transfer sayfasındaki uyarı ve "Rafa geri al" vardır, "Araç çıktı" reddedilir. Rafa geri alınacaklar listesi ve raf önerisi bu iştedir.

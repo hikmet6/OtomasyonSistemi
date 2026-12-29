@@ -43,3 +43,11 @@ T2 issue 04: sipariş raf, parti ve muhafaza seçmez (ADR 0016); seçim toplarke
 - **İzinler:** `Inventory.PickList.View/Execute/Export`, `Inventory.DeliveryNotes.View/Export`. Teslim yine **Teslim et** iznidir; başlangıçta Depo Personeli toplar, teslim edemez.
 - **Geri dönüş.** Reporting göçü (`AddSalePriceViews`) Inventory `AddPickingAndDelivery`'den önce geri alınır (ADR 0013). Toplama hareketi, teslim fişi ya da fiyat düzeltmesi varsa Inventory göçü geri dönmez (THROW 50003); **başlamadan önce** bakılır, varsa yedekten dönülür.
 - 27.12.2026'dan önceki satış ve teslimlerin fişi yoktur; sonradan üretilmez.
+
+## T2-08 ile değişenler (ADR 0021)
+
+- Toplama listesinin kaynağı Sipariş ve **Transfer**'dir (ADR 0020). Bağlı transferin listesi yalnız transferin tahsisli miktarını planlar; acil siparişin açık listeleri listede üsttedir.
+- Gidecekler'e mal yalnız bu uçtan girmez: bağlı transferin "Teslim al"ı da siparişin Gidecekler'ine yazar.
+- Sipariş, istediğinden başka lokasyondan gelecek olan (Bağlı) düşülmüş kadarını alabilir.
+- Bağlı malın toplanmasında belge adımı transferi, sonra siparişi, sonra listeyi kilitler.
+- İptal edilen siparişin, bağlı transferlerinin açık listeleri de aynı transaction'da kapanır.

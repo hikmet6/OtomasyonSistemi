@@ -41,3 +41,5 @@ Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 **2026-12-28 — 06'dan devir (ADR 0020).** "Gelen transfer" bildiriminin kaynağı Yolda olan ve aracından henüz teslim alınmamış transferdir. Dört Bekleyen İşler kaynağı hazırdır ("Toplanacak", "Araç bekleyen", "Gelecek transfer", "Transfer farkı"; `GET /api/transfers/summary`), burada yalnız denetlenir. Canlı konu `LiveTopic.Transfers = 10`.
 
 **2026-12-28 — 07'den devir.** İkmal için bildirim ve Bekleyen İşler sayacı yoktur. İstenirse sayı `ReplenishmentList.Total`'dır (`GET /api/replenishment`; bir gönderen ve bir teslim alan lokasyon ister).
+
+**2026-12-29 — 08'den devir (ADR 0021).** "Depodan istek geldi" ve "müşterinin malı geldi" bildirimlerinin kaynakları: bağlı transferin açılışı (`OrderEventKind.Requested`) ve siparişin Gidecekler'ine giren teslim alma (`Arrived`). Yeni Bekleyen İşler sayacı eklenmedi; bağlı transfer var olan "Toplanacak" transfer sayacına girer, acil olanlar listede üsttedir.

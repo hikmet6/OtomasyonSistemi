@@ -47,3 +47,11 @@ T2 issue 06: mal bir lokasyondan diğerine toplanarak, araçla ve teslim alınar
 - "Rafa geri al" transferin açık toplama listesini kapatır (siparişte kapatmaz).
 - Aynı ürünü ikinci bir liste topladıktan sonra eski listenin toplaması geri alınırsa, ikinci liste "toplandı" demeye devam eder. Stok doğrudur; liste kapatılıp yenisi açılır.
 - **Göçler ve geri dönüş:** `AddTransfers`, `AddTransferViews` (Reporting), `AddDispatchSlips`, `AddTransferSurpluses`. Reporting göçü Inventory'ninkilerden **önce** geri alınır (ADR 0013). Inventory geri dönüşü transfer ya da transfer hareketi (50004), sevk fişi (50005), fazla mal bildirimi ya da tür 22-23 hareketi (50006) varsa reddedilir; yedekten dönülür. Sıradaki boş hata numarası 50007'dir. `AddDispatchSlips`'ten önce gönderilmiş transferlerin fişi yoktur (yalnız geliştirme verisi).
+
+## T2-08 ile değişenler (ADR 0021)
+
+- **21 "Transfer teslim alma":** siparişe bağlı transferde hedef, Gelenler'in yanında siparişin Gidecekler'i de olabilir.
+- **"Açmak tahsis etmez, mal tutmaz"** yalnız bağsız transfer için doğrudur; bağlı transfer açılırken kaynakta tahsis eder.
+- **Kilit sırası:** transfer başlığı ile toplama listesi arasında sipariş başlıkları vardır; tahsis satırları birden çok lokasyonun olabilir.
+- **İptal** bağlı transferde sistemce de yapılır: sipariş iptal edilir ya da azaltılır, ya da son toplanan mal rafa döner.
+- 50007 `AddOrderTransfers`'e verildi; sıradaki boş hata numarası 50008'dir.
