@@ -214,6 +214,20 @@ internal static partial class LiveFilters
             return result;
         });
 
+    /// <summary>Live signals of a full count begun or ended (T2-10): the counts of its location; the document is the full count.</summary>
+    public static TBuilder PublishesCountRound<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.AddEndpointFilter(async (context, next) =>
+        {
+            var result = await next(context);
+            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } and IValueHttpResult { Value: CountRoundDetail { Header: var round } })
+            {
+                Publish(context.HttpContext, new LiveSignal(LiveTopic.Counts, [], [], [round.BranchId], round.Id));
+            }
+
+            return result;
+        });
+
     /// <summary>
     /// A count, or a shelf made inactive, closed the shelf's count task (T2-05, K5, K6): its location's counts, and its pick
     /// lists, which are sent to that shelf again; who picks need not see the counts. Nothing when no task was closed.

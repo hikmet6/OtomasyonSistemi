@@ -44,6 +44,7 @@ public static class InventoryModule
         services.AddScoped<Operations.StockOperations>();
         services.AddScoped<Operations.CustomerOrderService>();
         services.AddScoped<Counts.CountService>();
+        services.AddScoped<Counts.CountRoundService>();
         services.AddScoped<Costs.CostService>();
         services.AddScoped<PutBacks.PutBackService>();
         services.AddScoped<Distribution.DistributionListService>();
@@ -196,6 +197,7 @@ public static class InventoryModule
         Operations.CustomerOrderEndpoints.Map(api);
         Operations.MovementReversalEndpoints.Map(api);
         Counts.CountEndpoints.Map(api);
+        Counts.CountRoundEndpoints.Map(api);
         Costs.CostEndpoints.Map(api);
         Operations.SalePriceEndpoints.Map(api);
         Receiving.ReceiptEndpoints.Map(api);

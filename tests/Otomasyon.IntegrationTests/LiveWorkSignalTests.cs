@@ -268,6 +268,28 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         await listener.WaitForNewAsync(Of(LiveTopic.Reservations, list), () => world.ListClosedAsync(list));
     }
 
+    /// <summary>T2-10: its page and the counts of its location hear of it, by its own id; a refused one says nothing.</summary>
+    [Fact]
+    public async Task A_full_count_begun_and_ended_sends_counts_to_its_location()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        var round = (await world.RoundStartedAsync()).Header.Id;
+        Assert.Equal([world.Branch.Id], (await listener.WaitForAsync(Of(LiveTopic.Counts, round))).BranchIds);
+        await Task.Delay(LiveListener.Quiet, Ct);
+        var before = listener.Received.Count;
+        using (var second = await world.Admin.StartRoundAsync(world.Branch.Id))
+        using (var unconfirmed = await world.Admin.CloseRoundAsync(round))
+        {
+            Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.BadRequest), (second.StatusCode, unconfirmed.StatusCode));
+        }
+
+        await Task.Delay(LiveListener.Quiet, Ct);
+        Assert.Equal(before, listener.Received.Count);
+        await listener.WaitForNewAsync(Of(LiveTopic.Counts, round), () => world.RoundClosedAsync(round));
+    }
+
     /// <summary>T2-05, K13: the order the shelves are suggested in changes on every list there, so no list is named.</summary>
     [Fact]
     public async Task A_mark_and_its_withdrawal_send_picking_without_a_document_and_counts()

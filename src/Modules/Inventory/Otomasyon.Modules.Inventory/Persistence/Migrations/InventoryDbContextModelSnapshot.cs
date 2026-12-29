@@ -25,6 +25,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
             modelBuilder.HasSequence("CountCodes", "inventory");
 
+            modelBuilder.HasSequence("CountRoundCodes", "inventory");
+
             modelBuilder.HasSequence("CustomerOrderCodes", "inventory");
 
             modelBuilder.HasSequence("DeliveryNoteCodes", "inventory");
@@ -324,6 +326,77 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_CountResults_Quantities", "[SystemQuantity] >= 0 AND [CountedQuantity] >= 0");
                         });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CountRound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_CountRounds");
+
+                    b.HasIndex("BranchId", "CreatedAt");
+
+                    b.HasIndex("CompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CountRounds_CompanyId_Code");
+
+                    b.HasIndex(new[] { "BranchId" }, "IX_CountRounds_OpenBranch")
+                        .IsUnique()
+                        .HasFilter("[ClosedAt] IS NULL");
+
+                    b.ToTable("CountRounds", "inventory");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CountRoundShelf", b =>
+                {
+                    b.Property<Guid>("RoundId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BinId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BinCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid?>("CountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("RoundId", "BinId");
+
+                    b.HasIndex("CountId");
+
+                    b.ToTable("CountRoundShelves", "inventory");
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CountSession", b =>
@@ -2165,6 +2238,20 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.CountRoundShelf", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.CountSession", null)
+                        .WithMany()
+                        .HasForeignKey("CountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.CountRound", null)
+                        .WithMany()
+                        .HasForeignKey("RoundId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
