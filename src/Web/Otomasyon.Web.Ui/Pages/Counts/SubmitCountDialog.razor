@@ -4,10 +4,10 @@
    marked empty. The answer tells only whether the count waits for approval, never the difference itself. *@
 <MudDialog>
     <DialogContent>
-        <MudText Class="mb-2">@CountTexts.SubmitQuestion(LineCount)</MudText>
+        <MudText Class="mb-2">@CountTexts.SubmitQuestion(LineCount, Place)</MudText>
         @if (LineCount == 0)
         {
-            <MudCheckBox T="bool" @bind-Value="empty" Label="@CountTexts.EmptyShelfLabel" Color="Color.Primary" />
+            <MudCheckBox T="bool" @bind-Value="empty" Label="@CountTexts.EmptyLabel(Place)" Color="Color.Primary" />
         }
         <OperationErrorBand Failure="failure" />
     </DialogContent>
@@ -26,6 +26,10 @@
 
     [Parameter]
     public int LineCount { get; set; }
+
+    /// <summary>What was counted: a shelf, Gelenler or Hasarlı.</summary>
+    [Parameter]
+    public BinKind Place { get; set; } = BinKind.Shelf;
 
     private bool empty;
     private bool busy;

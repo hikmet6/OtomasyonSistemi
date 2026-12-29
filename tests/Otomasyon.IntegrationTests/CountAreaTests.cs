@@ -73,10 +73,12 @@ public sealed class CountAreaTests(OtomasyonApiFactory factory) : IClassFixture<
         var count = await world.Admin.StartedAsync(area.Id, key);
         using var again = await world.Admin.StartCountAsync(area.Id, key);
         using var other = await world.Admin.StartCountAsync(area.Id);
+        using var unconfirmed = await world.Admin.SubmitCountAsync(count.Header.Id);
 
         Assert.Equal((CountStatus.Counting, area.Code, kind), (count.Header.Status, count.Header.BinCode, count.Header.BinKind));
         Assert.Empty(count.Lines);
         Assert.Equal(count.Header.Id, await LockAsync(world, kind));
+        Assert.Equal(("confirmEmpty", CountRules.ConfirmEmptyAreaMessage), await StockOperationTestData.FieldErrorAsync(unconfirmed));
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Equal(
             (HttpStatusCode.Conflict, $"{(kind == BinKind.Incoming ? "Gelenler" : "Hasarlı")} {count.Header.Code} sayımında."),

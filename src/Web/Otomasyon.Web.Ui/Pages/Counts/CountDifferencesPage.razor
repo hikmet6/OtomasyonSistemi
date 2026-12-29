@@ -77,7 +77,7 @@
     <RowTemplate>
         <MudTd DataLabel="Tarih">@CountTexts.Moment(context.ApprovedAt)</MudTd>
         <MudTd DataLabel="Sayım">@context.SessionCode</MudTd>
-        <MudTd DataLabel="Raf">@context.BinCode <span class="mud-text-secondary">@context.BranchCode</span></MudTd>
+        <MudTd DataLabel="Raf">@BinNames.Place(context.BinCode) <span class="mud-text-secondary">@context.BranchCode</span></MudTd>
         <MudTd DataLabel="Ürün"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></MudTd>
         <MudTd DataLabel="Muhafaza">@context.ConditionName</MudTd>
         <MudTd DataLabel="Sistem">@SearchNames.Number(context.System) @context.BaseUnitName</MudTd>

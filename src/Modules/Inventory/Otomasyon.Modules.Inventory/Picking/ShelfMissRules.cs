@@ -1,17 +1,19 @@
 using System.Security.Cryptography;
 using System.Text;
+using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Picking;
 
 /// <summary>
 /// The rules of the "Bulunamadı" mark that need no database (T2-05). A mark moves no stock and holds nothing: it says that
-/// a line's goods were not on a shelf, and asks for a count of that shelf.
+/// a line's goods were not on a shelf, or in Gelenler (T2-10, K6), and asks for a count of that place.
 /// </summary>
 internal static class ShelfMissRules
 {
-    public const string NoStockMessage = "Bu rafta sistemde bu ürün yok.";
+    public static string NoStockMessage(BinKind place) => place == BinKind.Shelf ? "Bu rafta sistemde bu ürün yok." : "Sistemde Gelenler'de bu ürün yok.";
 
-    public const string NotAShelfMessage = "Bulunamadı yalnız bir raf için işaretlenir.";
+    /// <summary>Goods are picked from shelves and Gelenler, and both can be counted.</summary>
+    public const string OtherPlaceMessage = "Bulunamadı yalnız bir raf ya da Gelenler için işaretlenir.";
 
     public const string TaskClosedMessage = "Sayım görevi kapanmış; işaret geri alınamaz.";
 

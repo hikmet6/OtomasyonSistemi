@@ -8,7 +8,7 @@
    A shelf or count that changed under the screen (the stamp) reloads it; an engine refusal leaves the count waiting. *@
 @if (stale)
 {
-    <MudAlert Severity="Severity.Warning" Class="mb-2">@CountTexts.StampChanged</MudAlert>
+    <MudAlert Severity="Severity.Warning" Class="mb-2">@CountTexts.StampChanged(Place)</MudAlert>
 }
 @if (review is null)
 {
@@ -24,7 +24,7 @@ else
         @* Goods put on the shelf after the count started (entries let in; review 12, platform I2): the counter may not
            have counted them, so a shortage may be only these. *@
         <MudAlert Severity="Severity.Warning" Class="mb-2">
-            <b>@CountTexts.EntriesSinceStartTitle</b>
+            <b>@CountTexts.EntriesSinceStartTitle(Place)</b>
             @foreach (var entry in review.EntriesSinceStart)
             {
                 <div>@CountTexts.EntrySinceStart(entry)</div>
@@ -61,6 +61,11 @@ else
             <MudTd DataLabel="Fark"><span class="@DifferenceClass(context.Difference)">@CountTexts.Difference(context.Difference)</span></MudTd>
         </RowTemplate>
     </MudTable>
+
+    @if (Place != BinKind.Shelf)
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@CountTexts.SystemAtFinish</MudText>
+    }
 
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="6">
@@ -100,6 +105,10 @@ else if (review is not null)
 
     [Parameter, EditorRequired]
     public Guid CountId { get; set; }
+
+    /// <summary>What was counted: a shelf, Gelenler or Hasarlı.</summary>
+    [Parameter]
+    public BinKind Place { get; set; } = BinKind.Shelf;
 
     /// <summary>The approver operates at the count's location; with view access only the actions are hidden (review 12, platform M1).</summary>
     [Parameter]
@@ -150,7 +159,7 @@ else if (review is not null)
         }
 
         var (shortages, surpluses) = (shown.Rows.Count(r => r.Difference < 0), shown.Rows.Count(r => r.Difference > 0));
-        var answer = await Dialogs.ShowMessageBoxAsync("Onayla ve düzelt", CountTexts.ApproveQuestion(shortages, surpluses), yesText: "Onayla", cancelText: "Vazgeç");
+        var answer = await Dialogs.ShowMessageBoxAsync("Onayla ve düzelt", CountTexts.ApproveQuestion(shortages, surpluses, Place), yesText: "Onayla", cancelText: "Vazgeç");
         if (answer != true)
         {
             return;
@@ -164,7 +173,7 @@ else if (review is not null)
         if (result.Value is { } approved)
         {
             keys.Succeeded();
-            Snackbar.Add(CountTexts.Approved(approved), Severity.Success);
+            Snackbar.Add(CountTexts.Approved(approved, Place), Severity.Success);
             await OnChanged.InvokeAsync(null);
             return;
         }
@@ -191,14 +200,14 @@ else if (review is not null)
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
         if (await dialog.Result is { Canceled: false, Data: CountDetail returned })
         {
-            Snackbar.Add("Sayım yeniden sayılmak üzere geri gönderildi; raf kilitli kalır.", Severity.Success);
+            Snackbar.Add(CountTexts.SentBack(Place), Severity.Success);
             await OnChanged.InvokeAsync(returned);
         }
     }
 
     private async Task CancelAsync()
     {
-        var answer = await Dialogs.ShowMessageBoxAsync("Sayımı iptal et", "Sayım iptal edilsin mi? Stok değişmez, raf kilidi kalkar; girilen satırlar kayıtta kalır.",
+        var answer = await Dialogs.ShowMessageBoxAsync("Sayımı iptal et", CountTexts.CancelQuestion(Place),
             yesText: "İptal et", cancelText: "Vazgeç");
         if (answer != true)
         {
@@ -210,7 +219,7 @@ else if (review is not null)
         busy = false;
         if (result.Value is { } cancelled)
         {
-            Snackbar.Add("Sayım iptal edildi; raf kilidi kalktı.", Severity.Success);
+            Snackbar.Add(CountTexts.Cancelled(Place), Severity.Success);
             await OnChanged.InvokeAsync(cancelled);
             return;
         }

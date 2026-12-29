@@ -11,7 +11,7 @@ namespace Otomasyon.Modules.Inventory.Picking;
 internal sealed partial class PickListService
 {
     /// <summary>
-    /// Bulunamadı (T2-05, K2, K3): a line's goods are not on a shelf of the list's location. Under the shelf's lock, then the
+    /// Bulunamadı (T2-05, K2, K3): a line's goods are not on a shelf of the list's location, or not in its Gelenler (T2-10, K6). Under the shelf's lock, then the
     /// list's, the server writes what the line has left, what it took from there and what the system has there, and opens the
     /// shelf's count task if it has none. Stock, allocation and the shelf's count lock are not touched. The same key finds its
     /// own mark whatever became of it; another mark of the line in the same open task answers with the first.
@@ -38,7 +38,7 @@ internal sealed partial class PickListService
         var bin = await db.Bins.AsNoTracking().Where(b => b.Id == request.BinId).Select(b => new { b.BranchId, b.Kind }).SingleOrDefaultAsync(cancellationToken);
         var wrong = bin is null ? BinNotFoundMessage
             : bin.BranchId != list!.BranchId ? OtherLocationMessage
-            : bin.Kind != BinKind.Shelf ? ShelfMissRules.NotAShelfMessage
+            : bin.Kind is not (BinKind.Shelf or BinKind.Incoming) ? ShelfMissRules.OtherPlaceMessage
             : null;
         if (wrong is not null)
         {
@@ -63,7 +63,7 @@ internal sealed partial class PickListService
             CreatedBy = user.UserId,
         };
         await RepairListAsync(id, cancellationToken);
-        return await HeldAsync(miss.BinId, ct => WriteMissAsync(list, lines, miss, ct), cancellationToken) is { } refused
+        return await HeldAsync(miss.BinId, ct => WriteMissAsync(list, lines, miss, bin!.Kind, ct), cancellationToken) is { } refused
             ? refused
             : new PickOutcome<PickListDetail>(await ReadDetailAsync(id, cancellationToken), null);
     }
@@ -139,7 +139,7 @@ internal sealed partial class PickListService
     }
 
     /// <summary>The mark and, when the shelf has none, its task, with everything they depend on read under the locks.</summary>
-    private async Task<OperationProblem?> WriteMissAsync(PickList list, IReadOnlyList<PickListLine> lines, ShelfMiss miss, CancellationToken cancellationToken)
+    private async Task<OperationProblem?> WriteMissAsync(PickList list, IReadOnlyList<PickListLine> lines, ShelfMiss miss, BinKind place, CancellationToken cancellationToken)
     {
         if (await db.ShelfMisses.AsNoTracking().SingleOrDefaultAsync(m => m.Id == miss.Id, cancellationToken) is { } own)
         {
@@ -177,7 +177,7 @@ internal sealed partial class PickListService
             .SumAsync(q => q.Quantity, cancellationToken);
         if (miss.SystemQuantity <= 0)
         {
-            return new OperationProblem(StatusCodes.Status409Conflict, ShelfMissRules.NoStockMessage, "binId");
+            return new OperationProblem(StatusCodes.Status409Conflict, ShelfMissRules.NoStockMessage(place), "binId");
         }
 
         miss.PickedQuantity = ((await PartsAsync(lines, cancellationToken)).GetValueOrDefault(line.Id) ?? [])

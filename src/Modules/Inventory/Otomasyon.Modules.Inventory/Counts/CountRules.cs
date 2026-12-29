@@ -34,6 +34,9 @@ internal static class CountRules
 
     public const string ConfirmEmptyMessage = "Satır yok; rafın boş olduğunu onaylayın.";
 
+    /// <summary>The same of an area (T2-10).</summary>
+    public const string ConfirmEmptyAreaMessage = "Satır yok; sayılan alanın boş olduğunu onaylayın.";
+
     public const string ReturnNoteMessage = "Yeniden sayılma nedenini yazın.";
 
     public const string StampMessage = "Rafın stoğu ya da sayım siz bakarken değişti; ekranı yenileyin.";

@@ -237,8 +237,8 @@ public sealed class PickingScreenTests
         Assert.All(["TL-000007", "MS-000042", "Çelik Makina", "30.12.2026", "Acil", "RLM-1", "6205 ZZ", "SKF", "Kutulu", "L-7", "Toplanan", "<th>Yok</th>", "colspan=\"9\""], text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.True(html.IndexOf(">AA2<", StringComparison.Ordinal) < html.IndexOf(">AA10<", StringComparison.Ordinal), "The sheet does not follow the shelves.");
         Assert.DoesNotContain("BITTI-1", html, StringComparison.Ordinal);
-        // "Yok" is ticked where it can be entered: at the two shelves, not at Gelenler or without a place (P-7).
-        Assert.Equal((2, 2), (html.Split("<td class=\"a4-tick\"></td>").Length - 1, html.Split("<td class=\"a4-tick\">—</td>").Length - 1));
+        // "Yok" is ticked where it can be entered: at the two shelves and Gelenler (T2-10, K6), not without a place (P-7).
+        Assert.Equal((3, 1), (html.Split("<td class=\"a4-tick\"></td>").Length - 1, html.Split("<td class=\"a4-tick\">—</td>").Length - 1));
         // The head of the table repeats on every page of the paper (P-7).
         Assert.Contains("Toplama listesi TL-000007 · MS-000042",
             html[html.IndexOf("<thead>", StringComparison.Ordinal)..html.IndexOf("</thead>", StringComparison.Ordinal)], StringComparison.Ordinal);
@@ -404,7 +404,7 @@ public sealed class PickingScreenTests
         }
     }
 
-    /// <summary>T2-05, K4, K10: only a shelf can be said to be empty, and the line says who said so and what became of it.</summary>
+    /// <summary>T2-05, K4, K10: only a place goods are picked from can be said to be empty, and the line says who said so and what became of it.</summary>
     [Fact]
     public async Task The_line_list_offers_not_found_at_its_shelves_and_shows_the_marks()
     {
@@ -422,7 +422,6 @@ public sealed class PickingScreenTests
             [nameof(PickListLines.OnWithdraw)] = new EventCallback<ShelfMissInfo>(null, (ShelfMissInfo miss) => withdrawn.Add(miss.Id)),
         }));
 
-        Assert.DoesNotContain("Bulunamadı", await DrawnAsync(Line(BinAreas.IncomingCode, 2, 9), true), StringComparison.Ordinal);
         Assert.DoesNotContain("Bulunamadı", await DrawnAsync(Line(null, 2, 0), true), StringComparison.Ordinal);
         Assert.DoesNotContain("Bulunamadı", await DrawnAsync(Line("AA01", 2, 9), false), StringComparison.Ordinal);
 
@@ -453,6 +452,26 @@ public sealed class PickingScreenTests
         Assert.Contains("sayıldı (SAY-000012)", counted, StringComparison.Ordinal);
         Assert.Contains("raf pasife alındı", counted, StringComparison.Ordinal);
         Assert.DoesNotContain("Geri al", counted, StringComparison.Ordinal);
+
+        // Gelenler is counted since T2-10 (K6), so its goods can be said to be missing too.
+        var incoming = Line(BinAreas.IncomingCode, 2, 9);
+        Assert.Contains("aria-label=\"Gelenler'de bulunamadı\"", await DrawnAsync(incoming, true), StringComparison.Ordinal);
+        await screen.ClickAsync("Bulunamadı", first: false);
+        Assert.Equal(incoming.SuggestedBinId, missing[^1].BinId);
+        Assert.Contains("Gelenler sayım bekliyor", await DrawnAsync(incoming with { SuggestedCountPending = true, SuggestedSetAside = true, Misses = [Miss(false, true) with { BinCode = BinAreas.IncomingCode }] }, true), StringComparison.Ordinal);
+        Assert.Contains("Bulunamadı · Gelenler · ", await DrawnAsync(incoming with { Misses = [Miss(false, true) with { BinCode = BinAreas.IncomingCode }] }, true), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Gelenler_is_named_in_what_not_found_asks_and_says()
+    {
+        var line = Line(BinAreas.IncomingCode, 2, 9);
+        Assert.StartsWith("Gelenler'de 6205 ZZ bulunamadı mı? Kalan 2 Adet. Gelenler sayım listesine girer", PickingTexts.NotFoundQuestion(BinAreas.IncomingCode, line), StringComparison.Ordinal);
+        Assert.StartsWith("AA01 rafında 6205 ZZ bulunamadı mı? Kalan 2 Adet. Raf sayım listesine girer", PickingTexts.NotFoundQuestion("AA01", line), StringComparison.Ordinal);
+        Assert.StartsWith("Gelenler'de 6205 ZZ için", PickingTexts.RepeatQuestion(BinAreas.IncomingCode, line), StringComparison.Ordinal);
+        Assert.Equal(("Gelenler sayım listesinde.", "AA01 rafı sayım listesinde."), (PickingTexts.MarkDone(BinAreas.IncomingCode), PickingTexts.MarkDone("AA01")));
+        Assert.StartsWith("Gelenler: işaret geri alınmış.", PickingTexts.MarkGone(BinAreas.IncomingCode, null), StringComparison.Ordinal);
+        Assert.StartsWith("Gelenler bu satır için", PickingTexts.MarkedHere(BinAreas.IncomingCode), StringComparison.Ordinal);
     }
 
     /// <summary>T2-05, K8: the only place is a shelf that another line's mark sends to a count: that is said, and nothing changed.</summary>

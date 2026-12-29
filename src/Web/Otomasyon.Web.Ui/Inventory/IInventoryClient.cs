@@ -47,6 +47,9 @@ public static class BinNames
         _ => string.Empty,
     };
 
+    /// <summary>A place as the screens name it by its code: "Gelenler" for GELENLER, a shelf's code as it is.</summary>
+    public static string Place(string code) => BinAreas.Kinds.Where(k => BinAreas.CodeOf(k) == code).Select(KindOf).FirstOrDefault(code);
+
     /// <summary>The large text on a label: the code of a shelf, the area's Turkish name in Turkish capitals (GİDECEKLER).</summary>
     public static string LabelText(BinKind kind, string code) =>
         kind == BinKind.Shelf ? code : KindOf(kind).ToUpper(System.Globalization.CultureInfo.GetCultureInfo("tr-TR"));

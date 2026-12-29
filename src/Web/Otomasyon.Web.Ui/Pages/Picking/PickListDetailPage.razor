@@ -125,7 +125,7 @@
                 }
                 @if (chosen.Remaining > 0 && bin is { } box && PickingScreen.IsMarked(chosen, box.Id))
                 {
-                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@PickingTexts.MarkedHere</MudAlert>
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@PickingTexts.MarkedHere(box.Code)</MudAlert>
                 }
                 @if (bin is not null)
                 {
@@ -139,10 +139,10 @@
             <OperationErrorBand Failure="failure" LineFields="lineFields" Requested="quantity" Unit="@current?.BaseUnitName" OnOverride="() => PickAsync(true)" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mt-2" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout"
                        Disabled="@(busy || bin is null || current is null || quantity is not > 0)" OnClick="() => PickAsync(false)">Topla</MudButton>
-            @if (current is { Remaining: > 0 } here && bin is { Kind: BinKind.Shelf } there && !PickingScreen.IsMarked(here, there.Id))
+            @if (current is { Remaining: > 0 } here && bin is { Kind: BinKind.Shelf or BinKind.Incoming } there && !PickingScreen.IsMarked(here, there.Id))
             {
                 <div class="mt-4">
-                    <MudButton Variant="Variant.Text" Class="touch-target" Disabled="busy" aria-label="@($"{there.Code} rafında bulunamadı")" OnClick="MarkPanelAsync">@PickingTexts.NotFound</MudButton>
+                    <MudButton Variant="Variant.Text" Class="touch-target" Disabled="busy" aria-label="@($"{PickingTexts.At(there.Code)} bulunamadı")" OnClick="MarkPanelAsync">@PickingTexts.NotFound</MudButton>
                 </div>
             }
         </MudPaper>

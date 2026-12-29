@@ -71,7 +71,7 @@
             </MudStack>
             @if (bin.CountLocked)
             {
-                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@Otomasyon.Web.Ui.Operations.OperationTexts.CountLockedHint(bin.EntryLocked)</MudAlert>
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@Otomasyon.Web.Ui.Operations.OperationTexts.CountLockedHint(bin.EntryLocked, bin.Kind)</MudAlert>
             }
 
             @if (bin.Kind == BinKind.Reserved && !bin.Enabled)

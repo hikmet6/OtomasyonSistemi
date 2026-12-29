@@ -82,7 +82,7 @@
     </HeaderContent>
     <RowTemplate>
         <MudTd DataLabel="Tarih"><div class="cell-value">@CountTexts.Moment(context.At) <span class="mud-text-secondary">@context.ByName</span></div></MudTd>
-        <MudTd DataLabel="Raf"><div class="cell-value"><b>@context.BinCode</b> <span class="mud-text-secondary">@context.BranchCode</span></div></MudTd>
+        <MudTd DataLabel="Raf"><div class="cell-value"><b>@BinNames.Place(context.BinCode)</b> <span class="mud-text-secondary">@context.BranchCode</span></div></MudTd>
         <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b> @context.BrandName <span class="mud-text-secondary"><span class="doc-code">@context.InternalCode</span> · @context.ConditionName</span></div></MudTd>
         <MudTd DataLabel="Sonuç">@ShelfMissTexts.Name(context.IsShort)</MudTd>
         <MudTd DataLabel="Eksik">@SearchNames.Number(context.Missing) @context.BaseUnitName</MudTd>

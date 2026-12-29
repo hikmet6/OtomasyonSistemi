@@ -7,7 +7,8 @@ namespace Otomasyon.Web.Ui.Pages.Counts;
 
 /// <summary>
 /// "Sayıma başla" as every count screen offers it (the start box, an uncounted shelf, "Sonraki raf"): the question that
-/// names the shelf and its last count, and nothing on it (the count is blind), then the start under one key per shelf.
+/// names the shelf and its last count, and nothing on it (the count is blind), then the start under one key per shelf. An area
+/// (Gelenler, Hasarlı; T2-10) has a question of its own: which work stops until it is counted.
 /// </summary>
 public sealed class CountStarter(ICountsClient counts, IDialogService dialogs)
 {
@@ -17,13 +18,13 @@ public sealed class CountStarter(ICountsClient counts, IDialogService dialogs)
     public bool LocksEntry { get; set; } = true;
 
     /// <summary>The count started, or why not; both null when the user said "Vazgeç".</summary>
-    public async Task<(CountDetail? Started, string? Error)> AskAndStartAsync(Guid branchId, Guid binId, string binCode)
+    public async Task<(CountDetail? Started, string? Error)> AskAndStartAsync(Guid branchId, Guid binId, string binCode, BinKind place = BinKind.Shelf)
     {
         // The shelf's own latest approved count, by its id (a code search for AA1 also finds AA10…; review 12, platform M3).
         var history = await counts.ListAsync(new CountListQuery(CountState.Done, branchId, Take: 1, BinId: binId));
         var last = history.Value?.Items.FirstOrDefault(i => i.BinId == binId) is { } done ? done.ReviewedAt ?? done.StartedAt : (DateTimeOffset?)null;
         var answer = await dialogs.ShowMessageBoxAsync(
-            $"Sayıma başla: {binCode}", CountTexts.StartQuestion(binCode, last, LocksEntry), yesText: "Sayıma başla", cancelText: "Vazgeç");
+            $"Sayıma başla: {BinNames.Place(binCode)}", CountTexts.StartQuestion(binCode, last, LocksEntry, place), yesText: "Sayıma başla", cancelText: "Vazgeç");
         if (answer != true)
         {
             return (null, null);

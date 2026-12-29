@@ -114,7 +114,7 @@ public sealed class CountTextsTests
         var entry = new CountEntrySinceStart(Guid.NewGuid(), "RLM-000001", "6204-2RS", 3, "Adet", new DateTimeOffset(2026, 11, 3, 22, 30, 0, TimeSpan.Zero));
 
         Assert.Equal("6204-2RS · RLM-000001 · 3 Adet · 04.11.2026 01:30", CountTexts.EntrySinceStart(entry));
-        Assert.Equal("Sayım başladıktan sonra bu rafa giren mal", CountTexts.EntriesSinceStartTitle);
+        Assert.Equal("Sayım başladıktan sonra bu rafa giren mal", CountTexts.EntriesSinceStartTitle());
     }
 
     [Fact]
@@ -122,6 +122,63 @@ public sealed class CountTextsTests
     {
         Assert.Equal("Bu raf sayımda; mal girişi ve çıkışı kilitli.", OperationTexts.CountLockedHint(entryLocked: true));
         Assert.Equal("Bu raf sayımda; sayım bitene kadar mal çıkışı kilitli.", OperationTexts.CountLockedHint(entryLocked: false));
+    }
+
+    /// <summary>T2-10, K1, K2: an area is named by its name, and is open again as soon as it was counted.</summary>
+    [Fact]
+    public void An_area_is_spoken_of_by_its_name_and_never_as_a_locked_shelf()
+    {
+        var approved = new ApproveCountResult(Guid.NewGuid(), false, 0, 2);
+        var last = new DateTimeOffset(2026, 11, 3, 22, 30, 0, TimeSpan.Zero);
+        Assert.Equal(
+            "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'e mal giremez ve çıkamaz (mal kabul bitirme, transfer teslim alma, raflama). Önce raflayın, kalanı sayın. Son sayım: 04.11.2026.",
+            CountTexts.StartQuestion(BinAreas.IncomingCode, last, place: BinKind.Incoming));
+        Assert.Equal(
+            "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'den mal çıkamaz (raflama, toplama). Önce raflayın, kalanı sayın. Son sayım: Hiç sayılmadı.",
+            CountTexts.StartQuestion(BinAreas.IncomingCode, null, locksEntry: false, BinKind.Incoming));
+        Assert.Equal(
+            "Hasarlı sayıma açılacak. Sayım bitene kadar Hasarlı'ya mal giremez ve çıkamaz (hasarlı mal kabulü, Hasarlıya al, uyuşmazlık kararı, fire). Son sayım: Hiç sayılmadı.",
+            CountTexts.StartQuestion(BinAreas.DamagedCode, null, place: BinKind.Damaged));
+        Assert.Equal(
+            "Hasarlı sayıma açılacak. Sayım bitene kadar Hasarlı'dan mal çıkamaz (uyuşmazlık kararı, fire, rafa geri alma). Son sayım: Hiç sayılmadı.",
+            CountTexts.StartQuestion(BinAreas.DamagedCode, null, locksEntry: false, BinKind.Damaged));
+        Assert.Equal("Sayım gönderildi. Gelenler açıldı; fark onay bekliyor.", CountTexts.Sent(BinAreas.IncomingCode, BinKind.Incoming));
+        Assert.Equal("Sayım bitti. Gelenler açıldı; fark onay bekliyor.", CountTexts.ReadOnlyNote(CountStatus.PendingApproval, BinKind.Incoming));
+        Assert.Equal("Sayım yeniden sayılmak üzere geri gönderildi; Hasarlı yeniden kilitlendi.", CountTexts.SentBack(BinKind.Damaged));
+        Assert.Equal("Fark yok; sayım tamamlandı, Hasarlı açıldı.", CountTexts.ClosedWithoutDifference(BinKind.Damaged));
+        Assert.Equal("1 ürün eksik olarak yazılacak. Fark bugünkü stoğa yazılır; sayımdan sonra girip çıkan mal değişmez.", CountTexts.ApproveQuestion(1, 0, BinKind.Incoming));
+        Assert.Equal("Sayım onaylandı: 2 ürün fazla yazıldı.", CountTexts.Approved(approved, BinKind.Incoming));
+        Assert.Equal("Sayım iptal edildi; Gelenler açık.", CountTexts.Cancelled(BinKind.Incoming));
+        Assert.Equal("Gelenler boş", CountTexts.EmptyLabel(BinKind.Incoming));
+        Assert.Equal("Gelenler sayımda; mal girişi ve çıkışı kilitli.", OperationTexts.CountLockedHint(entryLocked: true, BinKind.Incoming));
+        Assert.Equal("Sayım sırasında Gelenler'e giren mal", CountTexts.EntriesSinceStartTitle(BinKind.Incoming));
+        Assert.Equal("SAY-000007 · Gelenler · Sayılıyor", CountTexts.Title(new CountListItem(
+            Guid.NewGuid(), "SAY-000007", Guid.NewGuid(), "MGZ", Guid.NewGuid(), BinAreas.IncomingCode, CountStatus.Counting, default, null, null, 0, false, null) { BinKind = BinKind.Incoming }));
+
+        foreach (var place in new[] { BinKind.Incoming, BinKind.Damaged })
+        {
+            string[] texts =
+            [
+                CountTexts.Sent("X", place), CountTexts.ClosedWithoutDifference(place), CountTexts.EmptyLabel(place), CountTexts.StampChanged(place), CountTexts.SubmitQuestion(0, place),
+                CountTexts.ApproveQuestion(0, 0, place), CountTexts.Approved(approved, place), CountTexts.CancelQuestion(place), CountTexts.Cancelled(place), CountTexts.SentBack(place),
+                .. Enum.GetValues<CountStatus>().Where(s => s != CountStatus.Counting).Select(s => CountTexts.ReadOnlyNote(s, place)),
+            ];
+            Assert.All(texts, text => Assert.DoesNotMatch(@"(?i)\braf|kilitli kalır", text));
+        }
+    }
+
+    [Theory]
+    [InlineData(CountStatus.PendingApproval, "Sayım bitti, onay bekliyor. Onaylanana kadar raf kilitli kalır.")]
+    [InlineData(CountStatus.Approved, "Sayım onaylandı; raf kilidi kalktı.")]
+    [InlineData(CountStatus.Cancelled, "Sayım iptal edildi; stok değişmedi, raf kilidi kalktı.")]
+    public void A_shelf_is_spoken_of_as_before(CountStatus status, string text)
+    {
+        Assert.Equal(text, CountTexts.ReadOnlyNote(status, BinKind.Shelf));
+        Assert.Equal("Sayım yeniden sayılmak üzere geri gönderildi; raf kilitli kalır.", CountTexts.SentBack(BinKind.Shelf));
+        Assert.Equal("Sayım iptal edildi; raf kilidi kalktı.", CountTexts.Cancelled(BinKind.Shelf));
+        Assert.Equal("Sayım iptal edilsin mi? Stok değişmez, raf kilidi kalkar; girilen satırlar kayıtta kalır.", CountTexts.CancelQuestion(BinKind.Shelf));
+        Assert.Equal("Fark yok; sayım tamamlandı, raf kilidi kalktı.", CountTexts.ClosedWithoutDifference());
+        Assert.Equal("Raf boş", CountTexts.EmptyLabel());
     }
 
     [Fact]

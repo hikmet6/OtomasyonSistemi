@@ -38,7 +38,7 @@ internal sealed partial class CountService
             .Select(t => new
             {
                 Task = t,
-                BinCode = db.Bins.Where(b => b.Id == t.BinId).Select(b => b.Code).First(),
+                Bin = db.Bins.Where(b => b.Id == t.BinId).Select(b => new { b.Code, b.Kind }).First(),
                 Count = db.CountSessions
                     .Where(c => c.BinId == t.BinId && (c.Status == CountStatus.Counting || c.Status == CountStatus.PendingApproval))
                     .Select(c => new { c.Id, c.Code, c.Status }).FirstOrDefault(),
@@ -55,14 +55,17 @@ internal sealed partial class CountService
             p.Task.BranchId,
             codes.GetValueOrDefault(p.Task.BranchId, string.Empty),
             p.Task.BinId,
-            p.BinCode,
+            p.Bin.Code,
             p.Task.CreatedAt,
             p.Task.CreatedBy is { } by && names.TryGetValue(by, out var name) ? name.FullName : null,
             marks[p.Task.Id].Count(),
             [.. marks[p.Task.Id].Distinct().Select(id => products.GetValueOrDefault(id)?.Designation ?? string.Empty)],
             p.Count?.Id,
             p.Count?.Code,
-            p.Count?.Status))]), null);
+            p.Count?.Status)
+        {
+            BinKind = p.Bin.Kind,
+        })]), null);
     }
 
     private IQueryable<CountTask> OpenTasks(List<Guid> visible, Guid? branchId)

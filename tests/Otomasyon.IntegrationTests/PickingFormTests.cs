@@ -412,6 +412,29 @@ public sealed class PickingFormTests
         Assert.Empty(shop.Sent);
     }
 
+    /// <summary>T2-10, K6: the panel offers it at Gelenler too, and not at another area.</summary>
+    [Theory]
+    [InlineData(BinKind.Incoming, true)]
+    [InlineData(BinKind.Damaged, false)]
+    public async Task The_panel_marks_a_line_at_Gelenler(BinKind place, bool offered)
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.Screen.ClickAsync("Topla", first: false);
+        var area = Listed with { Id = Guid.NewGuid(), Kind = place, Code = BinAreas.CodeOf(place) };
+        await shop.Screen.RunAsync(() => shop.Screen.Parts<BinPicker>().Single().ValueChanged.InvokeAsync(area));
+        Assert.Equal(offered ? 2 : 1, shop.Screen.Buttons("Bulunamadı").Count);
+        if (!offered)
+        {
+            return;
+        }
+
+        await shop.Screen.ClickAsync("Bulunamadı");
+
+        Assert.StartsWith("Gelenler'de 6205 bulunamadı mı?", Assert.Single(shop.Questions), StringComparison.Ordinal);
+        Assert.Equal((shop.Line.Id, area.Id), (Assert.Single(shop.Marks).LineId, shop.Marks[0].BinId));
+    }
+
     [Fact]
     public async Task A_mark_nobody_confirmed_is_not_sent()
     {

@@ -95,8 +95,8 @@ public static class PickingScreen
         };
     }
 
-    /// <summary>Whether "Bulunamadı" can be said of a stop (T2-05, K9): only a shelf is counted, not Gelenler.</summary>
-    public static bool MayMark(PickStop stop) => stop is { BinId: not null, BinCode: not null and not BinAreas.IncomingCode };
+    /// <summary>Whether "Bulunamadı" can be said of a stop (T2-05, K9): of a shelf, and of Gelenler since that is counted too (T2-10, K6).</summary>
+    public static bool MayMark(PickStop stop) => stop is { BinId: not null, BinCode: not null };
 
     /// <summary>The line's goods were said to be missing at this shelf, which still waits for its count.</summary>
     public static bool IsMarked(PickListLineInfo line, Guid binId) => line.Misses.Any(m => m.IsTaskOpen && m.BinId == binId);

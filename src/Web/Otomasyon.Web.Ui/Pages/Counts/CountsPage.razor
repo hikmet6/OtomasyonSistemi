@@ -35,8 +35,8 @@
                 {
                     <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Start" Wrap="Wrap.Wrap" Class="count-start">
                         <div class="count-start-bin">
-                            <BinPicker @bind-Value="startBin" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="shelves" Label="Sayılacak raf"
-                                       Placeholder="AA01 ya da raf etiketi" />
+                            <BinPicker @bind-Value="startBin" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="counted" Label="Sayılacak yer"
+                                       Placeholder="AA01, gelenler, hasarlı ya da etiket" />
                         </div>
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" Disabled="@(busy || startBin is null)" OnClick="StartAsync">Başla</MudButton>
                     </MudStack>
@@ -51,7 +51,7 @@
 
     @if (summary is { Stale: > 0 } stale)
     {
-        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@stale.Stale sayım 24 saatten uzun süredir açık; raf kilitli kalıyor. Bitirin ya da iptal edin.</MudAlert>
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@stale.Stale sayım 24 saatten uzun süredir açık; sayılan yer kilitli kalabilir. Bitirin ya da iptal edin.</MudAlert>
     }
 
     <FacetChips T="CountTab" Selected="tab" SelectedChanged="TabChangedAsync" Class="mb-2">
@@ -96,7 +96,7 @@
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Kod"><b>@context.Code</b></MudTd>
-            <MudTd DataLabel="Raf">@context.BinCode <span class="mud-text-secondary">@context.BranchCode</span></MudTd>
+            <MudTd DataLabel="Raf">@BinNames.Place(context.BinCode) <span class="mud-text-secondary">@context.BranchCode</span></MudTd>
             <MudTd DataLabel="Durum">
                 <CountStatusChip Status="context.Status" />
                 @if (context.IsStale)
@@ -132,7 +132,8 @@
 
     private const int PageSize = 50;
 
-    private static readonly BinKind[] shelves = [BinKind.Shelf];
+    /// <summary>What is counted: shelves, Gelenler and Hasarlı (T2-10, K1).</summary>
+    private static readonly BinKind[] counted = [BinKind.Shelf, BinKind.Incoming, BinKind.Damaged];
 
     private enum CountTab
     {
@@ -374,7 +375,7 @@
     {
         if (startBin is { } bin && Operable is { } here)
         {
-            await StartAtAsync(here.BranchId, bin.Id, bin.Code);
+            await StartAtAsync(here.BranchId, bin.Id, bin.Code, bin.Kind);
         }
     }
 
@@ -383,10 +384,10 @@
         Operable is { } here ? StartAtAsync(here.BranchId, shelf.BinId, shelf.Code) : Task.CompletedTask;
 
     /// <summary>"Sayıma başla" of a task (T2-05): at the shelf's own location, also while every location is shown.</summary>
-    private Task StartTaskAsync(CountTaskItem task) => StartAtAsync(task.BranchId, task.BinId, task.BinCode);
+    private Task StartTaskAsync(CountTaskItem task) => StartAtAsync(task.BranchId, task.BinId, task.BinCode, task.BinKind);
 
     /// <summary>The start question, then the counting screen.</summary>
-    private async Task StartAtAsync(Guid branch, Guid binId, string binCode)
+    private async Task StartAtAsync(Guid branch, Guid binId, string binCode, BinKind place = BinKind.Shelf)
     {
         if (busy)
         {
@@ -394,7 +395,7 @@
         }
 
         busy = true;
-        var (started, refused) = await starter.AskAndStartAsync(branch, binId, binCode);
+        var (started, refused) = await starter.AskAndStartAsync(branch, binId, binCode, place);
         busy = false;
         error = refused;
         if (started is not null && !disposed)

@@ -8,6 +8,7 @@ using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Live;
+using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Counts;
 using Otomasyon.Web.Ui.Search;
 
@@ -51,6 +52,40 @@ public sealed class CountTasksScreenTests
         Assert.Equal(office.Tasks[0].BinId, started.BinId);
         Assert.NotNull(started.IdempotencyKey);
         Assert.EndsWith($"/sayim/{office.Count}", office.Navigation.Uri, StringComparison.Ordinal);
+    }
+
+    /// <summary>T2-10, K1, K6: Gelenler waits among the shelves, by its name, and starts with its own question.</summary>
+    [Fact]
+    public async Task Gelenler_waits_with_the_shelves_and_is_asked_about_by_its_name()
+    {
+        await using var office = new Office { Tasks = [Waiting(Depo, BinAreas.IncomingCode) with { BinKind = BinKind.Incoming }] };
+        var html = await office.OpenAsync();
+        Assert.Contains("<b>Gelenler</b>", html, StringComparison.Ordinal);
+        Assert.Contains("aria-label=\"Gelenler sayımına başla\"", html, StringComparison.Ordinal);
+
+        await office.Screen.ClickAsync("Sayıma başla");
+
+        Assert.StartsWith("Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'den mal çıkamaz", Assert.Single(office.Questions), StringComparison.Ordinal);
+        Assert.Equal(office.Tasks[0].BinId, Assert.Single(office.Started).BinId);
+    }
+
+    /// <summary>T2-10, K1: the start box takes a shelf, Gelenler or Hasarlı, and the question is of the place chosen.</summary>
+    [Fact]
+    public async Task The_start_box_takes_the_areas_that_are_counted()
+    {
+        await using var office = new Office();
+        await office.OpenAsync();
+        await office.Screen.RunAsync(() => office.Screen.Parts<MudSelect<Guid?>>().First().ValueChanged.InvokeAsync(Depo));
+        await office.HtmlAsync();
+        var box = Assert.Single(office.Screen.Parts<BinPicker>());
+        Assert.Equal([BinKind.Shelf, BinKind.Incoming, BinKind.Damaged], box.Kinds);
+
+        var damaged = new BinInfo(Guid.NewGuid(), Depo, "DEPO", BinKind.Damaged, BinAreas.DamagedCode, null, true, true);
+        await office.Screen.RunAsync(() => box.ValueChanged.InvokeAsync(damaged));
+        await office.Screen.ClickAsync("Başla");
+
+        Assert.StartsWith("Hasarlı sayıma açılacak.", Assert.Single(office.Questions), StringComparison.Ordinal);
+        Assert.Equal(damaged.Id, Assert.Single(office.Started).BinId);
     }
 
     [Fact]

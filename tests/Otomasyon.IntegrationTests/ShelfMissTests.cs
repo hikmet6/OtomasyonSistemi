@@ -170,6 +170,49 @@ public sealed class ShelfMissTests(OtomasyonApiFactory factory) : IClassFixture<
         Assert.Equal(1, await world.InventoryAsync(db => db.ShelfMisses.CountAsync(m => m.LineId == line.Id, Ct)));
     }
 
+    /// <summary>
+    /// F-19 (T2-10, K6): Gelenler can be counted, so goods can be missing there too. Its task sends the pick elsewhere and
+    /// closes with the count's approval, unless the mark came after the count had finished looking.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Goods_not_found_in_Gelenler_ask_for_its_count(bool markedAgainAfterTheFinish)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = (await world.GreaseAsync()).Id;
+        await world.ReceiveIntoIncomingAsync(product, 5, date: new DateOnly(2026, 1, 5));
+        await world.ReceiveAsync(product, "AA01", 9, date: new DateOnly(2026, 2, 5));
+        var (list, second) = (await world.ListedAsync((product, 4)), await world.ListedAsync((product, 1)));
+        Assert.Equal(BinAreas.IncomingCode, list.Lines[0].SuggestedBinCode);
+        Assert.Equal(BinAreas.IncomingCode, second.Lines[0].SuggestedBinCode);
+
+        var marked = await world.Admin.MarkedMissingAsync(list.Header.Id, list.Lines[0], world.Incoming());
+
+        var miss = Assert.Single(marked.Lines[0].Misses);
+        Assert.Equal((BinAreas.IncomingCode, 4m, true), (miss.BinCode, miss.Missing, miss.IsTaskOpen));
+        var waiting = Assert.Single((await world.Admin.CountTasksAsync($"?branchId={world.Branch.Id}")).Items);
+        Assert.Equal((BinAreas.IncomingCode, BinKind.Incoming), (waiting.BinCode, waiting.BinKind));
+        Assert.Equal(["AA01"], marked.Lines[0].Current.Select(p => p.BinCode));
+        Assert.Equal(["AA01"], (await world.Admin.PickListAsync(second.Header.Id)).Lines[0].Current.Select(p => p.BinCode));
+
+        var count = (await world.Admin.StartedAsync(world.Incoming())).Header.Id;
+        await world.Admin.CountedAsync(count, CountTestData.Pile(product, 3));
+        await world.Admin.SubmittedAsync(count);
+        Assert.Null(Assert.Single(await TasksAsync(world)).ClosedAt);
+        if (markedAgainAfterTheFinish)
+        {
+            await world.Admin.MarkedMissingAsync(second.Header.Id, second.Lines[0], world.Incoming());
+        }
+
+        await world.Admin.ApprovedAsync(count, new ApproveCountRequest(
+            Key, (await world.Admin.ReviewAsync(count)).Stamp, (await world.Admin.ReasonAsync(StockReasonScope.CountDifference, "Sayım farkı")).Id));
+
+        var task = Assert.Single(await TasksAsync(world));
+        Assert.Equal(markedAgainAfterTheFinish ? (null, null) : ((CountTaskCloseKind?)CountTaskCloseKind.Counted, (Guid?)count), (task.CloseKind, task.CountId));
+        Assert.Equal(3m, await world.QuantityAsync(product, BinAreas.IncomingCode));
+    }
+
     [Fact]
     public async Task What_the_shelf_the_line_and_the_list_do_not_allow_is_refused()
     {
@@ -181,7 +224,8 @@ public sealed class ShelfMissTests(OtomasyonApiFactory factory) : IClassFixture<
         var (id, line) = (list.Header.Id, list.Lines[0]);
 
         var otherLocation = await RefusedAsync(world.Admin.MarkMissingAsync(id, line, elsewhere.Bin("BB01").Id));
-        var area = await RefusedAsync(world.Admin.MarkMissingAsync(id, line, world.Area(BinKind.Incoming).Id));
+        var area = await RefusedAsync(world.Admin.MarkMissingAsync(id, line, world.Area(BinKind.Damaged).Id));
+        var emptyArea = await RefusedAsync(world.Admin.MarkMissingAsync(id, line, world.Incoming()));
         var unknown = await RefusedAsync(world.Admin.MarkMissingAsync(id, line, Guid.NewGuid()));
         var otherLine = await RefusedAsync(world.Admin.MarkMissingAsync(id, line with { Id = Guid.NewGuid() }, world.Bin("AA01").Id));
         var otherBatch = await RefusedAsync(world.Admin.MarkMissingAsync(id, line with { BatchId = Guid.NewGuid() }, world.Bin("AA01").Id));
@@ -191,6 +235,9 @@ public sealed class ShelfMissTests(OtomasyonApiFactory factory) : IClassFixture<
 
         Assert.All([otherLocation, area, unknown, otherLine, otherBatch, noKey], r => Assert.Equal(HttpStatusCode.BadRequest, r.Status));
         Assert.All([empty, otherCondition], r => Assert.Equal((HttpStatusCode.Conflict, true), (r.Status, r.Title.Contains("Bu rafta sistemde bu ürün yok.", StringComparison.Ordinal))));
+
+        Assert.Contains("Bulunamadı yalnız bir raf ya da Gelenler için işaretlenir.", area.Title, StringComparison.Ordinal);
+        Assert.Equal((HttpStatusCode.Conflict, true), (emptyArea.Status, emptyArea.Title.Contains("Sistemde Gelenler'de bu ürün yok.", StringComparison.Ordinal)));
 
         await world.Admin.PickedAsync(id, new PickLineRequest(line.Id, world.Bin("AA01").Id, 4));
         var closed = await RefusedAsync(world.Admin.MarkMissingAsync(id, line, world.Bin("AA01").Id));

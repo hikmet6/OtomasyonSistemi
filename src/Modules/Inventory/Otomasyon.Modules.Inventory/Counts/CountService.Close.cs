@@ -44,18 +44,19 @@ internal sealed partial class CountService
                 : (new SubmitCountResult(now), null);
         }
 
+        var isArea = await IsAreaAsync(count.BinId, cancellationToken);
         var counted = await CountedAsync(db, id, cancellationToken);
         if (counted.Count == 0 && !request.ConfirmEmpty)
         {
             await transaction.RollbackAsync(cancellationToken);
-            return (null, OperationProblem.Invalid("confirmEmpty", CountRules.ConfirmEmptyMessage));
+            return (null, OperationProblem.Invalid("confirmEmpty", isArea ? CountRules.ConfirmEmptyAreaMessage : CountRules.ConfirmEmptyMessage));
         }
 
         var rows = CountDifference.Compute(await SystemAsync(db, count.BinId, cancellationToken), counted);
         var at = clock.GetUtcNow();
         if (rows.Any(r => r.Differs))
         {
-            if (await IsAreaAsync(count.BinId, cancellationToken))
+            if (isArea)
             {
                 await WriteResultsAsync(db, id, rows, cancellationToken);
                 await ReleaseAsync(db, count.BinId, id, cancellationToken);

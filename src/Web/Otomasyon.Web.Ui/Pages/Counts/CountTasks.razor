@@ -18,7 +18,7 @@
         <MudTh></MudTh>
     </HeaderContent>
     <RowTemplate>
-        <MudTd DataLabel="Raf"><div class="cell-value"><b>@context.BinCode</b> <span class="mud-text-secondary">@context.BranchCode</span></div></MudTd>
+        <MudTd DataLabel="Raf"><div class="cell-value"><b>@BinNames.Place(context.BinCode)</b> <span class="mud-text-secondary">@context.BranchCode</span></div></MudTd>
         <MudTd DataLabel="Bulunamayan ürünler"><div class="cell-value">@string.Join(", ", context.Products)</div></MudTd>
         <MudTd DataLabel="Kaç kez">@context.MissCount</MudTd>
         <MudTd DataLabel="Açan">@context.OpenedByName</MudTd>
@@ -35,7 +35,7 @@
                 }
                 else if (CanStart(context.BranchId))
                 {
-                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" Disabled="Disabled" aria-label="@($"{context.BinCode} rafının sayımına başla")" OnClick="() => OnStart.InvokeAsync(context)">Sayıma başla</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" Disabled="Disabled" aria-label="@(context.BinKind == BinKind.Shelf ? $"{context.BinCode} rafının sayımına başla" : $"{BinNames.Place(context.BinCode)} sayımına başla")" OnClick="() => OnStart.InvokeAsync(context)">Sayıma başla</MudButton>
                 }
             </div>
         </MudTd>

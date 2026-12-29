@@ -201,7 +201,8 @@ internal static class HeldShelves
 
     /// <summary>
     /// The place to put each row back: the one it came from; when that takes no goods Gelenler, with why. Goods picked nowhere here go
-    /// where the product lies now (the first of the pick order that takes goods), or to Gelenler.
+    /// where the product lies now (the first of the pick order that takes goods), or to Gelenler. A row led to Gelenler while that is
+    /// counted says so too (T2-10): it waits, or its user names another shelf.
     /// </summary>
     private static async Task<IReadOnlyList<HeldRow>> SuggestedAsync(
         InventoryDbContext db, IReadOnlyDictionary<Guid, Guid> branches, List<HeldRow> rows, CancellationToken cancellationToken)
@@ -223,11 +224,9 @@ internal static class HeldShelves
         {
             var branch = branches[r.DocumentId];
             var reason = r.Previous?.Reason;
-            return r with
-            {
-                Reason = reason,
-                Suggested = (reason is null ? r.Previous ?? lies.GetValueOrDefault((branch, r.ProductId)) : null) ?? incoming.GetValueOrDefault(branch),
-            };
+            var suggested = (reason is null ? r.Previous ?? lies.GetValueOrDefault((branch, r.ProductId)) : null) ?? incoming.GetValueOrDefault(branch);
+            string[] reasons = [.. new[] { reason, suggested?.Reason }.OfType<string>().Distinct()];
+            return r with { Reason = reasons.Length == 0 ? null : string.Join(", ", reasons), Suggested = suggested };
         })];
     }
 

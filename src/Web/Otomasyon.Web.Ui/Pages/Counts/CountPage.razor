@@ -26,7 +26,7 @@
 {
     var header = shown.Header;
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
-        <MudText Typo="Typo.h5">@header.Code · @header.BinCode</MudText>
+        <MudText Typo="Typo.h5">@header.Code · @BinNames.Place(header.BinCode)</MudText>
         <CountStatusChip Status="header.Status" />
         @if (header.IsStale)
         {
@@ -43,7 +43,7 @@
 
     @if (finished is { } result)
     {
-        <MudAlert Severity="Severity.Success" Class="mb-2">@(result.Status == CountStatus.PendingApproval ? CountTexts.Sent(header.BinCode) : CountTexts.ClosedWithoutDifference)</MudAlert>
+        <MudAlert Severity="Severity.Success" Class="mb-2">@(result.Status == CountStatus.PendingApproval ? CountTexts.Sent(header.BinCode, header.BinKind) : CountTexts.ClosedWithoutDifference(header.BinKind))</MudAlert>
         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-3">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="NextShelfAsync">Sonraki raf</MudButton>
             <MudButton Variant="Variant.Outlined" Class="op-action" Href="/sayim">Sayımlarıma dön</MudButton>
@@ -52,7 +52,7 @@
 
     @if (Reviewing)
     {
-        <CountReviewPanel @key="reviewTurn" CountId="Id" CanAct="@operable.Contains(header.BranchId)" OnChanged="ReviewedAsync" />
+        <CountReviewPanel @key="reviewTurn" CountId="Id" Place="header.BinKind" CanAct="@operable.Contains(header.BranchId)" OnChanged="ReviewedAsync" />
     }
     else if (Counting)
     {
@@ -89,7 +89,7 @@
     }
     else if (finished is null && !Reviewing)
     {
-        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@ReadOnlyNote(header.Status)</MudAlert>
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@CountTexts.ReadOnlyNote(header.Status, header.BinKind)</MudAlert>
     }
 
     @if (!Reviewing)
@@ -178,6 +178,9 @@
 
     /// <summary>The approval view: a waiting count and the right to approve it.</summary>
     private bool Reviewing => detail is { Header.Status: CountStatus.PendingApproval } && mayApprove;
+
+    /// <summary>What is counted: a shelf, Gelenler or Hasarlı.</summary>
+    private BinKind PlaceKind => detail?.Header.BinKind ?? BinKind.Shelf;
 
     private int reviewTurn;
 
@@ -273,14 +276,6 @@
             error = null;
         }
     }
-
-    private static string ReadOnlyNote(CountStatus status) => status switch
-    {
-        CountStatus.PendingApproval => "Sayım bitti, onay bekliyor. Onaylanana kadar raf kilitli kalır.",
-        CountStatus.Approved => "Sayım onaylandı; raf kilidi kalktı.",
-        CountStatus.Cancelled => "Sayım iptal edildi; stok değişmedi, raf kilidi kalktı.",
-        _ => "Bu sayımda satır giremezsiniz: sayma yetkiniz ya da bu lokasyonda işlem erişiminiz yok.",
-    };
 
     /// <summary>The approval view closed the count or sent it back: show it as it now stands.</summary>
     private async Task ReviewedAsync(CountDetail? changed)
@@ -412,7 +407,7 @@
         }
 
         var dialog = await Dialogs.ShowAsync<SubmitCountDialog>("Sayımı bitir",
-            new DialogParameters { ["CountId"] = Id, ["LineCount"] = sheet.StoredCount },
+            new DialogParameters { ["CountId"] = Id, ["LineCount"] = sheet.StoredCount, ["Place"] = PlaceKind },
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
         if (await dialog.Result is { Canceled: false, Data: SubmitCountResult result })
         {
@@ -429,7 +424,7 @@
             return;
         }
 
-        var answer = await Dialogs.ShowMessageBoxAsync("Sayımı iptal et", "Sayım iptal edilsin mi? Stok değişmez, raf kilidi kalkar; girilen satırlar kayıtta kalır.",
+        var answer = await Dialogs.ShowMessageBoxAsync("Sayımı iptal et", CountTexts.CancelQuestion(PlaceKind),
             yesText: "İptal et", cancelText: "Vazgeç");
         if (answer != true)
         {
@@ -443,7 +438,7 @@
         if (result.Value is { } value)
         {
             Show(value, turn);
-            Snackbar.Add("Sayım iptal edildi; raf kilidi kalktı.", Severity.Success);
+            Snackbar.Add(CountTexts.Cancelled(PlaceKind), Severity.Success);
         }
         else
         {
@@ -474,7 +469,7 @@
             return;
         }
 
-        var next = shelves.Value is { } list ? CountFlow.NextShelf(list.Items, shown.Header.BinCode) : null;
+        var next = shelves.Value is { } list ? CountFlow.NextShelf(list.Items, PlaceKind == BinKind.Shelf ? shown.Header.BinCode : null) : null;
         if (next is null)
         {
             busy = false;

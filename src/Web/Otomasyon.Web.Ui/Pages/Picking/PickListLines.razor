@@ -22,11 +22,11 @@
                 @if (Changed(context))
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@PickingTexts.SuggestionChanged</MudChip>
-                    <div class="mud-text-secondary">@(context.SuggestedCountPending ? PickingTexts.CountPending : $"Burada şimdi {SearchNames.Number(context.OnSuggested)} var").</div>
+                    <div class="mud-text-secondary">@(context.SuggestedCountPending ? PickingTexts.CountPending(context.SuggestedBinCode) : $"Burada şimdi {SearchNames.Number(context.OnSuggested)} var").</div>
                 }
                 else if (context is { SuggestedCountPending: true, Remaining: > 0 })
                 {
-                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@PickingTexts.CountPending</MudChip>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@PickingTexts.CountPending(context.SuggestedBinCode)</MudChip>
                 }
                 @foreach (var place in context.Current.Where(p => Changed(context) || p.BinId != context.SuggestedBinId))
                 {
@@ -56,7 +56,7 @@
                 @foreach (var miss in context.Misses)
                 {
                     <div>
-                        @PickingTexts.MarkName(miss.IsShort) · @miss.BinCode · @OperationTexts.Time(miss.At) · @miss.ByName
+                        @PickingTexts.MarkName(miss.IsShort) · @PickingTexts.PlaceName(miss.BinCode) · @OperationTexts.Time(miss.At) · @miss.ByName
                         @if (PickingTexts.MarkOutcome(miss) is { } outcome)
                         {
                             <div class="doc-code">@outcome</div>
@@ -82,7 +82,7 @@
                                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="pick-line-action" Disabled="Disabled" OnClick="() => OnPick.InvokeAsync(stop)">@(stop.BinCode is { } code && context.Current.Count > 0 ? $"{PickingTexts.PlaceName(code)} · Topla" : "Topla")</MudButton>
                                 @if (PickingScreen.MayMark(stop))
                                 {
-                                    <MudButton Variant="Variant.Text" Class="pick-line-action" Disabled="Disabled" aria-label="@($"{stop.BinCode} rafında bulunamadı")" OnClick="() => OnMissing.InvokeAsync(stop)">@PickingTexts.NotFound</MudButton>
+                                    <MudButton Variant="Variant.Text" Class="pick-line-action" Disabled="Disabled" aria-label="@($"{PickingTexts.At(stop.BinCode!)} bulunamadı")" OnClick="() => OnMissing.InvokeAsync(stop)">@PickingTexts.NotFound</MudButton>
                                 }
                             </div>
                         }

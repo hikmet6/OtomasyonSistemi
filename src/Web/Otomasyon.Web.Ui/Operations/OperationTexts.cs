@@ -179,9 +179,9 @@ public static partial class OperationTexts
     /// entries too only when the setting locks them (review 12, platform I2), as the bin itself says
     /// (<see cref="BinInfo.EntryLocked"/>, re-review 12 m-1).
     /// </summary>
-    public static string CountLockedHint(bool entryLocked) => entryLocked
-        ? "Bu raf sayımda; mal girişi ve çıkışı kilitli."
-        : "Bu raf sayımda; sayım bitene kadar mal çıkışı kilitli.";
+    public static string CountLockedHint(bool entryLocked, BinKind place = BinKind.Shelf) =>
+        (place == BinKind.Shelf ? "Bu raf" : Otomasyon.Web.Ui.Inventory.BinNames.KindOf(place))
+        + (entryLocked ? " sayımda; mal girişi ve çıkışı kilitli." : " sayımda; sayım bitene kadar mal çıkışı kilitli.");
 
     [GeneratedRegex(@"^lines\[(\d+)\]", RegexOptions.CultureInvariant)]
     private static partial Regex LinePattern();

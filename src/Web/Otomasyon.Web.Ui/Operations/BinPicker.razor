@@ -12,7 +12,7 @@
                   Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="100" UserAttributes="attributes"
                   Adornment="Adornment.End" AdornmentIcon="@(Value is null ? Icons.Material.Filled.Search : Icons.Material.Filled.Check)"
                   AdornmentColor="@(Value is null ? Color.Default : Color.Success)" OnAdornmentClick="() => ResolveAsync(text)" AdornmentAriaLabel="@($"{Label}: rafı ara")"
-                  Error="@(shown is not null)" ErrorText="@shown" HelperText="@(looking ? "Raf aranıyor…" : Value is { CountLocked: true } ? "(sayımda) " + OperationTexts.CountLockedHint(Value.EntryLocked) : HelperText)" Class="op-bin" />
+                  Error="@(shown is not null)" ErrorText="@shown" HelperText="@(looking ? "Raf aranıyor…" : Value is { CountLocked: true } ? "(sayımda) " + OperationTexts.CountLockedHint(Value.EntryLocked, Value.Kind) : HelperText)" Class="op-bin" />
     <ScanButton Title="@($"{Label} kamerayla okut")" Disabled="Disabled" OnRead="ResolveAsync" />
 </div>
 

@@ -217,6 +217,36 @@ public sealed class PutBackListTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal([(2m, "A-01", BinAreas.IncomingCode, counted ? "A-01 sayımda" : "A-01 pasif")], Assert.Single(await ListAsync(world)).Rows.Select(Of));
     }
 
+    /// <summary>F-20 (T2-10): Gelenler takes no goods while it is counted, and a row that has no other place says so.</summary>
+    [Fact]
+    public async Task While_Gelenler_is_counted_a_row_that_leads_there_says_so()
+    {
+        var world = await WorldAsync();
+        var fromShelf = await world.PickedOrderAsync(2, 3);
+        await world.CancelledAsync(fromShelf.Order);
+        var product = (await world.GreaseAsync()).Id;
+        await world.ReceiveIntoIncomingAsync(product, 4);
+        var order = (await world.OrderedAsync((product, 4))).Header.Id;
+        var list = await world.Admin.PickListOpenedAsync(order);
+        await world.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, world.Incoming(), 4));
+        await world.CancelledAsync(order);
+        await world.Admin.StartedAsync(world.Incoming());
+
+        async Task<Dictionary<Guid, (decimal, string?, string?, string?)>> RowsAsync() =>
+            (await ListAsync(world)).SelectMany(d => d.Rows).ToDictionary(r => r.ProductId, Of);
+        Assert.Equal((4m, BinAreas.IncomingCode, BinAreas.IncomingCode, "GELENLER sayımda"), (await RowsAsync())[product]);
+        Assert.Equal((2m, "A-01", "A-01", null), (await RowsAsync())[fromShelf.Product]);
+
+        await world.Admin.StartedAsync(world.Bin("A-01").Id);
+        Assert.Equal((2m, "A-01", BinAreas.IncomingCode, "A-01 sayımda, GELENLER sayımda"), (await RowsAsync())[fromShelf.Product]);
+
+        using var refused = await world.Admin.OrderActionAsync(order, "return",
+            new ReturnOrderRequest(Key, [new ReturnLine(product, 4, world.Incoming())]) { OnlyUnwanted = true });
+        Assert.False(refused.IsSuccessStatusCode);
+        Assert.Contains("Gelenler sayımda", System.Text.RegularExpressions.Regex.Unescape(await refused.Content.ReadAsStringAsync(Ct)), StringComparison.Ordinal);
+        Assert.Equal(4m, await world.InAreaAsync(order, BinKind.Outgoing));
+    }
+
     /// <summary>Goods that came from the depot were picked nowhere here: the place the product lies at now, else Gelenler.</summary>
     [Fact]
     public async Task Goods_from_another_location_go_where_the_product_lies()
@@ -226,6 +256,10 @@ public sealed class PutBackListTests(OtomasyonApiFactory factory) : IClassFixtur
         await route.CancelledAsync(order);
 
         Assert.Equal([(3m, null, BinAreas.IncomingCode, null)], Assert.Single(await ListAsync(route.Target)).Rows.Select(Of));
+
+        await route.Target.SetCountLockAsync(BinAreas.IncomingCode, Guid.NewGuid());
+        Assert.Equal([(3m, null, BinAreas.IncomingCode, "GELENLER sayımda")], Assert.Single(await ListAsync(route.Target)).Rows.Select(Of));
+        await route.Target.SetCountLockAsync(BinAreas.IncomingCode, null);
 
         await route.Target.ReceiveAsync(product, "B-01", 1);
         Assert.Equal([(3m, null, "B-01", null)], Assert.Single(await ListAsync(route.Target)).Rows.Select(Of));

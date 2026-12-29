@@ -44,7 +44,7 @@ public static class PickingTexts
     /// The suggested shelf waits for its count (T2-05, K8). Nothing is said of what the system has there: the worker has just
     /// seen otherwise, and the one who counts must not know it (B-1).
     /// </summary>
-    public const string CountPending = "Raf sayım bekliyor";
+    public static string CountPending(string? binCode) => $"{(IsIncoming(binCode) ? PlaceName(binCode) : "Raf")} sayım bekliyor";
 
     /// <summary>"Bulunamadı" (T2-05): the button, the mark, and the reason a list with one is closed with.</summary>
     public const string NotFound = "Bulunamadı";
@@ -64,26 +64,31 @@ public static class PickingTexts
         _ => binCode,
     };
 
+    private static bool IsIncoming(string? binCode) => binCode == BinAreas.IncomingCode;
+
+    /// <summary>"AA01 rafında", "Gelenler'de".</summary>
+    public static string At(string binCode) => IsIncoming(binCode) ? "Gelenler'de" : $"{binCode} rafında";
+
     /// <summary>What "Bulunamadı" asks before it is written.</summary>
     public static string NotFoundQuestion(string binCode, PickListLineInfo line) =>
-        $"{binCode} rafında {line.Designation} bulunamadı mı? Kalan {SearchNames.Number(line.Remaining)} {line.BaseUnitName}. Raf sayım listesine girer; stok değişmez.";
+        $"{At(binCode)} {line.Designation} bulunamadı mı? Kalan {SearchNames.Number(line.Remaining)} {line.BaseUnitName}. {(IsIncoming(binCode) ? "Gelenler" : "Raf")} sayım listesine girer; stok değişmez.";
 
     /// <summary>What "Bulunamadı" asks when the answer of the line's last one was lost: the very same mark goes again.</summary>
     public static string RepeatQuestion(string binCode, PickListLineInfo line) =>
-        $"{binCode} rafında {line.Designation} için gönderdiğiniz Bulunamadı yanıtsız kaldı. Aynı işaret yeniden gönderilsin mi?";
+        $"{At(binCode)} {line.Designation} için gönderdiğiniz Bulunamadı yanıtsız kaldı. Aynı işaret yeniden gönderilsin mi?";
 
-    public static string MarkDone(string binCode) => $"{binCode} rafı sayım listesinde.";
+    public static string MarkDone(string binCode) => $"{(IsIncoming(binCode) ? "Gelenler" : $"{binCode} rafı")} sayım listesinde.";
 
     /// <summary>A mark the server had, but that stands no more; <paramref name="closed"/> when its shelf's task closed.</summary>
     public static string MarkGone(string binCode, ShelfMissInfo? closed) =>
-        $"{binCode}: işaret {(closed is null ? "geri alınmış" : $"artık açık değil, {MarkOutcome(closed)}")}. Mal hâlâ yoksa yeniden işaretleyin.";
+        $"{PlaceName(binCode)}: işaret {(closed is null ? "geri alınmış" : $"artık açık değil, {MarkOutcome(closed)}")}. Mal hâlâ yoksa yeniden işaretleyin.";
 
     /// <summary>A quantity typed for the line and shelf that are said to be empty: found and not taken yet, or nothing at all.</summary>
     public static string TakeFirst(decimal quantity, string unit) =>
         $"Kutuda {SearchNames.Number(quantity)} {unit} yazılı. Aldıysanız önce Topla'ya basın; almadıysanız kutuyu temizleyin.";
 
     /// <summary>The panel stands at a shelf its line was marked at, by another device or before.</summary>
-    public const string MarkedHere = "Bu raf bu satır için Bulunamadı işaretli; sayım bekliyor.";
+    public static string MarkedHere(string binCode) => $"{(IsIncoming(binCode) ? "Gelenler" : "Bu raf")} bu satır için Bulunamadı işaretli; sayım bekliyor.";
 
     /// <summary>A mark as its line shows it: "Eksik" when some of the goods had been taken from the shelf.</summary>
     public static string MarkName(bool isShort) => ShelfMissTexts.Name(isShort);

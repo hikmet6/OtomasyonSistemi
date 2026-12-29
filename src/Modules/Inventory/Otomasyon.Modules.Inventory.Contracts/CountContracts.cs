@@ -196,7 +196,11 @@ public sealed record CountTaskItem(
     IReadOnlyList<string> Products,
     Guid? OpenCountId = null,
     string? OpenCountCode = null,
-    CountStatus? OpenCountStatus = null);
+    CountStatus? OpenCountStatus = null)
+{
+    /// <summary>A shelf, or Gelenler (T2-10, K6).</summary>
+    public BinKind BinKind { get; init; } = BinKind.Shelf;
+}
 
 public sealed record CountTaskList(int Total, IReadOnlyList<CountTaskItem> Items);
 
