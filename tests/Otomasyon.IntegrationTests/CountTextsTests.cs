@@ -59,7 +59,7 @@ public sealed class CountTextsTests
 
     [Theory]
     [InlineData(BinKind.Shelf, "Raftaki her ürünü sayıp ekleyin. Listede olmayan ürünler 0 sayılır.")]
-    [InlineData(BinKind.Incoming, "Gelenler'deki her ürünü sayıp ekleyin. Listede olmayan ürünler 0 sayılır. Kontrolü bitmemiş mal kabulün ve teslim alınmamış transferin malını saymayın.")]
+    [InlineData(BinKind.Incoming, "Gelenler'deki ürünleri sayıp ekleyin. Listede olmayan ürünler 0 sayılır. Yalnız raflanmayı bekleyen malı sayın; kontrolü bitmemiş, teslim alınmamış, karar bekleyen ya da siparişe ayrılmış malı saymayın.")]
     [InlineData(BinKind.Damaged, "Hasarlı'daki her şeyi sayın. Listede olmayan ürünler 0 sayılır.")]
     public void The_counter_is_told_what_to_count_and_nothing_of_what_waits_there(BinKind place, string text)
     {
@@ -131,10 +131,10 @@ public sealed class CountTextsTests
         var approved = new ApproveCountResult(Guid.NewGuid(), false, 0, 2);
         var last = new DateTimeOffset(2026, 11, 3, 22, 30, 0, TimeSpan.Zero);
         Assert.Equal(
-            "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'e mal giremez ve çıkamaz (mal kabul bitirme, transfer teslim alma, raflama). Önce raflayın, kalanı sayın. Kontrolü bitmemiş mal kabulün ve teslim alınmamış transferin malını saymayın. Son sayım: 04.11.2026.",
+            "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'e mal giremez ve çıkamaz (mal kabul bitirme, transfer teslim alma, raflama). Önce raflayın, kalanı sayın. Yalnız raflanmayı bekleyen malı sayın; kontrolü bitmemiş, teslim alınmamış, karar bekleyen ya da siparişe ayrılmış malı saymayın. Son sayım: 04.11.2026.",
             CountTexts.StartQuestion(BinAreas.IncomingCode, last, place: BinKind.Incoming));
         Assert.Equal(
-            "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'den mal çıkamaz (raflama, toplama). Önce raflayın, kalanı sayın. Kontrolü bitmemiş mal kabulün ve teslim alınmamış transferin malını saymayın. Son sayım: Hiç sayılmadı.",
+            "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'den mal çıkamaz (raflama, toplama). Önce raflayın, kalanı sayın. Yalnız raflanmayı bekleyen malı sayın; kontrolü bitmemiş, teslim alınmamış, karar bekleyen ya da siparişe ayrılmış malı saymayın. Son sayım: Hiç sayılmadı.",
             CountTexts.StartQuestion(BinAreas.IncomingCode, null, locksEntry: false, BinKind.Incoming));
         Assert.Equal(
             "Hasarlı sayıma açılacak. Sayım bitene kadar Hasarlı'ya mal giremez ve çıkamaz (mal kabul bitirme, Hasarlıya al, uyuşmazlık kararı, fire, rafa geri alma). Son sayım: Hiç sayılmadı.",
@@ -175,7 +175,7 @@ public sealed class CountTextsTests
             ($"{name} boş", CountTexts.EmptyLabel(place)),
             ($"Hiç satır yok. {name} boşsa işaretleyip gönderin; sistemde orada mal varsa tümü eksik sayılır.", CountTexts.SubmitQuestion(0, place)),
             ("4 satır gönderilecek. Listede olmayan ürünler 0 sayılır.", CountTexts.SubmitQuestion(4, place)),
-            ("Sayım siz bakarken değişti; ekran yenilendi. Farkları yeniden kontrol edin.", CountTexts.StampChanged(place)),
+            ("Sayım, belgedeki mal ya da hareketler siz bakarken değişti; ekran yenilendi. Yeniden kontrol edin.", CountTexts.StampChanged(place)),
             ("1 ürün eksik olarak yazılacak. Fark bugünkü stoğa yazılır; aynı mal sayımdan sonra işlendiyse iki kez düzeltilmiş olur. Emin değilseniz 'Yeniden say' deyin.", CountTexts.ApproveQuestion(1, 0, place)),
             ("Sayım onaylandı; fark yazılmadı.", CountTexts.Approved(new ApproveCountResult(null, false, 0, 0), place)),
             ($"Sayım yeniden sayılmak üzere geri gönderildi; {name} yeniden kilitlendi.", CountTexts.SentBack(place)),
@@ -206,10 +206,19 @@ public sealed class CountTextsTests
     [Fact]
     public void The_approver_reads_what_may_be_booked_twice()
     {
-        var goods = new CountUnbookedGoods(new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid()), "MK-000012", Guid.NewGuid(), "RLM-1", "6205", 10, "Adet");
-        Assert.Equal("Kontrolü bitmemiş: MK-000012, 6205 · RLM-1 · 10 Adet; sayılmış olabilir.", CountTexts.Unbooked(goods));
-        Assert.Equal("Teslim alınmamış: TR-000004, 6205 · RLM-1 · 10 Adet; sayılmış olabilir.",
-            CountTexts.Unbooked(goods with { Document = new DocumentRef(DocumentKind.Transfer, Guid.NewGuid()), DocumentCode = "TR-000004" }));
+        var goods = new CountDocumentGoods(
+            new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid()), "MK-000012", CountDocumentState.AwaitingControl, Guid.NewGuid(), "RLM-1", "6205", 10, "Adet");
+        Assert.Equal("Bu üründen belgede ya da yolda olan mal", CountTexts.InDocumentsTitle);
+        Assert.Equal("Sayılmış olabilir; emin değilseniz 'Yeniden say' deyin.", CountTexts.MaybeCounted);
+        Assert.Equal("Kontrolü bitmemiş mal kabul · 6205 · RLM-1 · 10 Adet", CountTexts.InDocument(goods));
+        Assert.Equal("Kontrolü bitmemiş mal kabul · 6205 · RLM-1 · miktarı girilmemiş", CountTexts.InDocument(goods with { Quantity = 0 }));
+        Assert.Equal(
+            [
+                "Kontrolü bitmemiş mal kabul", "Hasarlı'da, karar bekliyor", "Gidecekler'de", "Ayrılanlar'da", "Yolda, buraya geliyor; teslim alınmamış",
+                "Buradan gönderildi, karşıda teslim alınmamış", "Fazla geldi, gönderenin kararını bekliyor", "Buradan fazla gitmiş, kararı verilmemiş",
+                "Hazırlanıyor, araç çıkışı işaretlenmemiş", "Raflanacak, raflandığı işaretlenmemiş", "Gelenler'den toplanacak, toplandığı işaretlenmemiş",
+            ],
+            Enum.GetValues<CountDocumentState>().Select(s => CountTexts.InDocument(goods with { State = s }).Split(" · ")[0]));
 
         var moved = new CountMovedSince(Guid.NewGuid(), "RLM-1", "6205", MovementKind.GoodsReceipt, goods.Document, "MK-000012", true, 2.5m, "Adet", new DateTimeOffset(2026, 11, 3, 22, 30, 0, TimeSpan.Zero));
         Assert.Equal($"04.11.2026 01:30 · 6205 · RLM-1 · {MovementTexts.KindName(MovementKind.GoodsReceipt)} MK-000012 · giren 2,5 Adet", CountTexts.MovedSince(moved));

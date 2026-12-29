@@ -614,7 +614,17 @@ public sealed class CountAreaApproveTests(OtomasyonApiFactory factory) : IClassF
             {
                 if (i == 0)
                 {
-                    await world.Admin.ApprovedAsync(id, approval);
+                    // A sale before it makes the approver look again, which the panel does by itself.
+                    for (var current = approval; ; current = await ApprovalAsync(world, id))
+                    {
+                        using var response = await world.Admin.ApproveCountAsync(id, current);
+                        if (response.IsSuccessStatusCode)
+                        {
+                            break;
+                        }
+
+                        Assert.Equal((HttpStatusCode.Conflict, StampMessage), await CountTestData.RefusedAsync(response));
+                    }
                 }
                 else if (i % 2 == 0)
                 {

@@ -143,20 +143,27 @@ internal sealed partial class CountService
             return (review, null);
         }
 
-        // A product may be short in one condition and over in another: it is looked for on both sides.
-        var shortages = rows.Where(r => r.Difference < 0).DistinctBy(r => r.ProductId).ToDictionary(r => r.ProductId);
-        var surpluses = rows.Where(r => r.Difference > 0).DistinctBy(r => r.ProductId).ToDictionary(r => r.ProductId);
+        var around = await AroundAsync(count, differences, stamp, cancellationToken);
+        var named = rows.DistinctBy(r => r.ProductId).ToDictionary(r => r.ProductId);
         return (review with
         {
-            Unbooked = await UnbookedAsync(count.BranchId, surpluses, cancellationToken),
-            MovedSinceFinish = await MovedSinceFinishAsync(count, shortages, surpluses, cancellationToken),
+            Stamp = around.Stamp,
+            InDocuments = [.. around.InDocuments
+                .Select(g => (Goods: g, Row: named[g.ProductId]))
+                .OrderBy(g => g.Row.InternalCode, StringComparer.Ordinal).ThenBy(g => g.Goods.State).ThenBy(g => g.Goods.Code, StringComparer.Ordinal)
+                .Select(g => new CountDocumentGoods(
+                    g.Goods.Document, g.Goods.Code ?? string.Empty, g.Goods.State, g.Row.ProductId, g.Row.InternalCode, g.Row.Designation, g.Goods.Quantity, g.Row.BaseUnitName))],
+            MovedSinceFinish = [.. around.Moved
+                .Select(m => (Goods: m, Row: named[m.ProductId]))
+                .Select(m => new CountMovedSince(
+                    m.Row.ProductId, m.Row.InternalCode, m.Row.Designation, m.Goods.Kind, m.Goods.Document, m.Goods.Code, m.Goods.CameIn, m.Goods.Quantity, m.Row.BaseUnitName, m.Goods.At))],
         }, null);
     }
 
     /// <summary>
     /// Writes the difference (Counts.Approve): (1) a key that already wrote this approval answers with it; (2) the count
     /// waits for approval; (3) the reason of scope CountDifference, its note when it asks for one; (4) the stamp the approver
-    /// saw still matches the shelf and the count; (5) one CountAdjustment movement carrying the count (its own lock lets it
+    /// saw still matches the shelf and the count, and for an area what stood beside them (<see cref="AroundAsync"/>); (5) one CountAdjustment movement carrying the count (its own lock lets it
     /// through) whose in-transaction step closes the count, checks the shelf now holds what was counted, writes the results
     /// and lifts the lock. A refusal of the engine leaves the count waiting and locked. An area is open meanwhile, so its
     /// difference is the one kept at the finish and goes onto the stock of now (T2-10, K2); the step checks instead that it is
@@ -220,13 +227,16 @@ internal sealed partial class CountService
 
         var isArea = await IsAreaAsync(count.BinId, cancellationToken);
         var (system, counted, stamp) = await ComparedAsync(db, count, isArea, cancellationToken);
-        if (!string.Equals(stamp, request.Stamp, StringComparison.OrdinalIgnoreCase))
+        var rows = CountDifference.Compute(system, counted);
+        // An area's approver judged by the goods in documents and what moved since, too. Checked here only: what matters of it is
+        // looked at again inside the posting.
+        var seen = isArea ? (await AroundAsync(count, rows, stamp, cancellationToken)).Stamp : stamp;
+        if (!string.Equals(seen, request.Stamp, StringComparison.OrdinalIgnoreCase))
         {
             return await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken)
                 ?? (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessageOf(isArea), "stamp"));
         }
 
-        var rows = CountDifference.Compute(system, counted);
         if (await ConditionGoneAsync(rows, cancellationToken) is { } gone)
         {
             return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.ConditionGoneMessage(gone)));
@@ -271,7 +281,7 @@ internal sealed partial class CountService
             {
                 // The engine holds the area's row exclusively for its own count, so nothing passes the area while this looks.
                 var finish = await context.CountSessions.AsNoTracking().SingleAsync(c => c.Id == id, ct);
-                if (!string.Equals((await ComparedAsync(context, finish, isArea: true, ct)).Stamp, request.Stamp, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals((await ComparedAsync(context, finish, isArea: true, ct)).Stamp, stamp, StringComparison.OrdinalIgnoreCase))
                 {
                     return new PostingFailure(PostingFailureCode.Conflict, CountRules.StampMessageOf(isArea: true), Field: "stamp");
                 }
@@ -334,7 +344,7 @@ internal sealed partial class CountService
             }
 
             return (null, isArea && failure.Code == PostingFailureCode.InsufficientStock
-                ? await ShortOfGoodsAsync(id, request.Stamp, lines, cancellationToken)
+                ? await ShortOfGoodsAsync(id, stamp, lines, cancellationToken)
                 : StockOperations.FromFailure(failure));
         }
 

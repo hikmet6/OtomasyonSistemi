@@ -88,7 +88,7 @@ public sealed class CountAreaBookedLaterTests(OtomasyonApiFactory factory) : ICl
         var receipt = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(damaged, 4, 0, 4), ReceiptTestData.Line(sound, 6, 6, 0));
         var id = await FinishedAsync(world, world.Area(BinKind.Damaged).Id, CountTestData.Pile(damaged, 4), CountTestData.Pile(sound, 1));
 
-        Assert.Equal(2, (await world.Admin.ReviewAsync(id)).Unbooked.Count);
+        Assert.Equal(2, (await world.Admin.ReviewAsync(id)).InDocuments.Count);
         await world.Admin.ControlledAsync(receipt);
 
         Assert.Equal((HttpStatusCode.Conflict, BookedMessage(receipt.Code)), await RefusedAsync(world, id));
@@ -148,10 +148,13 @@ public sealed class CountAreaBookedLaterTests(OtomasyonApiFactory factory) : ICl
         }
 
         var id = await FinishedAsync(route.Target, piles: CountTestData.Pile(product, 5));
-        var unbooked = (await route.Target.Admin.ReviewAsync(id)).Unbooked;
+        var named = Assert.Single((await route.Target.Admin.ReviewAsync(id)).InDocuments);
+        var code = (await route.ReadAsync()).Header.Code;
+        Assert.Equal(
+            (new DocumentRef(DocumentKind.Transfer, route.Document.Id), code, leftBefore ? CountDocumentState.ComingHere : CountDocumentState.NotDispatched, product, 5m),
+            (named.Document, named.DocumentCode, named.State, named.ProductId, named.Quantity));
         if (!leftBefore)
         {
-            Assert.Empty(unbooked);
             await route.Source.Admin.DispatchedAsync(route.Document.Id);
         }
 
@@ -159,8 +162,6 @@ public sealed class CountAreaBookedLaterTests(OtomasyonApiFactory factory) : ICl
 
         if (leftBefore)
         {
-            var code = (await route.ReadAsync()).Header.Code;
-            Assert.Equal((new DocumentRef(DocumentKind.Transfer, route.Document.Id), code, product, 5m), (unbooked[0].Document, unbooked[0].DocumentCode, unbooked[0].ProductId, unbooked[0].Quantity));
             Assert.Equal((HttpStatusCode.Conflict, BookedMessage(code)), await RefusedAsync(route.Target, id));
             Assert.Equal(5m, await route.AtTargetAsync(product));
         }
@@ -186,12 +187,13 @@ public sealed class CountAreaBookedLaterTests(OtomasyonApiFactory factory) : ICl
 
     /// <summary>Before the control no refusal can help: the approver is told which goods may have been counted.</summary>
     [Fact]
-    public async Task The_review_names_the_open_receipts_that_hold_goods_counted_over()
+    public async Task The_review_names_the_open_receipts_that_hold_goods_of_a_differing_product()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
-        var (over, shortOf) = ((await world.BearingAsync()).Id, (await world.GreaseAsync()).Id);
+        var (over, shortOf, right) = ((await world.BearingAsync()).Id, (await world.GreaseAsync()).Id, (await world.GreaseAsync()).Id);
         await world.ReceiveIntoIncomingAsync(shortOf, 5);
-        var counted = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(over, 10, 7, 2), ReceiptTestData.Line(shortOf, 3));
+        await world.ReceiveIntoIncomingAsync(right, 5);
+        var counted = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(over, 10, 7, 2), ReceiptTestData.Line(shortOf, 3), ReceiptTestData.Line(right, 3));
         var uncounted = await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(over, 4, conditionId: world.Boxed), ReceiptTestData.Line(over, 1, conditionId: world.Open));
         await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(over, 6, 0, 0));
         await world.Admin.ControlledAsync(await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(over, 2, 2, 0)));
@@ -203,15 +205,20 @@ public sealed class CountAreaBookedLaterTests(OtomasyonApiFactory factory) : ICl
 
         var elsewhere = await StockWorld.CreateAsync(factory, world.Admin, true, "AA01");
         await elsewhere.Admin.ReceiptWithAsync(elsewhere, ReceiptTestData.Line(over, 9));
-        var id = await FinishedAsync(world, piles: [CountTestData.Pile(over, 11, world.Boxed), CountTestData.Pile(shortOf, 4)]);
+        var id = await FinishedAsync(world, piles: [CountTestData.Pile(over, 11, world.Boxed), CountTestData.Pile(shortOf, 4), CountTestData.Pile(right, 5)]);
 
         var review = await world.Admin.ReviewAsync(id);
 
+        (DocumentRef, string, Guid ProductId, decimal)[] named =
+            [
+                (new DocumentRef(DocumentKind.GoodsReceipt, counted.Id), counted.Code, over, 9m), (new DocumentRef(DocumentKind.GoodsReceipt, uncounted.Id), uncounted.Code, over, 5m),
+                (new DocumentRef(DocumentKind.GoodsReceipt, counted.Id), counted.Code, shortOf, 3m),
+            ];
         Assert.Equal(
-            [(new DocumentRef(DocumentKind.GoodsReceipt, counted.Id), counted.Code, over, 9m), (new DocumentRef(DocumentKind.GoodsReceipt, uncounted.Id), uncounted.Code, over, 5m)],
-            review.Unbooked.Select(u => (u.Document, u.DocumentCode, u.ProductId, u.Quantity)));
+            named.OrderBy(n => review.Rows.First(r => r.ProductId == n.ProductId).InternalCode, StringComparer.Ordinal),
+            review.InDocuments.Select(g => (g.Document, g.DocumentCode, g.ProductId, g.Quantity)));
         var row = review.Rows.First(r => r.ProductId == over);
-        Assert.Equal((row.InternalCode, row.Designation, row.BaseUnitName), (review.Unbooked[0].InternalCode, review.Unbooked[0].Designation, review.Unbooked[0].BaseUnitName));
+        Assert.Equal((row.InternalCode, row.Designation, row.BaseUnitName), review.InDocuments.Where(g => g.ProductId == over).Select(g => (g.InternalCode, g.Designation, g.BaseUnitName)).Distinct().Single());
     }
 
     /// <summary>
@@ -305,7 +312,7 @@ public sealed class CountAreaBookedLaterTests(OtomasyonApiFactory factory) : ICl
 
         var review = await world.Admin.ReviewAsync(id);
 
-        Assert.Empty(review.Unbooked);
+        Assert.Empty(review.InDocuments);
         Assert.Empty(review.MovedSinceFinish);
     }
 

@@ -22,7 +22,7 @@ public sealed class CountAreaScreenTests
     private static readonly Guid Depo = Guid.NewGuid();
 
     [Theory]
-    [InlineData(BinKind.Incoming, "Gelenler", "Gelenler'deki her ürünü sayıp ekleyin.")]
+    [InlineData(BinKind.Incoming, "Gelenler", "Gelenler'deki ürünleri sayıp ekleyin.")]
     [InlineData(BinKind.Damaged, "Hasarlı", "Hasarlı'daki her şeyi sayın.")]
     public async Task The_counter_is_told_what_to_count_and_that_the_area_opened(BinKind place, string name, string asked)
     {
@@ -30,7 +30,7 @@ public sealed class CountAreaScreenTests
         var counting = await office.OpenAsync();
         Assert.Contains($"SAY-000013 · {name}", counting, StringComparison.Ordinal);
         Assert.Contains(asked, counting, StringComparison.Ordinal);
-        Assert.Equal(place == BinKind.Incoming, counting.Contains(CountTexts.NotYetBooked, StringComparison.Ordinal));
+        Assert.Equal(place == BinKind.Incoming, counting.Contains(CountTexts.OnlyToShelve, StringComparison.Ordinal));
         Assert.DoesNotContain("Karar bekliyor", counting, StringComparison.Ordinal);
 
         await office.Screen.ClickAsync("Sayımı bitir (0)");
@@ -99,12 +99,33 @@ public sealed class CountAreaScreenTests
         await using var office = new Office(BinKind.Incoming, CountStatus.PendingApproval, InventoryPermissions.CountsApprove);
         Assert.DoesNotContain(CountTexts.MaybeBookedAlready, await office.OpenAsync(), StringComparison.Ordinal);
 
-        office.Unbooked = [new(new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid()), "MK-000012", Guid.NewGuid(), "RLM-1", "6205", 10, "Adet")];
+        var receipt = new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid());
+        office.InDocuments = [new(receipt, "MK-000012", CountDocumentState.AwaitingControl, Guid.NewGuid(), "RLM-1", "6205", 10, "Adet")];
         office.Moved = [new(Guid.NewGuid(), "RLM-1", "6205", MovementKind.Move, new DocumentRef(DocumentKind.PutawayList, Guid.NewGuid()), "RL-000003", false, 2, "Adet", new DateTimeOffset(2026, 11, 3, 22, 30, 0, TimeSpan.Zero))];
         var html = await office.OpenAsync();
 
-        Assert.All([CountTexts.Unbooked(office.Unbooked[0]), CountTexts.MovedSince(office.Moved[0]), CountTexts.MovedSinceTitle(BinKind.Incoming), CountTexts.MaybeBookedAlready],
+        Assert.All([CountTexts.InDocumentsTitle, CountTexts.InDocument(office.InDocuments[0]), CountTexts.MaybeCounted, CountTexts.MovedSince(office.Moved[0]), CountTexts.MovedSinceTitle(BinKind.Incoming), CountTexts.MaybeBookedAlready],
             text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.Contains("MK-000012", html, StringComparison.Ordinal);
+        Assert.DoesNotContain($"/mal-kabul/{receipt.Id}", html, StringComparison.Ordinal);
+
+        await using var reader = new Office(BinKind.Incoming, CountStatus.PendingApproval, InventoryPermissions.CountsApprove, InventoryPermissions.ReceivingView) { InDocuments = office.InDocuments };
+        Assert.Contains($"/mal-kabul/{receipt.Id}", await reader.OpenAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A receipt opened while the approver looked: the approval is refused and the panel shows it by itself.</summary>
+    [Fact]
+    public async Task An_approval_on_an_old_picture_shows_the_present_one()
+    {
+        await using var office = new Office(BinKind.Incoming, CountStatus.PendingApproval, InventoryPermissions.CountsApprove) { IsBehind = true };
+        await office.OpenAsync();
+        office.InDocuments = [new(new DocumentRef(DocumentKind.GoodsReceipt, Guid.NewGuid()), "MK-000012", CountDocumentState.AwaitingControl, Guid.NewGuid(), "RLM-1", "6205", 10, "Adet")];
+
+        await office.Screen.ClickAsync("Onayla ve düzelt");
+
+        var html = await office.HtmlAsync();
+        Assert.All([CountTexts.StampChanged(BinKind.Incoming), "MK-000012", CountTexts.InDocument(office.InDocuments[0])], text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.Equal(2, office.Reviews.Count);
     }
 
     [Theory]
@@ -178,10 +199,10 @@ public sealed class CountAreaScreenTests
         private readonly FakeLiveTransport live = new();
         private Microsoft.AspNetCore.Components.Web.HtmlRendering.HtmlRootComponent root;
 
-        public Office(BinKind place, CountStatus status, string permission)
+        public Office(BinKind place, CountStatus status, params string[] permissions)
         {
             (this.place, this.status) = (place, status);
-            Screen = ComponentRenderer.CreateFor([InventoryPermissions.CountsView, permission], services =>
+            Screen = ComponentRenderer.CreateFor([InventoryPermissions.CountsView, .. permissions], services =>
             {
                 services.AddSingleton<ILiveTransport>(live);
                 services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
@@ -198,6 +219,8 @@ public sealed class CountAreaScreenTests
                     nameof(ICountsClient.CancelAsync) => ApiResult<CountDetail>.Failed(["Bağlantı yok."]),
                     nameof(ICountsClient.GetDifferencesAsync) => ApiResult<CountDifferenceList>.Success(new(0, [])),
                     nameof(ICountsClient.GetMissingAsync) => ApiResult<MissingList>.Success(new(0, [])),
+                    nameof(ICountsClient.ApproveAsync) when IsBehind => ApiResult<ApproveCountResult>.Failed(
+                        new ApiResult { Errors = ["Sayım değişti."], Fields = new Dictionary<string, IReadOnlyList<string>> { ["stamp"] = ["Sayım değişti."] } }),
                     nameof(ICountsClient.ApproveAsync) => ApiResult<ApproveCountResult>.Success(new(Guid.NewGuid(), false, 1, 0)),
                     _ => throw new NotSupportedException(name),
                 })));
@@ -241,7 +264,10 @@ public sealed class CountAreaScreenTests
 
         public bool LocksEntry { get; init; } = true;
 
-        public IReadOnlyList<CountUnbookedGoods> Unbooked { get; set; } = [];
+        /// <summary>The server finds the approver's stamp out of date.</summary>
+        public bool IsBehind { get; init; }
+
+        public IReadOnlyList<CountDocumentGoods> InDocuments { get; set; } = [];
 
         public IReadOnlyList<CountMovedSince> Moved { get; set; } = [];
 
@@ -271,7 +297,7 @@ public sealed class CountAreaScreenTests
             return ApiResult<CountReview>.Success(new CountReview(
                 Detail.Header, [], [new CountReviewRow(product, "RLM-1", "6205", Guid.NewGuid(), "Kutulu", Guid.NewGuid(), "Adet", 7, 5, -2)], "stamp", [])
             {
-                Unbooked = Unbooked,
+                InDocuments = InDocuments,
                 MovedSinceFinish = Moved,
                 Held = place == BinKind.Damaged ? [new CountHeldGoods(Guid.NewGuid(), "MK-000012", product, "RLM-1", "6205", "Kutulu", 5, "Adet")] : [],
             });

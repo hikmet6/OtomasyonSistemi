@@ -21,15 +21,36 @@ internal static class CountReviewStamp
             text.Append('F').Append(at.UtcTicks.ToString(CultureInfo.InvariantCulture)).Append('\n');
         }
 
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())).AsSpan(0, 16));
+        return Hash(text);
     }
+
+    /// <summary>
+    /// The stamp of an area's review: it covers what the approver was shown beside the differences as well, the goods in documents
+    /// and what moved since the finish, in any order.
+    /// </summary>
+    public static string Covering(string stamp, IEnumerable<DocumentGoods> inDocuments, IEnumerable<MovedGoods> moved)
+    {
+        var text = new StringBuilder(stamp).Append('\n');
+        var lines = inDocuments.Select(g => $"D{(int)g.State},{(int)g.Document.Kind},{g.Document.Id:N},{g.ProductId:N},{Number(g.Quantity)}")
+            .Concat(moved.Select(m => $"M{m.MovementId:N},{m.ProductId:N},{(m.CameIn ? '+' : '-')}"));
+        foreach (var line in lines.Order(StringComparer.Ordinal))
+        {
+            text.Append(line).Append('\n');
+        }
+
+        return Hash(text);
+    }
+
+    private static string Hash(StringBuilder text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())).AsSpan(0, 16));
+
+    private static string Number(decimal quantity) => quantity.ToString("0.############################", CultureInfo.InvariantCulture);
 
     private static void Append(StringBuilder text, char side, Dictionary<(Guid ProductId, Guid ConditionId), decimal> totals)
     {
         foreach (var (key, quantity) in totals.Where(t => t.Value != 0).OrderBy(t => t.Key.ProductId).ThenBy(t => t.Key.ConditionId))
         {
             text.Append(side).Append(key.ProductId.ToString("N")).Append(',').Append(key.ConditionId.ToString("N")).Append(',')
-                .Append(quantity.ToString("0.############################", CultureInfo.InvariantCulture)).Append('\n');
+                .Append(Number(quantity)).Append('\n');
         }
     }
 }

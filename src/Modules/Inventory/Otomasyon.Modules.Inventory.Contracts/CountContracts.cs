@@ -135,10 +135,10 @@ public sealed record CountReview(
     public IReadOnlyList<CountHeldGoods> Held { get; init; } = [];
 
     /// <summary>
-    /// Goods that came to the location but are not in its stock yet, of the products an area's count found too many of (T2-10):
-    /// they may have been counted. Empty for a shelf.
+    /// Of every product an area's count found too many or too few of (T2-10): its goods that are in a document or on their way at
+    /// the location. They may have been counted, or hide a shortage; nothing in the book tells which. Empty for a shelf.
     /// </summary>
-    public IReadOnlyList<CountUnbookedGoods> Unbooked { get; init; } = [];
+    public IReadOnlyList<CountDocumentGoods> InDocuments { get; init; } = [];
 
     /// <summary>
     /// What moved through an area since its finish in the direction of a difference, the oldest first: goods that left of a
@@ -147,12 +147,50 @@ public sealed record CountReview(
     public IReadOnlyList<CountMovedSince> MovedSinceFinish { get; init; } = [];
 }
 
+/// <summary>Where goods stand that an area's count may have met without the book having them there free (T2-10).</summary>
+public enum CountDocumentState
+{
+    /// <summary>On a receipt whose control is not finished.</summary>
+    AwaitingControl = 1,
+
+    /// <summary>In Hasarlı until the receipt's discrepancy is settled.</summary>
+    HeldInDamaged = 2,
+
+    /// <summary>In Gidecekler for an order or a transfer.</summary>
+    InOutgoing = 3,
+
+    /// <summary>In Ayrılanlar for an order.</summary>
+    InReserved = 4,
+
+    /// <summary>On the way here, not taken over.</summary>
+    ComingHere = 5,
+
+    /// <summary>Sent from here, not taken over; some of it may have stayed behind.</summary>
+    SentFromHere = 6,
+
+    /// <summary>More came with a transfer than was sent, and the sender has not answered yet.</summary>
+    SurplusHere = 7,
+
+    /// <summary>The same, reported about a transfer this location sent.</summary>
+    SurplusFromHere = 8,
+
+    /// <summary>Picked at the sender for a transfer to here and not marked as sent. Only for a product counted over.</summary>
+    NotDispatched = 9,
+
+    /// <summary>The rest of an open putaway list. Only for a product counted short: it may stand on its shelf already.</summary>
+    NotShelved = 10,
+
+    /// <summary>The rest of an open pick list's line that takes from Gelenler; the document is the one it picks for. Only for a product counted short.</summary>
+    NotPicked = 11,
+}
+
 /// <summary>
-/// Goods of a receipt whose control is not finished, or of a transfer on the way to the location: what was counted of them, or
-/// what the document says when they were not. <see cref="Quantity"/> is in base units.
+/// Goods of one product in one document and one state, in base units. <see cref="Quantity"/> is zero for a receipt line of which
+/// nothing was entered yet.
 /// </summary>
-public sealed record CountUnbookedGoods(
-    DocumentRef Document, string DocumentCode, Guid ProductId, string InternalCode, string Designation, decimal Quantity, string BaseUnitName);
+public sealed record CountDocumentGoods(
+    DocumentRef Document, string DocumentCode, CountDocumentState State, Guid ProductId, string InternalCode, string Designation, decimal Quantity,
+    string BaseUnitName);
 
 /// <summary>Goods of one movement that left the area (<see cref="CameIn"/> false) or came into it; <see cref="DocumentCode"/> is null for a movement without a document.</summary>
 public sealed record CountMovedSince(

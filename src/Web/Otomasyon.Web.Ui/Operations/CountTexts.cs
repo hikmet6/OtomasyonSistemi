@@ -12,10 +12,10 @@ namespace Otomasyon.Web.Ui.Operations;
 public static class CountTexts
 {
     /// <summary>
-    /// Goods that stand in Gelenler and are booked into it later: counted, they would come into the stock twice (T2-10, review
-    /// E-C-1). Said to every counter, whatever waits there, so it tells nothing of the system.
+    /// What of the goods standing in Gelenler is counted: a document has or gets the rest, which would come into the stock twice
+    /// (T2-10, review E-C-1). Said to every counter, whatever waits there, so it tells nothing of the system. Three lines on a phone.
     /// </summary>
-    public const string NotYetBooked = "Kontrolü bitmemiş mal kabulün ve teslim alınmamış transferin malını saymayın.";
+    public const string OnlyToShelve = "Yalnız raflanmayı bekleyen malı sayın; kontrolü bitmemiş, teslim alınmamış, karar bekleyen ya da siparişe ayrılmış malı saymayın.";
 
     /// <summary>
     /// What the counter is asked to do. In Hasarlı everything counts, goods waiting for a decision too (T2-10, K5), which is not
@@ -23,10 +23,10 @@ public static class CountTexts
     /// </summary>
     public static string BlindBand(BinKind place) => place switch
     {
-        BinKind.Incoming => "Gelenler'deki her ürünü sayıp ekleyin.",
+        BinKind.Incoming => "Gelenler'deki ürünleri sayıp ekleyin.",
         BinKind.Damaged => "Hasarlı'daki her şeyi sayın.",
         _ => "Raftaki her ürünü sayıp ekleyin.",
-    } + " Listede olmayan ürünler 0 sayılır." + (place == BinKind.Incoming ? $" {NotYetBooked}" : string.Empty);
+    } + " Listede olmayan ürünler 0 sayılır." + (place == BinKind.Incoming ? $" {OnlyToShelve}" : string.Empty);
 
     /// <summary>"Sayımı bitir" while a product stands in the boxes that is no line yet (review of 10b).</summary>
     public const string NotAdded = "Yazdığınız ürün eklenmedi; önce Ekle'ye basın.";
@@ -40,8 +40,10 @@ public static class CountTexts
 
     public static string EmptyLabel(BinKind place = BinKind.Shelf) => $"{BinNames.KindOf(place)} boş";
 
-    public static string StampChanged(BinKind place = BinKind.Shelf) =>
-        (place == BinKind.Shelf ? "Rafın stoğu ya da sayım" : "Sayım") + " siz bakarken değişti; ekran yenilendi. Farkları yeniden kontrol edin.";
+    /// <summary>What an approver reads when the screen was behind; an area's shows the goods in documents and what moved since, too.</summary>
+    public static string StampChanged(BinKind place = BinKind.Shelf) => place == BinKind.Shelf
+        ? "Rafın stoğu ya da sayım siz bakarken değişti; ekran yenilendi. Farkları yeniden kontrol edin."
+        : "Sayım, belgedeki mal ya da hareketler siz bakarken değişti; ekran yenilendi. Yeniden kontrol edin.";
 
     /// <summary>The state as the chip writes it.</summary>
     public static string Status(CountStatus status) => status switch
@@ -71,8 +73,8 @@ public static class CountTexts
     /// </summary>
     public static string StartQuestion(string binCode, DateTimeOffset? lastCountedAt, bool locksEntry = true, BinKind place = BinKind.Shelf) => (place, locksEntry) switch
     {
-        (BinKind.Incoming, true) => "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'e mal giremez ve çıkamaz (mal kabul bitirme, transfer teslim alma, raflama). Önce raflayın, kalanı sayın. " + NotYetBooked,
-        (BinKind.Incoming, false) => "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'den mal çıkamaz (raflama, toplama). Önce raflayın, kalanı sayın. " + NotYetBooked,
+        (BinKind.Incoming, true) => "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'e mal giremez ve çıkamaz (mal kabul bitirme, transfer teslim alma, raflama). Önce raflayın, kalanı sayın. " + OnlyToShelve,
+        (BinKind.Incoming, false) => "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'den mal çıkamaz (raflama, toplama). Önce raflayın, kalanı sayın. " + OnlyToShelve,
         (BinKind.Damaged, true) => "Hasarlı sayıma açılacak. Sayım bitene kadar Hasarlı'ya mal giremez ve çıkamaz (mal kabul bitirme, Hasarlıya al, uyuşmazlık kararı, fire, rafa geri alma).",
         (BinKind.Damaged, false) => "Hasarlı sayıma açılacak. Sayım bitene kadar Hasarlı'dan mal çıkamaz (uyuşmazlık kararı, fire, rafa geri alma).",
         (_, true) => $"{binCode} rafı sayıma açılacak. Sayım bitip onaylanana kadar bu rafa mal giremez, raftan mal çıkamaz.",
@@ -166,9 +168,30 @@ public static class CountTexts
     public static string Held(CountHeldGoods held) =>
         $"Karar bekliyor: {held.ReceiptCode}, {held.Designation} · {held.InternalCode} · {held.ConditionName} · {SearchNames.Number(held.Quantity)} {held.BaseUnitName}";
 
-    /// <summary>Goods the book did not have when they may have been counted: "Kontrolü bitmemiş: MK-000012, 6205 · RLM-1 · 10 Adet; sayılmış olabilir."</summary>
-    public static string Unbooked(CountUnbookedGoods goods) =>
-        $"{(goods.Document.Kind == DocumentKind.Transfer ? "Teslim alınmamış" : "Kontrolü bitmemiş")}: {goods.DocumentCode}, {goods.Designation} · {goods.InternalCode} · {SearchNames.Number(goods.Quantity)} {goods.BaseUnitName}; sayılmış olabilir.";
+    public const string InDocumentsTitle = "Bu üründen belgede ya da yolda olan mal";
+
+    /// <summary>What goods in a document mean for the difference, over or short (review E-C-1): no rule can tell, the approver may know.</summary>
+    public const string MaybeCounted = "Sayılmış olabilir; emin değilseniz 'Yeniden say' deyin.";
+
+    /// <summary>Goods in a document, after its code: "Kontrolü bitmemiş mal kabul · 6205 · RLM-1 · 10 Adet".</summary>
+    public static string InDocument(CountDocumentGoods goods) =>
+        $"{StateOf(goods)} · {goods.Designation} · {goods.InternalCode} · {(goods.Quantity > 0 ? $"{SearchNames.Number(goods.Quantity)} {goods.BaseUnitName}" : "miktarı girilmemiş")}";
+
+    private static string StateOf(CountDocumentGoods goods) => goods.State switch
+    {
+        CountDocumentState.AwaitingControl => "Kontrolü bitmemiş mal kabul",
+        CountDocumentState.HeldInDamaged => "Hasarlı'da, karar bekliyor",
+        CountDocumentState.InOutgoing => "Gidecekler'de",
+        CountDocumentState.InReserved => "Ayrılanlar'da",
+        CountDocumentState.ComingHere => "Yolda, buraya geliyor; teslim alınmamış",
+        CountDocumentState.SentFromHere => "Buradan gönderildi, karşıda teslim alınmamış",
+        CountDocumentState.SurplusHere => "Fazla geldi, gönderenin kararını bekliyor",
+        CountDocumentState.SurplusFromHere => "Buradan fazla gitmiş, kararı verilmemiş",
+        CountDocumentState.NotDispatched => "Hazırlanıyor, araç çıkışı işaretlenmemiş",
+        CountDocumentState.NotShelved => "Raflanacak, raflandığı işaretlenmemiş",
+        CountDocumentState.NotPicked => "Gelenler'den toplanacak, toplandığı işaretlenmemiş",
+        _ => goods.State.ToString(),
+    };
 
     public static string MovedSinceTitle(BinKind place) => $"Sayım bittikten sonra {(place == BinKind.Damaged ? "Hasarlı'da" : "Gelenler'de")} bu ürünlerin hareketi";
 

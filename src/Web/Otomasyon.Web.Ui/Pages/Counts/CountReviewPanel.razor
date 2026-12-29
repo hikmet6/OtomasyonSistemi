@@ -44,14 +44,16 @@ else
         </MudAlert>
     }
 
-    @if (review.Unbooked.Count > 0)
+    @if (review.InDocuments.Count > 0)
     {
-        @* Goods counted over may be these, which the book gets later: nothing can refuse them before that (T2-10, review E-C-1). *@
+        @* The counter may have met these where the book does not have them free: only the approver can judge it (T2-10, review E-C-1). *@
         <MudAlert Severity="Severity.Warning" Class="mb-2">
-            @foreach (var goods in review.Unbooked)
+            <b>@CountTexts.InDocumentsTitle</b>
+            @foreach (var goods in review.InDocuments)
             {
-                <div>@CountTexts.Unbooked(goods)</div>
+                <div><DocumentCodeLink Code="@goods.DocumentCode" Document="goods.Document" /> · @CountTexts.InDocument(goods)</div>
             }
+            <div>@CountTexts.MaybeCounted</div>
         </MudAlert>
     }
 
