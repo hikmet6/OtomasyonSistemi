@@ -49,8 +49,8 @@ internal sealed record PostingDocumentHeader(Func<InventoryDbContext, Cancellati
 
     /// <summary>
     /// What the posting writes last, with the movement's id: after the movement, its order and every check that can refuse it.
-    /// A document with a number of a series belongs here, so a refusal uses up no number (T2-04, B-10). It only adds rows of
-    /// its own, and so takes no lock another posting waits for.
+    /// A document with a number of a series belongs here, so a refusal uses up no number (T2-04, B-10). It adds rows of its own;
+    /// the one row it may wait for is the distribution list of its order (T2-09), the last of the lock order (<c>AllocationStore</c>).
     /// </summary>
     public Func<InventoryDbContext, Guid, CancellationToken, Task>? FinishAsync { get; init; }
 

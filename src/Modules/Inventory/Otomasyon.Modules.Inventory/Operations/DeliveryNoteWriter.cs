@@ -1,3 +1,4 @@
+using Otomasyon.Modules.Inventory.Distribution;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -30,6 +31,13 @@ internal static class DeliveryNoteWriter
                 CreatedAt = clock.GetUtcNow(),
                 CreatedBy = userId,
             });
+
+            // The last lock of the posting (T2-09): the list the order is on closes with the delivery that settles it.
+            if (orderId is { } order)
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                await DistributionListCloser.CloseSettledAsync(db, order, userId, clock, cancellationToken);
+            }
         });
     }
 }

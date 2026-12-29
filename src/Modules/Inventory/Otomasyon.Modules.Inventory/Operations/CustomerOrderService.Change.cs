@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Distribution;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
@@ -166,7 +167,7 @@ internal sealed partial class CustomerOrderService
 
                 (work.Order.CancelledAt, work.Order.CancelledBy, work.Order.CancelReason) = (form.At, form.UserId, reason);
                 return null;
-            }, cancellationToken);
+            }, cancellationToken, after: ct => DistributionListCloser.CloseSettledAsync(db, id, form.UserId, clock, ct));
         }, cancellationToken);
     }
 
@@ -240,7 +241,8 @@ internal sealed partial class CustomerOrderService
     /// have to pick (T2-08, K7).
     /// </summary>
     private async Task<OperationProblem?> WriteAndCutAsync(
-        CustomerOrder order, OrderForm form, byte[] version, Func<OrderWork, OperationProblem?> change, CancellationToken cancellationToken)
+        CustomerOrder order, OrderForm form, byte[] version, Func<OrderWork, OperationProblem?> change, CancellationToken cancellationToken,
+        Func<CancellationToken, Task>? after = null)
     {
         var (transfers, rows) = await PreparingAsync(order.Id, cancellationToken);
         return await WriteAsync(
@@ -260,7 +262,7 @@ internal sealed partial class CustomerOrderService
                 await TransferService.CutAsync(db, work, transfers, form.UserId, form.At, ct);
                 return null;
             },
-            after: null, cancellationToken);
+            after, cancellationToken);
     }
 
     private static PostingFailure ToFailure(OperationProblem problem) => new(

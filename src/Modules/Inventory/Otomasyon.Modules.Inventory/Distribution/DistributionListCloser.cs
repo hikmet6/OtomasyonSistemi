@@ -18,6 +18,28 @@ internal static class DistributionListCloser
             .SingleOrDefaultAsync(cancellationToken);
 
     /// <summary>
+    /// After an order was delivered or cancelled, in the same transaction and with that already saved: closes the open list it is on
+    /// when nothing of any of its orders is to come any more. An order on no list costs one index read. The list is locked before it
+    /// is looked at, also when the order is not the last one: of two that settle the last two orders at the same moment the second
+    /// waits, then reads what the first committed, and closes. It refuses nothing, so what called it is never refused by it.
+    /// </summary>
+    public static async Task CloseSettledAsync(InventoryDbContext db, Guid orderId, Guid? userId, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var on = await db.DistributionListOrders.AsNoTracking().Where(o => o.OrderId == orderId && o.IsOpen)
+            .Select(o => (Guid?)o.ListId).SingleOrDefaultAsync(cancellationToken);
+        if (on is not { } listId || await LockAsync(db, listId, cancellationToken) is not { ClosedAt: null } list)
+        {
+            return;
+        }
+
+        var orders = await DistributionProgress.ReadAsync(db, [list], cancellationToken);
+        if (orders[list.Id].All(o => o.IsSettled))
+        {
+            await CloseAsync(db, list, orders[list.Id], userId, clock, cancellationToken);
+        }
+    }
+
+    /// <summary>
     /// Closes a list this transaction has locked and frees its orders for another one. The time is the server's, taken under the lock:
     /// a delivery that is still being written took its own before, and is the list's. A clock that was set back meanwhile must not
     /// leave out what the list shows (<paramref name="orders"/>, read under the lock), so it closes no earlier than that.
