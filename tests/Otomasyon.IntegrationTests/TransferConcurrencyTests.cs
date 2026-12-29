@@ -281,6 +281,13 @@ public sealed class TransferConcurrencyTests(OtomasyonApiFactory factory) : ICla
                 if (i % 2 == 0)
                 {
                     using var response = await route.Source.Admin.PickAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, route.Source.Bin("A-01").Id, 3));
+                    if (response.StatusCode == HttpStatusCode.BadRequest)
+                    {
+                        // The other picking on the list was written first: the form asks for more than its line has left.
+                        Assert.Equal(("lines[0].quantity", PickRules.OverMessage), await StockOperationTestData.FieldErrorAsync(response));
+                        return false;
+                    }
+
                     Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict, response.StatusCode.ToString());
                     return response.IsSuccessStatusCode;
                 }
