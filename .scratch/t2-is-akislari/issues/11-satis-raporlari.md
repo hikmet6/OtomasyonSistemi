@@ -42,3 +42,5 @@ Blocked by: 01, 04, 05, T1-15
 **2026-12-28 — 06'dan devir (ADR 0020).** Transfer hareketleri (20-23) satış değildir; "Transfer kaybı" (23) fire de değildir, ayrı sayılır. Teslim alma iki lokasyonludur (`ToBranchId`).
 
 **2026-12-29 — 08'den devir (ADR 0021).** Depodan getirilen malın satışı yine `Deliver`'dır ve siparişin lokasyonunda bir kez yazılır; bağlı transferin teslim alınması satış değildir. "Perakende" carisi 08b'de açıldı (ADR 0021 "Tezgah").
+
+**2026-12-29 — 09'dan devir (ADR 0022).** Dağıtım listesinden teslim de `Deliver` ve teslim fişidir; liste satış değildir ve silinebilir, raporlar ona bağlanmaz. İptal ve azaltma artık stok hareketi yazmaz; rafa dönüş, çalışan malı rafa koyunca `Unreserve` ile yazılır.

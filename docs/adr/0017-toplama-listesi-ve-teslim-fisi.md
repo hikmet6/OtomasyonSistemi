@@ -51,3 +51,9 @@ T2 issue 04: sipariş raf, parti ve muhafaza seçmez (ADR 0016); seçim toplarke
 - Sipariş, istediğinden başka lokasyondan gelecek olan (Bağlı) düşülmüş kadarını alabilir.
 - Bağlı malın toplanmasında belge adımı transferi, sonra siparişi, sonra listeyi kilitler.
 - İptal edilen siparişin, bağlı transferlerinin açık listeleri de aynı transaction'da kapanır.
+
+## T2-09 ile değişenler (ADR 0022)
+
+- **Gidecekler'den rafa dönüş** yine `Unreserve`'dür; artık iptal ya da azaltmanın kendisi yazmaz, çalışan rafa koyunca yazılır. Dönen malın muhafaza durumu değiştirilebilir, parti aynı kalır.
+- **Teslim,** raftan olsun belge alanından olsun, siparişin istediğiyle sınırlıdır.
+- **"Fiş yeni kilit getirmez"** artık dağıtım listesindeki sipariş için doğru değildir: teslim, kilit sırasının sonunda liste satırını alır ve listeyi kapatabilir. Açık listedeki siparişin fiş zamanı listenin açılışından sonraya yazılır.

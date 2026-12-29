@@ -88,3 +88,11 @@ Kabul edilen sonuçlar:
 - Commit'ten sonra istemcinin bağlantıyı kesmesi ne listeyi ne canlı sinyalleri durdurur.
 - **"Teslim al ve teslim et":** art arda iki belge (teslim alma, sonra cevaptaki `ForOrder`'ın teslimi), yeni uç yoktur. Siparişin daha önce hazır olan malı yalnız istenirse eklenir. Teslim reddedilirse mal Gidecekler'de bekler; yanıtı kaybolursa sayfa vermeden önce teslim fişlerine bakılmasını söyler. `Transfers.Receive`, `Transfers.View` ve teslim izni gerekir.
 - Kabul edilenler: penceredeki miktarlar yoldaki malla dolu gelir; açık pencere açıldığı andaki rakamları tutar, eskimişse sunucu reddeder.
+
+## T2-09 ile değişenler (ADR 0022)
+
+- **"Mağazaya geldikten sonra" iptal** malı rafa ya da Gelenler'e yazmaz: mal siparişin Gidecekler'inde "rafa geri alınacak" olarak bekler ve o ana kadar satılabilir değildir. Mağaza rafından toplanıp Gidecekler'de duran mal için de aynıdır.
+- **"Depoda toplandıktan sonra" iptal** değişmedi; depo malı artık "Rafa Geri Al" sayfasından da rafa koyar, iptalli siparişin transferi "Araç bekleyen" sayılmaz.
+- **Azaltma** mağazada toplanmış malı da yerinde bırakır; alt sınır yalnız teslim edilendir.
+- **Kilit sırasının sonuna** dağıtım listesi satırı eklendi (hareketten sonra).
+- 50008 `AddDistributionLists`'e verildi; sıradaki boş hata numarası 50009'dur.

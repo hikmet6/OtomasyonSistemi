@@ -105,10 +105,10 @@ Kontrolü bitmiş, raflanmayı bekleyen malın durduğu **Alan**.
 _Avoid_: bekleme alanı
 
 **Gidecekler** (Outgoing):
-**Lokasyon**'dan çıkmaya hazır, her biri bir **Müşteri Siparişi**'ne veya **Transfer**'e bağlı malın durduğu **Alan**. Mal buraya **Toplama** ya da **Depoya gönder** ile girer; **Bağlı transfer**'in malı hedefte **Teslim al** ile doğrudan siparişin Gidecekler'ine girer. Sipariş malı **Teslim** edilir, transfer malı **Araç çıktı** ile yola geçer, ikisi de rafa geri alınabilir. Aynı adlı ekran (`/gidecekler`) teslim bekleyen belgeleri ve transferleri listeler.
+**Lokasyon**'dan çıkmaya hazır, her biri bir **Müşteri Siparişi**'ne veya **Transfer**'e bağlı malın durduğu **Alan**. Mal buraya **Toplama** ya da **Depoya gönder** ile girer; **Bağlı transfer**'in malı hedefte **Teslim al** ile doğrudan siparişin Gidecekler'ine girer. Sipariş malı **Teslim** edilir, transfer malı **Araç çıktı** ile yola geçer, ikisi de rafa geri alınabilir. İptal ya da azaltma malı buradan çıkarmaz: artık istenmeyen kısım **Rafa geri alınacak** olarak bekler. Aynı adlı ekran (`/gidecekler`) teslim bekleyen belgeleri ve transferleri listeler; **Dağıtım listesi** buradan yapılır.
 
 **Ayrılanlar** (Reserved):
-**Müşteri Siparişi**'ne bağlı, müşteri için kenara konmuş malın durduğu **Alan** (**Ayırma**'lar ve ayırmadan dönüşen **Sipariş**'ler).
+**Müşteri Siparişi**'ne bağlı, müşteri için kenara konmuş malın durduğu **Alan** (**Ayırma**'lar ve ayırmadan dönüşen **Sipariş**'ler). İptal edilen ya da azaltılan **Sipariş**'in istenmeyen malı rafa konana kadar burada kalır (**Rafa geri alınacak**).
 
 **Hasarlı** (Damaged):
 Satılamayan malın, fire, iade ya da rafa dönüş kararı verilene kadar durduğu **Alan**. **Tutulan mal** da burada, mal kabulüne bağlı durur.
@@ -229,7 +229,7 @@ Bir **Ayırma**'nın son günü; varsayılan açılış gününden 7 gün sonrad
 _Avoid_: rezervasyon süresi, vade
 
 **Sipariş** (Order):
-İstenen miktarları satırlarında tutan **Müşteri Siparişi** (`CustomerOrderType.Order`): mal rafta kalır, eldeki kadarı **Tahsis** edilir, kalanı **Bekleyen** durur. İsteğe bağlı teslim tarihi vardır; geçince uyarılır. Mal **Toplama** ile **Gidecekler**'e alınıp oradan ya da tezgahta raftan doğrudan **Teslim** edilir.
+İstenen miktarları satırlarında tutan **Müşteri Siparişi** (`CustomerOrderType.Order`): mal rafta kalır, eldeki kadarı **Tahsis** edilir, kalanı **Bekleyen** durur. İsteğe bağlı teslim tarihi vardır; geçince uyarılır. Mal **Toplama** ile **Gidecekler**'e alınıp oradan ya da tezgahta raftan doğrudan **Teslim** edilir; istenenden fazlası hiçbir yoldan teslim edilmez. İptal ve miktar azaltma toplanmış malı taşımaz; iptal edilen sipariş, malı **Rafa geri alınacak** olarak rafa dönene kadar açık kalır. İptal edilmiş sipariş yeniden açılmaz.
 
 **Teslim** (Delivery):
 **Müşteri Siparişi**'ndeki malın müşteriye verilmesi; teslim edilen miktar satış olarak stoktan düşer. Kısmi olabilir; kalan belgeye bağlı durur. Teslim ederken fiyat girilmez, belgedeki fiyat yazılır. Her teslim bir **Teslim Fişi** alır.
@@ -240,6 +240,14 @@ _Avoid_: irsaliye, sevk fişi (o **Transfer** içindir)
 
 **Teslim alan** (Received by):
 Malı fiilen alan kişinin adı; isteğe bağlıdır ve yalnız **Teslim Fişi**'nde durur.
+
+**Rafa geri alınacak** (Put back, `PutBack`, `PutBackService`):
+**Ayrılanlar** ya da **Gidecekler**'de durup belgesinin artık istemediği mal: iptal edilen **Sipariş**'in malı, azaltılanın fazlası ve siparişi iptal edilmiş **Bağlı transfer**'in depoda toplanmış malı. Saklanmaz, hesaplanır. **Rafa Geri Al** ekranında (`/rafa-geri-al`) çalışan malı rafa koyup onaylayınca raf kaydı yazılır; o ana kadar satılabilir değildir. Sistem malın toplandığı rafı önerir; parti korunur, **Muhafaza Durumu** değiştirilebilir. Teslim edilemeyip siparişi süren mal buraya girmez.
+_Avoid_: iade (müşteriden dönen mal değildir), iptal listesi
+
+**Dağıtım listesi** (Distribution list, `DistributionList`):
+Bir aracın dağıtacağı **Sipariş**'lerin numaralı, yazdırılan listesi (`DL-000001`): tek **Lokasyon**, en çok 50 sipariş ve her birinin yazıldığı andaki malı; adres, telefon ve imza yeri basılır, fiyat basılmaz. Stok ve satış yazmaz, mal tutmaz; araç ve şoför kaydı değildir. Bir sipariş aynı anda tek açık listededir. Dönüşte "Seçilenleri teslim et" sipariş başına bir **Teslim** yazar. Sipariş başına durum (Teslim edildi, Kısmen teslim edildi, Teslim edilmedi, İptal edildi) **Teslim Fişi**'lerinden hesaplanır. Her siparişi bitince kendiliğinden ya da "Listeyi kapat" ile kapanır; kapalı liste değişmez ve sonradan silinebilir.
+_Avoid_: sevk fişi (o **Transfer** içindir), irsaliye
 
 **Satış Fiyatı Düzeltmesi** (Sale price correction):
 Yazılmış bir satışın ya da **Teslim**'in fiyatını sonradan yazan, yalnız eklenen kayıt; **Hareket** başına ürün için, temel birim fiyatıdır. Geçerli satış fiyatı son düzeltmedir. Boş fiyatı fiyat gören doldurur; yazılmış fiyatı `Inventory.Price.Change` (başlangıçta Şube Sorumlusu ve Yönetici) değiştirir.
@@ -343,7 +351,7 @@ Kullanıcının kutucuktaki yıldızla ana sayfaya sabitlediği ekran ya da rapo
 _Avoid_: yer imi, sık kullanılan
 
 **Bekleyen İşler** (Pending work):
-Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, toplanacak sipariş, teslim bekleyen mal, toplanacak, araç bekleyen ve gelecek **Transfer**, transfer farkı, açık ve onay bekleyen sayım, sayımı başlamamış **Sayım Görevi**, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
+Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, toplanacak sipariş, teslim bekleyen mal, toplanacak, araç bekleyen ve gelecek **Transfer**, transfer farkı, açık ve onay bekleyen sayım, sayımı başlamamış **Sayım Görevi**, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, rafa geri alınacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
 _Avoid_: görev listesi, bildirim
 
 **Canlı Güncelleme** (Live update):

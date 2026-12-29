@@ -68,3 +68,11 @@ Yukarıdaki metin T2-08 öncesini anlatır. Siparişe bağlı transferle şunlar
 - **E-9** ("iki rafa dönüş hangi sırayla geri alınırsa alınsın aynı sonucu verir") mal gelirken doğru değildir: sipariş 6, rafa dönüşler 2 ve 4, yolda 2 iken hangisi önce geri alınırsa o geçer, öbürü 409 alır.
 - **Görünürlük:** depo, bağlı transferin `MS-` numarasını görür; müşteriyi görmez.
 - Açık kalan "başka lokasyondan karşılama (08)" bağlı transferle yapıldı.
+
+## T2-09 ile değişenler (ADR 0022)
+
+- **İptal rafa dönüş yazmaz.** Belge alanlarındaki mal yerinde kalır, sipariş iptalli ve açık durur; son mal rafa dönünce kapanır. Miktar azaltma da mal taşımaz.
+- **İptal edilmiş sipariş yeniden açılmaz** (`Reopened` artık yazılmaz).
+- **Geri alma siparişin istediğini artırmaz;** E-1, E-9, E-10 ve P-24 geçersizdir. Fazla kalan mal rafa geri alınacaklardadır. İleri bir hareket istenen miktarı aşacaksa motor hata fırlatır. Başka lokasyondan mal gelirken rafa geri almanın geri alınmasındaki ret (ADR 0021) kalır.
+- **Belge alanından teslim de istenen miktarla sınırlıdır;** iptal edilmiş siparişten teslim edilmez.
+- **Kilit sırasının sonunda** dağıtım listesi satırı vardır.

@@ -22,3 +22,8 @@ Sahibin isteği (2026-12-29, S34 cevabında): "Sistemde çeşitli job'lar kurabi
 ## Kararlar
 
 ## Comments
+
+**2026-12-29 — 09'dan devir (ADR 0022).**
+- Bir dağıtım listesi SQL ile satırlarıyla birlikte silinebilir: `inventory.DistributionLists`'ten silinince `DistributionListOrders` ve `DistributionListItems` basamaklı gider. Listeye hiçbir tablo, görünüm ya da hareket bağlanmaz; sipariş, teslim fişi ve hareket değişmez, numara yeniden verilmez (`DistributionListTests.A_closed_list_deleted_in_the_database_takes_nothing_else_with_it_and_its_number_does_not_come_back`).
+- İş yalnız **kapalı** listeleri silmelidir (yaş `ClosedAt`'ten). Açık liste işle silinmez.
+- Liste varken `AddDistributionLists` geri alınmaz (50008).
