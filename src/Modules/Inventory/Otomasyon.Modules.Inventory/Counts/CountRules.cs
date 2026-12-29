@@ -43,6 +43,9 @@ internal static class CountRules
     /// <summary>An area's shortage can no longer be taken: the goods left after the finish (T2-10, K2).</summary>
     public const string GoneSinceMessage = "Sayımdan sonra buradan mal çıkmış; 'Yeniden say' ile geri gönderin.";
 
+    /// <summary>Hasarlı holds the shortage only in goods of a receipt, which its decision alone moves (T2-10, K5).</summary>
+    public const string HeldGoodsMessage = "Eksik, karar bekleyen maldan; önce uyuşmazlığı sonuçlandırın.";
+
     /// <summary>The mistake an area's count found may have been put right since; its difference would write it twice (T2-10, K2).</summary>
     public const string CorrectedSinceMessage =
         "Sayımdan sonra bu maldan bir kayıt düzeltilmiş; fark iki kez yazılmasın diye 'Yeniden say' ile geri gönderin.";

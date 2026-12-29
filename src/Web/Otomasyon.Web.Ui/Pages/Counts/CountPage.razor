@@ -56,7 +56,7 @@
     }
     else if (Counting)
     {
-        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@CountTexts.BlindBand</MudAlert>
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@CountTexts.BlindBand(header.BinKind)</MudAlert>
         @if (shown.ReturnNote is { Length: > 0 } returned)
         {
             <MudAlert Severity="Severity.Warning" Class="mb-2">@CountTexts.Returned(returned)</MudAlert>

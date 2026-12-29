@@ -57,6 +57,22 @@ public sealed class CountTextsTests
         Assert.Equal(suffix, CountTexts.Possessive(number));
     }
 
+    [Theory]
+    [InlineData(BinKind.Shelf, "Raftaki her ürünü sayıp ekleyin. Listede olmayan ürünler 0 sayılır.")]
+    [InlineData(BinKind.Incoming, "Gelenler'deki her ürünü sayıp ekleyin. Listede olmayan ürünler 0 sayılır.")]
+    [InlineData(BinKind.Damaged, "Hasarlı'daki her şeyi sayın. Listede olmayan ürünler 0 sayılır.")]
+    public void The_counter_is_told_what_to_count_and_nothing_of_what_waits_there(BinKind place, string text)
+    {
+        Assert.Equal(text, CountTexts.BlindBand(place));
+    }
+
+    [Fact]
+    public void The_approver_sees_what_waits_for_a_decision()
+    {
+        Assert.Equal("Karar bekliyor: MK-000012, 6204-2RS · RLM-000001 · Açık · 5 Adet",
+            CountTexts.Held(new CountHeldGoods(Guid.NewGuid(), "MK-000012", Guid.NewGuid(), "RLM-000001", "6204-2RS", "Açık", 5, "Adet")));
+    }
+
     [Fact]
     public void The_progress_line_counts_the_stocked_shelves()
     {

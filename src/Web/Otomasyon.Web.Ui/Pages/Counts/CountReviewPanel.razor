@@ -32,6 +32,17 @@ else
         </MudAlert>
     }
 
+    @if (review.Held.Count > 0)
+    {
+        @* Counted with the rest, but a shortage is written off the free goods only (T2-10, K5). *@
+        <MudAlert Severity="Severity.Info" Class="mb-2">
+            @foreach (var held in review.Held)
+            {
+                <div>@CountTexts.Held(held)</div>
+            }
+        </MudAlert>
+    }
+
     <MudText Typo="Typo.h6" Class="mt-2 mb-1">Farklar</MudText>
     <MudTable Items="review.Rows" Dense="true" Hover="false" T="CountReviewRow" Breakpoint="Breakpoint.Sm" Class="mb-2"
               RowClassFunc="@((r, _) => r.Difference == 0 ? "count-same" : string.Empty)">

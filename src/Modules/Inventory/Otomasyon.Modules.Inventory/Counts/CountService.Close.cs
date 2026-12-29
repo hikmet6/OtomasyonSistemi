@@ -131,7 +131,7 @@ internal sealed partial class CountService
             })
             .ToList();
         var entries = await EntriesSinceStartAsync(count, isArea ? count.SubmittedAt : null, cancellationToken);
-        return (new CountReview(detail.Header, detail.Lines, rows, stamp, entries), null);
+        return (new CountReview(detail.Header, detail.Lines, rows, stamp, entries) { Held = await HeldGoodsAsync(count.BinId, cancellationToken) }, null);
     }
 
     /// <summary>
@@ -309,7 +309,7 @@ internal sealed partial class CountService
             }
 
             return (null, isArea && failure.Code == PostingFailureCode.InsufficientStock
-                ? await ShortOfGoodsAsync(id, request.Stamp, cancellationToken)
+                ? await ShortOfGoodsAsync(id, request.Stamp, lines, cancellationToken)
                 : StockOperations.FromFailure(failure));
         }
 
@@ -527,22 +527,57 @@ internal sealed partial class CountService
                  || (m.Kind == MovementKind.Reversal && context.StockMovements.Any(o => o.Id == m.ReversesMovementId && o.CreatedAt < finishedAt)))
          select l.Id).AnyAsync(cancellationToken);
 
-    /// <summary>What an area's approval answers when it finds less than its shortage: another finish came meanwhile, or the goods left since this one.</summary>
-    private async Task<OperationProblem> ShortOfGoodsAsync(Guid id, string stamp, CancellationToken cancellationToken)
+    /// <summary>
+    /// What an area's approval answers when it finds less free goods than its shortage: another finish came meanwhile; or the
+    /// rest lies there still but waits for a decision (T2-10, K5); or the goods left since the finish.
+    /// </summary>
+    private async Task<OperationProblem> ShortOfGoodsAsync(Guid id, string stamp, IReadOnlyList<PostingLine> lines, CancellationToken cancellationToken)
     {
         var now = await db.CountSessions.AsNoTracking().SingleAsync(c => c.Id == id, cancellationToken);
-        return string.Equals((await ComparedAsync(db, now, isArea: true, cancellationToken)).Stamp, stamp, StringComparison.OrdinalIgnoreCase)
-            ? new OperationProblem(StatusCodes.Status409Conflict, CountRules.GoneSinceMessage)
-            : new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessageOf(isArea: true), "stamp");
+        if (!string.Equals((await ComparedAsync(db, now, isArea: true, cancellationToken)).Stamp, stamp, StringComparison.OrdinalIgnoreCase))
+        {
+            return new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessageOf(isArea: true), "stamp");
+        }
+
+        var there = CountDifference.Totals(await SystemAsync(db, now.BinId, cancellationToken));
+        return new OperationProblem(StatusCodes.Status409Conflict,
+            lines.All(l => l.From is not { ConditionId: { } condition } || there.GetValueOrDefault((l.ProductId, condition)) >= l.Quantity)
+                ? CountRules.HeldGoodsMessage
+                : CountRules.GoneSinceMessage);
+    }
+
+    /// <summary>The goods of receipts that wait in Hasarlı for a decision, by receipt, the oldest first (T2-10, K5); for the approver only.</summary>
+    private async Task<IReadOnlyList<CountHeldGoods>> HeldGoodsAsync(Guid binId, CancellationToken cancellationToken)
+    {
+        var held = await (
+            from q in db.StockQuants.AsNoTracking()
+            join r in db.GoodsReceipts on q.DocumentId equals r.Id
+            join c in db.StorageConditions on q.ConditionId equals c.Id
+            where q.BinId == binId && q.Quantity > 0 && q.BinKind == BinKind.Damaged && q.DocumentKind == DocumentKind.GoodsReceipt
+            group q.Quantity by new { r.Id, r.Code, q.ProductId, c.Name } into g
+            orderby g.Key.Code
+            select new { g.Key, Quantity = g.Sum() })
+            .ToListAsync(cancellationToken);
+        var products = await catalog.FindManyAsync([.. held.Select(h => h.Key.ProductId).Distinct()], cancellationToken);
+        var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
+        return [.. held.Select(h =>
+        {
+            var product = products.GetValueOrDefault(h.Key.ProductId);
+            return new CountHeldGoods(
+                h.Key.Id, h.Key.Code, h.Key.ProductId, product?.InternalCode ?? string.Empty, product?.Designation ?? string.Empty, h.Key.Name, h.Quantity,
+                units.GetValueOrDefault(product?.BaseUnitId ?? Guid.Empty, string.Empty));
+        })];
     }
 
     /// <summary>
-    /// What the shelf holds per key: its balances outside any document (a shelf holds none), over zero. Called with the
-    /// posting's context inside its transaction, it sees the balances the movement just changed.
+    /// What the shelf holds per key: its balances outside any document (a shelf holds none), over zero; in Hasarlı the goods that
+    /// wait for a decision too, which who counts cannot tell from the others (T2-10, K5). Called with the posting's context
+    /// inside its transaction, it sees the balances the movement just changed.
     /// </summary>
     private static async Task<List<CountKeyQuantity>> SystemAsync(InventoryDbContext context, Guid binId, CancellationToken cancellationToken) =>
         await context.StockQuants.AsNoTracking()
-            .Where(q => q.BinId == binId && q.Quantity > 0 && q.DocumentKind == DocumentKind.None)
+            .Where(q => q.BinId == binId && q.Quantity > 0
+                && (q.DocumentKind == DocumentKind.None || (q.BinKind == BinKind.Damaged && q.DocumentKind == DocumentKind.GoodsReceipt)))
             .GroupBy(q => new { q.ProductId, q.ConditionId })
             .Select(g => new CountKeyQuantity(g.Key.ProductId, g.Key.ConditionId, g.Sum(q => q.Quantity)))
             .ToListAsync(cancellationToken);

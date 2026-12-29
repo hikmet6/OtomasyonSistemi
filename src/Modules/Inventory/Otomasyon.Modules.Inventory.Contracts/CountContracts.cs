@@ -122,7 +122,15 @@ public sealed record CountReview(
     IReadOnlyList<CountLineInfo> Lines,
     IReadOnlyList<CountReviewRow> Rows,
     string Stamp,
-    IReadOnlyList<CountEntrySinceStart> EntriesSinceStart);
+    IReadOnlyList<CountEntrySinceStart> EntriesSinceStart)
+{
+    /// <summary>Goods of receipts that wait for a decision in Hasarlı (T2-10, K5): counted with the rest, but no shortage is written off them.</summary>
+    public IReadOnlyList<CountHeldGoods> Held { get; init; } = [];
+}
+
+/// <summary>Goods of one receipt lying in Hasarlı until its discrepancy is settled.</summary>
+public sealed record CountHeldGoods(
+    Guid ReceiptId, string ReceiptCode, Guid ProductId, string InternalCode, string Designation, string ConditionName, decimal Quantity, string BaseUnitName);
 
 /// <summary>Writes the difference: the stamp of the review shown, and the reason (scope CountDifference) with its note.</summary>
 public sealed record ApproveCountRequest(string? IdempotencyKey, string Stamp, Guid ReasonId, string? Note = null);

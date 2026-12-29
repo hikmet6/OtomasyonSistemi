@@ -7,7 +7,16 @@ namespace Otomasyon.Web.Ui.Operations;
 /// <summary>Turkish texts and small readings the count screens share (issue 12).</summary>
 public static class CountTexts
 {
-    public const string BlindBand = "Raftaki her ürünü sayıp ekleyin. Listede olmayan ürünler 0 sayılır.";
+    /// <summary>
+    /// What the counter is asked to do. In Hasarlı everything counts, goods waiting for a decision too (T2-10, K5), which is not
+    /// said: the count is blind.
+    /// </summary>
+    public static string BlindBand(BinKind place) => place switch
+    {
+        BinKind.Incoming => "Gelenler'deki her ürünü sayıp ekleyin.",
+        BinKind.Damaged => "Hasarlı'daki her şeyi sayın.",
+        _ => "Raftaki her ürünü sayıp ekleyin.",
+    } + " Listede olmayan ürünler 0 sayılır.";
 
     public const string StaleChip = "24 saatten uzun süredir açık";
 
@@ -90,6 +99,10 @@ public static class CountTexts
     /// <summary>One entry the approver sees (review 12, platform I2): "6204-2RS · RLM-000001 · 3 Adet · 04.11.2026 01:30".</summary>
     public static string EntrySinceStart(CountEntrySinceStart entry) =>
         $"{entry.Designation} · {entry.InternalCode} · {SearchNames.Number(entry.Quantity)} {entry.BaseUnitName} · {Moment(entry.At)}";
+
+    /// <summary>Goods in Hasarlı no shortage is written off, for the approver: "Karar bekliyor: MK-000012, 6204-2RS · RLM-000001 · Açık · 5 Adet".</summary>
+    public static string Held(CountHeldGoods held) =>
+        $"Karar bekliyor: {held.ReceiptCode}, {held.Designation} · {held.InternalCode} · {held.ConditionName} · {SearchNames.Number(held.Quantity)} {held.BaseUnitName}";
 
     private static string Sides(int shortages, int surpluses) => string.Join(", ", new[]
     {
