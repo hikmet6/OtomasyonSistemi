@@ -62,7 +62,7 @@
         }
         <FacetChip T="CountTab" Value="CountTab.Tasks">Sayım görevleri@(summary is { } s3 ? $" ({s3.OpenTasks})" : string.Empty)</FacetChip>
         <FacetChip T="CountTab" Value="CountTab.Uncounted">Sayılmamış raflar</FacetChip>
-        <FacetChip T="CountTab" Value="CountTab.Rounds">Tam sayım</FacetChip>
+        <FacetChip T="CountTab" Value="CountTab.Rounds">Tam sayım@(summary is { OpenRounds: > 0 } s4 ? $" ({s4.OpenRounds})" : string.Empty)</FacetChip>
         <FacetChip T="CountTab" Value="CountTab.Done">Geçmiş</FacetChip>
         <FacetChip T="CountTab" Value="CountTab.Cancelled">İptal edilenler</FacetChip>
     </FacetChips>

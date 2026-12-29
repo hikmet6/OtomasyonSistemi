@@ -18,6 +18,10 @@
 @if (error is not null)
 {
     <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    @if (detail is null)
+    {
+        <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Refresh" Disabled="busy" OnClick="RefreshAsync">Yenile</MudButton>
+    }
 }
 @if (refused is not null)
 {
@@ -53,11 +57,11 @@
     }
 
     <MudText Typo="Typo.h6">@CountRoundScreen.Progress(header)</MudText>
-    <MudProgressLinear Color="Color.Success" Value="@CountRoundScreen.Percent(header)" Class="mb-3" Rounded="true" Size="Size.Medium" />
+    <MudProgressLinear Color="Color.Success" Value="@CountRoundScreen.Percent(header)" aria-label="@CountRoundScreen.ProgressName" Class="mb-3" Rounded="true" Size="Size.Medium" />
 
-    @if (CanCount && CountRoundScreen.NextPlace(round.Places, null) is { } next)
+    @if (CanCount && CountRoundScreen.NextPlace(round.Places, After) is { } next)
     {
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mb-3" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="() => CountAsync(next)">@($"{CountRoundScreen.Next}: {BinNames.Place(next.BinCode)}")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mb-3" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="() => NextAsync(next)">@($"{CountRoundScreen.Next}: {BinNames.Place(next.BinCode)}")</MudButton>
     }
 
     <MudGrid Spacing="2" Class="count-start mb-1">
@@ -65,6 +69,12 @@
             <BinPicker IsFilter="true" Value="found" ValueChanged="Found" BranchId="header.BranchId" BranchCode="@header.BranchCode" Kinds="counted" AllowInactive="true"
                        Label="Yer ara" Placeholder="AA01, gelenler, hasarlı ya da etiket" Error="@(found is not null && Matching.Count == 0 ? CountRoundScreen.NotInIt : null)" />
         </MudItem>
+        @if (found is not null)
+        {
+            <MudItem xs="12" sm="6">
+                <MudButton Variant="Variant.Text" Class="touch-target" StartIcon="@Icons.Material.Filled.Clear" OnClick="() => FilterChanged(filter)">Aramayı temizle</MudButton>
+            </MudItem>
+        }
     </MudGrid>
 
     <FacetChips T="CountRoundFilter" Selected="filter" SelectedChanged="FilterChanged" Class="mb-2">
@@ -107,7 +117,7 @@
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <MudText>Bu süzgece uyan yer yok.</MudText>
+            <MudText>@(filter == CountRoundFilter.NotCounted && found is null ? CountRoundScreen.NoneLeft : "Bu süzgece uyan yer yok.")</MudText>
         </NoRecordsContent>
     </MudTable>
     @if (matching.Count > pages * PageSize)
@@ -171,12 +181,18 @@
     // The user's own count they began or came back from: the place it is of is where they are.
     private Guid? lastCount;
 
+    // The place "Sıradaki raf" offered and that was not begun ("Vazgeç"): it goes on after it.
+    private Guid? declined;
+
     // The address this page wrote or followed last: any other is followed, without another read.
     private string? written;
     private readonly LatestRead read = new();
     private LiveRefresher? live;
 
     private bool CanCount => detail is { Header.IsOpen: true, CanOperate: true } && mayPerform;
+
+    /// <summary>Where the user is: at the place they would not begin, else at that of their own last count, so that counters who began at different ends stay there.</summary>
+    private Guid? After => declined ?? (lastCount is { } count ? detail?.Places.FirstOrDefault(p => p.CountId == count)?.BinId : null);
 
     /// <summary>An ended one has only places counted and not counted.</summary>
     private CountRoundFilter[] Choices => detail is { Header.IsOpen: false }
@@ -191,7 +207,7 @@
     {
         starter = new CountStarter(Counts, Dialogs);
         // A place counted, sent, approved, sent back or cancelled, or the full count ended, on any device.
-        live = new LiveRefresher(Live, [LiveTopic.Counts], s => detail is { } shown && LiveMatch.Concerns(s, shown.Header.BranchId), () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Counts], s => detail is { } shown ? LiveMatch.Concerns(s, shown.Header.BranchId) : error is not null, () => InvokeAsync(ReloadSilentlyAsync));
         var user = (await AuthState).User;
         mayPerform = user.HasPermission(InventoryPermissions.CountsPerform);
         mayApprove = user.HasPermission(InventoryPermissions.CountsApprove);
@@ -207,7 +223,7 @@
         {
             // Blazor keeps this component for another full count: nothing of the one before stays.
             loaded = Id;
-            (detail, error, refused, found, pages) = (null, null, null, null, 1);
+            (detail, error, refused, found, pages, declined) = (null, null, null, null, 1, null);
             written = Given;
             await ReadAsync();
         }
@@ -288,6 +304,8 @@
         }
         else if (before.Header.IsOpen != value.Header.IsOpen)
         {
+            // Over, by whoever: what kept it from ending here is no news any more.
+            refused = null;
             FilterChanged(FirstFilter(value));
         }
     }
@@ -316,11 +334,30 @@
         return CanCount ? CountAsync(place) : Task.CompletedTask;
     }
 
-    private async Task CountAsync(CountRoundPlace place)
+    /// <summary>After a first read that failed.</summary>
+    private async Task RefreshAsync()
+    {
+        busy = true;
+        await ReadAsync();
+        busy = false;
+    }
+
+    /// <summary>"Sıradaki raf": after "Vazgeç" the one after it is offered.</summary>
+    private async Task NextAsync(CountRoundPlace place)
+    {
+        var asked = Id;
+        if (await CountAsync(place) && !Left(asked))
+        {
+            declined = place.BinId;
+        }
+    }
+
+    /// <summary>Asks and begins; true when the user would not.</summary>
+    private async Task<bool> CountAsync(CountRoundPlace place)
     {
         if (busy || detail is not { } shown)
         {
-            return;
+            return false;
         }
 
         busy = true;
@@ -330,7 +367,7 @@
         busy = false;
         if (Left(asked))
         {
-            return;
+            return false;
         }
 
         if (started is not null)
@@ -348,6 +385,8 @@
             Snackbar.Add(why, Severity.Warning);
             await ReadAsync(live: true);
         }
+
+        return started is null && why is null;
     }
 
     /// <summary>The question is about the places as they stand now, so they are read again before it.</summary>
@@ -404,6 +443,7 @@
         }
         else
         {
+            // Read again: after a lost answer it may be over, and then nothing is refused.
             refused = result.ErrorText;
             await ReadAsync(live: true);
         }

@@ -149,9 +149,12 @@ public sealed class CountTasksScreenTests
         await office.GoToAsync("/sayim?sekme=tam");
         Assert.Contains("Bitmiş tam sayım yok.", await office.HtmlAsync(), StringComparison.Ordinal);
         Assert.Contains("TS-000004", await office.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Contains("Tam sayım (1)", await office.HtmlAsync(), StringComparison.Ordinal);
 
         // Its chip writes that address; the page keeps its tabs to itself.
+        office.OpenRounds = 0;
         await office.GoToAsync("/sayim?sekme=acik");
+        Assert.DoesNotContain("Tam sayım (", await office.HtmlAsync(), StringComparison.Ordinal);
         var chips = office.Screen.Parts<IComponent>().Single(p => p.GetType().Name == "FacetChips`1");
         var chosen = chips.GetType().GetProperty("SelectedChanged")!.GetValue(chips)!;
         var rounds = Enum.Parse(chips.GetType().GetGenericArguments()[0], "Rounds");
@@ -189,7 +192,7 @@ public sealed class CountTasksScreenTests
                 services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<ICountsClient>((name, args) => Task.FromResult(name switch
                 {
-                    nameof(ICountsClient.GetSummaryAsync) => ApiResult<CountSummary>.Success(new(1, 0, 0, LocksEntry: false, OpenTasks: Tasks.Count, TasksToCount: Tasks.Count(t => t.OpenCountId is null))),
+                    nameof(ICountsClient.GetSummaryAsync) => ApiResult<CountSummary>.Success(new(1, 0, 0, LocksEntry: false, OpenTasks: Tasks.Count, TasksToCount: Tasks.Count(t => t.OpenCountId is null), OpenRounds: OpenRounds)),
                     nameof(ICountsClient.GetTasksAsync) => Page((CountTaskQuery)args[0]!),
                     nameof(ICountsClient.ListAsync) => ListFails ? ApiResult<CountList>.Failed(["Sayımlar okunamadı."]) : ApiResult<CountList>.Success(new(0, [])),
                     nameof(ICountsClient.StartAsync) => Start((StartCountRequest)args[0]!),
@@ -217,6 +220,8 @@ public sealed class CountTasksScreenTests
         public IReadOnlyList<CountTaskItem> Tasks { get; set; } = [];
 
         public bool TasksFail { get; set; }
+
+        public int OpenRounds { get; set; } = 1;
 
         public bool ListFails { get; init; }
 

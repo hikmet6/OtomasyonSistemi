@@ -207,9 +207,9 @@ public sealed record CountDifferenceList(int Total, IReadOnlyList<CountDifferenc
 /// The counts that need someone (issue 16's Bekleyen İşler): open, waiting for approval, open for too long.
 /// <see cref="LocksEntry"/> says whether a count also keeps goods from coming into its shelf (a setting).
 /// <see cref="OpenTasks"/> are the shelves with a count task (T2-05); <see cref="TasksToCount"/> leaves out those that are
-/// being counted, which <see cref="Open"/> has already.
+/// being counted, which <see cref="Open"/> has already. <see cref="OpenRounds"/> are the full counts that go on (T2-10).
 /// </summary>
-public sealed record CountSummary(int Open, int PendingApproval, int Stale, bool LocksEntry = true, int OpenTasks = 0, int TasksToCount = 0);
+public sealed record CountSummary(int Open, int PendingApproval, int Stale, bool LocksEntry = true, int OpenTasks = 0, int TasksToCount = 0, int OpenRounds = 0);
 
 /// <summary>
 /// An open count task (Sayım görevi, T2-05): a shelf where goods were not found while picking. <see cref="Products"/> are

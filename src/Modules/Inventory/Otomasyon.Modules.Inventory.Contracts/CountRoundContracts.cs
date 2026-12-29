@@ -97,8 +97,8 @@ public static class CountRoundTexts
     /// <summary>What the place is: "Raf", or the area's name.</summary>
     public static string Kind(BinKind kind) => kind == BinKind.Shelf ? "Raf" : MovementTexts.AreaName(kind);
 
-    /// <summary>Why a full count cannot end: a count of the location is open.</summary>
-    public static string OpenCounts(int count) => $"{count} sayım açık ya da onay bekliyor.";
+    /// <summary>Why a full count cannot end: a count of the location is open. Its page shows them under the filters named.</summary>
+    public static string OpenCounts(int count) => $"{count} sayım açık ya da onay bekliyor. {State(CountRoundPlaceState.Counting)} ve {State(CountRoundPlaceState.Pending)} süzgeçlerine bakın.";
 
     /// <summary>What ending it asks when places were not counted.</summary>
     public static string Uncounted(int count) => $"{count} yer sayılmadı; stokları olduğu gibi kalır. Bitirmek için onaylayın.";

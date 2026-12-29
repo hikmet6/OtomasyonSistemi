@@ -235,7 +235,7 @@ public sealed class CountRoundScreenTests
 
         Assert.Empty(office.Questions);
         Assert.Empty(office.Closed);
-        Assert.Contains("3 sayım açık ya da onay bekliyor.", await office.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Contains("3 sayım açık ya da onay bekliyor. Sayılıyor ve Onay bekliyor süzgeçlerine bakın.", await office.HtmlAsync(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -278,6 +278,125 @@ public sealed class CountRoundScreenTests
         var html = await office.HtmlAsync();
         Assert.Contains("Sayılmayan yerler (2)", html, StringComparison.Ordinal);
         Assert.DoesNotContain(CountRoundTexts.Uncounted(2), html, StringComparison.Ordinal);
+    }
+
+    /// <summary>The answer to the end was lost: read again it is over, so nothing went wrong.</summary>
+    [Fact]
+    public async Task Ended_with_a_lost_answer_it_says_no_error()
+    {
+        await using var office = new Office(Approver) { Places = [At("AA01", CountRoundPlaceState.Counted)], CloseRefused = "Sunucuya ulaşılamadı.", CloseLost = true };
+        await office.OpenAsync();
+
+        await office.Screen.ClickAsync(CountRoundScreen.Close);
+
+        var html = await office.HtmlAsync();
+        Assert.Contains("Bitti", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Sunucuya ulaşılamadı.", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>A live read sent before the end and answered after it does not open it again.</summary>
+    [Fact]
+    public async Task An_older_answer_does_not_open_an_ended_one_again()
+    {
+        await using var office = new Office(Approver) { Places = [At("AA01", CountRoundPlaceState.Counted)] };
+        await office.OpenAsync();
+        TaskCompletionSource ending = new(TaskCreationOptions.RunContinuationsAsynchronously), reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        office.Held = ending.Task;
+        var pressed = office.Screen.ClickAsync(CountRoundScreen.Close);
+        office.ReadHeld = reading.Task;
+        var reads = office.Reads;
+        office.Live.Send(new LiveSignal(LiveTopic.Counts, [], [], [Depo]));
+        for (var i = 0; i < 100 && office.Reads == reads; i++)
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(reads + 1, office.Reads);
+        ending.SetResult();
+        await pressed;
+        reading.SetResult();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        Assert.Contains("Bitti", await office.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Empty(office.Screen.Buttons(CountRoundScreen.Close));
+    }
+
+    /// <summary>A row has no button to disable: tapped twice it asks once.</summary>
+    [Fact]
+    public async Task A_place_tapped_twice_is_asked_about_once()
+    {
+        await using var office = new Office(Counter) { Places = Each() };
+        await office.OpenAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        office.Held = gate.Task;
+
+        var taps = Task.WhenAll(office.TapAsync("AA05"), office.TapAsync("AA05"));
+        gate.SetResult();
+        await taps;
+
+        Assert.Single(office.Questions);
+        Assert.Single(office.Started);
+    }
+
+    /// <summary>Two counters who began at different ends are not sent to the same shelf.</summary>
+    [Fact]
+    public async Task The_next_place_is_after_the_users_own_last_count()
+    {
+        await using var office = new Office(Counter) { Places = Each(), Answer = false };
+        await office.OpenAsync($"?sayim={office.Places[1].CountId}");
+        Assert.Single(office.Screen.Buttons("Sıradaki raf: AA05"));
+
+        // Not begun, it is passed by, and comes again after the others.
+        await office.Screen.ClickAsync("Sıradaki raf: AA05");
+        await office.Screen.ClickAsync("Sıradaki raf: Gelenler");
+        Assert.Single(office.Screen.Buttons("Sıradaki raf: AA05"));
+
+        await using var other = new Office(Counter) { Places = [At("AA01"), At("CC01", CountRoundPlaceState.Pending), At("CC02")] };
+        await other.OpenAsync($"?sayim={other.Places[1].CountId}");
+        Assert.Single(other.Screen.Buttons("Sıradaki raf: CC02"));
+        other.Places = other.Places[..2];
+        await other.OpenAsync($"?sayim={other.Places[1].CountId}");
+        Assert.Single(other.Screen.Buttons("Sıradaki raf: AA01"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_first_read_that_failed_is_made_again(bool live)
+    {
+        await using var office = new Office(Counter) { Places = Each(), ReadFails = true };
+        Assert.Contains("Sunucuya ulaşılamadı.", await office.OpenAsync("?durum=sayildi"), StringComparison.Ordinal);
+        office.ReadFails = false;
+
+        if (live)
+        {
+            office.Live.Send(new LiveSignal(LiveTopic.Counts, [], [], [Depo]));
+        }
+        else
+        {
+            await office.Screen.ClickAsync("Yenile");
+        }
+
+        await office.UntilAsync("2 / 6 yer");
+        var html = await office.HtmlAsync();
+        Assert.DoesNotContain("Sunucuya ulaşılamadı.", html, StringComparison.Ordinal);
+        Assert.Contains("<b>AA01</b>", html, StringComparison.Ordinal);
+        Assert.Empty(office.Screen.Buttons("Yenile"));
+    }
+
+    [Fact]
+    public async Task With_nothing_left_the_counter_is_told_so_and_the_lock_only_of_shelves()
+    {
+        await using var office = new Office(Counter) { Places = [At("AA01", CountRoundPlaceState.Counted), At(BinAreas.IncomingCode, CountRoundPlaceState.Pending, BinKind.Incoming)] };
+        var html = await office.OpenAsync();
+        Assert.Contains(CountRoundScreen.NoneLeft, html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Bu süzgece uyan yer yok.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(CountRoundScreen.PendingLocked, html, StringComparison.Ordinal); // an area that waits is not locked
+        Assert.Contains("aria-label=\"Tam sayım ilerlemesi\"", html, StringComparison.Ordinal);
+        Assert.Equal($"roundId={office.Id}", office.Screen.Parts<ExcelExportButton>().Single().Query!()?.TrimStart('?'));
+
+        await office.FilterAsync(CountRoundFilter.Counting);
+        Assert.Contains("Bu süzgece uyan yer yok.", await office.HtmlAsync(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -361,9 +480,18 @@ public sealed class CountRoundScreenTests
 
         await office.Screen.RunAsync(() => box.ValueChanged.InvokeAsync(Bin(Guid.NewGuid(), "ZZ99")));
         Assert.Contains(CountRoundScreen.NotInIt, await office.HtmlAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain(CountRoundScreen.NoneLeft, await office.HtmlAsync(), StringComparison.Ordinal);
 
         await office.FilterAsync(CountRoundFilter.NotCounted);
         Assert.Contains("<b>AA05</b>", await office.HtmlAsync(), StringComparison.Ordinal);
+
+        // A tap on the chip already chosen changes nothing, so the search has a way out of its own; a passive shelf can be looked for.
+        Assert.True(box.AllowInactive);
+        Assert.Empty(office.Screen.Buttons("Aramayı temizle"));
+        await office.Screen.RunAsync(() => box.ValueChanged.InvokeAsync(Bin(office.Places[0].BinId, "AA01")));
+        await office.Screen.ClickAsync("Aramayı temizle");
+        Assert.Contains("<b>AA05</b>", await office.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Equal($"/sayim/tam/{office.Id}?durum=sayilmadi", office.Navigation.At);
     }
 
     [Fact]
@@ -377,6 +505,9 @@ public sealed class CountRoundScreenTests
 
         await office.Screen.ClickAsync("Daha fazla göster (50 / 210)");
         Assert.Contains("<b>R100</b>", await office.HtmlAsync(), StringComparison.Ordinal);
+
+        await office.FilterAsync(CountRoundFilter.All);
+        Assert.DoesNotContain("<b>R051</b>", await office.HtmlAsync(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -424,13 +555,14 @@ public sealed class CountRoundScreenTests
     [Fact]
     public async Task The_window_says_what_to_know_first_and_begins_it()
     {
-        await using var office = new Office([.. Approver, InventoryPermissions.ReservationsView], windows: true) { Open = false, PutBacks = 3, Summary = new(2, 1, 0) };
+        await using var office = new Office([.. Approver, InventoryPermissions.ReservationsView], windows: true) { Open = false, PutBacks = 3, Summary = new(3, 1, 0) };
         var (html, dialog) = await office.OpenWindowAsync();
 
         Assert.All([
-            "Rafa geri alınacak 3 belge var", "2 sayım açık;", "1 sayım onay bekliyor;", "Kontrolü bitmemiş mal ve teslim alınmamış koliler sayılmaz.",
+            "Rafa geri alınacak 3 belge var", "2 yer şu an sayılıyor;", "1 sayım onay bekliyor;", "Kontrolü bitmemiş mal ve teslim alınmamış koliler sayılmaz.",
         ], text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.Equal([(Guid?)Depo], office.PutBacksAsked);
+        Assert.Equal([(Guid?)Depo], office.SummariesAsked);
 
         await office.Screen.TypeAsync("Not (isteğe bağlı)", " yıl sonu ");
         office.BeginRefused = "Bu lokasyonda TS-000004 tam sayımı sürüyor; önce onu bitirin.";
@@ -445,6 +577,108 @@ public sealed class CountRoundScreenTests
         Assert.Equal(office.Id, ((CountRoundDetail)(await dialog.Result)!.Data!).Header.Id);
     }
 
+    /// <summary>Review of 10b, 4: what waits for approval is open too, and is not said twice.</summary>
+    [Fact]
+    public void Counts_that_wait_for_approval_are_not_said_to_go_on()
+    {
+        Assert.Equal(["3 sayım onay bekliyor; o yerler onaydan sonra yeniden sayılır.", CountRoundScreen.NotCountedGoods], CountRoundScreen.Warnings(0, new(3, 3, 0)));
+        Assert.Equal(["2 yer şu an sayılıyor; tam sayım başladıktan sonra biterse sayılmış olur.", CountRoundScreen.NotCountedGoods], CountRoundScreen.Warnings(0, new(2, 0, 0)));
+    }
+
+    /// <summary>What to know first is there before it can be begun.</summary>
+    [Fact]
+    public async Task It_is_not_begun_before_the_warnings_are_there()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var office = new Office([.. Approver, InventoryPermissions.ReservationsView], windows: true) { Open = false, PutBacks = 3, SummaryHeld = gate.Task };
+        await office.OpenWindowAsync();
+        Assert.True(office.Screen.Button("Başlat").Disabled);
+
+        gate.SetResult();
+        await office.UntilAsync("Rafa geri alınacak 3 belge var");
+        Assert.False(office.Screen.Button("Başlat").Disabled);
+    }
+
+    /// <summary>
+    /// The answer was lost and the window closed: opened again it sends the same form, so the server answers with the full count that
+    /// the user's own first press began, in place of "önce onu bitirin".
+    /// </summary>
+    [Fact]
+    public async Task A_window_opened_again_after_a_lost_answer_sends_the_same_form()
+    {
+        await using var office = new Office(Approver, windows: true) { Open = false, BeginRefused = "Sunucuya ulaşılamadı.", BeginLost = true };
+        await office.OpenTabWithWindowsAsync();
+        var first = office.Screen.ClickAsync(CountRoundScreen.Start);
+        await office.UntilAsync("Başlat");
+        await office.Screen.TypeAsync("Not (isteğe bağlı)", "yıl sonu");
+        await office.Screen.ClickAsync("Başlat");
+        await office.Screen.ClickAsync("Vazgeç");
+        await first;
+
+        // The window of another location is another form.
+        Task AtAsync(Guid branch) => office.Screen.RunAsync(() => office.Screen.Root<CountRounds>().SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            [nameof(CountRounds.BranchId)] = branch, [nameof(CountRounds.CanApprove)] = true, [nameof(CountRounds.StartAt)] = new BinBranchSummary(branch, "MGZ", "Mağaza", true, 9, 9),
+        })));
+        await AtAsync(Magaza);
+        var other = office.Screen.ClickAsync(CountRoundScreen.Start);
+        await office.UntilAsync("Başlat");
+        Assert.DoesNotContain("yıl sonu", await office.HtmlAsync(), StringComparison.Ordinal);
+        await office.Screen.ClickAsync("Vazgeç");
+        await other;
+        await AtAsync(Depo);
+
+        office.BeginRefused = null;
+        var second = office.Screen.ClickAsync(CountRoundScreen.Start);
+        await office.UntilAsync("Başlat");
+        await office.Screen.ClickAsync("Başlat");
+        await second;
+
+        Assert.Equal(["yıl sonu", "yıl sonu"], office.Begun.Select(b => b.Note));
+        Assert.Equal(office.Begun[0].IdempotencyKey, office.Begun[1].IdempotencyKey);
+        Assert.Equal($"/sayim/tam/{office.Id}", office.Navigation.At);
+    }
+
+    [Fact]
+    public async Task A_window_opened_again_after_a_refusal_is_a_new_form()
+    {
+        await using var office = new Office(Approver, windows: true) { Open = false, BeginRefused = "Not en çok 200 karakter olabilir." };
+        await office.OpenTabWithWindowsAsync();
+        for (var i = 0; i < 2; i++)
+        {
+            var pressed = office.Screen.ClickAsync(CountRoundScreen.Start);
+            await office.UntilAsync("Başlat");
+            if (i == 0)
+            {
+                await office.Screen.TypeAsync("Not (isteğe bağlı)", "yıl sonu");
+            }
+
+            await office.Screen.ClickAsync("Başlat");
+            await office.Screen.ClickAsync("Vazgeç");
+            await pressed;
+        }
+
+        Assert.Equal(["yıl sonu", null], office.Begun.Select(b => b.Note));
+    }
+
+    /// <summary>A location chosen that cannot be read must not show the full count of the one before (P-6), and the tab moves with the other devices.</summary>
+    [Fact]
+    public async Task The_tab_is_of_the_chosen_location_and_moves_with_other_devices()
+    {
+        await using var office = new Office(Counter) { Places = Each() };
+        Assert.Contains("aria-label=\"Tam sayım ilerlemesi\"", await office.OpenTabAsync(Depo), StringComparison.Ordinal);
+        office.Places = [.. office.Places.Select((p, i) => i == 1 ? p with { State = CountRoundPlaceState.Counted } : p)];
+        office.Live.Send(new LiveSignal(LiveTopic.Counts, [], [], [Depo]));
+        await office.UntilAsync("3 / 6 yer");
+
+        office.RoundListFails = true;
+        await office.Screen.RunAsync(() => office.Screen.Root<CountRounds>().SetParametersAsync(
+            ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(CountRounds.BranchId)] = Magaza })));
+        var html = await office.HtmlAsync();
+        Assert.Contains("Sunucuya ulaşılamadı.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("TS-000004", html, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task What_cannot_be_read_first_is_not_said_and_stops_nobody()
     {
@@ -452,7 +686,7 @@ public sealed class CountRoundScreenTests
         var (html, _) = await blind.OpenWindowAsync();
         Assert.Empty(blind.PutBacksAsked);
         Assert.DoesNotContain("Rafa geri alınacak", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("sayım açık", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("sayılıyor", html, StringComparison.Ordinal);
         Assert.Contains("Kontrolü bitmemiş mal", html, StringComparison.Ordinal);
 
         await using var failing = new Office([.. Approver, InventoryPermissions.ReservationsView], windows: true) { Open = false, PutBacks = null };
@@ -664,6 +898,12 @@ public sealed class CountRoundScreenTests
         Assert.Empty(office.Questions);
         Assert.Empty(office.Navigation.Went);
 
+        // A failed list of what waits is no empty one either.
+        await using var approver = new Office(Approver) { Open = false, CountListFails = true };
+        await approver.OpenCountAsync(Guid.NewGuid(), CountStatus.Approved);
+        await approver.Screen.ClickAsync("Sonraki onay");
+        Assert.Equal(["Sunucuya ulaşılamadı."], approver.Said);
+
         // Nor when it is not known whether one goes on at all.
         await using var other = new Office(Counter) { Open = false, RoundListFails = true };
         await other.OpenCountAsync(Guid.NewGuid(), CountStatus.Counting);
@@ -864,10 +1104,16 @@ public sealed class CountRoundScreenTests
             services.AddSingleton(Fake.Of<ICountRoundsClient>(async (name, args) =>
             {
                 await (name == nameof(ICountRoundsClient.CloseAsync) ? Held : Task.CompletedTask);
+                if (name == nameof(ICountRoundsClient.GetAsync))
+                {
+                    var answer = Get((Guid)args[0]!); // as it stood when it was asked
+                    await ReadHeld;
+                    return answer;
+                }
+
                 return name switch
                 {
                     nameof(ICountRoundsClient.ListAsync) => List((CountRoundQuery)args[0]!),
-                    nameof(ICountRoundsClient.GetAsync) => Get((Guid)args[0]!),
                     nameof(ICountRoundsClient.StartAsync) => Begin((StartCountRoundRequest)args[0]!),
                     nameof(ICountRoundsClient.CloseAsync) => End((CloseCountRoundRequest)args[1]!),
                     _ => throw new NotSupportedException(name),
@@ -875,10 +1121,10 @@ public sealed class CountRoundScreenTests
             }));
             services.AddSingleton(Fake.Of<ICountsClient>(async (name, args) =>
             {
-                await (name == nameof(ICountsClient.ListAsync) ? Held : Task.CompletedTask);
+                await (name == nameof(ICountsClient.ListAsync) ? Held : name == nameof(ICountsClient.GetSummaryAsync) ? SummaryHeld : Task.CompletedTask);
                 return name switch
                 {
-                    nameof(ICountsClient.GetSummaryAsync) => ApiResult<CountSummary>.Success(Summary),
+                    nameof(ICountsClient.GetSummaryAsync) => Summarize((Guid?)args[0]),
                     nameof(ICountsClient.ListAsync) => Counts((CountListQuery)args[0]!),
                     nameof(ICountsClient.StartAsync) => Start((StartCountRequest)args[0]!),
                     nameof(ICountsClient.GetAsync) => ApiResult<CountDetail>.Success(Count(counted, status, Mine ? me : null)),
@@ -963,6 +1209,21 @@ public sealed class CountRoundScreenTests
 
         public bool RoundListFails { get; set; }
 
+        public bool CountListFails { get; init; }
+
+        /// <summary>The refusal of the start is no answer at all.</summary>
+        public bool BeginLost { get; init; }
+
+        /// <summary>The refusal of the end is a lost answer: it ended.</summary>
+        public bool CloseLost { get; init; }
+
+        /// <summary>A full count is answered after this, as it stood when it was asked.</summary>
+        public Task ReadHeld { get; set; } = Task.CompletedTask;
+
+        public Task SummaryHeld { get; init; } = Task.CompletedTask;
+
+        public List<Guid?> SummariesAsked { get; } = [];
+
         public int RoundLists { get; private set; }
 
         public int Reads { get; private set; }
@@ -1012,7 +1273,7 @@ public sealed class CountRoundScreenTests
         private ApiResult<CountRoundDetail> Begin(StartCountRoundRequest request)
         {
             Begun.Add(request);
-            return BeginRefused is { } why ? ApiResult<CountRoundDetail>.Failed([why]) : ApiResult<CountRoundDetail>.Success(Detail);
+            return BeginRefused is { } why ? ApiResult<CountRoundDetail>.Failed(new ApiResult { Errors = [why], NoAnswer = BeginLost }) : ApiResult<CountRoundDetail>.Success(Detail);
         }
 
         private ApiResult<CountRoundDetail> End(CloseCountRoundRequest request)
@@ -1020,6 +1281,7 @@ public sealed class CountRoundScreenTests
             Closed.Add(request);
             if (CloseRefused is { } why)
             {
+                Open = Open && !CloseLost;
                 return ApiResult<CountRoundDetail>.Failed([why]);
             }
 
@@ -1036,9 +1298,20 @@ public sealed class CountRoundScreenTests
             return ApiResult<CountRoundDetail>.Success(Detail);
         }
 
+        private ApiResult<CountSummary> Summarize(Guid? branch)
+        {
+            SummariesAsked.Add(branch);
+            return ApiResult<CountSummary>.Success(Summary);
+        }
+
         private ApiResult<CountList> Counts(CountListQuery query)
         {
             Lists.Add(query);
+            if (CountListFails)
+            {
+                return ApiResult<CountList>.Failed(["Sunucuya ulaşılamadı."]);
+            }
+
             return ApiResult<CountList>.Success(query.State == CountState.Pending
                 ? new(Waiting.Count, [.. Waiting.Select(id => Count(Guid.NewGuid(), CountStatus.PendingApproval).Header with { Id = id })])
                 : new(0, []));
@@ -1128,6 +1401,13 @@ public sealed class CountRoundScreenTests
                 [nameof(CountRounds.StartAt)] = Operates ? new BinBranchSummary(Depo, "DEPO", "Depo", true, 9, 9) : null,
             });
             return await HtmlAsync();
+        }
+
+        /// <summary>The tab, where its window opens for real.</summary>
+        public async Task OpenTabWithWindowsAsync()
+        {
+            await OpenTabAsync(Depo);
+            root = await Screen.ShowAsync<MudDialogProvider>([]);
         }
 
         /// <summary>The window "Tam sayımı başlat" opens.</summary>

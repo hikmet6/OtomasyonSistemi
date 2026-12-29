@@ -6,6 +6,10 @@
 <MudDialog>
     <DialogContent>
         <MudText Typo="Typo.body2" Class="mb-2"><b>@BranchName</b>: @CountRoundScreen.StartNote</MudText>
+        @if (!warned)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+        }
         <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
             @foreach (var warning in warnings)
             {
@@ -17,7 +21,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Başlat</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || !warned)" OnClick="SendAsync">Başlat</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -34,7 +38,12 @@
     [Parameter]
     public string BranchName { get; set; } = string.Empty;
 
-    private readonly IdempotencyKeyHolder keys = new();
+    /// <summary>The page's own, so that it is there when the window is opened again.</summary>
+    [Parameter]
+    public StartCountRoundForm Form { get; set; } = new();
+
+    // What to know first was read, or could not be: until then nothing is begun.
+    private bool warned;
     private IReadOnlyList<string> warnings = CountRoundScreen.Warnings(0, null);
     private string? note;
     private ApiResult? failure;
@@ -43,9 +52,11 @@
     /// <summary>What cannot be read is not said; the full count begins without it.</summary>
     protected override async Task OnInitializedAsync()
     {
+        note = Form.Lost is { } lost && lost.BranchId == BranchId ? lost.Note : null;
         var summary = Counts.GetSummaryAsync(BranchId);
         var putBacks = (await AuthState).User.HasPermission(InventoryPermissions.ReservationsView) ? (await PutBacks.GetSummaryAsync(BranchId)).Value?.Documents : null;
         warnings = CountRoundScreen.Warnings(putBacks ?? 0, (await summary).Value);
+        warned = true;
     }
 
     private async Task SendAsync()
@@ -58,11 +69,12 @@
         var request = new StartCountRoundRequest(null, BranchId, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
         busy = true;
         failure = null;
-        var result = await Rounds.StartAsync(request with { IdempotencyKey = keys.KeyFor(request) });
+        var result = await Rounds.StartAsync(request with { IdempotencyKey = Form.Keys.KeyFor(request) });
         busy = false;
+        Form.Lost = result.NoAnswer ? (BranchId, request.Note) : null;
         if (result.Value is { } started)
         {
-            keys.Succeeded();
+            Form.Keys.Succeeded();
             MudDialog.Close(DialogResult.Ok(started));
         }
         else

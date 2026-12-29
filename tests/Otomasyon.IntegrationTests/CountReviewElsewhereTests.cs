@@ -167,7 +167,7 @@ public sealed class CountReviewElsewhereTests(OtomasyonApiFactory factory) : ICl
         var html = await DrawnAsync(moved, plain, Row(-1));
         Assert.Contains("Sistemde ayrıca: AB02 (3), Gelenler (1,5)", html, StringComparison.Ordinal);
         Assert.Equal(2, html.Split("Sistemde ayrıca").Length);
-        Assert.Contains("Mal yer değiştirdiyse iki sayımı iptal edip Raf Taşı yapın, sonra yeniden sayın; parti korunur.", html, StringComparison.Ordinal);
+        Assert.Contains("Mal yer değiştirdiyse bu sayımı (varsa öbür yerinkini de) iptal edip Raf Taşı yapın, sonra yeniden sayın; parti korunur.", html, StringComparison.Ordinal);
 
         Assert.DoesNotContain("Mal yer değiştirdiyse", await DrawnAsync(plain), StringComparison.Ordinal);
     }

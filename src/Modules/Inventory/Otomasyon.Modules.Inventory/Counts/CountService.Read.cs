@@ -120,9 +120,10 @@ internal sealed partial class CountService
             .GroupBy(counted => 1)
             .Select(g => new { Open = g.Count(), Counted = g.Count(counted => counted) })
             .SingleOrDefaultAsync(cancellationToken);
+        var rounds = await db.CountRounds.CountAsync(r => r.ClosedAt == null && visible.Contains(r.BranchId) && (branchId == null || r.BranchId == branchId), cancellationToken);
         return (
             new CountSummary(
-                counts?.Open ?? 0, counts?.Pending ?? 0, counts?.Stale ?? 0, countLock.CurrentValue.BlocksEntry, tasks?.Open ?? 0, (tasks?.Open - tasks?.Counted) ?? 0),
+                counts?.Open ?? 0, counts?.Pending ?? 0, counts?.Stale ?? 0, countLock.CurrentValue.BlocksEntry, tasks?.Open ?? 0, (tasks?.Open - tasks?.Counted) ?? 0, rounds),
             null);
     }
 

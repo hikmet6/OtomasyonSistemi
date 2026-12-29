@@ -33,6 +33,9 @@ public static class CountRoundScreen
     /// <summary>Back to its page, from a count that was opened on the way through it.</summary>
     public const string Back = "Tam sayıma dön";
 
+    /// <summary>What its progress bar is called for who does not see it.</summary>
+    public const string ProgressName = "Tam sayım ilerlemesi";
+
     public const string NotInIt = "Bu yer bu tam sayımda yok.";
 
     /// <summary>Said where counts wait for an approver (K12).</summary>
@@ -132,7 +135,8 @@ public static class CountRoundScreen
     public static IReadOnlyList<string> Warnings(int putBacks, CountSummary? counts) =>
     [
         .. putBacks > 0 ? [$"Rafa geri alınacak {putBacks} belge var; malı rafa konmuş ama yazılmamış olabilir. Önce onları bitirin."] : Array.Empty<string>(),
-        .. counts is { Open: > 0 } ? [$"{counts.Open} sayım açık; tam sayım başladıktan sonra biterse o yer sayılmış olur."] : Array.Empty<string>(),
+        // What waits for approval is open, too.
+        .. counts is not null && counts.Open - counts.PendingApproval is > 0 and var counting ? [$"{counting} yer şu an sayılıyor; tam sayım başladıktan sonra biterse sayılmış olur."] : Array.Empty<string>(),
         .. counts is { PendingApproval: > 0 } ? [$"{counts.PendingApproval} sayım onay bekliyor; o yerler onaydan sonra yeniden sayılır."] : Array.Empty<string>(),
         NotCountedGoods,
     ];

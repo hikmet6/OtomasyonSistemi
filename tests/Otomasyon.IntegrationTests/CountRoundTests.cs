@@ -321,7 +321,7 @@ public sealed class CountRoundTests(OtomasyonApiFactory factory) : IClassFixture
         async Task RefusedWithAsync(int open)
         {
             using var response = await world.Admin.CloseRoundAsync(round, confirmUncounted: 9);
-            Assert.Equal((HttpStatusCode.Conflict, $"{open} sayım açık ya da onay bekliyor."), await RefusedAsync(response));
+            Assert.Equal((HttpStatusCode.Conflict, $"{open} sayım açık ya da onay bekliyor. Sayılıyor ve Onay bekliyor süzgeçlerine bakın."), await RefusedAsync(response));
         }
 
         await RefusedWithAsync(3);
@@ -375,7 +375,11 @@ public sealed class CountRoundTests(OtomasyonApiFactory factory) : IClassFixture
 
         // Another location has its own.
         var elsewhere = await other.RoundStartedAsync();
+        Assert.Equal((1, 1), ((await world.Admin.CountSummaryAsync(world.Branch.Id)).OpenRounds, (await other.Admin.CountSummaryAsync(other.Branch.Id)).OpenRounds));
+        var stranger = await other.OperatorAsync(Counter);
+        Assert.Equal(1, (await stranger.CountSummaryAsync()).OpenRounds); // of the locations the user may see
         await world.RoundClosedAsync(first.Header.Id);
+        Assert.Equal(0, (await world.Admin.CountSummaryAsync(world.Branch.Id)).OpenRounds);
         var next = await world.RoundStartedAsync();
         Assert.Equal((NumberOf(first) + 1, NumberOf(first) + 2), (NumberOf(elsewhere), NumberOf(next)));
     }

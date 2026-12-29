@@ -30,7 +30,7 @@
                 <MudText Typo="Typo.body2" Class="mb-1">@note</MudText>
             }
             <MudText Typo="Typo.body1" Class="mb-1">@CountRoundScreen.Progress(round)</MudText>
-            <MudProgressLinear Color="Color.Success" Value="@CountRoundScreen.Percent(round)" Class="mb-3" Rounded="true" Size="Size.Medium" />
+            <MudProgressLinear Color="Color.Success" Value="@CountRoundScreen.Percent(round)" aria-label="@CountRoundScreen.ProgressName" Class="mb-3" Rounded="true" Size="Size.Medium" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" Href="@CountRoundScreen.Address(round.Id)">@($"{round.Code} aç")</MudButton>
         </MudPaper>
     }
@@ -96,6 +96,7 @@
     private bool disposed;
     private string? error;
     private (bool Read, Guid? Branch) shownFor;
+    private readonly StartCountRoundForm form = new();
     private readonly LatestRead read = new();
     private LiveRefresher? live;
 
@@ -164,7 +165,10 @@
 
         busy = true;
         var dialog = await Dialogs.ShowAsync<StartCountRoundDialog>(CountRoundScreen.Start,
-            new DialogParameters { [nameof(StartCountRoundDialog.BranchId)] = here.BranchId, [nameof(StartCountRoundDialog.BranchName)] = here.Name },
+            new DialogParameters
+            {
+                [nameof(StartCountRoundDialog.BranchId)] = here.BranchId, [nameof(StartCountRoundDialog.BranchName)] = here.Name, [nameof(StartCountRoundDialog.Form)] = form,
+            },
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
         var answer = await dialog.Result;
         busy = false;
