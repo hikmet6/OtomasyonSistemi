@@ -45,7 +45,7 @@
     <MudItem xs="12" sm="6" md="2">
         @if (branches.FirstOrDefault(b => b.BranchId == branchId) is { } here)
         {
-            <BinPicker Value="bin" ValueChanged="BinChangedAsync" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="shelves" Label="Raf" Placeholder="AA01" />
+            <BinPicker IsFilter="true" Value="bin" ValueChanged="BinChangedAsync" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="shelves" Label="Raf" Placeholder="AA01" />
         }
     </MudItem>
 </MudGrid>

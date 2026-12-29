@@ -1,13 +1,17 @@
 @inject IInventoryClient Inventory
+@inject UnreadNumbers Unread
+@implements IUnreadBox
+@implements IDisposable
 
 @* The bin box of the stock forms (issue 11): a shelf code, an area ("gelenler") or a label read from the shelf's QR code
-   (B:LOKASYON:RAF), resolved the way Raf Sorgula resolves it, within the form's location. *@
+   (B:LOKASYON:RAF), resolved the way Raf Sorgula resolves it, within the form's location. While another shelf is looked up the form holds none, so
+   that it cannot send the one before; a text that is no shelf keeps it from saving at all (UnreadNumbers). *@
 <div class="scan-field">
-    <MudTextField T="string" Value="text" ValueChanged="ChangedAsync" Label="@Label" Placeholder="@Placeholder" Disabled="Disabled"
+    <MudTextField @ref="box" T="string" Value="text" ValueChanged="ChangedAsync" Label="@Label" Placeholder="@Placeholder" Disabled="Disabled"
                   Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="100" UserAttributes="attributes"
                   Adornment="Adornment.End" AdornmentIcon="@(Value is null ? Icons.Material.Filled.Search : Icons.Material.Filled.Check)"
                   AdornmentColor="@(Value is null ? Color.Default : Color.Success)" OnAdornmentClick="() => ResolveAsync(text)"
-                  Error="@(shown is not null)" ErrorText="@shown" HelperText="@(Value is { CountLocked: true } ? "(sayımda) " + OperationTexts.CountLockedHint(Value.EntryLocked) : HelperText)" Class="op-bin" />
+                  Error="@(shown is not null)" ErrorText="@shown" HelperText="@(looking ? "Raf aranıyor…" : Value is { CountLocked: true } ? "(sayımda) " + OperationTexts.CountLockedHint(Value.EntryLocked) : HelperText)" Class="op-bin" />
     <ScanButton Title="@($"{Label} kamerayla okut")" Disabled="Disabled" OnRead="ResolveAsync" />
 </div>
 
@@ -20,6 +24,9 @@
         ["spellcheck"] = "false",
     };
 
+    private MudTextField<string>? box;
+    private int lookup;
+    private bool looking;
     private string text = string.Empty;
     private Guid? showing;
     private string? message;
@@ -62,10 +69,38 @@
     [Parameter]
     public bool Disabled { get; set; }
 
+    /// <summary>The box narrows a list and saves nothing: the list keeps the shelf until the other one is known, instead of being read without any.</summary>
+    [Parameter]
+    public bool IsFilter { get; set; }
+
+    [CascadingParameter]
+    private IMudDialogInstance? Window { get; set; }
+
+    [CascadingParameter(Name = UnreadNumbers.Part)]
+    private object? Part { get; set; }
+
+    IMudDialogInstance? IUnreadBox.Window => Window;
+
+    object? IUnreadBox.Part => Part;
+
+    /// <summary>Something is written that gave no shelf: none was found, or it is still looked up.</summary>
+    bool IUnreadBox.IsUnread => Value is null && !Disabled && !string.IsNullOrWhiteSpace(text);
+
+    ValueTask IUnreadBox.FocusAsync() => box?.FocusAsync() ?? ValueTask.CompletedTask;
+
+    public void Dispose()
+    {
+        lookup++;
+        Unread.Leave(this);
+    }
+
     protected override void OnParametersSet()
     {
         if (Value?.Id != showing)
         {
+            // The page's own word: an answer still on its way is to a text that is gone.
+            lookup++;
+            looking = false;
             showing = Value?.Id;
             text = Value is { } bin ? OperationTexts.BinName(bin) : string.Empty;
             message = null;
@@ -77,8 +112,11 @@
     /// <summary>Reads a code as if it had been typed here, for a page that suggests a shelf: the same checks and the same words.</summary>
     public async Task ResolveAsync(string? value)
     {
+        var mine = ++lookup;
+        looking = false;
         text = value ?? string.Empty;
         message = null;
+        Unread.Note(this);
         var (label, error) = BinInput.Read(text, BranchCode);
         if (label is null)
         {
@@ -87,7 +125,21 @@
             return;
         }
 
+        // The same shelf again (tabbing through, the magnifier, its label) is read for its state and never lost.
+        if (!IsFilter && (Value is not { } held || label != BinLabel.Format(held.BranchCode, held.Code)))
+        {
+            await SetAsync(null);
+        }
+
+        looking = true;
+        StateHasChanged();
         var found = await Inventory.ResolveBinAsync(label);
+        if (mine != lookup)
+        {
+            return;
+        }
+
+        looking = false;
         if (!found.Succeeded)
         {
             message = found.ErrorText;
@@ -100,11 +152,12 @@
             : !Kinds.Contains(bin.Kind) ? $"{OperationTexts.BinName(bin)} burada seçilemez."
             : !bin.IsActive && !AllowInactive ? "Bu raf pasif; başka bir raf seçin."
             : null;
-        await SetAsync(message is null ? bin : null);
         if (message is null)
         {
             text = OperationTexts.BinName(bin);
         }
+
+        await SetAsync(message is null ? bin : null);
     }
 
     private async Task SetAsync(BinInfo? bin)

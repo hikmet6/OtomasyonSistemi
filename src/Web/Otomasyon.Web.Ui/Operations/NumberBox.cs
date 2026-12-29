@@ -12,7 +12,7 @@ namespace Otomasyon.Web.Ui.Operations;
 /// told its page "none", so it cannot see the page empty it: a page gives the box of a new form or another product a new
 /// <c>@key</c>.
 /// </summary>
-public sealed class NumberBox : MudNumericField<decimal?>
+public sealed class NumberBox : MudNumericField<decimal?>, IUnreadBox
 {
     /// <summary>What the user has written; null once the box was left with a number, or the page put something in it.</summary>
     private string? typed;
@@ -24,6 +24,15 @@ public sealed class NumberBox : MudNumericField<decimal?>
 
     [CascadingParameter]
     internal IMudDialogInstance? Window { get; private set; }
+
+    [CascadingParameter(Name = UnreadNumbers.Part)]
+    private object? Part { get; set; }
+
+    IMudDialogInstance? IUnreadBox.Window => Window;
+
+    object? IUnreadBox.Part => Part;
+
+    bool IUnreadBox.IsUnread => IsUnread;
 
     /// <summary>
     /// The text became unreadable, or readable again, and the value did not change with it: "abc" in an empty box says none

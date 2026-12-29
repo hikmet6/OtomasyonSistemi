@@ -26,7 +26,7 @@ namespace Otomasyon.IntegrationTests;
 public sealed partial class UnreadNumberTests
 {
     /// <summary>
-    /// Every page, dialog and part with a decimal box: whichever of its methods calls something that writes asks first. A part
+    /// Every page, dialog and part with a decimal box or the box of a shelf (T2-09; one that filters a list saves nothing): whichever of its methods calls something that writes asks first. A part
     /// that only draws the boxes of its page (a line's price) has no such method and no guard of its own.
     /// </summary>
     [Fact]
@@ -57,7 +57,8 @@ public sealed partial class UnreadNumberTests
     [Fact]
     public void Every_page_with_a_decimal_box_knows_the_unread_numbers()
     {
-        string[] parts = ["LinePriceFields.razor", "PutBackFields.razor", "QuantityField.razor"];
+        // CountsPage has a shelf box only, and starts no count without a shelf.
+        string[] parts = ["CountsPage.razor", "LinePriceFields.razor", "PickChoice.razor", "PutBackFields.razor", "QuantityField.razor"];
         var unaware = RepoFiles.UiPages()
             .Where(f => File.ReadAllText(f) is var text && Boxes().IsMatch(text) && !text.Contains("Unread.", StringComparison.Ordinal)
                 && !IsTransferStep(text))
@@ -212,7 +213,7 @@ public sealed partial class UnreadNumberTests
     [GeneratedRegex("^(Get|List|Search|Preview|Parse|Resolve|Suggest|Templates|TemplateFile|ErrorReport|Export|Login)")]
     private static partial Regex Reads();
 
-    [GeneratedRegex("<(NumberBox|QuantityField|LinePriceFields|PutBackFields)\\b")]
+    [GeneratedRegex("<(NumberBox|QuantityField|LinePriceFields|PutBackFields|BinPicker(?! IsFilter))\\b")]
     private static partial Regex Boxes();
 
     [GeneratedRegex(@"(?m)^    (?=(?:private|protected|public|internal) [^=;]*\([^\n]*\)\s*(?:=>|$))")]

@@ -31,7 +31,7 @@
     @if (mayPickBin && branches.FirstOrDefault(b => b.Id == branchId) is { } here)
     {
         <MudItem xs="6" sm="4" md="2">
-            <BinPicker Value="bin" ValueChanged="BinChangedAsync" BranchId="here.Id" BranchCode="@here.Code" Kinds="allKinds" AllowInactive="true"
+            <BinPicker IsFilter="true" Value="bin" ValueChanged="BinChangedAsync" BranchId="here.Id" BranchCode="@here.Code" Kinds="allKinds" AllowInactive="true"
                        Label="Raf" Placeholder="AA01 ya da alan" />
         </MudItem>
     }

@@ -479,6 +479,24 @@ public sealed class PutBackScreenTests
         Assert.Contains("Olmadı.", await place.WindowHtmlAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>An empty box means the suggested shelf; a text that is no shelf, or is still looked up, does not (review M-3).</summary>
+    [Fact]
+    public async Task The_orders_window_does_not_take_an_unknown_shelf_for_an_empty_box()
+    {
+        await using var place = new Place { Answer = ApiResult.Failed(["Olmadı."]) };
+        place.Detail = Detail(cancelled: true, Line(5, held: 3, putBack: 3)) with { Held = [Row(3, Shelf)] };
+        await place.OpenOrderAsync();
+        await place.WindowAsync("Rafa geri al");
+        await place.Screen.TypeAsync("Raf", "ZZ99");
+        await place.Screen.ClickAsync("Rafa geri al", first: false);
+        Assert.Contains("Raf bulunamadı.", await place.WindowHtmlAsync(), StringComparison.Ordinal);
+        Assert.Empty(place.Sent);
+
+        await place.Screen.TypeAsync("Raf", string.Empty);
+        await place.Screen.ClickAsync("Rafa geri al", first: false);
+        Assert.Equal(Shelf.Id, Assert.Single(Assert.IsType<ReturnOrderRequest>(Assert.Single(place.Sent).Body).Lines!).ToBinId);
+    }
+
     /// <summary>The transfer's window waits for a shelf, and offers the one the goods came from.</summary>
     [Fact]
     public async Task The_transfers_window_puts_back_by_batch_and_condition()
