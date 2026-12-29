@@ -54,11 +54,14 @@ public static class CountRoundScreen
         "Mal eksikse belgeden \"Rafa geri al\" ile bir rafa yazın, sonra o rafı sayın. Fazlaysa rafa koyun; rafın sayımı bulur.";
 
     /// <summary>
-    /// Its page as the user left it: under which filter, at which place looked for, and after which count of their own. All of it stands
-    /// in the address, so a reload and the browser's back button find it again.
+    /// Its page as the user left it: under which filter, at which place looked for, and at which place of the list. That is
+    /// <paramref name="seenId"/>, the place last opened, or else <paramref name="countedId"/>, the one the user counted last, after which
+    /// "Sıradaki raf" goes on; a place and not its count, which it loses when it is cancelled. All of it stands in the address, so a
+    /// reload and the browser's back button find it again.
     /// </summary>
-    public static string Address(Guid id, CountRoundFilter? filter = null, Guid? placeId = null, Guid? countId = null) =>
-        $"/sayim/tam/{id}" + Query(("durum", filter is { } chosen ? NameOf(chosen) : null), ("yer", placeId?.ToString()), ("sayim", countId?.ToString()));
+    public static string Address(Guid id, CountRoundFilter? filter = null, Guid? placeId = null, Guid? seenId = null, Guid? countedId = null) =>
+        $"/sayim/tam/{id}" + Query(
+            ("durum", filter is { } chosen ? NameOf(chosen) : null), ("yer", placeId?.ToString()), ("son", seenId?.ToString()), ("saydigim", countedId?.ToString()));
 
     /// <summary>A count opened on the way through a full count: it knows the way back, and the filter to go back to.</summary>
     public static string CountAddress(Guid countId, Guid? roundId, CountRoundFilter? filter = null) =>
@@ -115,15 +118,25 @@ public static class CountRoundScreen
     public static CountRoundPlace? NextPlace(IReadOnlyList<CountRoundPlace> places, Guid? currentBinId) =>
         After(places, currentBinId).FirstOrDefault(p => p.State == CountRoundPlaceState.NotCounted);
 
-    /// <summary>The place whose count an approver takes next: the first that waits after <paramref name="currentBinId"/>, as <see cref="NextPlace"/>; never the current one.</summary>
-    public static CountRoundPlace? NextWaiting(IReadOnlyList<CountRoundPlace> places, Guid currentBinId) =>
-        After(places, currentBinId).FirstOrDefault(p => p.BinId != currentBinId && p.CountId is not null && Matches(CountRoundFilter.Pending, p.State));
+    /// <summary>
+    /// The place whose count an approver takes next: the first that waits after <paramref name="currentBinId"/>, as <see cref="NextPlace"/>;
+    /// never the count they are at, but another one of the same shelf.
+    /// </summary>
+    public static CountRoundPlace? NextWaiting(IReadOnlyList<CountRoundPlace> places, Guid currentBinId, Guid currentCountId) =>
+        After(places, currentBinId).FirstOrDefault(p => p.CountId is { } count && count != currentCountId && Matches(CountRoundFilter.Pending, p.State));
 
     /// <summary>The places from the one after the current to the end, then from the start to the current.</summary>
     private static IEnumerable<CountRoundPlace> After(IReadOnlyList<CountRoundPlace> places, Guid? currentBinId)
     {
         var passed = places.TakeWhile(p => p.BinId != currentBinId).Count() + 1;
         return passed > places.Count ? places : places.Skip(passed).Concat(places.Take(passed));
+    }
+
+    /// <summary>The places an ended one leaves uncounted: the first ones by name, so that a few hundred do not push the list off the screen.</summary>
+    public static string NotCountedNames(IReadOnlyList<CountRoundPlace> places)
+    {
+        const int Named = 30;
+        return string.Join(", ", places.Take(Named).Select(p => BinNames.Place(p.BinCode))) + (places.Count > Named ? $" ve {places.Count - Named} yer daha" : string.Empty);
     }
 
     /// <summary>The question before it ends; how many places stay uncounted, and that their stock stays as it is.</summary>

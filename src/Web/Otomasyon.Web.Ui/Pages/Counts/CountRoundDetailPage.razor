@@ -52,7 +52,7 @@
     {
         <MudAlert Severity="Severity.Warning" Class="mb-3">
             <b>Sayılmayan yerler (@left.Count)</b>
-            <div>@string.Join(", ", left.Select(p => BinNames.Place(p.BinCode)))</div>
+            <div>@CountRoundScreen.NotCountedNames(left)</div>
         </MudAlert>
     }
 
@@ -152,15 +152,18 @@
     [Parameter]
     public Guid Id { get; set; }
 
-    /// <summary>The filter, the place looked for and the count come back from (<see cref="CountRoundScreen.Address"/>).</summary>
+    /// <summary>The filter, the place looked for and the places last opened and last counted by the user (<see cref="CountRoundScreen.Address"/>).</summary>
     [SupplyParameterFromQuery(Name = "durum")]
     public string? Durum { get; set; }
 
     [SupplyParameterFromQuery(Name = "yer")]
     public string? Yer { get; set; }
 
-    [SupplyParameterFromQuery(Name = "sayim")]
-    public string? Sayim { get; set; }
+    [SupplyParameterFromQuery(Name = "son")]
+    public string? Son { get; set; }
+
+    [SupplyParameterFromQuery(Name = "saydigim")]
+    public string? Saydigim { get; set; }
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
@@ -178,8 +181,11 @@
     private bool disposed;
     private Guid loaded;
 
-    // The user's own count they began or came back from: the place it is of is where they are.
-    private Guid? lastCount;
+    // The place the user counted last, whatever became of the count: "Sıradaki raf" goes on after it.
+    private Guid? lastCounted;
+
+    // The place opened since, whoever counts it: the list is drawn as far as it when the user comes back.
+    private Guid? lastSeen;
 
     // The place "Sıradaki raf" offered and that was not begun ("Vazgeç"): it goes on after it.
     private Guid? declined;
@@ -191,8 +197,8 @@
 
     private bool CanCount => detail is { Header.IsOpen: true, CanOperate: true } && mayPerform;
 
-    /// <summary>Where the user is: at the place they would not begin, else at that of their own last count, so that counters who began at different ends stay there.</summary>
-    private Guid? After => declined ?? (lastCount is { } count ? detail?.Places.FirstOrDefault(p => p.CountId == count)?.BinId : null);
+    /// <summary>Where the user is: at the place they would not begin, else at the one they counted last, so that counters who began at different ends stay there.</summary>
+    private Guid? After => declined ?? lastCounted;
 
     /// <summary>An ended one has only places counted and not counted.</summary>
     private CountRoundFilter[] Choices => detail is { Header.IsOpen: false }
@@ -235,7 +241,7 @@
     }
 
     /// <summary>The address as this page would write it: what it does not know is left out.</summary>
-    private string Given => CountRoundScreen.Address(Id, CountRoundScreen.FilterOf(Durum), CountRoundScreen.IdOf(Yer), CountRoundScreen.IdOf(Sayim));
+    private string Given => CountRoundScreen.Address(Id, CountRoundScreen.FilterOf(Durum), CountRoundScreen.IdOf(Yer), CountRoundScreen.IdOf(Son), CountRoundScreen.IdOf(Saydigim));
 
     /// <summary>Shows the page as the address says: the filter, the place looked for, and enough of the list to reach where the user was.</summary>
     private void FollowAddress(CountRoundDetail shown)
@@ -243,8 +249,8 @@
         filter = CountRoundScreen.FilterOf(Durum) is { } named && Choices.Contains(named) ? named : FirstFilter(shown);
         found = shown.Places.FirstOrDefault(p => p.BinId == CountRoundScreen.IdOf(Yer)) is { } place
             ? new(place.BinId, shown.Header.BranchId, shown.Header.BranchCode, place.Kind, place.BinCode, null, true, true) : null;
-        lastCount = CountRoundScreen.IdOf(Sayim);
-        var there = lastCount is { } count ? shown.Places.TakeWhile(p => p.CountId != count).Count() : shown.Places.Count;
+        (lastSeen, lastCounted) = (CountRoundScreen.IdOf(Son), CountRoundScreen.IdOf(Saydigim));
+        var there = (lastSeen ?? lastCounted) is { } last ? shown.Places.TakeWhile(p => p.BinId != last).Count() : shown.Places.Count;
         pages = there == shown.Places.Count ? 1 : Math.Max(1, (int)Math.Ceiling(shown.Places.Take(there + 1).Count(p => CountRoundScreen.Matches(filter, p.State)) / (double)PageSize));
     }
 
@@ -255,7 +261,7 @@
     /// <summary>What is chosen goes into the address, in the place of what it said: a reload, and coming back from a count, find it again.</summary>
     private void WriteAddress()
     {
-        written = CountRoundScreen.Address(Id, filter, found is { } bin && detail?.Places.Any(p => p.BinId == bin.Id) == true ? bin.Id : null, lastCount);
+        written = CountRoundScreen.Address(Id, filter, found is { } bin && detail?.Places.Any(p => p.BinId == bin.Id) == true ? bin.Id : null, lastSeen, lastCounted);
         Navigation.NavigateTo(written, replace: true);
     }
 
@@ -327,6 +333,9 @@
     {
         if (place.CountId is { } count)
         {
+            // The browser's back button finds the place again.
+            lastSeen = place.BinId;
+            WriteAddress();
             Navigation.NavigateTo(CountRoundScreen.CountAddress(count, Id, filter));
             return Task.CompletedTask;
         }
@@ -373,7 +382,7 @@
         if (started is not null)
         {
             // The browser's back button comes back to where the user was, too.
-            lastCount = started.Header.Id;
+            (lastSeen, lastCounted) = (null, place.BinId);
             WriteAddress();
             Navigation.NavigateTo(CountRoundScreen.CountAddress(started.Header.Id, Id, filter));
         }

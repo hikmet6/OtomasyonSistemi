@@ -2,6 +2,7 @@
 @inject IStockOperationsClient Operations
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@implements IDisposable
 
 @* The approval view of a waiting count (issue 12, Counts.Approve): counted, the system's quantity and the difference per
    product and condition, the differing ones first; the reason, then "Onayla ve düzelt", "Yeniden say" or "İptal et".
@@ -159,6 +160,10 @@ else if (review is not null)
     [Parameter]
     public EventCallback<CountDetail?> OnChanged { get; set; }
 
+    /// <summary>Raised when a decision is sent and when it is answered: until then the user stays with the count (review of 10b, I1).</summary>
+    [Parameter]
+    public EventCallback<bool> OnDeciding { get; set; }
+
     private readonly IdempotencyKeyHolder keys = new();
     private CountReview? review;
     private IReadOnlyList<StockReasonInfo> reasons = [];
@@ -167,6 +172,9 @@ else if (review is not null)
     private ApiResult? failure;
     private bool stale;
     private bool busy;
+
+    // The user is no longer at this count: what came of the decision is said with its code.
+    private bool gone;
 
     private StockReasonInfo? Chosen => reasons.FirstOrDefault(r => r.Id == reasonId);
 
@@ -206,34 +214,54 @@ else if (review is not null)
             return;
         }
 
-        busy = true;
+        await DecidingAsync(true);
         stale = false;
         var request = new ApproveCountRequest(null, shown.Stamp, reason, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
         var result = await Counts.ApproveAsync(CountId, request with { IdempotencyKey = keys.KeyFor(request) });
-        busy = false;
+        await DecidingAsync(false);
         if (result.Value is { } approved)
         {
             keys.Succeeded();
-            Snackbar.Add(CountTexts.Approved(approved, Place), Severity.Success);
+            Say(CountTexts.Approved(approved, Place), Severity.Success);
             await OnChanged.InvokeAsync(null);
             return;
         }
 
-        if (CountTexts.IsStale(result))
+        if (CountTexts.IsStale(result) && !gone)
         {
             stale = true;
             await LoadAsync();
             return;
         }
 
+        await RefusedAsync(result);
+    }
+
+    private async Task RefusedAsync(ApiResult result)
+    {
         failure = result;
-        if (result.Fields.ContainsKey("count"))
+        var moved = result.Fields.ContainsKey("count");
+        if (moved || gone)
         {
-            // The count moved on meanwhile (sent back, cancelled, approved elsewhere): say what happened, then show it.
-            Snackbar.Add(result.ErrorText, Severity.Warning);
+            Say(result.ErrorText, Severity.Warning);
+        }
+
+        if (moved)
+        {
+            // The count moved on meanwhile (sent back, cancelled, approved elsewhere): said above, now show it.
             await OnChanged.InvokeAsync(null);
         }
     }
+
+    private void Say(string text, Severity severity) => Snackbar.Add(gone ? $"{review?.Header.Code}: {text}" : text, severity);
+
+    private Task DecidingAsync(bool value)
+    {
+        busy = value;
+        return OnDeciding.InvokeAsync(value);
+    }
+
+    public void Dispose() => gone = true;
 
     private async Task ReturnAsync()
     {
@@ -255,21 +283,16 @@ else if (review is not null)
             return;
         }
 
-        busy = true;
+        await DecidingAsync(true);
         var result = await Counts.CancelAsync(CountId, new CancelCountRequest(string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
-        busy = false;
+        await DecidingAsync(false);
         if (result.Value is { } cancelled)
         {
-            Snackbar.Add(CountTexts.Cancelled(Place), Severity.Success);
+            Say(CountTexts.Cancelled(Place), Severity.Success);
             await OnChanged.InvokeAsync(cancelled);
             return;
         }
 
-        failure = result;
-        if (result.Fields.ContainsKey("count"))
-        {
-            Snackbar.Add(result.ErrorText, Severity.Warning);
-            await OnChanged.InvokeAsync(null);
-        }
+        await RefusedAsync(result);
     }
 }

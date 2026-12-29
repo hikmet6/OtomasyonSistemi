@@ -31,12 +31,22 @@
     [Parameter]
     public BinKind Place { get; set; } = BinKind.Shelf;
 
+    /// <summary>Asked before it is sent; true closes the window, and the page says why.</summary>
+    [Parameter]
+    public Func<bool>? Stops { get; set; }
+
     private bool empty;
     private bool busy;
     private ApiResult? failure;
 
     private async Task SendAsync()
     {
+        if (Stops?.Invoke() == true)
+        {
+            MudDialog.Cancel();
+            return;
+        }
+
         busy = true;
         var result = await Counts.SubmitAsync(CountId, new SubmitCountRequest(LineCount == 0 && empty));
         busy = false;

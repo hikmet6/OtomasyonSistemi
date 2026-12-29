@@ -53,11 +53,11 @@
         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="count-next mb-3">
             @if (OffersShelf)
             {
-                <MudButton Variant="@NextVariant" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="NextShelfAsync">Sonraki raf</MudButton>
+                <MudButton Variant="@NextVariant" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="Stays" OnClick="NextShelfAsync">Sonraki raf</MudButton>
             }
             @if (OffersApproval)
             {
-                <MudButton Variant="@NextVariant" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="NextApprovalAsync">Sonraki onay</MudButton>
+                <MudButton Variant="@NextVariant" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="Stays" OnClick="NextApprovalAsync">Sonraki onay</MudButton>
             }
             else if (Sent is not null)
             {
@@ -68,7 +68,10 @@
 
     @if (Reviewing)
     {
-        <CountReviewPanel @key="reviewTurn" CountId="Id" Place="header.BinKind" LocksEntry="starter.LocksEntry" CanAct="@operable.Contains(header.BranchId)" OnChanged="ReviewedAsync" />
+        // The answers of the panel are about this count, whichever is shown when they come.
+        var reviewed = Id;
+        <CountReviewPanel @key="(reviewed, reviewTurn)" CountId="reviewed" Place="header.BinKind" LocksEntry="starter.LocksEntry" CanAct="@operable.Contains(header.BranchId)"
+                          OnChanged="changed => ReviewedAsync(reviewed, changed)" OnDeciding="value => Deciding(reviewed, value)" />
     }
     else if (Counting)
     {
@@ -81,7 +84,7 @@
         <MudPaper Outlined="true" Class="pa-2 mb-2 op-line count-entry">
             <MudGrid Spacing="2">
                 <MudItem xs="12" md="5">
-                    <ProductPicker @key="pickerTurn" Value="product" ValueChanged="ProductChosen" TextChanged="ProductTyped" AutoFocus="true" Error="@entryError" />
+                    <ProductPicker @key="pickerTurn" @ref="picker" Value="product" ValueChanged="ProductChosen" TextChanged="ProductTyped" AutoFocus="true" Error="@entryError" />
                 </MudItem>
                 @if (product is { TracksStorageCondition: true })
                 {
@@ -99,7 +102,7 @@
                                    OnEnter="AddAsync" />
                 </MudItem>
             </MudGrid>
-            @if (notAdded && Unadded)
+            @if (notAdded)
             {
                 <MudText Typo="Typo.body2" Color="Color.Error" Class="mt-1">@CountTexts.NotAdded</MudText>
             }
@@ -204,7 +207,9 @@
 
     // The shelf offered last and not begun ("Vazgeç"): "Sonraki raf" goes on after it.
     private (Guid BinId, string Code)? declined;
-    private string typed = string.Empty;
+    private ProductPicker? picker;
+
+    // "Sayımı bitir" was stopped for a product not added, and it still stands there.
     private bool notAdded;
     private Guid? me;
     private ProductStockForm? product;
@@ -216,6 +221,9 @@
     private string? error;
     private bool busy;
     private Guid loaded;
+
+    // The counts whose approval or cancelling was sent and is not answered yet.
+    private readonly HashSet<Guid> deciding = [];
 
     /// <summary>The count is open for counting here: the state, the right to count and the location's operate access.</summary>
     private bool Counting => detail is { Header.Status: CountStatus.Counting } shown && mayPerform && operable.Contains(shown.Header.BranchId);
@@ -237,16 +245,19 @@
     /// <summary>While there is something to decide here, that comes first.</summary>
     private Variant NextVariant => Reviewing ? Variant.Outlined : Variant.Filled;
 
+    /// <summary>The user stays with this count until what was sent is answered.</summary>
+    private bool Stays => busy || deciding.Contains(Id);
+
     /// <summary>The full count to go back to.</summary>
     private Guid? InRound => strangeRound ? null : CountRoundScreen.IdOf(Tam);
 
-    /// <summary>Back to the full count, which goes on after the user's own count; without one, to Raf Sayımı.</summary>
-    private string BackAddress => InRound is { } round
-        ? CountRoundScreen.Address(round, CountRoundScreen.FilterOf(Durum), countId: me is not null && detail?.Header.StartedBy == me ? Id : null)
-        : "/sayim";
+    /// <summary>Back to the full count, at this count's place; "Sıradaki raf" goes on after it when the user counted there. Without one, to Raf Sayımı.</summary>
+    private string BackAddress => InRound is not { } round ? "/sayim"
+        : me is not null && detail?.Header.StartedBy == me ? CountRoundScreen.Address(round, CountRoundScreen.FilterOf(Durum), countedId: detail.Header.BinId)
+        : CountRoundScreen.Address(round, CountRoundScreen.FilterOf(Durum), seenId: detail?.Header.BinId);
 
     /// <summary>Goods stand in the boxes that no line has: finished now, they would be counted as not there.</summary>
-    private bool Unadded => product is not null || typed.Trim().Length > 0;
+    private bool Unadded => product is not null || !string.IsNullOrWhiteSpace(picker?.Typed);
 
     /// <summary>What is counted: a shelf, Gelenler or Hasarlı.</summary>
     private BinKind PlaceKind => detail?.Header.BinKind ?? BinKind.Shelf;
@@ -391,14 +402,27 @@
     {
         if (sheet.Load(value, turn))
         {
+            if (detail is { Header.Status: CountStatus.Counting } && value.Header.Status != CountStatus.Counting)
+            {
+                // Sent back later it is counted with an empty box (review of 10b, M2).
+                NewEntry();
+            }
+
             detail = value;
             error = null;
         }
     }
 
-    /// <summary>The approval view closed the count or sent it back: show it as it now stands.</summary>
-    private async Task ReviewedAsync(CountDetail? changed)
+    private void Deciding(Guid reviewed, bool value) => _ = value ? deciding.Add(reviewed) : deciding.Remove(reviewed);
+
+    /// <summary>The approval view closed the count or sent it back: show it as it now stands. An answer that comes after the user went on changes nothing here (review of 10b, I1).</summary>
+    private async Task ReviewedAsync(Guid reviewed, CountDetail? changed)
     {
+        if (Left(reviewed))
+        {
+            return;
+        }
+
         finished = null;
         decided = true;
         reviewTurn++;
@@ -418,17 +442,14 @@
         product = form;
         unitId = null;
         entryError = null;
-        typed = string.Empty;
         notAdded = false;
         conditionId = form is { TracksStorageCondition: true } ? CountFlow.DefaultCondition(conditions) : null;
     }
 
-    /// <summary>A search not finished with a product is one too that no line has.</summary>
-    private void ProductTyped(string text) => typed = text;
+    private void ProductTyped(string text) => notAdded = notAdded && !string.IsNullOrWhiteSpace(text);
 
     private void NewEntry()
     {
-        typed = string.Empty;
         notAdded = false;
         product = null;
         quantity = null;
@@ -527,6 +548,19 @@
         await LoadAsync();
     }
 
+    /// <summary>Asked before the window and again when it is confirmed: a reader may type under it.</summary>
+    private bool StopsUnadded()
+    {
+        if (!Unadded)
+        {
+            return false;
+        }
+
+        notAdded = true;
+        Snackbar.Add(CountTexts.NotAdded, Severity.Warning);
+        return true;
+    }
+
     private async Task SubmitAsync()
     {
         if (await Unread.StopAsync(null))
@@ -534,15 +568,13 @@
             return;
         }
 
-        if (Unadded)
+        if (StopsUnadded())
         {
-            notAdded = true;
-            Snackbar.Add(CountTexts.NotAdded, Severity.Warning);
             return;
         }
 
         var dialog = await Dialogs.ShowAsync<SubmitCountDialog>("Sayımı bitir",
-            new DialogParameters { ["CountId"] = Id, ["LineCount"] = sheet.StoredCount, ["Place"] = PlaceKind },
+            new DialogParameters { ["CountId"] = Id, ["LineCount"] = sheet.StoredCount, ["Place"] = PlaceKind, ["Stops"] = (Func<bool>)StopsUnadded },
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
         if (await dialog.Result is { Canceled: false, Data: SubmitCountResult result })
         {
@@ -589,7 +621,7 @@
     /// </summary>
     private async Task NextApprovalAsync()
     {
-        if (busy || detail is not { Header: var header })
+        if (Stays || detail is not { Header: var header })
         {
             return;
         }
@@ -624,7 +656,7 @@
 
         if (open is not null)
         {
-            return (CountRoundScreen.NextWaiting(open.Places, header.BinId)?.CountId, open.Header.Id, null);
+            return (CountRoundScreen.NextWaiting(open.Places, header.BinId, Id)?.CountId, open.Header.Id, null);
         }
 
         var waiting = await Counts.ListAsync(new CountListQuery(CountState.Pending, header.BranchId, Take: 200));
@@ -642,7 +674,7 @@
             return;
         }
 
-        if (detail is not { } shown)
+        if (Stays || detail is not { } shown)
         {
             return;
         }

@@ -18,6 +18,9 @@
         ["spellcheck"] = "false",
     };
 
+    /// <summary>The text as it stands in the box, without the wait before a search.</summary>
+    public string Typed => text;
+
     private string text = string.Empty;
     private string? given;
     private CancellationTokenSource? waiting;
