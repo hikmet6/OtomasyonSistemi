@@ -175,6 +175,12 @@ public sealed record DeliverOrderRequest(string? IdempotencyKey, IReadOnlyList<D
 
     /// <summary>"Teslim alan", when it is written; it stands on the slip and does not change later (T2-04, K15).</summary>
     public string? ReceivedBy { get; init; }
+
+    /// <summary>
+    /// The distribution list it is delivered from (T2-09, K8): refused unless the list is open, has the order, and has as much of
+    /// each product left. Not stored: a list reads its deliveries from the slips.
+    /// </summary>
+    public Guid? DistributionListId { get; init; }
 }
 
 /// <summary>

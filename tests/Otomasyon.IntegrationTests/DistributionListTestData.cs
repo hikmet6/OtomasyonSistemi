@@ -43,6 +43,10 @@ internal static class DistributionListTestData
     public static Task<OrderOperationResult> DeliveredAsync(this StockWorld world, Guid order, Guid? product = null, decimal quantity = 0) =>
         world.Admin.ActedAsync(order, "deliver", new DeliverOrderRequest(Key, product is { } one ? [new DeliverLine(one, quantity)] : null));
 
+    /// <summary>"Seçilenleri teslim et" of one order: a delivery that names its list.</summary>
+    public static Task<HttpResponseMessage> DeliverFromAsync(this StockWorld world, Guid list, Guid order, params DeliverLine[] lines) =>
+        world.Admin.PostAsJsonAsync($"/api/orders/{order}/deliver", new DeliverOrderRequest(Key, lines) { DistributionListId = list }, Ct);
+
     /// <summary>What the list says of an order: its state, and of the product what it has, what was delivered and what may be now.</summary>
     public static (DistributionState State, decimal Quantity, decimal Delivered, decimal Deliverable) Of(this DistributionListDetail list, Guid order, Guid product)
     {
@@ -67,7 +71,12 @@ internal static class DistributionListTestData
 
     /// <summary>The same, with a look at what the waiting requests hold themselves.</summary>
     public static async Task<T[]> WhileHeldAsync<T>(
-        this StockWorld world, FormattableString lockRow, Func<InventoryDbContext, Task> look, params Func<Task<T>>[] requests)
+        this StockWorld world, FormattableString lockRow, Func<InventoryDbContext, Task> look, params Func<Task<T>>[] requests) =>
+        await world.WhileHeldAsync(lockRow, look, commits: false, requests);
+
+    /// <summary>The same; <paramref name="commits"/> leaves behind what <paramref name="lockRow"/> wrote.</summary>
+    public static async Task<T[]> WhileHeldAsync<T>(
+        this StockWorld world, FormattableString lockRow, Func<InventoryDbContext, Task> look, bool commits, params Func<Task<T>>[] requests)
     {
         await using var scope = world.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
@@ -85,7 +94,7 @@ internal static class DistributionListTestData
             }
 
             await look(db);
-            await other.RollbackAsync(Ct);
+            await (commits ? other.CommitAsync(Ct) : other.RollbackAsync(Ct));
         }
 
         return await Task.WhenAll(running);

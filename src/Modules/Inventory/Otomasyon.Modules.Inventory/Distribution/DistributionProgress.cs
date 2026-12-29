@@ -15,14 +15,21 @@ internal sealed record ProgressOrder(
     /// <summary>When the last thing the list says of it happened; null when nothing did.</summary>
     public DateTimeOffset? LastAt => Slips.Select(n => (DateTimeOffset?)n.CreatedAt).Append(CancelledAt).Max();
 
-    /// <summary>Nothing of it is to come any more: all of it was delivered, or the order was cancelled.</summary>
-    public bool IsSettled => IsCancelled || State == DistributionState.Delivered;
+    /// <summary>Nothing of it is to come any more, whatever the order wants: all of it was delivered, or the order was cancelled.</summary>
+    public bool IsDone => IsCancelled || State == DistributionState.Delivered;
+
+    /// <summary>The products of which the list has more than was delivered.</summary>
+    public IEnumerable<Guid> Undelivered => Lines.Where(l => Delivered.GetValueOrDefault(l.ProductId) < l.Quantity).Select(l => l.ProductId);
 }
 
 /// <summary>
 /// Reads what became of the orders of lists (T2-09, K7): never stored, but read from the slips written while the list was open
 /// (<see cref="DistributionListRules.IsWithin"/>) and the ledger under them. A slip whose movement was undone by the time the list
 /// was closed gave nothing out; one undone later did, as far as the list goes. So does a cancellation: later ones do not count.
+/// <para>
+/// Only goods out of the order's own areas are the list's; what the counter gave from a shelf (K17) never was on the vehicle. Goods
+/// picked for the order after the list was made lie in the same areas and cannot be told from it: given out, they count.
+/// </para>
 /// </summary>
 internal static class DistributionProgress
 {
@@ -49,7 +56,7 @@ internal static class DistributionProgress
         var slips = await written.OrderBy(n => n.CreatedAt).ThenBy(n => n.Code).ToListAsync(cancellationToken);
         var undone = await db.StockMovements.AsNoTracking().Where(m => m.ReversesMovementId != null && written.Any(n => n.MovementId == m.ReversesMovementId))
             .ToDictionaryAsync(m => m.ReversesMovementId!.Value, m => m.CreatedAt, cancellationToken);
-        var given = (await db.StockMovementLines.AsNoTracking().Where(l => written.Any(n => n.MovementId == l.MovementId))
+        var given = (await db.StockMovementLines.AsNoTracking().Where(l => l.FromDocumentId != Guid.Empty && written.Any(n => n.MovementId == l.MovementId))
             .GroupBy(l => new { l.MovementId, l.ProductId })
             .Select(g => new { g.Key.MovementId, g.Key.ProductId, Quantity = g.Sum(l => l.Quantity) })
             .ToListAsync(cancellationToken)).ToLookup(g => g.MovementId);
@@ -58,7 +65,7 @@ internal static class DistributionProgress
 
         return lists.ToDictionary(l => l.Id, list => (IReadOnlyList<ProgressOrder>)[.. ofList[list.Id].Select(row =>
         {
-            List<DeliveryNote> own = [.. slipsOf[row.OrderId].Where(n => DistributionListRules.IsWithin(n.CreatedAt, list.CreatedAt, list.ClosedAt)
+            List<DeliveryNote> own = [.. slipsOf[row.OrderId].Where(n => given.Contains(n.MovementId) && DistributionListRules.IsWithin(n.CreatedAt, list.CreatedAt, list.ClosedAt)
                 && (!undone.TryGetValue(n.MovementId, out var at) || DistributionListRules.IsAfter(at, list.ClosedAt)))];
             return new ProgressOrder(
                 row.OrderId,

@@ -18,6 +18,14 @@ internal static class DeliveryNoteWriter
         return PostingDocumentHeader.Adding(async (db, movementId, cancellationToken) =>
         {
             code ??= await db.NextDeliveryNoteCodeAsync(cancellationToken);
+
+            // A clock set back since the order's list was made must not date its delivery before the list, which would not see it.
+            var at = clock.GetUtcNow();
+            if (orderId is { } listed && await DistributionListReader.OpenSinceAsync(db, listed, cancellationToken) is { } since && since >= at)
+            {
+                at = since.AddTicks(1);
+            }
+
             db.DeliveryNotes.Add(new DeliveryNote
             {
                 Id = Guid.CreateVersion7(),
@@ -28,7 +36,7 @@ internal static class DeliveryNoteWriter
                 OrderId = orderId,
                 MovementId = movementId,
                 ReceivedBy = DeliveryNoteRules.ReceivedBy(receivedBy),
-                CreatedAt = clock.GetUtcNow(),
+                CreatedAt = at,
                 CreatedBy = userId,
             });
 

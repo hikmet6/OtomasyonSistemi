@@ -64,6 +64,8 @@ internal sealed partial class DistributionListService(
 
     public static string CancelledMessage(string code) => $"{code} iptal edilmiş; dağıtım listesine girmez.";
 
+    public static string PassiveMessage(string code) => $"{code} siparişinin carisi pasif; dağıtım listesine girmez.";
+
     public static string NothingReadyMessage(string code) => $"{code} için Gidecekler'de teslim edilecek mal yok.";
 
     public static string OnListMessage(string code, string listCode) => $"{code} zaten açık {listCode} listesinde; önce o listeyi kapatın.";
@@ -110,8 +112,12 @@ internal sealed partial class DistributionListService(
             return replay;
         }
 
+        // The customer of an order never changes, so whether it may be delivered to is asked for before the locks.
+        var customers = await db.CustomerOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).Select(o => o.PartyId).Distinct().ToListAsync(cancellationToken);
+        var active = (await parties.FindManyAsync(customers, cancellationToken)).Values.Where(p => p.IsActive).Select(p => p.Id).ToHashSet();
+
         // The same form may win at any point below, and then its orders are on a list: its own is looked for before any refusal.
-        var refused = await WriteAsync(ct => AddAsync(list, orderIds, ct), cancellationToken);
+        var refused = await WriteAsync(ct => AddAsync(list, orderIds, active, ct), cancellationToken);
         // Once written, a caller who hangs up stops nothing: the live signal of the answer goes out.
         return refused is null ? new DistributionListOutcome(await ReadDetailAsync(list, CancellationToken.None), null, Created: true)
             : await ReplayAsync(list, cancellationToken) is { } winner ? winner
@@ -160,7 +166,7 @@ internal sealed partial class DistributionListService(
     /// Under the locks of its orders: each one is checked, what of it lies ready is written with it, and the number is drawn last, so
     /// a refusal uses up none.
     /// </summary>
-    private async Task<OperationProblem?> AddAsync(DistributionList list, IReadOnlyList<Guid> orderIds, CancellationToken cancellationToken)
+    private async Task<OperationProblem?> AddAsync(DistributionList list, IReadOnlyList<Guid> orderIds, HashSet<Guid> active, CancellationToken cancellationToken)
     {
         var orders = new Dictionary<Guid, CustomerOrder>(orderIds.Count);
         foreach (var orderId in orderIds.Order())
@@ -190,6 +196,7 @@ internal sealed partial class DistributionListService(
                 .Where(l => l.Quantity > 0)];
             var wrong = order.Type != CustomerOrderType.Order ? ReservationMessage(order.Code)
                 : order.CancelledAt is not null ? CancelledMessage(order.Code)
+                : !active.Contains(order.PartyId) ? PassiveMessage(order.Code)
                 : onLists.TryGetValue(orderId, out var other) ? OnListMessage(order.Code, other.Code)
                 : ready.Count == 0 ? NothingReadyMessage(order.Code)
                 : null;
@@ -202,11 +209,12 @@ internal sealed partial class DistributionListService(
         }
 
         // Slips and lists take their time from the one clock of the server, and under the same locks. A clock that was set back
-        // meanwhile must not make a slip of before one of this list.
-        var last = await db.DeliveryNotes.Where(n => n.OrderId != null && orderIds.Contains(n.OrderId.Value))
+        // meanwhile must not make a slip of before one of this list, nor one of this list one of an earlier list.
+        var slip = await db.DeliveryNotes.Where(n => n.OrderId != null && orderIds.Contains(n.OrderId.Value))
             .MaxAsync(n => (DateTimeOffset?)n.CreatedAt, cancellationToken);
-        var now = clock.GetUtcNow();
-        list.CreatedAt = last > now ? last.Value : now;
+        IQueryable<DistributionListOrder> earlier = db.DistributionListOrders.Where(o => orderIds.Contains(o.OrderId));
+        var closing = await db.DistributionLists.Where(l => earlier.Any(o => o.ListId == l.Id)).MaxAsync(l => l.ClosedAt, cancellationToken);
+        list.CreatedAt = new[] { slip, closing, clock.GetUtcNow() }.Max()!.Value;
         if (list.Code.Length == 0)
         {
             list.Code = await db.NextDistributionListCodeAsync(cancellationToken);
@@ -222,7 +230,7 @@ internal sealed partial class DistributionListService(
     private Task<Dictionary<Guid, DistributionList>> OpenListsAsync(IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
         DistributionListReader.OpenListsAsync(db, orderIds, cancellationToken);
 
-    /// <summary>One transaction; a deadlock starts it over, with the posting engine's limit.</summary>
+    /// <summary>One transaction; a deadlock or an order that got on a list meanwhile starts it over, with the posting engine's limit.</summary>
     private async Task<OperationProblem?> WriteAsync(Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
     {
         for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
@@ -242,16 +250,17 @@ internal sealed partial class DistributionListService(
                     db.ChangeTracker.Clear();
                     return null;
                 }
-                catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, DistributionListModel.PrimaryKey)
-                    || ApiProblems.IsUniqueViolation(exception, DistributionListModel.OpenOrderIndex))
+                catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, DistributionListModel.PrimaryKey))
                 {
-                    // The same form, sent twice at once: the other one won. The locks of the orders keep the second index from being
-                    // met; it is there for whoever writes these tables without them.
+                    // The same form, sent twice at once: the other one won.
                     db.ChangeTracker.Clear();
                     return Conflict(StockPosting.BusyMessage);
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
+                catch (Exception exception) when (StockPosting.IsDeadlock(exception)
+                    || (exception is DbUpdateException met && ApiProblems.IsUniqueViolation(met, DistributionListModel.OpenOrderIndex)))
                 {
+                    // The locks of the orders keep the index of open lists from being met; it is there for whoever writes these tables
+                    // without them. Started over, the form sees the other list and names it.
                 }
             }
 

@@ -29,7 +29,8 @@ internal sealed partial class CustomerOrderService
     /// Sets the quantities the order wants (whole quantities, not differences). More is allocated as far as it is free; less
     /// frees what waits first, then what is allocated here, then what is not picked yet of the goods other locations send for it
     /// (T2-08, K7). Below what is delivered never. Nothing moves (T2-09, K2): goods in Ayrılanlar and Gidecekler above the new
-    /// quantity lie there to be put back on a shelf, and are the order's again when it wants more once more.
+    /// quantity lie there to be put back on a shelf, and are the order's again when it wants more once more. An order that wants no
+    /// more than it was given settles its place on a distribution list (T2-09, K7), which closes with the last one.
     /// </summary>
     public async Task<OrderOutcome> ChangeQuantitiesAsync(Guid id, ChangeOrderQuantitiesRequest request, CancellationToken cancellationToken)
     {
@@ -44,7 +45,9 @@ internal sealed partial class CustomerOrderService
 
             var mayRaise = await operations.MayAsync(InventoryPermissions.ReservationsCreate);
             var mayLower = await operations.MayAsync(InventoryPermissions.ReservationsCancel);
-            return await WriteAndCutAsync(order, form, request.Version!, work => SetQuantities(work, wanted!, mayRaise, mayLower), cancellationToken);
+            return await WriteAndCutAsync(
+                order, form, request.Version!, work => SetQuantities(work, wanted!, mayRaise, mayLower), cancellationToken,
+                after: ct => DistributionListCloser.CloseSettledAsync(db, id, form.UserId, clock, ct));
         }, cancellationToken);
     }
 

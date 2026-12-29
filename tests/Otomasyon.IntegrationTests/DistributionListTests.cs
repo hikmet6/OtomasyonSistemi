@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Parties.Contracts;
 using static Otomasyon.IntegrationTests.DistributionListTestData;
 
 namespace Otomasyon.IntegrationTests;
@@ -205,6 +206,43 @@ public sealed class DistributionListTests(OtomasyonApiFactory factory) : IClassF
 
         await world.ListClosedAsync(first.Header.Id);
         Assert.Equal(1, await world.CountAsync(insert));
+    }
+
+    /// <summary>Whoever writes the tables without the orders' locks meets the index; the form then says which list has the order.</summary>
+    [Fact]
+    public async Task An_order_put_on_a_list_past_the_locks_is_refused_with_the_name_of_that_list()
+    {
+        var world = await WorldAsync();
+        var (_, order, _) = await world.PickedOrderAsync(1, 1);
+        var (_, other, _) = await world.PickedOrderAsync(1, 1);
+        var list = (await world.DistributedAsync(other)).Header;
+        var code = (await world.Admin.ReservationAsync(order)).Header.Code;
+
+        var answers = await world.WhileHeldAsync(
+            $"INSERT INTO inventory.DistributionListOrders (ListId, OrderId, Position, IsOpen) VALUES ({list.Id}, {order}, 2, 1); SELECT {order} AS [Value]",
+            _ => Task.CompletedTask, commits: true, () => world.Admin.DistributeAsync(new CreateDistributionListRequest(Key, world.Branch.Id, [order])));
+
+        using var refused = Assert.Single(answers);
+        Assert.Equal($"{code} zaten açık {list.Code} listesinde; önce o listeyi kapatın.", await RefusedAsync(refused, HttpStatusCode.Conflict));
+    }
+
+    /// <summary>Nothing is delivered to a passive customer, so the vehicle does not go there either.</summary>
+    [Fact]
+    public async Task An_order_of_a_passive_customer_goes_on_no_list()
+    {
+        var world = await WorldAsync();
+        var (_, order, _) = await world.PickedOrderAsync(1, 1);
+        var (_, other, _) = await world.PickedOrderAsync(1, 1);
+        var header = (await world.Admin.ReservationAsync(order)).Header;
+        using (var passive = await world.Admin.PutAsJsonAsync(
+            $"/api/parties/{header.PartyId}", new SavePartyRequest(header.PartyName, PartyKind.Company, IsCustomer: true, IsActive: false), Ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, passive.StatusCode);
+        }
+
+        using var refused = await world.Admin.DistributeAsync(new CreateDistributionListRequest(Key, world.Branch.Id, [other, order]));
+
+        Assert.Equal($"{header.Code} siparişinin carisi pasif; dağıtım listesine girmez.", await RefusedAsync(refused, HttpStatusCode.Conflict));
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Distribution;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
@@ -20,6 +21,8 @@ internal sealed partial class CustomerOrderService
 
     public const string NothingToDeliverMessage = "Bu siparişte teslim edilecek mal yok; hazırdaki mal rafa geri alınacak.";
 
+    public const string ShelfOnListMessage = "Dağıtım listesinden teslimde mal raftan verilmez.";
+
     public const string ShelfOnReservationMessage = "Ayırmada mal raftan verilmez; önce ürün ekleyin ya da belgeyi siparişe dönüştürün.";
 
     /// <summary>What a form of "all that is left" (no lines) adds to its body under its key, so it differs from one of named lines.</summary>
@@ -27,6 +30,9 @@ internal sealed partial class CustomerOrderService
 
     /// <summary>What <see cref="ReturnOrderRequest.OnlyUnwanted"/> adds.</summary>
     private const string OnlyUnwantedFingerprint = "only:unwanted";
+
+    /// <summary>What <see cref="DeliverOrderRequest.DistributionListId"/> adds before the id; without a list nothing is added.</summary>
+    private const string FromListFingerprint = "from:list:";
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
@@ -36,7 +42,8 @@ internal sealed partial class CustomerOrderService
     /// customer gets: goods the order does not want any more stay for "Rafa geri al" (T2-09, K4). A line
     /// of an order may name a shelf instead (T2-04, K17); the order then gets no more than it wants, held under its lock. The
     /// reservation closes when nothing is left. An expired reservation is delivered like any other. The sale is written with
-    /// the prices of the document (T2-04, K16), whoever delivers; a line without one is delivered without one.
+    /// the prices of the document (T2-04, K16), whoever delivers; a line without one is delivered without one. A delivery from a
+    /// distribution list gives no more than the list has left (T2-09, K8).
     /// </summary>
     public Task<OrderOutcome> DeliverAsync(Guid id, DeliverOrderRequest request, CancellationToken cancellationToken) =>
         AnsweredOnceAsync(request.IdempotencyKey, () => TryDeliverAsync(id, request, cancellationToken), cancellationToken);
@@ -69,6 +76,11 @@ internal sealed partial class CustomerOrderService
             return OperationProblem.Invalid($"lines[{wanted.ToList().FindIndex(l => l?.FromBinId is not null)}].fromBinId", ShelfOnReservationMessage);
         }
 
+        if (fromShelf && request.DistributionListId is not null)
+        {
+            return OperationProblem.Invalid($"lines[{wanted.ToList().FindIndex(l => l?.FromBinId is not null)}].fromBinId", ShelfOnListMessage);
+        }
+
         if (!replaying && CheckLeft(detail!, [.. wanted.Select(l => new OrderTakeLine(l?.ProductId ?? Guid.Empty, l?.Quantity ?? 0m, l?.FromBinId is not null))]) is { } left)
         {
             return left;
@@ -89,7 +101,14 @@ internal sealed partial class CustomerOrderService
         };
         return await PostAsync(
             reservation, StockOperation.Deliver, form, request.Lines is null, replaying, cancellationToken,
-            (context, ct) => OrderTake.CheckAsync(context, id, [.. wanted.Select(l => new OrderTakeLine(l.ProductId, l.Quantity, l.FromBinId is not null))], delivers: true, ct));
+            async (context, ct) =>
+                await OrderTake.CheckAsync(context, id, [.. wanted.Select(l => new OrderTakeLine(l.ProductId, l.Quantity, l.FromBinId is not null))], delivers: true, ct)
+                ?? (request.DistributionListId is { } list
+                    ? await DistributionDelivery.CheckAsync(
+                        context, list, id, wanted.Select(l => (l.ProductId, l.Quantity)),
+                        product => detail!.Lines.FirstOrDefault(l => l.ProductId == product)?.Designation ?? string.Empty, ct)
+                    : null),
+            request.DistributionListId is { } from ? $"{FromListFingerprint}{from:D}" : null);
     }
 
     /// <summary>

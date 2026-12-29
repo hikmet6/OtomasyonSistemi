@@ -21,6 +21,15 @@ internal static class PutBackTestData
         return (product, order, await world.Admin.PickListAsync(list.Header.Id));
     }
 
+    /// <summary>More of the product is wanted, comes in and is picked for the order; what it holds in Gidecekler grows by it.</summary>
+    public static async Task PickedMoreAsync(this StockWorld world, Guid order, Guid product, decimal quantity, decimal wanted)
+    {
+        await world.ReceiveAsync(product, "A-01", quantity);
+        await world.QuantitySetAsync(order, product, wanted);
+        var list = await world.Admin.PickListOpenedAsync(order);
+        await world.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, world.Bin("A-01").Id, quantity));
+    }
+
     /// <summary>"Siparişi iptal et" on the order as it stands.</summary>
     public static async Task<OrderDetail> CancelledAsync(this StockWorld world, Guid order, string? reason = null) =>
         (await world.Admin.ActedAsync(order, "cancel", new CancelOrderRequest(Key, await world.VersionAsync(order), reason))).Order;
