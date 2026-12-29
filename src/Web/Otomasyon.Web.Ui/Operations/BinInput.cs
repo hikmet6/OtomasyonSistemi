@@ -1,5 +1,6 @@
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel;
+using Otomasyon.Web.Ui.Inventory;
 
 namespace Otomasyon.Web.Ui.Operations;
 
@@ -34,7 +35,7 @@ public static class BinInput
         {
             return branchCode is not null && labelBranch != branchCode
                 ? (null, OtherLocation)
-                : (BinLabel.Format(labelBranch, binCode), null);
+                : (BinLabel.Format(labelBranch, CodeOf(binCode)), null);
         }
 
         if (trimmed.Contains(':', StringComparison.Ordinal))
@@ -42,6 +43,19 @@ public static class BinInput
             return (null, UnreadableLabel);
         }
 
-        return branchCode is null ? (null, NoLocation) : (BinLabel.Format(branchCode, trimmed.ToUpperInvariant()), null);
+        return branchCode is null ? (null, NoLocation) : (BinLabel.Format(branchCode, CodeOf(trimmed)), null);
     }
+
+    /// <summary>
+    /// The code of the area whose Turkish name this is, the name its box shows ("Hasarlı" is HASARLI); any other text is a shelf's code,
+    /// in capitals.
+    /// </summary>
+    private static string CodeOf(string text)
+    {
+        var areas = BinAreas.Kinds.Where(k => Folded(BinNames.KindOf(k)) == Folded(text)).ToList();
+        return areas is [var area] ? BinAreas.CodeOf(area) : text.ToUpperInvariant();
+    }
+
+    /// <summary>Small letters with one kind of i, so that ı, İ and I read as the i they were typed for.</summary>
+    private static string Folded(string text) => text.Replace('ı', 'i').Replace('İ', 'i').ToLowerInvariant();
 }

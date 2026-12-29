@@ -31,6 +31,7 @@ else
     {
         <MudText Typo="Typo.h6" Class="mb-1">Hasarlıya al</MudText>
         <MudPaper Outlined="true" Class="pa-2 mb-3 op-line">
+            <CascadingValue Name="@UnreadNumbers.Part" Value="markForm" IsFixed="true">
             <MudGrid Spacing="2">
                 <MudItem xs="12" md="6">
                     <ProductPicker @bind-Value="mark.Product" BranchId="session.Branch?.BranchId" Error="@OperationTexts.LineError(markFailure, 0, "productId")" />
@@ -56,6 +57,7 @@ else
                                   Error="@(OperationTexts.FieldError(markFailure, "note") is not null)" ErrorText="@OperationTexts.FieldError(markFailure, "note")" />
                 </MudItem>
             </MudGrid>
+            </CascadingValue>
         </MudPaper>
         <OperationErrorBand Failure="markFailure" ShownElsewhere="shownElsewhere" Requested="mark.BaseQuantity" Unit="@mark.BaseUnitName" LineFields="markFields" />
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="MarkAsync" Disabled="@(busy || session.Branch is null)" Class="op-save mb-4">
@@ -103,6 +105,7 @@ else
             </div>
             @if (open && active is { } action)
             {
+                <CascadingValue Name="@UnreadNumbers.Part" Value="action" IsFixed="true" @key="action">
                 <MudGrid Spacing="2" Class="mt-1">
                     <MudItem xs="12" sm="4">
                         <QuantityField @key="action.Line" Form="action.Line.Product" @bind-Quantity="action.Line.Quantity" @bind-UnitId="action.Line.UnitId"
@@ -151,6 +154,7 @@ else
                         </MudStack>
                     </MudItem>
                 </MudGrid>
+                </CascadingValue>
             }
         </MudPaper>
     }
@@ -175,6 +179,9 @@ else
     private bool canWaste;
     private bool canRestore;
     private bool canSeeReceipts;
+
+    /// <summary>"Hasarlıya al" as a part of the page: its boxes do not stop the form under a row, nor that form's this one.</summary>
+    private readonly object markForm = new();
     private OperationLineModel mark = new();
     private Guid? markReasonId;
     private string? markNote;
@@ -273,7 +280,7 @@ else
 
     private async Task MarkAsync()
     {
-        if (await Unread.StopAsync(null))
+        if (await Unread.StopAsync(null, markForm))
         {
             return;
         }
@@ -304,12 +311,12 @@ else
     /// <summary>Fire yaz takes the row's batch and condition out of Hasarlı; Rafa geri al puts them on a shelf.</summary>
     private async Task RunAsync()
     {
-        if (await Unread.StopAsync(null))
+        if (active is not { } action || await Unread.StopAsync(null, action))
         {
             return;
         }
 
-        if (busy || active is not { } action || session.Branch is not { } branch || session.Area(BinKind.Damaged) is not { } area)
+        if (busy || session.Branch is not { } branch || session.Area(BinKind.Damaged) is not { } area)
         {
             return;
         }

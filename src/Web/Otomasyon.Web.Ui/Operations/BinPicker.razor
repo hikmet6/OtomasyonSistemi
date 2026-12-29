@@ -5,7 +5,8 @@
 
 @* The bin box of the stock forms (issue 11): a shelf code, an area ("gelenler") or a label read from the shelf's QR code
    (B:LOKASYON:RAF), resolved the way Raf Sorgula resolves it, within the form's location. While another shelf is looked up the form holds none, so
-   that it cannot send the one before; a text that is no shelf keeps it from saving at all (UnreadNumbers). *@
+   that it cannot send the one before, and a save pressed meanwhile waits for the answer; a text that is no shelf keeps it from saving
+   at all (UnreadNumbers). *@
 <div class="scan-field">
     <MudTextField @ref="box" T="string" Value="text" ValueChanged="ChangedAsync" Label="@Label" Placeholder="@Placeholder" Disabled="Disabled"
                   Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="100" UserAttributes="attributes"
@@ -27,6 +28,10 @@
     private MudTextField<string>? box;
     private int lookup;
     private bool looking;
+
+    // The lookup of the text in the box: done when the page has the answer, or when the text is no longer waited for.
+    private TaskCompletionSource? reading;
+
     private string text = string.Empty;
     private Guid? showing;
     private string? message;
@@ -86,12 +91,15 @@
     /// <summary>Something is written that gave no shelf: none was found, or it is still looked up.</summary>
     bool IUnreadBox.IsUnread => Value is null && !Disabled && !string.IsNullOrWhiteSpace(text);
 
+    Task IUnreadBox.Reading => reading?.Task ?? Task.CompletedTask;
+
     ValueTask IUnreadBox.FocusAsync() => box?.FocusAsync() ?? ValueTask.CompletedTask;
 
     public void Dispose()
     {
         lookup++;
         Unread.Leave(this);
+        reading?.TrySetResult();
     }
 
     protected override void OnParametersSet()
@@ -101,6 +109,7 @@
             // The page's own word: an answer still on its way is to a text that is gone.
             lookup++;
             looking = false;
+            reading?.TrySetResult();
             showing = Value?.Id;
             text = Value is { } bin ? OperationTexts.BinName(bin) : string.Empty;
             message = null;
@@ -114,6 +123,7 @@
     {
         var mine = ++lookup;
         looking = false;
+        reading?.TrySetResult();
         text = value ?? string.Empty;
         message = null;
         Unread.Note(this);
@@ -125,13 +135,16 @@
             return;
         }
 
+        // Who waits goes on only after this method and what it drew, never in the middle of it.
+        var asked = reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        looking = true;
+
         // The same shelf again (tabbing through, the magnifier, its label) is read for its state and never lost.
         if (!IsFilter && (Value is not { } held || label != BinLabel.Format(held.BranchCode, held.Code)))
         {
             await SetAsync(null);
         }
 
-        looking = true;
         StateHasChanged();
         var found = await Inventory.ResolveBinAsync(label);
         if (mine != lookup)
@@ -144,6 +157,7 @@
         {
             message = found.ErrorText;
             await SetAsync(null);
+            asked.TrySetResult();
             return;
         }
 
@@ -158,6 +172,7 @@
         }
 
         await SetAsync(message is null ? bin : null);
+        asked.TrySetResult();
     }
 
     private async Task SetAsync(BinInfo? bin)

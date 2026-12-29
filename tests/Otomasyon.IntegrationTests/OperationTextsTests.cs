@@ -1,5 +1,6 @@
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Search;
 
@@ -26,6 +27,22 @@ public sealed class OperationTextsTests
     public void A_code_with_an_i_is_uppercased_without_the_Turkish_dotted_capital()
     {
         Assert.Equal("B:DEPO1:BI01", BinInput.Read("bi01", "DEPO1").Label);
+    }
+
+    /// <summary>The box shows an area by its Turkish name (Hasarlı, not HASARLI), so it reads the name too, however its i and ı were typed.</summary>
+    [Fact]
+    public void An_area_is_read_by_the_name_the_screens_give_it()
+    {
+        foreach (var kind in BinAreas.Kinds)
+        {
+            var (name, label) = (BinNames.KindOf(kind), $"B:DEPO1:{BinAreas.CodeOf(kind)}");
+            string[] typed = [name, name.ToUpper(OperationTexts.Turkish), name.ToLower(OperationTexts.Turkish), name.ToUpperInvariant(), name.ToLowerInvariant(), BinAreas.CodeOf(kind).ToLowerInvariant(),
+                name.Replace('ı', 'i').ToUpper(OperationTexts.Turkish), name.Replace('i', 'ı')]; // HASARLİ, Gıdecekler
+            Assert.All(typed, text => Assert.Equal((label, null), BinInput.Read($" {text} ", "DEPO1")));
+            Assert.All(typed, text => Assert.Equal((label, null), BinInput.Read($"b:depo1:{text}", "DEPO1")));
+        }
+
+        Assert.Equal("B:DEPO1:RAF", BinInput.Read("raf", "DEPO1").Label); // no area
     }
 
     [Theory]

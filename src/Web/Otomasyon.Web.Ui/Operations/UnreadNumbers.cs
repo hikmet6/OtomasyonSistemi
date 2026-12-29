@@ -12,6 +12,9 @@ internal interface IUnreadBox
 
     bool IsUnread { get; }
 
+    /// <summary>Done once the text was read: at once for a number, with the answer for a shelf that is still looked up.</summary>
+    Task Reading => Task.CompletedTask;
+
     ValueTask FocusAsync();
 }
 
@@ -28,24 +31,50 @@ public sealed class UnreadNumbers
     // The boxes somebody has typed in, in that order; whether one is unread is asked when it matters.
     private readonly List<IUnreadBox> boxes = [];
 
+    // The windows, pages and cards with a press that waits for a shelf.
+    private readonly HashSet<(IMudDialogInstance? Window, object? Part)> waiting = [];
+
     /// <summary>Whether a box of this window (null: of the page itself) shows a text that gives no value.</summary>
     public bool Any(IMudDialogInstance? window) => First(window) is not null;
 
     /// <summary>
     /// The first thing a save does: true when it may not go on. The box says why, and the user is taken to it. While every box
-    /// is readable the answer is there at once, so a second press of the button finds the page busy as before.
+    /// is readable the answer is there at once, so a second press of the button finds the page busy as before. While a shelf is still
+    /// looked up the press waits: found, it goes on with that shelf; not found, it stops at the box. A second press meanwhile stops,
+    /// for the first one goes on, and so does a press whose box is gone by then (the page was left, the window closed).
     /// </summary>
     /// <param name="window">The window that saves; null for the page itself.</param>
     /// <param name="part">Of a page that saves one card at a time, the card: the boxes of the others are not asked. Null asks them all.</param>
     public async Task<bool> StopAsync(IMudDialogInstance? window, object? part = null)
     {
-        if (First(window, part) is not { } box)
+        if (!waiting.Add((window, part)))
         {
-            return false;
+            return true;
         }
 
-        await box.FocusAsync();
-        return true;
+        try
+        {
+            while (First(window, part) is { } box)
+            {
+                if (box.Reading.IsCompleted)
+                {
+                    await box.FocusAsync();
+                    return true;
+                }
+
+                await box.Reading;
+                if (!boxes.Contains(box))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            waiting.Remove((window, part));
+        }
     }
 
     /// <summary>The page puts new boxes in the place of these (another filter): what stood in them no longer counts, though they are still drawn.</summary>
@@ -61,6 +90,8 @@ public sealed class UnreadNumbers
 
     internal void Leave(IUnreadBox box) => boxes.Remove(box);
 
+    /// <summary>A box already read comes before one still looked up: it stops the save whatever the other one gives.</summary>
     private IUnreadBox? First(IMudDialogInstance? window, object? part = null) =>
-        boxes.FirstOrDefault(b => b.IsUnread && ReferenceEquals(b.Window, window) && (part is null || ReferenceEquals(b.Part, part)));
+        boxes.Where(b => b.IsUnread && ReferenceEquals(b.Window, window) && (part is null || ReferenceEquals(b.Part, part)))
+            .OrderByDescending(b => b.Reading.IsCompleted).FirstOrDefault();
 }

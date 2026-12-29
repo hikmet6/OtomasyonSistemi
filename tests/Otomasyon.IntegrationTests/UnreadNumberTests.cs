@@ -206,19 +206,23 @@ public sealed partial class UnreadNumberTests
     }
 
     /// <summary>
-    /// A page whose cards are sent one by one asks for the pressed card's boxes alone (T2-09): the boxes must then say which card they
-    /// are in, or nothing would stop.
+    /// A page whose cards or forms are sent one by one asks for the pressed one's boxes alone (T2-09): the boxes must then say which one
+    /// they are in, or nothing would stop.
     /// </summary>
     [Fact]
     public void A_page_that_asks_for_one_card_tells_its_boxes_which_card_they_are_in()
     {
         var byCard = RepoFiles.UiPages().Where(f => OfOneCard().IsMatch(File.ReadAllText(f))).ToList();
 
-        Assert.Equal(["PutBackPage.razor"], byCard.Select(Path.GetFileName));
-        Assert.All(byCard, f => Assert.Contains("<CascadingValue Name=\"@UnreadNumbers.Part\" Value=\"card\"", File.ReadAllText(f), StringComparison.Ordinal));
+        Assert.Equal(["DamagedPage.razor", "PutBackPage.razor"], byCard.Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.All(byCard, f =>
+        {
+            var text = File.ReadAllText(f);
+            Assert.All(OfOneCard().Matches(text), m => Assert.Contains($"<CascadingValue Name=\"@UnreadNumbers.Part\" Value=\"{m.Groups["part"].Value}\"", text, StringComparison.Ordinal));
+        });
     }
 
-    [GeneratedRegex(@"Unread\.StopAsync\([^(),]+,")]
+    [GeneratedRegex(@"Unread\.StopAsync\([^(),]+, (?<part>\w+)")]
     private static partial Regex OfOneCard();
 
     private static bool IsTransferStep(string text) => text.Contains("@inherits TransferStepDialog<", StringComparison.Ordinal) || text.Contains("@inherits OnTheWayDialog<", StringComparison.Ordinal);
