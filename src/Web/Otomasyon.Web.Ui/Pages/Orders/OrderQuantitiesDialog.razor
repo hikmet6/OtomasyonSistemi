@@ -18,7 +18,7 @@
                     <MudItem xs="12" sm="5">
                         <NumberBox @bind-Value="row.Quantity" Label="@($"İstenen ({row.Line.BaseUnitName})")" Immediate="true"
                                    HideSpinButtons="true" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                   HelperText="@row.Help" Validation="@FieldMessage.Keep(() => QuantityError(row))"
+                                   aria-label="@($"{row.Line.Designation}: İstenen ({row.Line.BaseUnitName})")" HelperText="@row.Help" Validation="@FieldMessage.Keep(() => QuantityError(row))"
                                    Error="@(QuantityError(row) is not null)" ErrorText="@QuantityError(row)" />
                     </MudItem>
                     @if (row.Return > 0)
@@ -31,6 +31,12 @@
                         </MudItem>
                     }
                 </MudGrid>
+                <div role="status">
+                    @if (row.LeftOver > 0)
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block">Başka lokasyondan istenen @SearchNames.Number(row.LeftOver) @row.Line.BaseUnitName fazla kalır: toplanmadıysa istekten düşer, toplandıysa gelince Gelenler'e girer.</MudText>
+                    }
+                </div>
             </MudPaper>
         }
         <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />

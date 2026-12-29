@@ -82,9 +82,30 @@ public sealed class OrderFetchScreenTests
         Assert.Contains($"/transferler/{Transfer}", html, StringComparison.Ordinal);
         Assert.Contains("TR-000007", html, StringComparison.Ordinal);
         Assert.Contains($">{said}<", html.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
-        Assert.Equal(arrived is 1, html.Contains("(1 geldi)", StringComparison.Ordinal));
-        Assert.Equal(arrived is 1, html.Contains("geldi)", StringComparison.Ordinal)); // All of it came: the state says so.
         Assert.Equal(withdraws, place.Screen.Buttons(Withdraw).Count == 1);
+    }
+
+    /// <summary>Beside what was asked for the row says what came and what still comes, when that is not all of it (S-3).</summary>
+    [Theory]
+    [InlineData(TransferStatus.Preparing, false, 5, 0, "")]
+    [InlineData(TransferStatus.Preparing, false, 3, 0, " (3 hazırlanıyor)")]
+    [InlineData(TransferStatus.Preparing, true, 3, 0, " (3 toplandı)")]
+    [InlineData(TransferStatus.Preparing, false, 0, 0, " (gelmeyecek)")]
+    [InlineData(TransferStatus.OnTheWay, false, 5, 0, "")]
+    [InlineData(TransferStatus.OnTheWay, false, 3, 0, " (3 yolda)")]
+    [InlineData(TransferStatus.OnTheWay, false, 2, 3, " (3 geldi, 2 yolda)")]
+    [InlineData(TransferStatus.OnTheWay, false, 0, 5, " (5 geldi)")]
+    [InlineData(TransferStatus.OnTheWay, false, 0, 0, " (gelmeyecek)")]
+    [InlineData(TransferStatus.Received, false, 0, 5, "")]
+    [InlineData(TransferStatus.Received, false, 0, 3, " (3 geldi)")]
+    [InlineData(TransferStatus.Received, false, 0, 0, " (gelmedi)")]
+    [InlineData(TransferStatus.Cancelled, false, 0, 0, "")]
+    public async Task What_comes_of_a_product_is_said_when_it_is_not_all(TransferStatus status, bool picked, int coming, int arrived, string said)
+    {
+        await using var place = new Place();
+        var fetch = Request(status, picked, picked) with { Lines = [new OrderFetchLine(Bearing, 5, coming) { Arrived = arrived }] };
+
+        Assert.Equal("6205 · 5 Adet" + said, OrderScreen.FetchText(place.Now, fetch, fetch.Lines[0]));
     }
 
     [Fact]
@@ -106,6 +127,95 @@ public sealed class OrderFetchScreenTests
         html = await place.HtmlAsync();
         Assert.Contains("İptal", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Yolda/istenen", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>B-1: a column with nothing in it is not drawn, and the text under the table explains what is.</summary>
+    [Fact]
+    public async Task Ayrilanlar_stands_in_the_line_only_when_something_lies_there()
+    {
+        await using var place = new Place();
+        await place.OpenOrderAsync();
+        Assert.DoesNotContain("Ayrılanlar", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Contains("Gidecekler:", await place.HtmlAsync(), StringComparison.Ordinal);
+
+        place.Now = place.Now with { Lines = [place.Now.Lines[0] with { Remaining = 1, Waiting = 4 }, place.Now.Lines[1]] };
+        await place.SignalAsync(LiveTopic.Reservations, Order);
+        var html = await place.HtmlAsync();
+        Assert.Contains("data-label=\"Ayrılanlar\"", html, StringComparison.Ordinal);
+        Assert.Contains("Ayrılanlar:", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>S-1: all of it comes from the depot, so nothing of the shop's shelf is given: the server would refuse it.</summary>
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(3, true)]
+    public async Task The_shop_gives_no_goods_of_its_shelf_for_what_the_depot_sends(int coming, bool gives)
+    {
+        await using var place = new Place([InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver]);
+        place.Now = place.Now with { Lines = [place.Now.Lines[0] with { Coming = coming, Waiting = 5 - coming, Free = 9 }] };
+        await place.OpenOrderAsync();
+
+        Assert.Equal(gives, place.Screen.Buttons("Teslim et").Count == 1);
+        if (gives)
+        {
+            await place.WindowAsync("Teslim et");
+            Assert.Contains("(sipariş 2 Adet daha alır)", await place.WindowHtmlAsync(), StringComparison.Ordinal);
+            Assert.Equal([2m], place.Typed());
+        }
+    }
+
+    /// <summary>B-2: what becomes of the goods that come, as far as each request is; nothing is said when none is open.</summary>
+    [Theory]
+    [InlineData(TransferStatus.Preparing, false, "TR-000007 henüz toplanmadı; isteği de geri çekilir.")]
+    [InlineData(TransferStatus.Preparing, true, "TR-000007 için toplanan malı DEPO kendi rafına geri alır.")]
+    [InlineData(TransferStatus.OnTheWay, false, "TR-000007 yolda; malı teslim alınınca MGZ lokasyonunun Gelenler'ine girer.")]
+    [InlineData(TransferStatus.Received, false, null)]
+    [InlineData(TransferStatus.Cancelled, false, null)]
+    public async Task Cancelling_says_what_becomes_of_the_goods_that_come(TransferStatus status, bool picked, string? said)
+    {
+        await using var place = new Place([InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCancel]);
+        place.Now = place.Now with { Fetches = [Request(status, picked)] };
+        await place.OpenOrderAsync();
+        await place.WindowAsync("Siparişi iptal et");
+
+        var window = await place.WindowHtmlAsync();
+        Assert.Equal(said is not null, window.Contains("TR-000007", StringComparison.Ordinal));
+        Assert.Contains(said ?? "MS-000042 iptal edilir", window, StringComparison.Ordinal);
+    }
+
+    /// <summary>B-2: less than what comes is wanted, so some of it has nobody to go to.</summary>
+    [Theory]
+    [InlineData("4", 0)]
+    [InlineData("3", 1)] // One lies ready, so two of the three that come are still wanted.
+    [InlineData("0", 3)]
+    public async Task Lowering_says_what_of_the_goods_that_come_is_left_over(string typed, int over)
+    {
+        await using var place = new Place([InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCancel]);
+        place.Now = place.Now with { Lines = [place.Now.Lines[0] with { Remaining = 1, Coming = 3, Waiting = 1 }], Fetches = [Request(TransferStatus.Preparing)] };
+        await place.OpenOrderAsync();
+        await place.WindowAsync("Miktarları değiştir");
+        await place.Screen.TypeAsync("İstenen", typed);
+
+        var window = await place.WindowHtmlAsync();
+        Assert.Equal(over > 0, window.Contains("fazla kalır", StringComparison.Ordinal));
+        Assert.True(over == 0 || window.Contains($"Başka lokasyondan istenen {over} Adet fazla kalır", StringComparison.Ordinal), window);
+    }
+
+    /// <summary>S-9: beside each other the boxes have one label, so each says its product to a screen reader.</summary>
+    [Theory]
+    [InlineData(Fetch, "İstenecek (Adet)")]
+    [InlineData("Miktarları değiştir", "İstenen (Adet)")]
+    public async Task Each_box_names_its_product(string button, string label)
+    {
+        await using var place = new Place();
+        await place.OpenOrderAsync();
+        await place.WindowAsync(button);
+        var window = await place.WindowHtmlAsync();
+
+        foreach (var product in new[] { "6205", "SPB 2000" })
+        {
+            Assert.Matches($"<input[^>]*aria-label=\"{product}: {System.Text.RegularExpressions.Regex.Escape(label)}\"", window);
+        }
     }
 
     [Theory]
@@ -194,6 +304,139 @@ public sealed class OrderFetchScreenTests
         Assert.Equal([new OrderQuantity(Bearing, 4)], sent.Lines!);
     }
 
+    /// <summary>S-4: chosen while the figures were on their way, the sender stays, and its boxes are filled when they are there.</summary>
+    [Fact]
+    public async Task A_sender_chosen_before_the_stock_was_read_stays_chosen()
+    {
+        var gate = new TaskCompletionSource();
+        await using var place = new Place { StockGate = gate.Task, Free = new() { [(Depot, Bearing)] = 9, [(Other, Bearing)] = 4 } };
+        place.Seen = [.. place.Seen, new BinBranchSummary(Other, "MGZ2", "Mağaza 2", true, 1, 1)];
+        await place.OpenOrderAsync();
+        await place.WindowAsync(Fetch);
+        await place.Screen.RunAsync(() => place.Source.ValueChanged.InvokeAsync(Other));
+        gate.SetResult();
+        await place.UntilAsync(() => place.Screen.Parts<NumberBox>().Count == 2);
+
+        Assert.Equal(Other, place.Source.GetState(x => x.Value));
+        Assert.Equal([4m, null], place.Typed());
+    }
+
+    /// <summary>Two senders have the same: the user says which, and nothing goes before.</summary>
+    [Fact]
+    public async Task Between_two_senders_that_have_the_same_the_user_chooses()
+    {
+        await using var place = new Place { Free = new() { [(Depot, Bearing)] = 5, [(Other, Bearing)] = 7 } };
+        place.Seen = [.. place.Seen, new BinBranchSummary(Other, "MGZ2", "Mağaza 2", true, 1, 1)];
+        await place.OpenOrderAsync();
+        await place.WindowAsync(Fetch);
+
+        Assert.Null(place.Source.GetState(x => x.Value));
+        Assert.True(place.Screen.Button(Ask, first: false).Disabled);
+        await place.Screen.RunAsync(() => place.Source.ValueChanged.InvokeAsync(Depot));
+        Assert.False(place.Screen.Button(Ask, first: false).Disabled);
+    }
+
+    /// <summary>What was typed for one sender, readable or not, and what the server said of it, does not stay for another.</summary>
+    [Fact]
+    public async Task Another_sender_starts_with_new_boxes_and_without_the_old_refusal()
+    {
+        await using var place = new Place
+        {
+            Free = new() { [(Depot, Bearing)] = 5, [(Depot, Belt)] = 2, [(Other, Bearing)] = 4 },
+            Answer = Refused("lines[0].quantity", "Depoda bu kadar yok."),
+        };
+        place.Seen = [.. place.Seen, new BinBranchSummary(Other, "MGZ2", "Mağaza 2", true, 1, 1)];
+        await place.OpenOrderAsync();
+        await place.WindowAsync(Fetch);
+        await place.ConfirmAsync(Ask);
+        Assert.Contains("Depoda bu kadar yok.", await place.WindowHtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.TypeAsync("İstenecek", "abc");
+        await place.Screen.TypeAsync("İstenecek", "abc", 1); // The other one has none of this: the box is empty before and after.
+
+        await place.Screen.RunAsync(() => place.Source.ValueChanged.InvokeAsync(Other));
+        Assert.DoesNotContain("Depoda bu kadar yok.", await place.WindowHtmlAsync(), StringComparison.Ordinal);
+        place.Answer = null;
+        await place.ConfirmAsync(Ask);
+
+        var sent = Assert.IsType<FetchOrderRequest>(place.Sent[^1]);
+        Assert.Equal((2, Other), (place.Sent.Count, sent.SourceBranchId));
+        Assert.Equal([new OrderQuantity(Bearing, 4)], sent.Lines!);
+    }
+
+    /// <summary>Pressed twice before the answer it is one request; meanwhile the window neither changes nor closes by accident.</summary>
+    [Fact]
+    public async Task Two_presses_are_one_request_and_the_window_stays_until_the_answer()
+    {
+        var gate = new TaskCompletionSource();
+        await using var place = new Place { Gate = gate.Task };
+        await place.OpenOrderAsync();
+        await place.WindowAsync(Fetch);
+        Assert.True(place.Window.Options.CloseOnEscapeKey);
+        var button = place.Screen.Button(Ask, first: false);
+        for (var i = 0; i < 2; i++)
+        {
+            _ = place.Screen.RunAsync(() => button.OnClick.InvokeAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs()));
+        }
+
+        await place.UntilAsync(() => place.Sent.Count > 0 && place.Window.Options is { CloseOnEscapeKey: false, BackdropClick: false });
+        Assert.True(place.Screen.Button("Vazgeç", first: false).Disabled);
+        Assert.True(place.Source.Disabled);
+        gate.SetResult();
+        await place.ClosedAsync();
+        Assert.Single(place.Sent);
+    }
+
+    /// <summary>S-8: the page was left while the request was on its way. What came of it is said elsewhere, so it names the order.</summary>
+    [Theory]
+    [InlineData("lost")]
+    [InlineData("refused")]
+    [InlineData("written")]
+    public async Task A_page_left_while_the_request_goes_hears_only_of_what_was_not_written(string came)
+    {
+        var gate = new TaskCompletionSource();
+        await using var place = new Place { Gate = gate.Task, Answer = came == "lost" ? Unanswered : came == "refused" ? Refused("version", "Sipariş bu arada değişti.") : null };
+        await place.OpenOrderAsync();
+        await place.WindowAsync(Fetch);
+        await place.ConfirmAsync(Ask);
+        await place.UntilAsync(() => place.Sent.Count == 1);
+        await place.Screen.LeaveAsync<MudDialogProvider>();
+        gate.SetResult();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        if (came == "written")
+        {
+            Assert.Empty(place.Said);
+            return;
+        }
+
+        var said = Assert.Single(place.Said);
+        Assert.Contains("MS-000042", said, StringComparison.Ordinal);
+        Assert.Contains(came == "lost" ? "gönderilmiş olabilir" : "Sipariş bu arada değişti.", said, StringComparison.Ordinal);
+    }
+
+    /// <summary>The page shows another order by now: what the window of the first one brings does not replace it.</summary>
+    [Fact]
+    public async Task The_answer_for_an_order_does_not_come_over_another()
+    {
+        var gate = new TaskCompletionSource();
+        await using var place = new Place { Gate = gate.Task };
+        await place.OpenOrderAsync();
+        await place.WindowAsync(Fetch);
+        await place.ConfirmAsync(Ask);
+        await place.UntilAsync(() => place.Sent.Count == 1);
+        var other = place.Now with { Header = place.Now.Header with { Id = Guid.NewGuid(), Code = "MS-000043" } };
+        place.Now = other;
+        await place.Screen.RunAsync(() => place.Screen.Root<OrderDetailPage>().SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Id"] = other.Header.Id })));
+        place.Now = place.Before;
+        gate.SetResult();
+        await place.ClosedAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        Assert.Contains("MS-000043", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("TR-000007", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Empty(place.Said);
+    }
+
     [Fact]
     public async Task When_the_stock_cannot_be_read_all_that_waits_is_offered()
     {
@@ -216,6 +459,8 @@ public sealed class OrderFetchScreenTests
         Assert.Contains("Yanıt gelmedi", await place.WindowHtmlAsync(), StringComparison.Ordinal);
         Assert.True(place.Source.Disabled);
         Assert.All(place.Screen.Parts<NumberBox>(), b => Assert.True(b.Disabled));
+        Assert.Matches("role=\"status\">(?:(?!</div>\\s*</div>\\s*</div>).)*Yanıt gelmedi", (await place.WindowHtmlAsync()).ReplaceLineEndings(" "));
+        Assert.False(place.Window.Options.CloseOnEscapeKey);
 
         place.Answer = null;
         await place.ConfirmAsync("Yeniden gönder");
@@ -247,6 +492,43 @@ public sealed class OrderFetchScreenTests
         Assert.DoesNotContain("gönderilmiş olabilir", await place.HtmlAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>S-2: the network that lost the answer loses the read after it too. The notice stays until the order was read.</summary>
+    [Fact]
+    public async Task The_notice_of_a_lost_request_stays_until_the_order_was_read()
+    {
+        await using var place = new Place { Answer = Unanswered };
+        await place.OpenOrderAsync();
+        await place.WindowAsync(Fetch);
+        await place.ConfirmAsync(Ask);
+        place.OrderRefusal = Unanswered;
+        await place.ConfirmAsync("Vazgeç");
+        await place.ClosedAsync();
+        await place.UntilAsync(() => place.OrderReads == 2);
+
+        for (var i = 0; i < 2; i++)
+        {
+            var html = await place.HtmlAsync();
+            Assert.Contains("Sunucuya ulaşılamadı.", html, StringComparison.Ordinal);
+            Assert.Matches("<span role=\"alert\">[^<]*gönderilmiş olabilir", html);
+            place.OrderRefusal = i == 0 ? Unanswered : null;
+            await place.Screen.ClickAsync("Yenile");
+        }
+
+        Assert.DoesNotContain("gönderilmiş olabilir", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Contains("MS-000042", await place.HtmlAsync(), StringComparison.Ordinal);
+
+        // Asked again and given up before anything went: the earlier notice is not taken for answered.
+        place.Answer = Unanswered;
+        await place.WindowAsync(Fetch);
+        await place.ConfirmAsync(Ask);
+        await place.ConfirmAsync("Vazgeç");
+        await place.ClosedAsync();
+        await place.WindowAsync(Fetch);
+        await place.ConfirmAsync("Vazgeç");
+        await place.ClosedAsync();
+        Assert.Contains("gönderilmiş olabilir", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_page_left_while_the_answer_is_lost_says_so()
     {
@@ -258,7 +540,9 @@ public sealed class OrderFetchScreenTests
 
         await place.Screen.LeaveAsync<MudDialogProvider>();
 
-        Assert.Contains("gönderilmiş olabilir", Assert.Single(place.Said), StringComparison.Ordinal);
+        var said = Assert.Single(place.Said);
+        Assert.Contains("gönderilmiş olabilir", said, StringComparison.Ordinal);
+        Assert.Contains("MS-000042", said, StringComparison.Ordinal);
     }
 
     /// <summary>A refusal stays under its box with what was typed; the figures are read again and the next send has a new key.</summary>
@@ -279,6 +563,7 @@ public sealed class OrderFetchScreenTests
         var window = await place.WindowHtmlAsync();
         Assert.Contains("Depoda bu kadar yok.", window, StringComparison.Ordinal);
         Assert.Contains("satılabilir 2", window, StringComparison.Ordinal);
+        Assert.True(place.Window.Options.CloseOnEscapeKey);
         Assert.Equal(4m, place.Typed()[0]);
 
         place.Answer = null;
@@ -451,6 +736,39 @@ public sealed class OrderFetchScreenTests
         Assert.True(place.Screen.Button(Dispatch, first: false).Disabled); // Drawn after the first page's.
     }
 
+    /// <summary>S-6: the window of "Araç çıktı" follows the order too: cancelled while it is open, nothing goes from it.</summary>
+    [Fact]
+    public async Task The_window_of_a_vehicle_stops_when_the_order_is_cancelled()
+    {
+        await using var place = new Place([TransferPermissions.View, TransferPermissions.Create]);
+        await place.OpenTransferAsync();
+        await place.WindowAsync(Dispatch);
+        Assert.DoesNotContain(CancelledWarning, await place.WindowHtmlAsync(), StringComparison.Ordinal);
+        Assert.False(place.Screen.Button(Dispatch, first: false).Disabled);
+
+        place.Named = Named(cancelled: true);
+        place.Live.Send(new LiveSignal(LiveTopic.Reservations, [Guid.NewGuid()], [], [Shop], Order));
+        await place.UntilAsync(() => place.Screen.Button(Dispatch, first: false).Disabled);
+        Assert.Contains(CancelledWarning, await place.WindowHtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>S-7, S-10: the list says it as Gidecekler does, while the goods are still at the sender; urgency is said of open ones only.</summary>
+    [Theory]
+    [InlineData(TransferStatus.Preparing, true, true)]
+    [InlineData(TransferStatus.OnTheWay, false, true)]
+    [InlineData(TransferStatus.Received, false, false)]
+    [InlineData(TransferStatus.Cancelled, false, false)]
+    public async Task The_list_says_that_the_order_was_cancelled(TransferStatus status, bool warns, bool urgent)
+    {
+        await using var place = new Place([TransferPermissions.View]) { Named = Named(cancelled: true), Status = status };
+        await place.ShowAsync<TransfersPage>();
+        var html = await place.HtmlAsync();
+        Assert.Equal((warns, urgent), (html.Contains(CancelledWarning, StringComparison.Ordinal), html.Contains("Acil", StringComparison.Ordinal)));
+
+        await place.OpenTransferAsync();
+        Assert.Equal(urgent, (await place.HtmlAsync()).Contains("Acil", StringComparison.Ordinal));
+    }
+
     /// <summary>Goods already on the way arrive all the same (K7), so nothing stops the receiver.</summary>
     [Fact]
     public async Task Goods_on_the_way_for_a_cancelled_order_are_taken_over()
@@ -478,6 +796,26 @@ public sealed class OrderFetchScreenTests
         await place.ConfirmAsync("Teslim al");
         await place.ClosedAsync();
         Assert.Equal(bound, Assert.Single(place.Said).Contains("Gidecekler", StringComparison.Ordinal));
+    }
+
+    /// <summary>B-3: an order that is over takes nothing any more, so all of it goes to Gelenler, and the window says why.</summary>
+    [Theory]
+    [InlineData(true, "sipariş (MS-000042) iptal edildi, gelen malın hepsi MGZ lokasyonunun Gelenler'ine girer.")]
+    [InlineData(false, "sipariş (MS-000042) kapandı, gelen malın hepsi MGZ lokasyonunun Gelenler'ine girer.")]
+    public async Task Taking_over_for_an_order_that_is_over_says_that_all_goes_to_Gelenler(bool cancelled, string said)
+    {
+        await using var place = new Place([TransferPermissions.View, TransferPermissions.Receive]) { Status = TransferStatus.OnTheWay };
+        await place.OpenTransferAsync();
+        await place.WindowAsync("Teslim al");
+        Assert.Contains("Gidecekler", await place.WindowHtmlAsync(), StringComparison.Ordinal);
+
+        // It ends while the goods are being counted.
+        place.Named = Named(cancelled: cancelled) with { IsClosed = true };
+        await place.SignalAsync(LiveTopic.Reservations, Order);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        var window = await place.WindowHtmlAsync();
+        Assert.Contains(said, window, StringComparison.Ordinal);
+        Assert.DoesNotContain("Gidecekler", window, StringComparison.Ordinal);
     }
 
     /// <summary>What was cut from a bound transfer nobody can pick: a list is offered for what it still has set aside.</summary>
@@ -565,12 +903,17 @@ public sealed class OrderFetchScreenTests
                     ? ApiResult<IReadOnlyList<BinBranchSummary>>.Success(Seen)
                     : name == nameof(IInventoryClient.GetStorageConditionsAsync) ? ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([])
                     : throw new NotSupportedException(name))));
-                services.AddSingleton(Fake.Of<IStockClient>((name, args) => Task.FromResult<object>(name == nameof(IStockClient.GetProductStockAsync)
-                    ? StockOf((Guid)args[0]!)
-                    : throw new NotSupportedException(name))));
+                services.AddSingleton(Fake.Of<IStockClient>(async (name, args) =>
+                {
+                    Assert.Equal(nameof(IStockClient.GetProductStockAsync), name);
+                    await StockGate;
+                    return StockOf((Guid)args[0]!);
+                }));
                 services.AddSingleton(Fake.Of<IOrganizationClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BranchInfo>>.Success(
                     [new(Depot, "DEPO", "Depo", BranchType.Warehouse, [], false), new(Shop, "MGZ", "Mağaza", BranchType.Store, [], false)]))));
-                services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => name == nameof(IStockOperationsClient.SuggestAsync)
+                    ? Task.FromResult<object>(ApiResult<IReadOnlyList<PickSuggestionInfo>>.Success([]))
+                    : throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<IPutawayClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<ISearchClient>((name, _) => Task.FromResult<object>(name == nameof(ISearchClient.GetCurrentDeviceAsync)
@@ -600,6 +943,11 @@ public sealed class OrderFetchScreenTests
 
         public bool StockReads { get; init; } = true;
 
+        public Task StockGate { get; init; } = Task.CompletedTask;
+
+        /// <summary>What a read of the order is answered with instead of the order.</summary>
+        public ApiResult? OrderRefusal { get; set; }
+
         /// <summary>The order the transfer and its list fetch for; null for a transfer of its own.</summary>
         public TransferOrder? Named { get; set; } = OrderFetchScreenTests.Named();
 
@@ -621,6 +969,8 @@ public sealed class OrderFetchScreenTests
         public int Reads { get; private set; }
 
         public IReadOnlyList<string> Said => [.. Screen.Service<ISnackbar>().ShownSnackbars.Select(s => s.Message!)];
+
+        public IMudDialogInstance Window => Screen.Parts<MudDialogContainer>().Single();
 
         public MudSelect<Guid?> Source => Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Nereden");
 
@@ -727,7 +1077,7 @@ public sealed class OrderFetchScreenTests
             {
                 case nameof(IOrdersClient.GetAsync):
                     OrderReads++;
-                    return ApiResult<OrderDetail>.Success(Now);
+                    return OrderRefusal is { } unread ? ApiResult<OrderDetail>.Failed(unread) : ApiResult<OrderDetail>.Success(Now);
                 case nameof(IOrdersClient.ListAsync):
                     OrderReads++;
                     return ApiResult<OrderList>.Success(new OrderList(1, [Now.Header]));

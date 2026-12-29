@@ -29,13 +29,19 @@
                 </MudAlert>
             }
         }
+        <div role="status">
+            @if (OrderCancelled)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@TransferTexts.OrderCancelled</MudAlert>
+            }
+        </div>
         <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" />
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">@(Over ? "Kapat" : "Vazgeç")</MudButton>
         @if (!Over)
         {
-            <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || TransferScreen.Leaving(Transfer).Count == 0)" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Dispatch)</MudButton>
+            <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || OrderCancelled || TransferScreen.Leaving(Transfer).Count == 0)" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Dispatch)</MudButton>
         }
     </DialogActions>
 </MudDialog>
@@ -43,6 +49,9 @@
 @code {
     // A request on its way, or whose answer was lost, keeps the window as it was confirmed.
     private bool Over => !Held && Latest.Header.Status != TransferStatus.Preparing;
+
+    /// <summary>The order was cancelled, before the window opened or since: its goods go back to a shelf (T2-08, K7).</summary>
+    private bool OrderCancelled => !Held && TransferScreen.IsOrderCancelled(Latest.Header);
 
     protected override string Step => TransferTexts.Dispatch;
 

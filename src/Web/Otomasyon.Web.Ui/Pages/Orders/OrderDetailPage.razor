@@ -20,6 +20,10 @@
 {
     <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
 }
+@if (lostFetch is not null)
+{
+    <LostTransferNotice Text="@lostFetch" OnRefresh="RefreshAsync" />
+}
 @if (detail is null && error is null)
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
@@ -101,12 +105,16 @@
     @if (isOrder)
     {
         var anyComing = shown.Lines.Any(l => l.Coming > 0);
-        <MudTable Items="shown.Lines" Dense="true" T="OrderLine" Breakpoint="Breakpoint.Sm" Class="mb-3">
+        var anyReserved = shown.Lines.Any(l => l.InReserved > 0);
+        <MudTable Items="shown.Lines" Dense="true" T="OrderLine" Breakpoint="Breakpoint.Sm" Class="mb-3 close-cells">
             <HeaderContent>
                 <MudTh>Ürün</MudTh>
                 <MudTh>İstenen</MudTh>
                 <MudTh>Teslim edilen</MudTh>
-                <MudTh>Ayrılanlar</MudTh>
+                @if (anyReserved)
+                {
+                    <MudTh>Ayrılanlar</MudTh>
+                }
                 <MudTh>Gidecekler</MudTh>
                 <MudTh>Tahsisli</MudTh>
                 @if (anyComing)
@@ -123,7 +131,10 @@
                 <MudTd DataLabel="Ürün"><div><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
                 <MudTd DataLabel="İstenen"><b>@SearchNames.Number(context.Quantity ?? 0m) @context.BaseUnitName</b></MudTd>
                 <MudTd DataLabel="Teslim edilen">@SearchNames.Number(context.Delivered)</MudTd>
-                <MudTd DataLabel="Ayrılanlar">@SearchNames.Number(context.InReserved)</MudTd>
+                @if (anyReserved)
+                {
+                    <MudTd DataLabel="Ayrılanlar">@SearchNames.Number(context.InReserved)</MudTd>
+                }
                 <MudTd DataLabel="Gidecekler">@SearchNames.Number(context.InOutgoing)</MudTd>
                 <MudTd DataLabel="Tahsisli">@SearchNames.Number(context.Allocated)</MudTd>
                 @if (anyComing)
@@ -149,7 +160,7 @@
             </RowTemplate>
         </MudTable>
         <MudText Typo="Typo.caption" Class="mb-3 d-block">
-            Gidecekler: toplanmış, teslim bekleyen mal. Ayrılanlar: Ayrılanlar alanında duran mal. Tahsisli: rafta ya da Gelenler'de bu sipariş için tutulan mal. @(anyComing ? "Yolda/istenen: başka lokasyondan gelecek mal. " : string.Empty)Bekleyen: henüz olmayan mal.
+            Gidecekler: toplanmış, teslim bekleyen mal. @(anyReserved ? "Ayrılanlar: Ayrılanlar alanında duran mal. " : string.Empty)Tahsisli: rafta ya da Gelenler'de bu sipariş için tutulan mal. @(anyComing ? "Yolda/istenen: başka lokasyondan gelecek mal. " : string.Empty)Bekleyen: henüz olmayan mal.
         </MudText>
     }
     else
@@ -200,7 +211,7 @@
                         <div class="cell-value">
                             @foreach (var line in context.Lines)
                             {
-                                <div>@OrderScreen.FetchText(shown, line)</div>
+                                <div>@OrderScreen.FetchText(shown, context, line)</div>
                             }
                         </div>
                     </MudTd>
@@ -214,10 +225,6 @@
                 </RowTemplate>
             </MudTable>
         </AuthorizeView>
-    }
-    @if (lostFetch is not null)
-    {
-        <LostTransferNotice Text="@lostFetch" OnRefresh="RefreshAsync" />
     }
 
     <SlipNotice Operation="delivered" />
@@ -436,17 +443,20 @@
         }
     }
 
-    private Task RefreshAsync()
+    /// <summary>The user has looked: the notice goes once the order was read, not with a read that failed like the request.</summary>
+    private async Task RefreshAsync()
     {
-        lostFetch = null;
-        return LoadAsync();
+        await LoadAsync();
+        if (error is null)
+        {
+            lostFetch = null;
+        }
     }
 
     /// <summary>"Depodan getir" (T2-08, K9). The answer has the order with its new request; a window closed without one leaves an order to read again.</summary>
     private async Task FetchAsync()
     {
         var asked = Id;
-        lostFetch = null;
         var dialog = await Dialogs.ShowAsync<FetchOrderDialog>(OrderScreen.Fetch, new DialogParameters { ["Order"] = detail, ["Sources"] = Sources }, options);
         var answer = await dialog.Result;
         if (Left(asked))
@@ -456,12 +466,12 @@
 
         if (answer is not { Canceled: false, Data: OrderOperationResult result })
         {
-            lostFetch = answer?.Data as string;
+            lostFetch = answer?.Data as string ?? lostFetch;
             await LoadAsync();
             return;
         }
 
-        detail = result.Order;
+        (detail, lostFetch) = (result.Order, null);
         var opened = detail.Fetches.FirstOrDefault(f => f.TransferId == result.TransferId);
         Snackbar.Add($"{opened?.SourceBranchCode} lokasyonundan istendi: {opened?.Code}{(result.Replayed ? " (bu işlem daha önce kaydedilmişti)" : string.Empty)}.", Severity.Success);
     }

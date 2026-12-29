@@ -59,8 +59,11 @@ public static class OrderScreen
 
     public const string Withdraw = "İsteği geri çek";
 
-    /// <summary>What is said of a request whose answer was lost and that was given up, or whose page was left.</summary>
+    /// <summary>What the order's page says of a request whose answer was lost and that was given up.</summary>
     public const string LostFetch = "Depodan getirme isteğine yanıt gelmedi; gönderilmiş olabilir. Siparişin \"Depodan gelen\" bölümüne bakın.";
+
+    /// <summary>The same once the order's page was left, so it names the order.</summary>
+    public static string LostFetchElsewhere(string code) => $"{code} · {LostFetch}";
 
     /// <summary>Where a request stands, in the order's words: its transfer is the sender's work until it leaves.</summary>
     public static string FetchState(OrderFetch fetch) => fetch.Status switch
@@ -75,15 +78,48 @@ public static class OrderScreen
     public static bool MayWithdraw(OrderFetch fetch) => fetch is { Status: TransferStatus.Preparing, AnyPicked: false };
 
     /// <summary>
-    /// A product of a request: "6204 ZZ · 5 Adet", and what came of it when that is not all. The order may not have the product
-    /// any more; its history still names it.
+    /// What becomes of the goods other locations send when the order is cancelled (K7), a sentence for each request that is not
+    /// over: as far as it is, it is given up, goes back to a shelf there, or arrives all the same.
     /// </summary>
-    public static string FetchText(OrderDetail order, OrderFetchLine line)
+    public static IEnumerable<string> AfterCancel(OrderDetail order) => order.Fetches
+        .Where(f => f.Status is TransferStatus.Preparing or TransferStatus.OnTheWay)
+        .Select(f => MayWithdraw(f) ? $"{f.Code} henüz toplanmadı; isteği de geri çekilir."
+            : f.Status == TransferStatus.Preparing ? $"{f.Code} için toplanan malı {f.SourceBranchCode} kendi rafına geri alır."
+            : $"{f.Code} yolda; malı teslim alınınca {order.Header.BranchCode} lokasyonunun Gelenler'ine girer.");
+
+    /// <summary>
+    /// A product of a request: "6204 ZZ · 5 Adet", and what came and what still comes when that is not all of it: "(3 geldi, 1
+    /// yolda)". The order may not have the product any more; its history still names it.
+    /// </summary>
+    public static string FetchText(OrderDetail order, OrderFetch fetch, OrderFetchLine line)
     {
         var here = order.Lines.FirstOrDefault(l => l.ProductId == line.ProductId);
         var name = here?.Designation ?? order.History.FirstOrDefault(h => h.ProductId == line.ProductId)?.Designation ?? "Ürün";
-        var came = line.Arrived > 0 && line.Arrived != line.Quantity ? $" ({SearchNames.Number(line.Arrived)} geldi)" : string.Empty;
-        return $"{name} · {SearchNames.Number(line.Quantity)} {here?.BaseUnitName}".TrimEnd() + came;
+        return $"{name} · {SearchNames.Number(line.Quantity)} {here?.BaseUnitName}".TrimEnd() + (Became(fetch, line) is { } became ? $" ({became})" : string.Empty);
+    }
+
+    /// <summary>What a request brings of a product; null when the request's state says it: all of it comes, came, or was given up.</summary>
+    private static string? Became(OrderFetch fetch, OrderFetchLine line)
+    {
+        var open = fetch.Status is TransferStatus.Preparing or TransferStatus.OnTheWay;
+        if (fetch.Status == TransferStatus.Cancelled || (open ? line.Coming : line.Arrived) == line.Quantity)
+        {
+            return null;
+        }
+
+        var parts = new List<string>();
+        if (line.Arrived > 0)
+        {
+            parts.Add($"{SearchNames.Number(line.Arrived)} geldi");
+        }
+
+        if (open && line.Coming > 0)
+        {
+            var state = fetch.Status == TransferStatus.OnTheWay ? "yolda" : fetch.AllPicked ? "toplandı" : "hazırlanıyor";
+            parts.Add($"{SearchNames.Number(line.Coming)} {state}");
+        }
+
+        return parts.Count > 0 ? string.Join(", ", parts) : open ? "gelmeyecek" : "gelmedi";
     }
 
     public const string ReopenMessage = "Sipariş değişti; pencereyi kapatıp yeniden açın.";
@@ -176,6 +212,14 @@ public sealed class OrderQuantityRow(OrderLine line)
 
     /// <summary>What must leave Ayrılanlar for the quantity asked; nothing for one that cannot be sent (below what is delivered).</summary>
     public decimal Return => Changed && Quantity >= Line.Delivered ? Math.Clamp(Line.Delivered + Line.Remaining - Quantity!.Value, 0m, Line.Remaining) : 0m;
+
+    /// <summary>
+    /// What of the goods that come from another location nobody waits for any more (T2-08, K7): the order's own shelf is let go
+    /// first, so only as much as comes above what it would still take.
+    /// </summary>
+    public decimal LeftOver => Changed && Quantity >= Line.Delivered
+        ? Math.Max(0m, Line.Coming - Math.Max(0m, Quantity!.Value - Line.Delivered - Line.Remaining))
+        : 0m;
 
     /// <summary>Only the products whose quantity changed, so a quantity someone else changed meanwhile is not set back.</summary>
     public static ChangeOrderQuantitiesRequest Request(OrderDetail order, IReadOnlyList<OrderQuantityRow> rows)

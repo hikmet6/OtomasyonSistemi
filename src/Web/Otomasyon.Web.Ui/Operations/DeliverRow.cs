@@ -28,8 +28,8 @@ public sealed class DeliverRow(OrderLine line, bool fromShelf = false)
     /// <summary>What is wrong with the shelf box: a filled "Raftan ver" row must name its shelf.</summary>
     public string? Problem => FromShelf && Quantity is > 0 && Bin is null ? PickingTexts.ChooseShelf + "." : null;
 
-    /// <summary>What the order still takes of a product beyond what was delivered and lies ready.</summary>
-    public static decimal LeftOnShelves(OrderLine line) => Math.Max(0m, (line.Quantity ?? 0m) - line.Delivered - line.Remaining);
+    /// <summary>What the order still takes of a product beyond what was delivered, lies ready or comes from another location (T2-08, K4).</summary>
+    public static decimal LeftOnShelves(OrderLine line) => Math.Max(0m, (line.Quantity ?? 0m) - line.Delivered - line.Remaining - line.Coming);
 
     /// <summary>Whether "Raftan ver" is offered: an open order (never a reservation, whose goods are set aside) that still takes some.</summary>
     public static bool MayTakeFromShelf(OrderDetail order, OrderLine line) =>

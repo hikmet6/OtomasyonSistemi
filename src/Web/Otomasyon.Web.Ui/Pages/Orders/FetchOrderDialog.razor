@@ -31,16 +31,20 @@
                         · bekleyen @SearchNames.Number(row.Line.Waiting) @row.Line.BaseUnitName@(FreeOf(row) is { } free ? $" · satılabilir {SearchNames.Number(free)}" : string.Empty)
                     </MudText>
                     <NumberBox @bind-Value="row.Quantity" Label="@($"İstenecek ({row.Line.BaseUnitName})")" Immediate="true" HideSpinButtons="true"
+                               aria-label="@($"{row.Line.Designation}: İstenecek ({row.Line.BaseUnitName})")"
                                Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held"
                                Validation="@FieldMessage.Keep(() => QuantityError(row))" Error="@(QuantityError(row) is not null)" ErrorText="@QuantityError(row)" />
                 </MudPaper>
             }
-            @if (sourceId is not null && rows.All(r => FreeOf(r) is <= 0))
+        }
+        @* Always there, so that a screen reader hears what comes into it. *@
+        <div role="status">
+            @if (!reading && sourceId is not null && rows.All(r => FreeOf(r) is <= 0))
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Bu lokasyonda bekleyen ürünlerden satılabilir mal yok.</MudAlert>
             }
-        }
-        <TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" RowOf="RowOf" />
+            <TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" RowOf="RowOf" />
+        </div>
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="busy" OnClick="GiveUp">Vazgeç</MudButton>
@@ -93,7 +97,9 @@
         rows = [.. Order.Lines.Where(l => l.Waiting > 0).Select(l => new Row(l))];
         await ReadStockAsync();
         reading = false;
-        Choose(DefaultSource());
+
+        // A sender the user chose meanwhile stays; its boxes can be filled only now.
+        Choose(sourceId ?? DefaultSource());
     }
 
     public void Dispose()
@@ -101,7 +107,7 @@
         if (Lost && !closed)
         {
             // The page went, and the window with it: there is nobody else to say it.
-            Snackbar.Add(OrderScreen.LostFetch, Severity.Warning);
+            Snackbar.Add(OrderScreen.LostFetchElsewhere(Order.Header.Code), Severity.Warning);
         }
 
         closed = true;
@@ -198,7 +204,8 @@
             // The user went to another page and the window with it: what was not written, or may not have been, is said anyway.
             if (!result.Succeeded)
             {
-                Snackbar.Add(result.NoAnswer ? OrderScreen.LostFetch : TransferTexts.RefusedElsewhere(OrderScreen.Fetch, result.ErrorText), Severity.Warning);
+                var code = Order.Header.Code;
+                Snackbar.Add(result.NoAnswer ? OrderScreen.LostFetchElsewhere(code) : TransferTexts.RefusedElsewhere(code, OrderScreen.Fetch, result.ErrorText), Severity.Warning);
             }
 
             return;

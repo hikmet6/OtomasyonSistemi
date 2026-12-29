@@ -82,6 +82,10 @@
                     @if (context.Order is { } order)
                     {
                         <div><TransferOrderLink Order="order" Urgent="TransferScreen.IsOpen(context)" /></div>
+                        @if (TransferScreen.IsOrderCancelled(context))
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@TransferTexts.OrderCancelled</MudText>
+                        }
                     }
                 </div>
             </MudTd>

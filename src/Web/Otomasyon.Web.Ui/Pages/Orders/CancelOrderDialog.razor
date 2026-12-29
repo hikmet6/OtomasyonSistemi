@@ -8,6 +8,10 @@
             @Order.Header.Code iptal edilir ve tahsisi bırakılır; teslim edilen mal geri gelmez.
             @(rows.Count > 0 ? $"{OrderTexts.HeldAt(rows.Sum(r => r.Line.Remaining), rows.Sum(r => r.Line.InOutgoing))}ki mal şu raflara döner:" : string.Empty)
         </MudText>
+        @foreach (var sentence in OrderScreen.AfterCancel(Order))
+        {
+            <MudText Typo="Typo.body2" Class="mb-2">@sentence</MudText>
+        }
         @foreach (var row in rows)
         {
             var index = rows.IndexOf(row);

@@ -54,6 +54,15 @@ public static class TransferTexts
     /// <summary>The order a transfer fetches goods for, as its pages and its pick list's head it.</summary>
     public const string Order = "Müşteri siparişi";
 
+    /// <summary>Where the goods of "Teslim al" go (T2-08, K5): to the order as far as it waits for them, and to Gelenler when there is none or it is over.</summary>
+    public static string Arrival(TransferItem transfer) => transfer.Order switch
+    {
+        null => $"mal {transfer.TargetBranchCode} lokasyonunun Gelenler'ine girer.",
+        { IsCancelled: false, IsClosed: false } order =>
+            $"siparişin ({order.Code}) beklediği kadarı {transfer.TargetBranchCode} lokasyonunun Gidecekler'ine, kalanı Gelenler'ine girer.",
+        var over => $"sipariş ({over.Code}) {(over.IsCancelled ? "iptal edildi" : "kapandı")}, gelen malın hepsi {transfer.TargetBranchCode} lokasyonunun Gelenler'ine girer.",
+    };
+
     /// <summary>What a closed transfer says when nothing of it arrived; its table says where the goods are (K6).</summary>
     public const string NothingArrived = "Gönderilen malın hiçbiri teslim alınmadı: gönderende kaldı ya da kayıp yazıldı.";
 

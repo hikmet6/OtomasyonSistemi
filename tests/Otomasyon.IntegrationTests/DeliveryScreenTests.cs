@@ -72,6 +72,22 @@ public sealed class DeliveryScreenTests
         Assert.False(DeliverRow.MayTakeFromShelf(Order(CustomerOrderType.Order), Line("A", 5, delivered: 5)));
     }
 
+    /// <summary>What another location sends for the order is not given from the shelf too: the server refuses it (T2-08, K4).</summary>
+    [Fact]
+    public void What_comes_from_elsewhere_is_not_offered_from_the_shelf()
+    {
+        var part = Line("A", 5, allocated: 2, free: 9) with { Coming = 3 };
+        var all = Line("B", 5, free: 9) with { Coming = 5 };
+        var order = Order(CustomerOrderType.Order, part, all);
+
+        Assert.Equal((2m, 0m), (DeliverRow.LeftOnShelves(part), DeliverRow.LeftOnShelves(all)));
+        Assert.True(DeliverRow.MayTakeFromShelf(order, part));
+        Assert.False(DeliverRow.MayTakeFromShelf(order, all));
+        var row = Assert.Single(DeliverRow.For(order));
+        Assert.Equal((part.ProductId, 2m, true), (row.Line.ProductId, row.Quantity, row.FromShelf));
+        Assert.Empty(DeliverRow.For(Order(CustomerOrderType.Order, all)));
+    }
+
     [Fact]
     public void Only_changed_document_prices_go_and_who_may_write_which_follows_the_permissions()
     {

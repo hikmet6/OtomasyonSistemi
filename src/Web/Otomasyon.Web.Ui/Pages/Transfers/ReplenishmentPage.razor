@@ -146,7 +146,7 @@ else if (!loading && error is null)
             }
             @if (lostSaid is not null)
             {
-                <LostTransferNotice Text="@lostSaid" />
+                <LostTransferNotice Text="@lostSaid" Role="@null" />
             }
         </div>
         @if (Said && !Lost)
