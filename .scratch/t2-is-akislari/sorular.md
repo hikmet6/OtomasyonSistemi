@@ -282,6 +282,26 @@ Seçenekler: a) Eski durum hazır gelir, değiştirilebilir. b) Sorulmaz.
 
 **Karar (2026-12-22):** denetleyici, önerildiği gibi: a — eski muhafaza durumu hazır gelir, değiştirilebilir.
 
+### S33. Sipariş iptal edilince ya da azaltılınca, hazırlanmış mal ne zaman rafa dönmüş sayılsın? **[geri dönüşsüz/geçmiş kaydı]**
+
+Bağlam: Bugün iptal anında defterde rafa döner; mal gerçekte hâlâ Gidecekler'dedir. Plan §6 "Rafa Geri Al listesine düşer" der.
+
+Seçenekler: a) "Rafa geri alınacak" listesinde bekler; çalışan rafa koyup onaylayınca raf kaydı yazılır, o ana kadar satılabilir değildir. b) Bugünkü gibi, iptal ya da azaltma anında.
+
+Önerim: a.
+
+**Karar (2026-12-29):** sahip: a — çalışan malı rafa koyup onaylayınca döner.
+
+### S34. Dağıtım listesi nasıl tutulsun? **[geri dönüşsüz/belge numarası]**
+
+Bağlam: Araç ve şoför kaydı yoktur; her müşterinin teslimi zaten numaralı teslim fişiyle kayıtlıdır.
+
+Seçenekler: a) Yalnız yazdırılan kağıt, numarası ve geçmişi yok. b) Numaralı belge; hangi gün hangi siparişlerin araca çıktığı sonradan görülür.
+
+Önerim: a.
+
+**Karar (2026-12-29):** sahip: b — numaralı belge. Sahip ayrıca eski listelerin (ör. 12 ayını dolduranların) belirlediği saatte kendiliğinden silinebilmesini istedi; bu yüzden liste, satışa ve teslim fişine dokunmadan silinebilir kurulur. Silme işi: issue 14.
+
 ## 10 – Tam sayım
 
 ### S22. Tam sayım sırasında satış dursun mu? **[sonradan değişebilir]**

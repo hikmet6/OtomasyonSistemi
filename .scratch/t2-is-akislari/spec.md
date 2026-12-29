@@ -40,8 +40,9 @@ Ayrıntı ve denetleyicinin öneriye göre kapattığı sorular: `sorular.md` (1
 | 11 | Satış miktar raporları ve diğer raporlar | 01, 04, 05, T1-15 |
 | 12 | Satış hızı ve alım önerisi | 06, 11 |
 | 13 | Bildirimler ve Bekleyen İşler | 02, 04, 05, 06, 09, T1-16, T1-17 |
+| 14 | Zamanlanmış işler ve saklama süreleri (sahip, 2026-12-29) | 09, 13 |
 
-Sıra numara sırasıdır. 03, 01–02'den bağımsız ilerleyebilir. **Canlıya geçiş ayrı bir T2 işi değildir:** T1-18 olarak kalır ve 13'ten sonra, T2'nin son adımı olarak yapılır.
+Sıra numara sırasıdır. 03, 01–02'den bağımsız ilerleyebilir. **Canlıya geçiş ayrı bir T2 işi değildir:** T1-18 olarak kalır ve 14'ten sonra, T2'nin son adımı olarak yapılır.
 
 ## Her belge işinde ortak (ayrıca tekrar edilmez)
 
