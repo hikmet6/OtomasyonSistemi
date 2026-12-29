@@ -1,0 +1,176 @@
+@inject ICountRoundsClient Rounds
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Raf Sayımı's tab "Tam sayım" (T2-10, K7): the full count that goes on, with how far it is, "Tam sayımı başlat" for who approves
+   counts, and the ended ones. *@
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (loading && list is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+@if (list is { } shown)
+{
+    @foreach (var round in shown.Items.Where(r => r.IsOpen))
+    {
+        <MudPaper @key="round.Id" Outlined="true" Class="pa-3 mb-2">
+            <div class="d-flex flex-wrap align-center mb-1" style="gap: 8px">
+                <b class="doc-code">@round.Code</b>
+                <span>@round.BranchCode</span>
+                <MudChip T="string" Size="Size.Small" Color="Color.Primary">@CountRoundTexts.Open</MudChip>
+                <span class="mud-text-secondary">@CountTexts.Moment(round.StartedAt) @round.StartedByName</span>
+            </div>
+            @if (round.Note is { Length: > 0 } note)
+            {
+                <MudText Typo="Typo.body2" Class="mb-1">@note</MudText>
+            }
+            <MudText Typo="Typo.body1" Class="mb-1">@CountRoundScreen.Progress(round)</MudText>
+            <MudProgressLinear Color="Color.Success" Value="@CountRoundScreen.Percent(round)" Class="mb-3" Rounded="true" Size="Size.Medium" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" Href="@CountRoundScreen.Address(round.Id)">@($"{round.Code} aç")</MudButton>
+        </MudPaper>
+    }
+
+    @if (CanApprove)
+    {
+        @if (StartAt is not { } here)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Tam sayım başlatmak için işlem yapabileceğiniz bir lokasyon seçin.</MudText>
+        }
+        else if (!shown.Items.Any(r => r.IsOpen && r.BranchId == here.BranchId))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mb-3" StartIcon="@Icons.Material.Filled.Inventory" Disabled="busy" OnClick="() => StartAsync(here)">@CountRoundScreen.Start</MudButton>
+        }
+    }
+
+    <MudText Typo="Typo.h6" Class="mt-2 mb-1">Geçmiş tam sayımlar</MudText>
+    <MudTable Items="shown.Items.Where(r => !r.IsOpen)" Loading="loading" Dense="true" Hover="true" T="CountRoundItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+              OnRowClick="args => Navigation.NavigateTo(CountRoundScreen.Address(args.Item!.Id))" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>Kod</MudTh>
+            <MudTh>Lokasyon</MudTh>
+            <MudTh>Başlangıç</MudTh>
+            <MudTh>Bitiş</MudTh>
+            <MudTh>Sayılan</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Kod"><b class="doc-code">@context.Code</b></MudTd>
+            <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+            <MudTd DataLabel="Başlangıç"><div class="cell-value">@CountTexts.Moment(context.StartedAt) @context.StartedByName</div></MudTd>
+            <MudTd DataLabel="Bitiş"><div class="cell-value">@(context.ClosedAt is { } at ? CountTexts.Moment(at) : null) @context.ClosedByName</div></MudTd>
+            <MudTd DataLabel="Sayılan">@CountRoundScreen.Progress(context)</MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Bitmiş tam sayım yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    @if (shown.Items.Count < shown.Total)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@shown.Items.Count / @shown.Total)</MudButton>
+    }
+}
+
+@code {
+    private const int PageSize = 50;
+
+    /// <summary>The location shown; null for every one the user can see.</summary>
+    [Parameter]
+    public Guid? BranchId { get; set; }
+
+    /// <summary>Whether the user approves counts: such a user begins and ends the full count.</summary>
+    [Parameter]
+    public bool CanApprove { get; set; }
+
+    /// <summary>The chosen location when the user may operate there.</summary>
+    [Parameter]
+    public BinBranchSummary? StartAt { get; set; }
+
+    private CountRoundPage? list;
+    private int pages = 1;
+    private bool loading;
+    private bool busy;
+    private bool disposed;
+    private string? error;
+    private (bool Read, Guid? Branch) shownFor;
+    private readonly LatestRead read = new();
+    private LiveRefresher? live;
+
+    // A full count begun or ended, or a place of one counted, on any device.
+    protected override void OnInitialized() =>
+        live = new LiveRefresher(Live, [LiveTopic.Counts], s => LiveMatch.Concerns(s, BranchId), () => InvokeAsync(ReloadSilentlyAsync));
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (shownFor != (true, BranchId))
+        {
+            // What is shown belongs to the location before; should the read fail, it must not stay under the new one (P-6).
+            (shownFor, pages, loading, list, error) = ((true, BranchId), 1, true, null, null);
+            await ReadAsync();
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        (pages, loading) = (pages + 1, true);
+        await ReadAsync();
+    }
+
+    private async Task ReloadSilentlyAsync()
+    {
+        await ReadAsync();
+        StateHasChanged();
+    }
+
+    /// <summary>Every page asked for so far, from the first; a failed read keeps what is shown.</summary>
+    private async Task ReadAsync()
+    {
+        var mine = read.Start();
+        List<CountRoundItem> items = [];
+        ApiResult<CountRoundPage> result;
+        do
+        {
+            result = await Rounds.ListAsync(new CountRoundQuery(BranchId, items.Count, PageSize));
+            if (!read.IsLatest(mine))
+            {
+                return;
+            }
+
+            items.AddRange(result.Value?.Items ?? []);
+        }
+        while (result.Value is { Items.Count: PageSize } && items.Count < pages * PageSize);
+
+        loading = false;
+        error = result.Succeeded ? null : result.ErrorText;
+        list = result.Value is { } last ? last with { Items = items } : list;
+    }
+
+    /// <summary>The window says what to know first; begun, the full count opens.</summary>
+    private async Task StartAsync(BinBranchSummary here)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        var dialog = await Dialogs.ShowAsync<StartCountRoundDialog>(CountRoundScreen.Start,
+            new DialogParameters { [nameof(StartCountRoundDialog.BranchId)] = here.BranchId, [nameof(StartCountRoundDialog.BranchName)] = here.Name },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        var answer = await dialog.Result;
+        busy = false;
+        if (!disposed && answer is { Canceled: false, Data: CountRoundDetail started })
+        {
+            Navigation.NavigateTo(CountRoundScreen.Address(started.Header.Id));
+        }
+    }
+}

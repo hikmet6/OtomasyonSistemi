@@ -1,0 +1,73 @@
+@inject ICountRoundsClient Rounds
+@inject ICountsClient Counts
+@inject IPutBackClient PutBacks
+
+@* "Tam sayımı başlat" (T2-10, K7, K15): what to know first is said, none of it stops anybody. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2"><b>@BranchName</b>: @CountRoundScreen.StartNote</MudText>
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+            @foreach (var warning in warnings)
+            {
+                <div>@warning</div>
+            }
+        </MudAlert>
+        <MudTextField T="string" @bind-Value="note" Label="Not (isteğe bağlı)" MaxLength="CountRoundLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        <OperationErrorBand Failure="failure" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Başlat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [Parameter]
+    public Guid BranchId { get; set; }
+
+    [Parameter]
+    public string BranchName { get; set; } = string.Empty;
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private IReadOnlyList<string> warnings = CountRoundScreen.Warnings(0, null);
+    private string? note;
+    private ApiResult? failure;
+    private bool busy;
+
+    /// <summary>What cannot be read is not said; the full count begins without it.</summary>
+    protected override async Task OnInitializedAsync()
+    {
+        var summary = Counts.GetSummaryAsync(BranchId);
+        var putBacks = (await AuthState).User.HasPermission(InventoryPermissions.ReservationsView) ? (await PutBacks.GetSummaryAsync(BranchId)).Value?.Documents : null;
+        warnings = CountRoundScreen.Warnings(putBacks ?? 0, (await summary).Value);
+    }
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        var request = new StartCountRoundRequest(null, BranchId, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        busy = true;
+        failure = null;
+        var result = await Rounds.StartAsync(request with { IdempotencyKey = keys.KeyFor(request) });
+        busy = false;
+        if (result.Value is { } started)
+        {
+            keys.Succeeded();
+            MudDialog.Close(DialogResult.Ok(started));
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+}

@@ -140,6 +140,25 @@ public sealed class CountTasksScreenTests
         Assert.DoesNotContain("Sayım bekleyen raf yok.", html, StringComparison.Ordinal);
     }
 
+    /// <summary>T2-10: the full counts have a tab and an address of their own.</summary>
+    [Fact]
+    public async Task The_full_counts_have_their_own_tab()
+    {
+        await using var office = new Office();
+        await office.OpenAsync();
+        await office.GoToAsync("/sayim?sekme=tam");
+        Assert.Contains("Bitmiş tam sayım yok.", await office.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Contains("TS-000004", await office.HtmlAsync(), StringComparison.Ordinal);
+
+        // Its chip writes that address; the page keeps its tabs to itself.
+        await office.GoToAsync("/sayim?sekme=acik");
+        var chips = office.Screen.Parts<IComponent>().Single(p => p.GetType().Name == "FacetChips`1");
+        var chosen = chips.GetType().GetProperty("SelectedChanged")!.GetValue(chips)!;
+        var rounds = Enum.Parse(chips.GetType().GetGenericArguments()[0], "Rounds");
+        await office.Screen.RunAsync(() => (Task)chosen.GetType().GetMethod("InvokeAsync", [rounds.GetType()])!.Invoke(chosen, [rounds])!);
+        Assert.EndsWith("/sayim?sekme=tam", office.Navigation.Uri, StringComparison.Ordinal);
+    }
+
     /// <summary>What went wrong on the tab before says nothing about this one (P-10).</summary>
     [Fact]
     public async Task An_error_of_another_tab_goes_when_the_tasks_are_opened()
@@ -176,6 +195,8 @@ public sealed class CountTasksScreenTests
                     nameof(ICountsClient.StartAsync) => Start((StartCountRequest)args[0]!),
                     _ => throw new NotSupportedException(name),
                 })));
+                services.AddSingleton(Fake.Of<ICountRoundsClient>((_, _) => Task.FromResult<object>(ApiResult<CountRoundPage>.Success(new(1,
+                    [new CountRoundItem(Guid.NewGuid(), "TS-000004", Depo, "DEPO", default, "Ayşe", null, null, null, 210, 124)])))));
                 services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(
                     ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", true, 9, 9), new(Magaza, "MGZ", "Mağaza", false, 9, 9)]))));
                 services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Aygıt yok."]))));

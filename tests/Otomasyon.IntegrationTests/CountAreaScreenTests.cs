@@ -105,6 +105,7 @@ public sealed class CountAreaScreenTests
                     nameof(ICountsClient.ApproveAsync) => ApiResult<ApproveCountResult>.Success(new(Guid.NewGuid(), false, 1, 0)),
                     _ => throw new NotSupportedException(name),
                 })));
+                services.AddSingleton(Fake.Of<ICountRoundsClient>((_, _) => Task.FromResult<object>(ApiResult<CountRoundPage>.Success(new(0, [])))));
                 services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(
                     ApiResult<IReadOnlyList<StockReasonInfo>>.Success([new(Guid.NewGuid(), "Sayım farkı", StockReasonScope.CountDifference, false, 1, true)]))));
                 services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name == nameof(IInventoryClient.GetBinBranchesAsync)

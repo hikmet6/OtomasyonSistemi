@@ -163,6 +163,31 @@ public sealed class LeftPageTests
         await place.LeftAsync<CountPage>("Sonraki raf");
     }
 
+    /// <summary>T2-10: while a full count goes on, the next place of it is looked for.</summary>
+    [Theory]
+    [MemberData(nameof(Answers))]
+    public async Task The_next_place_of_a_full_count(bool written)
+    {
+        await using var place = new Place(written) { FullCount = true };
+        await place.ShowAsync<CountPage>(new() { [nameof(CountPage.Id)] = Document });
+        await place.Screen.ClickAsync("Sayımı bitir (0)");
+        place.Holds = nameof(ICountRoundsClient.ListAsync);
+        await place.LeftAsync<CountPage>("Sonraki raf");
+    }
+
+    [Theory]
+    [InlineData("Sıradaki raf: AA02", nameof(ICountsClient.StartAsync), true)]
+    [InlineData("Sıradaki raf: AA02", nameof(ICountsClient.StartAsync), false)]
+    [InlineData("Tam sayımı bitir", nameof(ICountRoundsClient.CloseAsync), true)]
+    [InlineData("Tam sayımı bitir", nameof(ICountRoundsClient.CloseAsync), false)]
+    public async Task A_full_count(string button, string holds, bool written)
+    {
+        await using var place = new Place(written) { FullCount = true };
+        await place.ShowAsync<CountRoundDetailPage>(new() { [nameof(CountRoundDetailPage.Id)] = Document });
+        place.Holds = holds;
+        await place.LeftAsync<CountRoundDetailPage>(button);
+    }
+
     [Theory]
     [MemberData(nameof(Answers))]
     public async Task A_count_started_from_a_task(bool written)
@@ -196,7 +221,7 @@ public sealed class LeftPageTests
             Screen = ComponentRenderer.CreateFor(
                 [TransferPermissions.View, TransferPermissions.Create, TransferPermissions.Receive, PickListPermissions.Execute, PutawayPermissions.Perform,
                  InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate, InventoryPermissions.ReservationsDeliver,
-                 InventoryPermissions.CountsPerform, InventoryPermissions.CountsView, InventoryPermissions.BinsView],
+                 InventoryPermissions.CountsPerform, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove, InventoryPermissions.BinsView],
                 services =>
                 {
                     services.AddSingleton<NavigationManager>(navigation);
@@ -207,6 +232,7 @@ public sealed class LeftPageTests
                     Add<IDistributionListsClient>(services);
                     Add<IPutawayClient>(services);
                     Add<ICountsClient>(services);
+                    Add<ICountRoundsClient>(services);
                     Add<IInventoryClient>(services);
                     Add<ISearchClient>(services);
                     Add<IOrganizationClient>(services);
@@ -233,6 +259,9 @@ public sealed class LeftPageTests
 
         public string? Holds { get; set; }
 
+        /// <summary>A full count goes on at the location, with one place left.</summary>
+        public bool FullCount { get; init; }
+
         public string Start { init => navigation.NavigateTo(value); }
 
         private void Add<T>(IServiceCollection services) where T : class => services.AddSingleton(Fake.Of<T>(async (name, args) =>
@@ -241,10 +270,10 @@ public sealed class LeftPageTests
             {
                 asked.TrySetResult();
                 await answers.Task;
-                return Answer(typeof(T), name, args, written);
+                return typeof(T) == typeof(ICountRoundsClient) ? FullCounts(name, written) : Answer(typeof(T), name, args, written);
             }
 
-            return Answer(typeof(T), name, args, true);
+            return typeof(T) == typeof(ICountRoundsClient) ? FullCounts(name, true) : Answer(typeof(T), name, args, true);
         }));
 
         public Task ShowAsync<T>(Dictionary<string, object?>? parameters = null) where T : IComponent => Screen.ShowAsync<T>(parameters ?? []);
@@ -277,6 +306,15 @@ public sealed class LeftPageTests
             Assert.Equal("https://localhost/baska-sayfa", navigation.Uri);
             Assert.Empty(windows);
             Assert.Empty(Screen.Service<ISnackbar>().ShownSnackbars.Select(s => s.Message));
+        }
+
+        private object FullCounts(string name, bool succeeds)
+        {
+            var round = new CountRoundItem(Document, "TS-000004", Depo, "DEPO", default, "Ayşe", null, null, null, 1, 0);
+            return name == nameof(ICountRoundsClient.ListAsync)
+                ? succeeds ? ApiResult<CountRoundPage>.Success(FullCount ? new(1, [round]) : new(0, [])) : ApiResult<CountRoundPage>.Failed(["Sunucu kabul etmedi."])
+                : succeeds ? ApiResult<CountRoundDetail>.Success(new(round, "Depo", [new(Next.BinId, Next.Code, BinKind.Shelf, CountRoundPlaceState.NotCounted, null, null, null)]) { CanOperate = true })
+                : ApiResult<CountRoundDetail>.Failed(["Sunucu kabul etmedi."]);
         }
 
         private static object Answer(Type client, string name, object?[] args, bool succeeds)

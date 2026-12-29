@@ -1,0 +1,343 @@
+@page "/sayim/tam/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.CountsView)]
+@inject ICountRoundsClient Rounds
+@inject ICountsClient Counts
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* A full count (Tam sayım, T2-10, K7 to K14): how far it is and where every place stands. On a phone a counter takes "Sıradaki raf"
+   or taps a place; an approver finds what waits for approval, and ends it. Blind: it says nothing of quantities, of what is in
+   stock, or of a difference beyond "Onay bekliyor". *@
+<PageTitle>@CountRoundTexts.One @detail?.Header.Code</PageTitle>
+
+<MudButton Variant="Variant.Text" Class="touch-target mb-2" StartIcon="@Icons.Material.Filled.ArrowBack" Href="@CountRoundScreen.ListPath">Raf Sayımı</MudButton>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (refused is not null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-2">@refused</MudAlert>
+}
+@if (detail is null && error is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (detail is { Header: var header } round)
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-1">
+        <MudText Typo="Typo.h5">@CountRoundTexts.One <span class="doc-code">@header.Code</span></MudText>
+        <MudChip T="string" Size="Size.Small" Color="@(header.IsOpen ? Color.Primary : Color.Default)">@(header.IsOpen ? CountRoundTexts.Open : CountRoundTexts.Closed)</MudChip>
+        <MudSpacer />
+        <ExcelExportButton Key="tam-sayim" Permission="@InventoryPermissions.BinsExport" Query="@(() => ExcelQuery.Of(("roundId", Id)))" />
+        @if (header.IsOpen && round.CanOperate && mayApprove)
+        {
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.DoneAll" Disabled="busy" OnClick="CloseAsync">@CountRoundScreen.Close</MudButton>
+        }
+    </MudStack>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+        @round.BranchName · @CountTexts.Moment(header.StartedAt) @header.StartedByName@(header.ClosedAt is { } closed ? $" · {CountRoundTexts.Closed}: {CountTexts.Moment(closed)} {header.ClosedByName}" : string.Empty)@(header.Note is { Length: > 0 } note ? " · " + note : string.Empty)
+    </MudText>
+
+    @if (!header.IsOpen && round.Places.Where(p => p.State == CountRoundPlaceState.NotCounted).ToList() is { Count: > 0 } left)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-3">
+            <b>Sayılmayan yerler (@left.Count)</b>
+            <div>@string.Join(", ", left.Select(p => BinNames.Place(p.BinCode)))</div>
+        </MudAlert>
+    }
+
+    <MudText Typo="Typo.h6">@CountRoundScreen.Progress(header)</MudText>
+    <MudProgressLinear Color="Color.Success" Value="@CountRoundScreen.Percent(header)" Class="mb-3" Rounded="true" Size="Size.Medium" />
+
+    @if (CanCount && CountRoundScreen.NextPlace(round.Places, null) is { } next)
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mb-3" StartIcon="@Icons.Material.Filled.SkipNext" Disabled="busy" OnClick="() => CountAsync(next)">@($"{CountRoundScreen.Next}: {BinNames.Place(next.BinCode)}")</MudButton>
+    }
+
+    <MudGrid Spacing="2" Class="count-start mb-1">
+        <MudItem xs="12" sm="6">
+            <BinPicker IsFilter="true" Value="found" ValueChanged="Found" BranchId="header.BranchId" BranchCode="@header.BranchCode" Kinds="counted" AllowInactive="true"
+                       Label="Yer ara" Placeholder="AA01, gelenler, hasarlı ya da etiket" Error="@(found is not null && Matching.Count == 0 ? CountRoundScreen.NotInIt : null)" />
+        </MudItem>
+    </MudGrid>
+
+    <FacetChips T="CountRoundFilter" Selected="filter" SelectedChanged="FilterChanged" Class="mb-2">
+        @foreach (var choice in Choices)
+        {
+            <FacetChip @key="choice" T="CountRoundFilter" Value="choice">@($"{CountRoundScreen.FilterName(choice)} ({round.Places.Count(p => CountRoundScreen.Matches(choice, p.State))})")</FacetChip>
+        }
+    </FacetChips>
+
+    @if (round.Places.Any(p => p.Kind == BinKind.Shelf && CountRoundScreen.Matches(CountRoundFilter.Pending, p.State)))
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@CountRoundScreen.PendingLocked</MudAlert>
+    }
+
+    var matching = Matching;
+    <MudTable Items="matching.Take(pages * PageSize)" Hover="true" Dense="true" T="CountRoundPlace" Breakpoint="Breakpoint.Sm" OnRowClick="args => OpenAsync(args.Item!)" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>Yer</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh>Sayan</MudTh>
+            <MudTh>Sayım</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Yer"><b>@BinNames.Place(context.BinCode)</b></MudTd>
+            <MudTd DataLabel="Durum"><MudChip T="string" Size="Size.Small" Color="@CountRoundScreen.ColorOf(context.State)">@CountRoundTexts.State(context.State)</MudChip></MudTd>
+            <MudTd DataLabel="Sayan"><div class="cell-value">@(context.CounterName ?? "—")</div></MudTd>
+            <MudTd DataLabel="Sayım">
+                @if (context.CountId is { } count)
+                {
+                    <span @onclick:stopPropagation="true"><MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target doc-code" Href="@($"/sayim/{count}")">@context.CountCode</MudButton></span>
+                }
+                else if (CanCount)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" Disabled="busy" aria-label="@($"{BinNames.Place(context.BinCode)} sayımına başla")" OnClick="() => CountAsync(context)">Say</MudButton>
+                }
+                else
+                {
+                    <text>—</text>
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>Bu süzgece uyan yer yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    @if (matching.Count > pages * PageSize)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" OnClick="() => pages++">@($"Daha fazla göster ({pages * PageSize} / {matching.Count})")</MudButton>
+    }
+
+    @if (header.IsOpen)
+    {
+        <AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.StockView)" Context="_">
+            <MudPaper Outlined="true" Class="pa-3 mt-3">
+                <MudText Typo="Typo.h6" Class="mb-1">@CountRoundScreen.DocumentGoods</MudText>
+                <MudText Typo="Typo.body2" Class="mb-2">@CountRoundScreen.DocumentGoodsHelp</MudText>
+                @foreach (var area in documentAreas)
+                {
+                    <MudButton @key="area" Variant="Variant.Outlined" Class="touch-target mr-2 mb-1" Href="@CountRoundScreen.GoodsAddress(header.BranchId, area)">@($"{BinNames.KindOf(area)} içeriği")</MudButton>
+                }
+            </MudPaper>
+        </AuthorizeView>
+    }
+}
+
+@code {
+    /// <summary>A location has a few hundred shelves: they are drawn a page at a time, though read at once.</summary>
+    private const int PageSize = 50;
+
+    private static readonly BinKind[] counted = [BinKind.Shelf, BinKind.Incoming, BinKind.Damaged];
+
+    /// <summary>Where goods lie for a document; they are not counted (K14).</summary>
+    private static readonly BinKind[] documentAreas = [BinKind.Reserved, BinKind.Outgoing];
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private CountStarter starter = null!;
+    private CountRoundDetail? detail;
+    private CountRoundFilter filter;
+    private BinInfo? found;
+    private int pages = 1;
+    private bool mayPerform;
+    private bool mayApprove;
+    private string? error;
+    private string? refused;
+    private bool busy;
+    private bool disposed;
+    private Guid loaded;
+    private readonly LatestRead read = new();
+    private LiveRefresher? live;
+
+    private bool CanCount => detail is { Header.IsOpen: true, CanOperate: true } && mayPerform;
+
+    /// <summary>An ended one has only places counted and not counted.</summary>
+    private CountRoundFilter[] Choices => detail is { Header.IsOpen: false }
+        ? [CountRoundFilter.All, CountRoundFilter.NotCounted, CountRoundFilter.Counted]
+        : [CountRoundFilter.NotCounted, CountRoundFilter.Counting, CountRoundFilter.Pending, CountRoundFilter.Counted, CountRoundFilter.All];
+
+    /// <summary>The place looked for, wherever it stands; else those under the chosen filter.</summary>
+    private List<CountRoundPlace> Matching =>
+        [.. (detail?.Places ?? []).Where(p => found is { } bin ? p.BinId == bin.Id : CountRoundScreen.Matches(filter, p.State))];
+
+    protected override async Task OnInitializedAsync()
+    {
+        starter = new CountStarter(Counts, Dialogs);
+        // A place counted, sent, approved, sent back or cancelled, or the full count ended, on any device.
+        live = new LiveRefresher(Live, [LiveTopic.Counts], s => detail is { } shown && LiveMatch.Concerns(s, shown.Header.BranchId), () => InvokeAsync(ReloadSilentlyAsync));
+        var user = (await AuthState).User;
+        mayPerform = user.HasPermission(InventoryPermissions.CountsPerform);
+        mayApprove = user.HasPermission(InventoryPermissions.CountsApprove);
+        if (mayPerform)
+        {
+            starter.LocksEntry = (await Counts.GetSummaryAsync(null)).Value?.LocksEntry ?? true;
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loaded != Id)
+        {
+            // Blazor keeps this component for another full count: nothing of the one before stays.
+            loaded = Id;
+            (detail, error, refused, found, pages) = (null, null, null, null, 1);
+            await ReadAsync();
+        }
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    private bool Left(Guid asked) => disposed || asked != Id;
+
+    private async Task ReloadSilentlyAsync()
+    {
+        await ReadAsync(live: true);
+        StateHasChanged();
+    }
+
+    /// <summary>Reads it; an answer overtaken by a newer read is dropped, and a live read that fails keeps what is shown (ADR 0014).</summary>
+    private async Task ReadAsync(bool live = false)
+    {
+        var mine = read.Start();
+        var result = await Rounds.GetAsync(Id);
+        if (!read.IsLatest(mine) || disposed)
+        {
+            return;
+        }
+
+        if (result.Value is { } value)
+        {
+            Show(value);
+        }
+        else if (!live || detail is null)
+        {
+            error = result.ErrorText;
+        }
+    }
+
+    /// <summary>
+    /// First shown, an open one opens at what the user is here for: what waits for the approver, what is left for the counter (K12).
+    /// </summary>
+    private void Show(CountRoundDetail value)
+    {
+        if (detail?.Header.IsOpen != value.Header.IsOpen)
+        {
+            filter = !value.Header.IsOpen ? CountRoundFilter.All : mayApprove ? CountRoundFilter.Pending : CountRoundFilter.NotCounted;
+        }
+
+        (detail, error) = (value, null);
+    }
+
+    private void FilterChanged(CountRoundFilter value) => (filter, found, pages) = (value, null, 1);
+
+    private void Found(BinInfo? bin) => found = bin;
+
+    /// <summary>A tapped place: its count, or the question that begins one.</summary>
+    private Task OpenAsync(CountRoundPlace place)
+    {
+        if (place.CountId is { } count)
+        {
+            Navigation.NavigateTo($"/sayim/{count}");
+            return Task.CompletedTask;
+        }
+
+        return CanCount ? CountAsync(place) : Task.CompletedTask;
+    }
+
+    private async Task CountAsync(CountRoundPlace place)
+    {
+        if (busy || detail is not { } shown)
+        {
+            return;
+        }
+
+        busy = true;
+        refused = null;
+        var asked = Id;
+        var (started, why) = await starter.AskAndStartAsync(shown.Header.BranchId, place.BinId, place.BinCode, place.Kind);
+        busy = false;
+        if (Left(asked))
+        {
+            return;
+        }
+
+        if (started is not null)
+        {
+            Navigation.NavigateTo($"/sayim/{started.Header.Id}");
+        }
+        else if (why is not null)
+        {
+            // Somebody was faster: the place is no longer free, and the list says so.
+            refused = why;
+            await ReadAsync(live: true);
+        }
+    }
+
+    /// <summary>The question is about the places as they stand now, so they are read again before it.</summary>
+    private async Task CloseAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        refused = null;
+        var asked = Id;
+        await ReadAsync();
+        if (!Left(asked) && error is null && detail is { Header.IsOpen: true } shown)
+        {
+            await EndAsync(asked, shown);
+        }
+
+        busy = false;
+    }
+
+    private async Task EndAsync(Guid asked, CountRoundDetail shown)
+    {
+        if (shown.Places.Count(p => CountRoundTexts.HasOpenCount(p.State)) is > 0 and var open)
+        {
+            refused = CountRoundTexts.OpenCounts(open);
+            return;
+        }
+
+        var uncounted = shown.Places.Count(p => p.State == CountRoundPlaceState.NotCounted);
+        if (await Dialogs.ShowMessageBoxAsync(CountRoundScreen.Close, CountRoundScreen.CloseQuestion(uncounted), yesText: CountRoundScreen.Close, cancelText: "Vazgeç") != true
+            || Left(asked))
+        {
+            return;
+        }
+
+        // Ending twice is ending once, so a lost answer is simply asked for again.
+        var result = await Rounds.CloseAsync(asked, new CloseCountRoundRequest(uncounted > 0));
+        if (Left(asked))
+        {
+            return;
+        }
+
+        if (result.Value is { } ended)
+        {
+            read.Start();
+            Show(ended);
+        }
+        else
+        {
+            refused = result.ErrorText;
+            await ReadAsync(live: true);
+        }
+    }
+}

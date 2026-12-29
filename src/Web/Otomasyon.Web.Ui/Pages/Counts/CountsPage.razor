@@ -62,6 +62,7 @@
         }
         <FacetChip T="CountTab" Value="CountTab.Tasks">Sayım görevleri@(summary is { } s3 ? $" ({s3.OpenTasks})" : string.Empty)</FacetChip>
         <FacetChip T="CountTab" Value="CountTab.Uncounted">Sayılmamış raflar</FacetChip>
+        <FacetChip T="CountTab" Value="CountTab.Rounds">Tam sayım</FacetChip>
         <FacetChip T="CountTab" Value="CountTab.Done">Geçmiş</FacetChip>
         <FacetChip T="CountTab" Value="CountTab.Cancelled">İptal edilenler</FacetChip>
     </FacetChips>
@@ -75,6 +76,10 @@
     {
         <CountUncountedShelves BranchId="branchId" CanStart="@(auth.User.HasPermission(InventoryPermissions.CountsPerform) && Operable is not null)"
                                OnStart="StartShelfAsync" />
+    }
+    else if (tab == CountTab.Rounds)
+    {
+        <CountRounds BranchId="branchId" CanApprove="canApprove" StartAt="Operable" />
     }
     else if (tab == CountTab.Tasks)
     {
@@ -143,6 +148,7 @@
         Cancelled,
         Uncounted,
         Tasks,
+        Rounds,
     }
 
     private CountStarter starter = null!;
@@ -165,7 +171,7 @@
     private LiveRefresher? live;
 
     /// <summary>The tab reads its own list; the page reads only the counts.</summary>
-    private bool OwnList => tab is CountTab.Uncounted or CountTab.Tasks;
+    private bool OwnList => tab is CountTab.Uncounted or CountTab.Tasks or CountTab.Rounds;
 
     /// <summary>The chosen location when the user may operate there: counts start only at one.</summary>
     private BinBranchSummary? Operable => branches.FirstOrDefault(b => b.BranchId == branchId && b.CanOperate);
@@ -202,6 +208,7 @@
         "onay" when canApprove => CountTab.Pending,
         "sayilmamis" => CountTab.Uncounted,
         "gorev" => CountTab.Tasks,
+        "tam" => CountTab.Rounds,
         "gecmis" => CountTab.Done,
         "iptal" => CountTab.Cancelled,
         _ => CountTab.Open,
@@ -212,6 +219,7 @@
         CountTab.Pending => "onay",
         CountTab.Uncounted => "sayilmamis",
         CountTab.Tasks => "gorev",
+        CountTab.Rounds => "tam",
         CountTab.Done => "gecmis",
         CountTab.Cancelled => "iptal",
         _ => "acik",
@@ -287,7 +295,7 @@
     /// <summary>
     /// The live read (K12): the first page and the counts are read again under the same tab and location and replace what is
     /// shown when they are in (a failed read keeps it); once "Daha fazla" brought more, the bar offers Yenile instead.
-    /// Sayılmamış raflar and Sayım görevleri read their own lists. A load or "Daha fazla" in flight is never dropped: the read waits for it (review
+    /// Sayılmamış raflar, Sayım görevleri and Tam sayım read their own lists. A load or "Daha fazla" in flight is never dropped: the read waits for it (review
     /// 17 platform I-1).
     /// </summary>
     private async Task ReloadSilentlyAsync()

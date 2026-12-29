@@ -32,6 +32,7 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
         ("raflar", InventoryPermissions.BinsExport, InventoryPermissions.BinsView),
         ("siparisler", InventoryPermissions.BinsExport, InventoryPermissions.ReservationsView),
         ("sayimlar", InventoryPermissions.BinsExport, InventoryPermissions.CountsView),
+        ("tam-sayim", InventoryPermissions.BinsExport, InventoryPermissions.CountsView),
         ("sayim-farklari", InventoryPermissions.BinsExport, InventoryPermissions.CountsDifferences),
         ("bulunamayanlar", InventoryPermissions.BinsExport, InventoryPermissions.CountsDifferences),
         ("muhafaza-durumlari", InventoryPermissions.BinsExport, InventoryPermissions.StockView),

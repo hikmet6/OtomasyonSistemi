@@ -169,6 +169,7 @@ public static class InventoryModule
         services.AddScoped<IExportSource, BranchExportSource>();
         services.AddScoped<IExportSource, OrderExportSource>();
         services.AddScoped<IExportSource, PutBacks.PutBackExportSource>();
+        services.AddScoped<IExportSource, Counts.CountRoundExportSource>();
         services.AddScoped<IExportSource, CountExportSource>();
         services.AddScoped<IExportSource, CountDifferenceExportSource>();
         services.AddScoped<IExportSource, MissingExportSource>();
