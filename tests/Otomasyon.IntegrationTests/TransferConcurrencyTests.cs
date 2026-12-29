@@ -297,13 +297,13 @@ public sealed class TransferConcurrencyTests(OtomasyonApiFactory factory) : ICla
 
     /// <summary>
     /// A-8: a list is planned under the transfer's lock. Opened while goods go back to a shelf, it plans them as well or is
-    /// closed with their return; it never stays open planning too little.
+    /// closed with their return; it never stays open planning too little. The first two rounds take the two orders one after the
+    /// other, so both are seen whatever the computer's speed; the rest race.
     /// </summary>
     [Fact]
     public async Task A_list_opened_while_picked_goods_go_back_plans_all_that_is_wanted()
     {
         var shared = await TransferRoute.CreateAsync(factory);
-        var opened = 0;
         for (var round = 0; round < Rounds; round++)
         {
             var product = await shared.Source.BearingAsync();
@@ -313,21 +313,28 @@ public sealed class TransferConcurrencyTests(OtomasyonApiFactory factory) : ICla
             var admin = route.Source.Admin;
             var form = new ReturnTransferRequest(StockOperationTestData.NewKey(), [new TransferReturnLine(product.Id, 4, route.Source.Bin("A-02").Id)]);
 
-            var responses = await StartLine.RunAsync(2, async i =>
-            {
-                await Task.Delay((round % 2 == i ? 1 : 0) * round, Ct);
-                return i == 0 ? await admin.ReturnTransferAsync(route.Document.Id, form) : await admin.OpenTransferListAsync(route.Document.Id);
-            });
+            Task<HttpResponseMessage> StepAsync(int i) =>
+                i == 0 ? admin.ReturnTransferAsync(route.Document.Id, form) : admin.OpenTransferListAsync(route.Document.Id);
+            HttpResponseMessage[] responses = round < 2
+                ? [await StepAsync(round), await StepAsync(1 - round)]
+                : await StartLine.RunAsync(2, async i =>
+                {
+                    await Task.Delay((round % 2 == i ? 1 : 0) * round, Ct);
+                    return await StepAsync(i);
+                });
 
             Assert.Equal(2, await SucceededAsync(responses));
-            if ((await route.ReadAsync()).OpenPickList is { } open)
+            var open = (await route.ReadAsync()).OpenPickList;
+            if (round < 2)
             {
-                opened++;
+                Assert.Equal(round == 0, open is not null);
+            }
+
+            if (open is not null)
+            {
                 Assert.Equal(5m, (await admin.PickListAsync(open.Id)).Lines.Sum(l => l.Planned));
             }
         }
-
-        Assert.InRange(opened, 1, Rounds);
     }
 
     [Fact]

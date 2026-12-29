@@ -65,6 +65,9 @@ public sealed class DeliveryWindowTests
             open--;
             return [Suggest(ShelfA, 5)];
         });
+
+        // Answered only once the first ones are asked for: on a slow computer the window is not drawn yet.
+        await UntilAsync(() => most >= 4);
         gate.SetResult();
         await using var window = await opening;
 
@@ -236,6 +239,15 @@ public sealed class DeliveryWindowTests
         }
     }
 
+    /// <summary>Waits for what the window does on its own, on a busy computer too; the test's own assertion says what is missing.</summary>
+    private static async Task UntilAsync(Func<bool> seen)
+    {
+        for (var i = 0; i < 500 && !seen(); i++)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+    }
+
     /// <summary>The window over an order, with the server behind it.</summary>
     private sealed class Window : IAsyncDisposable
     {
@@ -284,14 +296,8 @@ public sealed class DeliveryWindowTests
 
         public IEnumerable<(Guid?, decimal)> Taken(int send) => Sent[send].Lines!.Select(l => (l.FromBinId, l.Quantity));
 
-        /// <summary>Waits until every shelf row has its answer, so the window can be sent.</summary>
-        public async Task ReadyAsync()
-        {
-            for (var i = 0; i < 100 && Screen.Button("Teslim et").Disabled; i++)
-            {
-                await Task.Delay(20);
-            }
-        }
+        /// <summary>Waits until the window is drawn and every shelf row has its answer, so it can be sent.</summary>
+        public Task ReadyAsync() => UntilAsync(() => Screen.Buttons("Teslim et") is [{ Disabled: false }]);
 
         public Task<string> HtmlAsync() => Screen.HtmlAsync(root);
 
