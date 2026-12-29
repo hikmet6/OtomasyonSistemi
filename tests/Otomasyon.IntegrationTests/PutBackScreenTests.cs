@@ -369,11 +369,43 @@ public sealed class PutBackScreenTests
         Assert.Equal(reads, place.Reads.Count);
     }
 
+    /// <summary>A place that is counted is not offered with a tap; the user is told what else to do (T2-10, review S-M-4).</summary>
+    [Fact]
+    public async Task A_suggested_place_that_is_counted_is_not_offered()
+    {
+        var blocked = Row(3, null, suggested: Incoming, reason: "Gelenler sayımda") with { SuggestedBlocked = true };
+        await using var place = new Place(OfOrder(true, blocked)) { Detail = Detail(cancelled: true, Line(3, held: 3, putBack: 3)) with { Held = [blocked] } };
+        await place.OpenAsync();
+        var html = await place.HtmlAsync();
+        Assert.Contains("Gelenler sayımda; mal oraya konamaz. Başka bir raf seçin ya da sayımın bitmesini bekleyin.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("kullan", html, StringComparison.Ordinal);
+
+        place.Documents = [OfOrder(true, blocked with { SuggestedBlocked = false, Reason = "AC02 pasif" })];
+        await place.SignalAsync(Depot, LiveTopic.Counts);
+        html = await place.HtmlAsync();
+        Assert.Contains("AC02 pasif; mal oraya konamaz.<", html, StringComparison.Ordinal);
+        Assert.Contains("Önerilen: Gelenler · kullan", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_orders_window_does_not_promise_a_place_that_is_counted()
+    {
+        await using var place = new Place();
+        place.Detail = Detail(cancelled: true, Line(3, held: 3, putBack: 3)) with { Held = [Row(3, null, suggested: Incoming, reason: "Gelenler sayımda") with { SuggestedBlocked = true }] };
+        await place.OpenOrderAsync();
+        await place.WindowAsync("Rafa geri al");
+        var window = await place.WindowHtmlAsync();
+
+        Assert.Contains("Raf seçin.", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("Boş bırakılırsa", window, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(LiveTopic.Reservations)]
     [InlineData(LiveTopic.Transfers)]
     [InlineData(LiveTopic.Stock)]
     [InlineData(LiveTopic.Picking)]
+    [InlineData(LiveTopic.Counts)]
     public async Task The_list_is_read_again_for_what_changes_it(LiveTopic topic)
     {
         await using var place = new Place();

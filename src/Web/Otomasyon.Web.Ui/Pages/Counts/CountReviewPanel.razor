@@ -43,6 +43,30 @@ else
         </MudAlert>
     }
 
+    @if (review.Unbooked.Count > 0)
+    {
+        @* Goods counted over may be these, which the book gets later: nothing can refuse them before that (T2-10, review E-C-1). *@
+        <MudAlert Severity="Severity.Warning" Class="mb-2">
+            @foreach (var goods in review.Unbooked)
+            {
+                <div>@CountTexts.Unbooked(goods)</div>
+            }
+        </MudAlert>
+    }
+
+    @if (review.MovedSinceFinish.Count > 0)
+    {
+        @* A movement written late corrects the same goods as the difference (T2-10, review E-I-1). *@
+        <MudAlert Severity="Severity.Warning" Class="mb-2">
+            <b>@CountTexts.MovedSinceTitle(Place)</b>
+            @foreach (var moved in review.MovedSinceFinish)
+            {
+                <div>@CountTexts.MovedSince(moved)</div>
+            }
+            <div>@CountTexts.MaybeBookedAlready</div>
+        </MudAlert>
+    }
+
     <MudText Typo="Typo.h6" Class="mt-2 mb-1">Farklar</MudText>
     <MudTable Items="review.Rows" Dense="true" Hover="false" T="CountReviewRow" Breakpoint="Breakpoint.Sm" Class="mb-2"
               RowClassFunc="@((r, _) => r.Difference == 0 ? "count-same" : string.Empty)">
@@ -122,6 +146,10 @@ else if (review is not null)
     /// <summary>What was counted: a shelf, Gelenler or Hasarlı.</summary>
     [Parameter]
     public BinKind Place { get; set; } = BinKind.Shelf;
+
+    /// <summary>Whether a count also keeps goods from coming in (the server's setting), for what "Yeniden say" does to an area.</summary>
+    [Parameter]
+    public bool LocksEntry { get; set; } = true;
 
     /// <summary>The approver operates at the count's location; with view access only the actions are hidden (review 12, platform M1).</summary>
     [Parameter]
@@ -209,7 +237,7 @@ else if (review is not null)
 
     private async Task ReturnAsync()
     {
-        var dialog = await Dialogs.ShowAsync<ReturnCountDialog>("Yeniden say", new DialogParameters { ["CountId"] = CountId },
+        var dialog = await Dialogs.ShowAsync<ReturnCountDialog>("Yeniden say", new DialogParameters { ["CountId"] = CountId, ["Warning"] = CountTexts.ReturnWarning(Place, LocksEntry) },
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
         if (await dialog.Result is { Canceled: false, Data: CountDetail returned })
         {
@@ -220,7 +248,7 @@ else if (review is not null)
 
     private async Task CancelAsync()
     {
-        var answer = await Dialogs.ShowMessageBoxAsync("Sayımı iptal et", CountTexts.CancelQuestion(Place),
+        var answer = await Dialogs.ShowMessageBoxAsync("Sayımı iptal et", CountTexts.CancelQuestion(Place, CountStatus.PendingApproval),
             yesText: "İptal et", cancelText: "Vazgeç");
         if (answer != true)
         {

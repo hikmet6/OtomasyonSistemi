@@ -196,7 +196,7 @@ internal sealed partial class CustomerOrderService
         var events = await db.OrderEvents.AsNoTracking().Where(e => e.OrderId == order.Id)
             .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id).ToListAsync(cancellationToken);
         // What was taken last is named first, so the first row of a product tells where a return that names no shelf goes.
-        var held = await HeldShelves.OfDocumentAsync(db, catalog, order.Id, order.BranchId, cancellationToken);
+        var held = await HeldShelves.OfDocumentAsync(db, catalog, order.Id, order.BranchId, countLock.CurrentValue.BlocksEntry, cancellationToken);
         var shelves = held.GroupBy(h => h.ProductId).ToDictionary(g => g.Key, g => g.First());
 
         // A product taken off an order before anything of it moved is no longer on it; the history still names it.

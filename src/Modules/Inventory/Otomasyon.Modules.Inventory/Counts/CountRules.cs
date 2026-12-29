@@ -64,6 +64,9 @@ internal static class CountRules
     public static readonly string LinesFullMessage =
         $"Bir sayımda en çok {CountLimits.MaxLines} satır olur; sayımı bitirin ve rafın kalanını yeni bir sayımla sayın.";
 
+    /// <summary>The same of an area: it has no rest that could wait for another count, what is not on the list counts as 0.</summary>
+    public static readonly string LinesFullAreaMessage = $"Bir sayımda en çok {CountLimits.MaxLines} satır olur; aynı ürünün satırlarını birleştirin.";
+
     public const string LineConflictMessage = "Bu satır başka bilgilerle girildi; ekranı yenileyin.";
 
     public const string LineNotFoundMessage = "Sayım satırı bulunamadı.";

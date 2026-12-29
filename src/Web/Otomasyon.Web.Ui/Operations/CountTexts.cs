@@ -12,6 +12,12 @@ namespace Otomasyon.Web.Ui.Operations;
 public static class CountTexts
 {
     /// <summary>
+    /// Goods that stand in Gelenler and are booked into it later: counted, they would come into the stock twice (T2-10, review
+    /// E-C-1). Said to every counter, whatever waits there, so it tells nothing of the system.
+    /// </summary>
+    public const string NotYetBooked = "Kontrolü bitmemiş mal kabulün ve teslim alınmamış transferin malını saymayın.";
+
+    /// <summary>
     /// What the counter is asked to do. In Hasarlı everything counts, goods waiting for a decision too (T2-10, K5), which is not
     /// said: the count is blind.
     /// </summary>
@@ -20,7 +26,7 @@ public static class CountTexts
         BinKind.Incoming => "Gelenler'deki her ürünü sayıp ekleyin.",
         BinKind.Damaged => "Hasarlı'daki her şeyi sayın.",
         _ => "Raftaki her ürünü sayıp ekleyin.",
-    } + " Listede olmayan ürünler 0 sayılır.";
+    } + " Listede olmayan ürünler 0 sayılır." + (place == BinKind.Incoming ? $" {NotYetBooked}" : string.Empty);
 
     public const string StaleChip = "24 saatten uzun süredir açık";
 
@@ -30,8 +36,6 @@ public static class CountTexts
         $"Fark yok; sayım tamamlandı, {(place == BinKind.Shelf ? "raf kilidi kalktı" : $"{BinNames.KindOf(place)} açıldı")}.";
 
     public static string EmptyLabel(BinKind place = BinKind.Shelf) => $"{BinNames.KindOf(place)} boş";
-
-    public const string EmptyShelfRequired = "Satır yok: rafın boş olduğunu işaretleyin ya da sayılan ürünleri ekleyin.";
 
     public static string StampChanged(BinKind place = BinKind.Shelf) =>
         (place == BinKind.Shelf ? "Rafın stoğu ya da sayım" : "Sayım") + " siz bakarken değişti; ekran yenilendi. Farkları yeniden kontrol edin.";
@@ -60,13 +64,13 @@ public static class CountTexts
     /// <summary>
     /// The question before a count opens; the content and quantities of the place are not shown (the count is blind). Without
     /// <paramref name="locksEntry"/> goods may still be put there meanwhile (setting <c>BlocksEntry</c> off). An area says which work
-    /// stops while it is counted, and that Gelenler is best counted when little is left in it.
+    /// stops while it is counted, that Gelenler is best counted when little is left in it, and what in it is not counted.
     /// </summary>
     public static string StartQuestion(string binCode, DateTimeOffset? lastCountedAt, bool locksEntry = true, BinKind place = BinKind.Shelf) => (place, locksEntry) switch
     {
-        (BinKind.Incoming, true) => "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'e mal giremez ve çıkamaz (mal kabul bitirme, transfer teslim alma, raflama). Önce raflayın, kalanı sayın.",
-        (BinKind.Incoming, false) => "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'den mal çıkamaz (raflama, toplama). Önce raflayın, kalanı sayın.",
-        (BinKind.Damaged, true) => "Hasarlı sayıma açılacak. Sayım bitene kadar Hasarlı'ya mal giremez ve çıkamaz (hasarlı mal kabulü, Hasarlıya al, uyuşmazlık kararı, fire).",
+        (BinKind.Incoming, true) => "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'e mal giremez ve çıkamaz (mal kabul bitirme, transfer teslim alma, raflama). Önce raflayın, kalanı sayın. " + NotYetBooked,
+        (BinKind.Incoming, false) => "Gelenler sayıma açılacak. Sayım bitene kadar Gelenler'den mal çıkamaz (raflama, toplama). Önce raflayın, kalanı sayın. " + NotYetBooked,
+        (BinKind.Damaged, true) => "Hasarlı sayıma açılacak. Sayım bitene kadar Hasarlı'ya mal giremez ve çıkamaz (mal kabul bitirme, Hasarlıya al, uyuşmazlık kararı, fire, rafa geri alma).",
         (BinKind.Damaged, false) => "Hasarlı sayıma açılacak. Sayım bitene kadar Hasarlı'dan mal çıkamaz (uyuşmazlık kararı, fire, rafa geri alma).",
         (_, true) => $"{binCode} rafı sayıma açılacak. Sayım bitip onaylanana kadar bu rafa mal giremez, raftan mal çıkamaz.",
         _ => $"{binCode} rafı sayıma açılacak. Sayım bitip onaylanana kadar raftan mal çıkamaz.",
@@ -87,16 +91,16 @@ public static class CountTexts
         ? $"Hiç satır yok. {BinNames.KindOf(place)} boşsa işaretleyip gönderin; sistemde {(place == BinKind.Shelf ? "bu rafta" : "orada")} mal varsa tümü eksik sayılır."
         : $"{lines} satır gönderilecek. Listede olmayan ürünler 0 sayılır.";
 
-    /// <summary>The band after a count was finished with a difference.</summary>
+    /// <summary>The band after a count was finished and waits: it says so and no more, for the counter is not told what was found.</summary>
     public static string Sent(string binCode, BinKind place = BinKind.Shelf) => place == BinKind.Shelf
         ? $"Sayım gönderildi. Onaylanana kadar {binCode} rafı kilitli kalır."
-        : $"Sayım gönderildi. {BinNames.KindOf(place)} açıldı; fark onay bekliyor.";
+        : $"Sayım gönderildi, onay bekliyor. {BinNames.KindOf(place)} açıldı.";
 
     /// <summary>Why a count takes no lines here.</summary>
     public static string ReadOnlyNote(CountStatus status, BinKind place) => (status, place == BinKind.Shelf) switch
     {
         (CountStatus.PendingApproval, true) => "Sayım bitti, onay bekliyor. Onaylanana kadar raf kilitli kalır.",
-        (CountStatus.PendingApproval, false) => $"Sayım bitti. {BinNames.KindOf(place)} açıldı; fark onay bekliyor.",
+        (CountStatus.PendingApproval, false) => $"Sayım bitti, onay bekliyor. {BinNames.KindOf(place)} açıldı.",
         (CountStatus.Approved, true) => "Sayım onaylandı; raf kilidi kalktı.",
         (CountStatus.Approved, false) => "Sayım onaylandı.",
         (CountStatus.Cancelled, true) => "Sayım iptal edildi; stok değişmedi, raf kilidi kalktı.",
@@ -108,22 +112,33 @@ public static class CountTexts
     public static string SentBack(BinKind place) =>
         $"Sayım yeniden sayılmak üzere geri gönderildi; {(place == BinKind.Shelf ? "raf kilitli kalır" : $"{BinNames.KindOf(place)} yeniden kilitlendi")}.";
 
-    /// <summary>What "İptal et" asks: an area may be locked still, or open already.</summary>
-    public static string CancelQuestion(BinKind place) =>
-        $"Sayım iptal edilsin mi? Stok değişmez, {(place == BinKind.Shelf ? "raf kilidi kalkar" : $"{BinNames.KindOf(place)} açık kalır")}; girilen satırlar kayıtta kalır.";
+    /// <summary>What "Yeniden say" does to an area, before it is said (T2-10): it shuts at once and is counted from the start. A shelf stays as it is: nothing.</summary>
+    public static string? ReturnWarning(BinKind place, bool locksEntry = true) => place == BinKind.Shelf ? null
+        : $"{BinNames.KindOf(place)} bu arada açıktı; sayım baştan yapılır. Geri gönderince {BinNames.KindOf(place)} hemen yeniden kilitlenir: sayım bitene kadar mal {(locksEntry ? "giremez ve çıkamaz" : "çıkamaz")}.";
+
+    /// <summary>What "İptal et" asks: an area is shut while it is counted, and open once it was.</summary>
+    public static string CancelQuestion(BinKind place, CountStatus status) =>
+        $"Sayım iptal edilsin mi? Stok değişmez, {(place, status) switch
+        {
+            (BinKind.Shelf, _) => "raf kilidi kalkar",
+            (_, CountStatus.Counting) => $"{BinNames.KindOf(place)} yeniden açılır",
+            _ => $"{BinNames.KindOf(place)} açık kalır",
+        }}; girilen satırlar kayıtta kalır.";
 
     public static string Cancelled(BinKind place) => $"Sayım iptal edildi; {(place == BinKind.Shelf ? "raf kilidi kalktı" : $"{BinNames.KindOf(place)} açık")}.";
 
-    /// <summary>The band of a count sent back to counting.</summary>
-    public static string Returned(string note) => $"Onaylayan yeniden sayılmasını istedi: {note}";
+    /// <summary>The band of a count sent back to counting; an area's lines are gone, since it was open meanwhile.</summary>
+    public static string Returned(string note, BinKind place = BinKind.Shelf) =>
+        $"Onaylayan yeniden sayılmasını istedi: {note}" + (place == BinKind.Shelf ? string.Empty : $" · {BinNames.KindOf(place)} bu arada açıktı; baştan sayın.");
 
     /// <summary>
     /// The approval dialog: "{a} ürün eksik, {b} ürün fazla olarak yazılacak. Onaylanınca raf kilidi kalkar.", leaving out a
-    /// side with nothing on it (review 12, platform N9). An area has been open since: the difference goes onto what is there now.
+    /// side with nothing on it (review 12, platform N9). An area has been open since: the difference goes onto what is there now,
+    /// and a movement written since may have been the same goods (review E-I-1).
     /// </summary>
     public static string ApproveQuestion(int shortages, int surpluses, BinKind place = BinKind.Shelf) =>
         (Sides(shortages, surpluses) is { Length: > 0 } sides ? $"{sides} olarak yazılacak." : "Fark kalmadı; sayım fark yazılmadan kapanır.")
-        + (place == BinKind.Shelf ? " Onaylanınca raf kilidi kalkar." : " Fark bugünkü stoğa yazılır; sayımdan sonra girip çıkan mal değişmez.");
+        + (place == BinKind.Shelf ? " Onaylanınca raf kilidi kalkar." : " Fark bugünkü stoğa yazılır; aynı mal sayımdan sonra işlendiyse iki kez düzeltilmiş olur. Emin değilseniz 'Yeniden say' deyin.");
 
     /// <summary>The band after an approval.</summary>
     public static string Approved(ApproveCountResult result, BinKind place = BinKind.Shelf) =>
@@ -147,6 +162,19 @@ public static class CountTexts
     /// <summary>Goods in Hasarlı no shortage is written off, for the approver: "Karar bekliyor: MK-000012, 6204-2RS · RLM-000001 · Açık · 5 Adet".</summary>
     public static string Held(CountHeldGoods held) =>
         $"Karar bekliyor: {held.ReceiptCode}, {held.Designation} · {held.InternalCode} · {held.ConditionName} · {SearchNames.Number(held.Quantity)} {held.BaseUnitName}";
+
+    /// <summary>Goods the book did not have when they may have been counted: "Kontrolü bitmemiş: MK-000012, 6205 · RLM-1 · 10 Adet; sayılmış olabilir."</summary>
+    public static string Unbooked(CountUnbookedGoods goods) =>
+        $"{(goods.Document.Kind == DocumentKind.Transfer ? "Teslim alınmamış" : "Kontrolü bitmemiş")}: {goods.DocumentCode}, {goods.Designation} · {goods.InternalCode} · {SearchNames.Number(goods.Quantity)} {goods.BaseUnitName}; sayılmış olabilir.";
+
+    public static string MovedSinceTitle(BinKind place) => $"Sayım bittikten sonra {(place == BinKind.Damaged ? "Hasarlı'da" : "Gelenler'de")} bu ürünlerin hareketi";
+
+    /// <summary>One movement since the finish: "04.11.2026 01:30 · 6205 · RLM-1 · Raf taşıma RL-000003 · çıkan 2 Adet".</summary>
+    public static string MovedSince(CountMovedSince moved) =>
+        $"{Moment(moved.At)} · {moved.Designation} · {moved.InternalCode} · {MovementTexts.KindName(moved.Kind)}{(moved.DocumentCode is { } code ? $" {code}" : string.Empty)} · {(moved.CameIn ? "giren" : "çıkan")} {SearchNames.Number(moved.Quantity)} {moved.BaseUnitName}";
+
+    /// <summary>What those movements mean for the difference (review E-I-1): no rule can tell, the approver may know.</summary>
+    public const string MaybeBookedAlready = "Bu fark zaten işlenmiş olabilir; emin değilseniz 'Yeniden say' deyin.";
 
     private static string Sides(int shortages, int surpluses) => string.Join(", ", new[]
     {

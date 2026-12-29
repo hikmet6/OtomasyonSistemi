@@ -64,7 +64,7 @@
                     </div>
                     @if (miss.IsTaskOpen && CanWithdraw)
                     {
-                        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target" Disabled="Disabled" aria-label="@($"{miss.BinCode} işaretini geri al")" OnClick="() => OnWithdraw.InvokeAsync(miss)">Geri al</MudButton>
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target" Disabled="Disabled" aria-label="@($"{PickingTexts.PlaceName(miss.BinCode)} işaretini geri al")" OnClick="() => OnWithdraw.InvokeAsync(miss)">Geri al</MudButton>
                     }
                 }
             </div>

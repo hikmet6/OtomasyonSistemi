@@ -45,7 +45,7 @@
     <MudItem xs="12" sm="6" md="2">
         @if (branches.FirstOrDefault(b => b.BranchId == branchId) is { } here)
         {
-            <BinPicker IsFilter="true" Value="bin" ValueChanged="BinChangedAsync" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="shelves" Label="Raf" Placeholder="AA01" />
+            <BinPicker IsFilter="true" Value="bin" ValueChanged="BinChangedAsync" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="places" Label="Raf" Placeholder="AA01 ya da gelenler" />
         }
     </MudItem>
 </MudGrid>
@@ -101,7 +101,8 @@
 
     private const int PageSize = 100;
 
-    private static readonly BinKind[] shelves = [BinKind.Shelf];
+    /// <summary>What is counted (T2-10, K1).</summary>
+    private static readonly BinKind[] places = [BinKind.Shelf, BinKind.Incoming, BinKind.Damaged];
 
     private List<BinBranchSummary> branches = [];
     private Guid? branchId;

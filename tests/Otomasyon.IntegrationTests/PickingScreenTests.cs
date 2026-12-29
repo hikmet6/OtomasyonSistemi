@@ -459,7 +459,9 @@ public sealed class PickingScreenTests
         await screen.ClickAsync("Bulunamadı", first: false);
         Assert.Equal(incoming.SuggestedBinId, missing[^1].BinId);
         Assert.Contains("Gelenler sayım bekliyor", await DrawnAsync(incoming with { SuggestedCountPending = true, SuggestedSetAside = true, Misses = [Miss(false, true) with { BinCode = BinAreas.IncomingCode }] }, true), StringComparison.Ordinal);
-        Assert.Contains("Bulunamadı · Gelenler · ", await DrawnAsync(incoming with { Misses = [Miss(false, true) with { BinCode = BinAreas.IncomingCode }] }, true), StringComparison.Ordinal);
+        var missed = await DrawnAsync(incoming with { Misses = [Miss(false, true) with { BinCode = BinAreas.IncomingCode }] }, true);
+        Assert.Contains("Bulunamadı · Gelenler · ", missed, StringComparison.Ordinal);
+        Assert.Contains("aria-label=\"Gelenler işaretini geri al\"", missed, StringComparison.Ordinal);
     }
 
     [Fact]

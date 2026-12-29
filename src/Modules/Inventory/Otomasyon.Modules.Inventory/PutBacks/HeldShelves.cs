@@ -6,11 +6,11 @@ using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.PutBacks;
 
-/// <summary>A shelf or Gelenler, as a suggestion needs it.</summary>
-internal sealed record PutBackPlace(Guid Id, string Code, bool IsActive, bool InCount)
+/// <summary>A shelf or Gelenler, as a suggestion needs it; <paramref name="EntryLocked"/>: a count keeps goods from coming in (a setting, issue 12).</summary>
+internal sealed record PutBackPlace(Guid Id, string Code, BinKind Kind, bool IsActive, bool EntryLocked)
 {
     /// <summary>Why no goods are put there; null when they are. The engine would refuse them (issue 12).</summary>
-    public string? Reason => InCount ? $"{Code} sayımda" : IsActive ? null : $"{Code} pasif";
+    public string? Reason => EntryLocked ? $"{MovementTexts.Bin(Code, Kind)} sayımda" : IsActive ? null : $"{Code} pasif";
 }
 
 /// <summary>A part of goods and the place it was taken from last; <see cref="BinId"/> null: from none at this location.</summary>
@@ -45,7 +45,7 @@ internal static class HeldShelves
     /// first. A fixed number of queries for any count of documents, and one more per location for goods that were picked nowhere there.
     /// </summary>
     public static async Task<ILookup<Guid, HeldRow>> ReadAsync(
-        InventoryDbContext db, IReadOnlyDictionary<Guid, Guid> branches, CancellationToken cancellationToken)
+        InventoryDbContext db, IReadOnlyDictionary<Guid, Guid> branches, bool countLocksEntry, CancellationToken cancellationToken)
     {
         var rows = new List<HeldRow>();
         foreach (var chunk in branches.Keys.Chunk(1000))
@@ -66,7 +66,7 @@ internal static class HeldShelves
             }
 
             var moves = await MovedAsync(db, [.. held.Select(h => h.Key.DocumentId).Distinct()], cancellationToken);
-            var places = await PlacesAsync(db, [.. moves.Select(m => m.BinId).Distinct()], cancellationToken);
+            var places = await PlacesAsync(db, [.. moves.Select(m => m.BinId).Distinct()], countLocksEntry, cancellationToken);
             var byGoods = moves.ToLookup(m => (m.DocumentId, m.ProductId, m.BatchId, m.ConditionId));
             foreach (var (key, quantity) in held.Select(h => (h.Key, h.Quantity)))
             {
@@ -79,7 +79,7 @@ internal static class HeldShelves
             }
         }
 
-        return (await SuggestedAsync(db, branches, rows, cancellationToken))
+        return (await SuggestedAsync(db, branches, rows, countLocksEntry, cancellationToken))
             .OrderByDescending(r => r.Taken.At)
             .ThenBy(r => r.Previous?.Code, StringComparer.Ordinal)
             .ThenBy(r => r.ReceiptDate)
@@ -89,9 +89,9 @@ internal static class HeldShelves
 
     /// <summary>What one document holds, for its page; the goods of a product the catalog no longer finds are left out, like its lines.</summary>
     public static async Task<IReadOnlyList<PutBackRow>> OfDocumentAsync(
-        InventoryDbContext db, IProductCatalog catalog, Guid documentId, Guid branchId, CancellationToken cancellationToken)
+        InventoryDbContext db, IProductCatalog catalog, Guid documentId, Guid branchId, bool countLocksEntry, CancellationToken cancellationToken)
     {
-        var held = (await ReadAsync(db, new Dictionary<Guid, Guid> { [documentId] = branchId }, cancellationToken))[documentId].ToList();
+        var held = (await ReadAsync(db, new Dictionary<Guid, Guid> { [documentId] = branchId }, countLocksEntry, cancellationToken))[documentId].ToList();
         if (held.Count == 0)
         {
             return [];
@@ -117,6 +117,7 @@ internal static class HeldShelves
                 PreviousBinCode = h.Previous?.Code,
                 SuggestedBinId = h.Suggested?.Id,
                 SuggestedBinCode = h.Suggested?.Code,
+                SuggestedBlocked = h.Suggested?.Reason is not null,
                 Reason = h.Reason,
             };
         });
@@ -202,18 +203,18 @@ internal static class HeldShelves
     /// <summary>
     /// The place to put each row back: the one it came from; when that takes no goods Gelenler, with why. Goods picked nowhere here go
     /// where the product lies now (the first of the pick order that takes goods), or to Gelenler. A row led to Gelenler while that is
-    /// counted says so too (T2-10): it waits, or its user names another shelf.
+    /// counted says so too (T2-10): it waits, or its user names another shelf. A count that lets goods in stands in nobody's way.
     /// </summary>
     private static async Task<IReadOnlyList<HeldRow>> SuggestedAsync(
-        InventoryDbContext db, IReadOnlyDictionary<Guid, Guid> branches, List<HeldRow> rows, CancellationToken cancellationToken)
+        InventoryDbContext db, IReadOnlyDictionary<Guid, Guid> branches, List<HeldRow> rows, bool countLocksEntry, CancellationToken cancellationToken)
     {
-        var incoming = rows.Count == 0 ? [] : await IncomingAsync(db, [.. rows.Select(r => branches[r.DocumentId]).Distinct()], cancellationToken);
+        var incoming = rows.Count == 0 ? [] : await IncomingAsync(db, [.. rows.Select(r => branches[r.DocumentId]).Distinct()], countLocksEntry, cancellationToken);
         var lies = new Dictionary<(Guid BranchId, Guid ProductId), PutBackPlace>();
         foreach (var branch in rows.Where(r => r.Previous is null).GroupBy(r => branches[r.DocumentId], r => r.ProductId))
         {
             var goods = await new StockPicker(db).OnShelvesAsync(branch.Key, [.. branch.Distinct()], cancellationToken);
             var candidates = goods.SelectMany(g => g).Select(g => g.Candidate).Where(c => c.BinKind == BinKind.Shelf).ToList();
-            var places = await PlacesAsync(db, [.. candidates.Select(c => c.BinId).Distinct()], cancellationToken);
+            var places = await PlacesAsync(db, [.. candidates.Select(c => c.BinId).Distinct()], countLocksEntry, cancellationToken);
             foreach (var product in candidates.Where(c => places[c.BinId].Reason is null).GroupBy(c => c.ProductId))
             {
                 lies[(branch.Key, product.Key)] = places[PickOrder.Sort(product, branch.Key)[0].BinId];
@@ -230,13 +231,15 @@ internal static class HeldShelves
         })];
     }
 
-    private static Task<Dictionary<Guid, PutBackPlace>> PlacesAsync(InventoryDbContext db, List<Guid> binIds, CancellationToken cancellationToken) =>
-        db.Bins.AsNoTracking().Where(b => binIds.Contains(b.Id)).Select(b => new PutBackPlace(b.Id, b.Code, b.IsActive, b.CountLockId != null))
+    private static Task<Dictionary<Guid, PutBackPlace>> PlacesAsync(
+        InventoryDbContext db, List<Guid> binIds, bool countLocksEntry, CancellationToken cancellationToken) =>
+        db.Bins.AsNoTracking().Where(b => binIds.Contains(b.Id)).Select(b => new PutBackPlace(b.Id, b.Code, b.Kind, b.IsActive, countLocksEntry && b.CountLockId != null))
             .ToDictionaryAsync(b => b.Id, cancellationToken);
 
     /// <summary>Gelenler by location.</summary>
-    private static Task<Dictionary<Guid, PutBackPlace>> IncomingAsync(InventoryDbContext db, List<Guid> branchIds, CancellationToken cancellationToken) =>
+    private static Task<Dictionary<Guid, PutBackPlace>> IncomingAsync(
+        InventoryDbContext db, List<Guid> branchIds, bool countLocksEntry, CancellationToken cancellationToken) =>
         db.Bins.AsNoTracking().Where(b => branchIds.Contains(b.BranchId) && b.Kind == BinKind.Incoming)
-            .Select(b => new { b.BranchId, Place = new PutBackPlace(b.Id, b.Code, b.IsActive, b.CountLockId != null) })
+            .Select(b => new { b.BranchId, Place = new PutBackPlace(b.Id, b.Code, b.Kind, b.IsActive, countLocksEntry && b.CountLockId != null) })
             .ToDictionaryAsync(b => b.BranchId, b => b.Place, cancellationToken);
 }

@@ -112,12 +112,16 @@ public sealed class CountLineTests(OtomasyonApiFactory factory) : IClassFixture<
         Assert.Equal("lines[0].conditionId", (await StockOperationTestData.FieldErrorAsync(badCondition)).Field);
     }
 
-    [Fact]
-    public async Task A_count_takes_at_most_five_hundred_lines()
+    /// <summary>An area has no rest that could be counted another time: what is not on the list counts as 0 there.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_count_takes_at_most_five_hundred_lines(bool area)
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
         var product = await world.GreaseAsync();
-        var count = await world.Admin.StartedAsync(world.Bin("AA01").Id);
+        var count = await world.Admin.StartedAsync(area ? world.Incoming() : world.Bin("AA01").Id);
+        var message = area ? "Bir sayımda en çok 500 satır olur; aynı ürünün satırlarını birleştirin." : CountRules.LinesFullMessage;
         var full = Enumerable.Range(0, CountLimits.MaxLines).Select(_ => CountTestData.Pile(product.Id, 1)).ToArray();
 
         using var tooMany = await world.Admin.AddCountLinesAsync(count.Header.Id, [.. full, CountTestData.Pile(product.Id, 1)]);
@@ -125,9 +129,9 @@ public sealed class CountLineTests(OtomasyonApiFactory factory) : IClassFixture<
         using var oneMore = await world.Admin.AddCountLinesAsync(count.Header.Id, CountTestData.Pile(product.Id, 1));
         var resent = await world.Admin.CountedAsync(count.Header.Id, full[0]);
 
-        Assert.Equal(("lines", CountRules.LinesFullMessage), await StockOperationTestData.FieldErrorAsync(tooMany));
+        Assert.Equal(("lines", message), await StockOperationTestData.FieldErrorAsync(tooMany));
         Assert.Equal(CountLimits.MaxLines, filled.Lines.Count);
-        Assert.Equal(("lines", CountRules.LinesFullMessage), await StockOperationTestData.FieldErrorAsync(oneMore));
+        Assert.Equal(("lines", message), await StockOperationTestData.FieldErrorAsync(oneMore));
         Assert.Equal(CountLimits.MaxLines, resent.Header.LineCount);
     }
 

@@ -12,13 +12,13 @@
 }
 @if (Row.Reason is { } reason)
 {
-    <MudText Typo="Typo.body2" Color="Color.Warning">@reason; mal oraya konamaz.</MudText>
+    <MudText Typo="Typo.body2" Color="Color.Warning">@reason; mal oraya konamaz.@(Row.SuggestedBlocked ? " Başka bir raf seçin ya da sayımın bitmesini bekleyin." : string.Empty)</MudText>
 }
 <MudGrid Spacing="2" Class="mt-1">
     <MudItem xs="12" sm="@(Row.TracksCondition ? 5 : 8)">
         <BinPicker @ref="picker" Value="Entry.Bin" ValueChanged="BinChosenAsync" BranchId="BranchId" BranchCode="@BranchCode" Label="@Label"
                    HelperText="@BinHint" Error="@Said("toBinId", BinError)" Disabled="Disabled" />
-        @if (Entry.Bin is null && Row.SuggestedBinCode is { } suggested)
+        @if (Entry.Bin is null && Row is { SuggestedBlocked: false, SuggestedBinCode: { } suggested })
         {
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target mb-1" Disabled="Disabled" OnClick="() => picker!.ResolveAsync(suggested)"
                        aria-label="@($"{Take(suggested)}: {PutBackScreen.NameOf(Row, DocumentCode)}")">@Take(suggested)</MudButton>

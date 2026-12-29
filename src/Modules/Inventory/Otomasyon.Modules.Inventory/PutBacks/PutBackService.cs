@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 
@@ -18,7 +20,8 @@ namespace Otomasyon.Modules.Inventory.PutBacks;
 /// may send.
 /// </summary>
 internal sealed class PutBackService(
-    InventoryDbContext db, StockOperations operations, IProductCatalog catalog, IPartyDirectory parties, IBranchDirectory branches, BinAccess access)
+    InventoryDbContext db, StockOperations operations, IProductCatalog catalog, IPartyDirectory parties, IBranchDirectory branches, BinAccess access,
+    IOptionsMonitor<CountLockOptions> countLock)
 {
     /// <summary>The documents, found from the balances; the quantities of an order's products are what of them goes back.</summary>
     private sealed record Found(
@@ -35,6 +38,7 @@ internal sealed class PutBackService(
         var held = await HeldShelves.ReadAsync(
             db,
             found!.Orders.Select(o => (o.Id, o.BranchId)).Concat(found.Transfers.Select(t => (t.Id, BranchId: t.SourceBranchId))).ToDictionary(d => d.Id, d => d.BranchId),
+            countLock.CurrentValue.BlocksEntry,
             cancellationToken);
         var goods = found.Orders.SelectMany(o => Unwanted(held[o.Id], p => found.PutBack.GetValueOrDefault((o.Id, p)).PutBack))
             .Concat(found.Transfers.SelectMany(t => held[t.Id])).ToList();

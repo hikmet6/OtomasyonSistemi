@@ -1,8 +1,13 @@
 @inject ICountsClient Counts
 
-@* "Yeniden say" (issue 12): the count goes back to counting with its lines; the shelf stays locked; the note is shown to the counter. *@
+@* "Yeniden say" (issue 12): the count goes back to counting and the note is shown to the counter. A shelf stayed locked and keeps its lines;
+   an area was open, so it is locked again and counted from the start (T2-10), which is said here. *@
 <MudDialog>
     <DialogContent>
+        @if (Warning is { } warning)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@warning</MudAlert>
+        }
         <MudTextField T="string" @bind-Value="note" Label="Sayana not (zorunlu)" Lines="3" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense"
                       Placeholder="Örn. 6204'ü tekrar sayın" Immediate="true"
                       Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
@@ -22,6 +27,10 @@
 
     [Parameter]
     public Guid CountId { get; set; }
+
+    /// <summary>What sending it back does to the place that was counted; null when nothing.</summary>
+    [Parameter]
+    public string? Warning { get; set; }
 
     private string? note;
     private bool busy;

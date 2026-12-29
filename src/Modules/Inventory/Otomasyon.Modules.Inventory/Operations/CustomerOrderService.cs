@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -44,6 +45,7 @@ internal sealed partial class CustomerOrderService(
     DeliveryNoteService notes,
     PickListService pickLists,
     ICurrentUser user,
+    IOptionsMonitor<CountLockOptions> countLock,
     TimeProvider clock,
     ILogger<CustomerOrderService> logger)
 {

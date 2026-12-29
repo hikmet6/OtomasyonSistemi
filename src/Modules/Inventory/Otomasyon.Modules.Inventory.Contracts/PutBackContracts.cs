@@ -27,6 +27,9 @@ public sealed record PutBackRow(
 
     public string? SuggestedBinCode { get; init; }
 
+    /// <summary>The suggested place takes no goods now either (Gelenler while it is counted): there is no better one, so it is not offered with a tap.</summary>
+    public bool SuggestedBlocked { get; init; }
+
     public string? Reason { get; init; }
 }
 

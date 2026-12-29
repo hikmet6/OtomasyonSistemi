@@ -106,7 +106,7 @@ public sealed class CountTasksScreenTests
     public async Task A_mark_on_another_device_brings_its_shelf_and_the_rest_comes_with_more()
     {
         await using var office = new Office();
-        Assert.Contains("Sayım bekleyen raf yok.", await office.OpenAsync(), StringComparison.Ordinal);
+        Assert.Contains("Sayım bekleyen yer yok.", await office.OpenAsync(), StringComparison.Ordinal);
 
         office.Tasks = [.. Enumerable.Range(1, 60).Select(i => Waiting(Depo, $"AA{i}"))];
         office.Live.Send(new LiveSignal(LiveTopic.Counts, [], [], [Depo]));
@@ -137,7 +137,7 @@ public sealed class CountTasksScreenTests
         var html = await office.HtmlAsync();
         Assert.Contains("Sunucuya ulaşılamadı.", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<b>AA01</b>", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("Sayım bekleyen raf yok.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Sayım bekleyen yer yok.", html, StringComparison.Ordinal);
     }
 
     /// <summary>T2-10: the full counts have a tab and an address of their own.</summary>

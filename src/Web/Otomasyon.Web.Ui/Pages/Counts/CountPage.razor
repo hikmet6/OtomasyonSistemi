@@ -42,7 +42,7 @@
         @header.BranchCode · @(header.StartedByName ?? "—") · @CountTexts.Moment(header.StartedAt)@(header.Note is { Length: > 0 } note ? " · " + note : string.Empty)
     </MudText>
 
-    @if (finished is { } result)
+    @if (Sent is { } result)
     {
         <MudAlert Severity="Severity.Success" Class="mb-2">@(result.Status == CountStatus.PendingApproval ? CountTexts.Sent(header.BinCode, header.BinKind) : CountTexts.ClosedWithoutDifference(header.BinKind))</MudAlert>
         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-3">
@@ -58,14 +58,14 @@
 
     @if (Reviewing)
     {
-        <CountReviewPanel @key="reviewTurn" CountId="Id" Place="header.BinKind" CanAct="@operable.Contains(header.BranchId)" OnChanged="ReviewedAsync" />
+        <CountReviewPanel @key="reviewTurn" CountId="Id" Place="header.BinKind" LocksEntry="starter.LocksEntry" CanAct="@operable.Contains(header.BranchId)" OnChanged="ReviewedAsync" />
     }
     else if (Counting)
     {
         <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@CountTexts.BlindBand(header.BinKind)</MudAlert>
         @if (shown.ReturnNote is { Length: > 0 } returned)
         {
-            <MudAlert Severity="Severity.Warning" Class="mb-2">@CountTexts.Returned(returned)</MudAlert>
+            <MudAlert Severity="Severity.Warning" Class="mb-2">@CountTexts.Returned(returned, header.BinKind)</MudAlert>
         }
 
         <MudPaper Outlined="true" Class="pa-2 mb-2 op-line count-entry">
@@ -93,7 +93,7 @@
                        Disabled="@(!CountFlow.CanAdd(product, quantity))" OnClick="AddAsync">Ekle</MudButton>
         </MudPaper>
     }
-    else if (finished is null && !Reviewing)
+    else if (Sent is null)
     {
         <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@CountTexts.ReadOnlyNote(header.Status, header.BinKind)</MudAlert>
     }
@@ -187,6 +187,9 @@
 
     /// <summary>The approval view: a waiting count and the right to approve it.</summary>
     private bool Reviewing => detail is { Header.Status: CountStatus.PendingApproval } && mayApprove;
+
+    /// <summary>What this user's finish came to, as long as the count still stands there: sent back or approved since, it is no news any more.</summary>
+    private SubmitCountResult? Sent => finished is { } result && detail?.Header.Status == result.Status ? result : null;
 
     /// <summary>What is counted: a shelf, Gelenler or Hasarlı.</summary>
     private BinKind PlaceKind => detail?.Header.BinKind ?? BinKind.Shelf;
@@ -436,7 +439,7 @@
             return;
         }
 
-        var answer = await Dialogs.ShowMessageBoxAsync("Sayımı iptal et", CountTexts.CancelQuestion(PlaceKind),
+        var answer = await Dialogs.ShowMessageBoxAsync("Sayımı iptal et", CountTexts.CancelQuestion(PlaceKind, CountStatus.Counting),
             yesText: "İptal et", cancelText: "Vazgeç");
         if (answer != true)
         {

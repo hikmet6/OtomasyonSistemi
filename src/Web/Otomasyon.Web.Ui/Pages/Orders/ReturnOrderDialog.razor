@@ -20,7 +20,7 @@
         {
             <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
                 <PutBackFields Entry="row" DocumentCode="@Order.Header.Code" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Conditions="conditions" Changed="StateHasChanged" Label="Raf" QuantityLabel="Geri alınacak"
-                               BinHint="@($"Boş bırakılırsa önerilen raf: {(row.Row.SuggestedBinCode is { } suggested ? PutBackScreen.Place(suggested) : "yok")}")"
+                               BinHint="@(row.Row.SuggestedBlocked ? "Raf seçin." : $"Boş bırakılırsa önerilen raf: {(row.Row.SuggestedBinCode is { } suggested ? PutBackScreen.Place(suggested) : "yok")}")"
                                BinError="@LineError(row, "toBinId")" QuantityError="@LineError(row, "quantity")" ConditionError="@LineError(row, "toConditionId")" />
             </MudPaper>
         }

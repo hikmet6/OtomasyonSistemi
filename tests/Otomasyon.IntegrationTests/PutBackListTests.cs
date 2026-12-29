@@ -215,6 +215,7 @@ public sealed class PutBackListTests(OtomasyonApiFactory factory) : IClassFixtur
         }
 
         Assert.Equal([(2m, "A-01", BinAreas.IncomingCode, counted ? "A-01 sayımda" : "A-01 pasif")], Assert.Single(await ListAsync(world)).Rows.Select(Of));
+        Assert.False(Assert.Single(await ListAsync(world)).Rows[0].SuggestedBlocked); // Gelenler takes them
     }
 
     /// <summary>F-20 (T2-10): Gelenler takes no goods while it is counted, and a row that has no other place says so.</summary>
@@ -234,11 +235,14 @@ public sealed class PutBackListTests(OtomasyonApiFactory factory) : IClassFixtur
 
         async Task<Dictionary<Guid, (decimal, string?, string?, string?)>> RowsAsync() =>
             (await ListAsync(world)).SelectMany(d => d.Rows).ToDictionary(r => r.ProductId, Of);
-        Assert.Equal((4m, BinAreas.IncomingCode, BinAreas.IncomingCode, "GELENLER sayımda"), (await RowsAsync())[product]);
+        Assert.Equal((4m, BinAreas.IncomingCode, BinAreas.IncomingCode, "Gelenler sayımda"), (await RowsAsync())[product]);
         Assert.Equal((2m, "A-01", "A-01", null), (await RowsAsync())[fromShelf.Product]);
+        Assert.False((await ListAsync(world)).SelectMany(d => d.Rows).Single(r => r.ProductId == fromShelf.Product).SuggestedBlocked);
 
         await world.Admin.StartedAsync(world.Bin("A-01").Id);
-        Assert.Equal((2m, "A-01", BinAreas.IncomingCode, "A-01 sayımda, GELENLER sayımda"), (await RowsAsync())[fromShelf.Product]);
+        Assert.Equal((2m, "A-01", BinAreas.IncomingCode, "A-01 sayımda, Gelenler sayımda"), (await RowsAsync())[fromShelf.Product]);
+        Assert.All((await ListAsync(world)).SelectMany(d => d.Rows), r => Assert.True(r.SuggestedBlocked));
+        Assert.All((await world.Admin.ReservationAsync(order)).Held, r => Assert.True(r.SuggestedBlocked));
 
         using var refused = await world.Admin.OrderActionAsync(order, "return",
             new ReturnOrderRequest(Key, [new ReturnLine(product, 4, world.Incoming())]) { OnlyUnwanted = true });
@@ -258,7 +262,7 @@ public sealed class PutBackListTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal([(3m, null, BinAreas.IncomingCode, null)], Assert.Single(await ListAsync(route.Target)).Rows.Select(Of));
 
         await route.Target.SetCountLockAsync(BinAreas.IncomingCode, Guid.NewGuid());
-        Assert.Equal([(3m, null, BinAreas.IncomingCode, "GELENLER sayımda")], Assert.Single(await ListAsync(route.Target)).Rows.Select(Of));
+        Assert.Equal([(3m, null, BinAreas.IncomingCode, "Gelenler sayımda")], Assert.Single(await ListAsync(route.Target)).Rows.Select(Of));
         await route.Target.SetCountLockAsync(BinAreas.IncomingCode, null);
 
         await route.Target.ReceiveAsync(product, "B-01", 1);
@@ -408,5 +412,53 @@ public sealed class PutBackListTests(OtomasyonApiFactory factory) : IClassFixtur
         using var plain = await world.OperatorAsync([InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCancel]);
         using var refused = await plain.GetAsync($"/api/excel/exports/rafa-geri-al?{branch}", Ct);
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+    }
+}
+
+/// <summary>Where a count lets goods in (setting BlocksEntry off) the place that is counted takes them, and is suggested as ever (T2-10, review S-M-4).</summary>
+public sealed class PutBackListOpenEntryTests(PostingProbeApiFactory factory) : IClassFixture<PostingProbeApiFactory>
+{
+    [Fact]
+    public async Task A_place_whose_count_lets_goods_in_is_suggested()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var picked = await world.PickedOrderAsync(2, 3);
+        await world.CancelledAsync(picked.Order);
+        await world.Admin.StartedAsync(world.Bin("A-01").Id);
+        await world.Admin.StartedAsync(world.Incoming());
+
+        var row = Assert.Single((await world.Admin.ReservationAsync(picked.Order)).Held);
+        var listed = Assert.Single(Assert.Single((await world.Admin.GetFromJsonAsync<PutBackList>($"/api/put-back?branchId={world.Branch.Id}", TestContext.Current.CancellationToken))!.Documents).Rows);
+
+        Assert.Equal(("A-01", null, false), (row.SuggestedBinCode, row.Reason, row.SuggestedBlocked));
+        Assert.Equal(("A-01", null, false), (listed.SuggestedBinCode, listed.Reason, listed.SuggestedBlocked));
+    }
+
+    [Fact]
+    public async Task Gelenler_whose_count_lets_goods_in_is_suggested()
+    {
+        var (order, route, _) = await (await TransferRoute.CreateAsync(factory)).OnTheWayAsync(stock: 3, quantity: 3);
+        await route.Target.Admin.TakenOverAsync(route.Document.Id);
+        await route.CancelledAsync(order);
+        await route.Target.Admin.StartedAsync(route.Target.Incoming());
+
+        var row = Assert.Single((await route.Target.Admin.ReservationAsync(order.Header.Id)).Held);
+
+        Assert.Equal((BinAreas.IncomingCode, null, false), (row.SuggestedBinCode, row.Reason, row.SuggestedBlocked));
+    }
+
+    [Fact]
+    public async Task The_goods_of_a_transfer_go_back_to_a_shelf_whose_count_lets_them_in()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var product = (await route.Source.GreaseAsync()).Id;
+        await route.Source.ReceiveAsync(product, "A-01", 5);
+        route = route.For(await route.OpenedAsync(new TransferProduct(product, 3)));
+        await route.PickedAsync(product, 3);
+        await route.Source.Admin.StartedAsync(route.Source.Bin("A-01").Id);
+
+        var row = Assert.Single((await route.ReadAsync()).Held);
+
+        Assert.Equal(("A-01", null, false), (row.SuggestedBinCode, row.Reason, row.SuggestedBlocked));
     }
 }

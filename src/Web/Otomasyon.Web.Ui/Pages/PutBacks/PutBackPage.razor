@@ -146,8 +146,9 @@ else if (!loading && cards.Count == 0)
             return;
         }
 
-        // Goods of any document picked, delivered or put back at the location, or a cancellation elsewhere that ends a transfer's order.
-        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Stock, LiveTopic.Picking],
+        // Goods of any document picked, delivered or put back at the location, a cancellation elsewhere that ends a transfer's order, or a
+        // count that shuts or opens the place goods go back to (T2-10).
+        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Stock, LiveTopic.Picking, LiveTopic.Counts],
             s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(() => ReadAsync(live: true)));
         var (places, states) = (Inventory.GetBinBranchesAsync(), Inventory.GetStorageConditionsAsync());
         branches = [.. (await places).Value?.Where(b => b.CanOperate) ?? []];

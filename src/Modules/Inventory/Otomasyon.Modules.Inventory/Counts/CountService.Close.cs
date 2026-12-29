@@ -526,6 +526,9 @@ internal sealed partial class CountService
     private Task<bool> IsAreaAsync(Guid binId, CancellationToken cancellationToken) =>
         db.Bins.AsNoTracking().AnyAsync(b => b.Id == binId && b.Kind != BinKind.Shelf, cancellationToken);
 
+    private async Task<string> LinesFullAsync(Guid binId, CancellationToken cancellationToken) =>
+        await IsAreaAsync(binId, cancellationToken) ? CountRules.LinesFullAreaMessage : CountRules.LinesFullMessage;
+
     /// <summary>
     /// What a finished count compares and the stamp of it: a shelf, which is still locked, as it stands; an area as it stood at
     /// the finish. An area's stamp carries the finish too: one sent back and finished again is another one, even with the same numbers.

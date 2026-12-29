@@ -175,7 +175,7 @@ internal sealed partial class TransferService
             Steps = await StepsAsync(moved, slips, products, units, conditions, atSource, cancellationToken),
             CanReceive = await access.CanOperateAsync(transfer.TargetBranchId, cancellationToken) && await operations.MayAsync(TransferPermissions.Receive),
             Held = operatesSource && transfer.Status == TransferStatus.Preparing && await operations.MayAsync(TransferPermissions.Create)
-                ? await HeldShelves.OfDocumentAsync(db, catalog, id, transfer.SourceBranchId, cancellationToken) : [],
+                ? await HeldShelves.OfDocumentAsync(db, catalog, id, transfer.SourceBranchId, countLock.CurrentValue.BlocksEntry, cancellationToken) : [],
             OpenPickList = atSource ? await pickLists.OpenForScreenAsync(new DocumentRef(DocumentKind.Transfer, id), cancellationToken) : null,
         };
     }

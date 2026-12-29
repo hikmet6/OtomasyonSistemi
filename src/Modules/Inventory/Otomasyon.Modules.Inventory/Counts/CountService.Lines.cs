@@ -34,7 +34,7 @@ internal sealed partial class CountService
 
         if (inputs.Count > CountLimits.MaxLines)
         {
-            return (null, OperationProblem.Invalid("lines", CountRules.LinesFullMessage));
+            return (null, OperationProblem.Invalid("lines", await LinesFullAsync(count!.BinId, cancellationToken)));
         }
 
         for (var i = 0; i < inputs.Count; i++)
@@ -96,7 +96,7 @@ internal sealed partial class CountService
             {
                 if (await db.CountLines.CountAsync(l => l.SessionId == id, cancellationToken) + added.Count > CountLimits.MaxLines)
                 {
-                    return (null, OperationProblem.Invalid("lines", CountRules.LinesFullMessage));
+                    return (null, OperationProblem.Invalid("lines", await LinesFullAsync(count!.BinId, cancellationToken)));
                 }
 
                 db.CountLines.AddRange(added);
