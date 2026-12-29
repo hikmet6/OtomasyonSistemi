@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using MudBlazor;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -21,6 +22,16 @@ public sealed partial class BottomSpaceTests
         Assert.Contains("z-index: calc(var(--mud-zindex-popover) - 1)", bar.Body, StringComparison.Ordinal);
         Assert.Contains("env(safe-area-inset-left)", bar.Body, StringComparison.Ordinal);
         Assert.Contains("env(safe-area-inset-right)", bar.Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>The strip "Yeni sürüm hazır" stands over the page and the bottom bar, and under an open window, whose buttons it covered on a phone.</summary>
+    [Fact]
+    public void The_new_version_strip_sits_under_the_windows()
+    {
+        var strip = Rules().Single(r => r.Selector == ".pwa-update");
+
+        Assert.Contains("z-index: var(--mud-zindex-popover, 1200);", strip.Body, StringComparison.Ordinal);
+        Assert.True(new ZIndex() is { Popover: 1200 } layers && layers.Popover < layers.Dialog);
     }
 
     [Fact]

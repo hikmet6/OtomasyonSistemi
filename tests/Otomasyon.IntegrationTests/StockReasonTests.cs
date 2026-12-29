@@ -17,7 +17,9 @@ public sealed class StockReasonTests(OtomasyonApiFactory factory) : IClassFixtur
         var waste = await ListAsync(admin, "?scope=Waste");
         var all = await ListAsync(admin, string.Empty);
 
-        Assert.Equal(["Kırık / hasarlı", "Paslanma / bozulma", "Kayıp", "Numune / deneme", "Diğer"], waste.Select(r => r.Name));
+        // Another test of the class adds a reason of its own to the same database.
+        string[] seeded = ["Kırık / hasarlı", "Paslanma / bozulma", "Kayıp", "Numune / deneme", "Diğer"];
+        Assert.Equal(seeded, waste.Select(r => r.Name).Intersect(seeded));
         Assert.All(waste, r => Assert.Equal(StockReasonScope.Waste, r.Scope));
         Assert.True(waste[^1].RequiresNote);
         Assert.Equal(6, all.Select(r => r.Scope).Distinct().Count());

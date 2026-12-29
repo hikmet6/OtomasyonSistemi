@@ -580,13 +580,14 @@ code {
     margin-top: 4px;
 }
 
-/* "Yeni sürüm hazır · Yenile" (issue 16b, K12 e): shown by js/pwa.js when a new version waits. */
+/* "Yeni sürüm hazır · Yenile" (issue 16b, K12 e): shown by js/pwa.js when a new version waits. Over the page and the bottom bar, and
+   under an open window, whose buttons it would cover on a phone; it is there again when the window closes. */
 .pwa-update {
     position: fixed;
     left: 50%;
     transform: translateX(-50%);
     bottom: calc(16px + var(--app-bottom-space, 0px));
-    z-index: 2000;
+    z-index: var(--mud-zindex-popover, 1200);
     padding: 10px 16px;
     border-radius: 4px;
     background: #323232;

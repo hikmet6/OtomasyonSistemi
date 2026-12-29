@@ -549,6 +549,37 @@ public sealed class PutBackScreenTests
         Assert.Empty(place.Screen.Buttons(Put));
     }
 
+    /// <summary>What could not be read stood in a box of the location the user has left: it stops nothing any more.</summary>
+    [Fact]
+    public async Task A_number_that_could_not_be_read_is_forgotten_with_its_location()
+    {
+        await using var place = new Place(OfOrder(true, Row(3, Shelf)));
+        await place.OpenAsync();
+        await place.Screen.KeyAsync("Miktar", "3x");
+        Assert.True(place.Screen.Service<UnreadNumbers>().Any(null));
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(null));
+
+        Assert.False(place.Screen.Service<UnreadNumbers>().Any(null));
+        Assert.Equal([3m], place.Typed());
+    }
+
+    /// <summary>A lost answer holds its own card only: each card is a movement of its own with its own key, and the server checks each.</summary>
+    [Fact]
+    public async Task The_other_cards_go_on_while_one_answer_is_lost()
+    {
+        await using var place = new Place(OfOrder(true, Row(3, Shelf), Row(2, OtherShelf, Belt))) { Answer = Unanswered };
+        await place.OpenAsync();
+        await place.Screen.ClickAsync(Take);
+        await place.Screen.ClickAsync(Put);
+        Assert.Equal([true, false], place.Screen.Parts<QuantityField>().Select(q => q.Disabled));
+
+        place.Answer = null;
+        await place.ChooseAsync(OtherShelf, nth: 1);
+        await place.Screen.ClickAsync(Put);
+        Assert.Equal([Bearing, Belt], place.Sent.Select(s => ((ReturnOrderRequest)s.Body).Lines!.Single().ProductId));
+        Assert.Single(place.Screen.Buttons(Resend));
+    }
+
     /// <summary>The slower answer is of the location the user has left.</summary>
     [Fact]
     public async Task A_read_a_newer_one_overtook_is_dropped()
