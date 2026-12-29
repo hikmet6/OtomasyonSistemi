@@ -101,10 +101,10 @@ internal static class PickSources
                 && (t.Code.Contains(code) || orders.Any(o => o.Id == t.OrderId && o.Code.Contains(code))))));
     }
 
-    /// <summary>The documents goods are picked for that are urgent (T2-08, K10): orders, and the transfers that fetch for one.</summary>
+    /// <summary>The documents goods are picked for that are urgent (T2-08, K10): orders, and the transfers that fetch for one. Nobody waits for a cancelled order (T2-09).</summary>
     public static IQueryable<Guid> Urgent(InventoryDbContext db)
     {
-        IQueryable<CustomerOrder> orders = db.CustomerOrders.Where(o => o.Priority == OrderPriority.Urgent);
+        IQueryable<CustomerOrder> orders = db.CustomerOrders.Where(o => o.Priority == OrderPriority.Urgent && o.CancelledAt == null);
         IQueryable<Transfer> transfers = db.Transfers;
         return orders.Select(o => o.Id).Concat(from t in transfers join o in orders on t.OrderId equals o.Id select t.Id);
     }

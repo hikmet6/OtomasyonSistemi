@@ -1,7 +1,7 @@
 @* The customer order a transfer fetches goods for (T2-08, K10), on the transfer and picking pages: its number, a link for who may
-   open it, and that it is urgent. Whose order it is these pages do not say. *@
+   open it, and that it is urgent, unless it was cancelled: nobody waits for its goods any more. Whose order it is these pages do not say. *@
 <DocumentCodeLink Code="@Order.Code" Document="new DocumentRef(DocumentKind.CustomerOrder, Order.Id)" MayOpen="Order.CanOpen" />
-@if (Urgent && Order.Priority == OrderPriority.Urgent)
+@if (Urgent && Order is { Priority: OrderPriority.Urgent, IsCancelled: false })
 {
     <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@OrderTexts.PriorityName(Order.Priority)</MudChip>
 }

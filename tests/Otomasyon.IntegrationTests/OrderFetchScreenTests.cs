@@ -732,6 +732,7 @@ public sealed class OrderFetchScreenTests
 
         await place.ShowAsync<OutgoingTransfers>(new() { [nameof(OutgoingTransfers.MaySend)] = (Func<Guid, bool>)(_ => true) });
         Assert.Contains(CancelledWarning, await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Acil", await place.HtmlAsync(), StringComparison.Ordinal);
         Assert.True(place.Screen.Button(Dispatch, first: false).Disabled); // Drawn after the first page's.
     }
 
@@ -751,15 +752,18 @@ public sealed class OrderFetchScreenTests
         Assert.Contains(CancelledWarning, await place.WindowHtmlAsync(), StringComparison.Ordinal);
     }
 
-    /// <summary>S-7, S-10: the list says it as Gidecekler does, while the goods are still at the sender; urgency is said of open ones only.</summary>
+    /// <summary>S-7, S-10: the list says it as Gidecekler does, while the goods are still at the sender; urgency is said of open ones only, and not of a cancelled order's.</summary>
     [Theory]
-    [InlineData(TransferStatus.Preparing, true, true)]
-    [InlineData(TransferStatus.OnTheWay, false, true)]
-    [InlineData(TransferStatus.Received, false, false)]
-    [InlineData(TransferStatus.Cancelled, false, false)]
-    public async Task The_list_says_that_the_order_was_cancelled(TransferStatus status, bool warns, bool urgent)
+    [InlineData(TransferStatus.Preparing, true, true, false)]
+    [InlineData(TransferStatus.OnTheWay, true, false, false)]
+    [InlineData(TransferStatus.Received, true, false, false)]
+    [InlineData(TransferStatus.Preparing, false, false, true)]
+    [InlineData(TransferStatus.OnTheWay, false, false, true)]
+    [InlineData(TransferStatus.Received, false, false, false)]
+    [InlineData(TransferStatus.Cancelled, false, false, false)]
+    public async Task The_list_says_that_the_order_was_cancelled(TransferStatus status, bool cancelled, bool warns, bool urgent)
     {
-        await using var place = new Place([TransferPermissions.View]) { Named = Named(cancelled: true), Status = status };
+        await using var place = new Place([TransferPermissions.View]) { Named = Named(cancelled: cancelled), Status = status };
         await place.ShowAsync<TransfersPage>();
         var html = await place.HtmlAsync();
         Assert.Equal((warns, urgent), (html.Contains(CancelledWarning, StringComparison.Ordinal), html.Contains("Acil", StringComparison.Ordinal)));

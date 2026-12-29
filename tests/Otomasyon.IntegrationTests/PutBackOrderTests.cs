@@ -44,7 +44,7 @@ public sealed class PutBackOrderTests(OtomasyonApiFactory factory) : IClassFixtu
 
         Assert.Equal(movements, (await world.LinesAsync(product)).Count);
         Assert.Equal((5m, 3m), (await world.InAreaAsync(order, BinKind.Outgoing), await world.QuantityAsync(product, "A-01")));
-        Assert.True(cancelled.Header is { IsOpen: true, CancelledAt: not null, CancelReason: "Vazgeçti" });
+        Assert.True(cancelled.Header is { IsOpen: true, CancelledAt: not null, CancelReason: "Vazgeçti", OnlyPutBack: true });
         Assert.Equal((5m, 0m, 5m, 0m, 0m, 3m), cancelled.State(product));
         Assert.Equal((5m, 5m, 0m), cancelled.Unwanted(product));
         Assert.Equal(0, (await world.OrderSummaryAsync()).AwaitingDelivery);
@@ -55,7 +55,7 @@ public sealed class PutBackOrderTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.True((await world.Admin.ReservationAsync(order)).Header.IsOpen);
         var done = (await ReturnAsync(world, order, product, 3)).Order;
 
-        Assert.True(done.Header is { IsOpen: false, CancelledAt: not null });
+        Assert.True(done.Header is { IsOpen: false, CancelledAt: not null, OnlyPutBack: false }); // closed: nothing to put back either
         Assert.Equal((5m, 0m, 0m, 0m, 0m, 8m), done.State(product));
         await world.AssertOrderHoldsAsync(order, product);
     }

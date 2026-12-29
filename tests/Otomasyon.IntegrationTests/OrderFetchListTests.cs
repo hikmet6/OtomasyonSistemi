@@ -105,7 +105,14 @@ public sealed class OrderFetchListTests(OtomasyonApiFactory factory) : IClassFix
         var route = await TransferRoute.CreateAsync(factory);
         var (source, product) = (route.Source, (await route.Source.BearingAsync()).Id);
         await source.ReceiveAsync(product, "A-01", 50);
-        async Task<TransferRoute> UrgentAsync() => (await route.FetchedAsync(await route.UrgentAsync(product, 1), (product, 1))).Route;
+        List<TransferDetail> urgent = [];
+        async Task<TransferRoute> UrgentAsync()
+        {
+            var (_, bound) = await route.FetchedAsync(await route.UrgentAsync(product, 1), (product, 1));
+            urgent.Add(await bound.ReadAsync());
+            return bound;
+        }
+
         async Task<string> PickedAsync(TransferRoute bound)
         {
             await source.PostedAsync(bound.Picking(product, 1));
@@ -131,6 +138,11 @@ public sealed class OrderFetchListTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal([second, first, newest, ended, slow, oldest], await ListAsync("&state=all"));
         Assert.Equal([first, second, oldest, slow, newest], await OutgoingAsync());
         Assert.Equal([second, oldest], await OutgoingAsync("&skip=1&take=2"));
+
+        // Nobody waits for the goods of a cancelled order; picked, they keep its transfer open.
+        await route.Target.CancelledAsync(urgent[0].Header.Order!.Id);
+        Assert.Equal([second, newest, slow, first, oldest], await ListAsync());
+        Assert.Equal([second, oldest, first, slow, newest], await OutgoingAsync());
     }
 
     /// <summary>B-3: who takes goods over is told that nothing goes to an order that is over: cancelled, or delivered from elsewhere.</summary>
