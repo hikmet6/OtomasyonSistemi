@@ -180,6 +180,31 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
         Assert.Contains(told, s => s.Topic == LiveTopic.Stock && Web.Ui.Live.LiveMatch.Concerns(s, route.Source.Branch.Id));
     }
 
+    /// <summary>T2-09: what puts goods on "Rafa Geri Al" or takes them off it is told in a topic that page listens to, at the location where they lie.</summary>
+    [Fact]
+    public async Task What_changes_the_put_back_list_tells_its_location()
+    {
+        var admin = await factory.AdministratorAsync();
+        var world = await StockWorld.CreateAsync(factory, admin.Http, shelves: "A-01");
+        var (product, order, _) = await world.PickedOrderAsync(5, 5);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        async Task ToldAsync(Func<Task> write, decimal waiting)
+        {
+            var before = listener.Received.Count;
+            await write();
+            await Task.Delay(LiveListener.Quiet, TestContext.Current.CancellationToken);
+            Assert.Contains(listener.Received.Skip(before), s =>
+                s.Topic is LiveTopic.Reservations or LiveTopic.Transfers or LiveTopic.Stock or LiveTopic.Picking && Web.Ui.Live.LiveMatch.Concerns(s, world.Branch.Id));
+            Assert.Equal(waiting, (await world.Admin.ReservationAsync(order)).Unwanted(product).PutBack);
+        }
+
+        await ToldAsync(() => world.QuantitySetAsync(order, product, 3), 2);
+        await ToldAsync(() => world.CancelledAsync(order), 5);
+        await ToldAsync(async () => await world.Admin.ActedAsync(order, "return", new ReturnOrderRequest(
+            StockOperationTestData.NewKey(), [new ReturnLine(product, 4, world.Bin("A-01").Id)]) { OnlyUnwanted = true }), 1);
+    }
+
     /// <summary>T2-08, K7: a cancelled or lowered order tells the depot, and a depot that cancels tells the order's location.</summary>
     [Theory]
     [InlineData("cancel")]

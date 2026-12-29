@@ -34,14 +34,16 @@
 {
     var header = shown.Header;
     var isOrder = header.Type == CustomerOrderType.Order;
+    // Still open for the server while its goods lie in its areas (T2-09, K2); all that is left to do is to put them back.
+    var cancelled = header.CancelledAt is not null;
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
         <MudText Typo="Typo.h4">@header.Code</MudText>
         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@OrderTexts.TypeName(header.Type)</MudChip>
-        @if (header.Priority == OrderPriority.Urgent)
+        @if (header.Priority == OrderPriority.Urgent && !cancelled)
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Warning">Acil</MudChip>
         }
-        @if (!header.IsOpen)
+        @if (!header.IsOpen || cancelled)
         {
             <MudChip T="string" Size="Size.Small">@OrderTexts.State(header)</MudChip>
         }
@@ -73,20 +75,32 @@
             {
                 <MudItem xs="12"><MudText Typo="Typo.caption">Not</MudText><MudText>@text</MudText></MudItem>
             }
-            @if (header.CancelledAt is not null && header.CancelReason is { Length: > 0 } why)
+            @if (cancelled && header.CancelReason is { Length: > 0 } why)
             {
                 <MudItem xs="12"><MudText Typo="Typo.caption">İptal gerekçesi</MudText><MudText>@why</MudText></MudItem>
             }
         </MudGrid>
     </MudPaper>
 
-    @if (!header.IsOpen)
+    @if (!header.IsOpen || cancelled)
     {
-        <MudAlert Severity="Severity.Info" Class="mb-2">@(header.CancelledAt is not null ? "Bu sipariş iptal edildi." : isOrder ? "Bu sipariş kapandı." : "Bu ayırma kapandı.")</MudAlert>
+        <MudAlert Severity="Severity.Info" Class="mb-2">@(cancelled ? "Bu sipariş iptal edildi." : isOrder ? "Bu sipariş kapandı." : "Bu ayırma kapandı.")</MudAlert>
     }
     else if (header.IsExpired)
     {
         <MudAlert Severity="Severity.Warning" Class="mb-2">Bu ayırmanın süresi doldu; mal hâlâ Ayrılanlar'da. Teslim edin, süreyi uzatın ya da iptal edip rafa geri alın.</MudAlert>
+    }
+    @if (OrderScreen.PutBackText(shown) is { } goesBack)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-2">
+            <div class="d-flex flex-wrap align-center" style="gap: 8px">
+                <span>@goesBack</span>
+                @if (CanOperate)
+                {
+                    <PutBackLink BranchId="header.BranchId" />
+                }
+            </div>
+        </MudAlert>
     }
     @if (OrderScreen.Arrived(shown).Any())
     {
@@ -196,7 +210,7 @@
     {
         <MudText Typo="Typo.h6" Class="mb-1">Depodan gelen</MudText>
         <AuthorizeView Context="viewer">
-            @{ var mayWithdraw = header.CancelledAt is null && CanOperate && viewer.User.HasPermission(InventoryPermissions.ReservationsCreate); }
+            @{ var mayWithdraw = !cancelled && CanOperate && viewer.User.HasPermission(InventoryPermissions.ReservationsCreate); }
             <MudTable Items="shown.Fetches" Dense="true" T="OrderFetch" Breakpoint="Breakpoint.Sm" Class="mb-3">
                 <HeaderContent>
                     <MudTh>Transfer</MudTh>
@@ -243,11 +257,11 @@
         var held = shown.Lines.Any(l => l.Remaining > 0);
         <AuthorizeView Context="auth">
             @{
-                var mayCreate = auth.User.HasPermission(InventoryPermissions.ReservationsCreate);
+                var mayCreate = !cancelled && auth.User.HasPermission(InventoryPermissions.ReservationsCreate);
                 var mayCancel = auth.User.HasPermission(InventoryPermissions.ReservationsCancel);
-                var arriving = auth.User.HasPermission(InventoryPermissions.ReservationsDeliver) && auth.User.HasPermission(TransferPermissions.Receive)
+                var arriving = !cancelled && auth.User.HasPermission(InventoryPermissions.ReservationsDeliver) && auth.User.HasPermission(TransferPermissions.Receive)
                     && auth.User.HasPermission(TransferPermissions.View) ? shown.Fetches.Where(OrderScreen.IsOnTheWay).ToList() : [];
-                var mayPrice = auth.User.HasPermission(InventoryPermissions.PriceView)
+                var mayPrice = !cancelled && auth.User.HasPermission(InventoryPermissions.PriceView)
                     && OrderPriceRow.AnyMayWrite(shown, mayCreate, auth.User.HasPermission(InventoryPermissions.PriceChange));
             }
             <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
@@ -279,7 +293,7 @@
                 {
                     <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Add" Disabled="busy" OnClick="AddAsync">Ürün ekle</MudButton>
                 }
-                @if (isOrder && (mayCreate || mayCancel))
+                @if (isOrder && !cancelled && (mayCreate || mayCancel))
                 {
                     <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Tune" Disabled="busy" OnClick="QuantitiesAsync">Miktarları değiştir</MudButton>
                 }
@@ -295,7 +309,7 @@
                 {
                     <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.SwapHoriz" Disabled="busy" OnClick="ConvertAsync">Siparişe dönüştür</MudButton>
                 }
-                @if (isOrder && mayCancel)
+                @if (isOrder && !cancelled && mayCancel)
                 {
                     <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Cancel" Disabled="busy" OnClick="CancelAsync">Siparişi iptal et</MudButton>
                 }

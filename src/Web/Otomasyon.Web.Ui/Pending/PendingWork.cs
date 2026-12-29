@@ -22,7 +22,13 @@ public sealed record PendingCount(int Count, bool Highlight = false, string? Not
 /// </summary>
 public sealed record PendingSource(
     string Key, string Title, IReadOnlyList<string> Permissions, string Route, bool BranchIndependent, Func<PendingReads, Task<ApiResult<PendingCount>>> Fetch,
-    bool PartOfTotal = true);
+    bool PartOfTotal = true)
+{
+    /// <summary>Work that more than one permission lets do, each a part of it: one of these is needed besides; null when there is no such choice.</summary>
+    public IReadOnlyList<string>? AnyOf { get; init; }
+
+    public bool IsFor(Func<string, bool> has) => Permissions.All(has) && AnyOf?.Any(has) != false;
+}
 
 /// <summary>A row of the panel, the bell and Görevler; <see cref="Error"/> is set when its source could not be read.</summary>
 public sealed record PendingRow(PendingSource Source, int Count, string CountText, bool Highlight, string? Note, string? Error);
@@ -55,7 +61,7 @@ public static class PendingTexts
 /// may see needs it. <see cref="BranchId"/> is the top bar's location; null asks every location the user can see.
 /// </summary>
 public sealed class PendingReads(IOrdersClient reservations, ICountsClient counts, IIdentityAdminClient identity,
-    IEquivalenceClient equivalence, IReceiptsClient receipts, IPutawayClient putaway, ITransfersClient transfers, Guid? branchId)
+    IEquivalenceClient equivalence, IReceiptsClient receipts, IPutawayClient putaway, ITransfersClient transfers, IPutBackClient putBacks, Guid? branchId)
 {
     private Task<ApiResult<OrderSummary>>? reservationSummary;
     private Task<ApiResult<CountSummary>>? countSummary;
@@ -64,6 +70,7 @@ public sealed class PendingReads(IOrdersClient reservations, ICountsClient count
     private Task<ApiResult<ReceiptSummary>>? receiptSummary;
     private Task<ApiResult<PutawaySummary>>? putawaySummary;
     private Task<ApiResult<TransferSummary>>? transferSummary;
+    private Task<ApiResult<PutBackSummary>>? putBackSummary;
 
     public Guid? BranchId => branchId;
 
@@ -80,6 +87,8 @@ public sealed class PendingReads(IOrdersClient reservations, ICountsClient count
     public Task<ApiResult<PutawaySummary>> PutawaySummary() => putawaySummary ??= putaway.GetSummaryAsync(branchId);
 
     public Task<ApiResult<TransferSummary>> TransferSummary() => transferSummary ??= transfers.GetSummaryAsync(branchId);
+
+    public Task<ApiResult<PutBackSummary>> PutBackSummary() => putBackSummary ??= putBacks.GetSummaryAsync(branchId);
 }
 
 /// <summary>
@@ -102,6 +111,7 @@ public sealed class PendingWork
     private readonly IReceiptsClient receipts;
     private readonly IPutawayClient putaway;
     private readonly ITransfersClient transfers;
+    private readonly IPutBackClient putBacks;
     private readonly LatestRead latest = new();
     private Func<string, bool>? has;
     private Task? running;
@@ -109,8 +119,9 @@ public sealed class PendingWork
 
     public PendingWork(
         IOrdersClient reservations, ICountsClient counts, IIdentityAdminClient identity, IEquivalenceClient equivalence, IReceiptsClient receipts,
-        IPutawayClient putaway, ITransfersClient transfers)
+        IPutawayClient putaway, ITransfersClient transfers, IPutBackClient putBacks)
     {
+        this.putBacks = putBacks;
         this.transfers = transfers;
         this.receipts = receipts;
         this.putaway = putaway;
@@ -141,6 +152,12 @@ public sealed class PendingWork
             PendingRoutes.Discrepancies, false, async reads => Map(await reads.ReceiptSummary(), s => new PendingCount(s.OpenDiscrepancies))),
         new("raflanacak", "Raflanacak", [PutawayPermissions.View, PutawayPermissions.Perform],
             PendingRoutes.Putaway, false, async reads => Map(await reads.PutawaySummary(), s => new PendingCount(s.Waiting))),
+        // An order's goods are put back by who may cancel it, a transfer's by who may send it (T2-09).
+        new("rafa-geri-al", PutBackTexts.Title, [InventoryPermissions.ReservationsView],
+            PendingRoutes.PutBack, false, async reads => Map(await reads.PutBackSummary(), s => new PendingCount(s.Documents)))
+        {
+            AnyOf = [InventoryPermissions.ReservationsCancel, TransferPermissions.Create],
+        },
         new("toplanacak", "Toplanacak", [InventoryPermissions.ReservationsView, PickListPermissions.Execute],
             PendingRoutes.ToPick, false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.ToPick))),
         new("teslim-bekleyen", "Teslim bekleyen", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver],
@@ -253,8 +270,8 @@ public sealed class PendingWork
 
     private async Task ReadAsync(int turn, Guid? branchId, Func<string, bool> permissions)
     {
-        var reads = new PendingReads(reservations, counts, identity, equivalence, receipts, putaway, transfers, branchId);
-        var visible = Sources.Where(source => source.Permissions.All(permissions)).ToList();
+        var reads = new PendingReads(reservations, counts, identity, equivalence, receipts, putaway, transfers, putBacks, branchId);
+        var visible = Sources.Where(source => source.IsFor(permissions)).ToList();
         var answers = await Task.WhenAll(visible.Select(source => FetchAsync(source, reads)));
         if (!latest.IsLatest(turn))
         {
@@ -339,6 +356,8 @@ public static class PendingRoutes
     public const string Discrepancies = "/uyusmazliklar";
 
     public const string Putaway = "/raflama";
+
+    public const string PutBack = "/rafa-geri-al";
 
     public const string Devices = "/cihazlar";
 

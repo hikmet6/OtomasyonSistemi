@@ -101,7 +101,15 @@
 
     @if (TransferScreen.OrderOver(header) is { } orderOver)
     {
-        <MudAlert Severity="Severity.Warning" Class="mb-2">@orderOver</MudAlert>
+        <MudAlert Severity="Severity.Warning" Class="mb-2">
+            <div class="d-flex flex-wrap align-center" style="gap: 8px">
+                <span>@orderOver</span>
+                @if (orderCancelled && send)
+                {
+                    <PutBackLink BranchId="header.SourceBranchId" />
+                }
+            </div>
+        </MudAlert>
     }
 
     @if (shown.OpenPickList is { } openList)

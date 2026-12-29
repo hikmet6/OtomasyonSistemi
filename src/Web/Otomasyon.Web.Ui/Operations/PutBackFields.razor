@@ -1,0 +1,110 @@
+@* Goods that go back to a shelf (T2-09, K5, K6), on "Rafa Geri Al" and in "Rafa geri al" of an order and a transfer: what they are
+   and where they came from; the shelf, the condition and the quantity are the user's. The suggested shelf is written only after a tap. *@
+<MudText Typo="Typo.body1"><b>@Row.Designation</b> <span class="mud-text-secondary">@Row.InternalCode</span></MudText>
+<MudText Typo="Typo.body2">
+    <b>@SearchNames.Number(Row.Quantity) @Row.BaseUnitName</b> <span class="mud-text-secondary">· Parti @OperationTexts.Date(Row.ReceiptDate)@(Row.TracksCondition ? $" · {Row.ConditionName}" : string.Empty)</span>
+</MudText>
+@if (Row.PreviousBinCode is { } previous)
+{
+    <MudText Typo="Typo.body2" Class="mt-1">Önceki raf</MudText>
+    <MudText Typo="Typo.h4" Class="doc-code">@PutBackScreen.Place(previous)</MudText>
+}
+@if (Row.Reason is { } reason)
+{
+    <MudText Typo="Typo.body2" Color="Color.Warning">@reason; mal oraya konamaz.</MudText>
+}
+<MudGrid Spacing="2" Class="mt-1">
+    <MudItem xs="12" sm="@(Row.TracksCondition ? 5 : 8)">
+        <BinPicker @ref="picker" Value="Entry.Bin" ValueChanged="BinChosenAsync" BranchId="BranchId" BranchCode="@BranchCode" Label="@Label"
+                   HelperText="@BinHint" Error="@BinError" Disabled="Disabled" />
+        @if (Entry.Bin is null && Row.SuggestedBinCode is { } suggested)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target mb-1" Disabled="Disabled" OnClick="() => picker!.ResolveAsync(suggested)">Önerilen: @PutBackScreen.Place(suggested) · kullan</MudButton>
+        }
+    </MudItem>
+    @if (Row.TracksCondition)
+    {
+        <MudItem xs="7" sm="4">
+            <MudSelect T="Guid" Value="Entry.ConditionId" ValueChanged="ConditionChosenAsync" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled"
+                       Error="@(ConditionError is not null)" ErrorText="@ConditionError">
+                @foreach (var (id, name) in Choices)
+                {
+                    <MudSelectItem T="Guid" Value="id">@name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+    }
+    <MudItem xs="@(Row.TracksCondition ? 5 : 12)" sm="@(Row.TracksCondition ? 3 : 4)">
+        <QuantityField Quantity="Entry.Quantity" QuantityChanged="QuantityTypedAsync" AllowsFraction="Row.BaseUnitAllowsFraction"
+                       Label="@($"{QuantityLabel} ({Row.BaseUnitName})")" Error="@QuantityError" Disabled="Disabled" />
+    </MudItem>
+</MudGrid>
+
+@code {
+    private BinPicker? picker;
+
+    [Parameter, EditorRequired]
+    public PutBackEntry Entry { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid BranchId { get; set; }
+
+    [Parameter, EditorRequired]
+    public string BranchCode { get; set; } = string.Empty;
+
+    /// <summary>Every condition of the company; empty when they could not be read, and then the goods keep theirs.</summary>
+    [Parameter]
+    public IReadOnlyList<StorageConditionInfo> Conditions { get; set; } = [];
+
+    /// <summary>The page or window that shows the row draws itself again: its button waits for what was chosen here.</summary>
+    [Parameter]
+    public EventCallback Changed { get; set; }
+
+    [Parameter]
+    public string Label { get; set; } = "Hangi rafa";
+
+    [Parameter]
+    public string QuantityLabel { get; set; } = "Miktar";
+
+    [Parameter]
+    public string? BinHint { get; set; }
+
+    [Parameter]
+    public string? BinError { get; set; }
+
+    [Parameter]
+    public string? QuantityError { get; set; }
+
+    [Parameter]
+    public string? ConditionError { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private PutBackRow Row => Entry.Row;
+
+    /// <summary>The conditions that may be given, and the one the goods have, whatever became of it.</summary>
+    private IEnumerable<(Guid Id, string Name)> Choices => Conditions.Any(c => c.IsActive && c.Id == Row.ConditionId)
+        ? Active
+        : Active.Prepend((Row.ConditionId, Row.ConditionName));
+
+    private IEnumerable<(Guid Id, string Name)> Active => Conditions.Where(c => c.IsActive).OrderBy(c => c.Priority).Select(c => (c.Id, c.Name));
+
+    private Task BinChosenAsync(BinInfo? value)
+    {
+        Entry.Bin = value;
+        return Changed.InvokeAsync();
+    }
+
+    private Task ConditionChosenAsync(Guid value)
+    {
+        Entry.ConditionId = value;
+        return Changed.InvokeAsync();
+    }
+
+    private Task QuantityTypedAsync(decimal? value)
+    {
+        Entry.Quantity = value;
+        return Changed.InvokeAsync();
+    }
+}

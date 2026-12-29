@@ -131,7 +131,7 @@ public static class OrderScreen
     public static IEnumerable<string> AfterCancel(OrderDetail order) => order.Fetches
         .Where(f => f.Status is TransferStatus.Preparing or TransferStatus.OnTheWay)
         .Select(f => MayWithdraw(f) ? $"{f.Code} henüz toplanmadı; isteği de geri çekilir."
-            : f.Status == TransferStatus.Preparing ? $"{f.Code} için toplanan malı {f.SourceBranchCode} kendi rafına geri alır."
+            : f.Status == TransferStatus.Preparing ? $"{f.Code} için toplanan mal {f.SourceBranchCode} lokasyonunda rafa geri alınacaklar listesine düşer."
             : $"{f.Code} yolda; malı teslim alınınca {order.Header.BranchCode} lokasyonunun Gelenler'ine girer.");
 
     /// <summary>
@@ -171,6 +171,11 @@ public static class OrderScreen
 
     /// <summary>What becomes of goods picked for an order that is cancelled or lowered (T2-09, K2); the dialog names how much.</summary>
     public const string GoesToPutBack = "Hazırlanmış mal rafa geri alınacaklar listesine düşer.";
+
+    /// <summary>What of the order's goods goes back to a shelf, by product (T2-09, K4); null when nothing does.</summary>
+    public static string? PutBackText(OrderDetail order) => order.Lines.Any(l => l.PutBack > 0)
+        ? $"{PutBackTexts.Title}: {string.Join(", ", order.Lines.Where(l => l.PutBack > 0).Select(l => $"{l.Designation} · {SearchNames.Number(l.PutBack)} {l.BaseUnitName}"))}."
+        : null;
 
     public const string ReopenMessage = "Sipariş değişti; pencereyi kapatıp yeniden açın.";
 

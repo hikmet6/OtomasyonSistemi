@@ -42,7 +42,8 @@ public sealed class PendingLiveTests
             Fake.Of<IEquivalenceClient>((_, _) => Answer("affixes", ApiResult<IReadOnlyList<UndefinedAffix>>.Success([]))),
             Fake.Of<IReceiptsClient>((_, _) => Answer("receipts", ApiResult<ReceiptSummary>.Success(new(1, 1)))),
             Fake.Of<IPutawayClient>((_, _) => Answer("putaway", ApiResult<PutawaySummary>.Success(new(1)))),
-            Fake.Of<ITransfersClient>((_, _) => Answer("transfers", ApiResult<TransferSummary>.Success(new(1, 1, 1, 1)))));
+            Fake.Of<ITransfersClient>((_, _) => Answer("transfers", ApiResult<TransferSummary>.Success(new(1, 1, 1, 1)))),
+            Fake.Of<IPutBackClient>((_, _) => throw new InvalidOperationException("Not asked without the right to put back.")));
         pendingLive = new PendingLive(live, pending, clock);
     }
 

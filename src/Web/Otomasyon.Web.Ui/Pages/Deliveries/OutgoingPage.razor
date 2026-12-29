@@ -80,9 +80,13 @@
                     {
                         <span class="mud-text-secondary">@OrderTexts.TypeName(context.Type)</span>
                     }
-                    @if (context.Priority == OrderPriority.Urgent)
+                    @if (context.Priority == OrderPriority.Urgent && !context.IsCancelled)
                     {
                         <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">@OrderTexts.PriorityName(context.Priority)</MudChip>
+                    }
+                    @if (context.PutBack > 0)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">@PutBackTexts.Title</MudChip>
                     }
                 </div>
             </MudTd>
@@ -100,6 +104,10 @@
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="opening"
                                    OnClick="() => OpenAsync(context, true)">Teslim et</MudButton>
+                    }
+                    @if (context.PutBack > 0 && Operates(context.BranchId))
+                    {
+                        <PutBackLink BranchId="context.BranchId" />
                     }
                     <MudButton Variant="Variant.Text" Size="Size.Small" Href="@($"/siparisler/{context.OrderId}")">@OrderTexts.TypeName(context.Type)</MudButton>
                 </div>
@@ -153,7 +161,7 @@
         @<div class="cell-value">
             @foreach (var line in order.Lines.Where(l => quantity(l) > 0))
             {
-                <div><b>@line.Designation</b> · @SearchNames.Number(quantity(line)) @line.BaseUnitName</div>
+                <div><b>@line.Designation</b> · @SearchNames.Number(quantity(line)) @line.BaseUnitName@(LeftOver(line))</div>
             }
             @if (order.Lines.All(l => quantity(l) <= 0))
             {
@@ -161,13 +169,20 @@
             }
         </div>;
 
-    /// <summary>Who may deliver, at a location the user may operate at; when the list could not be read the API still refuses.</summary>
+    /// <summary>What of a lowered product goes back to a shelf, when the customer still gets a part of it (T2-09).</summary>
+    private static string? LeftOver(OutgoingLine line) =>
+        line.PutBack > 0 && line.PutBack < line.Outgoing + line.Reserved ? $" ({SearchNames.Number(line.PutBack)} rafa geri alınacak)" : null;
+
+    /// <summary>Whether the user may operate at a location; when the list could not be read the API still refuses.</summary>
+    private bool Operates(Guid branch) => branches.FirstOrDefault(b => b.BranchId == branch)?.CanOperate != false;
+
+    /// <summary>Who may deliver, while the customer still gets something of the goods: a cancelled order's all go back to a shelf (T2-09).</summary>
     private bool MayDeliver(System.Security.Claims.ClaimsPrincipal user, OutgoingOrder order) =>
-        user.HasPermission(InventoryPermissions.ReservationsDeliver) && branches.FirstOrDefault(b => b.BranchId == order.BranchId)?.CanOperate != false;
+        user.HasPermission(InventoryPermissions.ReservationsDeliver) && order.Deliverable > 0 && Operates(order.BranchId);
 
     /// <summary>Who may send a transfer's vehicle, at a location the user may operate at.</summary>
     private bool MaySend(System.Security.Claims.ClaimsPrincipal user, Guid branch) =>
-        user.HasPermission(TransferPermissions.Create) && branches.FirstOrDefault(b => b.BranchId == branch)?.CanOperate != false;
+        user.HasPermission(TransferPermissions.Create) && Operates(branch);
 
     protected override async Task OnInitializedAsync()
     {

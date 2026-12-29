@@ -6,6 +6,7 @@ using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Layout;
+using Otomasyon.Web.Ui.Operations;
 
 namespace Otomasyon.Web.Ui.Navigation;
 
@@ -78,6 +79,7 @@ public static class ScreenCatalog
             has => has(InventoryPermissions.ReceivingView)),
         new("raflama-listeleri", "Raflama Listeleri", "/raflama", Icons.Material.Filled.AllInbox, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
             has => has(PutawayPermissions.View)),
+        new("rafa-geri-al", PutBackScreen.Title, "/rafa-geri-al", Icons.Material.Filled.Undo, ScreenGroup.DepoIslemleri, ScreenKind.Screen, CanPutBack),
         new("toplama-listeleri", PickingTexts.Title, "/toplama", Icons.Material.Filled.ShoppingCartCheckout, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
             has => has(PickListPermissions.View)),
         new("transferler", TransferTexts.Title, "/transferler", Icons.Material.Filled.SwapHoriz, ScreenGroup.DepoIslemleri, ScreenKind.Screen,
@@ -192,6 +194,10 @@ public static class ScreenCatalog
     /// the stock view; without them a custom role would open a page whose every read is refused (review 11, N2).
     /// </summary>
     public static bool CanOperate(Func<string, bool> has, params string[] anyOf) => CanQueryBins(has) && anyOf.Any(has);
+
+    /// <summary>Rafa Geri Al (T2-09): the goods of an order or of a transfer; the list itself is read with the orders' view.</summary>
+    public static bool CanPutBack(Func<string, bool> has) =>
+        has(InventoryPermissions.ReservationsView) && CanOperate(has, InventoryPermissions.ReservationsCancel, TransferPermissions.Create);
 
     /// <summary>Raf Sayımı: the count list and screens read bins and stock forms, so they need both views too (issue 12).</summary>
     public static bool CanCount(Func<string, bool> has) => CanOperate(has, InventoryPermissions.CountsView);

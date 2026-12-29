@@ -141,6 +141,28 @@ public sealed class PendingWorkTests
         Assert.Equal("/raflama", PendingRoutes.Putaway);
     }
 
+    /// <summary>T2-09: documents with goods that go back to a shelf, for who may put back an order's or a transfer's.</summary>
+    [Fact]
+    public async Task What_goes_back_to_a_shelf_is_counted_for_who_may_put_it_back()
+    {
+        var world = new World { ToPutBack = 3 };
+        foreach (var right in new[] { InventoryPermissions.ReservationsCancel, TransferPermissions.Create })
+        {
+            var pending = world.Pending();
+            await pending.UseAsync(new[] { InventoryPermissions.ReservationsView, right }.Contains, Depo);
+            Assert.Equal([("Rafa geri alınacak", 3, "/rafa-geri-al")], pending.Rows.Select(r => (r.Source.Title, r.Count, r.Source.Route)));
+
+            var blind = world.Pending();
+            await blind.UseAsync(p => p == right, Depo);
+            Assert.Empty(blind.Rows);
+        }
+
+        Assert.Equal([Depo, Depo], world.PutBackBranches);
+        await world.Pending().UseAsync(new[] { InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver }.Contains, Depo);
+        Assert.Equal(2, world.PutBackBranches.Count);
+        Assert.Equal("raflanacak", PendingWork.Sources[PendingWork.Sources.ToList().FindIndex(s => s.Key == "rafa-geri-al") - 1].Key);
+    }
+
     /// <summary>T2-06, step 12: the four rows share one read and open the list at the same transfers.</summary>
     [Fact]
     public async Task The_transfer_rows_share_one_summary_and_open_the_list_at_their_state()
@@ -494,6 +516,10 @@ public sealed class PendingWorkTests
 
         public List<Guid?> TransferBranches { get; } = [];
 
+        public int ToPutBack { get; set; } = 1;
+
+        public List<Guid?> PutBackBranches { get; } = [];
+
         public int PendingDevices { get; set; }
 
         public int UndefinedAffixes { get; set; }
@@ -523,7 +549,17 @@ public sealed class PendingWorkTests
         public PendingWork Pending() =>
             new(Fake.Of<IOrdersClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
                 Fake.Of<IEquivalenceClient>(Affixes), Fake.Of<IReceiptsClient>(Receipt), Fake.Of<IPutawayClient>(Putaway),
-                Fake.Of<ITransfersClient>(Transfer));
+                Fake.Of<ITransfersClient>(Transfer), Fake.Of<IPutBackClient>(PutBack));
+
+        private async Task<object> PutBack(string method, object?[] args)
+        {
+            Assert.Equal(nameof(IPutBackClient.GetSummaryAsync), method);
+            Endpoints.Add("putback");
+            Calls++;
+            PutBackBranches.Add((Guid?)args[0]);
+            await Task.Yield();
+            return ApiResult<PutBackSummary>.Success(new(ToPutBack));
+        }
 
         private async Task<object> Reservation(string method, object?[] args)
         {

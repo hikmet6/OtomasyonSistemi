@@ -1,31 +1,20 @@
 @inject IOrdersClient Orders
+@inject IInventoryClient Inventory
 @inject UnreadNumbers Unread
 
-@* Rafa geri al (issue 11; an order's goods stay set aside for it on the shelf, T2-03): per product how much goes back and to which shelf; empty is the suggested shelf
-   (where the goods were last taken from; Gelenler when it is passive). *@
+@* Rafa geri al (issue 11; an order's goods stay set aside for it on the shelf, T2-03): all the order holds, a row for each batch, condition and
+   place it came from (T2-09, K6); an empty shelf is the suggested one. What the order does not want any more is put back from "Rafa Geri Al" too. *@
 <MudDialog>
     <DialogContent>
         @foreach (var row in rows)
         {
-            var index = rows.IndexOf(row);
-            <MudPaper Outlined="true" Class="pa-2 mb-2">
-                <MudText Typo="Typo.body2"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span> · kalan @SearchNames.Number(row.Line.Remaining) @row.Line.BaseUnitName</MudText>
-                <MudGrid Spacing="2">
-                    <MudItem xs="12" sm="5">
-                        <NumberBox @bind-Value="row.Quantity" Label="@($"Geri alınacak ({row.Line.BaseUnitName})")" Min="0" Max="row.Line.Remaining"
-                                   HideSpinButtons="true" Format="@OperationTexts.QuantityFormat" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                   Error="@(LineError(index, "quantity") is not null)" ErrorText="@LineError(index, "quantity")"
-                                   Validation="@FieldMessage.Keep(() => LineError(index, "quantity"))" />
-                    </MudItem>
-                    <MudItem xs="12" sm="7">
-                        <BinPicker @bind-Value="row.ToBin" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Label="Raf"
-                                   HelperText="@($"Boş bırakılırsa önerilen raf: {row.Line.SuggestedReturnBinCode ?? "yok"}")"
-                                   Error="@LineError(index, "toBinId")" />
-                    </MudItem>
-                </MudGrid>
+            <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
+                <PutBackFields Entry="row" BranchId="Order.Header.BranchId" BranchCode="@Order.Header.BranchCode" Conditions="conditions" Changed="StateHasChanged" Label="Raf" QuantityLabel="Geri alınacak"
+                               BinHint="@($"Boş bırakılırsa önerilen raf: {(row.Row.SuggestedBinCode is { } suggested ? PutBackScreen.Place(suggested) : "yok")}")"
+                               BinError="@LineError(row, "toBinId")" QuantityError="@LineError(row, "quantity")" ConditionError="@LineError(row, "toConditionId")" />
             </MudPaper>
         }
-        @if (Order.Header.Type == CustomerOrderType.Order)
+        @if (Order.Header is { Type: CustomerOrderType.Order, CancelledAt: null })
         {
             <MudText Typo="Typo.caption" Class="d-block mb-2">Mal rafta bu siparişe tahsisli kalır. Siparişten düşmek için "Miktarları değiştir" kullanın.</MudText>
         }
@@ -40,7 +29,7 @@
 
 @code {
     /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
-    private static readonly string[] lineFields = ["quantity", "toBinId"];
+    private static readonly string[] lineFields = ["quantity", "toBinId", "toConditionId"];
 
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
@@ -49,29 +38,23 @@
     public OrderDetail Order { get; set; } = null!;
 
     private readonly IdempotencyKeyHolder keys = new();
-    private List<Row> rows = [];
+    private List<PutBackEntry> rows = [];
+    private IReadOnlyList<StorageConditionInfo> conditions = [];
     private string? note;
     private ApiResult? failure;
     private bool busy;
 
-    private sealed class Row(OrderLine line)
+    protected override async Task OnInitializedAsync()
     {
-        public OrderLine Line { get; } = line;
-
-        public decimal? Quantity { get; set; } = OperationTexts.Plain(line.Remaining);
-
-        public BinInfo? ToBin { get; set; }
+        rows = [.. Order.Held.Select(h => new PutBackEntry(h))];
+        conditions = (await Inventory.GetStorageConditionsAsync()).Value ?? [];
     }
 
-    protected override void OnInitialized() => rows = [.. Order.Lines.Where(l => l.Remaining > 0).Select(l => new Row(l))];
-
-    private List<Row> Sent => [.. rows.Where(r => r.Quantity is > 0)];
-
     /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
-    private List<Row> sent = [];
+    private List<PutBackEntry> sent = [];
 
-    private string? LineError(int index, string field) =>
-        failure is null ? null : OperationTexts.LineError(failure, sent.IndexOf(rows[index]), field);
+    private string? LineError(PutBackEntry row, string field) =>
+        failure is null ? null : OperationTexts.LineError(failure, sent.IndexOf(row), field);
 
     /// <summary>The row the user sees for a sent line, so "Satır n" names it (review 11 fix round, R7).</summary>
     private int RowOf(int line) => line < sent.Count ? rows.IndexOf(sent[line]) : line;
@@ -88,9 +71,14 @@
             return;
         }
 
-        sent = Sent;
+        sent = [.. rows.Where(r => r.Quantity is > 0)];
         var request = new ReturnOrderRequest(
-            null, [.. sent.Select(r => new ReturnLine(r.Line.ProductId, r.Quantity ?? 0, r.ToBin?.Id))], string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+            null,
+            [.. sent.Select(r => new ReturnLine(r.Row.ProductId, r.Quantity ?? 0, r.Bin?.Id ?? r.Row.SuggestedBinId)
+            {
+                FromBatchId = r.Row.BatchId, FromConditionId = r.Row.ConditionId, ToConditionId = r.NewConditionId,
+            })],
+            string.IsNullOrWhiteSpace(note) ? null : note.Trim());
         busy = true;
         failure = null;
         var result = await Orders.ReturnAsync(Order.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });

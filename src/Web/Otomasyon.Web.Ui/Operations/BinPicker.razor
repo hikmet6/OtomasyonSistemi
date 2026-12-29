@@ -74,7 +74,8 @@
 
     private Task ChangedAsync(string? value) => ResolveAsync(value);
 
-    private async Task ResolveAsync(string? value)
+    /// <summary>Reads a code as if it had been typed here, for a page that suggests a shelf: the same checks and the same words.</summary>
+    public async Task ResolveAsync(string? value)
     {
         text = value ?? string.Empty;
         message = null;

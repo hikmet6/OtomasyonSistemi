@@ -93,6 +93,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         ("mal-kabul", [InventoryPermissions.ReceivingView]),
         ("uyusmazliklar", [InventoryPermissions.ReceivingView]),
         ("raflama-listeleri", [PutawayPermissions.View]),
+        ("rafa-geri-al", [InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCancel]),
         ("toplama-listeleri", [PickListPermissions.View]),
         ("transferler", [TransferPermissions.View]),
         ("ikmal", [TransferPermissions.Create, InventoryPermissions.StockView]),
@@ -172,6 +173,19 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         }
 
         Assert.False(entry.Visible(k => k is InventoryPermissions.BinsView or InventoryPermissions.StockView));
+    }
+
+    /// <summary>T2-09: a transfer's goods are put back by who may send, an order's by who may cancel.</summary>
+    [Fact]
+    public void Rafa_geri_al_shows_for_who_may_put_back_an_order_or_a_transfer()
+    {
+        var entry = Assert.Single(ScreenCatalog.All, e => e.Key == "rafa-geri-al");
+        string[] reads = [InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.ReservationsView];
+
+        Assert.True(entry.Visible(k => reads.Contains(k) || k == TransferPermissions.Create));
+        Assert.True(entry.Visible(k => reads.Contains(k) || k == InventoryPermissions.ReservationsCancel));
+        Assert.False(entry.Visible(k => reads.Contains(k) || k == InventoryPermissions.ReservationsDeliver));
+        Assert.Equal(("Rafa Geri Al", ScreenGroup.DepoIslemleri), (entry.Title, entry.Group));
     }
 
     [Fact]

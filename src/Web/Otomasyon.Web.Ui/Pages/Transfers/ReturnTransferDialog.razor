@@ -1,72 +1,63 @@
 @inherits TransferStepDialog<ReturnTransferRequest>
+@inject IInventoryClient Inventory
 
-@* Rafa geri al (T2-06, K11): picked goods of a transfer that has not left go back to a shelf of the sending location. An
-   emptied quantity leaves its product where it is. *@
+@* Rafa geri al (T2-06, K11): picked goods of a transfer that has not left go back to a shelf of the sending location, a row for each
+   batch, condition and place they came from (T2-09, K6). An emptied quantity leaves its goods where they are. *@
 <MudDialog>
     <DialogContent>
         @foreach (var row in rows)
         {
             <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
-                <MudText Typo="Typo.body2" Class="mb-1"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span> · Gidecekler'de @SearchNames.Number(row.Line.InOutgoing ?? 0) @row.Line.BaseUnitName</MudText>
-                <MudGrid Spacing="2">
-                    <MudItem xs="12" sm="5">
-                        <QuantityField Quantity="row.Quantity" QuantityChanged="value => row.Quantity = value" AllowsFraction="Fractions(row.Line)"
-                                       Label="@($"Geri alınacak ({row.Line.BaseUnitName})")" Error="@LineError(row, "quantity")" Disabled="Held" />
-                    </MudItem>
-                    <MudItem xs="12" sm="7">
-                        <BinPicker @bind-Value="row.ToBin" BranchId="Transfer.Header.SourceBranchId" BranchCode="@Transfer.Header.SourceBranchCode" Label="Hangi rafa"
-                                   HelperText="@(row.Incomplete ? "Raf seçin." : null)" Error="@LineError(row, "toBinId")" Disabled="Held" />
-                    </MudItem>
-                </MudGrid>
+                <PutBackFields Entry="row" BranchId="Transfer.Header.SourceBranchId" BranchCode="@Transfer.Header.SourceBranchCode" Conditions="conditions" Changed="StateHasChanged"
+                               QuantityLabel="Geri alınacak" BinHint="@(Incomplete(row) ? "Raf seçin." : null)" Disabled="Held"
+                               BinError="@LineError(row, "toBinId")" QuantityError="@LineError(row, "quantity")" ConditionError="@LineError(row, "toConditionId")" />
             </MudPaper>
         }
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held" />
-        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" RowOf="line => line < sent.Count ? rows.IndexOf(sent[line]) : line" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" RowOf="RowOf" />
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || rows.Any(r => r.Incomplete) || !rows.Any(r => r.Quantity > 0))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Return)</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || rows.Any(Incomplete) || !rows.Any(r => r.Quantity > 0))" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Return)</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
-    private static readonly string[] lineFields = ["quantity", "toBinId"];
+    private static readonly string[] lineFields = ["quantity", "toBinId", "toConditionId"];
 
-    private List<Row> rows = [];
+    private List<PutBackEntry> rows = [];
+    private IReadOnlyList<StorageConditionInfo> conditions = [];
 
     /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
-    private List<Row> sent = [];
+    private List<PutBackEntry> sent = [];
 
     private string? note;
 
     protected override string Step => TransferTexts.Return;
 
-    private sealed class Row(TransferLineInfo line)
+    private static bool Incomplete(PutBackEntry row) => row is { Quantity: > 0, Bin: null };
+
+    protected override async Task OnInitializedAsync()
     {
-        public TransferLineInfo Line { get; set; } = line;
-
-        public decimal? Quantity { get; set; } = OperationTexts.Plain(line.InOutgoing);
-
-        public BinInfo? ToBin { get; set; }
-
-        public bool Incomplete => Quantity > 0 && ToBin is null;
+        rows = [.. Transfer.Held.Select(h => new PutBackEntry(h))];
+        conditions = (await Inventory.GetStorageConditionsAsync()).Value ?? [];
     }
 
-    protected override void OnInitialized()
-    {
-        base.OnInitialized();
-        rows = [.. Transfer.Lines.Where(l => l.InOutgoing > 0).Select(l => new Row(l))];
-    }
+    private string? LineError(PutBackEntry row, string field) => Failure is null ? null : OperationTexts.LineError(Failure, sent.IndexOf(row), field);
 
-    private bool Fractions(TransferLineInfo line) => Transfer.Goods.Any(g => g.ProductId == line.ProductId && g.BaseUnitAllowsFraction);
-
-    private string? LineError(Row row, string field) => Failure is null ? null : OperationTexts.LineError(Failure, sent.IndexOf(row), field);
+    /// <summary>The row the user sees for a sent line; goods that are gone since have none, and the line keeps its own number.</summary>
+    private int RowOf(int line) => line < sent.Count && rows.IndexOf(sent[line]) is >= 0 and var row ? row : line;
 
     protected override ReturnTransferRequest? Compose(string key)
     {
-        sent = [.. rows.Where(r => r.Quantity > 0 && r.ToBin is not null)];
+        sent = [.. rows.Where(r => r is { Quantity: > 0, Bin: not null })];
         return sent.Count == 0 ? null : new ReturnTransferRequest(
-            key, [.. sent.Select(r => new TransferReturnLine(r.Line.ProductId, r.Quantity!.Value, r.ToBin!.Id))], string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+            key,
+            [.. sent.Select(r => new TransferReturnLine(r.Row.ProductId, r.Quantity!.Value, r.Bin!.Id)
+            {
+                FromBatchId = r.Row.BatchId, FromConditionId = r.Row.ConditionId, ToConditionId = r.NewConditionId,
+            })],
+            string.IsNullOrWhiteSpace(note) ? null : note.Trim());
     }
 
     protected override async Task<ApiResult<TransferStepDone>> SendAsync(ReturnTransferRequest request) =>
@@ -75,9 +66,14 @@
     protected override void Follow(TransferDetail now)
     {
         base.Follow(now);
+        var held = now.Held.ToDictionary(PutBackEntry.KeyOf);
+        rows.RemoveAll(r => !held.ContainsKey(PutBackEntry.KeyOf(r.Row)));
         foreach (var row in rows)
         {
-            row.Line = now.Lines.FirstOrDefault(l => l.ProductId == row.Line.ProductId) ?? row.Line;
+            held.Remove(PutBackEntry.KeyOf(row.Row), out var read);
+            row.Follow(read!);
         }
+
+        rows.AddRange(held.Values.Select(h => new PutBackEntry(h)));
     }
 }

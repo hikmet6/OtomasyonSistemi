@@ -167,7 +167,7 @@ public sealed class OrderFetchScreenTests
     /// <summary>B-2: what becomes of the goods that come, as far as each request is; nothing is said when none is open.</summary>
     [Theory]
     [InlineData(TransferStatus.Preparing, false, "TR-000007 henüz toplanmadı; isteği de geri çekilir.")]
-    [InlineData(TransferStatus.Preparing, true, "TR-000007 için toplanan malı DEPO kendi rafına geri alır.")]
+    [InlineData(TransferStatus.Preparing, true, "TR-000007 için toplanan mal DEPO lokasyonunda rafa geri alınacaklar listesine düşer.")]
     [InlineData(TransferStatus.OnTheWay, false, "TR-000007 yolda; malı teslim alınınca MGZ lokasyonunun Gelenler'ine girer.")]
     [InlineData(TransferStatus.Received, false, null)]
     [InlineData(TransferStatus.Cancelled, false, null)]

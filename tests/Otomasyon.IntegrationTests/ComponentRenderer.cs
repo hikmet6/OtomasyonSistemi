@@ -157,13 +157,13 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     });
 
     /// <summary>One key in the box a label names: its new text, while the user is still in it.</summary>
-    public Task KeyAsync(string label, string text) => RaiseAsync(label, "oninput", new ChangeEventArgs { Value = text });
+    public Task KeyAsync(string label, string text, int nth = 0) => RaiseAsync(label, "oninput", new ChangeEventArgs { Value = text }, nth);
 
     /// <summary>The user goes on from the box a label names.</summary>
     public Task LeaveBoxAsync(string label) => RaiseAsync(label, "onblur", new FocusEventArgs());
 
-    private Task RaiseAsync(string label, string name, EventArgs args) => Dispatcher.InvokeAsync(() =>
-        DispatchEventAsync(InputHandler(BoxId(label, 0), name) ?? throw new InvalidOperationException($"\"{label}\" does not hear {name}."), null, args));
+    private Task RaiseAsync(string label, string name, EventArgs args, int nth = 0) => Dispatcher.InvokeAsync(() =>
+        DispatchEventAsync(InputHandler(BoxId(label, nth), name) ?? throw new InvalidOperationException($"\"{label}\" does not hear {name}."), null, args));
 
     /// <summary>The nth number or text box whose label begins with <paramref name="label"/>.</summary>
     private int BoxId(string label, int nth) => components.Order()

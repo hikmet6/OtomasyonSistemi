@@ -42,6 +42,7 @@ builder.Services.AddScoped<IOrdersClient, HttpOrdersClient>();
 builder.Services.AddScoped<IReceiptsClient, HttpReceiptsClient>();
 builder.Services.AddScoped<ICountsClient, HttpCountsClient>();
 builder.Services.AddScoped<IPutawayClient, HttpPutawayClient>();
+builder.Services.AddScoped<IPutBackClient, HttpPutBackClient>();
 builder.Services.AddScoped<IPickingClient, HttpPickingClient>();
 builder.Services.AddScoped<ITransfersClient, HttpTransfersClient>();
 builder.Services.AddScoped<IReplenishmentClient, HttpReplenishmentClient>();

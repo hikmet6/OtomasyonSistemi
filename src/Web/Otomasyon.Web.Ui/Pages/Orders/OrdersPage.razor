@@ -93,8 +93,8 @@
         <RowTemplate>
             <MudTd DataLabel="Kod">
                 <div class="cell-value">
-                    <b class="doc-code">@context.Code</b> <span class="mud-text-secondary">@OrderTexts.TypeName(context.Type)@(context.IsOpen ? string.Empty : " · " + OrderTexts.State(context).ToLower(OperationTexts.Turkish))</span>
-                    @if (context.Priority == OrderPriority.Urgent && context.IsOpen)
+                    <b class="doc-code">@context.Code</b> <span class="mud-text-secondary">@OrderTexts.TypeName(context.Type)@(context is { IsOpen: true, CancelledAt: null } ? string.Empty : " · " + OrderTexts.State(context).ToLower(OperationTexts.Turkish))</span>
+                    @if (context is { Priority: OrderPriority.Urgent, IsOpen: true, CancelledAt: null })
                     {
                         <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ml-1">Acil</MudChip>
                     }

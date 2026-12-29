@@ -45,6 +45,12 @@ public sealed class TransferScreenTests
     /// <summary>A transfer of ten bearings and four tins; seven bearings (two of them opened) are picked.</summary>
     private static TransferDetail Picked() => Of(TransferStatus.Preparing, outgoing: 1, sent: 0, received: 0);
 
+    private static readonly Guid Batch = Guid.NewGuid();
+
+    /// <summary>Picked goods as "Rafa geri al" lists them (T2-09).</summary>
+    private static PutBackRow Lying(Guid condition, string name, decimal quantity) =>
+        new(Bearing, "RLM-1", "6205", "Adet", false, quantity, Batch, new DateOnly(2026, 12, 1), condition, name, true);
+
     private static readonly DispatchSlipItem Slip = new(Guid.NewGuid(), "SF-000001", new DateTimeOffset(2026, 12, 28, 6, 5, 0, TimeSpan.Zero));
 
     /// <summary>The same goods on their way, with the vehicle's slip.</summary>
@@ -62,6 +68,7 @@ public sealed class TransferScreenTests
             ], null, null, null)
         {
             Goods = [Goods(Boxed, "Kutulu", 5), Goods(Open, "Açık", 2)],
+            Held = outgoing == 0 ? [] : [Lying(Boxed, "Kutulu", 5), Lying(Open, "Açık", 2)],
             CanSend = true,
             CanPick = true,
             CanReceive = true,
@@ -569,9 +576,15 @@ public sealed class TransferScreenTests
         await shop.WindowOfAsync("Rafa geri al");
         Assert.True(shop.Screen.Button("Rafa geri al", first: false).Disabled);
         await shop.BinAsync(Shelf);
+        Assert.True(shop.Screen.Button("Rafa geri al", first: false).Disabled); // the opened ones have no shelf yet
+        await shop.BinAsync(Shelf, nth: 1);
         await shop.ConfirmAsync("Rafa geri al");
 
-        Assert.Equal([new(Bearing, 7, Shelf.Id)], Assert.IsType<ReturnTransferRequest>(Assert.Single(shop.Sent)).Lines!);
+        Assert.Equal(
+            [
+                new(Bearing, 5, Shelf.Id) { FromBatchId = Batch, FromConditionId = Boxed },
+                new(Bearing, 2, Shelf.Id) { FromBatchId = Batch, FromConditionId = Open },
+            ], Assert.IsType<ReturnTransferRequest>(Assert.Single(shop.Sent)).Lines!);
     }
 
     [Fact]
@@ -1359,6 +1372,7 @@ public sealed class TransferScreenTests
                     {
                         nameof(IInventoryClient.GetBinBranchesAsync) => ApiResult<IReadOnlyList<BinBranchSummary>>.Success(
                             [new(Source, "DEPO", "Depo", true, 1, 1), new(Target, "MAĞAZA", "Mağaza", false, 1, 1)]),
+                        nameof(IInventoryClient.GetStorageConditionsAsync) => ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]),
                         _ => throw new NotSupportedException(name),
                     })));
                     services.AddSingleton(Fake.Of<IOrganizationClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BranchInfo>>.Success(
@@ -1430,7 +1444,11 @@ public sealed class TransferScreenTests
                 "Transferi iptal et" => Of(TransferStatus.Preparing, outgoing: 0, sent: 0, received: 0),
                 _ => OnTheWay() with { CanResolve = true, Surpluses = [Surplus(TransferSurplusState.Open)] },
             };
-            Now = Now with { Goods = [.. Now.Goods.Select(g => g with { BaseUnitAllowsFraction = Fractions })] };
+            Now = Now with
+            {
+                Goods = [.. Now.Goods.Select(g => g with { BaseUnitAllowsFraction = Fractions })],
+                Held = [.. Now.Held.Select(h => h with { BaseUnitAllowsFraction = Fractions })],
+            };
             await OpenAsync();
             await WindowOfAsync(step);
             switch (step)
@@ -1466,8 +1484,14 @@ public sealed class TransferScreenTests
                     return Now with { Surpluses = [Now.Surpluses[0] with { State = TransferSurplusState.Rejected, Reason = "Bizden çıkmadı" }] };
                 case "Rafa geri al":
                     await BinAsync(Shelf);
+                    await BinAsync(Shelf, nth: 1);
                     await Screen.TypeAsync("Geri", "2");
-                    return Now with { Lines = [Now.Lines[0] with { InOutgoing = 5 }, Now.Lines[1]], Goods = [Now.Goods[0] with { InOutgoing = 3 }, Now.Goods[1]] };
+                    return Now with
+                    {
+                        Lines = [Now.Lines[0] with { InOutgoing = 3 }, Now.Lines[1]],
+                        Goods = [Now.Goods[0] with { InOutgoing = 3 }],
+                        Held = [Now.Held[0] with { Quantity = 3 }],
+                    };
                 case "Transferi iptal et":
                     await Screen.TypeAsync("Gerekçe", "Yanlış lokasyon");
                     return Now with { Header = Now.Header with { Status = TransferStatus.Cancelled }, CancelReason = "Yanlış lokasyon" };
@@ -1496,7 +1520,7 @@ public sealed class TransferScreenTests
         /// <summary>The window's own button, drawn after the page's of the same name.</summary>
         public Task ConfirmAsync(string text) => Screen.ClickAsync(text, first: false);
 
-        public Task BinAsync(BinInfo bin) => Screen.RunAsync(() => Screen.Parts<BinPicker>()[0].ValueChanged.InvokeAsync(bin));
+        public Task BinAsync(BinInfo bin, int nth = 0) => Screen.RunAsync(() => Screen.Parts<BinPicker>()[nth].ValueChanged.InvokeAsync(bin));
 
         public Task AddAsync(Guid product) => Screen.RunAsync(() => Screen.Parts<ProductPicker>().Single().ValueChanged.InvokeAsync(
             new ProductStockForm(product, "RLM", "6205", true, Guid.NewGuid(), "Adet", false, [], true, false)));

@@ -1,0 +1,262 @@
+@page "/rafa-geri-al"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
+@inject IPutBackClient PutBacks
+@inject IOrdersClient Orders
+@inject ITransfersClient Transfers
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
+@inject ISnackbar Snackbar
+@inject UnreadNumbers Unread
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Rafa Geri Al (T2-09, K1, K6): goods that lie in the areas of cancelled or lowered orders and of transfers nobody waits for, by
+   document, a card for each place they came from. One press puts one card back: one movement. A card whose answer was lost stays as
+   it was sent, whatever the list shows by then, and "Yeniden gönder" sends the very same request. *@
+<PageTitle>@PutBackScreen.Title</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+    <MudText Typo="Typo.h4">@PutBackScreen.Title</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="rafa-geri-al" Permission="@PickListPermissions.Export" Query="@(() => ExcelQuery.Of(("branchId", branchId)))" />
+</MudStack>
+
+<MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2">
+    <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+    @foreach (var branch in branches)
+    {
+        <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+    }
+</MudSelect>
+
+@if (loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+}
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+else if (!loading && cards.Count == 0)
+{
+    <MudAlert Severity="Severity.Success" Variant="Variant.Text">@PutBackScreen.Nothing</MudAlert>
+}
+
+@foreach (var group in cards.GroupBy(c => c.Document.Id))
+{
+    var document = group.First().Document;
+    <section @key="document.Id" class="mb-4">
+        <div class="d-flex flex-wrap align-center mb-1" style="gap: 8px">
+            <b><DocumentCodeLink Code="@document.Code" Document="new DocumentRef(document.Kind, document.Id)" /></b>
+            <MudChip T="string" Size="Size.Small" Color="@(document.IsCancelled ? Color.Error : Color.Warning)">@PutBackTexts.Why(document.IsCancelled)</MudChip>
+            <span>@(document.OrderCode is { } order ? $"{OrderTexts.TypeName(CustomerOrderType.Order)} {order}" : document.PartyName)</span>
+            <span class="mud-text-secondary">@document.BranchCode</span>
+        </div>
+        @foreach (var card in group)
+        {
+            <MudPaper @key="card" Outlined="true" Class="pa-3 mb-2">
+                <PutBackFields Entry="card.Goods" BranchId="document.BranchId" BranchCode="@document.BranchCode" Conditions="conditions" Changed="StateHasChanged"
+                               Disabled="@(sending is not null || card.Kept is not null)" BinError="@LineError(card, "toBinId")" QuantityError="@LineError(card, "quantity")"
+                               ConditionError="@LineError(card, "toConditionId")" />
+                <TransferStepNotice Failure="card.Failure" Lost="@(card.Kept is not null && card != sending)" LineFields="lineFields" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mt-2" StartIcon="@Icons.Material.Filled.MoveDown"
+                           Disabled="@(sending is not null || !card.Ready)" OnClick="() => PutAsync(card)">@(card.Kept is not null && card != sending ? TransferTexts.Resend : PutBackScreen.Put)</MudButton>
+            </MudPaper>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>The line fields a card shows under a box; any other message goes below the card's boxes.</summary>
+    private static readonly string[] lineFields = ["toBinId", "quantity", "toConditionId"];
+
+    /// <summary>The location of the document that led here; otherwise the one chosen last.</summary>
+    [SupplyParameterFromQuery(Name = "lokasyon")]
+    public Guid? Lokasyon { get; set; }
+
+    private List<BinBranchSummary> branches = [];
+    private IReadOnlyList<StorageConditionInfo> conditions = [];
+    private Guid? branchId;
+    private List<Card> cards = [];
+    private Card? sending;
+    private bool loading = true;
+    private string? error;
+    private int generation;
+    private bool disposed;
+    private LiveRefresher? live;
+
+    /// <summary>A row of the list, what the user filled in and what became of it.</summary>
+    private sealed class Card(PutBackDocument document, PutBackRow row)
+    {
+        public PutBackDocument Document { get; private set; } = document;
+
+        public PutBackEntry Goods { get; } = new(row);
+
+        /// <summary>The request whose answer is awaited or was lost, as it was sent.</summary>
+        public Request? Kept { get; set; }
+
+        public ApiResult? Failure { get; set; }
+
+        public bool Ready => Kept is not null || (Goods.Bin is not null && Goods.Quantity > 0);
+
+        public void Follow(PutBackDocument document, PutBackRow row)
+        {
+            Document = document;
+            if (Kept is null)
+            {
+                Goods.Follow(row);
+            }
+        }
+    }
+
+    private sealed record Request(string Key, PutBackRow Row, BinInfo Bin, decimal Quantity, Guid? ConditionId)
+    {
+        public ReturnOrderRequest OfOrder() => new(Key,
+            [new ReturnLine(Row.ProductId, Quantity, Bin.Id) { FromBatchId = Row.BatchId, FromConditionId = Row.ConditionId, ToConditionId = ConditionId }])
+        {
+            OnlyUnwanted = true,
+        };
+
+        public ReturnTransferRequest OfTransfer() => new(Key,
+            [new TransferReturnLine(Row.ProductId, Quantity, Bin.Id) { FromBatchId = Row.BatchId, FromConditionId = Row.ConditionId, ToConditionId = ConditionId }]);
+    }
+
+    private static string? LineError(Card card, string field) => OperationTexts.LineError(card.Failure, 0, field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Goods of any document picked, delivered or put back at the location, or a cancellation elsewhere that ends a transfer's order.
+        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Stock, LiveTopic.Picking],
+            s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(() => ReadAsync(live: true)));
+        var (places, states) = (Inventory.GetBinBranchesAsync(), Inventory.GetStorageConditionsAsync());
+        branches = [.. (await places).Value?.Where(b => b.CanOperate) ?? []];
+        conditions = (await states).Value ?? [];
+        branchId = branches.Any(b => b.BranchId == Lokasyon) ? Lokasyon : await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
+        await ReadAsync();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+        foreach (var card in cards.Where(c => c.Kept is not null && c != sending))
+        {
+            Snackbar.Add(PutBackScreen.LostElsewhere(card.Document.Code), Severity.Warning);
+        }
+    }
+
+    private async Task BranchChangedAsync(Guid? value)
+    {
+        branchId = value;
+        (loading, error) = (true, null);
+        Unread.Forget(null);
+        Show([]);
+        await Location.RememberAsync(value);
+        await ReadAsync();
+    }
+
+    /// <summary>Reads the list; an answer overtaken by a newer read is dropped, and a live read that fails keeps what is shown (ADR 0014).</summary>
+    private async Task ReadAsync(bool live = false)
+    {
+        var mine = ++generation;
+        var list = await PutBacks.ListAsync(branchId);
+        if (mine != generation || disposed)
+        {
+            return;
+        }
+
+        if (list.Succeeded)
+        {
+            error = null;
+            Show(list.Value!.Documents);
+        }
+        else if (!live || loading)
+        {
+            error = list.ErrorText;
+        }
+
+        loading = false;
+        StateHasChanged();
+    }
+
+    /// <summary>The list as it now stands; what is typed in a card stays, and so does a card whose request may have been written.</summary>
+    private void Show(IReadOnlyList<PutBackDocument> documents)
+    {
+        var before = cards.ToDictionary(c => (c.Document.Id, PutBackEntry.KeyOf(c.Goods.Row)));
+        List<Card> now = [];
+        foreach (var document in documents)
+        {
+            foreach (var row in document.Rows)
+            {
+                if (before.Remove((document.Id, PutBackEntry.KeyOf(row)), out var card))
+                {
+                    card.Follow(document, row);
+                }
+
+                now.Add(card ?? new Card(document, row));
+            }
+        }
+
+        cards = [.. now, .. before.Values.Where(c => c.Kept is not null)];
+    }
+
+    private async Task PutAsync(Card card)
+    {
+        if (await Unread.StopAsync(null) || sending is not null || !card.Ready)
+        {
+            return;
+        }
+
+        var sent = card.Kept ??= new Request(Guid.NewGuid().ToString("N"), card.Goods.Row, card.Goods.Bin!, card.Goods.Quantity!.Value, card.Goods.NewConditionId);
+        (sending, card.Failure) = (card, null);
+        ApiResult result;
+        bool before; // the server had written it already
+        if (card.Document.Kind == DocumentKind.Transfer)
+        {
+            var returned = await Transfers.ReturnAsync(card.Document.Id, sent.OfTransfer());
+            (result, before) = (returned, returned.Value?.Operation.AlreadyPosted == true);
+        }
+        else
+        {
+            var returned = await Orders.ReturnAsync(card.Document.Id, sent.OfOrder());
+            (result, before) = (returned, returned.Value?.Replayed == true);
+        }
+
+        sending = null;
+        if (disposed)
+        {
+            if (!result.Succeeded)
+            {
+                Snackbar.Add(
+                    result.NoAnswer ? PutBackScreen.LostElsewhere(card.Document.Code) : TransferTexts.RefusedElsewhere(card.Document.Code, TransferTexts.Return, result.ErrorText),
+                    Severity.Warning);
+            }
+
+            return;
+        }
+
+        if (result.NoAnswer)
+        {
+            card.Failure = result;
+            return;
+        }
+
+        card.Kept = null;
+        if (result.Succeeded)
+        {
+            // What is left of the goods comes back with the read, as a card nobody has filled in.
+            cards.Remove(card);
+            Snackbar.Add(PutBackScreen.Done(sent.Row, sent.Quantity, sent.Bin, before), Severity.Success);
+            await ReadAsync();
+            return;
+        }
+
+        card.Failure = result;
+        await ReadAsync(live: true);
+        if (!cards.Contains(card))
+        {
+            // The goods went another way meanwhile and the card with them, so the reason is said outside it.
+            Snackbar.Add(TransferTexts.RefusedElsewhere(card.Document.Code, TransferTexts.Return, result.ErrorText), Severity.Warning);
+        }
+    }
+}

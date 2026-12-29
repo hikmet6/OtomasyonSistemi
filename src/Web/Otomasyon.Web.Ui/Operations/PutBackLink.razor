@@ -1,0 +1,13 @@
+@* The way to "Rafa Geri Al" from a document that has goods on it (T2-09), for who may open the page. *@
+<AuthorizeView Context="viewer">
+    @if (ScreenCatalog.CanPutBack(viewer.User.HasPermission))
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Undo" Href="@PutBackScreen.Address(BranchId)">@PutBackScreen.ToList</MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    /// <summary>The location the goods lie at.</summary>
+    [Parameter, EditorRequired]
+    public Guid BranchId { get; set; }
+}

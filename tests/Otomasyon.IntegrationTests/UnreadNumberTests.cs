@@ -57,7 +57,7 @@ public sealed partial class UnreadNumberTests
     [Fact]
     public void Every_page_with_a_decimal_box_knows_the_unread_numbers()
     {
-        string[] parts = ["LinePriceFields.razor", "QuantityField.razor"];
+        string[] parts = ["LinePriceFields.razor", "PutBackFields.razor", "QuantityField.razor"];
         var unaware = RepoFiles.UiPages()
             .Where(f => File.ReadAllText(f) is var text && Boxes().IsMatch(text) && !text.Contains("Unread.", StringComparison.Ordinal)
                 && !IsTransferStep(text))
@@ -212,7 +212,7 @@ public sealed partial class UnreadNumberTests
     [GeneratedRegex("^(Get|List|Search|Preview|Parse|Resolve|Suggest|Templates|TemplateFile|ErrorReport|Export|Login)")]
     private static partial Regex Reads();
 
-    [GeneratedRegex("<(NumberBox|QuantityField|LinePriceFields)\\b")]
+    [GeneratedRegex("<(NumberBox|QuantityField|LinePriceFields|PutBackFields)\\b")]
     private static partial Regex Boxes();
 
     [GeneratedRegex(@"(?m)^    (?=(?:private|protected|public|internal) [^=;]*\([^\n]*\)\s*(?:=>|$))")]
