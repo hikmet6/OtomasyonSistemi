@@ -128,6 +128,9 @@ public sealed class DistributionListScreenTests
         // It was written, and Gidecekler says so.
         place.Outgoing = [Waiting(0) with { ListId = List, ListCode = "DL-000007" }, Waiting(1)];
         await place.SignalAsync();
+        await place.UntilAsync(() => place.Boxes().Count == 1);
+        Assert.DoesNotContain("artık listeye konamaz", await place.HtmlAsync(), StringComparison.Ordinal); // it may well be on this very list
+        Assert.True(place.Screen.Button("MS-000001").Disabled);
         await place.Screen.ClickAsync(Resend);
 
         Assert.Equal(2, place.Sent.Count);
@@ -508,18 +511,23 @@ public sealed class DistributionListScreenTests
     public async Task The_window_cannot_be_closed_while_it_sends()
     {
         var gate = new TaskCompletionSource();
-        await using var place = new Place { Detail = Detail(true, Listed(0), Listed(1)) };
+        await using var place = new Place { Detail = Detail(true, Listed(0), Listed(1), Listed(2)) };
         await place.OpenWindowAsync();
         Assert.True(place.Window.Options.CloseOnEscapeKey);
+        await place.ChooseAsync(2, chosen: false);
+        await place.Screen.ClickAsync("Teslim et (2)");
+        Assert.Contains("2 teslim edildi.", await place.WindowHtmlAsync(), StringComparison.Ordinal);
+        await place.ChooseAsync(0);
         place.Gate = gate.Task;
-        var sending = place.Screen.ClickAsync("Teslim et (2)");
+        var sending = place.Screen.ClickAsync("Teslim et (1)");
         await place.UntilAsync(() => place.Window.Options is { CloseOnEscapeKey: false, BackdropClick: false });
         Assert.True(place.Screen.Button("Kapat", first: false).Disabled);
-        Assert.DoesNotContain("teslim edildi", await place.WindowHtmlAsync(), StringComparison.Ordinal); // no total before the end
+        Assert.DoesNotContain("2 teslim edildi", await place.WindowHtmlAsync(), StringComparison.Ordinal); // no total before the end: what is under way is not lost
         gate.SetResult();
         await sending;
 
         Assert.True(place.Window.Options.CloseOnEscapeKey);
+        Assert.Contains("3 teslim edildi.", await place.WindowHtmlAsync(), StringComparison.Ordinal);
         Assert.False(place.Screen.Button("Kapat", first: false).Disabled);
     }
 

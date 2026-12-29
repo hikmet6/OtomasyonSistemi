@@ -170,7 +170,6 @@ else if (!loading && cards.Count == 0)
     {
         branchId = value;
         (loading, error) = (true, null);
-        Unread.Forget(null);
         Show([]);
         await Location.RememberAsync(value);
         await ReadAsync();
