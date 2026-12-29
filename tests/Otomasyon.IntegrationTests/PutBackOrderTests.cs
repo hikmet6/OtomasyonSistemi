@@ -305,6 +305,51 @@ public sealed class PutBackOrderTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal([late, cancelled], (await world.OutgoingAsync()).Items.Select(o => o.OrderId));
     }
 
+    /// <summary>
+    /// All the customer wanted is delivered, and the order is open only until what was picked too much is on a shelf: nobody waits for
+    /// it, however late and urgent it was. The list, its order, the counts and the header say the same.
+    /// </summary>
+    [Fact]
+    public async Task A_lowered_order_that_was_delivered_is_nobodys_late_or_urgent_delivery()
+    {
+        var world = await WorldAsync();
+        var (product, done, _) = await world.PickedOrderAsync(5, 5);
+        var (second, partly, _) = await world.PickedOrderAsync(5, 5);
+        foreach (var (order, goods) in new[] { (done, product), (partly, second) })
+        {
+            using var urgent = await world.Admin.PutAsJsonAsync(
+                $"/api/orders/{order}", new UpdateOrderRequest(Key, await world.VersionAsync(order), OrderPriority.Urgent, null, null), Ct);
+            Assert.Equal(HttpStatusCode.OK, urgent.StatusCode);
+            await world.QuantitySetAsync(order, goods, 2);
+            await world.Admin.ActedAsync(order, "deliver", new DeliverOrderRequest(Key, [new DeliverLine(goods, order == done ? 2 : 1)]));
+        }
+
+        var (_, plain, _) = await world.PickedOrderAsync(1, 1);
+        await world.MoveDeliveryAsync(partly, OrderTestData.Today.AddDays(-1));
+        await world.MoveDeliveryAsync(done, OrderTestData.Today.AddDays(-9));
+        await world.MoveDeliveryAsync(plain, OrderTestData.Today); // late from tomorrow on
+
+        Assert.Equal([partly], await world.OrdersAsync("overdue"));
+        Assert.Equal([partly, done, plain], await world.OrdersAsync("open")); // by its date
+        var summary = await world.OrderSummaryAsync();
+        Assert.Equal((3, 1, 2), (summary.Open, summary.DeliveryOverdue, summary.AwaitingDelivery));
+        Assert.Equal([partly, plain, done], (await world.OutgoingAsync()).Items.Select(o => o.OrderId));
+        var (finished, waited) = ((await world.Admin.ReservationAsync(done)).Header, (await world.Admin.ReservationAsync(partly)).Header);
+        Assert.Equal((true, false, true), (finished.IsOpen, finished.IsOverdue, finished.OnlyPutBack));
+        Assert.Equal((true, true, false), (waited.IsOpen, waited.IsOverdue, waited.OnlyPutBack));
+
+        // Nor does its urgency put it before an order that somebody waits for.
+        await world.MoveDeliveryAsync(done, OrderTestData.Today.AddDays(1));
+        Assert.Equal([partly, plain, done], await world.OrdersAsync("open"));
+        await world.MoveDeliveryAsync(done, OrderTestData.Today.AddDays(-9));
+
+        // Raised again it is late again; cancelled it is open for its goods alone.
+        await world.QuantitySetAsync(done, product, 3);
+        Assert.Equal([done, partly], await world.OrdersAsync("overdue"));
+        await world.CancelledAsync(partly);
+        Assert.True((await world.Admin.ReservationAsync(partly)).Header.OnlyPutBack);
+    }
+
     [Fact]
     public async Task A_reservation_has_nothing_to_put_back_and_waits_for_delivery_as_before()
     {

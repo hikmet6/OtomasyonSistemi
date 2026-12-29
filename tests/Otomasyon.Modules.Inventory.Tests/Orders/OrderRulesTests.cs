@@ -175,14 +175,6 @@ public sealed class OrderRulesTests
     }
 
     [Fact]
-    public void An_order_is_overdue_the_day_after_its_delivery_date()
-    {
-        Assert.False(OrderRules.IsOverdue(null, Today));
-        Assert.False(OrderRules.IsOverdue(Today, Today));
-        Assert.True(OrderRules.IsOverdue(Today.AddDays(-1), Today));
-    }
-
-    [Fact]
     public void The_stored_numbers_never_change()
     {
         Assert.Equal((1, 2), ((int)CustomerOrderType.Reservation, (int)CustomerOrderType.Order));

@@ -120,6 +120,40 @@ public sealed class PutBackListTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal([(3m, "A-02", "A-02", null), (2m, "A-01", "A-01", null)], Assert.Single(await ListAsync(world)).Rows.Select(Of));
     }
 
+    /// <summary>Goods put on another shelf and picked again from there came from that one: what went back before a pick says nothing of it.</summary>
+    [Fact]
+    public async Task Goods_picked_again_from_the_shelf_they_were_put_on_name_that_shelf()
+    {
+        var world = await WorldAsync();
+        var (product, order, _) = await world.PickedOrderAsync(5, 5);
+        await world.Admin.ActedAsync(order, "return", new ReturnOrderRequest(Key, [new ReturnLine(product, 5, world.Bin("A-02").Id)]));
+        var list = await world.Admin.PickListOpenedAsync(order);
+        await world.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, world.Bin("A-02").Id, 5));
+
+        await world.CancelledAsync(order);
+
+        Assert.Equal([(5m, "A-02", "A-02", null)], Assert.Single(await ListAsync(world)).Rows.Select(Of));
+        Assert.Equal("A-02", (await world.Admin.ReservationAsync(order)).Lines.Single().SuggestedReturnBinCode);
+    }
+
+    /// <summary>A form that names no shelf goes where the page suggests the first row of the product goes, also when the last shelf has its goods back.</summary>
+    [Fact]
+    public async Task A_form_without_a_shelf_and_the_rows_suggest_the_same_one()
+    {
+        var world = await WorldAsync();
+        var (product, order) = await FromTwoShelvesAsync(world);
+        await world.Admin.ActedAsync(order, "return", new ReturnOrderRequest(Key, [new ReturnLine(product, 3, world.Bin("A-02").Id)]));
+
+        var detail = await world.Admin.ReservationAsync(order);
+        Assert.Equal([(2m, "A-01", "A-01", null)], detail.Held.Select(Of));
+        Assert.Equal("A-01", detail.Lines.Single(l => l.ProductId == product).SuggestedReturnBinCode);
+
+        var form = new ReturnOrderRequest(Key);
+        await world.Admin.ActedAsync(order, "return", form);
+        Assert.Equal(2m, await world.QuantityAsync(product, "A-01"));
+        Assert.True((await world.Admin.ActedAsync(order, "return", form)).Operation!.AlreadyPosted);
+    }
+
     /// <summary>A pick that was undone put its goods on their shelf already: what is left came from the other one.</summary>
     [Fact]
     public async Task An_undone_pick_names_no_shelf()

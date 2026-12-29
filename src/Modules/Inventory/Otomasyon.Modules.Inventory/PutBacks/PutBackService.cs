@@ -60,6 +60,10 @@ internal sealed class PutBackService(
         return (new PutBackList([.. documents.Where(d => d.Rows.Count > 0).OrderBy(d => d.BranchCode, StringComparer.Ordinal).ThenBy(d => d.Code, StringComparer.Ordinal)]), null);
     }
 
+    /// <summary>
+    /// How many documents the list has. It would leave out one whose products the catalog no longer finds; that is not looked up here,
+    /// for the count is asked often and products are never deleted.
+    /// </summary>
     public async Task<(PutBackSummary? Value, OperationProblem? Problem)> SummaryAsync(Guid? branchId, CancellationToken cancellationToken)
     {
         var (found, problem) = await FindAsync(branchId, cancellationToken);

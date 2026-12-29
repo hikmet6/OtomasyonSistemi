@@ -80,11 +80,12 @@ internal sealed partial class CustomerOrderService
         var arrived = wanted == "arrived"
             ? (await OrderWaiting.ReadAsync(db, query, arrivedOnly: true, cancellationToken)).Select(w => w.OrderId).Distinct().ToList()
             : [];
+        var standing = await OrderStanding.ReadAsync(db, query, today, cancellationToken);
         query = wanted switch
         {
             "open" => query.Where(r => r.ClosedAt == null),
             "expired" => query.Where(r => r.ClosedAt == null && r.ExpiresAt < today),
-            "overdue" => query.Where(r => r.Type == CustomerOrderType.Order && r.ClosedAt == null && r.CancelledAt == null && r.DeliveryDate < today),
+            "overdue" => query.Where(r => standing.Overdue.Contains(r.Id)),
             "arrived" => query.Where(r => arrived.Contains(r.Id)),
             "topick" => ToPick(query.Where(r => r.ClosedAt == null)),
             "closed" => query.Where(r => r.ClosedAt != null),
@@ -92,10 +93,10 @@ internal sealed partial class CustomerOrderService
         };
 
         var total = await query.CountAsync(cancellationToken);
-        // Nobody waits for a cancelled order that is only open until its goods are back on a shelf (T2-09).
+        // Nobody waits for an order that is only open until its goods are back on a shelf (T2-09).
         var page = await query
-            .OrderBy(r => r.ClosedAt == null && r.CancelledAt == null && (r.ExpiresAt < today || r.DeliveryDate < today) ? 0 : 1)
-            .ThenBy(r => r.ClosedAt == null && r.CancelledAt == null && r.Priority == OrderPriority.Urgent ? 0 : 1)
+            .OrderBy(r => (r.ClosedAt == null && r.ExpiresAt < today) || standing.Overdue.Contains(r.Id) ? 0 : 1)
+            .ThenBy(r => r.ClosedAt == null && r.CancelledAt == null && r.Priority == OrderPriority.Urgent && !standing.Finished.Contains(r.Id) ? 0 : 1)
             .ThenBy(r => r.ExpiresAt ?? r.DeliveryDate ?? DateOnly.MaxValue)
             .ThenBy(r => r.Code)
             .Skip(skip ?? 0)
@@ -108,7 +109,7 @@ internal sealed partial class CustomerOrderService
             page = [.. ids.Select(id => repaired[id])];
         }
 
-        var items = await HeadersAsync(page, today, cancellationToken);
+        var items = await HeadersAsync(page, today, standing, cancellationToken);
         return (new OrderList(total, items), null);
     }
 
@@ -154,12 +155,13 @@ internal sealed partial class CustomerOrderService
             {
                 Open = g.Count(),
                 Expired = g.Count(r => r.Type == CustomerOrderType.Reservation && r.ExpiresAt < today),
-                Overdue = g.Count(r => r.Type == CustomerOrderType.Order && r.CancelledAt == null && r.DeliveryDate < today),
             })
             .SingleOrDefaultAsync(cancellationToken);
         var arrived = counts is null ? [] : await OrderWaiting.ReadAsync(db, open, arrivedOnly: true, cancellationToken);
         return (new OrderSummary(
-            counts?.Open ?? 0, counts?.Expired ?? 0, counts?.Overdue ?? 0, arrived.Select(w => w.OrderId).Distinct().Count(),
+            counts?.Open ?? 0, counts?.Expired ?? 0,
+            counts is null ? 0 : (await OrderStanding.ReadAsync(db, open, today, cancellationToken)).Overdue.Count,
+            arrived.Select(w => w.OrderId).Distinct().Count(),
             counts is null ? 0 : await ToPick(open).CountAsync(cancellationToken),
             counts is null ? 0 : await AwaitingDeliveryAsync(open, cancellationToken)), null);
     }
@@ -186,12 +188,16 @@ internal sealed partial class CustomerOrderService
     /// <summary>The detail of a document whose state was repaired, read from the ledger, the balances and its own tables.</summary>
     private async Task<OrderDetail> ReadDetailAsync(CustomerOrder order, CancellationToken cancellationToken)
     {
-        var header = (await HeadersAsync([order], IstanbulDate.Today(clock), cancellationToken))[0];
+        var today = IstanbulDate.Today(clock);
+        var standing = await OrderStanding.ReadAsync(db, db.CustomerOrders.AsNoTracking().Where(o => o.Id == order.Id), today, cancellationToken);
+        var header = (await HeadersAsync([order], today, standing, cancellationToken))[0];
         var goods = await OrderGoods.ReadAsync(db, order.Id, cancellationToken);
         var rows = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id).ToDictionaryAsync(l => l.ProductId, cancellationToken);
         var events = await db.OrderEvents.AsNoTracking().Where(e => e.OrderId == order.Id)
             .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id).ToListAsync(cancellationToken);
-        var (shelves, incoming) = await HeldShelves.LastAsync(db, order.Id, order.BranchId, cancellationToken);
+        // What was taken last is named first, so the first row of a product tells where a return that names no shelf goes.
+        var held = await HeldShelves.OfDocumentAsync(db, catalog, order.Id, order.BranchId, cancellationToken);
+        var shelves = held.GroupBy(h => h.ProductId).ToDictionary(g => g.Key, g => g.First());
 
         // A product taken off an order before anything of it moved is no longer on it; the history still names it.
         var isOrder = order.Type == CustomerOrderType.Order;
@@ -215,7 +221,7 @@ internal sealed partial class CustomerOrderService
                 var product = products[productId];
                 var there = goods.GetValueOrDefault(productId);
                 var row = rows.GetValueOrDefault(productId);
-                var suggested = shelves.GetValueOrDefault(productId) ?? incoming;
+                var suggested = shelves.GetValueOrDefault(productId);
                 var baseUnit = unitNames.GetValueOrDefault(product.BaseUnitId) ?? string.Empty;
                 var line = new OrderLine(
                     productId,
@@ -227,8 +233,8 @@ internal sealed partial class CustomerOrderService
                     there.Delivered,
                     there.Returned,
                     there.Held,
-                    suggested?.Id,
-                    suggested?.Code)
+                    suggested?.SuggestedBinId,
+                    suggested?.SuggestedBinCode)
                 {
                     InOutgoing = there.InOutgoing,
                 };
@@ -274,12 +280,12 @@ internal sealed partial class CustomerOrderService
             DeliveryNotes = await notes.OfOrderAsync(order.Id, cancellationToken),
             OpenPickList = isOrder ? await pickLists.OpenForScreenAsync(order.Document, cancellationToken) : null,
             Fetches = isOrder ? await FetchesAsync(order.Id, cancellationToken) : [],
-            Held = await HeldShelves.OfDocumentAsync(db, catalog, order.Id, order.BranchId, cancellationToken),
+            Held = held,
         };
     }
 
     /// <summary>The list rows of these documents (their state repaired already); a fixed number of queries for any count.</summary>
-    private async Task<List<OrderListItem>> HeadersAsync(IReadOnlyList<CustomerOrder> orders, DateOnly today, CancellationToken cancellationToken)
+    private async Task<List<OrderListItem>> HeadersAsync(IReadOnlyList<CustomerOrder> orders, DateOnly today, OrderStanding standing, CancellationToken cancellationToken)
     {
         if (orders.Count == 0)
         {
@@ -337,7 +343,8 @@ internal sealed partial class CustomerOrderService
             {
                 Priority = r.Priority,
                 DeliveryDate = r.DeliveryDate,
-                IsOverdue = isOpen && r.CancelledAt is null && r.Type == CustomerOrderType.Order && OrderRules.IsOverdue(r.DeliveryDate, today),
+                IsOverdue = standing.Overdue.Contains(r.Id),
+                OnlyPutBack = standing.OnlyPutBack(r),
                 WaitingCount = waiting[r.Id].Count(),
                 ArrivedCount = waiting[r.Id].Count(w => w.HasArrived),
                 IsFetching = isOpen && r.CancelledAt is null && fetching.Contains(r.Id),

@@ -16,7 +16,7 @@ internal sealed partial class CustomerOrderService
 
     public const string NothingHeldMessage = "Bu siparişin Ayrılanlar'da ya da Gidecekler'de malı yok.";
 
-    public const string PutBackChangedMessage = "Sipariş değişti; listeyi yenileyin.";
+    public const string PutBackChangedMessage = "Sipariş değişti; liste yenilendi, miktara yeniden bakın.";
 
     public const string NothingToDeliverMessage = "Bu siparişte teslim edilecek mal yok; hazırdaki mal rafa geri alınacak.";
 

@@ -233,6 +233,12 @@ public sealed record OrderListItem(
     /// <summary>An open order past its delivery date ("Teslim tarihi geçti").</summary>
     public bool IsOverdue { get; init; }
 
+    /// <summary>
+    /// The order is open for its goods alone, which go back to a shelf (T2-09): it is cancelled, or all that is wanted of it is delivered.
+    /// Nobody waits for it, so it is neither late nor urgent.
+    /// </summary>
+    public bool OnlyPutBack { get; init; }
+
     /// <summary>How many products of an open order wait for goods.</summary>
     public int WaitingCount { get; init; }
 
@@ -258,8 +264,8 @@ public sealed record OrderList(int Total, IReadOnlyList<OrderListItem> Items);
 /// <summary>
 /// A product of a customer order, in base units: what was reserved, delivered and taken back, read from the ledger, and
 /// what is left (<see cref="Remaining"/>, the balance in Ayrılanlar and Gidecekler). An order (T2-03) also has what it wants
-/// (<see cref="Quantity"/>), what is allocated to it on the shelves and what waits. The suggested shelf is where the goods
-/// were last taken from.
+/// (<see cref="Quantity"/>), what is allocated to it on the shelves and what waits. The suggested shelf is where
+/// a return that names none goes: that of the first of its goods that are still there (<see cref="OrderDetail.Held"/>); null when nothing is.
 /// </summary>
 public sealed record OrderLine(
     Guid ProductId,

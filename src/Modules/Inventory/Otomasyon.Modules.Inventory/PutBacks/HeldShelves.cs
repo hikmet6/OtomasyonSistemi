@@ -16,6 +16,9 @@ internal sealed record PutBackPlace(Guid Id, string Code, bool IsActive, bool In
 /// <summary>A part of goods and the place it was taken from last; <see cref="BinId"/> null: from none at this location.</summary>
 internal readonly record struct TakenPart(Guid? BinId, DateTimeOffset At, decimal Quantity);
 
+/// <summary>Goods taken from a shelf or Gelenler into the areas of a document, or put back from them (<paramref name="IsReturn"/>).</summary>
+internal readonly record struct ShelfMove(Guid BinId, DateTimeOffset At, decimal Quantity, bool IsReturn);
+
 /// <summary>Goods of one batch and condition in the areas of a document, with the place they came from and where to put them back.</summary>
 internal sealed record HeldRow(
     Guid DocumentId, Guid ProductId, Guid BatchId, DateOnly ReceiptDate, Guid ConditionId, string ConditionName, TakenPart Taken, PutBackPlace? Previous)
@@ -67,8 +70,9 @@ internal static class HeldShelves
             var byGoods = moves.ToLookup(m => (m.DocumentId, m.ProductId, m.BatchId, m.ConditionId));
             foreach (var (key, quantity) in held.Select(h => (h.Key, h.Quantity)))
             {
-                var own = byGoods[(key.DocumentId, key.ProductId, key.BatchId, key.ConditionId)].ToLookup(m => m.Kind == MovementKind.Unreserve);
-                rows.AddRange(Split(quantity, [.. own[false].Select(m => new TakenPart(m.BinId, m.At, m.Quantity))], own[true].Select(m => (m.BinId, m.Quantity)))
+                var own = byGoods[(key.DocumentId, key.ProductId, key.BatchId, key.ConditionId)]
+                    .Select(m => new ShelfMove(m.BinId, m.At, m.Quantity, m.Kind == MovementKind.Unreserve));
+                rows.AddRange(Split(quantity, own)
                     .Select(part => new HeldRow(
                         key.DocumentId, key.ProductId, key.BatchId, key.ReceiptDate, key.ConditionId, key.Name, part,
                         part.BinId is { } bin ? places.GetValueOrDefault(bin) : null)));
@@ -119,49 +123,45 @@ internal static class HeldShelves
     }
 
     /// <summary>
-    /// For a return that names neither shelf nor goods: where each product was last taken from for the document (T2-04, K12), Gelenler when
-    /// that shelf takes no goods; a product that is not in the answer goes to <c>Incoming</c>. What went back since does not change it, so
-    /// the same form sent again finds the same shelf.
+    /// Which part of the goods came from which place, what was taken last first. The <paramref name="moves"/> are walked as they happened: a
+    /// return takes only off what was picked before it, first off the place it went to, the rest off the last ones, for whoever works down
+    /// the list put those away first. Of what is left then the last <paramref name="held"/> are still here, the others were delivered; goods
+    /// beyond it came from another location.
     /// </summary>
-    public static async Task<(IReadOnlyDictionary<Guid, PutBackPlace> Shelves, PutBackPlace? Incoming)> LastAsync(
-        InventoryDbContext db, Guid documentId, Guid branchId, CancellationToken cancellationToken)
+    internal static IReadOnlyList<TakenPart> Split(decimal held, IEnumerable<ShelfMove> moves)
     {
-        var last = (await MovedAsync(db, [documentId], cancellationToken)).Where(m => m.Kind != MovementKind.Unreserve)
-            .GroupBy(m => m.ProductId).ToDictionary(g => g.Key, g => g.First().BinId);
-        var places = await PlacesAsync(db, [.. last.Values.Distinct()], cancellationToken);
-        return (
-            last.Where(l => places[l.Value].Reason is null).ToDictionary(l => l.Key, l => places[l.Value]),
-            (await IncomingAsync(db, [branchId], cancellationToken)).GetValueOrDefault(branchId));
-    }
-
-    /// <summary>
-    /// Which part of the goods came from which place: filled from the one goods were taken from last (<paramref name="taken"/> is sorted so).
-    /// What went back to such a place is off it already, and what went elsewhere is off the last ones: whoever works down the list put those
-    /// away first. What is left came from another location.
-    /// </summary>
-    internal static IReadOnlyList<TakenPart> Split(decimal held, IReadOnlyList<TakenPart> taken, IEnumerable<(Guid BinId, decimal Quantity)> returned)
-    {
-        var places = taken.GroupBy(t => t.BinId).Select(g => g.First() with { Quantity = g.Sum(t => t.Quantity) }).ToList();
-        var elsewhere = 0m;
-        foreach (var back in returned.GroupBy(r => r.BinId, r => r.Quantity))
+        // Taken last at the end.
+        var places = new List<TakenPart>();
+        foreach (var move in moves)
         {
-            var place = places.FindIndex(p => p.BinId == back.Key);
-            elsewhere += place < 0 ? back.Sum() : TakeOff(place, back.Sum());
-        }
+            var same = places.FindIndex(p => p.BinId == move.BinId);
+            if (!move.IsReturn)
+            {
+                var there = same < 0 ? 0m : places[same].Quantity;
+                if (same >= 0)
+                {
+                    places.RemoveAt(same);
+                }
 
-        for (var i = 0; i < places.Count; i++)
-        {
-            elsewhere = TakeOff(i, elsewhere);
+                places.Add(new TakenPart(move.BinId, move.At, there + move.Quantity));
+                continue;
+            }
+
+            var back = same < 0 ? move.Quantity : TakeOff(same, move.Quantity);
+            for (var i = places.Count - 1; i >= 0; i--)
+            {
+                back = TakeOff(i, back);
+            }
         }
 
         var parts = new List<TakenPart>();
-        foreach (var place in places)
+        for (var i = places.Count - 1; i >= 0; i--)
         {
-            var part = Math.Min(place.Quantity, held);
+            var part = Math.Min(places[i].Quantity, held);
             held -= part;
             if (part > 0)
             {
-                parts.Add(place with { Quantity = part });
+                parts.Add(places[i] with { Quantity = part });
             }
         }
 
@@ -176,7 +176,7 @@ internal static class HeldShelves
         }
     }
 
-    /// <summary>What was taken from shelves and Gelenler into the areas of the documents and what went back, the last first.</summary>
+    /// <summary>What was taken from shelves and Gelenler into the areas of the documents and what went back, as it happened.</summary>
     private static async Task<List<Moved>> MovedAsync(InventoryDbContext db, List<Guid> documentIds, CancellationToken cancellationToken)
     {
         var reversals = db.StockMovements;
@@ -196,7 +196,7 @@ internal static class HeldShelves
                 && documentIds.Contains(m.DocumentId) && m.Kind == MovementKind.Unreserve && l.ToBinId != null && !reversals.Any(r => r.ReversesMovementId == m.Id)
             select new Moved(m.DocumentId, m.Kind, m.CreatedAt, l.LineNo, l.ProductId, l.BatchId, l.FromConditionId, l.ToBinId!.Value, l.Quantity))
             .ToListAsync(cancellationToken);
-        return [.. taken.Concat(returned).OrderByDescending(m => m.At).ThenByDescending(m => m.LineNo)];
+        return [.. taken.Concat(returned).OrderBy(m => m.At).ThenBy(m => m.LineNo)];
     }
 
     /// <summary>

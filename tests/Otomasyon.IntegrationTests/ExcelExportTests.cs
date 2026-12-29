@@ -137,6 +137,7 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
     public async Task A_filter_the_screen_refuses_refuses_the_export_instead_of_an_empty_or_whole_file()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
+        await StockWorld.CreateAsync(factory, true, "A01"); // the shelves are read by location: without one no filter of theirs is
 
         foreach (var (url, field) in new[]
         {

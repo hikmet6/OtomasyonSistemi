@@ -70,9 +70,6 @@ internal static class OrderRules
         : day > today.AddDays(OrderLimits.MaxDeliveryDays) ? FarDeliveryMessage
         : null;
 
-    /// <summary>An order is overdue from the day after its delivery date.</summary>
-    public static bool IsOverdue(DateOnly? delivery, DateOnly today) => delivery < today;
-
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"MS-{number:D6}");
 }
 

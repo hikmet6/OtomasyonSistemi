@@ -11,7 +11,7 @@ internal sealed partial class CustomerOrderService
 {
     /// <summary>
     /// The documents with goods in Gidecekler at the locations the caller may see, the urgent first, then by delivery date
-    /// and code, the cancelled ones, whose goods go back to a shelf (T2-09), last; with <paramref name="includeReserved"/> also those with goods in Ayrılanlar only. Read from the balances.
+    /// and code, those whose goods only go back to a shelf (T2-09: cancelled, or all that is wanted delivered) last; with <paramref name="includeReserved"/> also those with goods in Ayrılanlar only. Read from the balances.
     /// </summary>
     public async Task<(OutgoingOrderPage? Value, OperationProblem? Problem)> OutgoingAsync(
         Guid? branchId, Guid? partyId, bool includeReserved, string? q, int? skip, int? take, CancellationToken cancellationToken)
@@ -50,8 +50,9 @@ internal sealed partial class CustomerOrderService
         }
 
         var total = await query.CountAsync(cancellationToken);
+        var finished = await OrderStanding.FinishedAsync(db, query, cancellationToken);
         var page = await query
-            .OrderBy(o => o.CancelledAt == null ? 0 : 1)
+            .OrderBy(o => o.CancelledAt == null && !finished.Contains(o.Id) ? 0 : 1)
             .ThenBy(o => o.Priority == OrderPriority.Urgent ? 0 : 1)
             .ThenBy(o => o.DeliveryDate ?? DateOnly.MaxValue)
             .ThenBy(o => o.Code)

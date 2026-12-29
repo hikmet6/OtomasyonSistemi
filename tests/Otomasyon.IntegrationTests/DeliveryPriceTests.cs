@@ -47,7 +47,7 @@ public sealed class DeliveryPriceTests(OtomasyonApiFactory factory) : IClassFixt
 
         var line = await WrittenAsync(world, result.Operation!.MovementId);
         Assert.Equal(((decimal?)137.25m, "TRY", (Guid?)null), (line.UnitPrice, line.PriceCurrency, line.EnteredUnitId));
-        Assert.DoesNotContain("137", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("137.25", text, StringComparison.Ordinal); // with its point: a time may well have a 137 in it
     }
 
     [Fact]
