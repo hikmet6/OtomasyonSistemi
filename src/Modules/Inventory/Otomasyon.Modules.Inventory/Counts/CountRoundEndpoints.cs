@@ -35,5 +35,5 @@ internal static class CountRoundEndpoints
 
     // No body is the default request, as with the counts: a bare POST gets the Turkish answers, not the framework's 400.
     private static async Task<IResult> CloseAsync(Guid id, CloseCountRoundRequest? request, CountRoundService rounds, CancellationToken cancellationToken) =>
-        (await rounds.CloseAsync(id, request?.ConfirmUncounted ?? false, cancellationToken)).ToHttp();
+        (await rounds.CloseAsync(id, request?.ConfirmUncounted, cancellationToken)).ToHttp();
 }

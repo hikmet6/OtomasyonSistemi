@@ -24,10 +24,11 @@ internal static class CountRoundTestData
     public static async Task<CountRoundPage> RoundsAsync(this HttpClient client, string query = "") =>
         (await client.GetFromJsonAsync<CountRoundPage>("/api/count-rounds" + query, Ct))!;
 
-    public static Task<HttpResponseMessage> CloseRoundAsync(this HttpClient client, Guid id, bool confirmUncounted = false) =>
+    public static Task<HttpResponseMessage> CloseRoundAsync(this HttpClient client, Guid id, int? confirmUncounted = null) =>
         client.PostAsJsonAsync($"/api/count-rounds/{id}/close", new CloseCountRoundRequest(confirmUncounted), Ct);
 
-    public static async Task<CountRoundDetail> RoundClosedAsync(this StockWorld world, Guid id, bool confirmUncounted = true)
+    /// <summary>Ends it, whatever was not counted.</summary>
+    public static async Task<CountRoundDetail> RoundClosedAsync(this StockWorld world, Guid id, int? confirmUncounted = int.MaxValue)
     {
         using var response = await world.Admin.CloseRoundAsync(id, confirmUncounted);
         return await CountTestData.ReadAsync<CountRoundDetail>(response);

@@ -20,7 +20,7 @@ public sealed class CountRoundClientTests(OtomasyonApiFactory factory) : IClassF
         var first = (await client.StartAsync(new(StockOperationTestData.NewKey(), world.Branch.Id, "yıl sonu"))).Value!;
         Assert.Equal(("yıl sonu", 3), (first.Header.Note, first.Places.Count));
         Assert.Equal(CountRoundTexts.Uncounted(3), (await client.CloseAsync(first.Header.Id, new())).ErrorText);
-        Assert.False((await client.CloseAsync(first.Header.Id, new(ConfirmUncounted: true))).Value!.Header.IsOpen);
+        Assert.False((await client.CloseAsync(first.Header.Id, new(ConfirmUncounted: 3))).Value!.Header.IsOpen);
         var second = (await client.StartAsync(new(StockOperationTestData.NewKey(), world.Branch.Id))).Value!;
 
         Assert.Equal(second.Header.Code, (await client.GetAsync(second.Header.Id)).Value!.Header.Code);

@@ -34,8 +34,11 @@ public enum CountRoundPlaceState
 /// </summary>
 public sealed record StartCountRoundRequest(string? IdempotencyKey, Guid BranchId, string? Note = null);
 
-/// <summary>Ends a full count; places nobody counted need <see cref="ConfirmUncounted"/>. Their stock stays as it is.</summary>
-public sealed record CloseCountRoundRequest(bool ConfirmUncounted = false);
+/// <summary>
+/// Ends a full count. <see cref="ConfirmUncounted"/> is how many places the user was told nobody counted, null when not asked yet: with
+/// more of them by then it asks again. Their stock stays as it is.
+/// </summary>
+public sealed record CloseCountRoundRequest(int? ConfirmUncounted = null);
 
 /// <summary>
 /// A full count (<c>TS-000001</c>) in a list: <see cref="FinishedCount"/> of its <see cref="PlaceCount"/> places were counted since

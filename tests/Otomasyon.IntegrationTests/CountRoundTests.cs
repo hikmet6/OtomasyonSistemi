@@ -154,6 +154,58 @@ public sealed class CountRoundTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal(CountRoundPlaceState.Counting, (await world.Admin.RoundAsync(round)).StateOf("AA04"));
     }
 
+    /// <summary>A count finished and cancelled counted nothing, and a shelf counted twice is the later count's, then and when it is over.</summary>
+    [Fact]
+    public async Task A_finished_count_that_was_cancelled_counts_for_nothing_and_of_two_the_later_one_does()
+    {
+        var world = await WorldAsync("ZZ10", "ZZ2");
+        var product = await world.GreaseAsync();
+        var round = (await world.RoundStartedAsync()).Header.Id;
+        var given = await world.Admin.FinishedAsync(world.Bin("ZZ10").Id, Pile(product.Id, 1));
+        using (var cancelled = await world.Admin.CancelCountAsync(given.Header.Id))
+        {
+            Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        }
+
+        await world.Admin.FinishedAsync(world.Bin("ZZ2").Id);
+        var later = await world.Admin.FinishedAsync(world.Bin("ZZ2").Id);
+
+        // The natural order of the shelves in both, though an ended one has only their codes.
+        foreach (var shown in new[] { await world.Admin.RoundAsync(round), await world.RoundClosedAsync(round) })
+        {
+            Assert.Equal(["ZZ2", "ZZ10", "GELENLER", "HASARLI"], shown.Places.Select(p => p.BinCode));
+            Assert.Equal((CountRoundPlaceState.Counted, later.Header.Id), (shown.StateOf("ZZ2"), shown.Place("ZZ2").CountId));
+            Assert.Equal((CountRoundPlaceState.NotCounted, null), (shown.StateOf("ZZ10"), shown.Place("ZZ10").CountId));
+            Assert.Equal((1, 4), Progress(shown));
+        }
+    }
+
+    /// <summary>A passive shelf is in it for a count of now alone: not for one finished before, whenever approved, nor for a cancelled one.</summary>
+    [Fact]
+    public async Task A_passive_shelf_counted_before_or_in_vain_does_not_come_back()
+    {
+        var world = await WorldAsync("AA01", "AA02", "AA03", "AA04");
+        var product = await world.GreaseAsync();
+        await world.ReceiveAsync(product.Id, "AA02", 1);
+        await world.Admin.FinishedAsync(world.Bin("AA01").Id);
+        var old = await world.Admin.FinishedAsync(world.Bin("AA02").Id);
+        var round = (await world.RoundStartedAsync()).Header.Id;
+        await world.Admin.ApprovedAsItStandsAsync(old.Header.Id);
+        var given = await world.Admin.FinishedAsync(world.Bin("AA03").Id, Pile(product.Id, 1));
+        using (var cancelled = await world.Admin.CancelCountAsync(given.Header.Id))
+        {
+            Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        }
+
+        foreach (var code in new[] { "AA01", "AA02", "AA03" })
+        {
+            using var passive = await InventoryTestData.PutBinAsync(world.Admin, world.Bin(code).Id, code, null, isActive: false);
+            Assert.Equal(HttpStatusCode.OK, passive.StatusCode);
+        }
+
+        Assert.Equal(["AA04", "GELENLER", "HASARLI"], (await world.Admin.RoundAsync(round)).Places.Select(p => p.BinCode));
+    }
+
     [Fact]
     public async Task Gelenler_and_Hasarli_are_places_like_the_shelves()
     {
@@ -223,8 +275,35 @@ public sealed class CountRoundTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal((5, 1), await world.InventoryAsync(async db => (
             await db.CountRoundShelves.CountAsync(s => s.RoundId == round, Ct), await db.CountRoundShelves.CountAsync(s => s.RoundId == round && s.CountId != null, Ct))));
         // Ended again, it is answered as it is.
-        var again = await world.RoundClosedAsync(round, confirmUncounted: false);
+        var again = await world.RoundClosedAsync(round, confirmUncounted: null);
         Assert.Equal((ended.Header.ClosedAt, 5), (again.Header.ClosedAt, again.Places.Count));
+    }
+
+    /// <summary>
+    /// Review of 10b, M1: what was confirmed is the number the user was shown. More places than that by the time it ends were never
+    /// asked about.
+    /// </summary>
+    [Fact]
+    public async Task More_places_not_counted_than_the_user_was_shown_are_asked_about_again()
+    {
+        var world = await WorldAsync("AA01", "AA02");
+        var round = (await world.RoundStartedAsync()).Header.Id;
+        await InventoryTestData.CreateBinAsync(world.Admin, world.Branch.Id, "AA03");
+        await InventoryTestData.CreateBinAsync(world.Admin, world.Branch.Id, "AA04");
+
+        foreach (var shown in new int?[] { null, 0, 4, 5 })
+        {
+            using var asked = await world.Admin.CloseRoundAsync(round, shown);
+            Assert.Equal(("confirmUncounted", CountRoundTexts.Uncounted(6)), await StockOperationTestData.FieldErrorAsync(asked));
+        }
+
+        Assert.True((await world.Admin.RoundAsync(round)).Header.IsOpen);
+        // Fewer than shown is what the user agreed to, and less.
+        await world.Admin.FinishedAsync(world.Bin("AA01").Id);
+        Assert.Equal((1, 6), Progress(await world.RoundClosedAsync(round, 6)));
+
+        var second = (await world.RoundStartedAsync()).Header.Id;
+        Assert.Equal((0, 6), Progress(await world.RoundClosedAsync(second, 6)));
     }
 
     /// <summary>F-5: a waiting one keeps the shelf locked, and one that is being counted would be left out.</summary>
@@ -241,7 +320,7 @@ public sealed class CountRoundTests(OtomasyonApiFactory factory) : IClassFixture
         await other.Admin.StartedAsync(other.Bin("AA01").Id);
         async Task RefusedWithAsync(int open)
         {
-            using var response = await world.Admin.CloseRoundAsync(round, confirmUncounted: true);
+            using var response = await world.Admin.CloseRoundAsync(round, confirmUncounted: 9);
             Assert.Equal((HttpStatusCode.Conflict, $"{open} sayım açık ya da onay bekliyor."), await RefusedAsync(response));
         }
 
@@ -339,6 +418,17 @@ public sealed class CountRoundTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal(1, await world.CountAsync(insert));
     }
 
+    /// <summary>A count begun under the same key is another thing: the ids are made from the key and the kind of form.</summary>
+    [Fact]
+    public async Task A_count_under_the_same_key_has_another_id()
+    {
+        var world = await WorldAsync("AA01");
+        var key = Key;
+        using var made = await world.Admin.StartRoundAsync(world.Branch.Id, key);
+
+        Assert.NotEqual((await ReadAsync<CountRoundDetail>(made)).Header.Id, (await world.Admin.StartedAsync(world.Bin("AA01").Id, key)).Header.Id);
+    }
+
     [Fact]
     public async Task The_same_form_sent_again_is_answered_with_the_one_it_began()
     {
@@ -387,7 +477,7 @@ public sealed class CountRoundTests(OtomasyonApiFactory factory) : IClassFixture
         {
             var round = (await world.RoundStartedAsync()).Header.Id;
 
-            var answers = await Task.WhenAll(world.Admin.CloseRoundAsync(round, true), world.Admin.CloseRoundAsync(round, true));
+            var answers = await Task.WhenAll(world.Admin.CloseRoundAsync(round, 9), world.Admin.CloseRoundAsync(round, 9));
 
             Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK], answers.Select(a => a.StatusCode));
             Assert.Single((await Task.WhenAll(answers.Select(ReadAsync<CountRoundDetail>))).Select(r => r.Header.ClosedAt).Distinct());
@@ -492,7 +582,7 @@ public sealed class CountRoundTests(OtomasyonApiFactory factory) : IClassFixture
         foreach (var client in new[] { counter, onlyLooks, stranger, nobody })
         {
             using var begun = await client.StartRoundAsync(world.Branch.Id);
-            using var ended = await client.CloseRoundAsync(open, confirmUncounted: true);
+            using var ended = await client.CloseRoundAsync(open, confirmUncounted: 9);
             Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (begun.StatusCode, ended.StatusCode));
         }
 
@@ -507,13 +597,13 @@ public sealed class CountRoundTests(OtomasyonApiFactory factory) : IClassFixture
 
         Assert.Empty((await stranger.RoundsAsync()).Items);
         using var none = await world.Admin.GetAsync($"/api/count-rounds/{Guid.NewGuid()}", Ct);
-        using var noneEnded = await world.Admin.CloseRoundAsync(Guid.NewGuid(), true);
+        using var noneEnded = await world.Admin.CloseRoundAsync(Guid.NewGuid(), 9);
         Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (none.StatusCode, noneEnded.StatusCode));
         Assert.True((await world.Admin.RoundAsync(open)).Header.IsOpen);
         // Who may approve there begins and ends one.
         var approver = await free.OperatorAsync(Approver);
         using var mine = await approver.StartRoundAsync(free.Branch.Id);
-        using var over = await approver.CloseRoundAsync((await ReadAsync<CountRoundDetail>(mine)).Header.Id, true);
+        using var over = await approver.CloseRoundAsync((await ReadAsync<CountRoundDetail>(mine)).Header.Id, 9);
         Assert.Equal((HttpStatusCode.Created, HttpStatusCode.OK), (mine.StatusCode, over.StatusCode));
     }
 

@@ -299,34 +299,35 @@
         refused = null;
         var asked = Id;
         await ReadAsync();
-        if (!Left(asked) && error is null && detail is { Header.IsOpen: true } shown)
+        while (!Left(asked) && error is null && detail is { Header.IsOpen: true } shown && await EndAsync(asked, shown))
         {
-            await EndAsync(asked, shown);
+            await ReadAsync();
         }
 
         busy = false;
     }
 
-    private async Task EndAsync(Guid asked, CountRoundDetail shown)
+    /// <summary>Asks and ends it; true when more places are not counted by now than the question named, so it is asked again.</summary>
+    private async Task<bool> EndAsync(Guid asked, CountRoundDetail shown)
     {
         if (shown.Places.Count(p => CountRoundTexts.HasOpenCount(p.State)) is > 0 and var open)
         {
             refused = CountRoundTexts.OpenCounts(open);
-            return;
+            return false;
         }
 
         var uncounted = shown.Places.Count(p => p.State == CountRoundPlaceState.NotCounted);
         if (await Dialogs.ShowMessageBoxAsync(CountRoundScreen.Close, CountRoundScreen.CloseQuestion(uncounted), yesText: CountRoundScreen.Close, cancelText: "Vazgeç") != true
             || Left(asked))
         {
-            return;
+            return false;
         }
 
         // Ending twice is ending once, so a lost answer is simply asked for again.
-        var result = await Rounds.CloseAsync(asked, new CloseCountRoundRequest(uncounted > 0));
+        var result = await Rounds.CloseAsync(asked, new CloseCountRoundRequest(uncounted));
         if (Left(asked))
         {
-            return;
+            return false;
         }
 
         if (result.Value is { } ended)
@@ -334,10 +335,16 @@
             read.Start();
             Show(ended);
         }
+        else if (result.Fields.ContainsKey("confirmUncounted"))
+        {
+            return true;
+        }
         else
         {
             refused = result.ErrorText;
             await ReadAsync(live: true);
         }
+
+        return false;
     }
 }

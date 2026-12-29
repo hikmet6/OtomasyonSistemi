@@ -81,10 +81,10 @@ internal sealed partial class CountRoundService(
     }
 
     /// <summary>
-    /// Ends it (K11): refused while a count of the location is open, asked again when places were not counted. Every place is written
+    /// Ends it (K11): refused while a count of the location is open, asked again when more places were not counted than the user was shown. Every place is written
     /// down with the code it has now and the count that counted it. An ended one is answered as it is.
     /// </summary>
-    public async Task<CountRoundOutcome> CloseAsync(Guid id, bool confirmUncounted, CancellationToken cancellationToken)
+    public async Task<CountRoundOutcome> CloseAsync(Guid id, int? confirmUncounted, CancellationToken cancellationToken)
     {
         var (round, problem) = await VisibleAsync(id, cancellationToken);
         if (problem is not null)
@@ -134,7 +134,7 @@ internal sealed partial class CountRoundService(
         return null;
     }
 
-    private async Task<OperationProblem?> EndAsync(Guid id, bool confirmUncounted, CancellationToken cancellationToken)
+    private async Task<OperationProblem?> EndAsync(Guid id, int? confirmUncounted, CancellationToken cancellationToken)
     {
         var round = await db.CountRounds.FromSql($"SELECT * FROM inventory.CountRounds WITH (UPDLOCK, ROWLOCK) WHERE Id = {id}")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
@@ -149,7 +149,8 @@ internal sealed partial class CountRoundService(
             return Conflict(CountRoundTexts.OpenCounts(open));
         }
 
-        if (!confirmUncounted && places.Count(p => p.State == CountRoundPlaceState.NotCounted) is > 0 and var uncounted)
+        // Confirmed is the number the user was shown: a shelf opened since then was never asked about.
+        if (places.Count(p => p.State == CountRoundPlaceState.NotCounted) is var uncounted && uncounted > (confirmUncounted ?? 0))
         {
             return OperationProblem.Invalid("confirmUncounted", CountRoundTexts.Uncounted(uncounted));
         }

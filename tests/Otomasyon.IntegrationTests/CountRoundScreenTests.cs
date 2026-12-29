@@ -167,7 +167,7 @@ public sealed class CountRoundScreenTests
         office.Answer = true;
         await office.Screen.ClickAsync(CountRoundScreen.Close);
 
-        Assert.True(Assert.Single(office.Closed).ConfirmUncounted);
+        Assert.Equal(2, Assert.Single(office.Closed).ConfirmUncounted);
         var html = await office.HtmlAsync();
         Assert.All(["Bitti", "Sayılmayan yerler (2)", "AA05, Hasarlı", "Tümü (3)", "<b>AA01</b>"], text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.DoesNotContain("Sayılıyor (", html, StringComparison.Ordinal);
@@ -179,6 +179,23 @@ public sealed class CountRoundScreenTests
         Assert.Empty(office.Started);
     }
 
+    /// <summary>Review of 10b, M1: the question names the number it is answered for, so a higher one is asked about.</summary>
+    [Fact]
+    public async Task With_more_places_not_counted_by_then_it_asks_again()
+    {
+        await using var office = new Office(Approver) { Places = [At("AA01", CountRoundPlaceState.Counted), At("AA02")] };
+        await office.OpenAsync();
+        office.Asked = () => office.Places = office.Questions.Count == 1 ? [.. office.Places, At("AA03")] : office.Places;
+
+        await office.Screen.ClickAsync(CountRoundScreen.Close);
+
+        Assert.Equal([CountRoundScreen.CloseQuestion(1), CountRoundScreen.CloseQuestion(2)], office.Questions);
+        Assert.Equal([1, 2], office.Closed.Select(c => c.ConfirmUncounted));
+        var html = await office.HtmlAsync();
+        Assert.Contains("Sayılmayan yerler (2)", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(CountRoundTexts.Uncounted(2), html, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task With_every_place_counted_it_ends_without_naming_any_and_a_refusal_is_shown()
     {
@@ -188,7 +205,7 @@ public sealed class CountRoundScreenTests
         await office.Screen.ClickAsync(CountRoundScreen.Close);
 
         Assert.Equal("Bütün yerler sayıldı. Tam sayım bitirilsin mi?", Assert.Single(office.Questions));
-        Assert.False(Assert.Single(office.Closed).ConfirmUncounted);
+        Assert.Equal(0, Assert.Single(office.Closed).ConfirmUncounted);
         Assert.Contains("1 sayım açık ya da onay bekliyor.", await office.HtmlAsync(), StringComparison.Ordinal);
         Assert.Single(office.Screen.Buttons(CountRoundScreen.Close));
     }
@@ -555,6 +572,9 @@ public sealed class CountRoundScreenTests
 
         public Action? Taken { get; set; }
 
+        /// <summary>What happens on another device while a question is open.</summary>
+        public Action? Asked { get; set; }
+
         public bool CancelledElsewhere { get; set; }
 
         /// <summary>The list of counts and the end of a full count are answered after this.</summary>
@@ -613,6 +633,15 @@ public sealed class CountRoundScreenTests
                 return ApiResult<CountRoundDetail>.Failed([why]);
             }
 
+            if (Places.Count(p => p.State == CountRoundPlaceState.NotCounted) is var left && left > (request.ConfirmUncounted ?? 0))
+            {
+                return ApiResult<CountRoundDetail>.Failed(new ApiResult
+                {
+                    Errors = [CountRoundTexts.Uncounted(left)],
+                    Fields = new Dictionary<string, IReadOnlyList<string>> { ["confirmUncounted"] = [CountRoundTexts.Uncounted(left)] },
+                });
+            }
+
             Open = false;
             return ApiResult<CountRoundDetail>.Success(Detail);
         }
@@ -653,6 +682,7 @@ public sealed class CountRoundScreenTests
             if (name == nameof(IDialogService.ShowMessageBoxAsync))
             {
                 Questions.Add((string)args[1]!);
+                Asked?.Invoke();
                 return Task.FromResult<object>(Answer);
             }
 
