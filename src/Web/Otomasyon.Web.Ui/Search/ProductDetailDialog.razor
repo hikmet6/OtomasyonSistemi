@@ -1,6 +1,8 @@
 @using Otomasyon.Web.Ui.Operations
 @inject ISearchClient Search
 @inject IStockClient Stock
+@inject IInventoryClient Inventory
+@inject LocationPreference Location
 @inject LiveUpdates Live
 @implements IDisposable
 
@@ -48,6 +50,11 @@
                     <MudPaper Outlined="true" Class="pa-2 mb-2">
                         <MudText Typo="Typo.subtitle2">@Lookups.BranchName(level.BranchId)</MudText>
                         <MudText Typo="Typo.body2">Satılabilir <b>@SearchNames.AvailableText(level.Available, level.Allocated, level.Incoming, Card.UnitSymbol)</b></MudText>
+                        @if (mayAsk && level.BranchId != shop && level.Available > 0)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target my-1" StartIcon="@Icons.Material.Filled.Warehouse"
+                                       Href="@OrderScreen.FetchAddress(level.BranchId, Card.Id)">@OrderScreen.Fetch</MudButton>
+                        }
                         @if (level.AvailableByCondition.Count > 0)
                         {
                             <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
@@ -146,6 +153,14 @@
     [Parameter]
     public StockLookups Lookups { get; set; } = StockLookups.Empty;
 
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    /// <summary>The user may ask another location for goods (T2-08, K9): has the right, and works somewhere they can come to.</summary>
+    private bool mayAsk;
+
+    /// <summary>Where the user works, as the stock forms choose it; null when that is still to be chosen.</summary>
+    private Guid? shop;
     private ProductStockDetail? detail;
     private ProductSummary? product;
     private string? stockError;
@@ -160,7 +175,9 @@
         var productTask = Search.GetProductAsync(Card.Id);
         if (StockVisible)
         {
+            var placeTask = PlaceAsync();
             var stock = await Stock.GetProductStockAsync(Card.Id);
+            await placeTask;
             detail = stock.Value;
             stockError = stock.Succeeded ? null : stock.ErrorText;
         }
@@ -168,6 +185,21 @@
         var found = await productTask;
         product = found.Value;
         productError = found.Succeeded ? null : found.ErrorText;
+    }
+
+    private async Task PlaceAsync()
+    {
+        if (!(await AuthState).User.HasPermission(InventoryPermissions.ReservationsCreate))
+        {
+            return;
+        }
+
+        List<Guid> places = [.. ((await Inventory.GetBinBranchesAsync()).Value ?? []).Where(b => b.CanOperate).Select(b => b.BranchId)];
+        if (places.Count > 0)
+        {
+            shop = await Location.InitialAsync(places, allowAll: false) ?? (places is [var only] ? only : null);
+            mayAsk = true;
+        }
     }
 
     /// <summary>The live read: stock and card again; each replaces what is shown when it is in, a failed read keeps it.</summary>

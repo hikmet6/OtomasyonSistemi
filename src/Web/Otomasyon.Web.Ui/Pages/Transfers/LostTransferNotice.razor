@@ -1,8 +1,8 @@
-@* A request that opens a transfer was given up without its answer (T2-06): it may be there, so the page says where to look. *@
+@* A request that opens a transfer, or an order that asks for one (T2-08), was given up without its answer (T2-06): it may be there, so the page says where to look. *@
 <MudAlert Severity="Severity.Warning" Class="mb-2">
     <div class="d-flex flex-wrap align-center" style="gap: 8px">
         <span role="@Role">@Text</span>
-        <MudButton Variant="Variant.Outlined" Class="touch-target" Href="/transferler">@TransferTexts.Title</MudButton>
+        <MudButton Variant="Variant.Outlined" Class="touch-target" Href="@Href">@LinkText</MudButton>
         @if (OnRefresh.HasDelegate)
         {
             <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Refresh" OnClick="OnRefresh">Yenile</MudButton>
@@ -17,6 +17,13 @@
     /// <summary>A screen reader hears the text as it comes, without the buttons; null inside a page's own <c>status</c>.</summary>
     [Parameter]
     public string? Role { get; set; } = "alert";
+
+    /// <summary>The page that shows what may have been opened.</summary>
+    [Parameter]
+    public string Href { get; set; } = "/transferler";
+
+    [Parameter]
+    public string LinkText { get; set; } = TransferTexts.Title;
 
     /// <summary>Reads the goods the page offers again.</summary>
     [Parameter]

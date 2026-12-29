@@ -21,9 +21,17 @@
     }
     @foreach (var other in OperationTexts.OtherLocations(levels, branch.BranchId))
     {
-        <MudText Typo="Typo.caption" Class="d-block">
-            @OperationTexts.StockThere(Session.BranchName(other.BranchId), other.Available, product.BaseUnitName)
-        </MudText>
+        var leads = ForCustomer && mayAsk;
+        <div class="d-flex flex-wrap align-center mt-1" style="gap: 8px">
+            <MudText Typo="Typo.caption">
+                @OperationTexts.StockThere(Session.BranchName(other.BranchId), other.Available, product.BaseUnitName, byTransfer: !leads && mayTransfer && Session.Branches.Any(b => b.BranchId == other.BranchId))
+            </MudText>
+            @if (leads)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Warehouse"
+                           Href="@OrderScreen.FetchAddress(other.BranchId, product.ProductId, Line.BaseQuantity, CustomerId)">@OrderScreen.Fetch</MudButton>
+            }
+        </div>
     }
 }
 
@@ -33,4 +41,23 @@
 
     [Parameter, EditorRequired]
     public OperationSession Session { get; set; } = null!;
+
+    /// <summary>The goods are for a customer (Sat, Ayır), so another location may be asked for them (T2-08, K9).</summary>
+    [Parameter]
+    public bool ForCustomer { get; set; }
+
+    [Parameter]
+    public Guid? CustomerId { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private bool mayAsk;
+    private bool mayTransfer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        (mayAsk, mayTransfer) = (user.HasPermission(InventoryPermissions.ReservationsCreate), user.HasPermission(TransferPermissions.Create));
+    }
 }

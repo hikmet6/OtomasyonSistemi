@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
@@ -19,10 +20,15 @@ internal sealed partial class CustomerOrderService
 
     public const string NoViewAtSourceMessage = "Gönderen lokasyona erişiminiz yok.";
 
+    public const string FetchForOrdersMessage = "Başka lokasyondan yalnız sipariş için mal istenir.";
+
     public const string AlreadyPickedMessage = "Depo topladı; rafa geri almayı depo yapar.";
 
     /// <summary>The reason a transfer given up from the order's side is cancelled with.</summary>
     public const string WithdrawnReason = "Sipariş isteği geri çekti";
+
+    /// <summary>What one product is asked for from another location; <paramref name="Index"/> is the form's line.</summary>
+    private readonly record struct AskedLine(int Index, Guid ProductId, decimal Quantity);
 
     /// <summary>
     /// Asks another location for goods the order waits for, at most what waits (K9): in one transaction the transfer is opened
@@ -52,13 +58,11 @@ internal sealed partial class CustomerOrderService
                 return OperationProblem.Invalid($"lines[{nothing.Index}].quantity", StockQuantityRules.Check(0m)!);
             }
 
-            var products = wanted.Select(w => w.Product.Id).ToList();
+            List<AskedLine> asked = [.. wanted.Select(w => new AskedLine(w.Index, w.Product.Id, w.Quantity))];
             return await WriteAsync(
-                order, form, request.Version!, [], [.. products.Select(p => (request.SourceBranchId, p))], before: null,
+                order, form, request.Version!, [], [.. asked.Select(a => (request.SourceBranchId, a.ProductId))], before: null,
                 async (work, ct) =>
                 {
-                    var stock = await AllocationStore.StockAsync(db, request.SourceBranchId, products, ct);
-                    var allocated = await AllocationStore.ReadAsync(db, request.SourceBranchId, products, ct);
                     foreach (var (index, product, quantity) in wanted)
                     {
                         if (work.Lines.GetValueOrDefault(product.Id) is not { Quantity: > 0 })
@@ -70,37 +74,88 @@ internal sealed partial class CustomerOrderService
                         {
                             return TooMuch(index, $"Sipariş bu üründen {Amount(waiting)} bekliyor; fazlası istenmez.", waiting);
                         }
+                    }
 
-                        if (OrderRules.Free(stock[product.Id], allocated[product.Id]) is var free && quantity > free)
-                        {
-                            return TooMuch(index, $"Gönderen lokasyonda satılabilir {Amount(Math.Max(0m, free))} var.", Math.Max(0m, free));
-                        }
+                    if (await ShortAtAsync(request.SourceBranchId, asked, ct) is { } tooMuch)
+                    {
+                        return tooMuch;
                     }
 
                     // Drawn when nothing can refuse the transfer any more, and once however often the attempt starts over.
-                    code ??= await db.NextTransferCodeAsync(ct);
-                    TransferService.AddBound(db, transferId, work.Order, code, request.SourceBranchId, [.. wanted.Select(w => (w.Product.Id, w.Quantity))]);
-                    foreach (var line in wanted)
-                    {
-                        work.Record(OrderEventKind.Requested, line.Product.Id, quantity: line.Quantity, note: code);
-                    }
-
+                    Ask(work, transferId, code ??= await db.NextTransferCodeAsync(ct), request.SourceBranchId, asked);
                     return null;
                 },
-                after: async ct =>
-                {
-                    foreach (var line in wanted.OrderBy(w => w.Product.Id))
-                    {
-                        await AllocationStore.AddAsync(db, request.SourceBranchId, line.Product.Id, line.Quantity, ct);
-                    }
-                },
+                after: ct => AllocateAtAsync(request.SourceBranchId, asked, ct),
                 cancellationToken);
         }, cancellationToken);
         return Of(outcome, transferId);
-
-        static OperationProblem TooMuch(int index, string message, decimal available) =>
-            new(StatusCodes.Status400BadRequest, message, $"lines[{index}].quantity", available);
     }
+
+    private static OperationProblem TooMuch(int index, string message, decimal available) =>
+        new(StatusCodes.Status400BadRequest, message, $"lines[{index}].quantity", available);
+
+    /// <summary>The first line that asks for more than the sender has free, by what stands under the lock of its rows; null when there is none.</summary>
+    private async Task<OperationProblem?> ShortAtAsync(Guid sourceBranchId, IReadOnlyList<AskedLine> asked, CancellationToken cancellationToken)
+    {
+        List<Guid> products = [.. asked.Select(a => a.ProductId)];
+        var stock = await AllocationStore.StockAsync(db, sourceBranchId, products, cancellationToken);
+        var allocated = await AllocationStore.ReadAsync(db, sourceBranchId, products, cancellationToken);
+        foreach (var (index, productId, quantity) in asked)
+        {
+            if (OrderRules.Free(stock[productId], allocated[productId]) is var free && quantity > free)
+            {
+                return TooMuch(index, $"Gönderen lokasyonda satılabilir {Amount(Math.Max(0m, free))} var.", Math.Max(0m, free));
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Adds the transfer that fetches the lines for the order, and tells its history.</summary>
+    private void Ask(OrderWork work, Guid transferId, string code, Guid sourceBranchId, IReadOnlyList<AskedLine> asked)
+    {
+        TransferService.AddBound(db, transferId, work.Order, code, sourceBranchId, [.. asked.Select(a => (a.ProductId, a.Quantity))]);
+        foreach (var line in asked)
+        {
+            work.Record(OrderEventKind.Requested, line.ProductId, quantity: line.Quantity, note: code);
+        }
+    }
+
+    /// <summary>The totals at the sender take what the new transfer has allocated, in the order the rows are locked in.</summary>
+    private async Task AllocateAtAsync(Guid sourceBranchId, IReadOnlyList<AskedLine> asked, CancellationToken cancellationToken)
+    {
+        foreach (var line in asked.OrderBy(a => a.ProductId))
+        {
+            await AllocationStore.AddAsync(db, sourceBranchId, line.ProductId, line.Quantity, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// The counter's way opens the depot's pick list too (K10), once the order stands. The list holds no goods, so an order is as
+    /// good without it: whatever goes wrong is logged, the depot opens the list by hand, and the same form sent again opens it.
+    /// </summary>
+    private async Task OpenListAsync(Guid transferId, string key)
+    {
+        try
+        {
+            // The order is written: a caller who hangs up now still gets the list opened.
+            if (await pickLists.OpenForFetchAsync(transferId, key, CancellationToken.None) is { } problem)
+            {
+                ListRefused(logger, transferId, problem.Message);
+            }
+        }
+        catch (Exception exception)
+        {
+            db.ChangeTracker.Clear();
+            ListFailed(logger, exception, transferId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No pick list was opened for transfer {TransferId}: {Reason} The order stands; the sender opens the list by hand.")]
+    private static partial void ListRefused(ILogger logger, Guid transferId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The pick list of transfer {TransferId} could not be opened. The order stands; the sender opens the list by hand.")]
+    private static partial void ListFailed(ILogger logger, Exception exception, Guid transferId);
 
     /// <summary>
     /// Gives a request up while nothing of it is picked (K7): the transfer is cancelled, its open pick list closes with it, and

@@ -18,7 +18,7 @@ internal static class CustomerOrderEndpoints
         var view = PermissionPolicy.For(InventoryPermissions.ReservationsView);
         var create = PermissionPolicy.For(InventoryPermissions.ReservationsCreate);
 
-        api.MapPost("/orders", CreateAsync).RequireAuthorization(create).PublishesOrder();
+        api.MapPost("/orders", CreateAsync).RequireAuthorization(create).PublishesOrder().PublishesFetch();
         api.MapPost("/orders/{id:guid}/lines", AddLinesAsync).RequireAuthorization(create).PublishesOrder();
         api.MapPut("/orders/{id:guid}", UpdateAsync).RequireAuthorization(create).PublishesOrder(changesAllocation: false).PublishesCutFetches();
         // Filling an empty price needs Create, changing one needs Price.Change (T2-04, K26): the service asks, line by line.

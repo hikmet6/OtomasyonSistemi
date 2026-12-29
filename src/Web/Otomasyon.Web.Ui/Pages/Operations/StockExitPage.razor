@@ -102,7 +102,7 @@ else
                     <MudItem xs="12" md="6">
                         <ProductPicker Value="line.Product" ValueChanged="form => ProductChosenAsync(line, form)" BranchId="session.Branch?.BranchId"
                                        AutoFocus="index == 0" Error="@OperationTexts.LineError(failure, index, "productId")" />
-                        <ExitStockInfo Line="line" Session="session" />
+                        <ExitStockInfo Line="line" Session="session" ForCustomer="@(tab is ExitTab.Sale or ExitTab.Reserve)" CustomerId="customer?.Id" />
                     </MudItem>
                     <MudItem xs="12" sm="6" md="3">
                         <QuantityField Form="line.Product" Quantity="line.Quantity" QuantityChanged="q => QuantityChangedAsync(line, q)"

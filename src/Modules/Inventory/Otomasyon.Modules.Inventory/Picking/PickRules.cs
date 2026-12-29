@@ -45,9 +45,14 @@ internal static class PickRules
     /// The list id of a form's key: the first 16 bytes of SHA-256("picklist:" + company + ":" + key), so the same form sent
     /// again finds the same list.
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key)
+    public static Guid IdFor(Guid companyId, string key) => Hashed($"picklist:{companyId:D}:{key}");
+
+    /// <summary>The id of the list "Depodan getir" at the counter opens with its order, made from the form's key in the same way (T2-08, K10).</summary>
+    public static Guid FetchIdFor(Guid companyId, string key) => Hashed($"picklist-order:{companyId:D}:{key}");
+
+    private static Guid Hashed(string text)
     {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"picklist:{companyId:D}:{key}"));
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
         return new Guid(hash.AsSpan(0, 16));
     }
 

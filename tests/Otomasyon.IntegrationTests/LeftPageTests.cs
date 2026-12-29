@@ -128,6 +128,16 @@ public sealed class LeftPageTests
 
     [Theory]
     [MemberData(nameof(Answers))]
+    public async Task Goods_asked_for_at_the_counter(bool written)
+    {
+        await using var place = new Place(written) { Holds = nameof(IOrdersClient.CreateAsync), Start = $"depodan-getir?urun={Product}&miktar=3" };
+        await place.ShowAsync<CounterFetchPage>();
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(Magaza));
+        await place.LeftAsync<CounterFetchPage>("Depodan iste");
+    }
+
+    [Theory]
+    [MemberData(nameof(Answers))]
     public async Task A_new_putaway_list(bool written)
     {
         await using var place = new Place(written) { Holds = nameof(IPutawayClient.OpenAsync) };
@@ -295,6 +305,9 @@ public sealed class LeftPageTests
                 (nameof(ISearchClient), nameof(ISearchClient.ResolveAsync)) => Of(new SearchResolveResult(SearchResolveKind.Bin, null, [], "DEPO", "AA02")),
                 (nameof(ICatalogClient), nameof(ICatalogClient.GetUnitsAsync)) => Of<IReadOnlyList<UnitSummary>>([]),
                 (nameof(IStockClient), nameof(IStockClient.GetStockBranchesAsync)) => Of<IReadOnlyList<StockBranchSummary>>([]),
+                (nameof(IStockClient), nameof(IStockClient.GetProductStockAsync)) => Of(new ProductStockDetail(Product, new ProductStockLevels(Product, []), [])),
+                (nameof(IStockOperationsClient), nameof(IStockOperationsClient.GetFormAsync)) => Of(new ProductStockForm(Product, "RLM-1", "6205", true, Guid.NewGuid(), "Adet", false, [], true, false)),
+                (nameof(IPartiesClient), nameof(IPartiesClient.GetRetailAsync)) => ApiResult<Modules.Parties.Contracts.PartyListItem>.Failed(["Bulunamadı."]),
                 _ => throw new NotSupportedException($"{client.Name}.{name}"),
             };
 

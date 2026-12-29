@@ -107,21 +107,44 @@ internal sealed partial class PickListService(
         }
 
         var list = new PickList { Id = id, CompanyId = companyId, Code = string.Empty, BranchId = default, Note = note };
-        if (document.Kind != DocumentKind.Transfer)
-        {
-            return await OpenAsync(document, list, cancellationToken);
-        }
+        return document.Kind != DocumentKind.Transfer
+            ? await OpenAsync(document, list, cancellationToken)
+            : await UnderTransferAsync(document.Id, _ => OpenAsync(document, list, cancellationToken), cancellationToken);
+    }
 
-        // What a transfer still wants changes with every return, so it is read under the transfer's lock, which the list is
-        // written under too. A number once drawn stays with the form when a deadlock starts it over.
+    /// <summary>
+    /// Opens the list of a transfer "Depodan getir" just asked for at the counter (T2-08, K10): a consequence of that request, so
+    /// nobody's right at the sender is asked for, and none comes of it. The caller stands as who opened it. A transfer that has or
+    /// had a list, or is not prepared any more, gets none. Null when nothing is wrong.
+    /// </summary>
+    public async Task<OperationProblem?> OpenForFetchAsync(Guid transferId, string key, CancellationToken cancellationToken)
+    {
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        var document = new DocumentRef(DocumentKind.Transfer, transferId);
+        var list = new PickList { Id = PickRules.FetchIdFor(companyId, key), CompanyId = companyId, Code = string.Empty, BranchId = default };
+        var outcome = await UnderTransferAsync(
+            transferId,
+            async preparing => !preparing || await PickSources.Of(db.PickLists, document).AnyAsync(cancellationToken)
+                ? new PickOutcome<PickListDetail>(null, null)
+                : await OpenAsync(document, list, cancellationToken),
+            cancellationToken);
+        return outcome.Problem;
+    }
+
+    /// <summary>
+    /// Opens a transfer's list under the transfer's lock, which says whether it is still prepared: what it wants changes with
+    /// every return. A number once drawn stays with the form when a deadlock starts it over.
+    /// </summary>
+    private async Task<PickOutcome<PickListDetail>> UnderTransferAsync(
+        Guid transferId, Func<bool, Task<PickOutcome<PickListDetail>>> open, CancellationToken cancellationToken)
+    {
         for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
         {
             await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
             {
                 try
                 {
-                    await TransferRules.LockPreparingAsync(db, document.Id, cancellationToken);
-                    var outcome = await OpenAsync(document, list, cancellationToken);
+                    var outcome = await open(await TransferRules.LockPreparingAsync(db, transferId, cancellationToken));
                     if (outcome.Created)
                     {
                         await transaction.CommitAsync(cancellationToken);

@@ -27,6 +27,8 @@ internal sealed class HttpPartiesClient(HttpClient http) : IPartiesClient
 
     public Task<ApiResult<PartySummary>> GetAsync(Guid id) => api.GetAsync<PartySummary>($"api/parties/{id}");
 
+    public Task<ApiResult<PartyListItem>> GetRetailAsync() => api.GetAsync<PartyListItem>("api/parties/retail");
+
     public Task<ApiResult<PartySummary>> CreateAsync(SavePartyRequest request) =>
         api.SendAsync<PartySummary>(HttpMethod.Post, "api/parties", request);
 

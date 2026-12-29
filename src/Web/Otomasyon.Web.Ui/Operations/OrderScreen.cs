@@ -57,6 +57,17 @@ public static class OrderScreen
     /// <summary>Goods the order waits for, asked from another location (T2-08, K9).</summary>
     public const string Fetch = "Depodan getir";
 
+    /// <summary>The press that opens the order and the request at the counter.</summary>
+    public const string AskDepot = "Depodan iste";
+
+    public const string LostCounterFetch = "Depodan isteme için yanıt gelmedi; sipariş açılmış olabilir. Siparişler ve Ayırmalar sayfasına bakın.";
+
+    /// <summary>The counter's page (T2-08, K9), filled with what the page that leads there knows; the quantity is in the product's base unit.</summary>
+    public static string FetchAddress(Guid sender, Guid product, decimal? quantity = null, Guid? customer = null) =>
+        $"/depodan-getir?gonderen={sender}&urun={product}"
+        + (quantity is > 0 and var some ? "&miktar=" + some.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : null)
+        + (customer is { } who ? $"&musteri={who}" : null);
+
     public const string Withdraw = "İsteği geri çek";
 
     /// <summary>What the order's page says of a request whose answer was lost and that was given up.</summary>

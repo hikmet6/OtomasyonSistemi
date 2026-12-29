@@ -157,6 +157,29 @@ public sealed class LiveTransferSignalTests(LiveHubApiFactory factory) : IClassF
         Assert.True((await route.OrderAsync(order)).Header.IsOpen);
     }
 
+    /// <summary>T2-08, K10: an order the counter opened for goods of the depot shows there by itself: the transfer, the list and what is left to sell.</summary>
+    [Fact]
+    public async Task An_order_opened_at_the_counter_tells_the_sender()
+    {
+        var admin = await factory.AdministratorAsync();
+        var route = await TransferRoute.CreateAsync(factory, admin.Http);
+        var product = (await route.Source.BearingAsync()).Id;
+        await route.Source.ReceiveAsync(product, "A-01", 10);
+        var customer = await route.Target.Admin.CreatePartyAsync(isSupplier: false);
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+        await Task.Delay(LiveListener.Quiet, TestContext.Current.CancellationToken);
+        var before = listener.Received.Count;
+
+        var opened = await route.Target.Admin.ReservedAsync(
+            OrderTestData.Order(route.Target, customer.Id, new OperationLine(product, 3)) with { SourceBranchId = route.Source.Branch.Id });
+        await Task.Delay(LiveListener.Quiet, TestContext.Current.CancellationToken);
+
+        var told = listener.Received.Skip(before).ToList();
+        Assert.Contains(told, s => s.Topic == LiveTopic.Transfers && s.DocumentId == opened.TransferId && s.TouchesBranch(route.Source.Branch.Id) && s.TouchesBranch(route.Target.Branch.Id));
+        Assert.Contains(told, s => s.Topic == LiveTopic.Picking && Web.Ui.Live.LiveMatch.Concerns(s, route.Source.Branch.Id));
+        Assert.Contains(told, s => s.Topic == LiveTopic.Stock && Web.Ui.Live.LiveMatch.Concerns(s, route.Source.Branch.Id));
+    }
+
     /// <summary>T2-08, K7: a cancelled or lowered order tells the depot, and a depot that cancels tells the order's location.</summary>
     [Theory]
     [InlineData("cancel")]

@@ -136,6 +136,12 @@ public sealed record CreateOrderRequest(
 
     /// <summary>The day the customer wants the goods; an order only.</summary>
     public DateOnly? DeliveryDate { get; init; }
+
+    /// <summary>
+    /// "Depodan getir" at the counter (T2-08, K9), an order only: all of every line is asked from this location, by a transfer
+    /// opened with the order or not at all; nothing is taken from the order's own shelves.
+    /// </summary>
+    public Guid? SourceBranchId { get; init; }
 }
 
 /// <summary>

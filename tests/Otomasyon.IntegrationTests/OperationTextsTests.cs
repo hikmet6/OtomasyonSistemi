@@ -150,8 +150,10 @@ public sealed class OperationTextsTests
     public void The_purchase_price_box_names_the_unit_it_is_for(string unit, string label) =>
         Assert.Equal(label, OperationTexts.PurchasePriceLabel(unit));
 
-    /// <summary>T2-06, P-10: the transfer is there now, and the hint says on which page.</summary>
-    [Fact]
-    public void Stock_of_another_location_names_the_page_that_brings_it_here() =>
-        Assert.Equal("Mağaza lokasyonunda 1250,5 Kg var (buraya getirmek için: Transferler sayfası)", OperationTexts.StockThere("Mağaza", 1250.5m, "Kg"));
+    /// <summary>T2-06, P-10: the hint says on which page a transfer is opened; where "Depodan getir" stands, or nobody may open one, it does not (T2-08).</summary>
+    [Theory]
+    [InlineData(true, "Mağaza lokasyonunda 1250,5 Kg var (buraya getirmek için: Transferler sayfası)")]
+    [InlineData(false, "Mağaza lokasyonunda 1250,5 Kg var")]
+    public void Stock_of_another_location_names_the_page_that_brings_it_here(bool byTransfer, string text) =>
+        Assert.Equal(text, OperationTexts.StockThere("Mağaza", 1250.5m, "Kg", byTransfer));
 }

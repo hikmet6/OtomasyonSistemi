@@ -1,0 +1,374 @@
+@page "/depodan-getir"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsCreate)]
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject IStockClient Stock
+@inject IOrdersClient Orders
+@inject IPartiesClient Parties
+@inject LocationPreference Location
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject UnreadNumbers Unread
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Depodan getir at the counter (T2-08, K9): the customer waits, the shop has none, another location does. One press opens an
+   urgent order and the request for all of it; nothing is taken from the shop's own shelf, which "Sat" does. What was not
+   answered is kept and sent again as it was, or given up to be changed, as with a new transfer. *@
+<PageTitle>@OrderScreen.Fetch</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/siparisler" Class="mb-2 touch-target">@OrderScreen.Title</MudButton>
+<MudText Typo="Typo.h4" Class="mb-1">@OrderScreen.Fetch</MudText>
+<MudText Typo="Typo.body2" Class="mb-3">Mal seçtiğiniz lokasyonda müşteri için tutulur ve toplanır; acil bir sipariş açılır. Rafınızda olan malı "Stok Çıkış"tan satın.</MudText>
+
+@if (session.Error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@session.Error</MudAlert>
+}
+
+<MudGrid Spacing="2" Class="mb-2">
+    <MudItem xs="12" sm="6">
+        <div class="d-flex align-start" style="gap: 8px">
+            <div class="flex-grow-1">
+                <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" @bind-Value="customer" Error="@OperationTexts.FieldError(failure, "partyId")" Disabled="Held" />
+            </div>
+            @if (retail is not null && customer?.Id != retail.Id)
+            {
+                <MudButton Variant="Variant.Outlined" Class="touch-target" Disabled="Held" OnClick="() => customer = retail">@retail.Title</MudButton>
+            }
+        </div>
+    </MudItem>
+    <MudItem xs="12" sm="6">
+        <OperationLocationSelect Session="session" OnChanged="LocationChanged" Disabled="Held" />
+    </MudItem>
+    <MudItem xs="12" sm="6">
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="senderId" ValueChanged="ChooseSender" Label="Nereden" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" HelperText="@(senders.Count == 0 && !session.Loading ? "Görebildiğiniz başka lokasyon yok." : null)"
+                   Error="@(SenderError is not null)" ErrorText="@SenderError">
+            @foreach (var branch in senders)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="6">
+        <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="OrderLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held"
+                      Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
+    </MudItem>
+</MudGrid>
+
+@foreach (var line in lines)
+{
+    <MudPaper @key="line" Outlined="true" Class="pa-2 mb-2 op-line">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="@(canPrice ? 5 : 8)">
+                <ProductPicker Value="line.Product" ValueChanged="form => ProductChosenAsync(line, form)" BranchId="senderId" Disabled="Held"
+                               AutoFocus="@(line == lines[0] && !filled)" Error="@LineError(line, "productId")" />
+                @if (There(line) is { } there)
+                {
+                    <MudText Typo="Typo.caption" Class="mt-1 d-block">@there</MudText>
+                }
+            </MudItem>
+            <MudItem xs="12" sm="6" md="@(canPrice ? 3 : 4)">
+                <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId" Disabled="Held"
+                               Error="@(LineError(line, "quantity") ?? LineError(line, "unitId") ?? TooMuch(line))" />
+            </MudItem>
+            @if (canPrice)
+            {
+                <MudItem xs="12" sm="6" md="4">
+                    <LinePriceFields Line="line" Changed="StateHasChanged" Failure="failure" Index="sent.IndexOf(line)" Disabled="Held" Label="Fiyat (isteğe bağlı)" />
+                </MudItem>
+            }
+            @if (lines.Count > 1 && !Held)
+            {
+                <MudItem xs="12" Class="d-flex justify-end">
+                    <MudButton Variant="Variant.Text" Color="Color.Error" Class="touch-target" StartIcon="@Icons.Material.Filled.Delete" OnClick="() => lines.Remove(line)">Satırı sil</MudButton>
+                </MudItem>
+            }
+        </MudGrid>
+    </MudPaper>
+}
+
+@if (!Held)
+{
+    <MudButton Variant="Variant.Outlined" Class="touch-target mb-2" StartIcon="@Icons.Material.Filled.Add" OnClick="() => lines.Add(new OperationLineModel())"
+               Disabled="@(lines.Count >= OrderLimits.MaxLines)">Satır ekle</MudButton>
+}
+@if (lostSaid)
+{
+    <LostTransferNotice Text="@OrderScreen.LostCounterFetch" Href="/siparisler" LinkText="@OrderScreen.Title" />
+}
+<TransferStepNotice Failure="failure" Lost="Lost" LineFields="lineFields" ShownElsewhere="shownElsewhere" RowOf="line => line < sent.Count ? lines.IndexOf(sent[line]) : line" />
+<div class="count-bar">
+    @if (Lost)
+    {
+        <MudButton Variant="Variant.Outlined" Class="op-action" OnClick="GiveUp">Formu değiştir</MudButton>
+    }
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.Warehouse" Disabled="@(busy || session.Branch is null)"
+               OnClick="SendAsync">@(Lost ? TransferTexts.Resend : OrderScreen.AskDepot)</MudButton>
+</div>
+
+@code {
+    private static readonly string[] lineFields = ["productId", "quantity", "unitId", "unitPrice", "rate"];
+
+    private static readonly string[] shownElsewhere = ["partyId", "sourceBranchId", "note"];
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    /// <summary>What the page that led here knew already: the sender, the product, how much in its base unit, the customer.</summary>
+    [SupplyParameterFromQuery(Name = "gonderen")]
+    public string? AskedSender { get; set; }
+
+    [SupplyParameterFromQuery(Name = "urun")]
+    public string? AskedProduct { get; set; }
+
+    [SupplyParameterFromQuery(Name = "miktar")]
+    public string? AskedQuantity { get; set; }
+
+    [SupplyParameterFromQuery(Name = "musteri")]
+    public string? AskedCustomer { get; set; }
+
+    private OperationSession session = null!;
+    private readonly List<OperationLineModel> lines = [new()];
+
+    /// <summary>The rows the last send carried, in the order the API counts its line errors: a row may be taken away after a refusal.</summary>
+    private List<OperationLineModel> sent = [];
+
+    /// <summary>The other locations the user sees.</summary>
+    private List<BinBranchSummary> senders = [];
+    private Guid? senderId;
+
+    /// <summary>The user, or the page that led here, named the sender: the products do not change it any more.</summary>
+    private bool senderNamed;
+    private PartyListItem? customer;
+
+    /// <summary>The counter customer nobody asks the name of; null when it may not be sold to.</summary>
+    private PartyListItem? retail;
+    private bool canPrice;
+    private bool filled;
+    private string? note;
+    private ApiResult? failure;
+    private bool lostSaid;
+    private bool busy;
+    private LiveRefresher? live;
+
+    /// <summary>The form on its way, or whose answer was lost: it may have opened the order, so the same one goes again.</summary>
+    private CreateOrderRequest? kept;
+
+    // The page was left: an answer still on its way neither moves the user nor speaks (T2-06, P-4).
+    private bool disposed;
+
+    private bool Held => busy || kept is not null;
+
+    private bool Lost => kept is not null && !busy;
+
+    private string? SenderError => OperationTexts.FieldError(failure, "sourceBranchId");
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        session = new OperationSession(Inventory, Operations, Location);
+        filled = Guid.TryParse(AskedProduct, out var product);
+        canPrice = (await AuthState).User.HasPermission(InventoryPermissions.PriceView);
+        live = new LiveRefresher(Live, [LiveTopic.Stock], s => LiveMatch.TouchesAny(s, Products), () => InvokeAsync(ReadStockAsync));
+        var retailCall = Parties.GetRetailAsync();
+        var customerCall = Guid.TryParse(AskedCustomer, out var asked) ? Parties.GetAsync(asked) : null;
+        var formCall = filled ? Operations.GetFormAsync(product) : null;
+        await session.LoadAsync();
+        retail = (await retailCall).Value;
+        if (customerCall is not null && (await customerCall).Value is { IsCustomer: true, IsActive: true } known)
+        {
+            customer ??= new PartyListItem(known.Id, known.Code, known.Title, known.Kind, known.IsCustomer, known.IsSupplier, known.IsActive);
+        }
+
+        Senders();
+        if (Guid.TryParse(AskedSender, out var sender) && senders.Any(b => b.BranchId == sender))
+        {
+            (senderId, senderNamed) = (sender, true);
+        }
+
+        if (formCall is not null && (await formCall).Value is { } form && lines[0].Product is null)
+        {
+            await ProductChosenAsync(lines[0], form);
+            lines[0].Quantity ??= decimal.TryParse(AskedQuantity, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var some) && some > 0
+                ? some : null;
+        }
+    }
+
+    private IEnumerable<Guid> Products => lines.Select(l => l.Product?.ProductId).OfType<Guid>();
+
+    /// <summary>Every other location the user sees; the one the goods come to is none of them.</summary>
+    private void Senders()
+    {
+        senders = [.. session.Visible.Where(b => b.BranchId != session.Branch?.BranchId)];
+        if (senders.All(b => b.BranchId != senderId))
+        {
+            (senderId, senderNamed) = (null, false);
+        }
+
+        SuggestSender();
+    }
+
+    /// <summary>The only one that has the goods is where they come from, until somebody says otherwise.</summary>
+    private void SuggestSender()
+    {
+        if (senderNamed)
+        {
+            return;
+        }
+
+        var having = senders.Where(b => lines.Any(l => FreeAt(l, b.BranchId) > 0)).ToList();
+        senderId = having is [var only] ? only.BranchId : senders is [var single] ? single.BranchId : null;
+    }
+
+    private void ChooseSender(Guid? value) => (senderId, senderNamed, failure) = (value, value is not null, null);
+
+    private void LocationChanged()
+    {
+        failure = null;
+        Senders();
+    }
+
+    private static decimal? FreeAt(OperationLineModel line, Guid branch) =>
+        line.Levels is { } levels ? levels.Branches.FirstOrDefault(b => b.BranchId == branch)?.Available ?? 0m : null;
+
+    /// <summary>What the sender has for sale of the product; without a sender, who has any.</summary>
+    private string? There(OperationLineModel line)
+    {
+        if (line.Product is not { } product || line.Levels is null)
+        {
+            return null;
+        }
+
+        if (senderId is { } sender)
+        {
+            return $"Depoda satılabilir: {SearchNames.Number(FreeAt(line, sender) ?? 0m)} {product.BaseUnitName}";
+        }
+
+        var having = senders.Select(b => (b.Name, Free: FreeAt(line, b.BranchId) ?? 0m)).Where(b => b.Free > 0).ToList();
+        return having.Count == 0 ? "Başka lokasyonda satılabilir yok."
+            : string.Join(" · ", having.Select(b => $"{b.Name}: {SearchNames.Number(b.Free)} {product.BaseUnitName}"));
+    }
+
+    /// <summary>More than the sender has for sale, all rows of the product together. A guide only: the server decides.</summary>
+    private string? TooMuch(OperationLineModel line)
+    {
+        if (senderId is not { } sender || line.Product is not { } product || line.BaseQuantity is not > 0 || FreeAt(line, sender) is not { } free)
+        {
+            return null;
+        }
+
+        return lines.Where(l => l.Product?.ProductId == product.ProductId).Sum(l => l.BaseQuantity ?? 0m) > free
+            ? $"Depoda satılabilir {SearchNames.Number(free)} {product.BaseUnitName} var; fazlası istenmez."
+            : null;
+    }
+
+    private string? LineError(OperationLineModel line, string field) => failure is null ? null : OperationTexts.LineError(failure, sent.IndexOf(line), field);
+
+    private async Task ProductChosenAsync(OperationLineModel line, ProductStockForm? form)
+    {
+        var asked = line.ProductRead.Start();
+        if (line.Product is not null && line.Product.ProductId != form?.ProductId)
+        {
+            line.ClearPrice();
+        }
+
+        (line.Product, line.UnitId, line.Levels) = (form, null, null);
+        if (form is null)
+        {
+            return;
+        }
+
+        var stock = await Stock.GetProductStockAsync(form.ProductId);
+        if (line.ProductRead.IsLatest(asked))
+        {
+            line.Levels = stock.Value?.Levels;
+            SuggestSender();
+        }
+    }
+
+    /// <summary>Goods moved somewhere: what the page says the sender has is read again. A sender chosen for the user stays while the form is held.</summary>
+    private async Task ReadStockAsync()
+    {
+        foreach (var line in lines.Where(l => l.Product is not null).ToList())
+        {
+            var asked = line.ProductRead.Start();
+            var stock = await Stock.GetProductStockAsync(line.Product!.ProductId);
+            if (line.ProductRead.IsLatest(asked) && stock.Value is { } read)
+            {
+                line.Levels = read.Levels;
+            }
+        }
+
+        if (!Held && senderId is null)
+        {
+            SuggestSender();
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// A request given up without its answer may have opened the order: the page says so, and the quantities are typed anew, so that
+    /// the same goods are not asked for twice by one more press.
+    /// </summary>
+    private void GiveUp()
+    {
+        (kept, failure, lostSaid) = (null, null, true);
+        lines.ForEach(l => l.Quantity = null);
+    }
+
+    private async Task SendAsync()
+    {
+        if (await Unread.StopAsync(null))
+        {
+            return;
+        }
+
+        if (busy || session.Branch is not { } branch)
+        {
+            return;
+        }
+
+        if (kept is null)
+        {
+            sent = [.. lines];
+            // Without a sender the server says so; left out, it would open an order that waits.
+            kept = new CreateOrderRequest(
+                Guid.NewGuid().ToString("N"), branch.BranchId, customer?.Id ?? Guid.Empty, null, string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+                [.. sent.Select(l => l.ToOrderLine(canPrice))])
+            {
+                Type = CustomerOrderType.Order, Priority = OrderPriority.Urgent, SourceBranchId = senderId ?? Guid.Empty,
+            };
+        }
+
+        (busy, failure) = (true, null);
+        var result = await Orders.CreateAsync(kept);
+        busy = false;
+        if (disposed)
+        {
+            return;
+        }
+
+        if (result.Succeeded)
+        {
+            var order = result.Value!.Order;
+            var fetch = order.Fetches.FirstOrDefault(f => f.TransferId == result.Value.TransferId);
+            Snackbar.Add($"{order.Header.Code} açıldı; mal {fetch?.SourceBranchCode} lokasyonundan istendi: {fetch?.Code}.", Severity.Success);
+            Navigation.NavigateTo($"/siparisler/{order.Header.Id}");
+            return;
+        }
+
+        failure = result;
+        if (!result.NoAnswer)
+        {
+            kept = null;
+        }
+    }
+}

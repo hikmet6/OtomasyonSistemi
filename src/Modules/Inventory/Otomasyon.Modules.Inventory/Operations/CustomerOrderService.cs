@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -43,7 +44,8 @@ internal sealed partial class CustomerOrderService(
     DeliveryNoteService notes,
     PickListService pickLists,
     ICurrentUser user,
-    TimeProvider clock)
+    TimeProvider clock,
+    ILogger<CustomerOrderService> logger)
 {
     /// <summary>
     /// Opens a reservation: (1) its id from the key; (2) the form and the right to operate at the location checked before
@@ -77,6 +79,11 @@ internal sealed partial class CustomerOrderService(
         if (request.Type == CustomerOrderType.Order)
         {
             return await CreateOrderAsync(request, note, cancellationToken);
+        }
+
+        if (request.SourceBranchId is not null)
+        {
+            return OperationProblem.Invalid("sourceBranchId", FetchForOrdersMessage);
         }
 
         if (request.DeliveryDate is not null)

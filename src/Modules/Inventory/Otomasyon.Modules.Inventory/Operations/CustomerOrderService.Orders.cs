@@ -6,6 +6,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Inventory.Transfers;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -43,17 +44,21 @@ internal sealed partial class CustomerOrderService
 
     /// <summary>
     /// Opens an order: nothing moves; what is free is allocated to its lines and the rest waits, however little there is
-    /// (K11, K12). Id, key and history as for every order form.
+    /// (K11, K12). Id, key and history as for every order form. With <see cref="CreateOrderRequest.SourceBranchId"/> all of it is
+    /// asked from that location instead (T2-08, K9): the order, its transfer and what that has allocated there are written together.
     /// </summary>
     private async Task<OrderOutcome> CreateOrderAsync(CreateOrderRequest request, string? note, CancellationToken cancellationToken)
     {
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var id = ReservationRules.IdFor(companyId, request.IdempotencyKey!);
+        // The sender goes into the hash only when there is one, so what an older client sent keeps its hash.
         var hash = OrderRequestHash.Compute("create", id,
-            [request.BranchId, request.PartyId, request.Priority, request.DeliveryDate, note, request.ExpiresAt, .. HashOf(request.Lines)]);
+            [request.BranchId, request.PartyId, request.Priority, request.DeliveryDate, note, request.ExpiresAt, .. HashOf(request.Lines),
+                .. request.SourceBranchId is { } sender ? new object?[] { "source", sender } : []]);
+        var transferId = TransferRules.FetchIdFor(companyId, request.IdempotencyKey!);
         if (await ReplayAsync(companyId, request.IdempotencyKey!, id, hash, cancellationToken) is { } replay)
         {
-            return replay;
+            return await FetchedAsync(replay);
         }
 
         if (request.ExpiresAt is not null)
@@ -86,6 +91,11 @@ internal sealed partial class CustomerOrderService
             return wrongParty;
         }
 
+        if (request.SourceBranchId is { } named && await CheckSourceAsync(named, request.BranchId, cancellationToken) is { } wrongSource)
+        {
+            return wrongSource;
+        }
+
         var (wanted, problem) = await ResolveLinesAsync(request.Lines, cancellationToken);
         if (problem is not null)
         {
@@ -93,9 +103,11 @@ internal sealed partial class CustomerOrderService
         }
 
         string? code = null;
+        string? transferCode = null;
         var form = new OrderForm(user.UserId ?? Guid.Empty, clock.GetUtcNow(), request.IdempotencyKey!, hash);
         var refused = await WriteAsync(
-            _ => Task.FromResult(wanted!.Select(w => (request.BranchId, w.Product.Id))),
+            _ => Task.FromResult(wanted!.Select(w => (request.BranchId, w.Product.Id))
+                .Concat(request.SourceBranchId is { } from ? wanted!.Select(w => (from, w.Product.Id)) : [])),
             async (_, ct) =>
             {
                 var order = new CustomerOrder
@@ -116,23 +128,48 @@ internal sealed partial class CustomerOrderService
                 foreach (var line in wanted!)
                 {
                     Add(work, line);
-                    work.Allocate(line.Product.Id);
+                    if (request.SourceBranchId is null)
+                    {
+                        work.Allocate(line.Product.Id);
+                    }
                 }
 
-                if (PassiveWaits(work, wanted!) is { } passive)
+                // Of a passive card nothing may be left waiting; what another location is asked for is there, or it is refused.
+                List<AskedLine> asked = [.. wanted!.Select(w => new AskedLine(w.Index, w.Product.Id, w.Quantity))];
+                if ((request.SourceBranchId is { } at ? await ShortAtAsync(at, asked, ct) : PassiveWaits(work, wanted!)) is { } tooMuch)
                 {
-                    return passive;
+                    return tooMuch;
                 }
 
                 // Drawn when nothing can refuse the order any more (B-10).
                 order.Code = code ??= await db.NextOrderCodeAsync(ct);
+                if (request.SourceBranchId is not { } source)
+                {
+                    await work.SaveAsync(settle: true, ct);
+                    return null;
+                }
+
+                Ask(work, transferId, transferCode ??= await db.NextTransferCodeAsync(ct), source, asked);
                 await work.SaveAsync(settle: true, ct);
+                await AllocateAtAsync(source, asked, ct);
                 return null;
             },
             cancellationToken);
         return refused is null
-            ? await AnsweredAsync(id, null, created: true, cancellationToken)
-            : await ReplayAsync(companyId, request.IdempotencyKey!, id, hash, cancellationToken) ?? refused;
+            ? await FetchedAsync(await AnsweredAsync(id, null, created: true, cancellationToken))
+            : await ReplayAsync(companyId, request.IdempotencyKey!, id, hash, cancellationToken) is { } winner ? await FetchedAsync(winner)
+            : refused;
+
+        async Task<OrderOutcome> FetchedAsync(OrderOutcome outcome)
+        {
+            if (request.SourceBranchId is null || outcome.Result is null)
+            {
+                return outcome;
+            }
+
+            await OpenListAsync(transferId, request.IdempotencyKey!);
+            return Of(outcome, transferId);
+        }
     }
 
     /// <summary>Adds products to an open order: a product already there wants that much more; what is free is allocated.</summary>

@@ -19,6 +19,9 @@ public interface IPartiesClient
     /// <summary>The full card; without the details or manage permission its personal fields are null.</summary>
     Task<ApiResult<PartySummary>> GetAsync(Guid id);
 
+    /// <summary>"Perakende", the customer nobody asks the name of (T2-08); refused when the card may not be sold to.</summary>
+    Task<ApiResult<PartyListItem>> GetRetailAsync();
+
     Task<ApiResult<PartySummary>> CreateAsync(SavePartyRequest request);
 
     Task<ApiResult<PartySummary>> UpdateAsync(Guid id, SavePartyRequest request);
