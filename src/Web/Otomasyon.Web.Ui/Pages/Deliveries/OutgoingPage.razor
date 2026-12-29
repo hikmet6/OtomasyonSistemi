@@ -1,6 +1,8 @@
 @page "/gidecekler"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
 @inject IOrdersClient Orders
+@inject IDistributionListsClient Lists
+@inject ISnackbar Said
 @inject IInventoryClient Inventory
 @inject LocationPreference Location
 @inject NavigationManager Navigation
@@ -10,7 +12,8 @@
 
 @* Gidecekler ve Teslim (T2-04, K21): the orders whose goods were picked and wait for the customer, on request those in
    Ayrılanlar as well. A tap opens "Teslim et" for who may deliver there, the order for anyone else; the slip's number and
-   "Fişi yazdır" then stand above the list. Transfers that wait for the vehicle stand above the orders (T2-06, K11). *@
+   "Fişi yazdır" then stand above the list. The orders one vehicle takes along are chosen here and put on a distribution list
+   (T2-09, K7). Transfers that wait for the vehicle stand above the orders (T2-06, K11). *@
 <PageTitle>@DeliveryTexts.Outgoing</PageTitle>
 
 <AuthorizeView Context="auth">
@@ -57,6 +60,25 @@
         <MudText Typo="Typo.h6" Class="mb-1">Siparişler ve ayırmalar</MudText>
     }
 
+    @if (kept is not null || items.Any(o => MayList(auth.User, o)))
+    {
+        <div class="mb-2">
+            <div class="d-flex flex-wrap align-center" style="gap: 8px">
+                @if (kept is not null && !making)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" OnClick="MakeAsync">@TransferTexts.Resend</MudButton>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Route"
+                               Disabled="@(making || chosen.Count is 0 or > DistributionListLimits.MaxOrders)" OnClick="MakeAsync">@($"{DistributionScreen.Make} ({chosen.Count})")</MudButton>
+                    <MudText Typo="Typo.body2">@(chosen.Count > DistributionListLimits.MaxOrders ? DistributionScreen.TooMany : "Aynı araçla gidecek siparişleri işaretleyin.")</MudText>
+                }
+            </div>
+            <TransferStepNotice Failure="notMade" Lost="@(kept is not null && !making)" />
+        </div>
+    }
+
     <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
     <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="OutgoingOrder" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
               OnRowClick="args => OpenAsync(args.Item!, MayDeliver(auth.User, args.Item!))" RowClass="search-stock">
@@ -75,7 +97,19 @@
         <RowTemplate>
             <MudTd DataLabel="Belge">
                 <div class="cell-value">
+                    @if (MayList(auth.User, context))
+                    {
+                        <span class="d-inline-block" @onclick:stopPropagation="true">
+                            <MudCheckBox T="bool" Value="chosen.Contains(context.OrderId)" ValueChanged="value => Choose(context, value)" Class="touch-target"
+                                         Disabled="@(making || kept is not null || (ChosenAt is { } at && at != context.BranchId))"
+                                         UserAttributes="@(new() { ["aria-label"] = $"{context.Code} dağıtım listesine" })" />
+                        </span>
+                    }
                     <b class="doc-code">@context.Code</b>
+                    @if (context.ListId is { } list)
+                    {
+                        <span @onclick:stopPropagation="true"><MudLink Href="@DistributionScreen.Address(list)" Class="ml-1"><span class="doc-code">@context.ListCode</span></MudLink></span>
+                    }
                     @if (context.Type == CustomerOrderType.Reservation)
                     {
                         <span class="mud-text-secondary">@OrderTexts.TypeName(context.Type)</span>
@@ -146,6 +180,14 @@
     private string? delivered;
     private StockOperationResult? written;
 
+    /// <summary>The orders ticked for a distribution list, all of one location and all shown.</summary>
+    private readonly HashSet<Guid> chosen = [];
+
+    /// <summary>The list asked for whose answer is awaited or was lost, as it was sent.</summary>
+    private CreateDistributionListRequest? kept;
+    private bool making;
+    private ApiResult? notMade;
+
     private int generation;
     private bool listChanged;
     private readonly LiveListReload reload = new(PageSize);
@@ -180,6 +222,15 @@
     private bool MayDeliver(System.Security.Claims.ClaimsPrincipal user, OutgoingOrder order) =>
         user.HasPermission(InventoryPermissions.ReservationsDeliver) && order.Deliverable > 0 && Operates(order.BranchId);
 
+    /// <summary>Whether an order can be put on a list: something of it was picked for the customer, and it is on no open list.</summary>
+    private static bool Listable(OutgoingOrder order) =>
+        order is { Type: CustomerOrderType.Order, ListId: null, Deliverable: > 0 } && order.Lines.Any(l => l.Outgoing > 0 && l.Outgoing + l.Reserved > l.PutBack);
+
+    private bool MayList(System.Security.Claims.ClaimsPrincipal user, OutgoingOrder order) => Listable(order) && MayDeliver(user, order);
+
+    /// <summary>The location of what is ticked: a list has one.</summary>
+    private Guid? ChosenAt => items.FirstOrDefault(o => chosen.Contains(o.OrderId))?.BranchId;
+
     /// <summary>Who may send a transfer's vehicle, at a location the user may operate at.</summary>
     private bool MaySend(System.Security.Claims.ClaimsPrincipal user, Guid branch) =>
         user.HasPermission(TransferPermissions.Create) && Operates(branch);
@@ -202,6 +253,10 @@
     {
         disposed = true;
         live?.Dispose();
+        if (kept is not null && !making)
+        {
+            Said.Add(DistributionScreen.LostMaking, Severity.Warning);
+        }
     }
 
     private async Task BranchChangedAsync(Guid? value)
@@ -271,6 +326,60 @@
         await LoadAsync();
     }
 
+    private void Choose(OutgoingOrder order, bool value)
+    {
+        _ = value ? chosen.Add(order.OrderId) : chosen.Remove(order.OrderId);
+        notMade = null;
+    }
+
+    /// <summary>
+    /// "Dağıtım listesi yap": the page of the new list opens, where it is printed. A lost answer is asked for again with the very
+    /// same request, whatever is shown by then; a refusal reads the list again, since somebody changed one of the orders.
+    /// </summary>
+    private async Task MakeAsync()
+    {
+        if (making || (kept is null && ChosenAt is null))
+        {
+            return;
+        }
+
+        kept ??= new CreateDistributionListRequest(Guid.NewGuid().ToString("N"), ChosenAt!.Value, [.. items.Where(o => chosen.Contains(o.OrderId)).Select(o => o.OrderId)]);
+        (making, notMade) = (true, null);
+        var made = await Lists.CreateAsync(kept);
+        making = false;
+        if (disposed)
+        {
+            Said.Add(
+                made.Value is { } done ? DistributionScreen.Made(done.Header.Code) : made.NoAnswer ? DistributionScreen.LostMaking : DistributionScreen.RefusedMaking(made.ErrorText),
+                made.Succeeded ? Severity.Success : Severity.Warning);
+            return;
+        }
+
+        if (made.NoAnswer)
+        {
+            notMade = made;
+            return;
+        }
+
+        kept = null;
+        if (made.Value is { } list)
+        {
+            chosen.Clear();
+            Navigation.NavigateTo(DistributionScreen.Address(list.Header.Id));
+            return;
+        }
+
+        notMade = made;
+        await LoadAsync();
+    }
+
+    /// <summary>What is ticked and not shown any more, or can go on no list by now, is not ticked any more: its box is gone too.</summary>
+    private void Show(IReadOnlyList<OutgoingOrder> page)
+    {
+        items = [.. page];
+        chosen.IntersectWith(items.Where(Listable).Select(o => o.OrderId));
+    }
+
     /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
     private async Task LoadAsync()
     {
@@ -286,7 +395,7 @@
 
         loading = false;
         error = page.Succeeded ? null : page.ErrorText;
-        items = [.. page.Value?.Items ?? []];
+        Show(page.Value?.Items ?? []);
         total = page.Value?.Total ?? 0;
         ReadAgainIfAsked();
     }
@@ -312,7 +421,7 @@
         if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
         {
             error = null;
-            items = [.. page.Value!.Items];
+            Show(page.Value!.Items);
             total = page.Value.Total;
         }
 

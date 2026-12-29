@@ -343,6 +343,7 @@ public sealed class DeliveryScreenTests
         {
             await using var screen = ComponentRenderer.CreateFor(permissions, services =>
             {
+                services.AddSingleton(Fake.Of<IDistributionListsClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<IOrdersClient>((_, _) => Task.FromResult<object>(ApiResult<OutgoingOrderPage>.Success(new OutgoingOrderPage(1, [waiting])))));
                 services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(
                     ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new BinBranchSummary(Branch, "DEPO", "Merkez Depo", operates, 2, 2)]))));

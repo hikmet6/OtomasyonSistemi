@@ -1,0 +1,113 @@
+@page "/dagitim/{Id:guid}/yazdir"
+@layout PrintLayout
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
+@inject IDistributionListsClient Lists
+@inject IPartiesClient Parties
+
+@* The A4 distribution list the driver takes along (T2-09, K7): what goes to whom, with a place to sign. The address and the phone
+   are read from the customer's card as the page opens, for who may see them, and kept nowhere; prices are never on it. *@
+<PageTitle>@DistributionListTexts.One @detail?.Header.Code</PageTitle>
+
+<A4Page BackHref="@DistributionScreen.Address(Id)" BackText="Listeye dön" Ready="ready" Error="@error">
+    @if (detail is { Header: var header } list)
+    {
+        <div class="slip-company"><b>@list.CompanyName</b><div>@list.BranchName</div></div>
+        <h1>@DistributionListTexts.One @header.Code</h1>
+        <div class="a4-facts">
+            <div>Tarih: <b>@OperationTexts.Time(header.CreatedAt)</b></div>
+            <div>Lokasyon: <b>@list.BranchName</b></div>
+            <div>Sipariş sayısı: <b>@list.Orders.Count</b></div>
+        </div>
+        <table>
+            <thead>
+                @* Repeats on every page of the paper, so a loose sheet still names its list. *@
+                <tr class="a4-running"><th colspan="3">@DistributionListTexts.One @header.Code · @header.BranchCode</th></tr>
+                <tr><th>Müşteri</th><th>Mal</th><th>Teslim alan / imza</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var order in list.Orders)
+                {
+                    <tr @key="order.OrderId">
+                        <td>
+                            <div><b class="a4-keep">@order.Code</b>@(order.State == DistributionState.Cancelled ? $" · {DistributionListTexts.State(order.State)}" : null)</div>
+                            <div><b>@order.PartyName</b></div>
+                            @if (cards.GetValueOrDefault(order.PartyId) is { } card)
+                            {
+                                <div>@(string.IsNullOrWhiteSpace(card.Address) ? DistributionScreen.NoAddress : card.Address)</div>
+                                @if (!string.IsNullOrWhiteSpace(card.Phone))
+                                {
+                                    <div>Tel: @card.Phone</div>
+                                }
+                            }
+                            else
+                            {
+                                <div>@(mayRead ? DistributionScreen.AddressUnread : DistributionScreen.NoAddressRight)</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(order.Note))
+                            {
+                                <div>Not: @order.Note</div>
+                            }
+                        </td>
+                        <td>
+                            @foreach (var goods in order.Goods)
+                            {
+                                <div><b>@SearchNames.Number(goods.Quantity) @goods.BaseUnitName</b> · @goods.Designation (@goods.InternalCode)</div>
+                            }
+                        </td>
+                        <td class="a4-sign"></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</A4Page>
+
+@code {
+    /// <summary>How many cards are asked for at the same time.</summary>
+    private const int ReadsAtOnce = 4;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private readonly Dictionary<Guid, PartySummary> cards = [];
+    private DistributionListDetail? detail;
+    private bool mayRead;
+    private bool ready;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        ready = false;
+        cards.Clear();
+        mayRead = (await AuthState).User is var user && user.HasPermission(PartiesPermissions.PartiesDetails) && user.HasPermission(PartiesPermissions.PartiesView);
+        var result = await Lists.GetAsync(Id);
+        (detail, error) = (result.Value, result.Succeeded ? null : result.ErrorText);
+        if (detail is null)
+        {
+            return;
+        }
+
+        if (mayRead)
+        {
+            // "Yazdır" waits until every card was answered; one that could not be read says so on the paper.
+            var waiting = new Queue<Guid>(detail.Orders.Select(o => o.PartyId).Distinct());
+            await Task.WhenAll(Enumerable.Range(0, ReadsAtOnce).Select(_ => ReadCardsAsync(waiting)));
+        }
+
+        ready = true;
+    }
+
+    private async Task ReadCardsAsync(Queue<Guid> waiting)
+    {
+        while (waiting.TryDequeue(out var party))
+        {
+            if ((await Parties.GetAsync(party)).Value is { } card)
+            {
+                cards[party] = card;
+            }
+        }
+    }
+}

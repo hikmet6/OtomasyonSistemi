@@ -204,6 +204,7 @@ public sealed class LeftPageTests
                     Add<ITransfersClient>(services);
                     Add<IPickingClient>(services);
                     Add<IOrdersClient>(services);
+                    Add<IDistributionListsClient>(services);
                     Add<IPutawayClient>(services);
                     Add<ICountsClient>(services);
                     Add<IInventoryClient>(services);

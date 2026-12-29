@@ -47,6 +47,7 @@ builder.Services.AddScoped<IPickingClient, HttpPickingClient>();
 builder.Services.AddScoped<ITransfersClient, HttpTransfersClient>();
 builder.Services.AddScoped<IReplenishmentClient, HttpReplenishmentClient>();
 builder.Services.AddScoped<IDeliveryNotesClient, HttpDeliveryNotesClient>();
+builder.Services.AddScoped<IDistributionListsClient, HttpDistributionListsClient>();
 builder.Services.AddScoped<ISearchClient, HttpSearchClient>();
 builder.Services.AddScoped<IReportsClient, HttpReportsClient>();
 builder.Services.AddScoped<Otomasyon.Web.Ui.Favorites.IFavoritesClient, HttpFavoritesClient>();

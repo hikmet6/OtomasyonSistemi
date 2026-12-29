@@ -95,6 +95,8 @@ public static class ScreenCatalog
             has => has(InventoryPermissions.ReservationsView)),
         new("gidecekler", DeliveryTexts.Outgoing, "/gidecekler", Icons.Material.Filled.LocalShipping, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(InventoryPermissions.ReservationsView)),
+        new("dagitim", DistributionListTexts.Title, "/dagitim", Icons.Material.Filled.Route, ScreenGroup.Musteri, ScreenKind.Screen,
+            has => has(InventoryPermissions.ReservationsView)),
         new("teslim-fisleri", DeliveryTexts.Slips, "/teslim-fisleri", Icons.Material.Filled.ReceiptLong, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(DeliveryNotePermissions.View)),
         new("cari-kartlar", "Cari Kartlar", "/cari-kartlar", Icons.Material.Filled.Business, ScreenGroup.Musteri, ScreenKind.Screen,

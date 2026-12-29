@@ -1365,6 +1365,7 @@ public sealed class TransferScreenTests
                     services.AddSingleton(Fake.Of<IPutawayClient>((name, _) => Task.FromResult<object>(name == nameof(IPutawayClient.GetIncomingAsync)
                         ? ReadIncoming()
                         : throw new NotSupportedException(name))));
+                    services.AddSingleton(Fake.Of<IDistributionListsClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));

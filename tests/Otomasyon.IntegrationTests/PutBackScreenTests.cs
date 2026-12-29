@@ -574,6 +574,7 @@ public sealed class PutBackScreenTests
                     nameof(IInventoryClient.ResolveBinAsync) => Resolve((string)args[0]!),
                     _ => throw new NotSupportedException(name),
                 })));
+                services.AddSingleton(Fake.Of<IDistributionListsClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<IPickingClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<Otomasyon.Modules.Identity.Contracts.CurrentDeviceResponse>.Failed(["Cihaz yok."]))));

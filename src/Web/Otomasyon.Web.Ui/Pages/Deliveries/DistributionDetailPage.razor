@@ -1,0 +1,189 @@
+@page "/dagitim/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
+@inject IDistributionListsClient Lists
+@inject IDialogService Dialogs
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* A distribution list (T2-09, K7, K8): its orders with what the vehicle took and what became of it. The driver comes back and
+   "Seçilenleri teslim et" writes a delivery for each order; the list closes by itself with the last one. *@
+<PageTitle>@DistributionListTexts.One @detail?.Header.Code</PageTitle>
+
+<MudButton Variant="Variant.Text" Class="touch-target mb-2" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/dagitim">@DistributionListTexts.Title</MudButton>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (detail is null && error is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (detail is { Header: var header } list)
+{
+    <AuthorizeView Context="auth">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+            <MudText Typo="Typo.h4">@header.Code</MudText>
+            <MudChip T="string" Size="Size.Small" Color="@(header.IsOpen ? Color.Primary : Color.Default)">@(header.IsOpen ? DistributionListTexts.Open : DistributionListTexts.Closed)</MudChip>
+            <MudSpacer />
+            @if (header.IsOpen && list.CanOperate && auth.User.HasPermission(InventoryPermissions.ReservationsDeliver))
+            {
+                @if (list.Orders.Any(DistributionScreen.HasUndelivered))
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.LocalShipping" Disabled="busy" OnClick="DeliverAsync">@DistributionScreen.DeliverChosen</MudButton>
+                }
+                <MudButton Variant="Variant.Outlined" Class="touch-target" Disabled="busy" OnClick="CloseAsync">@DistributionScreen.Close</MudButton>
+            }
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Print" Href="@DistributionScreen.PrintAddress(Id)">Yazdır</MudButton>
+        </MudStack>
+
+        <MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@list.BranchName</MudText></MudItem>
+                <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Hazırlandı</MudText><MudText>@OperationTexts.Time(header.CreatedAt) @header.CreatedByName</MudText></MudItem>
+                @if (header.ClosedAt is { } closed)
+                {
+                    <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Kapandı</MudText><MudText>@OperationTexts.Time(closed) @header.ClosedByName</MudText></MudItem>
+                }
+                <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Teslim edilen sipariş</MudText><MudText>@header.DeliveredCount / @header.OrderCount</MudText></MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        @foreach (var order in list.Orders)
+        {
+            <MudPaper @key="order.OrderId" Outlined="true" Class="pa-3 mb-2">
+                <div class="d-flex flex-wrap align-center mb-1" style="gap: 8px">
+                    <MudLink Href="@($"/siparisler/{order.OrderId}")"><b class="doc-code">@order.Code</b></MudLink>
+                    <span>@order.PartyName <span class="mud-text-secondary">@order.PartyCode</span></span>
+                    <MudChip T="string" Size="Size.Small" Color="@DistributionScreen.ColorOf(order.State)">@DistributionListTexts.State(order.State)</MudChip>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(order.Note))
+                {
+                    <MudText Typo="Typo.body2" Class="mb-1">Not: @order.Note</MudText>
+                }
+                @foreach (var goods in order.Goods)
+                {
+                    <div><b>@goods.Designation</b> <span class="mud-text-secondary">@goods.InternalCode</span> · @DistributionScreen.GoodsText(goods)</div>
+                }
+                @if (order.Slips.Count > 0)
+                {
+                    <div class="d-flex flex-wrap align-center mt-1" style="gap: 8px">
+                        <span>Teslim fişi:</span>
+                        @foreach (var slip in order.Slips)
+                        {
+                            <MudLink @key="slip.Id" Href="@SalePriceScreen.SlipAddress(slip.Id)"><span class="doc-code">@slip.Code</span></MudLink>
+                        }
+                    </div>
+                }
+            </MudPaper>
+        }
+    </AuthorizeView>
+}
+
+@code {
+    private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private DistributionListDetail? detail;
+    private string? error;
+    private bool busy;
+    private bool disposed;
+    private int generation;
+    private LiveRefresher? live;
+
+    // One of its orders was delivered, taken back, changed or cancelled, or the list was closed on another device.
+    protected override void OnInitialized() =>
+        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Stock, LiveTopic.Picking],
+            s => detail is { } shown && LiveMatch.Concerns(s, shown.Header.BranchId), () => InvokeAsync(() => ReadAsync(live: true)));
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (detail?.Header.Id != Id)
+        {
+            detail = null;
+        }
+
+        return ReadAsync();
+    }
+
+    /// <summary>Reads the list; an answer overtaken by a newer read is dropped, and a live read that fails keeps what is shown (ADR 0014).</summary>
+    private async Task ReadAsync(bool live = false)
+    {
+        var mine = ++generation;
+        var read = await Lists.GetAsync(Id);
+        if (mine != generation || disposed)
+        {
+            return;
+        }
+
+        if (read.Succeeded)
+        {
+            (detail, error) = (read.Value, null);
+        }
+        else if (!live || detail is null)
+        {
+            error = read.ErrorText;
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>The window opens with what is there now; whatever it wrote or was refused, the list is read again after it.</summary>
+    private async Task DeliverAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        await ReadAsync();
+        busy = false;
+        if (disposed || error is not null || detail is not { Header.IsOpen: true } shown)
+        {
+            return;
+        }
+
+        var dialog = await Dialogs.ShowAsync<DeliverListDialog>($"Teslim et · {shown.Header.Code}", new DialogParameters { ["List"] = shown }, options);
+        await dialog.Result;
+        if (!disposed)
+        {
+            await ReadAsync();
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (busy || detail is not { } shown)
+        {
+            return;
+        }
+
+        busy = true;
+        if (await Dialogs.ShowMessageBoxAsync(DistributionScreen.Close, DistributionScreen.CloseQuestion(shown), yesText: DistributionScreen.Close, cancelText: "Vazgeç") == true)
+        {
+            // Closing twice is closing once, so a lost answer is simply asked for again.
+            var closed = await Lists.CloseAsync(shown.Header.Id);
+            if (closed.Succeeded && !disposed)
+            {
+                generation++;
+                (detail, error) = (closed.Value, null);
+            }
+            else if (!disposed)
+            {
+                error = closed.ErrorText;
+            }
+        }
+
+        busy = false;
+    }
+}
