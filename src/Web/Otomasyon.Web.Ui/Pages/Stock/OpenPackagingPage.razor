@@ -77,7 +77,7 @@
             </MudTd>
             <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
             <MudTd DataLabel="Yer">@context.Place</MudTd>
-            <MudTd DataLabel="Muhafaza">@context.Condition</MudTd>
+            <MudTd DataLabel="Muhafaza"><div class="cell-value">@context.Condition@(context.LotNo is { Length: > 0 } lot ? $" · Lot {lot}" : string.Empty)</div></MudTd>
             <MudTd DataLabel="Giriş tarihi">@OperationTexts.Date(context.ReceiptDate)</MudTd>
             <MudTd DataLabel="Gün">@context.AgeDays</MudTd>
             <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>

@@ -36,7 +36,7 @@
 
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.body2">En az şu süredir hareketsiz:</MudText>
-        <FacetChips T="decimal?" Selected="Asked" SelectedChanged="ChipChangedAsync">
+        <FacetChips T="decimal?" Selected="Chosen" SelectedChanged="ChipChangedAsync">
             @foreach (var choice in choices)
             {
                 <FacetChip T="decimal?" Value="choice">@choice gün</FacetChip>
@@ -126,6 +126,9 @@
     private IdleStockQuery Query => new(BranchId, days, brandId, categoryId, search.Shown);
 
     private decimal Asked => days ?? DefaultDays;
+
+    /// <summary>The filled chip; none while the box holds a text nobody can read, or pressing the filled one would change nothing.</summary>
+    private decimal? Chosen => Unread.Any(null) ? null : Asked;
 
     protected override Task PrepareAsync()
     {

@@ -204,6 +204,18 @@ public sealed class SalesReportScreenTests
         }
     }
 
+    /// <summary>"Nothing has a price" is said by the count of the lines without one, not by a dash between dashes.</summary>
+    [Fact]
+    public async Task The_totals_leave_the_amount_out_when_nothing_is_priced()
+    {
+        await using var desk = new ReportDesk("/musteri-urun-satislari", Seller)
+        {
+            Answers = (_, _, _) => Task.FromResult<object>(ApiResult<SaleList>.Success(new([Row("Ayşe", "6004")], 1, new([new("Adet", 1)]) { Amounts = [], UnpricedLines = 3 }))),
+        };
+        await desk.OpenAsync<CustomerSalesPage>();
+        Assert.Contains("Toplam: 1 Adet — Fiyatsız satır: 3", await desk.TextAsync(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task By_product_swaps_the_first_columns()
     {

@@ -35,6 +35,10 @@ public sealed class OtherReportScreenTests
     private static Task<object> ExpiredPage(int total, params ExpiredReservationRow[] rows) =>
         Task.FromResult<object>(ApiResult<ExpiredReservationList>.Success(new(rows, total)));
 
+    /// <summary>What the Excel button asks for: the file's key, its permission and the filters of the list.</summary>
+    private static (string Key, string Permission, string? Filters) Export(ReportDesk desk) =>
+        desk.Screen.Parts<ExcelExportButton>().Single() is var button ? (button.Key, button.Permission, button.Query?.Invoke()) : default;
+
     [Fact]
     public async Task Idle_page_warns_when_history_is_shorter_than_the_period()
     {
@@ -86,6 +90,25 @@ public sealed class OtherReportScreenTests
         Assert.Equal("180", desk.Screen.Parts<Otomasyon.Web.Ui.Operations.NumberBox>().Single().Placeholder);
     }
 
+    /// <summary>While the box holds a text nobody can read no chip is the chosen one, so that "180 gün" can be pressed.</summary>
+    [Fact]
+    public async Task No_chip_is_chosen_while_the_days_cannot_be_read()
+    {
+        await using var desk = new ReportDesk("/hareketsiz-stok", InventoryPermissions.StockView) { Answers = (_, _, _) => IdleList(0, null, true) };
+        await desk.OpenAsync<IdleStockPage>();
+        Assert.Equal(["180 gün"], await ChosenAsync());
+        await desk.Screen.TypeAsync("Gün", "abc");
+        Assert.Empty(await ChosenAsync());
+
+        await ChipAsync(desk, 180);
+        Assert.Equal(["180 gün"], await ChosenAsync());
+        Assert.Equal((2, 180m), (desk.Asked.Count, desk.Last<IdleStockQuery>().Days));
+
+        async Task<IEnumerable<string>> ChosenAsync() =>
+            Regex.Matches(await desk.HtmlAsync(), "class=\"mud-chip ([^\"]*)\".*?([0-9]+ gün)", RegexOptions.Singleline)
+                .Where(m => m.Groups[1].Value.Contains("mud-chip-filled", StringComparison.Ordinal)).Select(m => m.Groups[2].Value);
+    }
+
     [Fact]
     public async Task An_idle_row_says_where_it_is_and_opens_the_movements_of_its_card()
     {
@@ -110,25 +133,30 @@ public sealed class OtherReportScreenTests
     public async Task Open_packaging_filters_by_the_conditions_it_is_about_and_by_age()
     {
         var opened = new StorageConditionInfo(Guid.NewGuid(), "Açık", 1, false, false, true);
-        await using var desk = new ReportDesk("/acik-muhafaza", InventoryPermissions.StockView)
+        await using var desk = new ReportDesk("/acik-muhafaza", InventoryPermissions.StockView, InventoryPermissions.StockExport)
         {
             Conditions =
             [
                 new(Guid.NewGuid(), "Kutulu", 6, true, false, true), new(Guid.NewGuid(), "Belirtilmemiş", 9, false, true, true),
                 new(Guid.NewGuid(), "Poşetli", 3, false, false, false), opened,
             ],
-            Answers = (_, _, _) => Opened(new OpenPackagingRow(
-                Guid.NewGuid(), "RLM-1", "6004 2RS", "SKF", true, "DEPO", "AA03", "Açık", new DateOnly(2026, 3, 1), 304, "L-7", 2, "Adet")),
+            Answers = (_, _, _) => Opened([.. new[] { "L-7", "L-8", null }.Select(lot => new OpenPackagingRow(
+                Bearing, "RLM-1", "6004 2RS", "SKF", true, "DEPO", "AA03", "Açık", new DateOnly(2026, 3, 1), 304, lot, 2, "Adet"))]),
         };
         await desk.OpenAsync<OpenPackagingPage>();
         Assert.Equal(new OpenPackagingQuery(), desk.Last<OpenPackagingQuery>());
-        Assert.Contains("6004 2RS · SKF RLM-1 DEPO AA03 Açık 01.03.2026 304 2 Adet", await desk.TextAsync(), StringComparison.Ordinal);
+        // Rows alike but for their lot say it.
+        foreach (var condition in new[] { "Açık · Lot L-7", "Açık · Lot L-8", "Açık" })
+        {
+            Assert.Contains($"6004 2RS · SKF RLM-1 DEPO AA03 {condition} 01.03.2026 304 2 Adet", await desk.TextAsync(), StringComparison.Ordinal);
+        }
 
         var box = desk.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Muhafaza");
         await desk.Screen.RunAsync(() => box.ValueChanged.InvokeAsync(opened.Id));
         await desk.Screen.TypeAsync("En az kaç gündür stokta", "365");
         Assert.Equal(new OpenPackagingQuery(ConditionId: opened.Id, MinDays: 365), desk.Last<OpenPackagingQuery>());
         Assert.Equal(ReportTexts.PackagingAddress(new(ConditionId: opened.Id, MinDays: 365)), desk.Address);
+        Assert.Equal(("acik-muhafaza", InventoryPermissions.StockExport, new OpenPackagingQuery(ConditionId: opened.Id, MinDays: 365).Filters()), Export(desk));
         await desk.Screen.TypeAsync("En az kaç gündür stokta", "-1");
         Assert.Contains("Gün sayısı 0 ile 3650 arasında bir tam sayı olmalı.", await desk.TextAsync(), StringComparison.Ordinal);
     }
