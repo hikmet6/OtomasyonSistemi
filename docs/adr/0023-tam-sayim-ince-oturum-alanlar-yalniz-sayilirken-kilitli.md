@@ -58,7 +58,7 @@ Ayrılanlar ve Gidecekler'deki her bakiye bir siparişe ya da transfere bağlıd
 
 - **Kalıcı biçimler:** `TS-` serisi; `CountRounds`, `CountRoundShelves`; onay bekleyen alan sayımında `CountResults`. Yeni `MovementKind`, `DocumentKind`, `LiveTopic` (başlatma ve bitirme `Counts` yayar) ve izin yoktur. Excel anahtarı `tam-sayim`.
 - **`CountRoundShelves.CountId`, `CountSessions`'a `Restrict` ile bağlıdır:** bir tam sayımın gösterdiği sayım, tam sayım silinmeden silinemez. `BinId`'de yabancı anahtar yoktur.
-- **Göç ve geri dönüş.** Tek Inventory göçü `AddCountRounds`. Tam sayım varsa `Down` THROW 50009 ile reddeder; yedekten dönülür. Sıradaki boş hata numarası 50010'dur. Alan sayımlarında göç yoktur; eski sürüme dönülecekse önce onay bekleyen alan sayımları onaylanır ya da iptal edilir.
+- **Göç ve geri dönüş.** Tek Inventory göçü `AddCountRounds`. Tam sayım varsa `Down` THROW 50009 ile reddeder; yedekten dönülür. Sıradaki boş hata numarası 50010'dur. **Ek not (2026-12-30):** 50010'u `WidenDerivedPrices` aldı (ADR 0013); sıradaki boş numara 50011'dir. Alan sayımlarında göç yoktur; eski sürüme dönülecekse önce onay bekleyen alan sayımları onaylanır ya da iptal edilir.
 - Onay bekleyen raflar kilitli kalır; onay gecikirse o raflardan satış yapılamaz.
 
 Kabul edilen sınırlar:

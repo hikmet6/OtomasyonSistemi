@@ -80,3 +80,5 @@ ADR 0006
 **2026-12-29 — T2-08'den.**
 - Depodan mal isteyecek satış personeline depoda **Görüntüle** erişimi verilir; yoksa "Depodan getir" düğmesi görünmez.
 - "Perakende" carisi ilk açılışta cari serisinden bir kod alır. Başka kurulumda hazırlanmış bir cari Excel'inde o kod başka bir unvanla geçerse satır reddedilir; Kod sütunu boş bırakılır (ADR 0021).
+
+**2026-12-30 — fiyat ondalığı (ADR 0018, 0013).** Göç çifti `WidenDerivedPrices` (Inventory) ve `ReadDerivedPrices` (Reporting). Dörtten çok ondalıklı ilk birim fiyat yazıldıktan sonra (ör. 12'lik kutusu 100 TRY olan ilk kutu satışı ya da alışı) Inventory göçü geri dönmez (THROW 50010); tek yol yedekten dönmektir. Geri dönüşten önce, Reporting göçüne dokunmadan buna bakılır.

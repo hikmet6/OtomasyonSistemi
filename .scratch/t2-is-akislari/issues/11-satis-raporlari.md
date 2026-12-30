@@ -90,3 +90,8 @@ Tutar ve fiyatsız satır yalnız `Price.View` ile. Yeni izin yoktur.
 Denemede çıkan üç küçük kusur sonra düzeltildi (a6ffb10, ce423c9, a97f94d: üye miktarı, telefonda tarih kutuları, tam sayı uyarısı); bunlar testle denendi, tarayıcıda yeniden bakılmadı. Hareket Geçmişi'nin tarih kutuları 375 px'te aynı şekilde kesiliyor; bu işin dışında bırakıldı.
 
 Tam test turu (a97f94d): 5301 test, 5289 geçti, 0 kaldı, 12 atlandı.
+
+**2026-12-30 — sonradan kapanan sınırlar.**
+- Kutu fiyatı: temel birim fiyatı artık 8 ondalıklıdır (ADR 0018 ve 0024 ekleri); fatura aşaması için bu karar artık beklemiyor. Yeni sınır satır başına yaklaşık 1.000.000 temel birimdir. Eski 4 ondalıklı kayıtlar düzeltme penceresinden onarılır.
+- Tarih kutuları: listelerin süzgeçlerinde, Hareket Geçmişi dahil, gün telefonda bütün görünür.
+- Ürün kutusu: ürün ve raf süzgeçleri 1024 px'te metnini bütün gösterir; Hareket Geçmişi ürün kutusunu yalnız ürün ve stok görme izni olana açar.

@@ -17,7 +17,7 @@ Geri alma ayının eksisi değildir; asıl satış kendi tarihindeki dönemden �
 
 ## Düzeltilen satır: düzeltme fiyatı × temel miktar
 
-Düzeltme fiyatı temel birim başınadır (ADR 0018). `MovementLines` onu girilen birime çevirip 4 ondalığa yuvarlar; bu küçük birimde yanlış tutar verir (10.000 mm, metresi 1,25 TRY: 12,50 yerine 13,00). Bu yüzden `reporting.SaleLines` `MovementLines`'ın üstünde değildir; Inventory tablolarını doğrudan okur. Düzeltilmemiş satır yazıldığı gibi, girilen birimin fiyatı × girilen miktardır.
+Düzeltme fiyatı temel birim başınadır (ADR 0018). `MovementLines` onu girilen birime çevirip 4 ondalığa yuvarlar; bu küçük birimde yanlış tutar verir (10.000 mm, metresi 1,25 TRY: 12,50 yerine 13,00; 2026-12-30'dan beri fiyat 8 ondalıkla tutulur ve bu örnek doğru çıkar, ADR 0018; `MovementLines` yalnız temel birimden büyük birimin fiyatını 4 ondalığa yuvarlar). Bu yüzden `reporting.SaleLines` `MovementLines`'ın üstünde değildir; Inventory tablolarını doğrudan okur. Düzeltilmemiş satır yazıldığı gibi, girilen birimin fiyatı × girilen miktardır.
 
 ## Her kart tek bir eşdeğerlik kümesindedir
 
@@ -46,9 +46,15 @@ Düzeltme fiyatı temel birim başınadır (ADR 0018). `MovementLines` onu giril
 
 - **Kalıcı biçimler:** Excel anahtarları `musteri-urun-satislari`, `urun-musteri-satislari`, `esdeger-satislari`; ekran anahtarları `musteri-urun`, `urun-musteri`, `esdeger-satis`. Göç `AddSalesReportViews` yalnız view ekler; `Down` onları düşürür.
 - `SaleLines` Inventory ve Catalog sütunlarına schema-bound olmadan bağlıdır; `ReportingViewsTests` kaymayı yakalar.
-- **Fatura aşamasından önce karar ister:** temel birim başına tutulan fiyat kutu satışında para kaybeder. 12'lik kutunun 100 TRY'lik fiyatı 8,3333 olarak tutulur; 1.000 kutu 100.000,00 yerine 99.999,60 eder. Kutu başına fiyatlı teslimde de böyledir (ADR 0018).
+- **(2026-12-30'da kalktı, aşağıdaki ek.)** **Fatura aşamasından önce karar ister:** temel birim başına tutulan fiyat kutu satışında para kaybeder. 12'lik kutunun 100 TRY'lik fiyatı 8,3333 olarak tutulur; 1.000 kutu 100.000,00 yerine 99.999,60 eder. Kutu başına fiyatlı teslimde de böyledir (ADR 0018).
 
 Kabul edilen sınırlar:
 
 - Satış geçmişi canlıya geçişten başlar (S24).
-- Aşırı büyük bir düzeltme fiyatı `MovementLines` okuyan raporları (ör. Hareket Geçmişi) taşmayla durdurabilir; koddan okundu. Satış raporları etkilenmez.
+- **(2026-12-30'da kalktı, aşağıdaki ek.)** Aşırı büyük bir düzeltme fiyatı `MovementLines` okuyan raporları (ör. Hareket Geçmişi) taşmayla durdurabilir; koddan okundu. Satış raporları etkilenmez.
+
+## Ek (2026-12-30)
+
+- Kutu fiyatı sınırı kalktı: temel birim fiyatı 8 ondalıkla tutulur (ADR 0018). 12'lik kutunun fiyatı 100 TRY ise 1.000 kutu 100.000,00 eder. Eski 4 ondalıklı kayıtlar düzeltme penceresinden onarılır.
+- Taşma sınırı kalktı: `MovementLines` sığmayan çevrilmiş fiyatı boş verir, rapor durmaz.
+- Yeni sınır: tutar, satır başına yaklaşık 1.000.000 temel birime kadar kuruşu kuruşuna doğrudur. Üstünde fark çıkabilir: 30.000 mm'lik rulonun fiyatı 100 ise 1.000 rulo 99.999,90 eder.

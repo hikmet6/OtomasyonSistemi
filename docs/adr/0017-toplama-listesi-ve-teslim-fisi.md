@@ -42,6 +42,7 @@ T2 issue 04: sipariş raf, parti ve muhafaza seçmez (ADR 0016); seçim toplarke
 - **Ekranlar ve uçlar:** `/toplama`, `/gidecekler`, `/teslim-fisleri`; Bekleyen İşler "Toplanacak" (tahsisli miktarı olan açık Sipariş) ve "Teslim bekleyen" (Gidecekler'de malı olan belge).
 - **İzinler:** `Inventory.PickList.View/Execute/Export`, `Inventory.DeliveryNotes.View/Export`. Teslim yine **Teslim et** iznidir; başlangıçta Depo Personeli toplar, teslim edemez.
 - **Geri dönüş.** Reporting göçü (`AddSalePriceViews`) Inventory `AddPickingAndDelivery`'den önce geri alınır (ADR 0013). Toplama hareketi, teslim fişi ya da fiyat düzeltmesi varsa Inventory göçü geri dönmez (THROW 50003); **başlamadan önce** bakılır, varsa yedekten dönülür.
+- **Ek (2026-12-30, ADR 0018).** Dörtten çok ondalıklı bir birim fiyat yazıldıktan sonra Inventory `WidenDerivedPrices` geri dönmez (SQL hatası 50010); yedekten dönülür.
 - 27.12.2026'dan önceki satış ve teslimlerin fişi yoktur; sonradan üretilmez.
 
 ## T2-08 ile değişenler (ADR 0021)

@@ -15,7 +15,7 @@ Blocked by: T1-11
 
 ## Kabul ölçütleri
 
-- [ ] Tahsisli miktar izinsiz satışta, ayırmada ve transferde kullanılamaz.
+- [x] Tahsisli miktar izinsiz satışta, ayırmada ve transferde kullanılamaz.
 - [x] Eşzamanlı iki sipariş aynı malı izinsiz iki kez tahsis edemez.
 - [x] İptal ya da satır azaltma tahsisi bırakır.
 - [x] Stoğu yetmeyen sipariş kaydedilir; yalnız eldeki kadarı tahsis edilir, kalanı "bekleyen" görünür ve Satılabilir eksiye düşmez.
@@ -45,3 +45,7 @@ Blocked by: T1-11
   - Uyarı yazısının kutudan çıkınca kaybolması T2-03 formlarında düzeltildi; Stok Giriş, Stok Çıkış, mal kabul satırı, alış fiyatı ve raflama formlarındaki 12 kutuda aynı düzeltme (`FieldMessage.Keep`) yapılmadı.
   - İptalin geri alınması siparişi açar ama bırakılan tahsis geri gelmez; bekler.
 - **Dikkat.** `AddCustomerOrders` itilmeden önce yerinde değiştirildi; önceki halini uygulamış bir veritabanı geri yüklenip yeniden göçürülmeli.
+
+**2026-12-30 — ilk ölçüt işaretlendi** (yukarıdaki "transfer henüz yoktur" notu artık geçerli değil). Testler:
+- Satış ve ayırma: `AllocationEngineTests.What_is_a_choice_takes_the_free_goods_and_is_refused_past_them` (`Sale`, `Reserve`) ve `The_forms_answer_with_the_orders_and_let_only_the_permitted_go_on` (izinsiz aşmaya 403).
+- Transfer: `TransferPickingTests.Goods_allocated_to_an_order_are_refused_without_the_override_and_taken_from_the_order_with_it`, `TransferIncomingTests.Allocated_goods_go_on_only_past_the_orders_and_with_the_permission`.
