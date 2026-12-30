@@ -143,6 +143,65 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
         await db.CategoryTree.Take(1).ToListAsync(Ct);
         await db.PendingReceipts.Take(1).ToListAsync(Ct);
         await db.Allocations.Take(1).ToListAsync(Ct);
+        await db.SaleLines.Take(1).ToListAsync(Ct);
+        await db.Reservations.Take(1).ToListAsync(Ct);
+        await db.Conditions.Take(1).ToListAsync(Ct);
+    }
+
+    [Fact]
+    public async Task The_sales_report_views_go_with_their_migration_and_come_back()
+    {
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        Task<int> Count() => ReportingModuleTests.ScalarAsync(factory,
+            "SELECT COUNT(*) FROM sys.views WHERE SCHEMA_NAME(schema_id) = 'reporting' AND name IN ('SaleLines', 'Reservations', 'Conditions')");
+
+        var up = await Count();
+        await migrator.MigrateAsync(db.Database.GetMigrations().Single(m => m.EndsWith("_AddTransferViews", StringComparison.Ordinal)), Ct);
+        var down = await Count();
+        await migrator.MigrateAsync(cancellationToken: Ct);
+
+        Assert.Equal((3, 0, 3), (up, down, await Count()));
+    }
+
+    [Fact]
+    public async Task The_sale_lines_view_reads_exactly_the_kinds_that_are_sales()
+    {
+        // The view keeps its own copy of SalePriceRules.Corrects (S23: Satış and Teslim).
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var definition = await scope.ServiceProvider.GetRequiredService<ReportingDbContext>().Database
+            .SqlQueryRaw<string>("SELECT OBJECT_DEFINITION(OBJECT_ID('reporting.SaleLines')) AS [Value]")
+            .SingleAsync(Ct);
+
+        var kinds = System.Text.RegularExpressions.Regex.Match(definition, @"l\.\[Kind\] IN \(([0-9, ]+)\)").Groups[1].Value
+            .Split(',').Select(k => int.Parse(k.Trim(), System.Globalization.CultureInfo.InvariantCulture)).Order();
+
+        Assert.Equal(Enum.GetValues<MovementKind>().Where(SalePriceRules.Corrects).Select(k => (int)k).Order(), kinds);
+    }
+
+    [Fact]
+    public async Task The_reservations_view_leaves_the_orders_out_and_the_conditions_view_names_the_default()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(bearing.Id, "AA01", 5);
+        var reservation = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(bearing.Id, 1)))).Order.Header;
+        var order = (await world.Admin.ReservedAsync(OrderTestData.Order(world, customer.Id, new OperationLine(bearing.Id, 1)))).Order.Header;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        var row = Assert.Single(await db.Reservations.Where(r => r.Id == reservation.Id || r.Id == order.Id).ToListAsync(Ct));
+        var conditions = await db.Conditions.ToListAsync(Ct);
+
+        Assert.Equal((reservation.Id, reservation.Code, DocumentKind.CustomerOrder, world.Branch.Id, customer.Id, reservation.ExpiresAt),
+            (row.Id, row.Code, row.DocumentKind, row.BranchId, row.PartyId, (DateOnly?)row.ExpiresAt));
+        Assert.Equal((world.Boxed, "Kutulu", true, false), conditions.Where(c => c.IsDefault).Select(c => (c.Id, c.Name, c.IsDefault, c.IsUnspecified)).Single());
+        Assert.Equal(world.Unspecified, conditions.Single(c => c.IsUnspecified).Id);
+        Assert.Equal(world.Conditions.Count, conditions.Count);
     }
 
     [Fact]

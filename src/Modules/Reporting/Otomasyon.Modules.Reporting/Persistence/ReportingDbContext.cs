@@ -13,7 +13,8 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
     public const string Schema = "reporting";
 
     /// <summary>Every view the module creates, for the drift guard and the migrations.</summary>
-    public static readonly IReadOnlyList<string> Views = ["Documents", "Movements", "MovementLines", "StockBalances", "CategoryTree", "PendingReceipts", "Allocations"];
+    public static readonly IReadOnlyList<string> Views = ["Documents", "Movements", "MovementLines", "StockBalances", "CategoryTree", "PendingReceipts", "Allocations",
+        "SaleLines", "Reservations", "Conditions"];
 
     public DbSet<MovementRecord> Movements => Set<MovementRecord>();
 
@@ -28,6 +29,12 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
     public DbSet<PendingReceiptRecord> PendingReceipts => Set<PendingReceiptRecord>();
 
     public DbSet<AllocationRecord> Allocations => Set<AllocationRecord>();
+
+    public DbSet<SaleLineRecord> SaleLines => Set<SaleLineRecord>();
+
+    public DbSet<ReservationRecord> Reservations => Set<ReservationRecord>();
+
+    public DbSet<ConditionRecord> Conditions => Set<ConditionRecord>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess) =>
         throw new InvalidOperationException("The reporting views are read-only.");
@@ -93,6 +100,21 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
             allocation.HasNoKey().ToView("Allocations", Schema);
             Quantity(allocation.Property(a => a.Quantity));
         });
+
+        builder.Entity<SaleLineRecord>(line =>
+        {
+            line.HasNoKey().ToView("SaleLines", Schema);
+            Quantity(line.Property(l => l.Quantity));
+            line.Property(l => l.Amount).HasPrecision(23, 4);
+        });
+
+        builder.Entity<ReservationRecord>(reservation =>
+        {
+            reservation.HasNoKey().ToView("Reservations", Schema);
+            reservation.Property(r => r.DocumentKind).HasConversion<byte>();
+        });
+
+        builder.Entity<ConditionRecord>(condition => condition.HasNoKey().ToView("Conditions", Schema));
     }
 
     private static void Quantity<T>(PropertyBuilder<T> property) => property.HasPrecision(18, 3);

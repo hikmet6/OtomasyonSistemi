@@ -56,13 +56,14 @@ public sealed partial class ReportingBoundaryTests
     }
 
     /// <summary>
-    /// ADR 0013's allow-list: the views read the Inventory tables, four catalog tables and each other, nothing else (no
-    /// users, parties or locations; those names come through the contracts). Review 15, M-4.
+    /// ADR 0013's allow-list: the views read the Inventory tables, five catalog tables and each other, nothing else (no
+    /// users, parties or locations; those names come through the contracts). Review 15, M-4. The unit factors came with the
+    /// amount of a sale line (T2-11).
     /// </summary>
     [Fact]
     public void The_reporting_views_read_only_the_tables_ADR_0013_allows()
     {
-        string[] catalog = ["Products", "Brands", "Categories", "Units"];
+        string[] catalog = ["Products", "Brands", "Categories", "Units", "ProductUnitLink"];
         var references = ReportingFiles(Path.Combine("Persistence", "Migrations"))
             .Where(path => !path.EndsWith(".Designer.cs", StringComparison.Ordinal) && !path.EndsWith("ModelSnapshot.cs", StringComparison.Ordinal))
             .SelectMany(path => TableReference().Matches(File.ReadAllText(path)).Select(match => (Schema: match.Groups["schema"].Value, Table: match.Groups["table"].Value)))

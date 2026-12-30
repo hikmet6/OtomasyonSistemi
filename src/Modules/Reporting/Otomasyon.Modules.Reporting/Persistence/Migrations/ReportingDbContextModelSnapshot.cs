@@ -53,6 +53,29 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                     b.ToView("CategoryTree", "reporting");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.ConditionRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsUnspecified")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("Conditions", "reporting");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.DocumentRecord", b =>
                 {
                     b.Property<string>("Code")
@@ -321,6 +344,110 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                     b.ToTable((string)null);
 
                     b.ToView("PendingReceipts", "reporting");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.ReservationRecord", b =>
+                {
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte>("DocumentKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateOnly>("ExpiresAt")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("Reservations", "reporting");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.SaleLineRecord", b =>
+                {
+                    b.Property<decimal?>("Amount")
+                        .HasPrecision(23, 4)
+                        .HasColumnType("decimal(23,4)");
+
+                    b.Property<Guid>("BaseUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BaseUnitName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BrandId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BrandName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Designation")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("EquivalenceGroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EquivalenceKey")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("EquivalenceRootCategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("InternalCode")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("MovementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("NormalizedDesignation")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("ParseStatus")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("PartyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("ProductIsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("SaleLines", "reporting");
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.StockBalanceRecord", b =>

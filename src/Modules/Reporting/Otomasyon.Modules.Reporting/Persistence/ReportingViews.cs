@@ -1,3 +1,4 @@
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Reporting.Persistence;
@@ -268,6 +269,91 @@ internal sealed class PendingReceiptRecord
     public string? BaseUnitName { get; set; }
 
     public decimal Quantity { get; set; }
+}
+
+/// <summary>
+/// <c>reporting.SaleLines</c> (T2-11): the ledger lines that count as sales (Satış and Teslim, S23) with their card. A sale
+/// that was undone is not here, whenever it was undone, and neither is its reversal. <see cref="Quantity"/> is in base units;
+/// <see cref="Amount"/> is the line's money at the price that stands, four decimals, null when it has no price (0 is a
+/// price), and <see cref="Currency"/> is null with it.
+/// </summary>
+internal sealed class SaleLineRecord
+{
+    public Guid LineId { get; set; }
+
+    public Guid MovementId { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid? BranchId { get; set; }
+
+    public Guid? PartyId { get; set; }
+
+    public Guid ProductId { get; set; }
+
+    public decimal Quantity { get; set; }
+
+    public decimal? Amount { get; set; }
+
+    public string? Currency { get; set; }
+
+    public string InternalCode { get; set; } = string.Empty;
+
+    public string Designation { get; set; } = string.Empty;
+
+    public string NormalizedDesignation { get; set; } = string.Empty;
+
+    public bool ProductIsActive { get; set; }
+
+    public Guid BrandId { get; set; }
+
+    public string? BrandName { get; set; }
+
+    public Guid CategoryId { get; set; }
+
+    public Guid BaseUnitId { get; set; }
+
+    public string? BaseUnitName { get; set; }
+
+    public ParseStatus ParseStatus { get; set; }
+
+    public string? EquivalenceKey { get; set; }
+
+    public Guid? EquivalenceRootCategoryId { get; set; }
+
+    public Guid? EquivalenceGroupId { get; set; }
+}
+
+/// <summary><c>reporting.Reservations</c> (T2-11): the Ayırma documents (not the orders) with their customer and last day.</summary>
+internal sealed class ReservationRecord
+{
+    public Guid Id { get; set; }
+
+    public string Code { get; set; } = string.Empty;
+
+    /// <summary>The kind its goods lie under: an <c>AYR-</c> document of T1 keeps Reservation, a later one has CustomerOrder.</summary>
+    public DocumentKind DocumentKind { get; set; }
+
+    public Guid BranchId { get; set; }
+
+    public Guid PartyId { get; set; }
+
+    /// <summary>The last day it is held for; every Ayırma has one.</summary>
+    public DateOnly ExpiresAt { get; set; }
+}
+
+/// <summary><c>reporting.Conditions</c> (T2-11): the storage conditions, with which one is the default and which is "Belirtilmemiş".</summary>
+internal sealed class ConditionRecord
+{
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public int Priority { get; set; }
+
+    public bool IsDefault { get; set; }
+
+    public bool IsUnspecified { get; set; }
 }
 
 /// <summary><c>reporting.CategoryTree</c>: every category with each of its descendants, itself included.</summary>
