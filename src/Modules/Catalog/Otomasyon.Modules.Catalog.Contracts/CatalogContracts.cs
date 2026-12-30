@@ -353,6 +353,9 @@ public interface IProductCatalog
     /// <summary>The names of these brands in one read (a report names the brand of each line, issue 15); unknown ids are left out.</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetBrandNamesAsync(IReadOnlyCollection<Guid> brandIds, CancellationToken cancellationToken = default);
 
+    /// <summary>The names of these equivalence groups in one read (the sales by equivalent group, T2-11); unknown ids are left out.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetEquivalenceGroupNamesAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// The min and max of every card at these locations (T2-07), in no order; those of passive cards too. With a
     /// <paramref name="text"/> (at least two characters, which the caller checks) only the cards whose internal code or

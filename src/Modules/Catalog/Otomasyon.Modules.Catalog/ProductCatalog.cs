@@ -124,6 +124,11 @@ internal sealed class ProductCatalog(CatalogDbContext db) : IProductCatalog
             ? new Dictionary<Guid, string>()
             : await db.Brands.AsNoTracking().Where(b => brandIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken);
 
+    public async Task<IReadOnlyDictionary<Guid, string>> GetEquivalenceGroupNamesAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken = default) =>
+        groupIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.EquivalenceGroups.AsNoTracking().Where(g => groupIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, cancellationToken);
+
     public async Task<IReadOnlyList<ProductLevel>> ListLocationLevelsAsync(
         IReadOnlyCollection<Guid> branchIds, string? text, CancellationToken cancellationToken = default)
     {

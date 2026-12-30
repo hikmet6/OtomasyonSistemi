@@ -1,3 +1,5 @@
+using Otomasyon.Modules.Catalog.Contracts;
+
 namespace Otomasyon.Modules.Catalog.Equivalence;
 
 /// <summary>
@@ -6,7 +8,7 @@ namespace Otomasyon.Modules.Catalog.Equivalence;
 /// </summary>
 internal static class EquivalenceKeyBuilder
 {
-    public const char BaseSeparator = '|';
+    public const char BaseSeparator = EquivalenceBucket.KeyBaseSeparator;
     public const char ClassSeparator = '+';
 
     public static string Build(string canonicalBase, IEnumerable<string> classes) =>
