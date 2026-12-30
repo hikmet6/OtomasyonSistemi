@@ -195,6 +195,9 @@ public sealed class TransferReportTests(OtomasyonApiFactory factory) : IClassFix
         await using var scope = own.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
 
+        // Held open: LocalDB closes a database nobody is connected to (another test class clears the pools) and empties these counts.
+        await db.Database.OpenConnectionAsync(Ct);
+
         // The optimizer reads a table of a few rows through whatever its indexes are; this tells it of a ledger some years old.
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE STATISTICS inventory.StockMovementLines WITH ROWCOUNT = 1000000, PAGECOUNT = 25000; "

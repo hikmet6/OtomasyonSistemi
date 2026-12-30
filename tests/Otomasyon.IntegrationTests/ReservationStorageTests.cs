@@ -114,6 +114,9 @@ public sealed class ReservationStorageTests(OtomasyonApiFactory factory) : IClas
         var id = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product.Id, 2)))).Order.Header.Id;
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+
+        // Held open: LocalDB closes a database nobody is connected to (another test class clears the pools) and empties these counts.
+        await db.Database.OpenConnectionAsync(Ct);
         var sql = "SELECT CAST(ISNULL(SUM(s.user_seeks + s.user_scans), 0) AS int) AS [Value] FROM sys.dm_db_index_usage_stats s "
             + "JOIN sys.indexes i ON i.object_id = s.object_id AND i.index_id = s.index_id "
             + $"WHERE s.database_id = DB_ID() AND i.name = '{InventoryDbContext.DocumentStockIndex}'";

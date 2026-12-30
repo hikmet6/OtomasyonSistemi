@@ -8,7 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// Counts the SQL commands the named DbContext type sends to the test's own database while it lives (an N+1 check). The
+/// Counts the SQL commands the named DbContext type sends to the test's own database while it lives (an N+1 check), and the rows
+/// it reads from their answers: what a search costs, whatever else the computer is doing. The
 /// context is matched by its type name, so a module's internal context needs no access from the tests.
 /// </summary>
 internal sealed class CommandCounter : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
@@ -18,6 +19,7 @@ internal sealed class CommandCounter : IObserver<DiagnosticListener>, IObserver<
     private readonly IDisposable all;
     private readonly List<IDisposable> listeners = [];
     private int count;
+    private int rows;
 
     public CommandCounter(OtomasyonApiFactory factory, string contextName)
     {
@@ -28,6 +30,9 @@ internal sealed class CommandCounter : IObserver<DiagnosticListener>, IObserver<
     }
 
     public int Count => Volatile.Read(ref count);
+
+    /// <summary>The rows read; an answer that is read to its end counts one more, the read that found the end.</summary>
+    public int Rows => Volatile.Read(ref rows);
 
     public void OnNext(DiagnosticListener value)
     {
@@ -42,14 +47,19 @@ internal sealed class CommandCounter : IObserver<DiagnosticListener>, IObserver<
 
     public void OnNext(KeyValuePair<string, object?> value)
     {
-        if (value.Key == RelationalEventId.CommandExecuting.Name
-            && value.Value is CommandEventData { Context: { } context }
-            && context.GetType().Name == contextName
-            && string.Equals(context.Database.GetDbConnection().Database, database, StringComparison.OrdinalIgnoreCase))
+        if (value.Key == RelationalEventId.CommandExecuting.Name && value.Value is CommandEventData { Context: { } sender } && IsWatched(sender))
         {
             Interlocked.Increment(ref count);
         }
+        else if (value.Key == RelationalEventId.DataReaderDisposing.Name && value.Value is DataReaderDisposingEventData { Context: { } reader } read && IsWatched(reader))
+        {
+            Interlocked.Add(ref rows, read.ReadCount);
+        }
     }
+
+    private bool IsWatched(DbContext context) =>
+        context.GetType().Name == contextName
+        && string.Equals(context.Database.GetDbConnection().Database, database, StringComparison.OrdinalIgnoreCase);
 
     public void OnCompleted()
     {
