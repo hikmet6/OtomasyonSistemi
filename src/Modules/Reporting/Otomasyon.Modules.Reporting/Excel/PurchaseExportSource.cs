@@ -7,7 +7,8 @@ namespace Otomasyon.Modules.Reporting.Excel;
 
 /// <summary>
 /// Alım Önerisi (T2-12), the screen's whole list in its order: a row for each group with the group's figures, and under it one
-/// for each card with the card's. The two never stand in one row, so the sum of a column counts nothing twice.
+/// for each card with the card's. The figures of the two never stand in one row, so the sum of a column
+/// counts nothing twice; the group, its root category and the unit stand in both.
 /// </summary>
 internal sealed class PurchaseExportSource(PurchaseQueries queries) : ListExportSource
 {
@@ -50,7 +51,7 @@ internal sealed class PurchaseExportSource(PurchaseQueries queries) : ListExport
 
     private static IReadOnlyList<object?> CardRow(PurchaseSuggestionRow r, PurchaseCard c) =>
     [
-        r.Label, null, r.BaseUnit, .. new object?[GroupFigures],
+        r.Label, r.RootCategoryName, r.BaseUnit, .. new object?[GroupFigures],
         c.InternalCode, c.Designation, c.BrandName, c.IsActive ? "Aktif" : "Pasif", c.Sales30, c.Sales90, c.Sales365, c.Waiting, c.Stock.OnHand,
     ];
 

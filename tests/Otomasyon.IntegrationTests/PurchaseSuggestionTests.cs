@@ -580,8 +580,8 @@ public sealed class PurchaseSuggestionTests : IClassFixture<ClockApiFactory>
             [
                 Headers,
                 ["6004 · MUHUR-2", root, unit, "3", days, "12", "12", "12", "3", "4", "0", "0", "0", "0", "0", "4", "35", "", "", "", "", "", "", "", "", ""],
-                ["6004 · MUHUR-2", "", unit, .. none, sold.InternalCode, "6004 2RS", "SKF", "Aktif", "10", "10", "10", "3", "0"],
-                ["6004 · MUHUR-2", "", unit, .. none, held.InternalCode, "6004-2RSR", "FAG", "Pasif", "2", "2", "2", "0", "4"],
+                ["6004 · MUHUR-2", root, unit, .. none, sold.InternalCode, "6004 2RS", "SKF", "Aktif", "10", "10", "10", "3", "0"],
+                ["6004 · MUHUR-2", root, unit, .. none, held.InternalCode, "6004-2RSR", "FAG", "Pasif", "2", "2", "2", "0", "4"],
             ],
             rows);
         Assert.Equal(["6004 · MUHUR-2", "6004 · MUHUR-2", "6004 · MUHUR-2", "6005 · KAPAK-2", "6005 · KAPAK-2"], ReportExportTests.Column(all, "Eşdeğer grup"));
