@@ -233,6 +233,38 @@ public sealed class SalesReportScreenTests
         }
     }
 
+    /// <summary>Hareket Geçmişi cannot be asked for "without a customer": such a row opens nothing instead of every customer's movements.</summary>
+    [Fact]
+    public async Task A_row_without_a_customer_opens_nothing()
+    {
+        var row = Row("Müşterisiz", "6004") with { PartyId = null, PartyCode = null };
+        foreach (var byProduct in new[] { false, true })
+        {
+            var address = byProduct ? "/urun-musteri-satislari" : "/musteri-urun-satislari";
+            await using var desk = new ReportDesk(address, Seller) { Answers = (_, _, _) => List(1, row) };
+            await (byProduct ? desk.OpenAsync<ProductSalesPage>() : desk.OpenAsync<CustomerSalesPage>());
+            Assert.Contains("Müşterisiz", await desk.TextAsync(), StringComparison.Ordinal);
+            var html = await desk.HtmlAsync();
+            Assert.DoesNotContain("href=\"/hareketler", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("search-stock", html, StringComparison.Ordinal);
+            await desk.ClickRowAsync(row);
+            Assert.Equal(address, desk.Address);
+        }
+    }
+
+    /// <summary>A chosen card is read with the right to see the stock; without both rights the box could only refuse.</summary>
+    [Theory]
+    [InlineData(false, CatalogPermissions.ProductsView)]
+    [InlineData(false, InventoryPermissions.StockView)]
+    [InlineData(true, CatalogPermissions.ProductsView, InventoryPermissions.StockView)]
+    public async Task The_product_box_needs_the_rights_to_the_card_and_to_its_stock(bool offered, params string[] rights)
+    {
+        await using var desk = new ReportDesk("/musteri-urun-satislari", [.. Seller, .. rights]) { Answers = (_, _, _) => List(0) };
+        await desk.OpenAsync<CustomerSalesPage>();
+        Assert.Equal(offered, desk.Screen.Parts<ProductPicker>().Count == 1);
+        Assert.Equal(rights.Contains(CatalogPermissions.ProductsView), desk.Screen.Parts<ReportBrand>().Count == 1);
+    }
+
     [Fact]
     public async Task Group_row_lists_brands_and_links_to_customers()
     {

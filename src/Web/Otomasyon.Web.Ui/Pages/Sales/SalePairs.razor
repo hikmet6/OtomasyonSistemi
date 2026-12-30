@@ -26,11 +26,14 @@
                 <PartyPicker Value="party" ValueChanged="PartyChangedAsync" Role="@null" IncludeInactive="true" Label="Müşteri" />
             </MudItem>
         }
-        @if (MayPickCards)
+        @if (mayPickProduct)
         {
             <MudItem xs="12" sm="6" md="3">
                 <ProductPicker Value="product" ValueChanged="ProductChangedAsync" BranchId="BranchId" Placeholder="Ürün (isteğe bağlı)" />
             </MudItem>
+        }
+        @if (MayPickCards)
+        {
             <MudItem xs="6" sm="4" md="2">
                 <ReportBrand Brands="Brands" Value="brandId" ValueChanged="BrandChangedAsync" />
             </MudItem>
@@ -59,7 +62,7 @@
 
     var repeated = Repeated();
     <MudTable Items="Rows" Loading="Loading" Hover="true" Dense="true" T="SaleRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells"
-              OnRowClick="args => Navigation.NavigateTo(Movements(args.Item!))" RowClass="search-stock">
+              OnRowClick="args => Open(args.Item!)" RowClassFunc="@((row, _) => row.PartyId is null ? string.Empty : "search-stock")">
         <HeaderContent>
             <MudTh>@(ByProduct ? "Ürün" : "Müşteri")</MudTh>
             <MudTh>@(ByProduct ? "Müşteri" : "Ürün")</MudTh>
@@ -120,6 +123,9 @@
     private Guid? categoryId;
     private bool prices;
 
+    // The search needs the right to the cards, the chosen card's form the right to the stock.
+    private bool mayPickProduct;
+
     private string Title => ByProduct ? ReportTexts.SalesByProductTitle : ReportTexts.SalesByCustomerTitle;
 
     protected override string Path => ByProduct ? ReportTexts.SalesByProductPath : ReportTexts.SalesByCustomerPath;
@@ -131,6 +137,7 @@
     protected override Task PrepareAsync()
     {
         prices = Viewer.HasPermission(InventoryPermissions.PriceView);
+        mayPickProduct = MayPickCards && Viewer.HasPermission(InventoryPermissions.StockView);
         return Task.CompletedTask;
     }
 
@@ -146,7 +153,7 @@
             party = ReportTexts.Listed(found);
         }
 
-        if (productId is { } card && MayPickCards && current() && await Operations.GetFormAsync(card) is { Succeeded: true } form && current())
+        if (productId is { } card && mayPickProduct && current() && await Operations.GetFormAsync(card) is { Succeeded: true } form && current())
         {
             product = form.Value;
         }
@@ -176,9 +183,20 @@
         return repeated;
     }
 
-    /// <summary>The movements behind a row. Hareket Geçmişi cannot be asked for "without a customer": such a row opens those of its card.</summary>
-    private string Movements(SaleRow row) =>
-        ReportTexts.MovementAddress(new MovementQuery(BranchId: BranchId, From: from, To: to, ProductId: row.ProductId, PartyId: row.PartyId));
+    /// <summary>
+    /// The movements behind a row; null for a row without a customer: Hareket Geçmişi cannot be asked for "without a customer" and would
+    /// show those of every customer.
+    /// </summary>
+    private string? Movements(SaleRow row) =>
+        row.PartyId is null ? null : ReportTexts.MovementAddress(new MovementQuery(BranchId: BranchId, From: from, To: to, ProductId: row.ProductId, PartyId: row.PartyId));
+
+    private void Open(SaleRow row)
+    {
+        if (Movements(row) is { } address)
+        {
+            Navigation.NavigateTo(address);
+        }
+    }
 
     private static RenderFragment Card(SaleRow row, string? link) =>
         @<CardCell Designation="@row.Designation" BrandName="@row.BrandName" InternalCode="@row.InternalCode" IsActive="row.ProductIsActive" Href="@link" />;
