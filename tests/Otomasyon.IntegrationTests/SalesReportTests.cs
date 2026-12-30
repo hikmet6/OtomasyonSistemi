@@ -753,7 +753,7 @@ public sealed class SalesReportTests(ClockApiFactory factory) : IClassFixture<Cl
         }
     }
 
-    private static async Task<EquivalenceGroupSummary> GroupedAsync(HttpClient admin, string name, params ProductSummary[] members)
+    internal static async Task<EquivalenceGroupSummary> GroupedAsync(HttpClient admin, string name, params ProductSummary[] members)
     {
         var group = await admin.PostAsync<EquivalenceGroupSummary>("/api/equivalence/groups", new SaveEquivalenceGroupRequest(name));
         using var set = await admin.PutAsJsonAsync(

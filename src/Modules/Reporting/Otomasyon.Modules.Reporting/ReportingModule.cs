@@ -8,6 +8,7 @@ using Otomasyon.Modules.Reporting.Idle;
 using Otomasyon.Modules.Reporting.Movements;
 using Otomasyon.Modules.Reporting.Packaging;
 using Otomasyon.Modules.Reporting.Persistence;
+using Otomasyon.Modules.Reporting.Purchasing;
 using Otomasyon.Modules.Reporting.Reservations;
 using Otomasyon.Modules.Reporting.Sales;
 using Otomasyon.Modules.Reporting.Stock;
@@ -40,6 +41,7 @@ public static class ReportingModule
         services.AddScoped<IdleStockQueries>();
         services.AddScoped<OpenPackagingQueries>();
         services.AddScoped<ExpiredReservationQueries>();
+        services.AddScoped<PurchaseQueries>();
         services.AddScoped<SnapshotReads<ReportingDbContext>>();
         services.AddScoped<Excel.ExportSnapshot>();
         services.AddScoped<IExportSource, Excel.MovementExportSource>();
@@ -53,6 +55,7 @@ public static class ReportingModule
         services.AddScoped<IExportSource, Excel.IdleStockExportSource>();
         services.AddScoped<IExportSource, Excel.OpenPackagingExportSource>();
         services.AddScoped<IExportSource, Excel.ExpiredReservationExportSource>();
+        services.AddScoped<IExportSource, Excel.PurchaseExportSource>();
 
         return services;
     }

@@ -50,7 +50,8 @@ internal sealed class SaleQueries(
     /// <summary>A customer id the Parties module does not know; there is no way to delete one, so this is never expected.</summary>
     public const string UnknownCustomerName = "Bilinmeyen müşteri";
 
-    private static readonly StringComparer Names = StringComparer.Create(CultureInfo.GetCultureInfo("tr-TR"), ignoreCase: true);
+    /// <summary>The order of names in the reports: Turkish, ignoring case.</summary>
+    public static readonly StringComparer Names = StringComparer.Create(CultureInfo.GetCultureInfo("tr-TR"), ignoreCase: true);
 
     /// <summary>Müşteri × Ürün, or Ürün × Müşteri when <paramref name="byProduct"/>: a page of the pairs.</summary>
     public async Task<SaleList> PairsAsync(ReportQuery query, bool byProduct, CancellationToken cancellationToken)
@@ -203,14 +204,8 @@ internal sealed class SaleQueries(
                     .OrderByDescending(c => c.Quantity).ThenBy(c => c.InternalCode, StringComparer.Ordinal).ThenBy(c => c.ProductId)
                     .ToList();
                 var first = b.First().Key;
-                var label = b.Key.Kind switch
-                {
-                    EquivalenceBucketKind.Group => groupNames.GetValueOrDefault(first.EquivalenceGroupId!.Value) ?? first.Designation,
-                    EquivalenceBucketKind.Key => EquivalenceBucket.KeyLabel(first.EquivalenceKey!),
-                    _ => first.Designation,
-                };
                 return new SaleGroup(
-                    b.Key, label, b.Key.Kind == EquivalenceBucketKind.Key ? first.EquivalenceRootCategoryName : null,
+                    b.Key, Label(b.Key.Kind, first.EquivalenceGroupId, first.EquivalenceKey, first.Designation, groupNames), b.Key.Kind == EquivalenceBucketKind.Key ? first.EquivalenceRootCategoryName : null,
                     unit.Key.BaseUnitId, unit.Key.BaseUnitName ?? string.Empty, cards.Sum(c => c.Quantity),
                     unit.SelectMany(s => s.Sales).Select(l => l.Key.MovementId).Distinct().Count(), cards,
                     seesPrice ? Together(cards.Select(c => c.Money)) : null, seesPrice ? cards.Sum(c => c.UnpricedLines) : null);
@@ -288,11 +283,20 @@ internal sealed class SaleQueries(
         return query;
     }
 
-    private static SaleGroupKind Kind(EquivalenceBucketKind kind) => kind switch
+    public static SaleGroupKind Kind(EquivalenceBucketKind kind) => kind switch
     {
         EquivalenceBucketKind.Group => SaleGroupKind.Group,
         EquivalenceBucketKind.Key => SaleGroupKind.Key,
         _ => SaleGroupKind.Single,
+    };
+
+    /// <summary>What a bucket is called: its group's name, its key as people read it, or the code of its card.</summary>
+    public static string Label(
+        EquivalenceBucketKind kind, Guid? groupId, string? equivalenceKey, string designation, IReadOnlyDictionary<Guid, string> groupNames) => kind switch
+    {
+        EquivalenceBucketKind.Group => groupNames.GetValueOrDefault(groupId!.Value) ?? designation,
+        EquivalenceBucketKind.Key => EquivalenceBucket.KeyLabel(equivalenceKey!),
+        _ => designation,
     };
 
     /// <summary>

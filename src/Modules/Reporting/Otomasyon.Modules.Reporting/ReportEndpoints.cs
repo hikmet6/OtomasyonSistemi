@@ -6,6 +6,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Reporting.Idle;
 using Otomasyon.Modules.Reporting.Movements;
 using Otomasyon.Modules.Reporting.Packaging;
+using Otomasyon.Modules.Reporting.Purchasing;
 using Otomasyon.Modules.Reporting.Reservations;
 using Otomasyon.Modules.Reporting.Sales;
 using Otomasyon.Modules.Reporting.Stock;
@@ -59,6 +60,11 @@ internal static class ReportEndpoints
         api.MapGet("/reports/expired-reservations", (HttpRequest request, ExpiredReservationQueries queries, CancellationToken cancellationToken) =>
             AnswerAsync(() => queries.ListAsync(ReportQuery.From(request), cancellationToken)))
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsView));
+
+        // Of every location, whatever the user may see: the permission of its own stands for that (R8).
+        api.MapGet("/reports/purchase-suggestion", (HttpRequest request, PurchaseQueries queries, CancellationToken cancellationToken) =>
+            AnswerAsync(() => queries.ListAsync(ReportQuery.From(request), cancellationToken)))
+            .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.PurchaseSuggestionView));
     }
 
     private static async Task<IResult> AnswerAsync<T>(Func<Task<T>> read)
