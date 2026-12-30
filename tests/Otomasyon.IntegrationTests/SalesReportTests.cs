@@ -304,6 +304,37 @@ public sealed class SalesReportTests(ClockApiFactory factory) : IClassFixture<Cl
         Assert.Equal(amounts, groups.Totals.Amounts);
     }
 
+    /// <summary>One sale is one sale, however many prices its lines have: the counts of the currencies are never added up.</summary>
+    [Fact]
+    public async Task A_sale_with_the_same_card_in_two_currencies_and_without_a_price_counts_once()
+    {
+        var world = await WorldAsync();
+        var product = await world.BearingAsync();
+        var customer = await CustomerAsync(world);
+        await world.ReceiveAsync(product.Id, "AA01", 100);
+        await world.Admin.OperatedAsync("/stock/sales", new StockOperationRequest(
+            StockOperationTestData.NewKey(),
+            [new OperationLine(product.Id, 10, UnitPrice: 50), new OperationLine(product.Id, 5, UnitPrice: 2, Currency: "USD", Rate: 41), new OperationLine(product.Id, 3)],
+            world.Branch.Id, customer));
+
+        ReportAmount[] amounts = [new("TRY", 500), new("USD", 10)];
+        foreach (var endpoint in Endpoints[..2])
+        {
+            var list = await PairsAsync(world.Admin, $"branchId={world.Branch.Id}", endpoint);
+            var row = Assert.Single(list.Items);
+            Assert.Equal((18m, 1, (int?)1), (row.Quantity, row.SaleCount, row.UnpricedLines));
+            Assert.Equal(amounts, row.Amounts);
+            Assert.Equal(amounts, list.Totals.Amounts);
+            Assert.Equal(1, list.Totals.UnpricedLines);
+        }
+
+        var groups = await GroupsAsync(world.Admin, $"branchId={world.Branch.Id}");
+        var group = Assert.Single(groups.Items);
+        Assert.Equal((18m, 1, (int?)1), (group.Quantity, group.SaleCount, group.UnpricedLines));
+        Assert.Equal(amounts, group.Amounts);
+        Assert.Equal(18m, Assert.Single(group.Members).Quantity);
+    }
+
     [Fact]
     public async Task A_price_of_zero_is_a_price()
     {
