@@ -126,6 +126,46 @@ public sealed class SalesReportScreenTests
         Assert.DoesNotContain("Tarih okunamadı", await desk.TextAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>The box that is wrong says it, in Turkish: the unreadable one, and of two days the wrong way round the last.</summary>
+    [Fact]
+    public async Task The_box_of_the_wrong_day_is_marked()
+    {
+        await using var desk = new ReportDesk("/musteri-urun-satislari", Seller) { Answers = (_, _, _) => List(0) };
+        await desk.OpenAsync<CustomerSalesPage>();
+        Assert.Equal((false, false), await MarkedAsync());
+        await desk.Screen.TypeAsync("Başlangıç", "yarın");
+        Assert.Equal((true, false), await MarkedAsync());
+        await desk.Screen.TypeAsync("Başlangıç", "01.01.2026");
+        Assert.Equal((false, false), await MarkedAsync());
+        await desk.Screen.TypeAsync("Bitiş", "yarın");
+        Assert.Equal((false, true), await MarkedAsync());
+        Assert.DoesNotContain("Not a valid", await desk.TextAsync(), StringComparison.Ordinal);
+        await desk.Screen.TypeAsync("Bitiş", "31.12.2025");
+        Assert.Equal((false, true), await MarkedAsync(ReportPeriod.BackwardsMessage));
+        await desk.Screen.TypeAsync("Bitiş", "02.01.2026");
+        Assert.Equal((false, false), await MarkedAsync(ReportPeriod.BackwardsMessage));
+
+        // The first day moved past the last one, and back.
+        await desk.Screen.TypeAsync("Başlangıç", "03.01.2026");
+        Assert.Equal((false, true), await MarkedAsync(ReportPeriod.BackwardsMessage));
+        await desk.Screen.TypeAsync("Başlangıç", "02.01.2026");
+        Assert.Equal((false, false), await MarkedAsync(ReportPeriod.BackwardsMessage));
+
+        // A day the wrong way round put in the place of a text, then mended from the other box.
+        await desk.Screen.TypeAsync("Bitiş", "yarın");
+        await desk.Screen.TypeAsync("Bitiş", "01.01.2026");
+        Assert.Equal((false, true), await MarkedAsync(ReportPeriod.BackwardsMessage));
+        await desk.Screen.TypeAsync("Başlangıç", "01.01.2026");
+        Assert.DoesNotContain("aria-invalid=\"true\"", await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        // Taken from the calendar.
+        await desk.PickDayAsync("Başlangıç", new DateTime(2026, 1, 4));
+        Assert.Equal((false, true), await MarkedAsync(ReportPeriod.BackwardsMessage));
+
+        async Task<(bool First, bool Last)> MarkedAsync(string sentence = ReportPeriod.UnreadableMessage) =>
+            (await desk.SaysWrongAsync("Başlangıç", sentence), await desk.SaysWrongAsync("Bitiş", sentence));
+    }
+
     [Fact]
     public async Task Amount_columns_show_only_with_price_view()
     {

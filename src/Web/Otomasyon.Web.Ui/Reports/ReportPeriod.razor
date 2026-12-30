@@ -2,24 +2,20 @@
 @implements IUnreadBox
 @implements IDisposable
 @inject UnreadNumbers Unread
+@using System.Globalization
+@using MudBlazor.Utilities.Exceptions
 
 @* The first and the last day of a report (T2-11), two boxes in the page's filter grid. The library takes a day it cannot read for
-   no day at all and says nothing, and the report would answer for all time; so such a day, and a last day before the first one,
-   is said here, and the page asks nothing until it is put right (UnreadNumbers stops the Excel file too). *@
+   no day at all, and the report would answer for all time; so such a day, and a last day before the first one, is said at its box,
+   and the page asks nothing until it is put right (UnreadNumbers stops the Excel file too). *@
 <MudItem xs="6" sm="4" md="3" lg="2">
     <MudDatePicker @ref="first" Date="from" DateChanged="FromChangedAsync" TextChanged="_ => TextChangedAsync()" Label="Başlangıç" Culture="OperationTexts.Turkish"
-                   DateFormat="dd.MM.yyyy" Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                   Converter="reading" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
 </MudItem>
 <MudItem xs="6" sm="4" md="3" lg="2">
     <MudDatePicker @ref="last" Date="to" DateChanged="ToChangedAsync" TextChanged="_ => TextChangedAsync()" Label="Bitiş" Culture="OperationTexts.Turkish"
-                   DateFormat="dd.MM.yyyy" Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                   Converter="reading" Validation="lastRule" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
 </MudItem>
-@if (Said is { } said)
-{
-    <MudItem xs="12" Class="pt-0">
-        <MudText Typo="Typo.caption" Color="Color.Error" role="alert">@said</MudText>
-    </MudItem>
-}
 
 @code {
     public const string BackwardsMessage = "Bitiş tarihi başlangıçtan önce olamaz.";
@@ -43,13 +39,16 @@
     private bool fromUnread;
     private bool toUnread;
 
-    private string? Said => fromUnread || toUnread ? UnreadableMessage : from > to ? BackwardsMessage : null;
+    private readonly DayText reading = new();
+    private readonly Func<DateTime?, string?> lastRule;
+
+    public ReportPeriod() => lastRule = day => from > day ? BackwardsMessage : null;
 
     IMudDialogInstance? IUnreadBox.Window => null;
 
     object? IUnreadBox.Part => null;
 
-    bool IUnreadBox.IsUnread => Said is not null;
+    bool IUnreadBox.IsUnread => fromUnread || toUnread || from > to;
 
     ValueTask IUnreadBox.FocusAsync() => (fromUnread ? first : last)?.FocusAsync() ?? ValueTask.CompletedTask;
 
@@ -60,6 +59,9 @@
         from = From?.ToDateTime(TimeOnly.MinValue);
         to = To?.ToDateTime(TimeOnly.MinValue);
     }
+
+    /// <summary>The library checks a box when its own day changes; the last day is wrong or right by the first one too.</summary>
+    protected override Task OnAfterRenderAsync(bool firstRender) => last?.ValidateAsync() ?? Task.CompletedTask;
 
     public void Dispose() => Unread.Leave(this);
 
@@ -85,7 +87,20 @@
 
     // A day chosen from the calendar may tell its text before itself, so a text that is a day is never called unread.
     private static bool IsUnread(MudDatePicker? box, DateTime? day) =>
-        day is null && !string.IsNullOrWhiteSpace(box?.Text) && !DateTime.TryParseExact(box.Text, "dd.MM.yyyy", OperationTexts.Turkish, System.Globalization.DateTimeStyles.None, out _);
+        day is null && !string.IsNullOrWhiteSpace(box?.Text) && !DayText.TryRead(box.Text, out _);
 
     private static DateOnly? Day(DateTime? day) => day is { } value ? DateOnly.FromDateTime(value) : null;
+
+    /// <summary>Reads and writes a day as the library does, but says in Turkish what it cannot read.</summary>
+    private sealed class DayText : IReversibleConverter<DateTime?, string?>
+    {
+        private const string Format = "dd.MM.yyyy";
+
+        public static bool TryRead(string? text, out DateTime day) => DateTime.TryParseExact(text, Format, OperationTexts.Turkish, DateTimeStyles.None, out day);
+
+        public string? Convert(DateTime? input) => input?.ToString(Format, OperationTexts.Turkish);
+
+        public DateTime? ConvertBack(string? input) =>
+            string.IsNullOrWhiteSpace(input) ? null : TryRead(input, out var day) ? day : throw new ConversionException(UnreadableMessage);
+    }
 }
