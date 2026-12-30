@@ -111,6 +111,25 @@ public sealed class BoxPriceTests(OtomasyonApiFactory factory) : IClassFixture<O
         await AssertComesToAsync(100_000m, world, product, sale);
     }
 
+    /// <summary>A correction of before prices had eight decimals: the window opens with the box price, and saving it repairs the sale.</summary>
+    [Fact]
+    public async Task A_thousand_boxes_kept_with_four_decimals_are_repaired_from_the_window()
+    {
+        var (world, product, box, customer) = await BoxesAsync(12, 1000);
+        var sale = await SellAsync(world, customer, new OperationLine(product.Id, 1000, box, UnitPrice: 90));
+        var old = await WrittenAsync(world, sale.MovementId, product.Id, new SetSalePriceRequest(0, 8.3333m));
+        Assert.Equal([new ReportAmount("TRY", 99_999.60m)], (await world.Admin.ReportAsync<SaleList>($"/reports/sales/by-customer?branchId={world.Branch.Id}")).Totals.Amounts);
+
+        var (price, unit) = SalePriceScreen.Start(old);
+        Assert.Equal((100m, box), (price, unit));
+        Assert.True(SalePriceScreen.IsChanged(old, price, unit, "TRY", null));
+        var repaired = await WrittenAsync(world, sale.MovementId, product.Id, new SetSalePriceRequest(1, price, unit));
+
+        Assert.Equal(2, repaired.Sequence);
+        Assert.False(SalePriceScreen.IsChanged(repaired, price, unit, "TRY", null));
+        await AssertComesToAsync(100_000m, world, product, sale);
+    }
+
     [Theory]
     [InlineData(12, "100", "100000")]
     [InlineData(7, "9.99", "9990")]

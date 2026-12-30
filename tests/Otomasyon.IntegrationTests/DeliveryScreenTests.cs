@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
@@ -410,6 +411,58 @@ public sealed class DeliveryScreenTests
         Assert.True(SalePriceScreen.IsChanged(empty, 0, null, "TRY", null));
         Assert.False(SalePriceScreen.IsChanged(sale with { Currency = "TRY", Rate = null }, 9, null, "TRY", 48.5m)); // liras have no rate
         Assert.Equal("48.5", new OrderPriceRow(Line("A", 1) with { UnitPrice = 9, Currency = "EUR", Rate = 48.500000m }).Rate!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// The button waits for what the server would write, and for nothing else: 100 a box is another price than the 8,3333 a
+    /// piece kept before prices had eight decimals, although the window reads that as 100.
+    /// </summary>
+    [Theory]
+    [InlineData("8.3333", "100", "12")]
+    [InlineData("8.33333333", "100", "12")]
+    [InlineData("8.33333333", "99.9996", "12")]
+    [InlineData("8.33333333", "41.6667", "5")]
+    [InlineData("8.33333333", "41.6666", "5")]
+    [InlineData("8.33333333", "8.3333", "1")]
+    [InlineData("8.33333333", "8.33333333", "1")]
+    [InlineData("0.00333333", "100", "30000")]
+    [InlineData("0.00333333", "99.9999", "30000")]
+    [InlineData("0.00333333", "99.99", "30000")]
+    [InlineData("1.25", "0.00125", "0.001")]
+    [InlineData("1.25", "0.0013", "0.001")]
+    [InlineData("9", "108", "12")]
+    public void The_price_window_saves_exactly_what_the_server_would_write(string stands, string price, string factor)
+    {
+        static decimal Number(string text) => decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+        var (each, typed) = (Number(stands), Number(price));
+        var unit = new ProductFormUnit(Guid.NewGuid(), "Koli", Number(factor));
+        var sale = new SalePriceDetail(Movement, Guid.NewGuid(), "RLM-1", "6205", 24, "Adet", each, "TRY", null, 1, true, [], [], [new ProductFormUnit(Guid.NewGuid(), "Adet", 1), unit]);
+
+        Assert.Equal(SalePriceRules.ToBase(typed, unit.Factor, each) != each, SalePriceScreen.IsChanged(sale, typed, unit.UnitId, "TRY", null));
+        Assert.True(SalePriceScreen.IsChanged(sale, decimal.MaxValue, unit.UnitId, "TRY", null)); // the server refuses it in words
+    }
+
+    [Fact]
+    public async Task A_price_kept_with_four_decimals_is_repaired_by_saving_the_box_price_the_window_opens_with()
+    {
+        var box = new ProductFormUnit(Guid.NewGuid(), "Koli", 12);
+        var sale = new SalePriceDetail(Movement, Guid.NewGuid(), "RLM-1", "6205", 12_000, "Adet", 8.3333m, "TRY", null, 1, true, [new SaleWrittenPrice(null, null, null, "Koli", 12_000)],
+            [], [new ProductFormUnit(Guid.NewGuid(), "Adet", 1), box]);
+        var sent = new List<SetSalePriceRequest>();
+        await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.PriceView, InventoryPermissions.PriceChange], services =>
+            services.AddSingleton(Fake.Of<IStockOperationsClient>((_, args) =>
+            {
+                sent.AddRange(args.OfType<SetSalePriceRequest>());
+                return Task.FromResult<object>(ApiResult<SalePriceDetail>.Success(sale));
+            })));
+        await screen.ShowAsync<MudDialogProvider>([]);
+        await screen.RunAsync(() => screen.Service<IDialogService>().ShowAsync<SalePriceDialog>("Pencere",
+            new DialogParameters { [nameof(SalePriceDialog.MovementId)] = sale.MovementId, [nameof(SalePriceDialog.ProductId)] = sale.ProductId }));
+
+        Assert.False(screen.Button("Fiyatı kaydet").Disabled);
+        await screen.ClickAsync("Fiyatı kaydet");
+
+        Assert.Equal((100m, (Guid?)box.UnitId), (Assert.Single(sent).UnitPrice, sent[0].UnitId));
     }
 
     /// <summary>The same shape on "Yeni sipariş": the location is chosen in a part of the page, and saving waits for it (B-9).</summary>

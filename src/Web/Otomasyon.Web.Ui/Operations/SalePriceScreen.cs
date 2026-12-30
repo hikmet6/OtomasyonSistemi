@@ -32,13 +32,25 @@ public static class SalePriceScreen
         : unitId is { } id && sale.Units.FirstOrDefault(u => u.UnitId == id) is { } unit ? PerUnit(each, unit.Factor)
         : OperationTexts.Plain(each);
 
-    /// <summary>Whether the boxes hold another price than the one that stands; only that is worth a correction (P-12).</summary>
+    /// <summary>
+    /// Whether the boxes hold another price than the one that stands; only that is worth a correction (P-12). A price kept as
+    /// 8,3333 opens as 100 a box and is not that: saving the 100 repairs it.
+    /// </summary>
     public static bool IsChanged(SalePriceDetail sale, decimal? price, Guid? unitId, string currency, decimal? rate) =>
         price is not null
         && (sale.UnitPrice is null
-            || (price != InUnit(sale, unitId) && (price, unitId) != Start(sale))
+            || !Stands(sale.UnitPrice.Value, price.Value, sale.Units.FirstOrDefault(u => u.UnitId == unitId)?.Factor ?? 1m)
             || currency != sale.Currency
             || (currency != OperationTexts.DefaultCurrency && rate != sale.Rate));
+
+    /// <summary>
+    /// Whether the server takes <paramref name="price"/> per <paramref name="factor"/> base units for <paramref name="each"/>, the
+    /// price that stands (its <c>SalePriceRules.ToBase</c>): as it reads in that unit, or the same once per base unit.
+    /// </summary>
+    private static bool Stands(decimal each, decimal price, decimal factor) =>
+        price == Math.Round(each * factor, factor > 1m ? 4 : 8, MidpointRounding.AwayFromZero)
+        || (price <= (each + 1) * factor // a number far beyond it could not be divided by a tiny unit
+            && Math.Round(price / factor, 8, MidpointRounding.AwayFromZero) == each);
 
     /// <summary>
     /// A price per base unit as one per <paramref name="factor"/> of them, without what its rounding adds: a base price was
