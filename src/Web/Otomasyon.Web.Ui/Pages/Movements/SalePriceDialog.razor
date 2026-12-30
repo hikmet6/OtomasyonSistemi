@@ -18,13 +18,13 @@
         {
             <MudText Typo="Typo.body2"><b>@shown.Designation</b> <span class="mud-text-secondary">@shown.InternalCode</span> · @SearchNames.Number(shown.Quantity) @shown.BaseUnitName</MudText>
             <MudText Typo="Typo.subtitle1" Class="mb-2">
-                Geçerli fiyat: <b>@(shown.UnitPrice is null ? "girilmedi" : SalePriceScreen.PriceText(shown.UnitPrice, shown.Currency))</b> (1 @shown.BaseUnitName)
+                Geçerli fiyat: <b>@(shown.UnitPrice is null ? "girilmedi" : SalePriceScreen.KeptPriceText(shown.UnitPrice, shown.Currency))</b> (1 @shown.BaseUnitName)
             </MudText>
             @if (shown is { Sequence: 0, Written.Count: > 1 })
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
                     Bu satışta ürün farklı fiyatlarla yazıldı:
-                    @string.Join(", ", shown.Written.Select(w => $"{SalePriceScreen.PriceText(w.UnitPrice, w.Currency)} / {w.UnitName}")).
+                    @string.Join(", ", shown.Written.Select(w => $"{SalePriceScreen.KeptPriceText(w.UnitPrice, w.Currency)} / {w.UnitName}")).
                     Yazacağınız fiyat hepsinin yerine geçer.
                 </MudAlert>
             }
@@ -39,8 +39,8 @@
                             <tr>
                                 <td>@CountTexts.Moment(change.CreatedAt)</td>
                                 <td>@(change.CreatedByName ?? MovementTexts.None)</td>
-                                <td>@SalePriceScreen.PriceText(change.PreviousUnitPrice, change.PreviousCurrency)</td>
-                                <td>@SalePriceScreen.PriceText(change.UnitPrice, change.Currency)</td>
+                                <td>@SalePriceScreen.KeptPriceText(change.PreviousUnitPrice, change.PreviousCurrency)</td>
+                                <td>@SalePriceScreen.KeptPriceText(change.UnitPrice, change.Currency)</td>
                                 <td>@change.Note</td>
                             </tr>
                         }

@@ -67,8 +67,13 @@ public static class SalePriceScreen
     }
 
     /// <summary>"125,00 TL"; "—" without a price.</summary>
-    public static string PriceText(decimal? price, string? currency) =>
-        price is { } value ? $"{OperationTexts.Price(value)} {OperationTexts.CurrencySymbol(currency ?? OperationTexts.DefaultCurrency)}" : "—";
+    public static string PriceText(decimal? price, string? currency) => PriceText(price, currency, OperationTexts.Price);
+
+    /// <summary>The same with every decimal the price is kept with, for the window that corrects it: "8,33333333 TL".</summary>
+    public static string KeptPriceText(decimal? price, string? currency) => PriceText(price, currency, OperationTexts.KeptPrice);
+
+    private static string PriceText(decimal? price, string? currency, Func<decimal, string> text) =>
+        price is { } value ? $"{text(value)} {OperationTexts.CurrencySymbol(currency ?? OperationTexts.DefaultCurrency)}" : "—";
 
     /// <summary>
     /// What the button beside a written price says: who may write it corrects it, the others see its history when there is

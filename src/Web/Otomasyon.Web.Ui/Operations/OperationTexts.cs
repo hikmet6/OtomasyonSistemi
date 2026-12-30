@@ -38,10 +38,13 @@ public static partial class OperationTexts
     public static decimal? Plain(decimal? value) => value is { } known ? Plain(known) : null;
 
     /// <summary>
-    /// A price with at least two decimals (125,00) and all it can have: four when it was typed (0,0125), eight when it was worked
-    /// out per base unit from another unit's (8,33333333), so that times the quantity it is the money agreed.
+    /// A price with two decimals at least (125,00) and four at most, as many as one may type (0,0125). One kept per base unit may
+    /// have more (8,33333333 is shown as 8,3333): an amount is worked out from the price itself, never from this text.
     /// </summary>
-    public static string Price(decimal price) => price.ToString("#,##0.00######", Turkish);
+    public static string Price(decimal price) => price.ToString("#,##0.00##", Turkish);
+
+    /// <summary>The price with every decimal it is kept with, for the windows that correct it.</summary>
+    public static string KeptPrice(decimal price) => price.ToString("#,##0.00######", Turkish);
 
     /// <summary>The purchase price box names the unit the price is for: "Alış fiyatı (1 Koli)" (T2-01, K11).</summary>
     public static string PurchasePriceLabel(string unitName) => string.IsNullOrWhiteSpace(unitName) ? "Alış fiyatı" : $"Alış fiyatı (1 {unitName})";

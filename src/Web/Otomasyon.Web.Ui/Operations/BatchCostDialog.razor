@@ -20,7 +20,7 @@
                 Giriş @OperationTexts.Date(shown.ReceiptDate)@(shown.LotNo is { Length: > 0 } lot ? " · Lot " + lot : string.Empty)
             </MudText>
             <MudText Typo="Typo.subtitle1" Class="mb-2">
-                Geçerli fiyat: <b>@(shown.UnitCost is { } cost ? $"{OperationTexts.Price(cost)} {shown.Currency}" : "girilmedi")</b>
+                Geçerli fiyat: <b>@(shown.UnitCost is { } cost ? $"{OperationTexts.KeptPrice(cost)} {shown.Currency}" : "girilmedi")</b>
                 @(BaseUnit is { Length: > 0 } unit ? $" (1 {unit})" : string.Empty)
             </MudText>
 
@@ -34,8 +34,8 @@
                             <tr>
                                 <td>@CountTexts.Moment(change.CreatedAt)</td>
                                 <td>@(change.CreatedByName ?? MovementTexts.None)</td>
-                                <td>@(change.PreviousUnitCost is { } old ? $"{OperationTexts.Price(old)} {change.PreviousCurrency}" : MovementTexts.None)</td>
-                                <td>@OperationTexts.Price(change.UnitCost) @change.Currency</td>
+                                <td>@(change.PreviousUnitCost is { } old ? $"{OperationTexts.KeptPrice(old)} {change.PreviousCurrency}" : MovementTexts.None)</td>
+                                <td>@OperationTexts.KeptPrice(change.UnitCost) @change.Currency</td>
                             </tr>
                         }
                     </tbody>

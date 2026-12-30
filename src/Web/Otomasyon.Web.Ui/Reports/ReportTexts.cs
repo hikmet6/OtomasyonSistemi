@@ -69,7 +69,7 @@ public static class ReportTexts
     public static string Price(ReportPrice? price) =>
         price is null
             ? MovementTexts.None
-            : $"{price.Amount.ToString("#,##0.00######", Turkish)} {price.Currency}" + (price.Rate is { } rate ? $" · kur {rate.ToString("0.######", Turkish)}" : string.Empty);
+            : $"{price.Amount.ToString("#,##0.00##", Turkish)} {price.Currency}" + (price.Rate is { } rate ? $" · kur {rate.ToString("0.######", Turkish)}" : string.Empty);
 
     /// <summary>The stock for sale by condition: "Kutulu 13 · Açık 3"; empty when there is none.</summary>
     public static string Conditions(IEnumerable<ReportConditionQuantity> shares) =>

@@ -159,10 +159,14 @@ public sealed class DeliveryScreenTests
     }
 
     [Fact]
-    public void A_price_shows_every_decimal_it_was_kept_with()
+    public void A_price_shows_four_decimals_at_most_and_all_it_is_kept_with_only_where_it_is_corrected()
     {
-        Assert.Equal(["125,00", "0,0125", "8,33333333", "1.234,50"], new[] { 125.00000000m, 0.0125m, 8.33333333m, 1234.5m }.Select(OperationTexts.Price));
-        Assert.Equal("8,33333333 TRY", ReportTexts.Price(new ReportPrice(8.33333333m, "TRY", null)));
+        decimal[] prices = [125.00000000m, 0.0125m, 8.33333333m, 1234.5m];
+        Assert.Equal(["125,00", "0,0125", "8,3333", "1.234,50"], prices.Select(OperationTexts.Price));
+        Assert.Equal(["125,00", "0,0125", "8,33333333", "1.234,50"], prices.Select(OperationTexts.KeptPrice));
+        Assert.Equal("8,3333 TRY", ReportTexts.Price(new ReportPrice(8.33333333m, "TRY", null)));
+        var hinted = new OperationLineModel { LastPrice = new LastSalePrice(8.33333333m, "TRY", null, null, new DateOnly(2026, 12, 26), 12) };
+        Assert.StartsWith("8,3333 TL / ", hinted.LastPriceText, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -273,6 +277,8 @@ public sealed class DeliveryScreenTests
 
         var seller = await PageAsync(Offered(canWrite: true, corrected: true), InventoryPermissions.PriceView);
         Assert.All(["987,65 TL", "Fiyatı düzelt", "Fişi yazdır", $"/teslim-fisleri/{NoteId}/yazdir"], text => Assert.Contains(text, seller, StringComparison.Ordinal));
+        var perPiece = await PageAsync(Note(price: 8.33333333m), InventoryPermissions.PriceView);
+        Assert.Contains("8,3333 TL / Adet", perPiece, StringComparison.Ordinal);
         var onlooker = await PageAsync(Offered(canWrite: false, corrected: true), InventoryPermissions.PriceView);
         Assert.All(["987,65 TL", "Fiyat geçmişi"], text => Assert.Contains(text, onlooker, StringComparison.Ordinal));
         Assert.DoesNotContain("düzelt", onlooker, StringComparison.Ordinal);
@@ -531,6 +537,7 @@ public sealed class DeliveryScreenTests
 
         var writer = await WindowAsync(Sale(canWrite: true));
         Assert.All(["Geçerli fiyat", "9,00 TL", "10,00 TL", "Ayşe", "iskonto", "Yeni fiyat (1 Adet)", "Fiyatı kaydet"], text => Assert.Contains(text, writer, StringComparison.Ordinal));
+        Assert.Contains("8,33333333 TL", await WindowAsync(Sale(canWrite: true) with { UnitPrice = 8.33333333m }), StringComparison.Ordinal); // what is corrected is shown as it is kept
         var reader = await WindowAsync(Sale(canWrite: false));
         Assert.Contains("iskonto", reader, StringComparison.Ordinal);
         Assert.All(["Yeni fiyat", "Fiyatı kaydet"], text => Assert.DoesNotContain(text, reader, StringComparison.Ordinal));
