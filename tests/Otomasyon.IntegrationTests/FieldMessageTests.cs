@@ -137,6 +137,25 @@ public sealed partial class FieldMessageTests
             cell => Assert.Contains("<div class=\"cell-value\">", cell, StringComparison.Ordinal));
     }
 
+    /// <summary>Two of them side by side on a phone cut the last digit of the year (as in the reports' ReportPeriod).</summary>
+    [Theory]
+    [InlineData("MovementHistoryPage.razor")]
+    [InlineData("CountDifferencesPage.razor")]
+    [InlineData("MissingPage.razor")]
+    [InlineData("DeliveryNotesPage.razor")]
+    [InlineData("ReceiptsPage.razor")]
+    [InlineData("DiscrepanciesPage.razor")]
+    [InlineData("StockStatusPage.razor")]
+    public void Each_day_of_a_list_s_filter_has_a_line_of_its_own_on_a_phone(string page)
+    {
+        var file = Assert.Single(Directory.EnumerateFiles(Path.Combine(RepoFiles.WebUi, "Pages"), page, SearchOption.AllDirectories));
+
+        Assert.Equal(["12", "12"], DayInGrid().Matches(File.ReadAllText(file)).Select(m => m.Groups[1].Value));
+    }
+
+    [GeneratedRegex("<MudItem xs=\"(\\d+)\"[^>]*>\\s*<MudDatePicker")]
+    private static partial Regex DayInGrid();
+
     [GeneratedRegex("<(MudNumericField|NumberBox).*?/>", RegexOptions.Singleline)]
     private static partial Regex NumberBox();
 
