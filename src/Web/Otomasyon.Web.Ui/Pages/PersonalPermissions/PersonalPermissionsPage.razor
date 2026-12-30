@@ -5,6 +5,7 @@
 @inject ISnackbar Snackbar
 
 <PageTitle>Kişisel İzinler</PageTitle>
+<UnsavedLock Unsaved="dirty" MayLeave="MayDropPermissionsAsync" />
 
 <MudText Typo="Typo.h4" Class="mb-3">Kişisel İzinler</MudText>
 
@@ -138,7 +139,12 @@ else
         }
     }
 
-    /// <summary>Another user takes the unsaved permissions of this one off the screen: only with a yes.</summary>
+    /// <summary>Another user, or another page, takes the unsaved permissions of this one off the screen: only with a yes.</summary>
+    private async Task<bool> MayDropPermissionsAsync() => !dirty || await Dialogs.ShowMessageBoxAsync(
+        "Kaydedilmemiş değişiklikler",
+        $"{users.FirstOrDefault(u => u.Id == userId)?.FullName} için kaydedilmemiş izin değişiklikleri var; devam ederseniz silinirler.",
+        yesText: "Kaydetmeden devam et", cancelText: "Vazgeç") == true;
+
     private async Task UserChangedAsync(Guid? id)
     {
         if (id == userId)
@@ -146,10 +152,7 @@ else
             return;
         }
 
-        if (dirty && await Dialogs.ShowMessageBoxAsync(
-            "Kaydedilmemiş değişiklikler",
-            $"{users.FirstOrDefault(u => u.Id == userId)?.FullName} için kaydedilmemiş izin değişiklikleri var; devam ederseniz silinirler.",
-            yesText: "Kaydetmeden devam et", cancelText: "Vazgeç") != true)
+        if (!await MayDropPermissionsAsync())
         {
             // The box shows the other user already and does not hear that the page kept its own: it is drawn anew.
             boxTurn++;

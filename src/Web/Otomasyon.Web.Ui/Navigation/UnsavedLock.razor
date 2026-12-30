@@ -1,0 +1,24 @@
+@inject NavigationManager Navigation
+
+@* A page with changes nobody saved yet asks before it is left: by a link of the program with the page's own question, by closing
+   the tab or going to another site with the browser's. *@
+<NavigationLock ConfirmExternalNavigation="Unsaved" OnBeforeInternalNavigation="BeforeNavigationAsync" />
+
+@code {
+    [Parameter]
+    public bool Unsaved { get; set; }
+
+    /// <summary>Asks the user; false stays on the page.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task<bool>> MayLeave { get; set; } = null!;
+
+    private async Task BeforeNavigationAsync(LocationChangingContext context)
+    {
+        // A session that ended or was signed out goes to the sign-in page: there is nothing left to save with, and staying would show an empty page.
+        var target = Navigation.ToBaseRelativePath(Navigation.ToAbsoluteUri(context.TargetLocation).ToString());
+        if (Unsaved && target.Split('?')[0] != "giris" && !await MayLeave())
+        {
+            context.PreventNavigation();
+        }
+    }
+}

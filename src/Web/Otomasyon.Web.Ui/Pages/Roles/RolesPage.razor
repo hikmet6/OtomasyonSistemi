@@ -5,6 +5,7 @@
 @inject ISnackbar Snackbar
 
 <PageTitle>Roller &amp; İzinler</PageTitle>
+<UnsavedLock Unsaved="dirty" MayLeave="MayDropTicksAsync" />
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
     <MudText Typo="Typo.h4">Roller &amp; İzinler</MudText>
@@ -126,7 +127,7 @@ else
         }
     }
 
-    /// <summary>Another role takes the unsaved ticks of this one off the screen: only with a yes.</summary>
+    /// <summary>Another role, or another page, takes the unsaved ticks of this one off the screen: only with a yes.</summary>
     private async Task<bool> MayDropTicksAsync() => !dirty || await Dialogs.ShowMessageBoxAsync(
         "Kaydedilmemiş değişiklikler", $"{selected?.Name} rolünün izinlerinde kaydedilmemiş değişiklikler var; devam ederseniz silinirler.",
         yesText: "Kaydetmeden devam et", cancelText: "Vazgeç") == true;

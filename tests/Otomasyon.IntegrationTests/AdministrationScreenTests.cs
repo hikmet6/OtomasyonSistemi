@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Modules.Identity.Contracts;
@@ -105,6 +106,38 @@ public sealed class AdministrationScreenTests
         Assert.Null(office.Effect);
     }
 
+    /// <summary>Leaving the page drops the unsaved permissions too: only with a yes. A session that ended goes to the sign-in page unasked.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_page_is_left_only_when_the_unsaved_permissions_may_go(bool roles)
+    {
+        await using var office = new Office();
+        if (roles)
+        {
+            await office.Screen.ShowAsync<RolesPage>([]);
+        }
+        else
+        {
+            await office.Screen.ShowAsync<PersonalPermissionsPage>([]);
+            await office.ChooseUserAsync(Ayse);
+        }
+
+        // Nothing is ticked yet: nothing is asked.
+        Assert.Equal("cihazlar", await office.GoAsync("cihazlar"));
+
+        await (roles ? office.TickAsync() : office.GrantAsync());
+        Assert.Equal("cihazlar", await office.GoAsync("urun-ara"));
+        Assert.Contains(roles ? "Satış" : "Ayşe Yılmaz", Assert.Single(office.Questions), StringComparison.Ordinal);
+        Assert.Equal((roles, roles ? null : UserPermissionEffect.Grant), (roles && office.Ticked, roles ? null : office.Effect));
+        Assert.Equal("giris?returnUrl=roller", await office.GoAsync("giris?returnUrl=roller"));
+        Assert.Single(office.Questions);
+
+        office.Answer = true;
+        Assert.Equal("urun-ara", await office.GoAsync("urun-ara"));
+        Assert.Equal(2, office.Questions.Count);
+    }
+
     [Fact]
     public async Task A_user_is_shut_out_only_after_a_yes_that_names_them_and_let_in_at_once()
     {
@@ -138,6 +171,7 @@ public sealed class AdministrationScreenTests
     {
         public Office() => Screen = ComponentRenderer.CreateFor([IdentityPermissions.UsersView, IdentityPermissions.UsersManage, IdentityPermissions.RolesManage], services =>
         {
+            services.AddSingleton<NavigationManager>(address);
             services.AddSingleton(Fake.Of<IIdentityAdminClient>((name, args) => Task.FromResult<object>(name switch
             {
                 nameof(IIdentityAdminClient.GetUsersAsync) => Read<IReadOnlyList<UserSummary>>(Users),
@@ -160,7 +194,16 @@ public sealed class AdministrationScreenTests
             }));
         });
 
+        private readonly AskingNavigation address = new();
+
         public ComponentRenderer Screen { get; }
+
+        /// <summary>Follows a link to another page; answers with the page the user is on then.</summary>
+        public async Task<string> GoAsync(string page)
+        {
+            await Screen.RunAsync(() => address.GoAsync(page));
+            return address.ToBaseRelativePath(address.Uri);
+        }
 
         /// <summary>What the user says to a question; null is "Vazgeç".</summary>
         public bool? Answer { get; set; }
@@ -207,5 +250,24 @@ public sealed class AdministrationScreenTests
         }
 
         public ValueTask DisposeAsync() => Screen.DisposeAsync();
+    }
+
+    /// <summary>Asks the page before it goes, as the browser's navigation does.</summary>
+    private sealed class AskingNavigation : NavigationManager
+    {
+        public AskingNavigation() => Initialize("https://localhost/", "https://localhost/");
+
+        public async Task GoAsync(string page)
+        {
+            var target = ToAbsoluteUri(page).ToString();
+            if (await NotifyLocationChangingAsync(target, null, isNavigationIntercepted: false))
+            {
+                Uri = target;
+            }
+        }
+
+        protected override void SetNavigationLockState(bool value)
+        {
+        }
     }
 }
