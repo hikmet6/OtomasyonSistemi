@@ -5,10 +5,11 @@ using Otomasyon.Web.Ui.Identity;
 using MudBlazor.Extensions;
 using Otomasyon.Web.Ui.Pages.PersonalPermissions;
 using Otomasyon.Web.Ui.Pages.Roles;
+using Otomasyon.Web.Ui.Pages.Users;
 
 namespace Otomasyon.IntegrationTests;
 
-/// <summary>The screens of roles and personal permissions, drawn: what they ask before something is lost.</summary>
+/// <summary>The screens of users, roles and personal permissions, drawn: what they ask before something is lost or somebody is shut out.</summary>
 public sealed class AdministrationScreenTests
 {
     private const string Key = "Test.Card.View";
@@ -104,6 +105,35 @@ public sealed class AdministrationScreenTests
         Assert.Null(office.Effect);
     }
 
+    [Fact]
+    public async Task A_user_is_shut_out_only_after_a_yes_that_names_them_and_let_in_at_once()
+    {
+        await using var office = new Office();
+        await office.Screen.ShowAsync<UsersPage>([]);
+
+        await office.PressAsync("Pasife al");
+        Assert.Contains("Ayşe Yılmaz", Assert.Single(office.Questions), StringComparison.Ordinal);
+        Assert.Empty(office.Statuses);
+
+        office.Answer = true;
+        await office.PressAsync("Pasife al");
+        Assert.Equal((Ayse.Id, false), Assert.Single(office.Statuses));
+
+        await office.PressAsync("Aktif yap");
+        Assert.Equal((2, (Mehmet.Id, true)), (office.Questions.Count, office.Statuses[^1]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task There_is_no_user_only_when_the_list_was_read(bool fails)
+    {
+        await using var office = new Office { Fails = fails, Users = [] };
+        var html = await office.Screen.HtmlAsync(await office.Screen.ShowAsync<UsersPage>([]));
+
+        Assert.Equal((fails, !fails), (html.Contains("Bağlantı yok.", StringComparison.Ordinal), html.Contains("Kullanıcı yok.", StringComparison.Ordinal)));
+    }
+
     private sealed class Office : IAsyncDisposable
     {
         public Office() => Screen = ComponentRenderer.CreateFor([IdentityPermissions.UsersView, IdentityPermissions.UsersManage, IdentityPermissions.RolesManage], services =>
@@ -114,6 +144,7 @@ public sealed class AdministrationScreenTests
                 nameof(IIdentityAdminClient.GetRolesAsync) => Read<IReadOnlyList<RoleSummary>>([Sales, Store]),
                 nameof(IIdentityAdminClient.GetPermissionCatalogAsync) => Read<IReadOnlyList<PermissionDefinition>>([new(Key, "Test", "Kart", "Görüntüle", string.Empty)]),
                 nameof(IIdentityAdminClient.GetEffectivePermissionsAsync) => Read<IReadOnlyList<EffectivePermission>>([new(Key, false, [])]),
+                nameof(IIdentityAdminClient.SetUserStatusAsync) => Status((Guid)args[0]!, (bool)args[1]!),
                 _ => throw new NotSupportedException(name),
             })));
             services.AddSingleton(Fake.Of<IDialogService>((name, args) =>
@@ -142,6 +173,8 @@ public sealed class AdministrationScreenTests
 
         public int Windows { get; private set; }
 
+        public List<(Guid Id, bool Active)> Statuses { get; } = [];
+
         /// <summary>The role the list itself marks, not the one the page gave it.</summary>
         public Guid RoleShown => Screen.Parts<MudList<Guid>>().Single().GetState(l => l.SelectedValue);
 
@@ -162,7 +195,16 @@ public sealed class AdministrationScreenTests
 
         public Task GrantAsync() => Screen.RunAsync(() => Screen.Parts<MudSelect<UserPermissionEffect?>>()[0].ValueChanged.InvokeAsync(UserPermissionEffect.Grant));
 
+        public Task PressAsync(string title) => Screen.RunAsync(() =>
+            Screen.Parts<MudIconButton>().Single(b => b.UserAttributes.TryGetValue("title", out var said) && title.Equals(said)).OnClick.InvokeAsync(new()));
+
         private ApiResult<T> Read<T>(T value) => Fails ? ApiResult<T>.Failed(["Bağlantı yok."]) : ApiResult<T>.Success(value);
+
+        private ApiResult<UserSummary> Status(Guid id, bool active)
+        {
+            Statuses.Add((id, active));
+            return Read(Users.Single(u => u.Id == id) with { IsActive = active });
+        }
 
         public ValueTask DisposeAsync() => Screen.DisposeAsync();
     }

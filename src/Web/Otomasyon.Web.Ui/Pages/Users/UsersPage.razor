@@ -77,7 +77,10 @@
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <MudText>Kullanıcı yok.</MudText>
+            @if (error is null)
+            {
+                <MudText>Kullanıcı yok.</MudText>
+            }
         </NoRecordsContent>
     </MudTable>
 </AuthorizeView>
@@ -117,6 +120,15 @@
 
     private async Task ToggleActiveAsync(UserSummary user)
     {
+        // Their open sessions end with it; letting somebody in again takes nothing from anybody and is not asked.
+        if (user.IsActive && await Dialogs.ShowMessageBoxAsync(
+            "Kullanıcıyı pasife al",
+            $"{user.FullName} ({user.UserName}) pasife alınsın mı? Açık oturumları kapanır ve yeniden aktif yapılana kadar giriş yapamaz.",
+            yesText: "Pasife al", cancelText: "Vazgeç") != true)
+        {
+            return;
+        }
+
         var result = await Client.SetUserStatusAsync(user.Id, !user.IsActive);
         if (result.Succeeded)
         {
