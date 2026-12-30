@@ -243,6 +243,40 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
         Assert.Equal([("A", 10m), ("B", 12m), ("A", 10m)], admin.Lines.Select(l => (l.LotNo!, l.UnitPrice!.Value)));
     }
 
+    /// <summary>An emptied price is empty on every line of its product and lot (K3: one price); the other lots keep theirs.</summary>
+    [Fact]
+    public async Task A_price_emptied_on_purpose_is_emptied_for_its_product_and_lot()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var bearing = await world.BearingAsync();
+        var receipt = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
+        var clerk = await world.OperatorAsync([InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform]);
+        var first = Guid.NewGuid();
+        var line = ReceiptTestData.Line(bearing.Id, 5, lot: "A");
+        await world.Admin.SavedLineAsync(receipt.Id, first, line with { UnitPrice = 10m, Currency = "USD", Rate = 35m });
+        await world.Admin.SavedLineAsync(receipt.Id, Guid.NewGuid(), line with { ConditionId = world.Open });
+        var read = await world.Admin.SavedLineAsync(receipt.Id, Guid.NewGuid(), line with { LotNo = "B", UnitPrice = 12m });
+        Assert.Equal([10m, 10m, 12m], read.Lines.Select(l => l.UnitPrice));
+
+        // Without the permission nothing is emptied, and an empty price that nobody emptied leaves the stored one.
+        var clerks = await clerk.SavedLineAsync(receipt.Id, first, line with { CountedSound = 4, Version = read.Lines[0].Version, ClearPrice = true });
+        var kept = await world.Admin.SavedLineAsync(receipt.Id, first, line with { CountedSound = 5, Version = clerks.Lines[0].Version });
+        Assert.Equal([10m, 10m, 12m], kept.Lines.Select(l => l.UnitPrice));
+
+        var emptying = line with { CountedSound = 5, Version = kept.Lines[0].Version, ClearPrice = true };
+        var emptied = await world.Admin.SavedLineAsync(receipt.Id, first, emptying);
+        var again = await world.Admin.SavedLineAsync(receipt.Id, first, emptying);
+        Assert.Equal([(null, null, null), (null, null, null), (12m, "TRY", null)], emptied.Lines.Select(l => (l.UnitPrice, l.Currency, l.Rate)));
+        Assert.Equal(emptied.Version, again.Version);
+
+        // The way to another price for a lot of two lines; and into a priced lot the line takes that lot's price.
+        var repriced = await world.Admin.SavedLineAsync(receipt.Id, first, line with { CountedSound = 5, UnitPrice = 11m, Version = emptied.Lines[0].Version });
+        Assert.Equal([11m, 11m, 12m], repriced.Lines.Select(l => l.UnitPrice));
+        var moved = await world.Admin.SavedLineAsync(receipt.Id, repriced.Lines[1].LineId,
+            line with { ConditionId = world.Open, LotNo = "B", Version = repriced.Lines[1].Version, ClearPrice = true });
+        Assert.Equal([11m, 12m, 12m], moved.Lines.Select(l => l.UnitPrice));
+    }
+
     [Fact]
     public async Task A_price_needs_the_cost_permission_and_stays_when_someone_without_it_changes_the_line()
     {

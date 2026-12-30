@@ -22,7 +22,7 @@ internal sealed partial class ReceiptService
     /// Adds or changes one line (K3) while the receipt waits for its control. The client makes the line id: the same body sent
     /// again is the same line; a change needs the version read, or it conflicts (another device changed it). One line per
     /// product, lot and condition; one price per product and lot (a price written for a lot fills its other lines that have
-    /// none). Without the cost permission a price sent is ignored: a line keeps its own price or takes its lot's, and a move
+    /// none, a price emptied on purpose empties theirs). Without the cost permission a price sent is ignored: a line keeps its own price or takes its lot's, and a move
     /// into a lot priced otherwise is refused.
     /// </summary>
     public async Task<(ReceiptDetail? Value, OperationProblem? Problem)> SaveLineAsync(
@@ -75,6 +75,10 @@ internal sealed partial class ReceiptService
 
             var lotPrice = others.Where(o => o.LotNo == line!.LotNo && o.UnitPrice is not null)
                 .Select(o => new Price(o.UnitPrice!.Value, o.Currency!, o.Rate)).FirstOrDefault();
+
+            // Emptied on purpose, by who may write it. In another lot than it was read in, the line only leaves its own price.
+            var cleared = mayCost && request.ClearPrice && line!.Price is null && stored?.UnitPrice is not null;
+            var empties = cleared && stored!.LotNo == line!.LotNo;
             Price? price;
             if (mayCost && line!.Price is { } sent)
             {
@@ -89,13 +93,13 @@ internal sealed partial class ReceiptService
             {
                 // No price sent (or no permission to send one): a line keeps its own price, or takes its lot's. A line moved
                 // into a lot priced otherwise is refused: one batch price per product and lot holds on every save (K3).
-                var kept = stored is { UnitPrice: { } own } ? new Price(own, stored.Currency!, stored.Rate) : null;
+                var kept = !cleared && stored is { UnitPrice: { } own } ? new Price(own, stored.Currency!, stored.Rate) : null;
                 if (kept is not null && lotPrice is not null && kept != lotPrice)
                 {
                     return (null, OperationProblem.Invalid("lotNo", ReceiptRules.OnePriceMessage));
                 }
 
-                price = kept ?? lotPrice;
+                price = kept ?? (empties ? null : lotPrice);
             }
 
             var now = clock.GetUtcNow();
@@ -173,6 +177,21 @@ internal sealed partial class ReceiptService
                             .SetProperty(l => l.UnitPrice, written.UnitPrice)
                             .SetProperty(l => l.Currency, written.Currency)
                             .SetProperty(l => l.Rate, written.Rate)
+                            .SetProperty(l => l.UpdatedAt, now)
+                            .SetProperty(l => l.UpdatedBy, user.UserId),
+                        cancellationToken);
+            }
+
+            // An emptied price empties the lot's other lines too, or they would still carry the one price of the lot.
+            if (empties)
+            {
+                await db.GoodsReceiptLines
+                    .Where(l => l.ReceiptId == id && l.Id != lineId && l.ProductId == line!.ProductId && l.LotNo == line.LotNo && l.UnitPrice != null)
+                    .ExecuteUpdateAsync(
+                        set => set
+                            .SetProperty(l => l.UnitPrice, (decimal?)null)
+                            .SetProperty(l => l.Currency, (string?)null)
+                            .SetProperty(l => l.Rate, (decimal?)null)
                             .SetProperty(l => l.UpdatedAt, now)
                             .SetProperty(l => l.UpdatedBy, user.UserId),
                         cancellationToken);

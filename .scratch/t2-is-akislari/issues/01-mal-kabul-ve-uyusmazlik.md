@@ -46,9 +46,9 @@ Blocked by: T1-05, T1-10, T1-11
 - **Kapsam metninden farklar.** İade edilecek mal yalnız Hasarlı'da bekler, Gelenler'de değil (Gelenler satılabilir). Fazla mal da stoğa girer ama onaya kadar Hasarlı'da tutulur.
 - **Kabul edilen sapmalar.** Maliyet erişimi partinin stoğa girdiği lokasyonlardan biriyle; `BatchCostCorrection` `IAuditable` değil; fazla uyuşmazlığı yalnız sağlam fazladır (hasarlı kısım ayrı kayıtta, çift sayım yok); `PendingReceipts` kart sütunlarını da taşır ve yalnız bakiyenin yanıtlayabildiği süzgeçler (raf, muhafaza, lot) bekleyenleri dışarıda bırakır; kalem listesi ve Excel'i fiyat taşımaz; `/receipts/summary` iki sayacı da döner, ekran izne göre gösterir; kontrol bekleyen belge de geri alma gerekçeleriyle iptal edilir; eksik için "İade edilecek" 400; "Yeni kart" kaydedilen kartı satıra seçer ve aranan kodu Tam koda önerir.
 - **Bırakılanlar.**
-  - Kontrolden önce aynı ürün ve lotun iki satırı varken yanlış fiyat doğrudan düzeltilemez: satırlardan biri silinir, öbürü düzeltilir, silinen yeniden eklenir (inceleme N-3).
+  - Kontrolden önce aynı ürün ve lotun iki satırı varken yanlış fiyat doğrudan düzeltilemez: fiyat önce boşaltılır (lotun bütün satırlarında boşalır), sonra doğrusu yazılır (inceleme N-3; 2026-12-30).
   - Belgede zaten satırı olan ürünü okutmak o satıra atlamaz; "N. satırda var" iletisi çıkar, satır elle açılır (platform M-6; telefonda denenecek yeni bir akış).
-  - Kontrolden önce satır fiyatı boşa çevrilemez (boş fiyat API'de "dokunma" demektir): satır silinip yeniden eklenir.
+  - Boş fiyat API'de "dokunma" demektir; kontrolden önce fiyatı boşaltmak için form `ClearPrice` gönderir (2026-12-30'dan beri, ADR 0015).
   - Mal kabulde koli gibi ek birimle giriş yok (temel birim).
   - Fiyat düzeltmesi ile aynı partiye giren mal arasındaki küçük yarış kabul edildi (ADR 0015).
 - **Sahibe.** Geri dönüşsüz yeni soru yok. Değiştirilebilir seçimler: fazla mal onaya kadar satışa kapalı; karar kaydın tamamı için; yalnız temel birim; sorumlu Şube Sorumlusu.

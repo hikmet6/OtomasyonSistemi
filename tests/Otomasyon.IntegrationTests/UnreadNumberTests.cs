@@ -142,7 +142,7 @@ public sealed partial class UnreadNumberTests
 
         await screen.TypeAsync("Alış fiyatı", string.Empty);
         await screen.ClickAsync("Kaydet");
-        Assert.Null(Assert.Single(saved).UnitPrice);
+        Assert.Equal((null, true), (Assert.Single(saved).UnitPrice, saved[0].ClearPrice)); // emptied, not left as it was
     }
 
     /// <summary>A filter: without the size nobody could read, the list would answer another question.</summary>

@@ -85,7 +85,9 @@ public sealed record ChangeReceiptRequest(string? Version, Guid? SupplierId, Dat
 /// Adds or changes one line (<c>PUT /api/receipts/{id}/lines/{lineId}</c>; the client makes the line id). Quantities are
 /// in the card's base unit. An empty <see cref="CountedSound"/> or <see cref="CountedDamaged"/> is "not counted yet"; 0 is
 /// a count. <see cref="Version"/> is the line's version as read (empty for a new line): a line changed on another device
-/// meanwhile is a conflict. The price is kept only with <c>Inventory.Cost.View</c>; without it the stored price stays.
+/// meanwhile is a conflict. The price is kept only with <c>Inventory.Cost.View</c>; without it the stored price stays. An empty
+/// <see cref="UnitPrice"/> leaves the stored price as it is; <see cref="ClearPrice"/> says that it was emptied on purpose, and
+/// empties it on every line of the same product and lot, which carry one price.
 /// </summary>
 public sealed record SaveReceiptLineRequest(
     Guid ProductId,
@@ -97,7 +99,8 @@ public sealed record SaveReceiptLineRequest(
     decimal? UnitPrice = null,
     string? Currency = null,
     decimal? Rate = null,
-    string? Version = null);
+    string? Version = null,
+    bool ClearPrice = false);
 
 /// <summary>
 /// Finishes the control (K5) of the receipt as read: <see cref="Version"/> is <see cref="ReceiptDetail.Version"/>; a line

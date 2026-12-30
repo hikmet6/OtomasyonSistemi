@@ -288,7 +288,8 @@
             priced ? unitPrice : null,
             priced ? currency : null,
             priced && currency != "TRY" ? rate : null,
-            Line?.Version);
+            Line?.Version,
+            ClearPrice: Receipt.ShowsPrice && unitPrice is null && Line?.UnitPrice is not null);
         var result = await Receipts.SaveLineAsync(Receipt.Id, Line?.LineId ?? newLineId, request);
         busy = false;
         if (result.Succeeded)
