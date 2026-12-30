@@ -127,6 +127,15 @@ public sealed class SalesReportScreenTests
         Assert.DoesNotContain("Tarih okunamadı", await desk.TextAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>Two of them side by side on a phone cut the last digit of the year.</summary>
+    [Fact]
+    public async Task Each_day_has_a_line_of_its_own_on_a_phone()
+    {
+        await using var screen = ComponentRenderer.Create();
+        await screen.ShowAsync<ReportPeriod>([]);
+        Assert.Equal([(12, 4, 3, 2), (12, 4, 3, 2)], screen.Parts<MudItem>().Select(i => (i.xs, i.sm, i.md, i.lg)));
+    }
+
     /// <summary>The box that is wrong says it, in Turkish: the unreadable one, and of two days the wrong way round the last.</summary>
     [Fact]
     public async Task The_box_of_the_wrong_day_is_marked()

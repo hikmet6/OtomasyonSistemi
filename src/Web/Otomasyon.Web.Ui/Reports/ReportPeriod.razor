@@ -8,11 +8,11 @@
 @* The first and the last day of a report (T2-11), two boxes in the page's filter grid. The library takes a day it cannot read for
    no day at all, and the report would answer for all time; so such a day, and a last day before the first one, is said at its box,
    and the page asks nothing until it is put right (UnreadNumbers stops the Excel file too). *@
-<MudItem xs="6" sm="4" md="3" lg="2">
+<MudItem xs="12" sm="4" md="3" lg="2">
     <MudDatePicker @ref="first" Date="from" DateChanged="FromChangedAsync" TextChanged="_ => TextChangedAsync()" Label="Başlangıç" Culture="OperationTexts.Turkish"
                    Converter="reading" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
 </MudItem>
-<MudItem xs="6" sm="4" md="3" lg="2">
+<MudItem xs="12" sm="4" md="3" lg="2">
     <MudDatePicker @ref="last" Date="to" DateChanged="ToChangedAsync" TextChanged="_ => TextChangedAsync()" Label="Bitiş" Culture="OperationTexts.Turkish"
                    Converter="reading" Validation="lastRule" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
 </MudItem>
