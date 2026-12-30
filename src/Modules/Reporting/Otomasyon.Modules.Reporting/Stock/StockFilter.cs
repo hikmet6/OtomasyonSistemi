@@ -31,14 +31,13 @@ internal sealed record StockFilter(
 
     public const string PrefixMessage = "Raf harfi yalnız A-Z harflerinden oluşur (ör. A).";
 
+    /// <summary>Only the filters every stock report has (T2-11): location, text, brand and category; the others are not read.</summary>
+    public static StockFilter ReadCards(ReportQuery query) =>
+        new(query.Id("branchId"), null, CardText(query), query.Id("brandId"), query.Id("categoryId"), false, null, null, null, null, null, false, null);
+
     public static StockFilter Read(ReportQuery query)
     {
-        var text = query.Text("q");
-        if (text is { Length: < ReportLimits.MinTextLength })
-        {
-            throw ReportRefusedException.Invalid("q", ShortTextMessage);
-        }
-
+        var text = CardText(query);
         var receiptFrom = query.Date("receiptFrom");
         var receiptTo = query.Date("receiptTo");
         if (receiptFrom > receiptTo)
@@ -67,4 +66,9 @@ internal sealed record StockFilter(
             query.Flag("documentless") ?? false,
             prefix);
     }
+
+    private static string? CardText(ReportQuery query) =>
+        query.Text("q") is { } text
+            ? text.Length < ReportLimits.MinTextLength ? throw ReportRefusedException.Invalid("q", ShortTextMessage) : text
+            : null;
 }

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Infrastructure.Persistence;
+using Otomasyon.Modules.Reporting.Idle;
 using Otomasyon.Modules.Reporting.Movements;
 using Otomasyon.Modules.Reporting.Persistence;
 using Otomasyon.Modules.Reporting.Sales;
@@ -12,7 +13,7 @@ using Otomasyon.Modules.Reporting.Stock;
 namespace Otomasyon.Modules.Reporting;
 
 /// <summary>
-/// The reports of issue 15 (Hareket Geçmişi, Stok Durumu, Raf İçeriği) and of T2-11 (the sales), and their exports. The module reads the views of
+/// The reports of issue 15 (Hareket Geçmişi, Stok Durumu, Raf İçeriği) and of T2-11 (the sales, and the stock reports beside them), and their exports. The module reads the views of
 /// the <c>reporting</c> schema, which read the Inventory and Catalog tables (the one exception to ADR 0001, ADR 0013);
 /// names of users, parties and locations come through the other modules' contracts. It writes nothing. Its permissions
 /// are Inventory's (<c>InventoryPermissions</c>), defined there with the rest of the stock keys.
@@ -30,9 +31,11 @@ public static class ReportingModule
             .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking));
 
         services.AddScoped<ReportAccess>();
+        services.AddScoped<ReportDay>();
         services.AddScoped<MovementQueries>();
         services.AddScoped<StockStatusQueries>();
         services.AddScoped<SaleQueries>();
+        services.AddScoped<IdleStockQueries>();
         services.AddScoped<SnapshotReads<ReportingDbContext>>();
         services.AddScoped<Excel.ExportSnapshot>();
         services.AddScoped<IExportSource, Excel.MovementExportSource>();

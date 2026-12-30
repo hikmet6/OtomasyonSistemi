@@ -357,8 +357,8 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         return query;
     }
 
-    /// <summary>The balances the filters keep at the visible locations.</summary>
-    private IQueryable<StockBalanceRecord> Balances(StockFilter filter, ReportScope scope)
+    /// <summary>The balances the filters keep at the visible locations; the other stock reports (T2-11) start from them too.</summary>
+    public IQueryable<StockBalanceRecord> Balances(StockFilter filter, ReportScope scope)
     {
         IQueryable<StockBalanceRecord> query = db.StockBalances;
         if (!scope.All)

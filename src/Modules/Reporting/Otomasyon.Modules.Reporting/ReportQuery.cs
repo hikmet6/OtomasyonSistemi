@@ -45,6 +45,12 @@ internal sealed class ReportQuery(IReadOnlyDictionary<string, string> parameters
     public int? Integer(string name) =>
         Read(name, text => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : (int?)null);
 
+    /// <summary>A whole number between <paramref name="min"/> and <paramref name="max"/>; anything else is refused with <paramref name="message"/>.</summary>
+    public int? Integer(string name, int min, int max, string message) =>
+        Text(name) is null ? null
+        : Integer(name) is { } number && number >= min && number <= max ? number
+        : throw ReportRefusedException.Invalid(name, message);
+
     public TEnum? Enum<TEnum>(string name)
         where TEnum : struct, Enum =>
         Read(name, text => System.Enum.TryParse<TEnum>(text, ignoreCase: true, out var value) && System.Enum.IsDefined(value) ? value : (TEnum?)null);
@@ -98,6 +104,20 @@ internal sealed class ReportQuery(IReadOnlyDictionary<string, string> parameters
     private T? Read<T>(string name, Func<string, T?> parse)
         where T : struct =>
         Text(name) is not { } text ? null : parse(text) ?? throw ReportRefusedException.Invalid(name);
+}
+
+/// <summary>
+/// The Istanbul day a report counts back from (T2-11). It is read once per request: every page of a file then counts from the
+/// same day, also when midnight falls between two of them.
+/// </summary>
+internal sealed class ReportDay(TimeProvider clock)
+{
+    private DateOnly? today;
+
+    public DateOnly Today => today ??= IstanbulTime.DayOf(clock.GetUtcNow());
+
+    /// <summary>The days from <paramref name="day"/> to today.</summary>
+    public int Since(DateOnly day) => Today.DayNumber - day.DayNumber;
 }
 
 /// <summary>The reports' fixed texts and small pure rules.</summary>

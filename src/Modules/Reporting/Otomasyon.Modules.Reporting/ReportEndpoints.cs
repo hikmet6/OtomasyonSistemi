@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Reporting.Idle;
 using Otomasyon.Modules.Reporting.Movements;
 using Otomasyon.Modules.Reporting.Sales;
 using Otomasyon.Modules.Reporting.Stock;
@@ -11,7 +12,7 @@ namespace Otomasyon.Modules.Reporting;
 
 /// <summary>
 /// The report endpoints (issue 15, T2-11). Hareket Geçmişi and the sales reports, which add up the same facts, need
-/// <see cref="InventoryPermissions.MovementsView"/>, Stok Durumu and Raf İçeriği <see cref="InventoryPermissions.StockView"/>;
+/// <see cref="InventoryPermissions.MovementsView"/>, Stok Durumu, Raf İçeriği and Hareketsiz Stok <see cref="InventoryPermissions.StockView"/>;
 /// every answer keeps to the user's locations (K1). Read only: nothing here writes.
 /// </summary>
 internal static class ReportEndpoints
@@ -47,6 +48,8 @@ internal static class ReportEndpoints
             AnswerAsync(() => queries.BalancesAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(stock);
         api.MapGet("/reports/bin-contents", (HttpRequest request, StockStatusQueries queries, CancellationToken cancellationToken) =>
             AnswerAsync(() => queries.BinContentsAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(stock);
+        api.MapGet("/reports/idle-stock", (HttpRequest request, IdleStockQueries queries, CancellationToken cancellationToken) =>
+            AnswerAsync(() => queries.ListAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(stock);
     }
 
     private static async Task<IResult> AnswerAsync<T>(Func<Task<T>> read)
