@@ -123,6 +123,7 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         await Measure("Restricted to a location of arrivals only: Ayrıntılı first page", $"/api/reports/movement-lines?branchId={receiving.Branch.Id}&take=50", 300, receivingReader);
         await Measure("Restricted to a location of arrivals only: the user list", "/api/reports/movements/users", 300, receivingReader);
         await Measure("Administrator: the user list", "/api/reports/movements/users", 300);
+        await Measure("Müşteri × Ürün, one year, first page (all locations)", "/api/reports/sales/by-customer?from=2026-01-01&to=2026-12-31&take=50", 500);
         await Measure("Stok Durumu Liste, first page (all locations)", "/api/reports/stock-status?take=50", 500);
         await Measure("Stok Durumu Liste: brand (2,000 cards)", $"/api/reports/stock-status?brandId={otherBrand.Id}", 500);
         await Measure("Stok Durumu Liste: category (2,000 cards)", $"/api/reports/stock-status?categoryId={child.Id}", 500);
