@@ -3,11 +3,12 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.Web.Ui.Reports;
 
 namespace Otomasyon.IntegrationTests;
 
-/// <summary>The web client's calls of the six reports of T2-11 against the real API, made by reflection as in <see cref="TransferClientTests"/>.</summary>
+/// <summary>The web client's calls of the six reports of T2-11 and of Alım Önerisi (T2-12) against the real API, made by reflection as in <see cref="TransferClientTests"/>.</summary>
 public sealed class ReportsClientTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -49,6 +50,15 @@ public sealed class ReportsClientTests(OtomasyonApiFactory factory) : IClassFixt
         var expired = (await client.GetExpiredReservationsAsync(new(world.Branch.Id, last), 0, 50, Ct)).Value!;
         Assert.Equal((order, 5), (Assert.Single(expired.Items).OrderId, expired.Items[0].DaysOverdue));
         Assert.Empty((await client.GetExpiredReservationsAsync(new(world.Branch.Id, first), 0, 50, Ct)).Value!.Items);
+
+        // Nothing to buy: 2 a month for three months and 8 on the shelf.
+        var bought = (await client.GetPurchaseSuggestionAsync(new(cards[1].InternalCode, All: true), 0, 50, Ct)).Value!;
+        Assert.Equal((cards[1].Id, 2m, 8m), (Assert.Single(Assert.Single(bought.Items).Cards).ProductId, bought.Items[0].Monthly90, bought.Items[0].Stock.OnHand));
+        Assert.Empty((await client.GetPurchaseSuggestionAsync(new(cards[1].InternalCode), 0, 50, Ct)).Value!.Items);
+        Assert.Empty((await client.GetPurchaseSuggestionAsync(new(CategoryId: Guid.NewGuid(), All: true), 0, 50, Ct)).Value!.Items);
+        var fastest = (await client.GetPurchaseSuggestionAsync(new(All: true, Sort: PurchaseSort.Speed), 0, 50, Ct)).Value!;
+        Assert.Equal((4, cards[0].Id, cards[1].Id), (fastest.Total, fastest.Items[0].Cards[0].ProductId, fastest.Items[1].Cards[0].ProductId));
+        Assert.Equal([fastest.Items[1].Label], (await client.GetPurchaseSuggestionAsync(new(All: true, Sort: PurchaseSort.Speed), 1, 1, Ct)).Value!.Items.Select(r => r.Label));
 
         async Task<Guid> CustomerAsync(string name) => (await world.Admin.PostAsync<PartySummary>(
             "/api/parties", new SavePartyRequest(CatalogTestData.NewName(name), PartyKind.Company, IsCustomer: true))).Id;

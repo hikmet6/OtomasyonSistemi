@@ -11,14 +11,6 @@ using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Reporting.Purchasing;
 
-/// <summary>"Sıralama": what to buy most, what sells fastest, or by name.</summary>
-internal enum PurchaseSort
-{
-    Suggestion = 0,
-    Speed = 1,
-    Code = 2,
-}
-
 /// <summary>
 /// The filters of Alım Önerisi: they choose rows and change no number of theirs. Without <see cref="All"/> only what should be
 /// bought is listed. There is no location: goods are bought for the whole business.

@@ -37,6 +37,8 @@ public interface IReportsClient
     Task<ApiResult<OpenPackagingList>> GetOpenPackagingAsync(OpenPackagingQuery query, int skip, int take, CancellationToken cancellationToken = default);
 
     Task<ApiResult<ExpiredReservationList>> GetExpiredReservationsAsync(ExpiredReservationQuery query, int skip, int take, CancellationToken cancellationToken = default);
+
+    Task<ApiResult<PurchaseSuggestionList>> GetPurchaseSuggestionAsync(PurchaseQuery query, int skip, int take, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -121,4 +123,10 @@ public sealed record OpenPackagingQuery(
 public sealed record ExpiredReservationQuery(Guid? BranchId = null, Guid? PartyId = null)
 {
     public string? Filters() => ExcelQuery.Of(("branchId", BranchId), ("partyId", PartyId));
+}
+
+/// <summary>Alım Önerisi's filters (T2-12): no location, goods are bought for the whole business. Without <see cref="All"/> only what should be bought is listed.</summary>
+public sealed record PurchaseQuery(string? Text = null, Guid? CategoryId = null, bool All = false, PurchaseSort Sort = PurchaseSort.Suggestion)
+{
+    public string? Filters() => ExcelQuery.Of(("text", Text), ("categoryId", CategoryId), ("all", All ? true : null), ("sort", Sort));
 }

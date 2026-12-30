@@ -54,6 +54,9 @@ internal sealed class HttpReportsClient(HttpClient http) : IReportsClient
     public Task<ApiResult<ExpiredReservationList>> GetExpiredReservationsAsync(ExpiredReservationQuery query, int skip, int take, CancellationToken cancellationToken = default) =>
         api.GetAsync<ExpiredReservationList>(Url("api/reports/expired-reservations", query.Filters(), skip, take), cancellationToken);
 
+    public Task<ApiResult<PurchaseSuggestionList>> GetPurchaseSuggestionAsync(PurchaseQuery query, int skip, int take, CancellationToken cancellationToken = default) =>
+        api.GetAsync<PurchaseSuggestionList>(Url("api/reports/purchase-suggestion", query.Filters(), skip, take), cancellationToken);
+
     private static string Url(string path, string? filters, int skip, int take) =>
         filters is null ? $"{path}?skip={skip}&take={take}" : $"{path}?{filters}&skip={skip}&take={take}";
 }

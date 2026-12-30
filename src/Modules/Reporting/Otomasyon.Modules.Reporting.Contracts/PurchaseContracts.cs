@@ -1,5 +1,13 @@
 namespace Otomasyon.Modules.Reporting.Contracts;
 
+/// <summary>"Sıralama" of Alım Önerisi: what to buy most, what sells fastest, or by name.</summary>
+public enum PurchaseSort
+{
+    Suggestion = 0,
+    Speed = 1,
+    Code = 2,
+}
+
 /// <summary>
 /// How many days of sales the averages of Alım Önerisi rest on (T2-12): from the first sale to today, both counted, and no more
 /// than the period; 0 when nothing was ever sold. An average is divided by 30 days at least.
