@@ -49,6 +49,23 @@ public sealed class StockEntryEndpointTests(OtomasyonApiFactory factory) : IClas
         await world.AssertLedgerMatchesBalancesAsync(product.Id);
     }
 
+    /// <summary>The batch keeps the cost of one base unit, which for a unit of a millionth of it is a million times the price.</summary>
+    [Fact]
+    public async Task A_purchase_price_too_large_per_base_unit_is_refused_at_its_box()
+    {
+        var world = await WorldAsync();
+        var speck = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Zerre"));
+        var product = await world.BearingAsync(units: [new ProductUnit(speck.Id, 0.000001m)]);
+        OperationLine Line(decimal price) => new(product.Id, 1_000_000, speck.Id, ToBinId: world.Bin("AA01").Id, UnitPrice: price);
+
+        using var refused = await world.Admin.OperateAsync(Entries, Entry(world, world.Supplier.Id, new OperationLine(product.Id, 1, ToBinId: world.Bin("AA01").Id), Line(100_000_000)));
+
+        Assert.Equal(("lines[1].unitPrice", MovementRules.CostTooLargeMessage), await StockOperationTestData.FieldErrorAsync(refused));
+        Assert.Empty(await world.QuantsAsync(product.Id));
+        var posted = await world.Admin.OperatedAsync(Entries, Entry(world, world.Supplier.Id, Line(99_000_000)));
+        Assert.Equal(99_000_000_000_000m, (await world.BatchAsync(Assert.Single(posted.Lines).BatchId)).UnitCost);
+    }
+
     [Fact]
     public async Task An_entry_without_a_supplier_or_with_a_party_that_is_no_supplier_is_refused()
     {

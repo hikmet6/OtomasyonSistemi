@@ -18,6 +18,8 @@ internal static class MovementRules
 
     public const string PriceMessage = "Fiyat sıfır ya da daha büyük, en çok dört ondalıklı bir sayı olmalı.";
 
+    public const string CostTooLargeMessage = "Fiyat temel birime çevrilince çok büyük.";
+
     /// <summary>Whether it is a price: a typed one has at most four decimals, one <paramref name="derived"/> per base unit those of <see cref="BasePrice"/>.</summary>
     public static bool IsPrice(decimal price, bool derived) => derived
         ? price is >= 0 and <= BasePrice.Max && decimal.Round(price, BasePrice.Decimals) == price

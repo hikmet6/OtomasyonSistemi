@@ -81,6 +81,11 @@ internal sealed partial class StockPosting
                 var batch = line.Line.Batch ?? new NewBatch();
                 // The batch holds base units, so its cost is per base unit (T2-01, K11); the line keeps the price as entered.
                 var cost = MovementRules.PriceIsCost(kind) ? BaseUnitCost(line.Price, line.Factor) : null;
+                if (cost is { UnitPrice: > BasePrice.Max })
+                {
+                    return PostingFailure.Invalid(Field("price"), MovementRules.CostTooLargeMessage, line.Index);
+                }
+
                 var date = batch.ReceiptDate ?? Today();
                 var lot = BatchFingerprint.NormalizeLot(batch.LotNo);
                 var fingerprint = BatchFingerprint.Compute(
