@@ -12,6 +12,9 @@ public static class TypedNumber
     /// <summary>What a box says of a text it cannot read.</summary>
     public const string NotANumberMessage = "Sayı anlaşılmadı; ondalık için virgül yazın (ör. 1,5).";
 
+    /// <summary>The same of a box that takes whole numbers only.</summary>
+    public const string NotAWholeNumberMessage = "Sayı anlaşılmadı; tam sayı yazın (ör. 30).";
+
     /// <summary>
     /// Reads a typed number; false for a text that is none. Dots separate thousands only where a figure is written that way: one
     /// to three digits that do not begin with a zero, then groups of exactly three (<c>1.234.567,5</c>). The sign of the lira

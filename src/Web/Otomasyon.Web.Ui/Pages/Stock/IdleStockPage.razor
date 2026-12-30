@@ -42,7 +42,7 @@
                 <FacetChip T="decimal?" Value="choice">@choice gün</FacetChip>
             }
         </FacetChips>
-        <NumberBox @key="AddressTurn" Value="days" ValueChanged="DaysChangedAsync" ReadabilityChanged="ApplyAsync" Label="Gün" Placeholder="@($"{DefaultDays}")" HideSpinButtons="true"
+        <NumberBox @key="AddressTurn" Value="days" ValueChanged="DaysChangedAsync" ReadabilityChanged="ApplyAsync" Label="Gün" WholeNumber="true" Placeholder="@($"{DefaultDays}")" HideSpinButtons="true"
                    Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
     </MudStack>
 </ReportFilters>

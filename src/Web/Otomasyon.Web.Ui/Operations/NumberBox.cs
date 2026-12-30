@@ -45,6 +45,10 @@ public sealed class NumberBox : MudNumericField<decimal?>, IUnreadBox
     [Parameter]
     public bool DotIsDecimal { get; set; }
 
+    /// <summary>A number of days: the message of an unreadable text asks for a whole number. The page itself refuses a fraction.</summary>
+    [Parameter]
+    public bool WholeNumber { get; set; }
+
     /// <summary>The user cannot mend what stands in a box that is switched off, and its page does not use it.</summary>
     internal bool IsUnread => typed is not null && !Disabled && !IsReadable(typed);
 
@@ -121,6 +125,8 @@ public sealed class NumberBox : MudNumericField<decimal?>, IUnreadBox
         public string? Convert(decimal? input) => input?.ToString(box.GetFormat(), OperationTexts.Turkish);
 
         public decimal? ConvertBack(string? input) =>
-            string.IsNullOrWhiteSpace(input) ? null : TypedNumber.TryRead(input, out var value, box.DotIsDecimal) ? value : throw new ConversionException(TypedNumber.NotANumberMessage);
+            string.IsNullOrWhiteSpace(input) ? null
+            : TypedNumber.TryRead(input, out var value, box.DotIsDecimal) ? value
+            : throw new ConversionException(box.WholeNumber ? TypedNumber.NotAWholeNumberMessage : TypedNumber.NotANumberMessage);
     }
 }

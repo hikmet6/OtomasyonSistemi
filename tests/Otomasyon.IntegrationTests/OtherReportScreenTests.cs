@@ -91,6 +91,22 @@ public sealed class OtherReportScreenTests
         Assert.Equal("180", desk.Screen.Parts<Otomasyon.Web.Ui.Operations.NumberBox>().Single().Placeholder);
     }
 
+    /// <summary>A box of whole days does not explain how a decimal is written.</summary>
+    [Fact]
+    public async Task A_box_of_whole_days_asks_for_a_whole_number()
+    {
+        const string Sentence = "Sayı anlaşılmadı; tam sayı yazın (ör. 30).";
+        await using var idle = new ReportDesk("/hareketsiz-stok", InventoryPermissions.StockView) { Answers = (_, _, _) => IdleList(0, null, true) };
+        await idle.OpenAsync<IdleStockPage>();
+        await idle.Screen.TypeAsync("Gün", "abc");
+        Assert.True(await idle.SaysWrongAsync("Gün", Sentence));
+
+        await using var packaging = new ReportDesk("/acik-muhafaza", InventoryPermissions.StockView) { Answers = (_, _, _) => Opened() };
+        await packaging.OpenAsync<OpenPackagingPage>();
+        await packaging.Screen.TypeAsync("En az kaç gündür stokta", "abc");
+        Assert.True(await packaging.SaysWrongAsync("En az kaç gündür stokta", Sentence));
+    }
+
     /// <summary>While the box holds a text nobody can read no chip is the chosen one, so that "180 gün" can be pressed.</summary>
     [Fact]
     public async Task No_chip_is_chosen_while_the_days_cannot_be_read()
