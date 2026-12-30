@@ -4,6 +4,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.SharedKernel;
 
@@ -70,7 +71,8 @@ internal sealed class SalePriceService(
             return (null, OperationProblem.Invalid("unitPrice", SalePriceRules.RequiredMessage));
         }
 
-        if (CurrencyRules.Check(unitPrice, request.Currency, request.Rate) is { } wrong)
+        // Only the price that stands may have more decimals than a typed one; whether it is that one is seen below.
+        if (CurrencyRules.Check(unitPrice, request.Currency, request.Rate, derived: true) is { } wrong)
         {
             return (null, OperationProblem.Invalid(wrong.Field, wrong.Message));
         }
@@ -110,7 +112,13 @@ internal sealed class SalePriceService(
             return (null, new OperationProblem(StatusCodes.Status403Forbidden, SalePriceRules.ChangeForbiddenMessage));
         }
 
-        var wanted = new SalePrice(SalePriceRules.ToBase(unitPrice, perUnit), CurrencyRules.Normalize(request.Currency), request.Rate, current.Sequence);
+        var basePrice = SalePriceRules.ToBase(unitPrice, perUnit, current.UnitPrice);
+        if ((basePrice != current.UnitPrice && !MovementRules.IsPrice(unitPrice, derived: false)) || !MovementRules.IsPrice(basePrice, derived: true))
+        {
+            return (null, OperationProblem.Invalid("unitPrice", MovementRules.PriceMessage));
+        }
+
+        var wanted = new SalePrice(basePrice, CurrencyRules.Normalize(request.Currency), request.Rate, current.Sequence);
         if (current with { Currency = CurrencyRules.Normalize(current.Currency) } == wanted)
         {
             // The price that stands already: answered as if written, without a row that says nothing changed.

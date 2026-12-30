@@ -300,7 +300,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             batch.Property(b => b.Id).ValueGeneratedNever();
             batch.Property(b => b.LotNo).HasMaxLength(MovementRules.LotLength);
             batch.Property(b => b.SourceDocumentKind).HasConversion<byte>();
-            batch.Property(b => b.UnitCost).HasPrecision(18, 4);
+            batch.Property(b => b.UnitCost).HasPrecision(BasePrice.Precision, BasePrice.Decimals);
             batch.Property(b => b.CostCurrency).HasMaxLength(3).IsFixedLength().IsUnicode(false);
             batch.Property(b => b.CostRate).HasPrecision(18, 6);
             batch.Property(b => b.Fingerprint).HasMaxLength(32).IsFixedLength().IsRequired();
@@ -313,10 +313,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
         {
             correction.HasKey(c => c.Id);
             correction.Property(c => c.Id).ValueGeneratedNever();
-            correction.Property(c => c.UnitCost).HasPrecision(18, 4);
+            correction.Property(c => c.UnitCost).HasPrecision(BasePrice.Precision, BasePrice.Decimals);
             correction.Property(c => c.Currency).HasMaxLength(3).IsFixedLength().IsUnicode(false).IsRequired();
             correction.Property(c => c.Rate).HasPrecision(18, 6);
-            correction.Property(c => c.PreviousUnitCost).HasPrecision(18, 4);
+            correction.Property(c => c.PreviousUnitCost).HasPrecision(BasePrice.Precision, BasePrice.Decimals);
             correction.Property(c => c.PreviousCurrency).HasMaxLength(3).IsFixedLength().IsUnicode(false);
             correction.Property(c => c.PreviousRate).HasPrecision(18, 6);
             correction.HasOne<Batch>().WithMany().HasForeignKey(c => c.BatchId).OnDelete(DeleteBehavior.Restrict);
@@ -390,7 +390,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             line.Property(l => l.EnteredQuantity).HasPrecision(18, 3);
             line.Property(l => l.FromDocumentKind).HasConversion<byte>();
             line.Property(l => l.ToDocumentKind).HasConversion<byte>();
-            line.Property(l => l.UnitPrice).HasPrecision(18, 4);
+            line.Property(l => l.UnitPrice).HasPrecision(BasePrice.Precision, BasePrice.Decimals);
             line.Property(l => l.PriceCurrency).HasMaxLength(3).IsFixedLength().IsUnicode(false);
             line.Property(l => l.PriceRate).HasPrecision(18, 6);
             line.HasOne<Bin>().WithMany().HasForeignKey(l => l.FromBinId).OnDelete(DeleteBehavior.Restrict);

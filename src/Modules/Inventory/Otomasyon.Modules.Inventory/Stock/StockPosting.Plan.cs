@@ -153,8 +153,8 @@ internal sealed partial class StockPosting
 
     /// <summary>
     /// The cost of one base unit: the price of the entered unit divided by its factor (a box of 12 at 120 is 10 a piece),
-    /// to four decimals, as the batch stores it.
+    /// with the decimals of <see cref="BasePrice"/>.
     /// </summary>
     private static KeptPrice? BaseUnitCost(KeptPrice? price, decimal factor) =>
-        price is null || factor == 1m ? price : price with { UnitPrice = Math.Round(price.UnitPrice / factor, 4, MidpointRounding.AwayFromZero) };
+        price is null || factor == 1m ? price : price with { UnitPrice = BasePrice.Of(price.UnitPrice, factor) };
 }

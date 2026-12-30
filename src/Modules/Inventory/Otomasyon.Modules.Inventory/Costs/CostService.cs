@@ -4,6 +4,7 @@ using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.SharedKernel;
 
@@ -55,7 +56,8 @@ internal sealed class CostService(
             return (null, OperationProblem.Invalid("unitCost", BatchCostRules.RequiredMessage));
         }
 
-        if (CurrencyRules.Check(unitCost, request.Currency, request.Rate) is { } wrong)
+        // Only the price that stands may have more decimals than a typed one; whether it is that one is seen below.
+        if (CurrencyRules.Check(unitCost, request.Currency, request.Rate, derived: true) is { } wrong)
         {
             return (null, OperationProblem.Invalid(wrong.Field == "unitPrice" ? "unitCost" : wrong.Field, wrong.Message));
         }
@@ -81,6 +83,11 @@ internal sealed class CostService(
         if (!BatchCostRules.MayWrite(current.UnitCost is not null, await operations.MayAsync(InventoryPermissions.CostView), await operations.MayAsync(InventoryPermissions.CostChange)))
         {
             return (null, new OperationProblem(StatusCodes.Status403Forbidden, BatchCostRules.ChangeForbiddenMessage));
+        }
+
+        if (unitCost != current.UnitCost && !MovementRules.IsPrice(unitCost, derived: false))
+        {
+            return (null, OperationProblem.Invalid("unitCost", MovementRules.PriceMessage));
         }
 
         db.BatchCostCorrections.Add(new BatchCostCorrection

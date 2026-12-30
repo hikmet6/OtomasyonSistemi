@@ -60,7 +60,7 @@ public sealed class DeliveryPriceTests(OtomasyonApiFactory factory) : IClassFixt
         var delivered = await world.Admin.ActedAsync(id, "deliver", new DeliverOrderRequest(StockOperationTestData.NewKey()));
 
         var line = await WrittenAsync(world, delivered.Operation!.MovementId);
-        Assert.Equal((24m, (decimal?)8.3333m, "EUR", (decimal?)48.5m), (line.Quantity, line.UnitPrice, line.PriceCurrency, line.PriceRate));
+        Assert.Equal((24m, (decimal?)8.33333333m, "EUR", (decimal?)48.5m), (line.Quantity, line.UnitPrice, line.PriceCurrency, line.PriceRate));
     }
 
     [Fact]

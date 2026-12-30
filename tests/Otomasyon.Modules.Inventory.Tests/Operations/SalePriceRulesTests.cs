@@ -18,10 +18,12 @@ public sealed class SalePriceRulesTests
         Assert.Equal(allowed, SalePriceRules.MayWrite(hasPrice, mayView, mayChange));
 
     [Theory]
-    [InlineData(100, 12, "8.3333")]
+    [InlineData(100, 12, "8.33333333")]
     [InlineData(100, 1, "100")]
     [InlineData(1, 8, "0.125")]
-    [InlineData(1, 32, "0.0313")] // 0.03125: away from zero.
+    [InlineData(1, 32, "0.03125")]
+    [InlineData(1, 512000, "0.00000195")] // 0.000001953125
+    [InlineData(1, 64000000, "0.00000002")] // 0.000000015625: away from zero.
     [InlineData(0, 12, "0")]
     public void A_price_per_entered_unit_becomes_a_price_per_base_unit(int price, int factor, string expected) =>
         Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), SalePriceRules.ToBase(price, factor));
@@ -40,11 +42,40 @@ public sealed class SalePriceRulesTests
         SaleLinePrice[] mixed = [new(100, "TRY", null, 1), new(90, "TRY", null, 1)];
         SaleLinePrice[] sameInBase = [new(24, "TRY", null, 12), new(2, "TRY", null, 1)];
 
-        Assert.Equal(new SalePrice(8.3333m, "TRY", null, 0), SalePriceRules.Current(same, []));
+        Assert.Equal(new SalePrice(8.33333333m, "TRY", null, 0), SalePriceRules.Current(same, []));
         Assert.Equal(new SalePrice(2, "TRY", null, 0), SalePriceRules.Current(sameInBase, []));
         Assert.Equal(new SalePrice(null, null, null, 0), SalePriceRules.Current(mixed, []));
         Assert.Equal(new SalePrice(null, null, null, 0), SalePriceRules.Current([new(null, null, null, 1)], []));
         Assert.Equal(new SalePrice(7, "USD", 41, 2), SalePriceRules.Current(mixed, [new(9, "TRY", null, 1), new(7, "USD", 41, 2)]));
+    }
+
+    /// <summary>A price is typed with four decimals, so one agreed per box cannot be typed exactly per piece: the two are the same price.</summary>
+    [Fact]
+    public void Lines_in_two_units_agree_when_their_prices_are_the_same_as_typed()
+    {
+        SalePrice exact = new(8.33333333m, "TRY", null, 0), none = new(null, null, null, 0);
+
+        Assert.Equal(exact, SalePriceRules.Current([new(8.3333m, "TRY", null, 1), new(100, "TRY", null, 12), new(41.6667m, "TRY", null, 5)], []));
+        Assert.Equal(none, SalePriceRules.Current([new(8.3334m, "TRY", null, 1), new(100, "TRY", null, 12)], []));
+        Assert.Equal(none, SalePriceRules.Current([new(8.3333m, "USD", null, 1), new(100, "TRY", null, 12)], []));
+        Assert.Equal(none, SalePriceRules.Current([new(null, null, null, 1), new(100, "TRY", null, 12)], []));
+        Assert.Equal(none, SalePriceRules.Current([new(8.3333m, "TRY", null, 1), new(null, null, null, 12)], []));
+        Assert.Equal(none, SalePriceRules.Current([new(1.25m, "TRY", null, 1000), new(1.26m, "TRY", null, 1000)], [])); // both 0,0013 a millimetre
+    }
+
+    /// <summary>What a window read and sends back is the price that stands; any other price is a new one.</summary>
+    [Theory]
+    [InlineData("8.33333333", "1", "8.33333333")]
+    [InlineData("41.6667", "5", "8.33333333")]
+    [InlineData("8.3333", "1", "8.3333")]
+    [InlineData("0.00833333", "0.001", "8.33333333")]
+    [InlineData("0.0083", "0.001", "8.3")]
+    [InlineData("120", "12", "10")]
+    public void A_price_sent_as_it_reads_stays_what_it_was(string sent, string factor, string expected)
+    {
+        static decimal Number(string text) => decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(Number(expected), SalePriceRules.ToBase(Number(sent), Number(factor), 8.33333333m));
     }
 
     [Fact]

@@ -92,6 +92,6 @@ internal static class StockOperationReadEndpoints
         return Results.Ok(new LastSalePriceResult(corrected is null
             ? new LastSalePrice(last.UnitPrice!.Value, last.PriceCurrency ?? CurrencyRules.Default, last.PriceRate, unitId, date, quantity)
             : new LastSalePrice(
-                Math.Round(corrected.UnitPrice * factor, 4, MidpointRounding.AwayFromZero), corrected.Currency, corrected.Rate, unitId, date, quantity)));
+                BasePrice.InUnit(corrected.UnitPrice, factor), corrected.Currency, corrected.Rate, unitId, date, quantity)));
     }
 }

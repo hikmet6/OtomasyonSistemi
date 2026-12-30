@@ -151,7 +151,7 @@ public sealed class SalePriceCorrectionTests(OtomasyonApiFactory factory) : ICla
         var again = await WrittenAsync(world.Admin, sale.MovementId, product.Id, new SetSalePriceRequest(1, 1000, box, "usd", 40));
         var rate = await WrittenAsync(world.Admin, sale.MovementId, product.Id, new SetSalePriceRequest(1, 1000, box, "USD", 41));
 
-        Assert.Equal((0, 83.3333m), (same.Sequence, same.UnitPrice));
+        Assert.Equal((0, 83.33333333m), (same.Sequence, same.UnitPrice));
         Assert.Empty(same.History);
         Assert.Equal((1, 1, 2), (other.Sequence, again.Sequence, rate.Sequence));
     }
@@ -234,10 +234,10 @@ public sealed class SalePriceCorrectionTests(OtomasyonApiFactory factory) : ICla
         var before = await ReadAsync(world.Admin, sale.MovementId, product.Id);
         var after = await WrittenAsync(world.Admin, sale.MovementId, product.Id, new SetSalePriceRequest(0, 1200, box.Id));
 
-        Assert.Equal((116.6667m, 24m), (before.UnitPrice, before.Quantity));
+        Assert.Equal((116.66666667m, 24m), (before.UnitPrice, before.Quantity));
         Assert.Equal((1400m, box.Name, 24m), (Assert.Single(before.Written).UnitPrice, before.Written[0].UnitName, before.Written[0].Quantity));
         Assert.Equal([1m, 12m], before.Units.Select(u => u.Factor));
-        Assert.Equal((100m, 116.6667m), (after.UnitPrice, after.History[0].PreviousUnitPrice));
+        Assert.Equal((100m, 116.66666667m), (after.UnitPrice, after.History[0].PreviousUnitPrice));
         var lines = (await world.Admin.MovementLinesAsync($"?productId={product.Id}")).Items.Where(l => l.MovementId == sale.MovementId).ToList();
         Assert.Equal(2, lines.Count);
         Assert.All(lines, l => Assert.Equal(new ReportPrice(1200m, "TRY", null), l.SalePrice));

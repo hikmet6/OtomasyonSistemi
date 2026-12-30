@@ -156,7 +156,7 @@ internal sealed partial class StockOperations(
     /// A replay carries the reason text its key recorded (<paramref name="storedReason"/>), so a reason renamed since
     /// does not turn the same form into another body (review 11 fix round, R1).
     /// <paramref name="documentPrices"/>: the prices are the document's, not the caller's, and are written whoever sends the
-    /// form (T2-04, K16).
+    /// form (T2-04, K16); they are per base unit and so have more decimals than a typed one (<see cref="BasePrice"/>).
     /// </summary>
     public async Task<(PreparedOperation? Value, OperationProblem? Problem)> PrepareAsync(
         OperationSpec spec, StockOperationRequest request, DocumentRef document, CancellationToken cancellationToken, bool replaying = false,
@@ -271,12 +271,12 @@ internal sealed partial class StockOperations(
             LinePrice? price = null;
             if (mayRecord && line.UnitPrice is { } unitPrice)
             {
-                if (CurrencyRules.Check(unitPrice, line.Currency, line.Rate) is { } priceProblem)
+                if (CurrencyRules.Check(unitPrice, line.Currency, line.Rate, documentPrices) is { } priceProblem)
                 {
                     return (null, OperationProblem.Invalid($"lines[{i}].{priceProblem.Field}", priceProblem.Message));
                 }
 
-                price = new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate);
+                price = new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate, documentPrices);
             }
 
             lines.Add(new PostingLine(

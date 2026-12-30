@@ -325,7 +325,7 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(10m, batch.UnitCost);
         Assert.Equal(120m, Assert.Single((await world.MovementAsync(boxes.MovementId)).Lines).UnitPrice);
         Assert.Equal(boxes.Lines[0].BatchId, pieces.Lines[0].BatchId);
-        Assert.Equal(8.3333m, (await world.BatchAsync(thirds.Lines[0].BatchId)).UnitCost);
+        Assert.Equal(8.33333333m, (await world.BatchAsync(thirds.Lines[0].BatchId)).UnitCost);
         Assert.Equal(29m, Assert.Single(await world.QuantsAsync(product.Id), q => q.BatchId == batch.Id).Quantity);
     }
 }

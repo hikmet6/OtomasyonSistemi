@@ -16,6 +16,13 @@ internal static class MovementRules
     public const int LotLength = 40;
     public const decimal MaxPrice = 999_999_999.9999m;
 
+    public const string PriceMessage = "Fiyat sıfır ya da daha büyük, en çok dört ondalıklı bir sayı olmalı.";
+
+    /// <summary>Whether it is a price: a typed one has at most four decimals, one <paramref name="derived"/> per base unit those of <see cref="BasePrice"/>.</summary>
+    public static bool IsPrice(decimal price, bool derived) => derived
+        ? price is >= 0 and <= BasePrice.Max && decimal.Round(price, BasePrice.Decimals) == price
+        : price is >= 0 and <= MaxPrice && decimal.Round(price, 4) == price;
+
     public const string CrossBranchMessage = "Lokasyonlar arası taşıma Transfer ile yapılır.";
 
     public const string TransferRequiredMessage = "Transfer hareketi bir transfer belgesine bağlı olmalı.";
@@ -413,9 +420,9 @@ internal static class MovementRules
                 return PostingFailure.Invalid(Field("price"), $"{KindName(kind)} fiyat almaz.", index);
             }
 
-            if (price.UnitPrice is < 0 or > MaxPrice || decimal.Round(price.UnitPrice, 4) != price.UnitPrice)
+            if (!IsPrice(price.UnitPrice, price.Derived))
             {
-                return PostingFailure.Invalid(Field("price"), "Fiyat sıfır ya da daha büyük, en çok dört ondalıklı bir sayı olmalı.", index);
+                return PostingFailure.Invalid(Field("price"), PriceMessage, index);
             }
 
             if (price.Currency is { } currency && !Currencies.All.Contains(currency.Trim().ToUpperInvariant()))

@@ -95,8 +95,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal?>("UnitCost")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
+                        .HasPrecision(22, 8)
+                        .HasColumnType("decimal(22,8)");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
@@ -159,8 +159,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasColumnType("decimal(18,6)");
 
                     b.Property<decimal?>("PreviousUnitCost")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
+                        .HasPrecision(22, 8)
+                        .HasColumnType("decimal(22,8)");
 
                     b.Property<decimal?>("Rate")
                         .HasPrecision(18, 6)
@@ -170,8 +170,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.Property<decimal>("UnitCost")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
+                        .HasPrecision(22, 8)
+                        .HasColumnType("decimal(22,8)");
 
                     b.HasKey("Id");
 
@@ -1479,8 +1479,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasColumnType("decimal(18,6)");
 
                     b.Property<decimal?>("PreviousUnitPrice")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
+                        .HasPrecision(22, 8)
+                        .HasColumnType("decimal(22,8)");
 
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uniqueidentifier");
@@ -1493,8 +1493,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.Property<decimal>("UnitPrice")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
+                        .HasPrecision(22, 8)
+                        .HasColumnType("decimal(22,8)");
 
                     b.HasKey("Id");
 
@@ -1757,8 +1757,8 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasColumnType("tinyint");
 
                     b.Property<decimal?>("UnitPrice")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
+                        .HasPrecision(22, 8)
+                        .HasColumnType("decimal(22,8)");
 
                     b.HasKey("Id");
 

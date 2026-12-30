@@ -17,12 +17,15 @@ internal static class CurrencyRules
 
     public static string Normalize(string? currency) => string.IsNullOrWhiteSpace(currency) ? Default : currency.Trim().ToUpperInvariant();
 
-    /// <summary>The field (<c>unitPrice</c>, <c>currency</c>, <c>rate</c>) and message of a wrong price; null when it is fine.</summary>
-    public static (string Field, string Message)? Check(decimal unitPrice, string? currency, decimal? rate)
+    /// <summary>
+    /// The field (<c>unitPrice</c>, <c>currency</c>, <c>rate</c>) and message of a wrong price; null when it is fine. A price that
+    /// was <paramref name="derived"/> per base unit may have the decimals of <see cref="BasePrice"/>, a typed one four.
+    /// </summary>
+    public static (string Field, string Message)? Check(decimal unitPrice, string? currency, decimal? rate, bool derived = false)
     {
-        if (unitPrice is < 0 or > MovementRules.MaxPrice || decimal.Round(unitPrice, 4) != unitPrice)
+        if (!MovementRules.IsPrice(unitPrice, derived))
         {
-            return ("unitPrice", "Fiyat sıfır ya da daha büyük, en çok dört ondalıklı bir sayı olmalı.");
+            return ("unitPrice", MovementRules.PriceMessage);
         }
 
         var code = Normalize(currency);

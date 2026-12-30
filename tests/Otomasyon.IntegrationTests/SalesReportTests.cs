@@ -527,7 +527,7 @@ public sealed class SalesReportTests(ClockApiFactory factory) : IClassFixture<Cl
 
         Assert.Equal((24m, 200m), rows[whole]);
         Assert.Equal((5m, 47.5m), rows[piece]);
-        Assert.Equal((24m, 200m), rows[delivered]); // 24 × 8,3333 = 199,9992
+        Assert.Equal((24m, 200m), rows[delivered]); // 24 × 8,33333333
         Assert.Equal((999_999_999m, 999_999_998_000_000_001m), rows[huge]);
     }
 

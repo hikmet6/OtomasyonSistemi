@@ -64,7 +64,7 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
             line.Property(l => l.ToBinKind).HasConversion<byte>();
             Quantity(line.Property(l => l.Quantity));
             Quantity(line.Property(l => l.EnteredQuantity));
-            Price(line.Property(l => l.UnitPrice));
+            line.Property(l => l.UnitPrice).HasPrecision(28, 8);
             Rate(line.Property(l => l.PriceRate));
             Price(line.Property(l => l.BatchUnitCost));
             Rate(line.Property(l => l.BatchCostRate));
@@ -119,7 +119,8 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
 
     private static void Quantity<T>(PropertyBuilder<T> property) => property.HasPrecision(18, 3);
 
-    private static void Price<T>(PropertyBuilder<T> property) => property.HasPrecision(18, 4);
+    /// <summary>A price per base unit as the ledger keeps it (ADR 0018).</summary>
+    private static void Price<T>(PropertyBuilder<T> property) => property.HasPrecision(22, 8);
 
     private static void Rate<T>(PropertyBuilder<T> property) => property.HasPrecision(18, 6);
 }

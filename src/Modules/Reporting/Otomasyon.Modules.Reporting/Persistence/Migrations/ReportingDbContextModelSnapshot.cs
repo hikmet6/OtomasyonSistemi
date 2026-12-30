@@ -106,8 +106,8 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal?>("BatchUnitCost")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
+                        .HasPrecision(22, 8)
+                        .HasColumnType("decimal(22,8)");
 
                     b.Property<Guid?>("BranchId")
                         .HasColumnType("uniqueidentifier");
@@ -242,8 +242,8 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                         .HasColumnType("tinyint");
 
                     b.Property<decimal?>("UnitPrice")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
+                        .HasPrecision(28, 8)
+                        .HasColumnType("decimal(28,8)");
 
                     b.ToTable((string)null);
 
@@ -552,8 +552,8 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal?>("UnitCost")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
+                        .HasPrecision(22, 8)
+                        .HasColumnType("decimal(22,8)");
 
                     b.ToTable((string)null);
 

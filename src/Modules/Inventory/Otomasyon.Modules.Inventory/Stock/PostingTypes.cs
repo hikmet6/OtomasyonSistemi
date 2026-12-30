@@ -111,8 +111,11 @@ internal sealed record StockTarget(Guid BinId, Guid? ConditionId = null, Documen
 /// <summary>What the batch of incoming goods carries: the receipt date (today in Istanbul when empty), an optional lot, the supplier and the source document.</summary>
 internal sealed record NewBatch(DateOnly? ReceiptDate = null, string? LotNo = null, Guid? SupplierId = null, DocumentRef SourceDocument = default);
 
-/// <summary>A unit price; the currency defaults to TRY.</summary>
-internal sealed record LinePrice(decimal UnitPrice, string? Currency = null, decimal? Rate = null);
+/// <summary>
+/// A unit price; the currency defaults to TRY. <see cref="Derived"/>: the program worked it out per base unit from a price
+/// per another unit (a document's, at its delivery), so it has the decimals of <see cref="BasePrice"/> and not those of a typed one.
+/// </summary>
+internal sealed record LinePrice(decimal UnitPrice, string? Currency = null, decimal? Rate = null, bool Derived = false);
 
 internal enum PostingFailureCode
 {

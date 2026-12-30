@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
@@ -39,10 +40,18 @@ internal static class SalePriceRules
     /// </summary>
     public static bool MayWrite(bool hasPrice, bool mayView, bool mayChange) => mayView && (!hasPrice || mayChange);
 
-    /// <summary>A price per entered unit as a price per base unit: four decimals, half away from zero (ADR 0015).</summary>
-    public static decimal ToBase(decimal unitPrice, decimal factor) => Math.Round(unitPrice / factor, 4, MidpointRounding.AwayFromZero);
+    /// <summary>
+    /// What <paramref name="unitPrice"/>, sent for a unit of <paramref name="factor"/> base units, is per base unit. A window
+    /// sends the price that <paramref name="stands"/> as it reads in that unit, which may be rounded: that is the same price.
+    /// </summary>
+    public static decimal ToBase(decimal unitPrice, decimal factor, decimal? stands = null) =>
+        stands is { } same && unitPrice == BasePrice.InUnit(same, factor) ? same : BasePrice.Of(unitPrice, factor);
 
-    /// <summary>The price that stands, per base unit: the latest correction, else the one the lines agree on (empty when they do not).</summary>
+    /// <summary>
+    /// The price that stands, per base unit: the latest correction, else the one the lines agree on (empty when they do not).
+    /// Lines in different units agree when the largest unit's price is the other line's to the four decimals a price is typed
+    /// with (a box of 12 at 100 and a piece at 8,3333); the largest unit then says the price most exactly.
+    /// </summary>
     public static SalePrice Current(IReadOnlyCollection<SaleLinePrice> lines, IReadOnlyCollection<SalePrice> corrections)
     {
         if (corrections.Count > 0)
@@ -50,9 +59,17 @@ internal static class SalePriceRules
             return corrections.MaxBy(c => c.Sequence)!;
         }
 
-        var prices = lines.Select(l => new SalePrice(l.UnitPrice is { } price ? ToBase(price, l.Factor) : null, l.Currency, l.Rate, 0)).Distinct().ToList();
-        return prices is [{ UnitPrice: not null } only] ? only : new SalePrice(null, null, null, 0);
+        return lines.MaxBy(l => l.Factor) is { UnitPrice: { } price } largest && lines.All(l => Agree(largest, price, l))
+            ? new SalePrice(ToBase(price, largest.Factor), largest.Currency, largest.Rate, 0)
+            : new SalePrice(null, null, null, 0);
     }
+
+    private static bool Agree(SaleLinePrice largest, decimal price, SaleLinePrice line) =>
+        (line.Currency, line.Rate) == (largest.Currency, largest.Rate)
+        && line.UnitPrice is { } own
+        && (line.Factor == largest.Factor ? own == price : Typed(own) == Typed(price * line.Factor / largest.Factor));
+
+    private static decimal Typed(decimal price) => Math.Round(price, 4, MidpointRounding.AwayFromZero);
 
     /// <summary>Whether a price was written at all, the same on every line or not; 0 is a price.</summary>
     public static bool HasPrice(IReadOnlyCollection<SaleLinePrice> lines, IReadOnlyCollection<SalePrice> corrections) =>
