@@ -194,6 +194,9 @@ public sealed class CountAreaScreenTests
         var differences = Assert.Single(office.Screen.Parts<BinPicker>());
         Assert.Equal([BinKind.Shelf, BinKind.Incoming, BinKind.Damaged], differences.Kinds);
 
+        // At 1024 px beside the menu its ten columns fit with close cells only.
+        Assert.Equal("close-cells", Assert.Single(office.Screen.Parts<MudTable<CountDifferenceRow>>()).Class);
+
         await office.Screen.ShowAsync<MissingPage>([]);
         await office.Screen.RunAsync(() => office.Screen.Parts<MudSelect<Guid?>>()[^1].ValueChanged.InvokeAsync(Depo));
         var missing = office.Screen.Parts<BinPicker>().Single(p => p != differences);
@@ -201,8 +204,8 @@ public sealed class CountAreaScreenTests
         Assert.Equal(("AA01 ya da gelenler", "AA01 ya da gelenler"), (differences.Placeholder, missing.Placeholder));
 
         // A sixth of a 1024 px screen beside the menu left no room for a shelf's code between the box's two buttons;
-        // half of it shows the whole hint.
-        Assert.Single(office.Screen.Parts<MudItem>(), i => (i.xs, i.sm, i.md, i.lg) == (12, 6, 6, 4));
+        // half of it (a third from 1280 px on) shows the whole hint.
+        Assert.Equal(2, office.Screen.Parts<MudItem>().Count(i => (i.xs, i.sm, i.md, i.lg) == (12, 6, 0, 4)));
     }
 
     private sealed class Office : IAsyncDisposable

@@ -137,7 +137,10 @@ public sealed partial class FieldMessageTests
             cell => Assert.Contains("<div class=\"cell-value\">", cell, StringComparison.Ordinal));
     }
 
-    /// <summary>Two of them side by side on a phone cut the last digit of the year (as in the reports' ReportPeriod).</summary>
+    /// <summary>
+    /// A day needs 81 px beside its two buttons. It has them on a line of its own on a phone, in a third of the page up to 1280 px
+    /// (a quarter beside the menu leaves 65 px at 1024 px) and in a quarter from there on (a sixth leaves 62 px at 1366 px).
+    /// </summary>
     [Theory]
     [InlineData("MovementHistoryPage.razor")]
     [InlineData("CountDifferencesPage.razor")]
@@ -146,14 +149,16 @@ public sealed partial class FieldMessageTests
     [InlineData("ReceiptsPage.razor")]
     [InlineData("DiscrepanciesPage.razor")]
     [InlineData("StockStatusPage.razor")]
-    public void Each_day_of_a_list_s_filter_has_a_line_of_its_own_on_a_phone(string page)
+    [InlineData("ReportPeriod.razor")]
+    [InlineData("NewOrderPage.razor", 1)]
+    public void Each_day_of_a_list_s_filter_shows_its_whole_year(string page, int days = 2)
     {
-        var file = Assert.Single(Directory.EnumerateFiles(Path.Combine(RepoFiles.WebUi, "Pages"), page, SearchOption.AllDirectories));
+        var file = Assert.Single(Directory.EnumerateFiles(RepoFiles.WebUi, page, SearchOption.AllDirectories));
 
-        Assert.Equal(["12", "12"], DayInGrid().Matches(File.ReadAllText(file)).Select(m => m.Groups[1].Value));
+        Assert.Equal(Enumerable.Repeat("xs=\"12\" sm=\"4\" lg=\"3\"", days), DayInGrid().Matches(File.ReadAllText(file)).Select(m => m.Groups[1].Value));
     }
 
-    [GeneratedRegex("<MudItem xs=\"(\\d+)\"[^>]*>\\s*<MudDatePicker")]
+    [GeneratedRegex("<MudItem ([^>]*)>\\s*<MudDatePicker")]
     private static partial Regex DayInGrid();
 
     [GeneratedRegex("<(MudNumericField|NumberBox).*?/>", RegexOptions.Singleline)]

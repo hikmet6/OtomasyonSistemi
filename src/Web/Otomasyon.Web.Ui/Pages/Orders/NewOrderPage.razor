@@ -24,19 +24,19 @@
     <MudItem xs="12" sm="6">
         <OperationLocationSelect Session="session" OnChanged="StateHasChanged" Disabled="busy" />
     </MudItem>
-    <MudItem xs="6" sm="3">
+    <MudItem xs="12" sm="4" lg="3">
         <MudSelect T="OrderPriority" @bind-Value="priority" Label="Öncelik" Variant="Variant.Outlined" Margin="Margin.Dense">
             <MudSelectItem T="OrderPriority" Value="OrderPriority.Normal">@OrderTexts.PriorityName(OrderPriority.Normal)</MudSelectItem>
             <MudSelectItem T="OrderPriority" Value="OrderPriority.Urgent">@OrderTexts.PriorityName(OrderPriority.Urgent)</MudSelectItem>
         </MudSelect>
     </MudItem>
-    <MudItem xs="6" sm="3">
+    <MudItem xs="12" sm="4" lg="3">
         <MudDatePicker @bind-Date="deliveryDate" Label="Teslim tarihi" HelperText="İsteğe bağlı" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
                        MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
                        Variant="Variant.Outlined" Margin="Margin.Dense"
                        Error="@(OperationTexts.FieldError(failure, "deliveryDate") is not null)" ErrorText="@OperationTexts.FieldError(failure, "deliveryDate")" />
     </MudItem>
-    <MudItem xs="12" sm="6">
+    <MudItem xs="12" sm="4" lg="6">
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="OrderLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense"
                       Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
     </MudItem>

@@ -21,7 +21,7 @@
 </MudStack>
 
 <MudGrid Spacing="2" Class="mb-1">
-    <MudItem xs="12" sm="4" md="3">
+    <MudItem xs="12" sm="4" lg="3">
         <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
                    Class="op-location">
             <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
@@ -31,18 +31,18 @@
             }
         </MudSelect>
     </MudItem>
-    <MudItem xs="12" sm="4" md="3" lg="2">
+    <MudItem xs="12" sm="4" lg="3">
         <MudDatePicker Date="from" DateChanged="FromChangedAsync" Label="Başlangıç" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
                        Variant="Variant.Outlined" Margin="Margin.Dense" />
     </MudItem>
-    <MudItem xs="12" sm="4" md="3" lg="2">
+    <MudItem xs="12" sm="4" lg="3">
         <MudDatePicker Date="to" DateChanged="ToChangedAsync" Label="Bitiş" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
                        Variant="Variant.Outlined" Margin="Margin.Dense" />
     </MudItem>
-    <MudItem xs="12" sm="6" md="3">
+    <MudItem xs="12" sm="6" lg="3">
         <ProductPicker Value="product" ValueChanged="ProductChangedAsync" Placeholder="Ürün (isteğe bağlı)" />
     </MudItem>
-    <MudItem xs="12" sm="6" md="6" lg="4">
+    <MudItem xs="12" sm="6" lg="4">
         @if (branches.FirstOrDefault(b => b.BranchId == branchId) is { } here)
         {
             <BinPicker IsFilter="true" Value="bin" ValueChanged="BinChangedAsync" BranchId="here.BranchId" BranchCode="@here.Code" Kinds="places" Label="Raf" Placeholder="AA01 ya da gelenler" />
@@ -61,7 +61,7 @@
 
 <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
 <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="CountDifferenceRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
-          OnRowClick="args => Open(args.Item!)" RowClass="@(mayOpen ? "search-stock" : string.Empty)">
+          Class="close-cells" OnRowClick="args => Open(args.Item!)" RowClass="@(mayOpen ? "search-stock" : string.Empty)">
     <HeaderContent>
         <MudTh>Tarih</MudTh>
         <MudTh>Sayım</MudTh>
