@@ -275,7 +275,10 @@ public sealed partial class TypedNumberTests
         Assert.Equal((decimal)expected, screen.Root<Page>().Quantity);
     }
 
-    /// <summary>Every box that is labelled as a rate or measured in millimetres reads its dot that way.</summary>
+    /// <summary>
+    /// Every box that is labelled as a rate or measured in millimetres reads its dot that way. "En az" and "En çok" are the two ends of a
+    /// size only when they are the whole label: "En az kaç gündür stokta" asks for whole days, and its dot groups thousands.
+    /// </summary>
     [Fact]
     public void Every_rate_and_size_box_takes_the_dot_as_the_decimal_separator()
     {
@@ -292,7 +295,7 @@ public sealed partial class TypedNumberTests
     [GeneratedRegex("<NumberBox.*?/>", RegexOptions.Singleline)]
     private static partial Regex NumberBoxes();
 
-    [GeneratedRegex("Label=\"(Kur|[^\"]*\\(mm\\)|İç çap|Dış çap|Genişlik B|Etiket genişliği|Etiket yüksekliği|Sol boşluk|Üst boşluk|Sütun aralığı|Satır aralığı|@Label\\(attribute\\)|En az|En çok)")]
+    [GeneratedRegex("Label=\"(Kur|[^\"]*\\(mm\\)|İç çap|Dış çap|Genişlik B|Etiket genişliği|Etiket yüksekliği|Sol boşluk|Üst boşluk|Sütun aralığı|Satır aralığı|@Label\\(attribute\\)|En az\"|En çok\")")]
     private static partial Regex SizeOrRate();
 
     [Fact]

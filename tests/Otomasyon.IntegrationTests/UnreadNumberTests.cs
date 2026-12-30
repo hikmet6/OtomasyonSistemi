@@ -53,7 +53,10 @@ public sealed partial class UnreadNumberTests
         Assert.True(guarded.Select(g => g.Split(':')[0]).Distinct().Count() >= 24, string.Join('\n', guarded));
     }
 
-    /// <summary>The windows of a transfer send in their common base, which asks for all of them; the two filters show no answer instead.</summary>
+    /// <summary>
+    /// The windows of a transfer send in their common base, which asks for all of them. The report pages (T2-11) have one too, which gives no
+    /// list while a filter cannot be read; the other two filters do the same themselves.
+    /// </summary>
     [Fact]
     public void Every_page_with_a_decimal_box_knows_the_unread_numbers()
     {
@@ -61,11 +64,12 @@ public sealed partial class UnreadNumberTests
         string[] parts = ["CountsPage.razor", "LinePriceFields.razor", "PickChoice.razor", "PutBackFields.razor", "QuantityField.razor"];
         var unaware = RepoFiles.UiPages()
             .Where(f => File.ReadAllText(f) is var text && Boxes().IsMatch(text) && !text.Contains("Unread.", StringComparison.Ordinal)
-                && !IsTransferStep(text))
+                && !IsTransferStep(text) && !text.Contains("@inherits ReportListPage<", StringComparison.Ordinal))
             .Select(Path.GetFileName);
 
         Assert.Equal(parts, unaware.Order(StringComparer.Ordinal));
         Assert.Contains("Unread.StopAsync(MudDialog)", File.ReadAllText(Path.Combine(RepoFiles.WebUi, "Pages", "Transfers", "TransferStepDialog.cs")), StringComparison.Ordinal);
+        Assert.Contains("(Unread.Any(null) ? UnreadMessage : null)", File.ReadAllText(Path.Combine(RepoFiles.WebUi, "Reports", "ReportListPage.cs")), StringComparison.Ordinal);
     }
 
     /// <summary>A card with a list price: "12,5x" typed over it saved the card without one.</summary>
