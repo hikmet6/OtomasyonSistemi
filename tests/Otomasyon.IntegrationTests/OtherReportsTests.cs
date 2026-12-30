@@ -578,4 +578,72 @@ public sealed class OtherReportsTests(ClockApiFactory factory) : IClassFixture<C
 
         Assert.Equal((HttpStatusCode.BadRequest, "partyId"), ((await orders.RefusedAsync($"{Expired}?partyId=abc")).Status, (await orders.RefusedAsync($"{Expired}?partyId=abc")).Field));
     }
+
+    [Fact]
+    public async Task The_three_files_are_the_screens_lists()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var other = await StockWorld.CreateAsync(factory, world.Admin, true, "AA01");
+        var (one, two) = (await world.BearingAsync(), await world.BearingAsync());
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await ReceivedAsync(world, one.Id, "AA01", 10, 300, world.Open, lot: "L-1");
+        await ReceivedAsync(world, two.Id, "AA02", 20, 290, world.Open);
+        await ReceivedAsync(other, two.Id, "AA01", 7, 280, world.Boxed);
+        await DaysAgoAsync(250, () => world.SellAsync(one.Id, "AA01", 1));
+        await HeldAsync(world, customer.Id, Ago(4), (one.Id, 2), (two.Id, 3));
+        await HeldAsync(other, customer.Id, Ago(6), (two.Id, 1));
+        var category = $"categoryId={world.Bearings.Id}";
+        static string Day(DateOnly day) => day.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        static string Number(decimal number) => number.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+        var idle = (await IdleAsync(world.Admin, category)).Items;
+        var (idleFile, idleName) = await ReportExportTests.FileAsync(world.Admin, "hareketsiz-stok", category);
+        Assert.Equal(2, idle.Count);
+        Assert.Matches(@"^Hareketsiz Stok \d{4}-\d{2}-\d{2}\.xlsx$", idleName);
+        Assert.Equal(["İç kod", "Tam kod", "Marka", "Miktar", "Birim", "Lokasyonlar", "En eski giriş", "Son satış / kullanım", "Gün"], idleFile[0]);
+        Assert.Equal(
+            idle.Select(r => (string[])[
+                r.InternalCode, r.Designation, r.BrandName!, Number(r.Quantity), r.BaseUnit, string.Join(" · ", r.ByBranch.Select(b => $"{b.BranchCode} {Number(b.Quantity)}")),
+                Day(r.OldestReceipt), r.LastDemandAt is null ? "" : Day(Ago(250)), Number(r.IdleDays)]),
+            idleFile.Skip(1));
+
+        var packaging = (await PackagingAsync(world.Admin, category)).Items;
+        var (packagingFile, packagingName) = await ReportExportTests.FileAsync(world.Admin, "acik-muhafaza", category);
+        Assert.Equal(2, packaging.Count);
+        Assert.Matches(@"^Açık - Eski Muhafazalı \d{4}-\d{2}-\d{2}\.xlsx$", packagingName);
+        Assert.Equal(["İç kod", "Tam kod", "Marka", "Lokasyon", "Yer", "Muhafaza", "Giriş tarihi", "Gün", "Lot", "Miktar", "Birim"], packagingFile[0]);
+        Assert.Equal(
+            packaging.Select(r => (string[])[
+                r.InternalCode, r.Designation, r.BrandName!, r.BranchCode, r.Place, r.Condition, Day(r.ReceiptDate), Number(r.AgeDays), r.LotNo ?? "", Number(r.Quantity), r.BaseUnit]),
+            packagingFile.Skip(1));
+
+        var expired = (await ExpiredAsync(world.Admin, $"partyId={customer.Id}")).Items;
+        var (expiredFile, expiredName) = await ReportExportTests.FileAsync(world.Admin, "suresi-dolan-ayirmalar", $"partyId={customer.Id}");
+        Assert.Equal(3, expired.Count);
+        Assert.Matches(@"^Süresi Dolan Ayırmalar \d{4}-\d{2}-\d{2}\.xlsx$", expiredName);
+        Assert.Equal(["Belge", "Lokasyon", "Müşteri", "Son gün", "Gecikme (gün)", "İç kod", "Tam kod", "Marka", "Miktar", "Birim"], expiredFile[0]);
+        Assert.Equal(
+            expired.Select(r => (string[])[
+                r.Code, r.BranchCode, r.PartyName, Day(r.ExpiresAt), Number(r.DaysOverdue), r.InternalCode, r.Designation, r.BrandName!, Number(r.Quantity), r.BaseUnit]),
+            expiredFile.Skip(1));
+
+        // The screen's filters and its locations are the file's.
+        using var stock = await ReaderAsync(world, InventoryPermissions.StockView, InventoryPermissions.StockExport);
+        using var orders = await ReaderAsync(world, InventoryPermissions.ReservationsView, InventoryPermissions.BinsExport);
+        Assert.Equal([$"{world.Branch.Code} 7", $"{world.Branch.Code} 17"], ReportExportTests.Column((await ReportExportTests.FileAsync(stock, "hareketsiz-stok", "")).Rows, "Lokasyonlar"));
+        Assert.Equal(["2", "3"], ReportExportTests.Column((await ReportExportTests.FileAsync(orders, "suresi-dolan-ayirmalar", "")).Rows, "Miktar").Order());
+        Assert.Equal(["L-1"], ReportExportTests.Column((await ReportExportTests.FileAsync(stock, "acik-muhafaza", "minDays=300")).Rows, "Lot"));
+        Assert.Equal([two.InternalCode], ReportExportTests.Column((await ReportExportTests.FileAsync(stock, "hareketsiz-stok", "days=260")).Rows, "İç kod"));
+        foreach (var (client, key, bad) in new[]
+        {
+            (stock, "hareketsiz-stok", "days=0"), (stock, "acik-muhafaza", "minDays=-1"), (orders, "suresi-dolan-ayirmalar", "partyId=abc"),
+        })
+        {
+            foreach (var (query, status) in new[] { (bad, HttpStatusCode.BadRequest), ($"branchId={other.Branch.Id}", HttpStatusCode.Forbidden) })
+            {
+                using var refused = await client.GetAsync($"/api/excel/exports/{key}?{query}", Ct);
+                Assert.True(refused.StatusCode == status, $"{key}?{query}: {refused.StatusCode}");
+            }
+        }
+    }
 }

@@ -50,6 +50,9 @@ public static class ReportingModule
         services.AddScoped<IExportSource, Excel.CustomerSaleExportSource>();
         services.AddScoped<IExportSource, Excel.ProductSaleExportSource>();
         services.AddScoped<IExportSource, Excel.GroupSaleExportSource>();
+        services.AddScoped<IExportSource, Excel.IdleStockExportSource>();
+        services.AddScoped<IExportSource, Excel.OpenPackagingExportSource>();
+        services.AddScoped<IExportSource, Excel.ExpiredReservationExportSource>();
 
         return services;
     }
