@@ -194,7 +194,11 @@ public sealed partial class CatalogTargetMonthsTests(OtomasyonApiFactory factory
         await screen.RunAsync(() => screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Üst kategori").ValueChanged.InvokeAsync(two.Id));
         Assert.Contains(Help(2), await screen.HtmlAsync(root), StringComparison.Ordinal);
         await screen.RunAsync(() => screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Üst kategori").ValueChanged.InvokeAsync(null));
-        Assert.Contains(Help(3), await screen.HtmlAsync(root), StringComparison.Ordinal);
+
+        // A top category has nothing above it to take a number from.
+        var top = await screen.HtmlAsync(root);
+        Assert.Contains("Boş bırakılırsa 3 kullanılır. 0: stok tutulmaz.", top, StringComparison.Ordinal);
+        Assert.DoesNotContain("üst kategoriden alınır", top, StringComparison.Ordinal);
 
         await screen.TypeAsync("Hedef ay", string.Empty);
         await screen.ClickAsync("Kaydet");
