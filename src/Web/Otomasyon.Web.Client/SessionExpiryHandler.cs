@@ -6,7 +6,8 @@ namespace Otomasyon.Web.Client;
 /// When an API call answers 401 (session expired, user made inactive, password reset), the user is no
 /// longer signed in: tell the authentication state so the router sends them to the sign-in page.
 /// A 403 can mean a missing feature permission or a dead session (device revoked, login permission
-/// taken away); the profile endpoint tells them apart. The sign-in endpoints themselves are left alone.
+/// taken away); the profile endpoint tells them apart, and a passing fault of that check signs nobody out.
+/// The sign-in endpoints themselves are left alone.
 /// </summary>
 internal sealed class SessionExpiryHandler(IServiceProvider services) : DelegatingHandler
 {
@@ -22,16 +23,26 @@ internal sealed class SessionExpiryHandler(IServiceProvider services) : Delegati
         {
             MarkSignedOut();
         }
-        else if (response.StatusCode == HttpStatusCode.Forbidden && request.RequestUri is { } uri)
+        else if (response.StatusCode == HttpStatusCode.Forbidden && request.RequestUri is { } uri && await SessionIsDeadAsync(uri, cancellationToken))
         {
-            using var me = await base.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(uri, "/api/auth/me")), cancellationToken);
-            if (!me.IsSuccessStatusCode)
-            {
-                MarkSignedOut();
-            }
+            MarkSignedOut();
         }
 
         return response;
+    }
+
+    private async Task<bool> SessionIsDeadAsync(Uri uri, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var profile = new HttpRequestMessage(HttpMethod.Get, new Uri(uri, "/api/auth/me"));
+            using var me = await base.SendAsync(profile, cancellationToken);
+            return me.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
+        }
+        catch (HttpRequestException)
+        {
+            return false; // Not reached: it said nothing about the session, and the caller still gets the 403.
+        }
     }
 
     // Resolved on demand: the provider itself uses an HttpClient that goes through this handler.
