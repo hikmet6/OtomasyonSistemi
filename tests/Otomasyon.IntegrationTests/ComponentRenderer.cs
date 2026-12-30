@@ -162,6 +162,13 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         return RunAsync(() => ((EventCallback<MouseEventArgs>)row.UserAttributes["onclick"]!).InvokeAsync(new MouseEventArgs()));
     }
 
+    /// <summary>Taps the one item of a list that says exactly <paramref name="text"/>: the list marks it as in a browser, before the page hears of it.</summary>
+    public Task TapItemAsync<T>(string text) => Dispatcher.InvokeAsync(() =>
+    {
+        var item = components.SelectMany(Frames).Single(f => f is { FrameType: RenderTreeFrameType.Component, Component: MudListItem<T> part } && part.Text == text);
+        return DispatchEventAsync(ClickHandler(item.ComponentId) ?? throw new InvalidOperationException($"\"{text}\" does not hear a tap."), null, new MouseEventArgs());
+    });
+
     /// <summary>Presses a button as the user can: one that is not enabled fails the test.</summary>
     public Task ClickAsync(string text, bool first = true)
     {
@@ -206,6 +213,11 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
             && (type.GetGenericTypeDefinition() == typeof(MudNumericField<>) || type.GetGenericTypeDefinition() == typeof(MudTextField<>))
             && type.GetProperty("Label")!.GetValue(part) is string said && said.StartsWith(label, StringComparison.Ordinal))
         .Select(f => (int?)f.ComponentId).ElementAtOrDefault(nth) ?? throw new InvalidOperationException($"No box says \"{label}\".");
+
+    private ulong? ClickHandler(int component) => Frames(component)
+        .Select(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onclick" && f.AttributeEventHandlerId != 0 ? f.AttributeEventHandlerId
+            : f.FrameType == RenderTreeFrameType.Component ? ClickHandler(f.ComponentId) : null)
+        .FirstOrDefault(handler => handler is not null);
 
     private ulong? InputHandler(int component, string name)
     {

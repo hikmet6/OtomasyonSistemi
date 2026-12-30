@@ -27,7 +27,7 @@ else
     <MudGrid>
         <MudItem xs="12" md="3">
             <MudPaper Elevation="1">
-                <MudList T="Guid" SelectedValue="selected?.Id ?? Guid.Empty" SelectedValueChanged="SelectRole">
+                <MudList @key="listTurn" T="Guid" SelectedValue="selected?.Id ?? Guid.Empty" SelectedValueChanged="SelectRoleAsync">
                     @foreach (var role in roles)
                     {
                         <MudListItem T="Guid" Value="role.Id" Text="@role.Name" />
@@ -80,6 +80,7 @@ else
     private bool loading = true;
     private bool saving;
     private bool dirty;
+    private int listTurn;
     private string? error;
 
     private bool isAdministrator => selected?.Name == AdministratorRole;
@@ -107,7 +108,28 @@ else
         Select(roles.FirstOrDefault(r => r.Id == selectId) ?? roles.FirstOrDefault(r => r.Id == selected?.Id) ?? roles.FirstOrDefault());
     }
 
-    private void SelectRole(Guid id) => Select(roles.FirstOrDefault(r => r.Id == id));
+    private async Task SelectRoleAsync(Guid id)
+    {
+        if (id == selected?.Id)
+        {
+            return;
+        }
+
+        if (await MayDropTicksAsync())
+        {
+            Select(roles.FirstOrDefault(r => r.Id == id));
+        }
+        else
+        {
+            // The list has marked the other role already and does not hear that the page kept its own: it is drawn anew.
+            listTurn++;
+        }
+    }
+
+    /// <summary>Another role takes the unsaved ticks of this one off the screen: only with a yes.</summary>
+    private async Task<bool> MayDropTicksAsync() => !dirty || await Dialogs.ShowMessageBoxAsync(
+        "Kaydedilmemiş değişiklikler", $"{selected?.Name} rolünün izinlerinde kaydedilmemiş değişiklikler var; devam ederseniz silinirler.",
+        yesText: "Kaydetmeden devam et", cancelText: "Vazgeç") == true;
 
     private void Select(RoleSummary? role)
     {
@@ -154,6 +176,12 @@ else
 
     private async Task CreateRoleAsync()
     {
+        // The new role is shown once it is made.
+        if (!await MayDropTicksAsync())
+        {
+            return;
+        }
+
         var dialog = await Dialogs.ShowAsync<NewRoleDialog>("Yeni rol", new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         var outcome = await dialog.Result;
         if (outcome is { Canceled: false, Data: RoleSummary created })

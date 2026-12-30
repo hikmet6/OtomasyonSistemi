@@ -1,0 +1,169 @@
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Web.Ui.Identity;
+using MudBlazor.Extensions;
+using Otomasyon.Web.Ui.Pages.PersonalPermissions;
+using Otomasyon.Web.Ui.Pages.Roles;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>The screens of roles and personal permissions, drawn: what they ask before something is lost.</summary>
+public sealed class AdministrationScreenTests
+{
+    private const string Key = "Test.Card.View";
+
+    private static readonly RoleSummary Sales = new(Guid.NewGuid(), "Satış", []);
+    private static readonly RoleSummary Store = new(Guid.NewGuid(), "Depo", []);
+    private static readonly UserSummary Ayse = User("ayse", "Ayşe Yılmaz", true);
+    private static readonly UserSummary Mehmet = User("mehmet", "Mehmet Demir", false);
+
+    private static UserSummary User(string name, string fullName, bool active) => new(Guid.NewGuid(), name, fullName, null, null, active, default, null, null, null, []);
+
+    /// <summary>Whoever stays keeps the ticks, and the list stands at the role they belong to.</summary>
+    [Fact]
+    public async Task Another_role_is_shown_only_when_the_unsaved_ticks_may_go()
+    {
+        await using var office = new Office();
+        await office.Screen.ShowAsync<RolesPage>([]);
+
+        // Nothing is ticked yet: nothing is asked.
+        await office.ChooseRoleAsync(Store);
+        await office.ChooseRoleAsync(Sales);
+        Assert.Empty(office.Questions);
+
+        await office.TickAsync();
+        office.Answer = null;
+        await office.ChooseRoleAsync(Store);
+
+        Assert.Contains("Satış", Assert.Single(office.Questions), StringComparison.Ordinal);
+        Assert.Equal((Sales.Id, true), (office.RoleShown, office.Ticked));
+        Assert.False(office.Screen.Button("Kaydet").Disabled);
+
+        office.Answer = true;
+        await office.ChooseRoleAsync(Store);
+
+        Assert.Equal((2, Store.Id, false), (office.Questions.Count, office.RoleShown, office.Ticked));
+        Assert.True(office.Screen.Button("Kaydet").Disabled);
+    }
+
+    /// <summary>A new role is shown when it is made, so the ticks of the one before would go as well.</summary>
+    [Fact]
+    public async Task A_new_role_asks_for_the_unsaved_ticks_too()
+    {
+        await using var office = new Office();
+        await office.Screen.ShowAsync<RolesPage>([]);
+        await office.TickAsync();
+
+        await office.Screen.ClickAsync("Yeni rol");
+        Assert.Equal((1, 0, true), (office.Questions.Count, office.Windows, office.Ticked));
+
+        office.Answer = true;
+        await office.Screen.ClickAsync("Yeni rol");
+        Assert.Equal((2, 1), (office.Questions.Count, office.Windows));
+    }
+
+    [Fact]
+    public async Task Another_user_is_shown_only_when_the_unsaved_permissions_may_go()
+    {
+        await using var office = new Office();
+        await office.Screen.ShowAsync<PersonalPermissionsPage>([]);
+        await office.ChooseUserAsync(Ayse);
+        await office.ChooseUserAsync(Mehmet);
+        await office.ChooseUserAsync(Ayse);
+        Assert.Empty(office.Questions);
+
+        await office.GrantAsync();
+        await office.ChooseUserAsync(Mehmet);
+
+        Assert.Contains("Ayşe Yılmaz", Assert.Single(office.Questions), StringComparison.Ordinal);
+        Assert.Equal((Ayse.Id, UserPermissionEffect.Grant), (office.UserShown, office.Effect));
+        Assert.False(office.Screen.Button("Kaydet").Disabled);
+
+        office.Answer = true;
+        await office.ChooseUserAsync(Mehmet);
+
+        Assert.Equal((2, Mehmet.Id, null), (office.Questions.Count, office.UserShown, office.Effect));
+    }
+
+    /// <summary>What was dropped with a yes is gone, also when the next user could not be read: it is not asked for again.</summary>
+    [Fact]
+    public async Task A_user_who_could_not_be_read_leaves_nothing_to_ask_for()
+    {
+        await using var office = new Office { Answer = true };
+        await office.Screen.ShowAsync<PersonalPermissionsPage>([]);
+        await office.ChooseUserAsync(Ayse);
+        await office.GrantAsync();
+
+        office.Fails = true;
+        await office.ChooseUserAsync(Mehmet);
+        office.Fails = false;
+        await office.ChooseUserAsync(Ayse);
+
+        Assert.Single(office.Questions);
+        Assert.Null(office.Effect);
+    }
+
+    private sealed class Office : IAsyncDisposable
+    {
+        public Office() => Screen = ComponentRenderer.CreateFor([IdentityPermissions.UsersView, IdentityPermissions.UsersManage, IdentityPermissions.RolesManage], services =>
+        {
+            services.AddSingleton(Fake.Of<IIdentityAdminClient>((name, args) => Task.FromResult<object>(name switch
+            {
+                nameof(IIdentityAdminClient.GetUsersAsync) => Read<IReadOnlyList<UserSummary>>(Users),
+                nameof(IIdentityAdminClient.GetRolesAsync) => Read<IReadOnlyList<RoleSummary>>([Sales, Store]),
+                nameof(IIdentityAdminClient.GetPermissionCatalogAsync) => Read<IReadOnlyList<PermissionDefinition>>([new(Key, "Test", "Kart", "Görüntüle", string.Empty)]),
+                nameof(IIdentityAdminClient.GetEffectivePermissionsAsync) => Read<IReadOnlyList<EffectivePermission>>([new(Key, false, [])]),
+                _ => throw new NotSupportedException(name),
+            })));
+            services.AddSingleton(Fake.Of<IDialogService>((name, args) =>
+            {
+                if (name == nameof(IDialogService.ShowMessageBoxAsync))
+                {
+                    Questions.Add((string)args[1]!);
+                    return Task.FromResult<object>(Answer!);
+                }
+
+                Windows++;
+                return Task.FromResult<object>(Fake.Of<IDialogReference>((_, _) => Task.FromResult<object>(DialogResult.Cancel())));
+            }));
+        });
+
+        public ComponentRenderer Screen { get; }
+
+        /// <summary>What the user says to a question; null is "Vazgeç".</summary>
+        public bool? Answer { get; set; }
+
+        public bool Fails { get; set; }
+
+        public IReadOnlyList<UserSummary> Users { get; init; } = [Ayse, Mehmet];
+
+        public List<string> Questions { get; } = [];
+
+        public int Windows { get; private set; }
+
+        /// <summary>The role the list itself marks, not the one the page gave it.</summary>
+        public Guid RoleShown => Screen.Parts<MudList<Guid>>().Single().GetState(l => l.SelectedValue);
+
+        public Guid? UserShown => UserBox.GetState(b => b.Value);
+
+        public bool Ticked => Screen.Parts<MudCheckBox<bool>>()[0].GetState(b => b.Value);
+
+        public UserPermissionEffect? Effect => Screen.Parts<MudSelect<UserPermissionEffect?>>()[0].GetState(b => b.Value);
+
+        private MudSelect<Guid?> UserBox => Screen.Parts<MudSelect<Guid?>>().Single();
+
+        /// <summary>Taps the role in the list, as the user does: the list marks it before the page hears of it.</summary>
+        public Task ChooseRoleAsync(RoleSummary role) => Screen.TapItemAsync<Guid>(role.Name);
+
+        public Task ChooseUserAsync(UserSummary user) => Screen.RunAsync(() => UserBox.SelectOption(user.Id));
+
+        public Task TickAsync() => Screen.RunAsync(() => Screen.Parts<MudCheckBox<bool>>()[0].ValueChanged.InvokeAsync(true));
+
+        public Task GrantAsync() => Screen.RunAsync(() => Screen.Parts<MudSelect<UserPermissionEffect?>>()[0].ValueChanged.InvokeAsync(UserPermissionEffect.Grant));
+
+        private ApiResult<T> Read<T>(T value) => Fails ? ApiResult<T>.Failed(["Bağlantı yok."]) : ApiResult<T>.Success(value);
+
+        public ValueTask DisposeAsync() => Screen.DisposeAsync();
+    }
+}

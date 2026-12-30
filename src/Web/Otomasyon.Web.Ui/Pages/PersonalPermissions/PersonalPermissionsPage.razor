@@ -1,6 +1,7 @@
 @page "/kisisel-izinler"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + IdentityPermissions.UsersView)]
 @inject IIdentityAdminClient Client
+@inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 
 <PageTitle>Kişisel İzinler</PageTitle>
@@ -18,7 +19,7 @@
 }
 else
 {
-    <MudSelect T="Guid?" Value="userId" ValueChanged="SelectUserAsync" Label="Kullanıcı"
+    <MudSelect @key="boxTurn" T="Guid?" Value="userId" ValueChanged="UserChangedAsync" Label="Kullanıcı"
                Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" Style="max-width: 420px;">
         @foreach (var user in users)
         {
@@ -117,6 +118,7 @@ else
     private bool loadingPermissions;
     private bool saving;
     private bool dirty;
+    private int boxTurn;
     private string? error;
 
     private bool isAdministrator => users.FirstOrDefault(u => u.Id == userId)?.Roles.Any(r => r.Name == "Yönetici") == true;
@@ -136,6 +138,27 @@ else
         }
     }
 
+    /// <summary>Another user takes the unsaved permissions of this one off the screen: only with a yes.</summary>
+    private async Task UserChangedAsync(Guid? id)
+    {
+        if (id == userId)
+        {
+            return;
+        }
+
+        if (dirty && await Dialogs.ShowMessageBoxAsync(
+            "Kaydedilmemiş değişiklikler",
+            $"{users.FirstOrDefault(u => u.Id == userId)?.FullName} için kaydedilmemiş izin değişiklikleri var; devam ederseniz silinirler.",
+            yesText: "Kaydetmeden devam et", cancelText: "Vazgeç") != true)
+        {
+            // The box shows the other user already and does not hear that the page kept its own: it is drawn anew.
+            boxTurn++;
+            return;
+        }
+
+        await SelectUserAsync(id);
+    }
+
     private async Task SelectUserAsync(Guid? id)
     {
         userId = id;
@@ -148,6 +171,7 @@ else
         loadedUserId = null;
         tree = [];
         working = [];
+        dirty = false;
         effective.Clear();
         loadingPermissions = true;
         error = null;
@@ -202,7 +226,6 @@ else
         }
 
         loadedUserId = id;
-        dirty = false;
         loadingPermissions = false;
     }
 
