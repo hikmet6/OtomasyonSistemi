@@ -8,7 +8,7 @@ namespace Otomasyon.Modules.Inventory.Putaway;
 /// screen's own service (same filters: <c>branchId</c>, <c>state</c>, <c>productId</c>, <c>q</c>; same location access).
 /// Its own export key, <see cref="PutawayPermissions.Export"/>, next to <see cref="PutawayPermissions.View"/>.
 /// </summary>
-internal sealed class PutawayListExportSource(PutawayService putaway) : IExportSource
+internal sealed class PutawayListExportSource(PutawayService putaway, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "raflama-listeleri";
 
@@ -30,20 +30,21 @@ internal sealed class PutawayListExportSource(PutawayService putaway) : IExportS
             new ExcelColumn("Raflanan", ExcelColumnKind.Number), new ExcelColumn("Kalan", ExcelColumnKind.Number), new ExcelColumn("Not"),
         ]);
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
-    {
-        var page = InventoryExport.Checked(await putaway.ListAsync(
-            context.Id("branchId"), context.Text("state"), context.Id("productId"), context.Text("q"), skip, take, cancellationToken));
-        return [.. page.Items.Select(l => (IReadOnlyList<object?>)
-        [
-            l.Code, l.BranchCode, l.CreatedAt, l.CreatedByName, PutawayStateTexts.Of(l.IsOpen, l.CloseKind), l.ClosedAt, l.CloseReason,
-            l.LineCount, l.Planned, l.Shelved, l.Remaining, l.Note,
-        ])];
-    }
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, async () =>
+        {
+            var page = InventoryExport.Checked(await putaway.ListAsync(
+                context.Id("branchId"), context.Text("state"), context.Id("productId"), context.Text("q"), skip, take, cancellationToken));
+            return [.. page.Items.Select(l => (IReadOnlyList<object?>)
+            [
+                l.Code, l.BranchCode, l.CreatedAt, l.CreatedByName, PutawayStateTexts.Of(l.IsOpen, l.CloseKind), l.ClosedAt, l.CloseReason,
+                l.LineCount, l.Planned, l.Shelved, l.Remaining, l.Note,
+            ])];
+        }, cancellationToken);
 }
 
 /// <summary>Raflama Listeleri, Ayrıntılı Liste: one row per list line.</summary>
-internal sealed class PutawayLineExportSource(PutawayService putaway) : IExportSource
+internal sealed class PutawayLineExportSource(PutawayService putaway, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "raflama-satirlari";
 
@@ -65,14 +66,15 @@ internal sealed class PutawayLineExportSource(PutawayService putaway) : IExportS
             new ExcelColumn("Raflanan", ExcelColumnKind.Number), new ExcelColumn("Kalan", ExcelColumnKind.Number),
         ]);
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
-    {
-        var page = InventoryExport.Checked(await putaway.LinesAsync(
-            context.Id("branchId"), context.Text("state"), context.Id("productId"), context.Text("q"), skip, take, cancellationToken));
-        return [.. page.Items.Select(l => (IReadOnlyList<object?>)
-        [
-            l.Code, l.BranchCode, l.CreatedAt, l.IsOpen, l.InternalCode, l.Designation, l.ConditionName, l.SuggestedBinCode,
-            l.Planned, l.Shelved, l.Remaining,
-        ])];
-    }
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, async () =>
+        {
+            var page = InventoryExport.Checked(await putaway.LinesAsync(
+                context.Id("branchId"), context.Text("state"), context.Id("productId"), context.Text("q"), skip, take, cancellationToken));
+            return [.. page.Items.Select(l => (IReadOnlyList<object?>)
+            [
+                l.Code, l.BranchCode, l.CreatedAt, l.IsOpen, l.InternalCode, l.Designation, l.ConditionName, l.SuggestedBinCode,
+                l.Planned, l.Shelved, l.Remaining,
+            ])];
+        }, cancellationToken);
 }

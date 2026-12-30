@@ -15,7 +15,7 @@ internal static class ReceiptExport
 }
 
 /// <summary>Mal Kabul, Liste: one row per receipt.</summary>
-internal sealed class ReceiptExportSource(ReceiptService receipts) : IExportSource
+internal sealed class ReceiptExportSource(ReceiptService receipts, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "mal-kabuller";
 
@@ -34,20 +34,21 @@ internal sealed class ReceiptExportSource(ReceiptService receipts) : IExportSour
             new ExcelColumn("Satır sayısı", ExcelColumnKind.Integer), new ExcelColumn("Açık uyuşmazlık", ExcelColumnKind.Integer),
             new ExcelColumn("Kapanış", ExcelColumnKind.Date));
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
-    {
-        var list = InventoryExport.Checked(await receipts.ListAsync(
-            context.Id("branchId"), context.Text("state"), context.Id("supplierId"), context.Date("from"), context.Date("to"), context.Id("productId"),
-            context.Text("q"), skip, take, cancellationToken));
-        return [.. list.Items.Select(r => (IReadOnlyList<object?>)
-        [
-            r.Code, r.BranchCode, r.SupplierName, r.ExternalNo, r.ArrivalDate, r.StateText, r.LineCount, r.OpenDiscrepancies, r.ClosedAt,
-        ])];
-    }
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, async () =>
+        {
+            var list = InventoryExport.Checked(await receipts.ListAsync(
+                context.Id("branchId"), context.Text("state"), context.Id("supplierId"), context.Date("from"), context.Date("to"), context.Id("productId"),
+                context.Text("q"), skip, take, cancellationToken));
+            return [.. list.Items.Select(r => (IReadOnlyList<object?>)
+            [
+                r.Code, r.BranchCode, r.SupplierName, r.ExternalNo, r.ArrivalDate, r.StateText, r.LineCount, r.OpenDiscrepancies, r.ClosedAt,
+            ])];
+        }, cancellationToken);
 }
 
 /// <summary>Mal Kabul, Ayrıntılı Liste: one row per line, no price.</summary>
-internal sealed class ReceiptLineExportSource(ReceiptService receipts) : IExportSource
+internal sealed class ReceiptLineExportSource(ReceiptService receipts, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "mal-kabul-kalemleri";
 
@@ -68,21 +69,22 @@ internal sealed class ReceiptLineExportSource(ReceiptService receipts) : IExport
             new ExcelColumn("Belge miktarı", ExcelColumnKind.Number), new ExcelColumn("Sağlam", ExcelColumnKind.Number),
             new ExcelColumn("Hasarlı", ExcelColumnKind.Number));
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
-    {
-        var list = InventoryExport.Checked(await receipts.LinesAsync(
-            context.Id("branchId"), context.Text("state"), context.Id("supplierId"), context.Date("from"), context.Date("to"), context.Id("productId"),
-            context.Text("q"), skip, take, cancellationToken));
-        return [.. list.Items.Select(l => (IReadOnlyList<object?>)
-        [
-            l.ReceiptCode, l.BranchCode, l.SupplierName, l.ExternalNo, l.ArrivalDate, l.StateText, l.LineNo, l.InternalCode, l.Designation,
-            l.BaseUnit, l.ConditionName, l.LotNo, l.DocumentQuantity, l.CountedSound, l.CountedDamaged,
-        ])];
-    }
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, async () =>
+        {
+            var list = InventoryExport.Checked(await receipts.LinesAsync(
+                context.Id("branchId"), context.Text("state"), context.Id("supplierId"), context.Date("from"), context.Date("to"), context.Id("productId"),
+                context.Text("q"), skip, take, cancellationToken));
+            return [.. list.Items.Select(l => (IReadOnlyList<object?>)
+            [
+                l.ReceiptCode, l.BranchCode, l.SupplierName, l.ExternalNo, l.ArrivalDate, l.StateText, l.LineNo, l.InternalCode, l.Designation,
+                l.BaseUnit, l.ConditionName, l.LotNo, l.DocumentQuantity, l.CountedSound, l.CountedDamaged,
+            ])];
+        }, cancellationToken);
 }
 
 /// <summary>Uyuşmazlıklar: one row per discrepancy, with the screen's filters.</summary>
-internal sealed class DiscrepancyExportSource(ReceiptService receipts) : IExportSource
+internal sealed class DiscrepancyExportSource(ReceiptService receipts, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "uyusmazliklar";
 
@@ -102,15 +104,16 @@ internal sealed class DiscrepancyExportSource(ReceiptService receipts) : IExport
             new ExcelColumn("Karar", ExcelColumnKind.Date), new ExcelColumn("Karar veren"), new ExcelColumn("İade", ExcelColumnKind.Date),
             new ExcelColumn("Not"));
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
-    {
-        var list = InventoryExport.Checked(await receipts.DiscrepanciesAsync(
-            context.Id("branchId"), context.Text("state"), context.Enum<DiscrepancyType>("type"), context.Id("supplierId"), context.Date("from"),
-            context.Date("to"), context.Id("productId"), skip, take, cancellationToken));
-        return [.. list.Items.Select(d => (IReadOnlyList<object?>)
-        [
-            d.ReceiptCode, d.BranchCode, d.SupplierName, d.ArrivalDate, d.InternalCode, d.Designation, d.TypeName, d.Quantity, d.StatusName,
-            d.DecidedAt, d.DecidedByName, d.ReturnedAt, d.Note,
-        ])];
-    }
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, async () =>
+        {
+            var list = InventoryExport.Checked(await receipts.DiscrepanciesAsync(
+                context.Id("branchId"), context.Text("state"), context.Enum<DiscrepancyType>("type"), context.Id("supplierId"), context.Date("from"),
+                context.Date("to"), context.Id("productId"), skip, take, cancellationToken));
+            return [.. list.Items.Select(d => (IReadOnlyList<object?>)
+            [
+                d.ReceiptCode, d.BranchCode, d.SupplierName, d.ArrivalDate, d.InternalCode, d.Designation, d.TypeName, d.Quantity, d.StatusName,
+                d.DecidedAt, d.DecidedByName, d.ReturnedAt, d.Note,
+            ])];
+        }, cancellationToken);
 }

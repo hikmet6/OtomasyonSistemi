@@ -187,7 +187,7 @@ internal sealed class BranchExportSource(IBranchDirectory branches) : ListExport
         ])];
 }
 
-internal sealed class OrderExportSource(CustomerOrderService orders) : IExportSource
+internal sealed class OrderExportSource(CustomerOrderService orders, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "siparisler";
 
@@ -208,20 +208,21 @@ internal sealed class OrderExportSource(CustomerOrderService orders) : IExportSo
             new ExcelColumn("Ürün sayısı", ExcelColumnKind.Integer), new ExcelColumn("Bekleyen ürün", ExcelColumnKind.Integer), new ExcelColumn("Not"),
         ]);
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
-    {
-        var list = InventoryExport.Checked(await orders.ListAsync(
-            context.Id("branchId"), context.Id("partyId"), context.Text("state"), context.Text("q"), skip, take, cancellationToken,
-            Enum.TryParse<CustomerOrderType>(context.Text("type"), ignoreCase: true, out var type) ? type : null));
-        return [.. list.Items.Select(r => (IReadOnlyList<object?>)
-        [
-            r.Code, OrderTexts.TypeName(r.Type), OrderTexts.PriorityName(r.Priority), r.BranchCode, r.PartyCode, r.PartyName, r.CreatedAt, r.ExpiresAt, r.DeliveryDate,
-            OrderTexts.State(r), r.ProductCount, r.WaitingCount, r.Note,
-        ])];
-    }
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, async () =>
+        {
+            var list = InventoryExport.Checked(await orders.ListAsync(
+                context.Id("branchId"), context.Id("partyId"), context.Text("state"), context.Text("q"), skip, take, cancellationToken,
+                Enum.TryParse<CustomerOrderType>(context.Text("type"), ignoreCase: true, out var type) ? type : null));
+            return [.. list.Items.Select(r => (IReadOnlyList<object?>)
+            [
+                r.Code, OrderTexts.TypeName(r.Type), OrderTexts.PriorityName(r.Priority), r.BranchCode, r.PartyCode, r.PartyName, r.CreatedAt, r.ExpiresAt, r.DeliveryDate,
+                OrderTexts.State(r), r.ProductCount, r.WaitingCount, r.Note,
+            ])];
+        }, cancellationToken);
 }
 
-internal sealed class CountExportSource(CountService counts) : IExportSource
+internal sealed class CountExportSource(CountService counts, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "sayimlar";
 
@@ -242,20 +243,21 @@ internal sealed class CountExportSource(CountService counts) : IExportSource
             new ExcelColumn("İnceleme", ExcelColumnKind.Date), new ExcelColumn("Not"),
         ]);
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
-    {
-        var list = InventoryExport.Checked(await counts.ListAsync(
-            context.Id("branchId"), context.Text("state"), context.Text("q"), context.Id("binId"), skip, take, cancellationToken));
-        return [.. list.Items.Select(c => (IReadOnlyList<object?>)
-        [
-            c.Code, c.BranchCode, c.BinCode, InventoryExport.StatusText(c.Status), c.StartedAt, c.StartedByName, c.LineCount, c.IsStale,
-            c.ReviewedAt, c.Note,
-        ])];
-    }
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, async () =>
+        {
+            var list = InventoryExport.Checked(await counts.ListAsync(
+                context.Id("branchId"), context.Text("state"), context.Text("q"), context.Id("binId"), skip, take, cancellationToken));
+            return [.. list.Items.Select(c => (IReadOnlyList<object?>)
+            [
+                c.Code, c.BranchCode, c.BinCode, InventoryExport.StatusText(c.Status), c.StartedAt, c.StartedByName, c.LineCount, c.IsStale,
+                c.ReviewedAt, c.Note,
+            ])];
+        }, cancellationToken);
 }
 
 /// <summary>Sayım Farkları: the approved differences (issue 12's report), with its own permission.</summary>
-internal sealed class CountDifferenceExportSource(CountService counts) : IExportSource
+internal sealed class CountDifferenceExportSource(CountService counts, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "sayim-farklari";
 
@@ -277,18 +279,19 @@ internal sealed class CountDifferenceExportSource(CountService counts) : IExport
             new ExcelColumn("Fark", ExcelColumnKind.Number), new ExcelColumn("Gerekçe"), new ExcelColumn("Onaylayan"),
         ]);
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
-    {
-        var from = context.Date("from");
-        var to = context.Date("to");
-        var list = InventoryExport.Checked(await counts.DifferencesAsync(
-            context.Id("branchId"), from, to, context.Id("productId"), context.Id("binId"), skip, take, cancellationToken));
-        return [.. list.Items.Select(d => (IReadOnlyList<object?>)
-        [
-            d.SessionCode, d.ApprovedAt, d.BranchCode, d.BinCode, d.InternalCode, d.Designation, d.ConditionName, d.BaseUnitName,
-            d.System, d.Counted, d.Difference, d.Reason, d.ApprovedByName,
-        ])];
-    }
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, async () =>
+        {
+            var from = context.Date("from");
+            var to = context.Date("to");
+            var list = InventoryExport.Checked(await counts.DifferencesAsync(
+                context.Id("branchId"), from, to, context.Id("productId"), context.Id("binId"), skip, take, cancellationToken));
+            return [.. list.Items.Select(d => (IReadOnlyList<object?>)
+            [
+                d.SessionCode, d.ApprovedAt, d.BranchCode, d.BinCode, d.InternalCode, d.Designation, d.ConditionName, d.BaseUnitName,
+                d.System, d.Counted, d.Difference, d.Reason, d.ApprovedByName,
+            ])];
+        }, cancellationToken);
 }
 
 /// <summary>Bulunamayanlar (T2-05, K14): the marks as the report shows them, in one snapshot, with the report's own permission.</summary>
