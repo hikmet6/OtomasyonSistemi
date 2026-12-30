@@ -158,6 +158,38 @@ public sealed partial class FieldMessageTests
         Assert.Equal(Enumerable.Repeat("xs=\"12\" sm=\"4\" lg=\"3\"", days), DayInGrid().Matches(File.ReadAllText(file)).Select(m => m.Groups[1].Value));
     }
 
+    /// <summary>
+    /// The hints "Ürün (isteğe bağlı)" and "AA01 ya da alan" need half a row until the page is 1280 px wide: beside the menu
+    /// a window of 1024 px has some 740 px for the row, and a quarter of it (md 3) cuts them.
+    /// </summary>
+    [Fact]
+    public void The_product_and_shelf_filters_have_room_for_their_hint()
+    {
+        var pages = RepoFiles.UiPages().Select(f => (Page: Path.GetFileName(f), Text: File.ReadAllText(f))).ToList();
+        var products = pages.SelectMany(p => ProductFilterInGrid().Matches(p.Text).Select(m => (p.Page, Sizes: m.Groups[1].Value))).ToList();
+        var shelves = pages.SelectMany(p => ShelfFilterInGrid().Matches(p.Text).Select(m => (p.Page, Sizes: m.Groups[1].Value))).ToList();
+
+        Assert.Equal(pages.Sum(p => p.Text.Split("Placeholder=\"Ürün (isteğe bağlı)\"").Length - 1), products.Count);
+        Assert.Equal(pages.Sum(p => p.Text.Split("IsFilter=\"true\"").Length - 1), shelves.Count);
+        Assert.All(products, p => Assert.Matches("^xs=\"12\" sm=\"[68]\"( md=\"4\"| lg=\"3\")$", p.Sizes));
+        Assert.All(shelves, p => Assert.Matches("^xs=\"12\" sm=\"6\"( lg=\"4\")?$", p.Sizes));
+    }
+
+    /// <summary>The entry date of a stock entry's line stands in a paper of its own: a third of the row at 1024 px, as the days of the filters.</summary>
+    [Fact]
+    public void The_entry_date_of_a_line_shows_its_whole_year()
+    {
+        var page = File.ReadAllText(Assert.Single(Directory.EnumerateFiles(RepoFiles.WebUi, "StockEntryPage.razor", SearchOption.AllDirectories)));
+
+        Assert.Equal("xs=\"12\" sm=\"6\" md=\"4\" lg=\"3\"", Assert.Single(DayInGrid().Matches(page)).Groups[1].Value);
+    }
+
+    [GeneratedRegex("<MudItem ([^>]*)>\\s*<ProductPicker [^>]*Placeholder=\"Ürün \\(isteğe bağlı\\)\"")]
+    private static partial Regex ProductFilterInGrid();
+
+    [GeneratedRegex("<MudItem ([^>]*)>(?:\\s*@if [^\\r\\n]*\\s*\\{)?\\s*<BinPicker IsFilter=\"true\"")]
+    private static partial Regex ShelfFilterInGrid();
+
     [GeneratedRegex("<MudItem ([^>]*)>\\s*<MudDatePicker")]
     private static partial Regex DayInGrid();
 

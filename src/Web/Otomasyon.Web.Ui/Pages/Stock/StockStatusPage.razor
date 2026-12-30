@@ -24,7 +24,7 @@
 </MudStack>
 
 <MudGrid Spacing="2" Class="mb-1">
-    <MudItem xs="12" sm="4" md="3">
+    <MudItem xs="12" sm="4" lg="3">
         <MudSelect T="Guid?" ShrinkLabel="true" Value="branchId" ValueChanged="BranchChangedAsync" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
                    Class="op-location">
             <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
@@ -36,17 +36,17 @@
     </MudItem>
     @if (mayPickProduct)
     {
-        <MudItem xs="12" sm="8" md="3">
+        <MudItem xs="12" sm="8" lg="3">
             <ProductPicker Value="product" ValueChanged="ProductChangedAsync" BranchId="branchId" Placeholder="Ürün (isteğe bağlı)" />
         </MudItem>
     }
-    <MudItem xs="12" sm="4" md="2">
+    <MudItem xs="12" sm="4" lg="2">
         <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
                       Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
     </MudItem>
     @if (mayPickProduct)
     {
-        <MudItem xs="6" sm="4" md="2">
+        <MudItem xs="6" sm="4" lg="2">
             <MudSelect T="Guid?" Value="brandId" ValueChanged="BrandChangedAsync" Label="Marka" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var brand in brands)
                 {
@@ -54,7 +54,7 @@
                 }
             </MudSelect>
         </MudItem>
-        <MudItem xs="6" sm="4" md="2">
+        <MudItem xs="6" sm="4" lg="2">
             <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
         </MudItem>
     }
@@ -65,7 +65,7 @@
     {
         @if (mayPickBin && branches.FirstOrDefault(b => b.Id == branchId) is { } here)
         {
-            <MudItem xs="6" sm="4" md="2">
+            <MudItem xs="12" sm="6" lg="4">
                 <BinPicker IsFilter="true" Value="bin" ValueChanged="BinChangedAsync" BranchId="here.Id" BranchCode="@here.Code" Kinds="allKinds" AllowInactive="true"
                            Label="Raf" Placeholder="AA01 ya da alan" />
             </MudItem>
@@ -94,7 +94,7 @@
             <MudDatePicker Date="receiptTo" DateChanged="ReceiptToChangedAsync" Label="Giriş bitiş" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
                            Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </MudItem>
-        <MudItem xs="12" sm="4" md="2" Class="d-flex align-center">
+        <MudItem xs="12" sm="4" lg="2" Class="d-flex align-center">
             <MudSwitch T="bool" Value="documentless" ValueChanged="DocumentlessChangedAsync" Color="Color.Primary" Label="Belgesiz ayrılan/giden" />
         </MudItem>
     }

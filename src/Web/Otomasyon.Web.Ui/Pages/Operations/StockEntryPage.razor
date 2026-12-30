@@ -106,7 +106,7 @@ else
                                           Error="@(OperationTexts.LineError(failure, index, "lotNo") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "lotNo")" />
                         </MudItem>
                     }
-                    <MudItem xs="12" sm="6" md="3">
+                    <MudItem xs="12" sm="6" md="4" lg="3">
                         <MudDatePicker @bind-Date="line.ReceiptDate" Label="Giriş tarihi" Editable="true" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy"
                                        Variant="Variant.Outlined" Margin="Margin.Dense"
                                        Error="@(OperationTexts.LineError(failure, index, "receiptDate") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "receiptDate")" />

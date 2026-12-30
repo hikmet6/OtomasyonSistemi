@@ -21,14 +21,14 @@
         <ReportPeriod @key="AddressTurn" From="from" To="to" Changed="PeriodChangedAsync" />
         @if (MayPickParty)
         {
-            <MudItem xs="12" sm="6" md="3">
+            <MudItem xs="12" sm="6" lg="3">
                 @* Every party, passive ones too: a report looks back at customers that may be none any more. *@
                 <PartyPicker Value="party" ValueChanged="PartyChangedAsync" Role="@null" IncludeInactive="true" Label="Müşteri" />
             </MudItem>
         }
         @if (mayPickProduct)
         {
-            <MudItem xs="12" sm="6" md="3">
+            <MudItem xs="12" sm="6" lg="3">
                 <ProductPicker Value="product" ValueChanged="ProductChangedAsync" BranchId="BranchId" Placeholder="Ürün (isteğe bağlı)" />
             </MudItem>
         }
