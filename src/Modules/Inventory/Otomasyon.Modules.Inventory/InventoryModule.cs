@@ -56,6 +56,7 @@ public static class InventoryModule
         services.AddScoped<StockAvailability>();
         services.AddScoped<IStockAvailability>(provider => provider.GetRequiredService<StockAvailability>());
         services.AddScoped<IStockUsage, StockUsage>();
+        services.AddScoped<IPurchaseStock, Purchasing.PurchaseStock>();
         services.AddScoped<IBranchCreatedHandler>(provider => provider.GetRequiredService<BinAreaProvisioner>());
         services.AddScoped<IBinUsage, BinUsage>();
         services.AddPutaway();
