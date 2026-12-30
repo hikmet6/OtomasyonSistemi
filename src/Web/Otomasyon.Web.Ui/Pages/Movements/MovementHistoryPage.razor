@@ -278,7 +278,8 @@ else
             Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId, productId, binId), () => InvokeAsync(ReloadSilentlyAsync));
         var user = (await AuthState).User;
         viewer = user;
-        mayPickProduct = user.HasPermission(CatalogPermissions.ProductsView);
+        // The box searches the cards and reads the form of the chosen one, which needs the right to see stock.
+        mayPickProduct = user.HasPermission(CatalogPermissions.ProductsView) && user.HasPermission(InventoryPermissions.StockView);
         mayPickBin = user.HasPermission(InventoryPermissions.BinsView);
         mayPickParty = user.HasPermission(PartiesPermissions.PartiesView);
         costs = user.HasPermission(InventoryPermissions.CostView);
