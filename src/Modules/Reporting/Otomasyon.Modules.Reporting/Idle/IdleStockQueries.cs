@@ -20,6 +20,9 @@ internal sealed record IdleFilter(StockFilter Stock, int Days)
     public static IdleFilter Read(ReportQuery query) => new(StockFilter.ReadCards(query), query.Integer("days", 1, MaxDays, DaysMessage) ?? DefaultDays);
 }
 
+/// <summary>An idle card: how much of it the filters keep, and when the oldest of it was received.</summary>
+internal sealed record IdleCard(Guid ProductId, string InternalCode, decimal Quantity, DateOnly OldestReceipt);
+
 /// <summary>
 /// Hareketsiz Stok (T2-11): the cards whose oldest goods to sell came at least so many days ago and that had no Satış, Teslim
 /// or İç kullanım since the start of the Istanbul day that many days back; one that was undone does not count. The location
@@ -29,98 +32,93 @@ internal sealed record IdleFilter(StockFilter Stock, int Days)
 internal sealed class IdleStockQueries(
     ReportingDbContext db, SnapshotReads<ReportingDbContext> snapshot, ReportAccess access, ReportDay day, StockStatusQueries stock)
 {
-    public Task<IdleStockList> ListAsync(ReportQuery query, CancellationToken cancellationToken)
+    /// <summary>A page of the list, the goods received longest ago first.</summary>
+    public async Task<IdleStockList> ListAsync(ReportQuery query, CancellationToken cancellationToken)
     {
         var filter = IdleFilter.Read(query);
         var (skip, take) = query.Page();
-        return ListAsync(filter, skip, take, counted: true, cancellationToken);
-    }
-
-    /// <summary>A page, the longest on the shelf first; the Excel file reads its pages without the total.</summary>
-    public async Task<IdleStockList> ListAsync(IdleFilter filter, int skip, int take, bool counted, CancellationToken cancellationToken)
-    {
         var scope = await access.ScopeAsync(filter.Stock.BranchId, cancellationToken);
         if (scope.None)
         {
             return new IdleStockList([], 0, null, scope.All);
         }
 
-        var codes = await access.CodesAsync(cancellationToken);
         return await snapshot.ReadAsync(async () =>
         {
-            var groups = Groups(filter, scope);
-            var total = counted ? await groups.CountAsync(cancellationToken) : 0;
-            var since = counted ? await RecordedSinceAsync(scope, cancellationToken) : null;
-            var page = await groups
-                .OrderBy(g => g.OldestReceipt)
-                .ThenBy(g => g.InternalCode)
-                .ThenBy(g => g.ProductId)
-                .Skip(skip)
-                .Take(take)
-                .ToListAsync(cancellationToken);
-            if (page.Count == 0)
-            {
-                return new IdleStockList([], total, since, scope.All);
-            }
-
-            var ids = page.Select(g => g.ProductId).ToList();
-            var shares = (await Goods(filter, scope)
-                .Where(b => ids.Contains(b.ProductId))
-                .GroupBy(b => new { b.ProductId, b.BranchId, b.Designation, b.BrandName, b.ProductIsActive, b.BaseUnitName })
-                .Select(g => new { g.Key, Quantity = g.Sum(b => b.Quantity) })
-                .ToListAsync(cancellationToken))
-                .ToLookup(s => s.Key.ProductId);
-            var lastDemand = await Demand(scope)
-                .Where(l => ids.Contains(l.ProductId))
-                .GroupBy(l => l.ProductId)
-                .Select(g => new { ProductId = g.Key, At = g.Max(l => l.CreatedAt) })
-                .ToDictionaryAsync(g => g.ProductId, g => g.At, cancellationToken);
-
-            return new IdleStockList([.. page.Select(g =>
-            {
-                var card = shares[g.ProductId].First().Key;
-                DateTimeOffset? last = lastDemand.TryGetValue(g.ProductId, out var at) ? at : null;
-                var oldest = g.OldestReceipt!.Value;
-                return new IdleStockRow(
-                    g.ProductId,
-                    g.InternalCode ?? string.Empty,
-                    card.Designation ?? string.Empty,
-                    card.BrandName,
-                    card.ProductIsActive ?? true,
-                    card.BaseUnitName ?? string.Empty,
-                    g.Quantity,
-                    [.. shares[g.ProductId]
-                        .Select(s => new IdleStockBranch(codes.GetValueOrDefault(s.Key.BranchId) ?? string.Empty, s.Quantity))
-                        .OrderBy(b => b.BranchCode, StringComparer.Ordinal)],
-                    oldest,
-                    last,
-                    day.Since(last is { } moment ? IstanbulTime.DayOf(moment) : oldest));
-            })], total, since, scope.All);
+            var cards = await CardsAsync(filter, cancellationToken);
+            var since = await RecordedSinceAsync(scope, cancellationToken);
+            return new IdleStockList(await RowsAsync(filter, [.. cards.Skip(skip).Take(take)], cancellationToken), cards.Count, since, scope.All);
         }, cancellationToken);
     }
 
-    /// <summary>Whether the list has more than <paramref name="limit"/> rows, for the export's cap check.</summary>
-    public async Task<bool> ExceedsAsync(IdleFilter filter, int limit, CancellationToken cancellationToken)
+    /// <summary>
+    /// Every idle card in the report's order. Finding them is one look at all the stock and all the demand, for a page as for
+    /// the whole list, so it is done once: the total is this list's length, and the Excel file takes its pages from it.
+    /// </summary>
+    public async Task<IReadOnlyList<IdleCard>> CardsAsync(IdleFilter filter, CancellationToken cancellationToken)
     {
         var scope = await access.ScopeAsync(filter.Stock.BranchId, cancellationToken);
-        return !scope.None && await Groups(filter, scope).Take(limit + 1).CountAsync(cancellationToken) > limit;
-    }
+        if (scope.None)
+        {
+            return [];
+        }
 
-    private IQueryable<IdleGroup> Groups(IdleFilter filter, ReportScope scope)
-    {
         var cutoff = day.Today.AddDays(-filter.Days);
         var start = ReportRules.StartOf(cutoff);
         var recent = Demand(scope).Where(l => l.CreatedAt >= start);
-        return Goods(filter, scope)
+        return await Goods(filter, scope)
             .GroupBy(b => new { b.ProductId, b.InternalCode })
-            .Select(g => new IdleGroup
-            {
-                ProductId = g.Key.ProductId,
-                InternalCode = g.Key.InternalCode,
-                Quantity = g.Sum(b => b.Quantity),
-                OldestReceipt = g.Min(b => b.ReceiptDate),
-            })
-            .Where(g => g.OldestReceipt <= cutoff && !recent.Any(l => l.ProductId == g.ProductId));
+            .Select(g => new { g.Key.ProductId, g.Key.InternalCode, Quantity = g.Sum(b => b.Quantity), OldestReceipt = g.Min(b => b.ReceiptDate) })
+            .Where(g => g.OldestReceipt <= cutoff && !recent.Any(l => l.ProductId == g.ProductId))
+            .OrderBy(g => g.OldestReceipt)
+            .ThenBy(g => g.InternalCode)
+            .ThenBy(g => g.ProductId)
+            .Select(g => new IdleCard(g.ProductId, g.InternalCode ?? string.Empty, g.Quantity, g.OldestReceipt!.Value))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>The rows of these cards (a page of them): the names, where the goods are and when somebody last needed them.</summary>
+    public async Task<IReadOnlyList<IdleStockRow>> RowsAsync(IdleFilter filter, IReadOnlyList<IdleCard> cards, CancellationToken cancellationToken)
+    {
+        if (cards.Count == 0)
+        {
+            return [];
+        }
+
+        var scope = await access.ScopeAsync(filter.Stock.BranchId, cancellationToken);
+        var codes = await access.CodesAsync(cancellationToken);
+        var ids = cards.Select(c => c.ProductId).ToList();
+        var shares = (await Goods(filter, scope)
+            .Where(b => ids.Contains(b.ProductId))
+            .GroupBy(b => new { b.ProductId, b.BranchId, b.Designation, b.BrandName, b.ProductIsActive, b.BaseUnitName })
+            .Select(g => new { g.Key, Quantity = g.Sum(b => b.Quantity) })
+            .ToListAsync(cancellationToken))
+            .ToLookup(s => s.Key.ProductId);
+        var lastDemand = await Demand(scope)
+            .Where(l => ids.Contains(l.ProductId))
+            .GroupBy(l => l.ProductId)
+            .Select(g => new { ProductId = g.Key, At = g.Max(l => l.CreatedAt) })
+            .ToDictionaryAsync(g => g.ProductId, g => g.At, cancellationToken);
+
+        return [.. cards.Select(c =>
+        {
+            var card = shares[c.ProductId].First().Key;
+            DateTimeOffset? last = lastDemand.TryGetValue(c.ProductId, out var at) ? at : null;
+            return new IdleStockRow(
+                c.ProductId,
+                c.InternalCode,
+                card.Designation ?? string.Empty,
+                card.BrandName,
+                card.ProductIsActive ?? true,
+                card.BaseUnitName ?? string.Empty,
+                c.Quantity,
+                [.. shares[c.ProductId]
+                    .Select(s => new IdleStockBranch(codes.GetValueOrDefault(s.Key.BranchId) ?? string.Empty, s.Quantity))
+                    .OrderBy(b => b.BranchCode, StringComparer.Ordinal)],
+                c.OldestReceipt,
+                last,
+                day.Since(last is { } moment ? IstanbulTime.DayOf(moment) : c.OldestReceipt));
+        })];
     }
 
     /// <summary>The goods to sell the filters keep: on the shelves and in Gelenler, allocated ones too.</summary>
@@ -152,16 +150,5 @@ internal sealed class IdleStockQueries(
         }
 
         return await movements.MinAsync(m => (DateTimeOffset?)m.CreatedAt, cancellationToken) is { } first ? IstanbulTime.DayOf(first) : null;
-    }
-
-    private sealed class IdleGroup
-    {
-        public Guid ProductId { get; init; }
-
-        public string? InternalCode { get; init; }
-
-        public decimal Quantity { get; init; }
-
-        public DateOnly? OldestReceipt { get; init; }
     }
 }

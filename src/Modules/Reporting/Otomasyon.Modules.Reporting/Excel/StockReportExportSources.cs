@@ -6,9 +6,14 @@ using Otomasyon.Modules.Reporting.Reservations;
 
 namespace Otomasyon.Modules.Reporting.Excel;
 
-/// <summary>Hareketsiz Stok (T2-11): one row per card, as on the screen. No price and no cost column, whoever asks.</summary>
+/// <summary>
+/// Hareketsiz Stok (T2-11): one row per card, as on the screen. No price and no cost column, whoever asks. The cards are looked
+/// for once, with the first page, and only the rows are read page by page: all in one snapshot, so they fit each other.
+/// </summary>
 internal sealed class IdleStockExportSource(IdleStockQueries queries, ExportSnapshot snapshot) : IExportSource
 {
+    private IReadOnlyList<IdleCard>? cards;
+
     public string Key => "hareketsiz-stok";
 
     public string Title => "Hareketsiz Stok";
@@ -30,9 +35,9 @@ internal sealed class IdleStockExportSource(IdleStockQueries queries, ExportSnap
         snapshot.ReadAsync(take, async () =>
         {
             var filter = IdleFilter.Read(ReportExport.Query(context));
-            await ReportExport.RefuseWhenTooManyAsync(skip, () => queries.ExceedsAsync(filter, ExcelLimits.MaxRows, cancellationToken));
-            var page = await queries.ListAsync(filter, skip, take, counted: false, cancellationToken);
-            return [.. page.Items.Select(i => (IReadOnlyList<object?>)
+            cards ??= await queries.CardsAsync(filter, cancellationToken);
+            await ReportExport.RefuseWhenTooManyAsync(skip, () => Task.FromResult(cards.Count > ExcelLimits.MaxRows));
+            return [.. (await queries.RowsAsync(filter, [.. cards.Skip(skip).Take(take)], cancellationToken)).Select(i => (IReadOnlyList<object?>)
             [
                 i.InternalCode, i.Designation, i.BrandName, i.Quantity, i.BaseUnit,
                 string.Join(" · ", i.ByBranch.Select(b => $"{b.BranchCode} {MovementTexts.Number(b.Quantity)}")),

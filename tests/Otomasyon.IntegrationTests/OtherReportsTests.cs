@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -645,5 +646,35 @@ public sealed class OtherReportsTests(ClockApiFactory factory) : IClassFixture<C
                 Assert.True(refused.StatusCode == status, $"{key}?{query}: {refused.StatusCode}");
             }
         }
+    }
+
+    [Fact]
+    public async Task The_idle_file_read_in_pages_is_the_whole_list()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        for (var i = 0; i < 5; i++)
+        {
+            await ReceivedAsync(world, (await world.BearingAsync()).Id, "AA01", i + 1, 200);
+        }
+
+        var query = new Dictionary<string, string> { ["branchId"] = world.Branch.Id.ToString() };
+        var pages = await AsUser.RunAsync(factory, world.AdminId, async services =>
+        {
+            var source = services.GetServices<IExportSource>().Single(s => s.Key == "hareketsiz-stok");
+            var context = new ExportContext(services.GetRequiredService<IImportPermissions>(), query);
+            var read = new List<IReadOnlyList<IReadOnlyList<object?>>>();
+            for (var skip = 0; skip <= 4; skip += 2)
+            {
+                read.Add(await source.ReadPageAsync(context, skip, 2, Ct));
+                // Goods that come while the file is made are not in it.
+                await ReceivedAsync(world, (await world.BearingAsync()).Id, "AA01", 9, 250);
+            }
+
+            return read;
+        });
+
+        Assert.Equal([2, 2, 1], pages.Select(p => p.Count));
+        Assert.Equal([1m, 2m, 3m, 4m, 5m], pages.SelectMany(p => p).Select(r => (decimal)r[3]!).Order());
+        Assert.Equal(8, (await IdleAsync(world.Admin, $"branchId={world.Branch.Id}")).Total);
     }
 }
