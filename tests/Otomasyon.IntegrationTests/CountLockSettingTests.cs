@@ -43,6 +43,73 @@ public sealed class CountLockSettingTests(PostingProbeApiFactory factory) : ICla
         Assert.Equal(6m, await world.QuantityAsync(product.Id, BinAreas.IncomingCode));
     }
 
+    private static async Task<Guid> FinishedAsync(StockWorld world, Guid bin, Guid product, Func<decimal, Task<PostedMovement>> receive)
+    {
+        await receive(10);
+        var id = (await world.Admin.StartedAsync(bin)).Header.Id;
+        await receive(1);
+        await world.Admin.CountedAsync(id, CountTestData.Pile(product, 4));
+        await world.Admin.SubmittedAsync(id);
+        return id;
+    }
+
+    private static async Task ReturnedAsync(StockWorld world, Guid id)
+    {
+        using var returned = await world.Admin.ReturnCountAsync(id, "tekrar say");
+        Assert.True(returned.IsSuccessStatusCode, await returned.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>T2-10: an area sent back is counted from the start, so goods that came before that were there to be counted.</summary>
+    [Fact]
+    public async Task The_review_of_an_area_sent_back_names_only_what_came_during_its_last_counting()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = (await world.GreaseAsync()).Id;
+        var id = await FinishedAsync(world, world.Incoming(), product, quantity => world.ReceiveIntoIncomingAsync(product, quantity));
+        Assert.Equal([1m], await EntriesAsync(world, id));
+
+        // While it waits it is open: one entry stands, one is undone.
+        await world.ReceiveIntoIncomingAsync(product, 2);
+        var wrong = await world.ReceiveIntoIncomingAsync(product, 3);
+        Assert.True((await world.ReverseAsync(wrong.MovementId, "yanlış giriş")).Succeeded);
+        await ReturnedAsync(world, id);
+        Assert.Null((await world.Admin.CountAsync(id)).Header.ReviewedAt);
+
+        // During the counting nothing leaves, so an entry cannot be undone before the finish.
+        var during = await world.ReceiveIntoIncomingAsync(product, 5);
+        Assert.False((await world.ReverseAsync(during.MovementId, "yanlış giriş")).Succeeded);
+        await world.Admin.CountedAsync(id, CountTestData.Pile(product, 4));
+        await world.Admin.SubmittedAsync(id);
+        await world.ReceiveIntoIncomingAsync(product, 6);
+
+        Assert.Equal([5m], await EntriesAsync(world, id));
+        Assert.Null((await world.Admin.CountAsync(id)).Header.ReviewedAt);
+
+        // Sent back once more, the last time counts.
+        await ReturnedAsync(world, id);
+        await world.Admin.CountedAsync(id, CountTestData.Pile(product, 4));
+        await world.Admin.SubmittedAsync(id);
+        Assert.Empty(await EntriesAsync(world, id));
+    }
+
+    /// <summary>A shelf keeps its lines when it is sent back, so what came since the start may not be among them.</summary>
+    [Fact]
+    public async Task The_review_of_a_shelf_sent_back_names_all_that_came_since_its_start()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = (await world.GreaseAsync()).Id;
+        var id = await FinishedAsync(world, world.Bin("A-01").Id, product, quantity => world.ReceiveAsync(product, "A-01", quantity));
+        await world.ReceiveAsync(product, "A-01", 2);
+        await ReturnedAsync(world, id);
+        await world.ReceiveAsync(product, "A-01", 5);
+        await world.Admin.SubmittedAsync(id);
+
+        Assert.Equal([1m, 2m, 5m], await EntriesAsync(world, id));
+    }
+
+    private static async Task<IEnumerable<decimal>> EntriesAsync(StockWorld world, Guid id) =>
+        (await world.Admin.ReviewAsync(id)).EntriesSinceStart.Select(e => e.Quantity);
+
     [Fact]
     public async Task With_the_entry_lock_off_a_counted_shelf_says_only_its_exits_are_locked()
     {

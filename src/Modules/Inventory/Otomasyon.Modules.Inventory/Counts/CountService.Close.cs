@@ -386,6 +386,7 @@ internal sealed partial class CountService
                 .SetProperty(c => c.ReturnNote, note)
                 .SetProperty(c => c.SubmittedAt, (DateTimeOffset?)null)
                 .SetProperty(c => c.SubmittedBy, (Guid?)null)
+                .SetProperty(c => c.ReviewedAt, c => isArea ? clock.GetUtcNow() : c.ReviewedAt)
                 .SetProperty(c => c.UpdatedAt, clock.GetUtcNow())
                 .SetProperty(c => c.UpdatedBy, user.UserId),
             cancellationToken);
@@ -634,14 +635,16 @@ internal sealed partial class CountService
 
     /// <summary>
     /// Goods put on the shelf since the count started by anything but the count itself (only while entries are let in). What came
-    /// into an area after <paramref name="until"/>, its finish, has no part in the difference.
+    /// into an area after <paramref name="until"/>, its finish, has no part in the difference, nor what came before it was last
+    /// sent back: it was counted from the start then. An entry cannot be undone in between, for nothing leaves a place that is counted.
     /// </summary>
     private async Task<List<CountEntrySinceStart>> EntriesSinceStartAsync(CountSession count, DateTimeOffset? until, CancellationToken cancellationToken)
     {
+        var since = until is null ? count.CreatedAt : count.ReviewedAt ?? count.CreatedAt;
         var entries = await (
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
-            where l.ToBinId == count.BinId && m.CreatedAt >= count.CreatedAt && (until == null || m.CreatedAt < until)
+            where l.ToBinId == count.BinId && m.CreatedAt >= since && (until == null || m.CreatedAt < until)
                 && !(m.DocumentKind == DocumentKind.CountSession && m.DocumentId == count.Id)
             orderby m.CreatedAt, l.LineNo
             select new { l.ProductId, l.Quantity, m.CreatedAt })

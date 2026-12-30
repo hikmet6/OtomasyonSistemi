@@ -34,7 +34,10 @@ internal sealed class CountSession : IAuditable
 
     public Guid? SubmittedBy { get; set; }
 
-    /// <summary>When it was approved, cancelled or closed without a difference; <see cref="ReviewedBy"/> is empty on that last close.</summary>
+    /// <summary>
+    /// When it was approved, cancelled or closed without a difference; <see cref="ReviewedBy"/> is empty on that last close. Of an
+    /// open count of an area, when it was last sent back: its counting began again then (T2-10). An open shelf count has none.
+    /// </summary>
     public DateTimeOffset? ReviewedAt { get; set; }
 
     public Guid? ReviewedBy { get; set; }

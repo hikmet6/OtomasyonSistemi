@@ -215,7 +215,7 @@ internal sealed partial class CountService
             r.LineCount,
             CountRules.IsStale(r.Session.Status, r.Session.CreatedAt, now),
             r.Session.Note,
-            r.Session.ReviewedAt)
+            r.Session.Status is CountStatus.Approved or CountStatus.Cancelled ? r.Session.ReviewedAt : null)
         {
             BinKind = r.Bin?.Kind ?? BinKind.Shelf,
         })];
