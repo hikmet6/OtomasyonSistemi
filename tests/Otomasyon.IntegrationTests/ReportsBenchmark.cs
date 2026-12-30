@@ -11,6 +11,7 @@ using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.SharedKernel;
 
 namespace Otomasyon.IntegrationTests;
@@ -124,6 +125,16 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         await Measure("Restricted to a location of arrivals only: the user list", "/api/reports/movements/users", 300, receivingReader);
         await Measure("Administrator: the user list", "/api/reports/movements/users", 300);
         await Measure("Müşteri × Ürün, one year, first page (all locations)", "/api/reports/sales/by-customer?from=2026-01-01&to=2026-12-31&take=50", 500);
+        var idleDefault = (await admin.ReportAsync<IdleStockList>("/reports/idle-stock?take=1")).Total;
+        await Measure($"Hareketsiz Stok, 180 days, first page (all locations, {idleDefault} cards)", "/api/reports/idle-stock?take=50", 500);
+        var idleRows = (await admin.ReportAsync<IdleStockList>("/reports/idle-stock?days=90&take=1")).Total;
+        await Measure($"Hareketsiz Stok, 90 days, first page (all locations, {idleRows} cards)", "/api/reports/idle-stock?days=90&take=50", 500);
+        await Measure("Hareketsiz Stok, 90 days: location", $"/api/reports/idle-stock?days=90&branchId={second.Branch.Id}&take=50", 500);
+        var stockReader = await second.OperatorAsync([InventoryPermissions.StockView], BranchAccessLevel.View);
+        await Measure("Hareketsiz Stok, 90 days, restricted to the second location", "/api/reports/idle-stock?days=90&take=50", 500, stockReader);
+        var openRows = (await admin.ReportAsync<OpenPackagingList>("/reports/open-packaging?take=1")).Total;
+        await Measure($"Açık / Eski Muhafazalı, first page (all locations, {openRows} balances)", "/api/reports/open-packaging?take=50", 500);
+        await Measure("Süresi Dolan Ayırmalar, first page (all locations)", "/api/reports/expired-reservations?take=50", 500);
         await Measure("Stok Durumu Liste, first page (all locations)", "/api/reports/stock-status?take=50", 500);
         await Measure("Stok Durumu Liste: brand (2,000 cards)", $"/api/reports/stock-status?brandId={otherBrand.Id}", 500);
         await Measure("Stok Durumu Liste: category (2,000 cards)", $"/api/reports/stock-status?categoryId={child.Id}", 500);
@@ -192,6 +203,8 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
 
         var (statusFile, statusTime, _) = await ExportAsync(admin, "stok-durumu", $"branchId={first.Branch.Id}");
         Line(report, failures, $"Excel Stok Durumu Liste ({statusFile} rows, one location): {S(statusTime)} (target <= 30 s)", statusTime, 30_000);
+        var (idleFile, idleTime, _) = await ExportAsync(admin, "hareketsiz-stok", "days=90");
+        Line(report, failures, $"Excel Hareketsiz Stok ({idleFile} rows, all locations): {S(idleTime)} (target <= 30 s)", idleTime, 30_000);
         var (balanceFile, balanceTime, _) = await ExportAsync(admin, "stok-bakiyeleri", $"branchId={first.Branch.Id}");
         Line(report, failures, $"Excel Stok Ayrıntılı ({balanceFile} rows, one location): {S(balanceTime)} (target <= 60 s)", balanceTime, 60_000);
         var tooMany = Stopwatch.StartNew();
@@ -412,7 +425,7 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         await db.SaveChangesAsync(Ct);
     }
 
-    /// <summary>2,000 reservation headers (codes AYR-900001…) for the documents of the seeded reservation movements.</summary>
+    /// <summary>2,000 reservation headers (codes AYR-900001…) for the documents of the seeded reservation movements; half of them past their last day.</summary>
     private async Task AddReservationsAsync(StockWorld first, StockWorld second)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -421,7 +434,7 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         db.CustomerOrders.AddRange(Enumerable.Range(0, Reservations).Select(i => new CustomerOrder
         {
             Id = Guid.NewGuid(), Type = CustomerOrderType.Reservation, DocumentKind = DocumentKind.Reservation, CompanyId = companyId, Code = $"AYR-{900_001 + i}", BranchId = i % 2 == 0 ? first.Branch.Id : second.Branch.Id,
-            PartyId = Guid.NewGuid(), ExpiresAt = new DateOnly(2027, 1, 1), CreatedAt = DateTimeOffset.UtcNow,
+            PartyId = Guid.NewGuid(), ExpiresAt = i % 4 < 2 ? new DateOnly(2027, 1, 1) : new DateOnly(2026, 6, 1), CreatedAt = DateTimeOffset.UtcNow,
         }));
         await db.SaveChangesAsync(Ct);
     }
