@@ -1,0 +1,216 @@
+@inherits ReportListPage<SaleRow, SaleList>
+@inject IStockOperationsClient Operations
+@inject IPartiesClient Parties
+
+@* Müşteri × Ürün and Ürün × Müşteri (T2-11): the same rows, what one customer bought of one card, in two orders with the first
+   two columns changed round. Satış and Teslim count, an undone one does not. It opens with the last 90 days. A row opens the
+   movements behind it; its second name is a link to them. *@
+<PageTitle>@Title</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">@Title</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.MovementsExport" Query="Query.Filters" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
+    </MudItem>
+    <ReportPeriod @key="AddressTurn" From="from" To="to" Changed="PeriodChangedAsync" />
+    @if (MayPickParty)
+    {
+        <MudItem xs="12" sm="6" md="3">
+            @* Every party, passive ones too: a report looks back at customers that may be none any more. *@
+            <PartyPicker Value="party" ValueChanged="PartyChangedAsync" Role="@null" IncludeInactive="true" Label="Müşteri" />
+        </MudItem>
+    }
+    @if (MayPickCards)
+    {
+        <MudItem xs="12" sm="6" md="3">
+            <ProductPicker Value="product" ValueChanged="ProductChangedAsync" BranchId="BranchId" Placeholder="Ürün (isteğe bağlı)" />
+        </MudItem>
+        <MudItem xs="6" sm="4" md="2">
+            <ReportBrand Brands="Brands" Value="brandId" ValueChanged="BrandChangedAsync" />
+        </MudItem>
+        <MudItem xs="6" sm="4" md="2">
+            <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+        </MudItem>
+    }
+</MudGrid>
+
+<HiddenFilters Filters="@([
+    ("Müşteri süzgeci", partyId is not null && party is null, () => PartyChangedAsync(null)),
+    ("Ürün süzgeci", productId is not null && product is null, () => ProductChangedAsync(null)),
+    ("Marka süzgeci", brandId is not null && Brands.All(b => b.Id != brandId), () => BrandChangedAsync(null)),
+    ("Kategori süzgeci", categoryId is not null && Categories.All(c => c.Id != categoryId), () => CategoryChangedAsync(null))])" />
+
+<ReportProblem BranchError="@BranchError" Error="@Error" />
+
+@if (Error is null)
+{
+    @if (!Loading)
+    {
+        <MudText Typo="Typo.body2">@ReportTexts.Total(Total, false) satır</MudText>
+    }
+    <SaleTotalsLine Totals="Answer?.Totals" />
+
+    var repeated = Repeated();
+    <MudTable Items="Rows" Loading="Loading" Hover="true" Dense="true" T="SaleRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells"
+              OnRowClick="args => Navigation.NavigateTo(Movements(args.Item!))" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>@(ByProduct ? "Ürün" : "Müşteri")</MudTh>
+            <MudTh>@(ByProduct ? "Müşteri" : "Ürün")</MudTh>
+            <MudTh>Miktar</MudTh>
+            <MudTh>Satış sayısı</MudTh>
+            <MudTh>Son satış</MudTh>
+            @if (prices)
+            {
+                <MudTh>Tutar</MudTh>
+                <MudTh>Fiyatsız satır</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            @{
+                var again = repeated.Contains(context) ? "repeated-name" : null;
+            }
+            @if (ByProduct)
+            {
+                <MudTd DataLabel="Ürün"><div class="@again">@Card(context, null)</div></MudTd>
+                <MudTd DataLabel="Müşteri">@Customer(context, Movements(context))</MudTd>
+            }
+            else
+            {
+                <MudTd DataLabel="Müşteri"><div class="@again">@Customer(context, null)</div></MudTd>
+                <MudTd DataLabel="Ürün">@Card(context, Movements(context))</MudTd>
+            }
+            <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>
+            <MudTd DataLabel="Satış sayısı">@context.SaleCount</MudTd>
+            <MudTd DataLabel="Son satış">@OperationTexts.Date(IstanbulTime.DayOf(context.LastSaleAt))</MudTd>
+            @if (prices)
+            {
+                <MudTd DataLabel="Tutar"><div class="cell-value">@ReportTexts.Amounts(context.Amounts)</div></MudTd>
+                <MudTd DataLabel="Fiyatsız satır">@context.UnpricedLines</MudTd>
+            }
+        </RowTemplate>
+        <LoadingContent>
+            <MudText>Yükleniyor…</MudText>
+        </LoadingContent>
+        <NoRecordsContent>
+            <MudText>Bu dönemde satış yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    <ReportMore Shown="Shown" Total="Total" Loading="Loading" Error="@MoreError" OnMore="MoreAsync" />
+}
+
+@code {
+    /// <summary>Ürün × Müşteri: sorted by card, the card first; else by customer.</summary>
+    [Parameter, EditorRequired]
+    public bool ByProduct { get; set; }
+
+    private DateOnly? from;
+    private DateOnly? to;
+    private Guid? partyId;
+    private PartyListItem? party;
+    private Guid? productId;
+    private ProductStockForm? product;
+    private Guid? brandId;
+    private Guid? categoryId;
+    private bool prices;
+
+    private string Title => ByProduct ? ReportTexts.SalesByProductTitle : ReportTexts.SalesByCustomerTitle;
+
+    protected override string Path => ByProduct ? ReportTexts.SalesByProductPath : ReportTexts.SalesByCustomerPath;
+
+    protected override string Address => ReportTexts.SaleAddress(Path, Query);
+
+    private SaleReportQuery Query => new(BranchId, from, to, partyId, productId, brandId, categoryId);
+
+    protected override Task PrepareAsync()
+    {
+        prices = Viewer.HasPermission(InventoryPermissions.PriceView);
+        return Task.CompletedTask;
+    }
+
+    protected override async Task ReadFiltersAsync(IReadOnlyDictionary<string, string> address, bool defaults, Func<bool> current)
+    {
+        var query = ReportTexts.ReadSaleAddress(address);
+        (from, to) = defaults ? ReportTexts.LastDays(DateTimeOffset.UtcNow) : (query.From, query.To);
+        (partyId, productId, brandId, categoryId) = (query.PartyId, query.ProductId, query.BrandId, query.CategoryId);
+        (party, product) = (null, null);
+
+        if (partyId is { } customer && MayPickParty && await Parties.GetAsync(customer) is { Succeeded: true, Value: { } found } && current())
+        {
+            party = ReportTexts.Listed(found);
+        }
+
+        if (productId is { } card && MayPickCards && current() && await Operations.GetFormAsync(card) is { Succeeded: true } form && current())
+        {
+            product = form.Value;
+        }
+    }
+
+    protected override Task<ApiResult<SaleList>> AskAsync(int skip, int take) => Reports.GetSalesAsync(ByProduct, Query, skip, take);
+
+    protected override (IReadOnlyList<SaleRow> Items, int Total) PageOf(SaleList list) => (list.Items, list.Total);
+
+    protected override object? KeyOf(SaleRow row) => (row.PartyId, row.ProductId);
+
+    /// <summary>
+    /// The rows whose first name is the one of the row above: the table shows it once (app.css). On a phone every row is a card of its
+    /// own and says it again, and a screen reader always hears it.
+    /// </summary>
+    private HashSet<SaleRow> Repeated()
+    {
+        var repeated = new HashSet<SaleRow>(ReferenceEqualityComparer.Instance);
+        foreach (var (above, row) in Rows.Zip(Rows.Skip(1)))
+        {
+            if (ByProduct ? above.ProductId == row.ProductId : above.PartyId == row.PartyId)
+            {
+                repeated.Add(row);
+            }
+        }
+
+        return repeated;
+    }
+
+    /// <summary>The movements behind a row. Hareket Geçmişi cannot be asked for "without a customer": such a row opens those of its card.</summary>
+    private string Movements(SaleRow row) =>
+        ReportTexts.MovementAddress(new MovementQuery(BranchId: BranchId, From: from, To: to, ProductId: row.ProductId, PartyId: row.PartyId));
+
+    private static RenderFragment Card(SaleRow row, string? link) =>
+        @<CardCell Designation="@row.Designation" BrandName="@row.BrandName" InternalCode="@row.InternalCode" IsActive="row.ProductIsActive" Href="@link" />;
+
+    private static RenderFragment Customer(SaleRow row, string? link) =>
+        @<CardCell Designation="@row.PartyName" InternalCode="@(row.PartyCode ?? string.Empty)" IsActive="row.PartyIsActive || row.PartyId is null" Href="@link" />;
+
+    private Task PeriodChangedAsync((DateOnly? From, DateOnly? To) period)
+    {
+        (from, to) = period;
+        return ApplyAsync();
+    }
+
+    private Task PartyChangedAsync(PartyListItem? value)
+    {
+        (party, partyId) = (value, value?.Id);
+        return ApplyAsync();
+    }
+
+    private Task ProductChangedAsync(ProductStockForm? value)
+    {
+        (product, productId) = (value, value?.ProductId);
+        return ApplyAsync();
+    }
+
+    private Task BrandChangedAsync(Guid? value)
+    {
+        brandId = value;
+        return ApplyAsync();
+    }
+
+    private Task CategoryChangedAsync(Guid? value)
+    {
+        categoryId = value;
+        return ApplyAsync();
+    }
+}

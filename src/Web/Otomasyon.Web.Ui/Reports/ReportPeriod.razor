@@ -1,0 +1,91 @@
+@using Otomasyon.Web.Ui.Operations
+@implements IUnreadBox
+@implements IDisposable
+@inject UnreadNumbers Unread
+
+@* The first and the last day of a report (T2-11), two boxes in the page's filter grid. The library takes a day it cannot read for
+   no day at all and says nothing, and the report would answer for all time; so such a day, and a last day before the first one,
+   is said here, and the page asks nothing until it is put right (UnreadNumbers stops the Excel file too). *@
+<MudItem xs="6" sm="4" md="3" lg="2">
+    <MudDatePicker @ref="first" Date="from" DateChanged="FromChangedAsync" TextChanged="_ => TextChangedAsync()" Label="Başlangıç" Culture="OperationTexts.Turkish"
+                   DateFormat="dd.MM.yyyy" Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+</MudItem>
+<MudItem xs="6" sm="4" md="3" lg="2">
+    <MudDatePicker @ref="last" Date="to" DateChanged="ToChangedAsync" TextChanged="_ => TextChangedAsync()" Label="Bitiş" Culture="OperationTexts.Turkish"
+                   DateFormat="dd.MM.yyyy" Editable="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+</MudItem>
+@if (Said is { } said)
+{
+    <MudItem xs="12" Class="pt-0">
+        <MudText Typo="Typo.caption" Color="Color.Error" role="alert">@said</MudText>
+    </MudItem>
+}
+
+@code {
+    public const string BackwardsMessage = "Bitiş tarihi başlangıçtan önce olamaz.";
+
+    public const string UnreadableMessage = "Tarih okunamadı; gün.ay.yıl olarak yazın (05.12.2026).";
+
+    [Parameter]
+    public DateOnly? From { get; set; }
+
+    [Parameter]
+    public DateOnly? To { get; set; }
+
+    /// <summary>A day was changed, or can be read or used again, or no longer.</summary>
+    [Parameter]
+    public EventCallback<(DateOnly? From, DateOnly? To)> Changed { get; set; }
+
+    private MudDatePicker? first;
+    private MudDatePicker? last;
+    private DateTime? from;
+    private DateTime? to;
+    private bool fromUnread;
+    private bool toUnread;
+
+    private string? Said => fromUnread || toUnread ? UnreadableMessage : from > to ? BackwardsMessage : null;
+
+    IMudDialogInstance? IUnreadBox.Window => null;
+
+    object? IUnreadBox.Part => null;
+
+    bool IUnreadBox.IsUnread => Said is not null;
+
+    ValueTask IUnreadBox.FocusAsync() => (fromUnread ? first : last)?.FocusAsync() ?? ValueTask.CompletedTask;
+
+    protected override void OnInitialized() => Unread.Note(this);
+
+    protected override void OnParametersSet()
+    {
+        from = From?.ToDateTime(TimeOnly.MinValue);
+        to = To?.ToDateTime(TimeOnly.MinValue);
+    }
+
+    public void Dispose() => Unread.Leave(this);
+
+    private Task FromChangedAsync(DateTime? value) => TakeAsync(value, to);
+
+    private Task ToChangedAsync(DateTime? value) => TakeAsync(from, value);
+
+    /// <summary>A text nobody can read in an empty box, or taken out of it again, changes no day.</summary>
+    private Task TextChangedAsync() => TakeAsync(from, to);
+
+    /// <summary>The library repeats a day the page gave it; the page is told only what is new.</summary>
+    private Task TakeAsync(DateTime? newFrom, DateTime? newTo)
+    {
+        var now = (newFrom, newTo, IsUnread(first, newFrom), IsUnread(last, newTo));
+        if (now == (from, to, fromUnread, toUnread))
+        {
+            return Task.CompletedTask;
+        }
+
+        (from, to, fromUnread, toUnread) = now;
+        return Changed.InvokeAsync((Day(from), Day(to)));
+    }
+
+    // A day chosen from the calendar may tell its text before itself, so a text that is a day is never called unread.
+    private static bool IsUnread(MudDatePicker? box, DateTime? day) =>
+        day is null && !string.IsNullOrWhiteSpace(box?.Text) && !DateTime.TryParseExact(box.Text, "dd.MM.yyyy", OperationTexts.Turkish, System.Globalization.DateTimeStyles.None, out _);
+
+    private static DateOnly? Day(DateTime? day) => day is { } value ? DateOnly.FromDateTime(value) : null;
+}

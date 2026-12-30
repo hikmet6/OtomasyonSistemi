@@ -1,0 +1,15 @@
+@* The filters of the address that no box on the screen shows (a card or a customer this user cannot open): each a chip to drop. *@
+@if (Filters.Where(f => f.Hidden).ToList() is { Count: > 0 } hidden)
+{
+    <MudStack Row="true" Spacing="1" Class="mb-2" Wrap="Wrap.Wrap">
+        @foreach (var (label, _, clear) in hidden)
+        {
+            <MudChip T="string" Size="Size.Small" OnClose="_ => clear()">@label</MudChip>
+        }
+    </MudStack>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<(string Label, bool Hidden, Func<Task> Clear)> Filters { get; set; } = [];
+}

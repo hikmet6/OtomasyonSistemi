@@ -1,0 +1,19 @@
+@* The location box of a report (T2-11): the locations the user may see, or all of them. *@
+<MudSelect T="Guid?" ShrinkLabel="true" Value="Value" ValueChanged="ValueChanged" Label="Lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense" Class="op-location">
+    <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm lokasyonlar</MudSelectItem>
+    @foreach (var branch in Branches)
+    {
+        <MudSelectItem T="Guid?" Value="@((Guid?)branch.Id)">@branch.Name (@branch.Code)</MudSelectItem>
+    }
+</MudSelect>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ReportBranchInfo> Branches { get; set; } = [];
+
+    [Parameter]
+    public Guid? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid?> ValueChanged { get; set; }
+}

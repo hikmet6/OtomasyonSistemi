@@ -1,0 +1,18 @@
+@* The brand box of a report (T2-11). A brand of the address that is not in the list is a chip of the page (HiddenFilters), not an id in the box. *@
+<MudSelect T="Guid?" Value="@(Brands.Any(b => b.Id == Value) ? Value : null)" ValueChanged="ValueChanged" Label="Marka" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+    @foreach (var brand in Brands)
+    {
+        <MudSelectItem T="Guid?" Value="@((Guid?)brand.Id)">@brand.Name</MudSelectItem>
+    }
+</MudSelect>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<BrandSummary> Brands { get; set; } = [];
+
+    [Parameter]
+    public Guid? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid?> ValueChanged { get; set; }
+}

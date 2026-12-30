@@ -1,0 +1,144 @@
+@page "/esdeger-satislari"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.MovementsView)]
+@inherits ReportListPage<SaleGroupRow, SaleGroupList>
+
+@* Eşdeğer Grup Satışı (T2-11): the sales of the cards that are each other's equivalents in one row, whichever brand was sold. A
+   card's part of it opens who bought that card, over the same days and location. The text and the category choose groups; a group
+   is always shown whole. *@
+<PageTitle>@ReportTexts.SaleGroupsTitle</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">@ReportTexts.SaleGroupsTitle</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.MovementsExport" Query="Query.Filters" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
+    </MudItem>
+    <ReportPeriod @key="AddressTurn" From="from" To="to" Changed="PeriodChangedAsync" />
+    <MudItem xs="12" sm="4" md="3">
+        <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+    </MudItem>
+    @if (MayPickCards)
+    {
+        <MudItem xs="12" sm="4" md="2">
+            <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+        </MudItem>
+    }
+</MudGrid>
+
+<HiddenFilters Filters="@([("Kategori süzgeci", categoryId is not null && Categories.All(c => c.Id != categoryId), () => CategoryChangedAsync(null))])" />
+
+<ReportProblem BranchError="@BranchError" Error="@Error" />
+
+@if (Error is null)
+{
+    @if (!Loading)
+    {
+        <MudText Typo="Typo.body2">@ReportTexts.Total(Total, false) satır</MudText>
+    }
+    <SaleTotalsLine Totals="Answer?.Totals" />
+
+    <MudTable Items="Rows" Loading="Loading" Hover="true" Dense="true" T="SaleGroupRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells">
+        <HeaderContent>
+            <MudTh>Eşdeğer grup</MudTh>
+            <MudTh>Markalar</MudTh>
+            <MudTh>Miktar</MudTh>
+            <MudTh>Satış sayısı</MudTh>
+            @if (prices)
+            {
+                <MudTh>Tutar</MudTh>
+                <MudTh>Fiyatsız satır</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Eşdeğer grup"><div class="cell-value"><b>@context.Label</b></div></MudTd>
+            <MudTd DataLabel="Markalar">
+                <div class="cell-value">
+                    @for (var i = 0; i < context.Members.Count; i++)
+                    {
+                        var member = context.Members[i];
+                        @(i > 0 ? " · " : string.Empty)<a href="@Customers(member)" class="touch-link" title="@($"{member.Designation} · {member.InternalCode}: kimler aldı?")">@ReportTexts.Member(member, context.Members)</a>
+                    }
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>
+            <MudTd DataLabel="Satış sayısı">@context.SaleCount</MudTd>
+            @if (prices)
+            {
+                <MudTd DataLabel="Tutar"><div class="cell-value">@ReportTexts.Amounts(context.Amounts)</div></MudTd>
+                <MudTd DataLabel="Fiyatsız satır">@context.UnpricedLines</MudTd>
+            }
+        </RowTemplate>
+        <LoadingContent>
+            <MudText>Yükleniyor…</MudText>
+        </LoadingContent>
+        <NoRecordsContent>
+            <MudText>Bu dönemde satış yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    <ReportMore Shown="Shown" Total="Total" Loading="Loading" Error="@MoreError" OnMore="MoreAsync" />
+}
+
+@code {
+    private DateOnly? from;
+    private DateOnly? to;
+    private readonly ListSearch search = new();
+    private Guid? categoryId;
+    private bool prices;
+
+    protected override string Path => ReportTexts.SaleGroupsPath;
+
+    protected override string Address => ReportTexts.SaleAddress(Path, Query);
+
+    private SaleReportQuery Query => new(BranchId, from, to, CategoryId: categoryId, Text: search.Shown);
+
+    protected override Task PrepareAsync()
+    {
+        prices = Viewer.HasPermission(InventoryPermissions.PriceView);
+        return Task.CompletedTask;
+    }
+
+    protected override Task ReadFiltersAsync(IReadOnlyDictionary<string, string> address, bool defaults, Func<bool> current)
+    {
+        var query = ReportTexts.ReadSaleAddress(address);
+        (from, to) = defaults ? ReportTexts.LastDays(DateTimeOffset.UtcNow) : (query.From, query.To);
+        categoryId = query.CategoryId;
+        search.Open(query.Text);
+        return Task.CompletedTask;
+    }
+
+    protected override Task<ApiResult<SaleGroupList>> AskAsync(int skip, int take) => Reports.GetSaleGroupsAsync(Query, skip, take);
+
+    protected override (IReadOnlyList<SaleGroupRow> Items, int Total) PageOf(SaleGroupList list) => (list.Items, list.Total);
+
+    /// <summary>A group whose cards are kept in two units is two rows.</summary>
+    protected override object? KeyOf(SaleGroupRow row) => (row.GroupKey, row.BaseUnit);
+
+    private string Customers(SaleGroupMember member) =>
+        ReportTexts.SaleAddress(ReportTexts.SalesByProductPath, new SaleReportQuery(BranchId, from, to, ProductId: member.ProductId));
+
+    private Task PeriodChangedAsync((DateOnly? From, DateOnly? To) period)
+    {
+        (from, to) = period;
+        return ApplyAsync();
+    }
+
+    private async Task TextChangedAsync(string? value)
+    {
+        search.Typed = value;
+        if (search.Take(again: Error is not null))
+        {
+            await ApplyAsync();
+        }
+    }
+
+    private Task CategoryChangedAsync(Guid? value)
+    {
+        categoryId = value;
+        return ApplyAsync();
+    }
+}

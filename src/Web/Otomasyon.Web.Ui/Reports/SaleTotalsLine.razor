@@ -1,0 +1,12 @@
+@* The totals of a sales report (T2-11): of everything the filters keep, not of the rows on the screen. The money only for who may see prices. *@
+@if (Totals is { Quantities.Count: > 0 })
+{
+    <MudText Typo="Typo.body2" Class="mb-1 sale-totals">
+        Toplam: <b>@ReportTexts.Quantities(Totals.Quantities)</b>@if (Totals.Amounts is { } amounts) {<text> — Tutar: <b>@ReportTexts.Amounts(amounts)</b></text>}@if (Totals.UnpricedLines is { } unpriced) {<text> — Fiyatsız satır: <b>@unpriced</b></text>}
+    </MudText>
+}
+
+@code {
+    [Parameter]
+    public SaleTotals? Totals { get; set; }
+}

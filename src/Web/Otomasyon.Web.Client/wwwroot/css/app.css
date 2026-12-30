@@ -713,6 +713,19 @@ code {
     }
 }
 
+/* The rows of one customer (or card) under each other name it once; it stays for a screen reader. In the card layout every row
+   names it. */
+@media (min-width: 960.02px) {
+    .repeated-name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
+
 /* A number box in a table's cell: the columns beside it may not press it narrower than "12345,678". */
 .whole-number {
     min-width: 136px;

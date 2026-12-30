@@ -1,0 +1,30 @@
+@* A card in a report's row (T2-11): full code · brand, internal code, "(pasif)". With an address it is a link, so that what a
+   click on the row opens can be opened from the keyboard too; the click on the link itself stays with it. *@
+<div class="cell-value">
+    @if (Href is null)
+    {
+        <b>@Designation</b>
+    }
+    else
+    {
+        <a href="@Href" class="touch-link" @onclick:stopPropagation="true"><b>@Designation</b></a>
+    }
+    @(BrandName is null ? string.Empty : " · " + BrandName) <span class="mud-text-secondary doc-code">@InternalCode</span>@ReportTexts.Passive(IsActive)
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Designation { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? BrandName { get; set; }
+
+    [Parameter, EditorRequired]
+    public string InternalCode { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool IsActive { get; set; } = true;
+
+    [Parameter]
+    public string? Href { get; set; }
+}

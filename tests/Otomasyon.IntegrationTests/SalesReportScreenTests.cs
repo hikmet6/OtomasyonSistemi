@@ -1,0 +1,312 @@
+using MudBlazor;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.Modules.Reporting.Contracts;
+using Otomasyon.SharedKernel;
+using Otomasyon.Web.Ui.Excel;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Pages.Sales;
+using Otomasyon.Web.Ui.Reports;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>Müşteri × Ürün, Ürün × Müşteri and Eşdeğer Grup Satışı (T2-11) as they are used; their clients answer from <see cref="ReportDesk"/>.</summary>
+public sealed class SalesReportScreenTests
+{
+    private const string ByCustomer = "GetSalesAsync(False)";
+    private const string ByProduct = "GetSalesAsync(True)";
+
+    private static readonly DateOnly Today = IstanbulTime.DayOf(DateTimeOffset.UtcNow);
+    private static readonly Guid Bearing = Guid.NewGuid();
+    private static readonly string[] Seller = [InventoryPermissions.MovementsView, InventoryPermissions.MovementsExport, InventoryPermissions.PriceView];
+
+    private static SaleRow Row(string customer, string designation, decimal quantity = 10, Guid? party = null, Guid? product = null, bool active = true) =>
+        new(party ?? Guid.NewGuid(), "C-" + customer[..1], customer, active, product ?? Guid.NewGuid(), "RLM-" + designation, designation, "SKF", active, "Adet", quantity, 2,
+            new DateTimeOffset(2026, 1, 31, 22, 30, 0, TimeSpan.Zero))
+        {
+            Amounts = [new("TRY", 1500), new("USD", 10)],
+            UnpricedLines = 3,
+        };
+
+    private static SaleTotals Totals(params ReportUnitQuantity[] quantities) => new(quantities) { Amounts = [new("TRY", 2500.5m)], UnpricedLines = 7 };
+
+    private static Task<object> List(int total, params SaleRow[] rows) =>
+        Task.FromResult<object>(ApiResult<SaleList>.Success(new(rows, total, total == 0 ? new([]) : Totals(new("Adet", 12), new("Metre", 3.5m)))));
+
+    private static Task<object> Groups(params SaleGroupRow[] rows) =>
+        Task.FromResult<object>(ApiResult<SaleGroupList>.Success(new(rows, rows.Length, rows.Length == 0 ? new([]) : Totals(new ReportUnitQuantity("Adet", 50)))));
+
+    [Fact]
+    public async Task Sales_page_defaults_to_90_days_and_writes_filters_to_the_address()
+    {
+        await using var desk = new ReportDesk("/musteri-urun-satislari", [.. Seller, PartiesPermissions.PartiesView, CatalogPermissions.ProductsView]) { Answers = (_, _, _) => List(0) };
+        await desk.OpenAsync<CustomerSalesPage>();
+        Assert.Equal((ByCustomer, new SaleReportQuery(From: Today.AddDays(-89), To: Today), 0), desk.Asked.Single());
+
+        await desk.PickBranchAsync(ReportDesk.Store);
+        await desk.PickDayAsync("Başlangıç", new DateTime(2026, 1, 5));
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<ReportBrand>().Single().ValueChanged.InvokeAsync(ReportDesk.Skf.Id));
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<PartyPicker>().Single().ValueChanged.InvokeAsync(ReportTexts.Listed(ReportDesk.Ayse)));
+        var filters = new SaleReportQuery(ReportDesk.Store.Id, new DateOnly(2026, 1, 5), Today, ReportDesk.Ayse.Id, BrandId: ReportDesk.Skf.Id);
+        Assert.Equal(filters, desk.Last<SaleReportQuery>());
+        Assert.Equal(ReportTexts.SaleAddress(ReportTexts.SalesByCustomerPath, filters), desk.Address);
+
+        // The file is asked for with the same filters.
+        var export = desk.Screen.Parts<ExcelExportButton>().Single();
+        Assert.Equal(("musteri-urun-satislari", InventoryPermissions.MovementsExport, filters.Filters()), (export.Key, export.Permission, export.Query!()));
+
+        // A reload, or the browser's way back to this address, is the same list, the customer's name in its box.
+        await using var again = new ReportDesk(desk.Address, [.. Seller, PartiesPermissions.PartiesView, CatalogPermissions.ProductsView]) { Answers = (_, _, _) => List(0) };
+        await again.OpenAsync<CustomerSalesPage>();
+        Assert.Equal(filters, Assert.Single(again.Asked).Query);
+        Assert.Equal("Ayşe Makina", again.Screen.Parts<PartyPicker>().Single().Value!.Title);
+    }
+
+    /// <summary>Both days taken out is all time, also after a reload; it is not the address without filters, which opens with 90 days.</summary>
+    [Fact]
+    public async Task Cleared_days_stay_cleared()
+    {
+        await using var desk = new ReportDesk("/urun-musteri-satislari", Seller) { Answers = (_, _, _) => List(0), Remembered = ReportDesk.Depot.Id.ToString() };
+        await desk.OpenAsync<ProductSalesPage>();
+        Assert.Equal((ByProduct, ReportDesk.Depot.Id), (desk.Asked[0].Name, desk.Last<SaleReportQuery>().BranchId));
+        await desk.PickBranchAsync(null);
+        await desk.PickDayAsync("Başlangıç", null);
+        await desk.PickDayAsync("Bitiş", null);
+        Assert.Equal(new SaleReportQuery(), desk.Last<SaleReportQuery>());
+
+        await using var again = new ReportDesk(desk.Address, Seller) { Answers = (_, _, _) => List(0), Remembered = ReportDesk.Depot.Id.ToString() };
+        await again.OpenAsync<ProductSalesPage>();
+        Assert.Equal(new SaleReportQuery(), Assert.Single(again.Asked).Query);
+    }
+
+    /// <summary>A location remembered on this browser, or named by a link, that the user does not see is not asked for.</summary>
+    [Fact]
+    public async Task A_location_the_user_does_not_see_is_not_asked_for()
+    {
+        await using var remembered = new ReportDesk("/esdeger-satislari", Seller) { Answers = (_, _, _) => Groups(), Remembered = Guid.NewGuid().ToString() };
+        await remembered.OpenAsync<SaleGroupsPage>();
+        await using var linked = new ReportDesk($"/musteri-urun-satislari?lokasyon={Guid.NewGuid()}", Seller) { Answers = (_, _, _) => List(0) };
+        await linked.OpenAsync<CustomerSalesPage>();
+        Assert.All([remembered, linked], desk => Assert.Null(Assert.IsType<SaleReportQuery>(desk.Asked.Single().Query).BranchId));
+    }
+
+    /// <summary>A last day before the first, or a day nobody can read, is said at the boxes; neither the list nor the file is asked for without it.</summary>
+    [Fact]
+    public async Task Days_that_cannot_be_used_are_said_at_their_boxes()
+    {
+        await using var desk = new ReportDesk("/musteri-urun-satislari", Seller) { Answers = (_, _, _) => List(1, Row("Ayşe", "6004")) };
+        await desk.OpenAsync<CustomerSalesPage>();
+        var address = desk.Address;
+        await desk.PickDayAsync("Bitiş", new DateTime(2020, 1, 1));
+        var text = await desk.TextAsync();
+        Assert.Contains("Bitiş tarihi başlangıçtan önce olamaz.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Bu dönemde satış yok.", text, StringComparison.Ordinal);
+        Assert.Equal((1, address), (desk.Asked.Count, desk.Address));
+
+        await desk.PickDayAsync("Bitiş", Today.ToDateTime(TimeOnly.MinValue));
+        Assert.Equal(2, desk.Asked.Count);
+        Assert.DoesNotContain("önce olamaz", await desk.TextAsync(), StringComparison.Ordinal);
+
+        // The first text takes the day away, the second changes no day at all.
+        var export = desk.Screen.Service<UnreadNumbers>();
+        foreach (var typed in new[] { "32.13.2026", "yarın" })
+        {
+            await desk.Screen.TypeAsync("Bitiş", typed);
+            Assert.Contains("Tarih okunamadı", await desk.TextAsync(), StringComparison.Ordinal);
+            Assert.Equal((2, true), (desk.Asked.Count, export.Any(null)));
+        }
+
+        await desk.Screen.TypeAsync("Bitiş", "");
+        Assert.Equal((3, false), (desk.Asked.Count, export.Any(null)));
+        Assert.Equal(new SaleReportQuery(From: Today.AddDays(-89)), desk.Last<SaleReportQuery>());
+        Assert.DoesNotContain("Tarih okunamadı", await desk.TextAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Amount_columns_show_only_with_price_view()
+    {
+        var group = new SaleGroupRow("K:1", "6004", SaleGroupKind.Key, "Adet", 50, 4, [new(Bearing, "RLM-1", "6004", "SKF", true, 50)]);
+        foreach (var priced in new[] { true, false })
+        {
+            string[] rights = priced ? Seller : [InventoryPermissions.MovementsView];
+            await using var pairs = new ReportDesk("/musteri-urun-satislari", rights)
+            {
+                Answers = (_, _, _) => priced ? List(1, Row("Ayşe", "6004"))
+                    : Task.FromResult<object>(ApiResult<SaleList>.Success(new([Row("Ayşe", "6004") with { Amounts = null, UnpricedLines = null }], 1, new([new("Adet", 12)])))),
+            };
+            await pairs.OpenAsync<CustomerSalesPage>();
+            await using var groups = new ReportDesk("/esdeger-satislari", rights)
+            {
+                Answers = (_, _, _) => priced ? Groups(group with { Amounts = [], UnpricedLines = 4 })
+                    : Task.FromResult<object>(ApiResult<SaleGroupList>.Success(new([group], 1, new([new("Adet", 12)])))),
+            };
+            await groups.OpenAsync<SaleGroupsPage>();
+
+            foreach (var said in new[] { await pairs.TextAsync(), await groups.TextAsync() })
+            {
+                Assert.Equal(priced, said.Contains("Tutar", StringComparison.Ordinal));
+                Assert.Equal(priced, said.Contains("Fiyatsız satır", StringComparison.Ordinal));
+            }
+
+            Assert.Contains("Toplam: 12 Adet", await pairs.TextAsync(), StringComparison.Ordinal);
+
+            if (priced)
+            {
+                var text = await pairs.TextAsync();
+                Assert.Contains("1.500,00 TRY · 10,00 USD", text, StringComparison.Ordinal);
+                Assert.Contains("Toplam: 12 Adet · 3,5 Metre — Tutar: 2.500,50 TRY — Fiyatsız satır: 7", text, StringComparison.Ordinal);
+                Assert.Contains("50 Adet 4 — 4", await groups.TextAsync(), StringComparison.Ordinal); // sold, but nothing with a price
+            }
+        }
+    }
+
+    [Fact]
+    public async Task By_product_swaps_the_first_columns()
+    {
+        var (ayse, card) = (Guid.NewGuid(), Guid.NewGuid());
+        SaleRow[] rows = [Row("Ayşe Makina", "6004", party: ayse, product: card), Row("Ayşe Makina", "6205", party: ayse), Row("Berk Rulman", "6004", product: card, active: false)];
+        foreach (var byProduct in new[] { false, true })
+        {
+            SaleRow[] sorted = byProduct ? [rows[0], rows[2], rows[1]] : rows;
+            await using var desk = new ReportDesk(byProduct ? "/urun-musteri-satislari" : "/musteri-urun-satislari", Seller) { Answers = (_, _, _) => List(3, sorted) };
+            await (byProduct ? desk.OpenAsync<ProductSalesPage>() : desk.OpenAsync<CustomerSalesPage>());
+            Assert.Equal(byProduct ? ByProduct : ByCustomer, desk.Asked.Single().Name);
+            var text = await desk.TextAsync();
+            Assert.Contains(byProduct ? "Ürün × Müşteri Satışı" : "Müşteri × Ürün Satışı", text, StringComparison.Ordinal);
+            Assert.Contains(byProduct ? " Ürün Müşteri Miktar Satış sayısı Son satış " : " Müşteri Ürün Miktar Satış sayısı Son satış ", text, StringComparison.Ordinal);
+            Assert.Contains("10 Adet 2 01.02.2026", text, StringComparison.Ordinal); // half past one at night in Istanbul
+            Assert.Equal(2, text.Split("(pasif)").Length - 1);
+
+            // The name of the row above stands there once in the table; a phone's cards each say it.
+            var html = await desk.HtmlAsync();
+            Assert.Equal(1, html.Split("repeated-name").Length - 1);
+
+            // A row opens the movements behind it, by a click and by the link of its second name.
+            var behind = ReportTexts.MovementAddress(new MovementQuery(From: Today.AddDays(-89), To: Today, ProductId: card, PartyId: ayse));
+            Assert.Contains($"href=\"{behind}\"", html, StringComparison.Ordinal);
+            await desk.ClickRowAsync(rows[0]);
+            Assert.Equal(behind, desk.Address);
+        }
+    }
+
+    [Fact]
+    public async Task Group_row_lists_brands_and_links_to_customers()
+    {
+        SaleGroupMember[] members =
+            [new(Bearing, "RLM-1", "6004 2RS", "SKF", true, 30), new(Guid.NewGuid(), "RLM-2", "6004-2RSR", "FAG", false, 12)];
+        await using var desk = new ReportDesk($"/esdeger-satislari?lokasyon={ReportDesk.Store.Id}&baslangic=2026-01-01&bitis=2026-02-28", Seller)
+        {
+            Answers = (_, _, _) => Groups(
+                new("K:6004", "6004 · MUHUR-2", SaleGroupKind.Key, "Adet", 42, 4, members), new("G:gres", "Gres EP2", SaleGroupKind.Group, "Kg", 12, 1, members[..1]),
+                new("G:gres", "Gres EP2", SaleGroupKind.Group, "Adet", 5, 1, members[1..])),
+        };
+        await desk.OpenAsync<SaleGroupsPage>();
+        var (html, text) = (await desk.HtmlAsync(), await desk.TextAsync());
+        Assert.Contains("6004 · MUHUR-2 SKF 30 · FAG 12 (pasif) 42 Adet", text, StringComparison.Ordinal);
+        Assert.Contains("12 Kg", text, StringComparison.Ordinal);
+        Assert.Contains("5 Adet", text, StringComparison.Ordinal);
+
+        var customers = ReportTexts.SaleAddress(
+            ReportTexts.SalesByProductPath, new SaleReportQuery(ReportDesk.Store.Id, new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 28), ProductId: Bearing));
+        Assert.Contains($"href=\"{customers}\"", html, StringComparison.Ordinal);
+
+        // Ürün × Müşteri opens with them; a card this user cannot look up is a chip that drops the filter.
+        await using var opened = new ReportDesk(customers, Seller) { Answers = (_, _, _) => List(0) };
+        await opened.OpenAsync<ProductSalesPage>();
+        Assert.Equal(new SaleReportQuery(ReportDesk.Store.Id, new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 28), ProductId: Bearing), opened.Last<SaleReportQuery>());
+        await opened.Screen.RunAsync(() => opened.Screen.Parts<MudChip<string>>().Single().OnClose.InvokeAsync());
+        Assert.Null(opened.Last<SaleReportQuery>().ProductId);
+    }
+
+    [Fact]
+    public async Task Empty_and_error_states()
+    {
+        foreach (var fails in new[] { false, true })
+        {
+            await using var pairs = new ReportDesk("/musteri-urun-satislari", Seller) { Answers = (_, _, _) => fails ? Refused<SaleList>() : List(0) };
+            await pairs.OpenAsync<CustomerSalesPage>();
+            await using var groups = new ReportDesk("/esdeger-satislari", Seller) { Answers = (_, _, _) => fails ? Refused<SaleGroupList>() : Groups() };
+            await groups.OpenAsync<SaleGroupsPage>();
+            foreach (var text in new[] { await pairs.TextAsync(), await groups.TextAsync() })
+            {
+                // A list that could not be read is not an empty one.
+                Assert.Equal(!fails, text.Contains("Bu dönemde satış yok.", StringComparison.Ordinal));
+                Assert.Equal(fails, text.Contains("Bu lokasyonun stoğuna erişiminiz yok.", StringComparison.Ordinal));
+                Assert.DoesNotContain("Toplam:", text, StringComparison.Ordinal);
+            }
+        }
+
+        static Task<object> Refused<T>() => Task.FromResult<object>(ApiResult<T>.Failed(["Bu lokasyonun stoğuna erişiminiz yok."]));
+    }
+
+    [Fact]
+    public async Task More_button_appends_the_next_page()
+    {
+        var first = Row("Ayşe", "6004");
+        await using var desk = new ReportDesk("/musteri-urun-satislari", Seller);
+        desk.Answers = (_, _, skip) => skip == 0 ? List(3, first, Row("Berk", "6205")) : Task.FromResult<object>(ApiResult<SaleList>.Failed(["Bağlantı koptu."]));
+        await desk.OpenAsync<CustomerSalesPage>();
+        await desk.Screen.ClickAsync("Daha fazla göster (2 / 3)");
+
+        // Why it brought nothing is said, and the list stays.
+        var text = await desk.TextAsync();
+        Assert.Contains("Bağlantı koptu.", text, StringComparison.Ordinal);
+        Assert.Contains("6205", text, StringComparison.Ordinal);
+
+        // A sale made meanwhile moved a row to the next page: it is not shown twice.
+        desk.Answers = (_, _, _) => List(3, desk.Screen.Parts<MudTable<SaleRow>>().Single().Items!.Last() with { }, Row("Cem", "6306"));
+        await desk.Screen.ClickAsync("Daha fazla göster (2 / 3)");
+        Assert.Equal([0, 2, 2], desk.Asked.Select(a => a.Skip));
+        text = await desk.TextAsync();
+        Assert.DoesNotContain("Bağlantı koptu.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Daha fazla göster", text, StringComparison.Ordinal);
+        Assert.Equal(["6004", "6205", "6306"], desk.Screen.Parts<MudTable<SaleRow>>().Single().Items!.Select(r => r.Designation));
+    }
+
+    /// <summary>An answer overtaken by another filter is dropped, the first page's and a further one's.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_late_answer_does_not_replace_a_newer_list(bool more)
+    {
+        var late = new TaskCompletionSource<object>();
+        await using var desk = new ReportDesk("/musteri-urun-satislari", Seller) { Answers = (_, _, _) => List(2, Row("Ayşe", "6004")) };
+        await desk.OpenAsync<CustomerSalesPage>();
+        desk.Answers = (_, _, _) => late.Task;
+        var older = more ? desk.Screen.ClickAsync("Daha fazla göster (1 / 2)") : desk.PickBranchAsync(ReportDesk.Store);
+        await desk.UntilAsync(() => desk.Asked.Count == 2);
+        desk.Answers = (_, _, _) => List(1, Row("Berk", "6205"));
+        await desk.PickBranchAsync(ReportDesk.Depot);
+        late.SetResult(ApiResult<SaleList>.Success(new([Row("Cem", "6306")], 2, new([]))));
+        await older;
+        Assert.Equal(["6205"], desk.Screen.Parts<MudTable<SaleRow>>().Single().Items!.Select(r => r.Designation));
+        Assert.Contains("1 satır", await desk.TextAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The menu opens the page anew over a filtered list, and the browser's back brings that list again.</summary>
+    [Fact]
+    public async Task The_menu_and_the_way_back_are_followed()
+    {
+        await using var desk = new ReportDesk("/esdeger-satislari", Seller) { Answers = (_, _, _) => Groups() };
+        await desk.OpenAsync<SaleGroupsPage>();
+        await desk.Screen.KeyAsync("İç kod ya da tam kod içinde", "60 04");
+        await desk.UntilAsync(() => desk.Asked.Count == 2);
+        Assert.Equal("60 04", desk.Last<SaleReportQuery>().Text);
+        var filtered = desk.Address;
+
+        await desk.GoAsync("/esdeger-satislari");
+        Assert.Equal(new SaleReportQuery(From: Today.AddDays(-89), To: Today), desk.Last<SaleReportQuery>());
+        await desk.GoAsync(filtered);
+        Assert.Equal((4, "60 04"), (desk.Asked.Count, desk.Last<SaleReportQuery>().Text));
+    }
+
+    [Fact]
+    public async Task Locations_that_could_not_be_read_are_said()
+    {
+        await using var desk = new ReportDesk("/musteri-urun-satislari", Seller) { Answers = (_, _, _) => List(0), BranchFailure = "Sunucuya ulaşılamadı." };
+        await desk.OpenAsync<CustomerSalesPage>();
+        Assert.Contains("Lokasyonlar okunamadı, seçilemiyor: Sunucuya ulaşılamadı.", await desk.TextAsync(), StringComparison.Ordinal);
+    }
+}

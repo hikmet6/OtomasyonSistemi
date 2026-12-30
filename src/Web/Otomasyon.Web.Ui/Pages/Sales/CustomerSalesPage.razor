@@ -1,0 +1,4 @@
+@page "/musteri-urun-satislari"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.MovementsView)]
+
+<SalePairs ByProduct="false" />

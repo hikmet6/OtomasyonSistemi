@@ -1,0 +1,17 @@
+@* Why a report shows no list, or no locations to choose from (T2-11). *@
+@if (BranchError is not null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-2">Lokasyonlar okunamadı, seçilemiyor: @BranchError</MudAlert>
+}
+@if (Error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@Error</MudAlert>
+}
+
+@code {
+    [Parameter]
+    public string? BranchError { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+}

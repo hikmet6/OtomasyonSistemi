@@ -1,0 +1,26 @@
+@* "Daha fazla göster" under a report (T2-11); why it brought nothing stands beside it, where it was pressed. *@
+@if (Error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mt-2">@Error</MudAlert>
+}
+@if (Shown < Total)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="Loading" OnClick="OnMore">Daha fazla göster (@Shown / @Total)</MudButton>
+}
+
+@code {
+    [Parameter]
+    public int Shown { get; set; }
+
+    [Parameter]
+    public int Total { get; set; }
+
+    [Parameter]
+    public bool Loading { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public EventCallback OnMore { get; set; }
+}
