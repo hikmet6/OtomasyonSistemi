@@ -14,7 +14,7 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
 
     /// <summary>Every view the module creates, for the drift guard and the migrations.</summary>
     public static readonly IReadOnlyList<string> Views = ["Documents", "Movements", "MovementLines", "StockBalances", "CategoryTree", "PendingReceipts", "Allocations",
-        "SaleLines", "Reservations", "Conditions"];
+        "SaleLines", "Reservations", "Conditions", "Cards", "Categories"];
 
     public DbSet<MovementRecord> Movements => Set<MovementRecord>();
 
@@ -35,6 +35,10 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
     public DbSet<ReservationRecord> Reservations => Set<ReservationRecord>();
 
     public DbSet<ConditionRecord> Conditions => Set<ConditionRecord>();
+
+    public DbSet<CardRecord> Cards => Set<CardRecord>();
+
+    public DbSet<CategoryRecord> Categories => Set<CategoryRecord>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess) =>
         throw new InvalidOperationException("The reporting views are read-only.");
@@ -115,6 +119,10 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
         });
 
         builder.Entity<ConditionRecord>(condition => condition.HasNoKey().ToView("Conditions", Schema));
+
+        builder.Entity<CardRecord>(card => card.HasNoKey().ToView("Cards", Schema));
+
+        builder.Entity<CategoryRecord>(category => category.HasNoKey().ToView("Categories", Schema));
     }
 
     private static void Quantity<T>(PropertyBuilder<T> property) => property.HasPrecision(18, 3);

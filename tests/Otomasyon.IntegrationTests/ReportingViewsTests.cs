@@ -146,6 +146,8 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
         await db.SaleLines.Take(1).ToListAsync(Ct);
         await db.Reservations.Take(1).ToListAsync(Ct);
         await db.Conditions.Take(1).ToListAsync(Ct);
+        await db.Cards.Take(1).ToListAsync(Ct);
+        await db.Categories.Take(1).ToListAsync(Ct);
     }
 
     [Fact]
@@ -164,6 +166,24 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
         await migrator.MigrateAsync(cancellationToken: Ct);
 
         Assert.Equal((3, 0, 3), (up, down, await Count()));
+    }
+
+    [Fact]
+    public async Task The_purchase_suggestion_views_go_with_their_migration_and_come_back()
+    {
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        Task<int> Count() => ReportingModuleTests.ScalarAsync(factory,
+            "SELECT COUNT(*) FROM sys.views WHERE SCHEMA_NAME(schema_id) = 'reporting' AND name IN ('Cards', 'Categories')");
+
+        var up = await Count();
+        await migrator.MigrateAsync(db.Database.GetMigrations().Single(m => m.EndsWith("_ReadDerivedPrices", StringComparison.Ordinal)), Ct);
+        var down = await Count();
+        await migrator.MigrateAsync(cancellationToken: Ct);
+
+        Assert.Equal((2, 0, 2), (up, down, await Count()));
     }
 
     [Fact]

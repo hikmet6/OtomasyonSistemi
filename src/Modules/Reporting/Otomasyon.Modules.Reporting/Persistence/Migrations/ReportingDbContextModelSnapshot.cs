@@ -40,6 +40,81 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                     b.ToView("Allocations", "reporting");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.CardRecord", b =>
+                {
+                    b.Property<bool>("AllowsFraction")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("BaseUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BaseUnitName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("BrandName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Designation")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("EquivalenceGroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EquivalenceKey")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("EquivalenceRootCategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EquivalenceRootCategoryName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("InternalCode")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("NormalizedDesignation")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("ParseStatus")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("Cards", "reporting");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.CategoryRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("TargetMonths")
+                        .HasColumnType("int");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("Categories", "reporting");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.CategoryTreeRecord", b =>
                 {
                     b.Property<Guid>("DescendantId")

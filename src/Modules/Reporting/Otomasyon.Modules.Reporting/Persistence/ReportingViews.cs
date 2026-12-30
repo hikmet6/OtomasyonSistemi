@@ -365,3 +365,52 @@ internal sealed class CategoryTreeRecord
 
     public Guid DescendantId { get; set; }
 }
+
+/// <summary>
+/// <c>reporting.Cards</c> (T2-12): every stock card, sold or not, with what puts it in a bucket of equivalents and the names
+/// it is shown by.
+/// </summary>
+internal sealed class CardRecord
+{
+    public Guid ProductId { get; set; }
+
+    public string InternalCode { get; set; } = string.Empty;
+
+    public string Designation { get; set; } = string.Empty;
+
+    public string NormalizedDesignation { get; set; } = string.Empty;
+
+    public bool IsActive { get; set; }
+
+    public string? BrandName { get; set; }
+
+    public Guid CategoryId { get; set; }
+
+    public Guid BaseUnitId { get; set; }
+
+    public string? BaseUnitName { get; set; }
+
+    public bool AllowsFraction { get; set; }
+
+    public ParseStatus ParseStatus { get; set; }
+
+    public string? EquivalenceKey { get; set; }
+
+    public Guid? EquivalenceRootCategoryId { get; set; }
+
+    public string? EquivalenceRootCategoryName { get; set; }
+
+    public Guid? EquivalenceGroupId { get; set; }
+}
+
+/// <summary><c>reporting.Categories</c> (T2-12): the category tree with each category's own target months, null when it takes them from above.</summary>
+internal sealed class CategoryRecord
+{
+    public Guid Id { get; set; }
+
+    public Guid? ParentId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public int? TargetMonths { get; set; }
+}
