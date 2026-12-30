@@ -31,4 +31,4 @@ Issue 17: bir cihazdaki işlem, aynı veriyi gösteren öteki cihazlarda sayfa y
 - **Canlıda** Caddy WebSocket yükseltmesi, `Host` başlığı, tamponlama ve zaman aşımı ayarları gerekir; WebSocket ara katmanı varsayılan olarak `Origin` denetlemez (koruma çerezlerin `SameSite=Strict`'idir; alan adı belli olunca `AllowedOrigins`). Ayrıntı issue 18'dedir.
 - İkinci bir uygulama örneği gelirse backplane (Redis) ve yapışkan oturum gerekir; bu bir yeniden tasarımdır.
 - **Raflanacak stoktan sayılır (T2-02).** Bekleyen İşler artık `Stock` sinyalini de dinler: her stok sinyali bütün kaynakları yeniden okur (en çok 2 sn'de bir). Yalnız "Raflanacak" kaynağını tazelemek, ortak okumayla ayrı sıralama istediği için yapılmadı; kabul edildi.
-- **`/raflama`'da 50'den fazla satır.** "Daha fazla" sonrası, lokasyondaki her stok hareketi (liste değişmese de) "Liste değişti · Yenile" şeridini çıkarır; kabul edildi.
+- **`/raflama`'da 50'den fazla satır.** "Daha fazla" sonrası lokasyondaki her sinyalde görünen satırlar (200'erlik okumalarla) yeniden okunup karşılaştırılır; "Liste değişti · Yenile" şeridi yalnız bir satır ya da toplam değiştiyse çıkar.

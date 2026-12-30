@@ -129,6 +129,9 @@
 @code {
     private const int PageSize = 50;
 
+    // The most rows the API gives at once.
+    private const int MaxRead = 200;
+
     private List<BinBranchSummary> branches = [];
     private Guid? branchId;
     private ProductStockForm? product;
@@ -150,7 +153,7 @@
 
     private void Open(Guid id) => Navigation.NavigateTo($"/raflama/{id}");
 
-    private PutawayListQuery Query(int skip) => new(state, branchId, product?.ProductId, code, skip, PageSize);
+    private PutawayListQuery Query(int skip, int take = PageSize) => new(state, branchId, product?.ProductId, code, skip, take);
 
     private string? ExportQuery() =>
         ExcelQuery.Of(("state", state.ToString().ToLowerInvariant()), ("branchId", branchId), ("productId", product?.ProductId), ("q", code));
@@ -235,8 +238,8 @@
 
     /// <summary>
     /// The live read (ADR 0014): the first page is read again under the same filters and replaces the list when it is in (a
-    /// failed read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile. A load or "Daha
-    /// fazla" in flight is never dropped: the read waits for it.
+    /// failed read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile if a row of it changed.
+    /// A load or "Daha fazla" in flight is never dropped: the read waits for it.
     /// </summary>
     private async Task ReloadSilentlyAsync()
     {
@@ -245,8 +248,7 @@
             case LiveReloadStep.Later:
                 return;
             case LiveReloadStep.ShowBar:
-                listChanged = true;
-                StateHasChanged();
+                await LookForChangesAsync();
                 return;
         }
 
@@ -260,6 +262,52 @@
 
         StateHasChanged();
         ReadAgainIfAsked();
+    }
+
+    /// <summary>
+    /// Any movement of stock at the location comes here, and most of them touch no list: the rows shown are read again and only
+    /// compared, so that the bar is there when one of them, or how many there are, changed. The count over the lists is kept new.
+    /// </summary>
+    private async Task LookForChangesAsync()
+    {
+        if (listChanged)
+        {
+            return;
+        }
+
+        var (mine, shown) = (generation, Shown);
+        var summaryCall = Putaway.GetSummaryAsync(branchId);
+        var changed = detailed
+            ? await ChangedAsync(lines, async query => (await Putaway.ListLinesAsync(query)).Value is { } page ? (page.Total, page.Items) : null)
+            : await ChangedAsync(items, async query => (await Putaway.ListAsync(query)).Value is { } page ? (page.Total, page.Items) : null);
+        var waiting = (await summaryCall).Value;
+        if (reload.Applies(mine == generation, loading, shown, Shown))
+        {
+            (listChanged, summary) = (changed, waiting ?? summary);
+        }
+
+        StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    /// <summary>Whether these rows stand otherwise now; a failed read says no, and the next signal asks again.</summary>
+    private async Task<bool> ChangedAsync<T>(IEnumerable<T> rows, Func<PutawayListQuery, Task<(int Total, IReadOnlyList<T> Items)?>> read)
+    {
+        var (count, before) = (total, rows.ToList());
+        for (var skip = 0; skip < before.Count; skip += MaxRead)
+        {
+            if (await read(Query(skip, Math.Min(MaxRead, before.Count - skip))) is not { } now)
+            {
+                return false;
+            }
+
+            if (now.Total != count || !now.Items.SequenceEqual(before.Skip(skip).Take(MaxRead)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
