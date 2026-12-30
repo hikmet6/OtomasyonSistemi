@@ -57,7 +57,16 @@
             }
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Eşdeğer grup"><div class="cell-value"><b>@context.Label</b></div></MudTd>
+            <MudTd DataLabel="Eşdeğer grup">
+                <div class="cell-value">
+                    <b>@context.Label</b>
+                    @* The same key under two root categories is two rows of one name. *@
+                    @if (context.RootCategoryName is { } root)
+                    {
+                        <div class="mud-text-secondary">@root</div>
+                    }
+                </div>
+            </MudTd>
             <MudTd DataLabel="Markalar">
                 <div class="cell-value">
                     @for (var i = 0; i < context.Members.Count; i++)

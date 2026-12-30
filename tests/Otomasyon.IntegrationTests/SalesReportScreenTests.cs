@@ -306,6 +306,24 @@ public sealed class SalesReportScreenTests
         Assert.Null(opened.Last<SaleReportQuery>().ProductId);
     }
 
+    /// <summary>The same key under two root categories: each row says which one is its own.</summary>
+    [Fact]
+    public async Task Groups_of_one_name_are_told_apart_by_their_root_category()
+    {
+        SaleGroupRow Group(string key, SaleGroupKind kind, string? root) =>
+            new(key, "6004 · MUHUR-2", kind, "Adet", 5, 1, [new(Guid.NewGuid(), "RLM-1", "6004 2RS", "SKF", true, 5)]) { RootCategoryName = root };
+        await using var desk = new ReportDesk("/esdeger-satislari", Seller)
+        {
+            Answers = (_, _, _) => Groups(Group("K:1", SaleGroupKind.Key, "Rulman"), Group("K:2", SaleGroupKind.Key, "Kayış"), Group("G:1", SaleGroupKind.Group, null)),
+        };
+        await desk.OpenAsync<SaleGroupsPage>();
+        var text = await desk.TextAsync();
+        Assert.Contains("6004 · MUHUR-2 Rulman SKF 5", text, StringComparison.Ordinal);
+        Assert.Contains("6004 · MUHUR-2 Kayış SKF 5", text, StringComparison.Ordinal);
+        Assert.Contains("6004 · MUHUR-2 SKF 5", text, StringComparison.Ordinal);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(await desk.HtmlAsync(), "<div class=\"mud-text-secondary\">(Rulman|Kayış)</div>"));
+    }
+
     /// <summary>
     /// The boxes are switched off until the page knows its filters: used before that, they would write an address of their own, and the
     /// 90 days and the remembered location would be lost. A choice that comes in all the same (typed before a menu click) is left out.
