@@ -121,7 +121,7 @@ public static class ReportTexts
     public static string ByBranch(IEnumerable<IdleStockBranch> shares) => string.Join(" · ", shares.Select(s => $"{s.BranchCode} {MovementTexts.Number(s.Quantity)}"));
 
     /// <summary>
-    /// A card's part in an Eşdeğer Grup Satışı row: "SKF 30". Two cards of one brand are told apart by their full codes, and a card
+    /// A card's part in an Eşdeğer Grup Satışı row: "SKF: 30". Two cards of one brand are told apart by their full codes, and a card
     /// without a brand has only that.
     /// </summary>
     public static string Member(SaleGroupMember member, IReadOnlyList<SaleGroupMember> members)
@@ -129,7 +129,7 @@ public static class ReportTexts
         var name = member.BrandName is not { } brand ? member.Designation
             : members.Count(m => m.BrandName == brand) > 1 ? $"{brand} {member.Designation}"
             : brand;
-        return $"{name} {MovementTexts.Number(member.Quantity)}{Passive(member.IsActive)}";
+        return $"{name}: {MovementTexts.Number(member.Quantity)}{Passive(member.IsActive)}";
     }
 
     /// <summary>

@@ -197,7 +197,7 @@ public sealed class MovementTextsTests
 
         SaleGroupMember Member(string designation, string? brand, bool active = true) => new(Guid.NewGuid(), "RLM-1", designation, brand, active, 30);
         SaleGroupMember[] members = [Member("6004 2RS", "SKF"), Member("6004-2RSR", "FAG", active: false), Member("6004 2RSH", "SKF"), Member("6004 DDU", null)];
-        Assert.Equal(["SKF 6004 2RS 30", "FAG 30 (pasif)", "SKF 6004 2RSH 30", "6004 DDU 30"], members.Select(m => ReportTexts.Member(m, members)));
+        Assert.Equal(["SKF 6004 2RS: 30", "FAG: 30 (pasif)", "SKF 6004 2RSH: 30", "6004 DDU: 30"], members.Select(m => ReportTexts.Member(m, members)));
     }
 
     [Fact]

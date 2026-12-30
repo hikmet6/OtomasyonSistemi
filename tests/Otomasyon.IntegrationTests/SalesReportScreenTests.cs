@@ -294,7 +294,7 @@ public sealed class SalesReportScreenTests
         };
         await desk.OpenAsync<SaleGroupsPage>();
         var (html, text) = (await desk.HtmlAsync(), await desk.TextAsync());
-        Assert.Contains("6004 · MUHUR-2 SKF 30 · FAG 12 (pasif) 42 Adet", text, StringComparison.Ordinal);
+        Assert.Contains("6004 · MUHUR-2 SKF: 30 · FAG: 12 (pasif) 42 Adet", text, StringComparison.Ordinal);
         Assert.Contains("12 Kg", text, StringComparison.Ordinal);
         Assert.Contains("5 Adet", text, StringComparison.Ordinal);
 
@@ -328,9 +328,9 @@ public sealed class SalesReportScreenTests
         };
         await desk.OpenAsync<SaleGroupsPage>();
         var text = await desk.TextAsync();
-        Assert.Contains("6004 · MUHUR-2 Rulman SKF 5", text, StringComparison.Ordinal);
-        Assert.Contains("6004 · MUHUR-2 Kayış SKF 5", text, StringComparison.Ordinal);
-        Assert.Contains("6004 · MUHUR-2 SKF 5", text, StringComparison.Ordinal);
+        Assert.Contains("6004 · MUHUR-2 Rulman SKF: 5", text, StringComparison.Ordinal);
+        Assert.Contains("6004 · MUHUR-2 Kayış SKF: 5", text, StringComparison.Ordinal);
+        Assert.Contains("6004 · MUHUR-2 SKF: 5", text, StringComparison.Ordinal);
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(await desk.HtmlAsync(), "<div class=\"mud-text-secondary\">(Rulman|Kayış)</div>"));
     }
 
