@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -41,11 +43,26 @@ public sealed class BatchFingerprintTests
     }
 
     [Fact]
-    public void The_cost_is_compared_rounded_to_four_decimals()
+    public void The_cost_is_compared_with_every_decimal_it_is_kept_with()
     {
-        Assert.Equal(Of(cost: 12.5m), Of(cost: 12.50000m));
-        Assert.Equal(Of(cost: 12.50001m), Of(cost: 12.5m));
+        Assert.Equal(Of(cost: 12.5m), Of(cost: 12.50000000m));
         Assert.NotEqual(Of(cost: 12.5001m), Of(cost: 12.5m));
+        Assert.NotEqual(Of(cost: 0.00125m), Of(cost: 0.00126m)); // 1,25 and 1,26 a metre of a card in millimetres
+        Assert.NotEqual(Of(cost: 8.33333333m), Of(cost: 8.3333m));
+        Assert.Equal(Of(cost: 8.333333331m), Of(cost: 8.33333333m)); // no column keeps a ninth
+    }
+
+    /// <summary>Batches written before costs had eight decimals must still be found: the text behind their fingerprint may not change.</summary>
+    [Theory]
+    [InlineData("0", "0.0000")]
+    [InlineData("12.5", "12.5000")]
+    [InlineData("8.3333", "8.3333")]
+    [InlineData("1250", "1250.0000")]
+    public void A_cost_of_four_decimals_keeps_the_fingerprint_it_had(string cost, string text)
+    {
+        var before = SHA256.HashData(Encoding.UTF8.GetBytes($"{Product:N}|2026-12-07||{Supplier:N}|{(int)DocumentRef.None.Kind}:{DocumentRef.None.Id:N}|{text}|TRY|-"));
+
+        Assert.Equal(before, Of(cost: decimal.Parse(cost, CultureInfo.InvariantCulture)));
     }
 
     [Fact]

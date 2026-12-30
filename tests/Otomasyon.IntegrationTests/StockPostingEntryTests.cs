@@ -328,4 +328,26 @@ public sealed class StockPostingEntryTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(8.33333333m, (await world.BatchAsync(thirds.Lines[0].BatchId)).UnitCost);
         Assert.Equal(29m, Assert.Single(await world.QuantsAsync(product.Id), q => q.BatchId == batch.Id).Quantity);
     }
+
+    /// <summary>A card in millimetres bought by the metre: a kuruş a metre is a hundredth of a kuruş a millimetre, and still another cost.</summary>
+    [Fact]
+    public async Task Goods_bought_at_prices_a_kurus_apart_per_metre_keep_their_own_cost()
+    {
+        var world = await WorldAsync();
+        var metre = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Metre"));
+        var product = await world.BearingAsync(units: [new ProductUnit(metre.Id, 1000)]);
+        var target = new StockTarget(world.Bin("A-01").Id);
+        var date = new DateOnly(2026, 9, 3);
+
+        var costs = new List<decimal?>();
+        foreach (var price in new[] { 1.25m, 1.26m, 1.34m, 1.25m })
+        {
+            var bought = await world.PostedAsync(new PostingRequest(MovementKind.Receipt,
+                [new PostingLine(product.Id, 100, metre.Id, To: target, Batch: world.Bought(date), Price: new LinePrice(price))]));
+            costs.Add((await world.BatchAsync(bought.Lines[0].BatchId)).UnitCost);
+        }
+
+        Assert.Equal([0.00125m, 0.00126m, 0.00134m, 0.00125m], costs);
+        Assert.Equal([100_000m, 100_000m, 200_000m], (await world.QuantsAsync(product.Id)).Select(q => q.Quantity).Order()); // the last joins the first
+    }
 }
