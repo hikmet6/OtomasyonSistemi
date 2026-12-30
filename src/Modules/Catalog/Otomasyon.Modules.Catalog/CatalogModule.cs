@@ -106,6 +106,7 @@ public static class CatalogModule
         services.AddScoped<IImportTemplate, Excel.BaseCodeAliasImportTemplate>();
         services.AddScoped<IImportTemplate, Excel.EquivalenceOverrideImportTemplate>();
         services.AddScoped<IImportTemplate, Excel.EquivalenceGroupImportTemplate>();
+        services.AddScoped<SnapshotReads<CatalogDbContext>>();
         services.AddScoped<IExportSource, Excel.ProductExportSource>();
         services.AddScoped<IExportSource, Excel.MinMaxExportSource>();
         services.AddScoped<IExportSource, Excel.BaseCodeExportSource>();

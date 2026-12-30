@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Modules.Parties.Persistence;
 
@@ -10,8 +11,9 @@ namespace Otomasyon.Modules.Parties;
 /// <c>q</c> and <c>role</c>) with the template's columns. Without the details or the manage permission (the screen's
 /// KVKK rule, <see cref="PartyImportTemplate.SeesPersonalAsync"/>) the KVKK columns are not in the file at all, and a
 /// search does not match on them. A bad <c>role</c> or a too-short <c>q</c> is refused with 400, as on the screen.
+/// All the pages are read in one SNAPSHOT transaction (ADR 0013).
 /// </summary>
-internal sealed class PartyExportSource(PartiesDbContext db) : IExportSource
+internal sealed class PartyExportSource(PartiesDbContext db, SnapshotReads<PartiesDbContext> snapshot) : IExportSource
 {
     private static readonly HashSet<string> Personal =
     [
@@ -35,7 +37,10 @@ internal sealed class PartyExportSource(PartiesDbContext db) : IExportSource
             .Select(c => new ExportColumn(c, !personal && Personal.Contains(c.Header) ? PartiesPermissions.PartiesDetails : null))];
     }
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, () => RowsAsync(context, skip, take, cancellationToken), cancellationToken);
+
+    private async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
         var details = await PartyImportTemplate.SeesPersonalAsync(context.Permissions, cancellationToken);
         var (query, field, message) = PartyEndpoints.Query(context.Text("q"), context.Text("role"), details, db);

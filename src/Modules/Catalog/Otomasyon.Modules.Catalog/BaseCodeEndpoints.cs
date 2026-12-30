@@ -90,7 +90,8 @@ internal static class BaseCodeEndpoints
             return (null, ("attributeId", "Değer aralığı için özellik seçin."));
         }
 
-        return (query.OrderBy(b => b.Code), null);
+        // A code is unique in its category only; the id keeps equal codes in one order from page to page.
+        return (query.OrderBy(b => b.Code).ThenBy(b => b.Id), null);
     }
 
     private static async Task<IResult> GetAsync(Guid id, CatalogDbContext db, CancellationToken cancellationToken)

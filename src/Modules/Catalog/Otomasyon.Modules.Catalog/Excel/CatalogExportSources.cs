@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
@@ -14,7 +15,8 @@ namespace Otomasyon.Modules.Catalog.Excel;
 /// <summary>
 /// "Excel'e aktar" for the catalog lists (issue 13). Each source reads with its list screen's own query (the endpoints'
 /// <c>QueryAsync</c> / <c>*RowsAsync</c>, the same filters as the screen's query string) and writes the columns of the
-/// list's import template, so an exported file imports back as "Aynı".
+/// list's import template, so an exported file imports back as "Aynı". The sources that are read page by page read all their
+/// pages in one SNAPSHOT transaction (ADR 0013): a card written meanwhile moves no row to another page.
 /// </summary>
 internal static class CatalogExport
 {
@@ -25,7 +27,8 @@ internal static class CatalogExport
     public static T Value<T>(IResult result) => (T)((IValueHttpResult)result).Value!;
 }
 
-internal sealed class ProductExportSource(CatalogDbContext db, BeltSearch beltSearch, IPartyDirectory parties) : IExportSource
+internal sealed class ProductExportSource(
+    CatalogDbContext db, BeltSearch beltSearch, IPartyDirectory parties, SnapshotReads<CatalogDbContext> snapshot) : IExportSource
 {
     // Read once per export, not once per page (a source lives for one request; fix round, platform N6).
     private CatalogNames? loadedNames;
@@ -42,7 +45,10 @@ internal sealed class ProductExportSource(CatalogDbContext db, BeltSearch beltSe
         Task.FromResult<IReadOnlyList<ExportColumn>>([.. ProductImportTemplate.AllColumns.Select(c =>
             new ExportColumn(c, c.Header is ProductImportTemplate.PriceColumn or ProductImportTemplate.CurrencyColumn ? CatalogPermissions.PriceView : null))]);
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, () => RowsAsync(context, skip, take, cancellationToken), cancellationToken);
+
+    private async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
         var query = await ProductEndpoints.QueryAsync(
             context.Text("q"), context.Id("categoryId"), context.Id("brandId"), context.Id("baseCodeId"), context.Enum<ParseStatus>("parseStatus"),
@@ -77,7 +83,8 @@ internal sealed class ProductExportSource(CatalogDbContext db, BeltSearch beltSe
 }
 
 /// <summary>Min/maks: one row per card and location level, for the cards the card list's filters find.</summary>
-internal sealed class MinMaxExportSource(CatalogDbContext db, BeltSearch beltSearch, IBranchDirectory branches) : IExportSource
+internal sealed class MinMaxExportSource(
+    CatalogDbContext db, BeltSearch beltSearch, IBranchDirectory branches, SnapshotReads<CatalogDbContext> snapshot) : IExportSource
 {
     // Read once per export, not once per page (a source lives for one request; fix round, platform N6).
     private CatalogNames? loadedNames;
@@ -95,7 +102,10 @@ internal sealed class MinMaxExportSource(CatalogDbContext db, BeltSearch beltSea
     public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ExportColumn>>([.. new MinMaxImportTemplate(db, null!, branches).Columns.Select(c => new ExportColumn(c))]);
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, () => RowsAsync(context, skip, take, cancellationToken), cancellationToken);
+
+    private async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
         var query = await ProductEndpoints.QueryAsync(
             context.Text("q"), context.Id("categoryId"), context.Id("brandId"), context.Id("baseCodeId"), context.Enum<ParseStatus>("parseStatus"),
@@ -117,7 +127,8 @@ internal sealed class MinMaxExportSource(CatalogDbContext db, BeltSearch beltSea
 }
 
 /// <summary>Ana kodlar: with a category (<c>categoryId</c>) the attribute columns of that category's template follow.</summary>
-internal sealed class BaseCodeExportSource(CatalogDbContext db, BeltSearch beltSearch) : IExportSource
+internal sealed class BaseCodeExportSource(
+    CatalogDbContext db, BeltSearch beltSearch, SnapshotReads<CatalogDbContext> snapshot) : IExportSource
 {
     // Read once per export, not once per page (a source lives for one request; fix round, platform N6).
     private CatalogNames? loadedNames;
@@ -133,7 +144,10 @@ internal sealed class BaseCodeExportSource(CatalogDbContext db, BeltSearch beltS
     public async Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
         [.. (await AttributesAsync(context, cancellationToken)).Columns.Select(c => new ExportColumn(c))];
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, () => RowsAsync(context, skip, take, cancellationToken), cancellationToken);
+
+    private async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
         var (query, problem) = await BaseCodeEndpoints.QueryAsync(
             context.Text("q"), context.Id("categoryId"), context.Id("attributeId"), context.Number("min"), context.Number("max"), db, beltSearch, cancellationToken);

@@ -28,6 +28,7 @@ public static class PartiesModule
         services.AddScoped<PartyWriter>();
         services.AddScoped<RetailParty>();
         services.AddScoped<IImportTemplate, PartyImportTemplate>();
+        services.AddScoped<SnapshotReads<PartiesDbContext>>();
         services.AddScoped<IExportSource, PartyExportSource>();
 
         services.AddSingleton(new PermissionDefinition(

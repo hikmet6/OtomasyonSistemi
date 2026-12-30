@@ -94,7 +94,8 @@ internal sealed class InventoryExportSnapshot(SnapshotReads<InventoryDbContext> 
 /// template's columns. Without a <c>kind</c> filter only shelves are written: the areas (GELENLER, …) are opened by the
 /// system and the template refuses them, so an exported file imports back unchanged.
 /// </summary>
-internal sealed class BinExportSource(InventoryDbContext db, IBranchDirectory branches, BinAccess access) : IExportSource
+internal sealed class BinExportSource(
+    InventoryDbContext db, IBranchDirectory branches, BinAccess access, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "raflar";
 
@@ -112,7 +113,10 @@ internal sealed class BinExportSource(InventoryDbContext db, IBranchDirectory br
             new ExcelColumn(BinImportTemplate.NoteColumn),
         ]);
 
-    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
+        snapshot.PageAsync(take, () => RowsAsync(context, skip, take, cancellationToken), cancellationToken);
+
+    private async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
         var all = await branches.ListAsync(cancellationToken);
         var wanted = context.Id("branchId");
