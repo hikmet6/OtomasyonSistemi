@@ -8,8 +8,8 @@ public static class SalePriceScreen
 {
     /// <summary>
     /// The price the correction window opens with and the unit it is for: the unit the sale was entered in, so a price agreed
-    /// per box is corrected per box. The price is kept per base unit, rounded to four decimals; what that rounding costs in a
-    /// box (999,9996) is not shown.
+    /// per box is corrected per box. The price is kept per base unit, rounded; what that rounding costs in a box (999,9996 in
+    /// a price of before it had eight decimals) is not shown.
     /// </summary>
     public static (decimal? UnitPrice, Guid? UnitId) Start(SalePriceDetail sale)
     {
@@ -40,12 +40,18 @@ public static class SalePriceScreen
             || currency != sale.Currency
             || (currency != OperationTexts.DefaultCurrency && rate != sale.Rate));
 
-    /// <summary>A price per base unit as one per <paramref name="factor"/> of them, without what its rounding to four decimals adds.</summary>
+    /// <summary>
+    /// A price per base unit as one per <paramref name="factor"/> of them, without what its rounding adds: a base price was
+    /// rounded to eight decimals, one with no more than four perhaps to four (before it had eight). Per a part of the base
+    /// unit every decimal counts, as the server reads it.
+    /// </summary>
     public static decimal PerUnit(decimal basePrice, decimal factor)
     {
         var exact = basePrice * factor;
         var whole = Math.Round(exact, 2, MidpointRounding.AwayFromZero);
-        return OperationTexts.Plain(Math.Abs(exact - whole) <= factor * 0.00005m ? whole : Math.Round(exact, 4, MidpointRounding.AwayFromZero));
+        var rounding = decimal.Round(basePrice, 4) == basePrice ? 0.00005m : 0.000000005m;
+        return OperationTexts.Plain(factor > 1m && Math.Abs(exact - whole) <= factor * rounding ? whole
+            : Math.Round(exact, factor > 1m ? 4 : 8, MidpointRounding.AwayFromZero));
     }
 
     /// <summary>"125,00 TL"; "—" without a price.</summary>

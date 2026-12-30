@@ -37,8 +37,11 @@ public static partial class OperationTexts
     /// <summary>A rate a box is prefilled with, without its trailing zeros (48.500000 → 48,5).</summary>
     public static decimal? Plain(decimal? value) => value is { } known ? Plain(known) : null;
 
-    /// <summary>A price with at least two decimals (125,00) and all four it can have (0,0125).</summary>
-    public static string Price(decimal price) => price.ToString("#,##0.00##", Turkish);
+    /// <summary>
+    /// A price with at least two decimals (125,00) and all it can have: four when it was typed (0,0125), eight when it was worked
+    /// out per base unit from another unit's (8,33333333), so that times the quantity it is the money agreed.
+    /// </summary>
+    public static string Price(decimal price) => price.ToString("#,##0.00######", Turkish);
 
     /// <summary>The purchase price box names the unit the price is for: "Alış fiyatı (1 Koli)" (T2-01, K11).</summary>
     public static string PurchasePriceLabel(string unitName) => string.IsNullOrWhiteSpace(unitName) ? "Alış fiyatı" : $"Alış fiyatı (1 {unitName})";

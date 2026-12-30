@@ -133,7 +133,7 @@
         loadError = result.Succeeded ? null : result.ErrorText;
         if (!keepTyped && detail is { } shown)
         {
-            unitCost = shown.UnitCost;
+            unitCost = OperationTexts.Plain(shown.UnitCost);
             currency = shown.Currency ?? "TRY";
             rate = OperationTexts.Plain(shown.Rate);
         }

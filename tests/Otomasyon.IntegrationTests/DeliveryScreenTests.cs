@@ -1,9 +1,11 @@
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Reports;
 using Otomasyon.Web.Ui.Pages.Deliveries;
 using Otomasyon.Web.Ui.Pages.Movements;
 using Otomasyon.Web.Ui.Pages.Orders;
@@ -136,6 +138,30 @@ public sealed class DeliveryScreenTests
         Assert.Equal((1000m, box.UnitId), SalePriceScreen.Start(Sale(83.3333m, 1, new SaleWrittenPrice(null, null, null, "Koli", 24)))); // the rounding of the base price is not shown
         Assert.Equal((12.5m, (Guid?)null), SalePriceScreen.Start(Sale(12.5m, 0, new SaleWrittenPrice(12.5m, "TRY", null, "Adet", 24))));
         Assert.Equal((null, (Guid?)null), SalePriceScreen.Start(Sale(null, 0, new SaleWrittenPrice(10, "TRY", null, "Adet", 12), new SaleWrittenPrice(110, "TRY", null, "Koli", 12))));
+    }
+
+    /// <summary>A price per base unit in another unit, as it was agreed: with its eight decimals and as it was kept before, with four.</summary>
+    [Theory]
+    [InlineData("8.33333333", "12", "100")]
+    [InlineData("1.42714286", "7", "9.99")]
+    [InlineData("8.3333", "12", "100")]
+    [InlineData("0.0012345", "1000", "1.2345")]
+    [InlineData("8.33333333", "5", "41.6667")]
+    [InlineData("1.25", "0.001", "0.00125")]
+    [InlineData("8.33333333", "1", "8.33333333")]
+    [InlineData("0.00069444", "144000", "100")]
+    public void A_price_per_base_unit_reads_as_the_one_agreed_per_unit(string each, string factor, string agreed)
+    {
+        static decimal Number(string text) => decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(Number(agreed), SalePriceScreen.PerUnit(Number(each), Number(factor)));
+    }
+
+    [Fact]
+    public void A_price_shows_every_decimal_it_was_kept_with()
+    {
+        Assert.Equal(["125,00", "0,0125", "8,33333333", "1.234,50"], new[] { 125.00000000m, 0.0125m, 8.33333333m, 1234.5m }.Select(OperationTexts.Price));
+        Assert.Equal("8,33333333 TRY", ReportTexts.Price(new ReportPrice(8.33333333m, "TRY", null)));
     }
 
     [Fact]
