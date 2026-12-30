@@ -148,6 +148,16 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         var letterRows = (await admin.BinContentsReportAsync($"?branchId={first.Branch.Id}&prefix=Z")).Total;
         await Measure($"Raf İçeriği: shelf letter Z (50 shelves, {letterRows} rows, take 200)", $"/api/reports/bin-contents?branchId={first.Branch.Id}&prefix=Z&take=200", 300);
 
+        // Alım Önerisi (T2-12): all sales of a year, all stock and all cards for one page. The seed has no orders and no transfers,
+        // so the reads that tell their goods apart find nothing to do.
+        await MakeBucketsAsync(template.CategoryId, child.Id);
+        var suggested = await admin.ReportAsync<PurchaseSuggestionList>("/reports/purchase-suggestion?take=1");
+        var everyRow = (await admin.ReportAsync<PurchaseSuggestionList>("/reports/purchase-suggestion?all=true&take=1")).Total;
+        report.AppendLine(CultureInfo.InvariantCulture, $"Alım Önerisi: {suggested.Total} of {everyRow} rows suggested, {suggested.DataDays}");
+        await Measure($"Alım Önerisi, first page ({suggested.Total} rows)", "/api/reports/purchase-suggestion?take=50", 2000);
+        await Measure($"Alım Önerisi, all rows, first page ({everyRow} rows)", "/api/reports/purchase-suggestion?all=true&take=50", 2000);
+        await Measure("Alım Önerisi, all rows: category and text", $"/api/reports/purchase-suggestion?all=true&categoryId={child.Id}&text=62&take=50", 2000);
+
         // Reads while 16 writes run.
         var spread = await first.BearingAsync();
         var shelves = await ShelfIdsAsync(first.Branch.Id, "K-A");
@@ -209,6 +219,10 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         Line(report, failures, $"Excel Hareketsiz Stok ({idleFile} rows, all locations): {S(idleTime)} (target <= 30 s)", idleTime, 30_000);
         var (balanceFile, balanceTime, _) = await ExportAsync(admin, "stok-bakiyeleri", $"branchId={first.Branch.Id}");
         Line(report, failures, $"Excel Stok Ayrıntılı ({balanceFile} rows, one location): {S(balanceTime)} (target <= 60 s)", balanceTime, 60_000);
+        var (purchaseFile, purchaseTime, purchaseMemory) = await ExportAsync(admin, "alim-onerisi", "all=true");
+        Line(report, failures, $"Excel Alım Önerisi, all rows ({purchaseFile} rows): {S(purchaseTime)}, working set +{purchaseMemory} MB (target <= 10 s)", purchaseTime, 10_000);
+        var (suggestedFile, suggestedTime, _) = await ExportAsync(admin, "alim-onerisi", string.Empty);
+        Line(report, failures, $"Excel Alım Önerisi, only suggested ({suggestedFile} rows): {S(suggestedTime)} (target <= 10 s)", suggestedTime, 10_000);
         var tooMany = Stopwatch.StartNew();
         using (var refused = await admin.GetAsync("/api/excel/exports/stok-bakiyeleri", Ct))
         {
@@ -439,6 +453,23 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
             PartyId = Guid.NewGuid(), ExpiresAt = i % 4 < 2 ? new DateOnly(2027, 1, 1) : new DateOnly(2026, 6, 1), CreatedAt = DateTimeOffset.UtcNow,
         }));
         await db.SaveChangesAsync(Ct);
+    }
+
+    /// <summary>
+    /// The clones are copies of one card: gives every five of them an equivalence key of their own, and the category as many target
+    /// months as leave part of the rows with something to buy.
+    /// </summary>
+    private async Task MakeBucketsAsync(Guid categoryId, Guid childId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            WITH cards AS (SELECT *, ROW_NUMBER() OVER (ORDER BY Id) / 5 AS bucket FROM catalog.Products WHERE CategoryId IN ({categoryId}, {childId}))
+            UPDATE cards SET ParseStatus = {(int)ParseStatus.Parsed}, EquivalenceKey = CONCAT(bucket, '|MUHUR-2'), EquivalenceRootCategoryId = {categoryId};
+            UPDATE catalog.Categories SET TargetMonths = 36 WHERE Id = {categoryId};
+            """, Ct);
     }
 
     /// <summary>
