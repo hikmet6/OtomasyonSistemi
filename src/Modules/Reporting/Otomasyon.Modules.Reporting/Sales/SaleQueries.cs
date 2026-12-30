@@ -19,21 +19,22 @@ internal sealed record SalePair(
 
 /// <summary>What was sold of one card, in an equivalence group's row.</summary>
 internal sealed record SaleGroupCard(
-    Guid ProductId, string InternalCode, string Designation, string? BrandName, bool IsActive, decimal Quantity, int SaleCount, SaleMoney? Money, int? UnpricedLines);
+    Guid ProductId, string InternalCode, string Designation, string? BrandName, bool IsActive, decimal Quantity, SaleMoney? Money, int? UnpricedLines);
 
-/// <summary>The sales of a bucket's cards kept in one base unit, the most sold card first.</summary>
+/// <summary>The sales of a bucket's cards kept in one base unit, the most sold card first; a sale of several of the cards is one sale.</summary>
 internal sealed record SaleGroup(
-    EquivalenceBucket Bucket, string Label, Guid BaseUnitId, string BaseUnit, decimal Quantity, IReadOnlyList<SaleGroupCard> Cards, SaleMoney? Money, int? UnpricedLines);
+    EquivalenceBucket Bucket, string Label, Guid BaseUnitId, string BaseUnit, decimal Quantity, int SaleCount, IReadOnlyList<SaleGroupCard> Cards,
+    SaleMoney? Money, int? UnpricedLines);
 
 /// <summary>How much of a card was sold, in its base unit (T2-12 reads its demand from this).</summary>
 internal sealed record ProductDemand(Guid ProductId, Guid BaseUnitId, string BaseUnit, decimal Quantity);
 
 /// <summary>
 /// The sales reports of T2-11, read from <c>reporting.SaleLines</c> (Satış and Teslim; a sale that was undone is in no
-/// period) at the locations the user may see (K1). Counts and sums are two queries read in one snapshot, so they agree. The
-/// database groups; customer names are another module's and the buckets are the catalog's rule, so ordering, bucketing and
-/// paging happen here, over one row per pair or card. The amounts are read only for the holder of
-/// <c>Inventory.Price.View</c> (K2): nobody else's answer has them in it at all.
+/// period) at the locations the user may see (K1). A report is one query, grouped down to the sale and its currency and added
+/// up here: one sale can hold a card in two currencies or without a price, so counts per currency must not be added.
+/// Customer names are another module's and the buckets are the catalog's rule, so ordering, bucketing and paging happen here
+/// too. The amounts are read only for the holder of <c>Inventory.Price.View</c> (K2): nobody else's answer has them in it at all.
 /// </summary>
 internal sealed class SaleQueries(
     ReportingDbContext db,
@@ -48,9 +49,6 @@ internal sealed class SaleQueries(
 
     /// <summary>A customer id the Parties module does not know; there is no way to delete one, so this is never expected.</summary>
     public const string UnknownCustomerName = "Bilinmeyen müşteri";
-
-    /// <summary>Up to this many cards are named in a query; for more, every sale of the period is read.</summary>
-    private const int MaxNamedCards = 1000;
 
     private static readonly StringComparer Names = StringComparer.Create(CultureInfo.GetCultureInfo("tr-TR"), ignoreCase: true);
 
@@ -92,33 +90,17 @@ internal sealed class SaleQueries(
         }
 
         var seesPrice = await SeesPriceAsync(cancellationToken);
-        var (sold, sums) = await snapshot.ReadAsync(async () =>
-        {
-            var counted = await lines
-                .GroupBy(l => new { l.PartyId, l.ProductId, l.InternalCode, l.Designation, l.BrandName, l.ProductIsActive, l.BaseUnitId, l.BaseUnitName })
-                .Select(g => new
-                {
-                    g.Key,
-                    Quantity = g.Sum(l => l.Quantity),
-                    Sales = g.Select(l => l.MovementId).Distinct().Count(),
-                    Last = g.Max(l => l.CreatedAt),
-                })
-                .ToListAsync(cancellationToken);
-            var priced = !seesPrice ? [] : await lines
-                .GroupBy(l => new { l.PartyId, l.ProductId, l.Currency })
-                .Select(g => new
-                {
-                    g.Key.PartyId,
-                    g.Key.ProductId,
-                    g.Key.Currency,
-                    Amount = g.Sum(l => l.Amount),
-                    Movements = g.Select(l => l.MovementId).Distinct().Count(),
-                })
-                .ToListAsync(cancellationToken);
-            return (counted, priced.ToLookup(p => (p.PartyId, p.ProductId), p => new Sum(p.Currency, p.Amount, p.Movements)));
-        }, cancellationToken);
+        var sales = await lines
+            .GroupBy(l => new
+            {
+                l.PartyId, l.ProductId, l.InternalCode, l.Designation, l.BrandName, l.ProductIsActive, l.BaseUnitId, l.BaseUnitName,
+                l.MovementId, Currency = seesPrice ? l.Currency : null,
+            })
+            .Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity), At = g.Max(l => l.CreatedAt), Amount = seesPrice ? g.Sum(l => l.Amount) : null })
+            .ToListAsync(cancellationToken);
+        var sold = sales.GroupBy(s => (s.Key.PartyId, s.Key.ProductId)).ToList();
 
-        var customers = await parties.FindManyAsync([.. sold.Where(s => s.Key.PartyId is not null).Select(s => s.Key.PartyId!.Value).Distinct()], cancellationToken);
+        var customers = await parties.FindManyAsync([.. sold.Select(s => s.Key.PartyId).OfType<Guid>().Distinct()], cancellationToken);
         var named = sold.Select(s => s.Key.PartyId).Distinct()
             .Select(id => (Id: id, Card: id is { } key ? customers.GetValueOrDefault(key) : null))
             .Select(c => (c.Id, c.Card?.Code, Name: c.Card?.Name ?? (c.Id is null ? NoCustomerName : UnknownCustomerName), IsActive: c.Card?.IsActive ?? true))
@@ -129,11 +111,13 @@ internal sealed class SaleQueries(
         var pairs = sold.Select(s =>
         {
             var (id, code, name, isActive, rank) = named[s.Key.PartyId].Single();
-            var (money, unpriced) = Money(sums[(s.Key.PartyId, s.Key.ProductId)], seesPrice);
+            var card = s.First().Key;
+            var (money, unpriced) = Money(s.Select(l => (l.Key.Currency, l.Amount)), seesPrice);
             return (Rank: rank, Pair: new SalePair(
                 id, code, name, isActive,
-                s.Key.ProductId, s.Key.InternalCode, s.Key.Designation, s.Key.BrandName, s.Key.ProductIsActive,
-                s.Key.BaseUnitId, s.Key.BaseUnitName ?? string.Empty, s.Quantity, s.Sales, s.Last, money, unpriced));
+                card.ProductId, card.InternalCode, card.Designation, card.BrandName, card.ProductIsActive,
+                card.BaseUnitId, card.BaseUnitName ?? string.Empty, s.Sum(l => l.Quantity), s.Select(l => l.Key.MovementId).Distinct().Count(), s.Max(l => l.At),
+                money, unpriced));
         });
         var ordered = byProduct
             ? pairs.OrderBy(p => p.Pair.InternalCode, StringComparer.Ordinal).ThenBy(p => p.Pair.ProductId).ThenByDescending(p => p.Pair.Quantity).ThenBy(p => p.Rank)
@@ -146,23 +130,18 @@ internal sealed class SaleQueries(
     {
         var filter = SaleFilter.ReadGroups(query);
         var (skip, take) = query.Page();
-        var seesPrice = await SeesPriceAsync(cancellationToken);
-        return await snapshot.ReadAsync(async () =>
+        var groups = await GroupsAsync(filter, cancellationToken);
+        var totals = Totals(
+            groups.Select(g => (g.BaseUnitId, g.BaseUnit, g.Quantity, g.Money, g.UnpricedLines)), await SeesPriceAsync(cancellationToken));
+        return new SaleGroupList([.. groups.Skip(skip).Take(take).Select(Row)], groups.Count, totals);
+
+        static SaleGroupRow Row(SaleGroup g) => new(
+            g.Bucket.Id, g.Label, Kind(g.Bucket.Kind), g.BaseUnit, g.Quantity, g.SaleCount,
+            [.. g.Cards.Select(c => new SaleGroupMember(c.ProductId, c.InternalCode, c.Designation, c.BrandName, c.IsActive, c.Quantity))])
         {
-            var groups = await GroupsAsync(filter, cancellationToken);
-            var page = groups.Skip(skip).Take(take).ToList();
-            var sales = await SaleCountsAsync(filter, page, cancellationToken);
-            return new SaleGroupList(
-                [.. page.Select((g, i) => new SaleGroupRow(
-                    g.Bucket.Id, g.Label, Kind(g.Bucket.Kind), g.BaseUnit, g.Quantity, sales[i],
-                    [.. g.Cards.Select(c => new SaleGroupMember(c.ProductId, c.InternalCode, c.Designation, c.BrandName, c.IsActive, c.Quantity))])
-                {
-                    Amounts = g.Money?.Amounts(),
-                    UnpricedLines = g.UnpricedLines,
-                })],
-                groups.Count,
-                Totals(groups.Select(g => (g.BaseUnitId, g.BaseUnit, g.Quantity, g.Money, g.UnpricedLines)), seesPrice));
-        }, cancellationToken);
+            Amounts = g.Money?.Amounts(),
+            UnpricedLines = g.UnpricedLines,
+        };
     }
 
     /// <summary>
@@ -179,37 +158,29 @@ internal sealed class SaleQueries(
 
         var lines = Lines(filter, scope);
         var seesPrice = await SeesPriceAsync(cancellationToken);
-        var (sold, sums, categories) = await snapshot.ReadAsync(async () =>
-        {
-            var counted = await lines
-                .GroupBy(l => new
-                {
-                    l.ProductId, l.InternalCode, l.Designation, l.NormalizedDesignation, l.BrandName, l.ProductIsActive, l.CategoryId, l.BaseUnitId, l.BaseUnitName,
-                    l.ParseStatus, l.EquivalenceKey, l.EquivalenceRootCategoryId, l.EquivalenceGroupId,
-                })
-                .Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity), Sales = g.Select(l => l.MovementId).Distinct().Count() })
-                .ToListAsync(cancellationToken);
-            var priced = !seesPrice ? [] : await lines
-                .GroupBy(l => new { l.ProductId, l.Currency })
-                .Select(g => new
-                {
-                    g.Key.ProductId,
-                    g.Key.Currency,
-                    Amount = g.Sum(l => l.Amount),
-                    Movements = g.Select(l => l.MovementId).Distinct().Count(),
-                })
-                .ToListAsync(cancellationToken);
-            var subtree = filter.CategoryId is not { } root ? null : await db.CategoryTree
-                .Where(t => t.RootId == root).Select(t => t.DescendantId).ToHashSetAsync(cancellationToken);
-            return (counted, priced.ToLookup(p => p.ProductId, p => new Sum(p.Currency, p.Amount, p.Movements)), subtree);
-        }, cancellationToken);
+        var sales = lines
+            .GroupBy(l => new
+            {
+                l.ProductId, l.InternalCode, l.Designation, l.NormalizedDesignation, l.BrandName, l.ProductIsActive, l.CategoryId, l.BaseUnitId, l.BaseUnitName,
+                l.ParseStatus, l.EquivalenceKey, l.EquivalenceRootCategoryId, l.EquivalenceGroupId,
+                l.MovementId, Currency = seesPrice ? l.Currency : null,
+            })
+            .Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity), Amount = seesPrice ? g.Sum(l => l.Amount) : null });
+
+        // The categories are a second read: the two are then of one snapshot.
+        Task<T> ReadAsync<T>(Func<Task<T>> read) => filter.CategoryId is null ? read() : snapshot.ReadAsync(read, cancellationToken);
+        var (sold, categories) = await ReadAsync(async () => (
+            await sales.ToListAsync(cancellationToken),
+            filter.CategoryId is not { } root
+                ? null
+                : await db.CategoryTree.Where(t => t.RootId == root).Select(t => t.DescendantId).ToHashSetAsync(cancellationToken)));
 
         var code = filter.Text?.ToUpperInvariant();
         var normalized = filter.Text is { } text ? ReportRules.NormalizeCode(text) : string.Empty;
         var buckets = sold
-            .Select(s => (s.Key, s.Quantity, s.Sales, Bucket: EquivalenceBucket.Of(
-                s.Key.ProductId, s.Key.EquivalenceGroupId, s.Key.ParseStatus, s.Key.EquivalenceKey, s.Key.EquivalenceRootCategoryId)))
-            .GroupBy(s => s.Bucket)
+            .GroupBy(s => s.Key.ProductId, (_, sales) => (sales.First().Key, Sales: sales.ToList()))
+            .GroupBy(s => EquivalenceBucket.Of(
+                s.Key.ProductId, s.Key.EquivalenceGroupId, s.Key.ParseStatus, s.Key.EquivalenceKey, s.Key.EquivalenceRootCategoryId))
             .Where(b => b.Any(s =>
                 (categories is null || categories.Contains(s.Key.CategoryId))
                 && (code is null || s.Key.InternalCode.Contains(code, StringComparison.OrdinalIgnoreCase)
@@ -224,9 +195,9 @@ internal sealed class SaleQueries(
                 var cards = unit
                     .Select(s =>
                     {
-                        var (money, unpriced) = Money(sums[s.Key.ProductId], seesPrice);
+                        var (money, unpriced) = Money(s.Sales.Select(l => (l.Key.Currency, l.Amount)), seesPrice);
                         return new SaleGroupCard(
-                            s.Key.ProductId, s.Key.InternalCode, s.Key.Designation, s.Key.BrandName, s.Key.ProductIsActive, s.Quantity, s.Sales, money, unpriced);
+                            s.Key.ProductId, s.Key.InternalCode, s.Key.Designation, s.Key.BrandName, s.Key.ProductIsActive, s.Sales.Sum(l => l.Quantity), money, unpriced);
                     })
                     .OrderByDescending(c => c.Quantity).ThenBy(c => c.InternalCode, StringComparer.Ordinal).ThenBy(c => c.ProductId)
                     .ToList();
@@ -238,7 +209,8 @@ internal sealed class SaleQueries(
                     _ => first.Designation,
                 };
                 return new SaleGroup(
-                    b.Key, label, unit.Key.BaseUnitId, unit.Key.BaseUnitName ?? string.Empty, cards.Sum(c => c.Quantity), cards,
+                    b.Key, label, unit.Key.BaseUnitId, unit.Key.BaseUnitName ?? string.Empty, cards.Sum(c => c.Quantity),
+                    unit.SelectMany(s => s.Sales).Select(l => l.Key.MovementId).Distinct().Count(), cards,
                     seesPrice ? Together(cards.Select(c => c.Money)) : null, seesPrice ? cards.Sum(c => c.UnpricedLines) : null);
             })
             .OrderByDescending(g => g.Quantity).ThenBy(g => g.Label, Names).ThenBy(g => g.BaseUnit, Names).ThenBy(g => g.Bucket.Id, StringComparer.Ordinal)
@@ -314,29 +286,6 @@ internal sealed class SaleQueries(
         return query;
     }
 
-    /// <summary>
-    /// How many sales each row of the page is made of. One sale can hold several cards of a group and is one sale all the same,
-    /// so the cards' own counts are added up only where there is one card; for the others the sales themselves are read.
-    /// </summary>
-    private async Task<IReadOnlyList<int>> SaleCountsAsync(SaleFilter filter, IReadOnlyList<SaleGroup> page, CancellationToken cancellationToken)
-    {
-        var shared = page.Where(g => g.Cards.Count > 1).SelectMany(g => g.Cards).Select(c => c.ProductId).ToList();
-        if (shared.Count == 0)
-        {
-            return [.. page.Select(g => g.Cards.Sum(c => c.SaleCount))];
-        }
-
-        var lines = Lines(filter, await access.ScopeAsync(filter.BranchId, cancellationToken));
-        if (shared.Count <= MaxNamedCards)
-        {
-            lines = lines.Where(l => shared.Contains(l.ProductId));
-        }
-
-        var sales = (await lines.Select(l => new { l.ProductId, l.MovementId }).Distinct().ToListAsync(cancellationToken))
-            .ToLookup(s => s.ProductId, s => s.MovementId);
-        return [.. page.Select(g => g.Cards.Count == 1 ? g.Cards[0].SaleCount : g.Cards.SelectMany(c => sales[c.ProductId]).Distinct().Count())];
-    }
-
     private static SaleGroupKind Kind(EquivalenceBucketKind kind) => kind switch
     {
         EquivalenceBucketKind.Group => SaleGroupKind.Group,
@@ -345,10 +294,10 @@ internal sealed class SaleQueries(
     };
 
     /// <summary>
-    /// The sums of one row, one per currency; the lines without a price are the one with no currency, and its sales are
-    /// "Fiyatsız satır": the same card sold in the same sale from two shelves is one.
+    /// The money of one row, from its sums per sale and currency; a sum without a currency is a sale without a price, and those
+    /// are "Fiyatsız satır": the same card sold in the same sale from two shelves is one.
     /// </summary>
-    private static (SaleMoney? Money, int? Unpriced) Money(IEnumerable<Sum> sums, bool seesPrice)
+    private static (SaleMoney? Money, int? Unpriced) Money(IEnumerable<(string? Currency, decimal? Amount)> sums, bool seesPrice)
     {
         if (!seesPrice)
         {
@@ -359,13 +308,13 @@ internal sealed class SaleQueries(
         var unpriced = 0;
         foreach (var sum in sums)
         {
-            if (sum is { Currency: { } currency, Amount: { } amount })
+            if (sum is ({ } currency, { } amount))
             {
                 money.Add(currency, amount);
             }
             else
             {
-                unpriced += sum.Movements;
+                unpriced++;
             }
         }
 
@@ -398,6 +347,4 @@ internal sealed class SaleQueries(
     }
 
     private Task<bool> SeesPriceAsync(CancellationToken cancellationToken) => permissions.HasAsync(InventoryPermissions.PriceView, cancellationToken);
-
-    private readonly record struct Sum(string? Currency, decimal? Amount, int Movements);
 }
