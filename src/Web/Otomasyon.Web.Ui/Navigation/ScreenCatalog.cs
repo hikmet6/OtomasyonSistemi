@@ -7,6 +7,7 @@ using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Reports;
 
 namespace Otomasyon.Web.Ui.Navigation;
 
@@ -63,6 +64,10 @@ public static class ScreenCatalog
             has => has(InventoryPermissions.StockView)),
         new("min-maks-raporu", ReplenishmentTexts.ReportTitle, "/min-maks-raporu", Icons.Material.Filled.Tune, ScreenGroup.Stok, ScreenKind.Report,
             has => has(InventoryPermissions.StockView)),
+        new("hareketsiz-stok", ReportTexts.IdleStockTitle, ReportTexts.IdleStockPath, Icons.Material.Filled.HourglassEmpty, ScreenGroup.Stok, ScreenKind.Report,
+            has => has(InventoryPermissions.StockView)),
+        new("acik-muhafaza", ReportTexts.OpenPackagingTitle, ReportTexts.OpenPackagingPath, Icons.Material.Filled.Unarchive, ScreenGroup.Stok, ScreenKind.Report,
+            has => has(InventoryPermissions.StockView)),
         new("urun-kartlari", "Ürün Kartları", "/urun-kartlari", Icons.Material.Filled.QrCode2, ScreenGroup.Stok, ScreenKind.Screen,
             has => has(CatalogPermissions.ProductsView)),
         new("ana-kodlar", "Ana Kodlar", "/ana-kodlar", Icons.Material.Filled.Tag, ScreenGroup.Stok, ScreenKind.Screen,
@@ -101,6 +106,14 @@ public static class ScreenCatalog
             has => has(DeliveryNotePermissions.View)),
         new("cari-kartlar", "Cari Kartlar", "/cari-kartlar", Icons.Material.Filled.Business, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(PartiesPermissions.PartiesView)),
+        new("musteri-urun", ReportTexts.SalesByCustomerTitle, ReportTexts.SalesByCustomerPath, Icons.Material.Filled.PersonSearch, ScreenGroup.Musteri, ScreenKind.Report,
+            has => has(InventoryPermissions.MovementsView)),
+        new("urun-musteri", ReportTexts.SalesByProductTitle, ReportTexts.SalesByProductPath, Icons.Material.Filled.QueryStats, ScreenGroup.Musteri, ScreenKind.Report,
+            has => has(InventoryPermissions.MovementsView)),
+        new("esdeger-satis", ReportTexts.SaleGroupsTitle, ReportTexts.SaleGroupsPath, Icons.Material.Filled.JoinFull, ScreenGroup.Musteri, ScreenKind.Report,
+            has => has(InventoryPermissions.MovementsView)),
+        new("suresi-dolan-ayirmalar", ReportTexts.ExpiredReservationsTitle, ReportTexts.ExpiredReservationsPath, Icons.Material.Filled.EventBusy, ScreenGroup.Musteri,
+            ScreenKind.Report, has => has(InventoryPermissions.ReservationsView)),
 
         // Eşdeğerlik
         new("ek-kod-sozlugu", "Ek Kod Sözlüğü", "/ek-kod-sozlugu", Icons.Material.Filled.MenuBook, ScreenGroup.Esdegerlik, ScreenKind.Screen,
