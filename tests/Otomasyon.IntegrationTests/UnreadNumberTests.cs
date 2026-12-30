@@ -145,6 +145,51 @@ public sealed partial class UnreadNumberTests
         Assert.Equal((null, true), (Assert.Single(saved).UnitPrice, saved[0].ClearPrice)); // emptied, not left as it was
     }
 
+    /// <summary>A price emptied empties its lot (one price per product and lot): the box says so, with the lines it takes along.</summary>
+    [Theory]
+    [InlineData("L-1", null, "3. satır")]
+    [InlineData("L-1", " l-1 ", "3. satır")]
+    [InlineData("L-1", "L-2", null)] // it leaves its lot: only its own price goes
+    [InlineData(null, null, "4., 5. satır")]
+    [InlineData("L-3", null, null)] // alone in its lot
+    public async Task Emptying_a_receipt_line_s_price_names_the_lines_that_lose_theirs_too(string? lot, string? retyped, string? lines)
+    {
+        var form = new ProductStockForm(Guid.NewGuid(), "RLM-1", "6204", true, Guid.NewGuid(), "Adet", false, [], false, true);
+        await using var screen = ComponentRenderer.CreateFor([], services =>
+        {
+            services.AddSingleton(Fake.Of<IReceiptsClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(ApiResult<ProductStockForm>.Success(form))));
+            services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => throw new NotSupportedException(name)));
+        });
+        var (product, other) = (form.ProductId, Guid.NewGuid());
+        ReceiptLineDetail Line(int no, Guid of, string? itsLot, decimal? price) =>
+            new(Guid.NewGuid(), no, of, "RLM-1", "6204", "Adet", false, null, null, itsLot, 10, null, null, "v") { UnitPrice = price, Currency = price is null ? null : "TRY" };
+        var line = Line(1, product, lot, 90);
+        var receipt = new ReceiptDetail(
+            Guid.NewGuid(), "MK-000001", Guid.NewGuid(), "DEPO", Guid.NewGuid(), "Tedarikçi", null, new DateOnly(2026, 12, 1), null, ReceiptStatus.AwaitingControl, "Kontrol bekliyor",
+            null, null, null, null, null, null, DateTimeOffset.UnixEpoch, null, "v", true, false, ShowsPrice: true,
+            [line, Line(2, other, lot, 90), Line(3, product, "L-1", 90), Line(4, product, null, 90), Line(5, product, null, 90)], []);
+        var root = await screen.ShowAsync<MudDialogProvider>([]);
+        await screen.RunAsync(() => screen.Service<IDialogService>().ShowAsync<ReceiptLineDialog>("Satır", new DialogParameters { ["Receipt"] = receipt, ["Line"] = line }));
+        Assert.Contains("Boş bırakılabilir; sonra parti fiyatından girilir", await screen.HtmlAsync(root));
+        if (retyped is not null)
+        {
+            await screen.TypeAsync("Lot no", retyped);
+        }
+
+        await screen.KeyAsync("Alış fiyatı", string.Empty);
+
+        var html = await screen.HtmlAsync(root);
+        if (lines is null)
+        {
+            Assert.DoesNotContain("fiyat boşalır", html);
+        }
+        else
+        {
+            Assert.Contains($"Kaydedince aynı ürün ve lotun öbür satırlarında da fiyat boşalır ({lines}).", html);
+        }
+    }
+
     /// <summary>A filter: without the size nobody could read, the list would answer another question.</summary>
     [Fact]
     public async Task A_filter_with_an_unread_size_shows_no_list_and_another_measure_starts_empty()

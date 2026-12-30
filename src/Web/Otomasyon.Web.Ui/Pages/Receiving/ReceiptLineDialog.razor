@@ -72,8 +72,8 @@
             {
                 <MudItem xs="12" sm="5">
                     <NumberBox @bind-Value="unitPrice" Label="@OperationTexts.PurchasePriceLabel(form?.BaseUnitName ?? Line?.BaseUnit ?? string.Empty)"
-                               Min="0" HideSpinButtons="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                               HelperText="Boş bırakılabilir; sonra parti fiyatından girilir" Error="@(Field("unitPrice") is not null)" ErrorText="@Field("unitPrice")"
+                               Min="0" HideSpinButtons="true" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                               HelperText="@PriceHint" Error="@(Field("unitPrice") is not null)" ErrorText="@Field("unitPrice")"
                                Validation="@FieldMessage.Keep(() => Field("unitPrice"))" />
                 </MudItem>
                 <MudItem xs="6" sm="3">
@@ -158,6 +158,27 @@
 
     /// <summary>The damaged count as it is saved: 0 when only the sound goods were typed.</summary>
     private decimal? Damaged => ReceiptCounts.Damaged(countedSound, countedDamaged);
+
+    /// <summary>
+    /// One price per product and lot: a price emptied here empties the lot's other lines too, so they are named before the save.
+    /// A line that leaves its lot takes only its own price along.
+    /// </summary>
+    private string PriceHint
+    {
+        get
+        {
+            var lot = StoredLot(lotNo);
+            int[] emptied = Line is { UnitPrice: not null } line && unitPrice is null && lot == StoredLot(line.LotNo)
+                ? [.. Receipt.Lines.Where(l => l.LineId != line.LineId && l.ProductId == line.ProductId && l.UnitPrice is not null && StoredLot(l.LotNo) == lot).Select(l => l.LineNo).Order()]
+                : [];
+            return emptied.Length == 0
+                ? "Boş bırakılabilir; sonra parti fiyatından girilir"
+                : $"Kaydedince aynı ürün ve lotun öbür satırlarında da fiyat boşalır ({string.Join(", ", emptied.Select(no => $"{no}."))} satır).";
+        }
+    }
+
+    /// <summary>A lot number as the server keeps it: trimmed, in invariant capitals; null when blank.</summary>
+    private static string? StoredLot(string? typed) => string.IsNullOrWhiteSpace(typed) ? null : typed.Trim().ToUpperInvariant();
 
     /// <summary>What the control will make of these counts: a short, an excess or a damaged part (K6).</summary>
     private string? Difference

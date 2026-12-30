@@ -101,8 +101,8 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
         var otherLot = await world.Admin.SavedLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 2, lot: "B", price: 12m));
         using var badPrice = await world.Admin.SaveLineAsync(receipt.Id, Guid.NewGuid(), ReceiptTestData.Line(bearing.Id, 2, lot: "C", price: -1m));
 
-        Assert.Equal(("unitPrice", ReceiptRules.OnePriceMessage), await StockOperationTestData.FieldErrorAsync(other));
-        Assert.Equal(("unitPrice", ReceiptRules.OnePriceMessage), await StockOperationTestData.FieldErrorAsync(wrongCurrency));
+        Assert.Equal(("unitPrice", "Aynı ürün ve lotun satırlarında fiyat aynı olmalı. Değiştirmek için önce fiyatı boşaltıp kaydedin, sonra yenisini yazın."), await StockOperationTestData.FieldErrorAsync(other));
+        Assert.Equal(("unitPrice", "Aynı ürün ve lotun satırlarında fiyat aynı olmalı. Değiştirmek için önce fiyatı boşaltıp kaydedin, sonra yenisini yazın."), await StockOperationTestData.FieldErrorAsync(wrongCurrency));
         Assert.Equal(2, same.Lines.Count);
         Assert.Equal([10m, 10m, 12m], otherLot.Lines.Select(l => l.UnitPrice!.Value));
         Assert.Equal("unitPrice", (await StockOperationTestData.FieldErrorAsync(badPrice)).Field);

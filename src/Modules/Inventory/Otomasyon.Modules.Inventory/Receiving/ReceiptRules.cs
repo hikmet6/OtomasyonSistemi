@@ -44,6 +44,9 @@ internal static class ReceiptRules
 
     public const string OnePriceMessage = "Aynı ürün ve lotun satırlarında fiyat aynı olmalı.";
 
+    /// <summary>Another price written on a line of a priced lot: with the way to it.</summary>
+    public const string OtherPriceMessage = $"{OnePriceMessage} Değiştirmek için önce fiyatı boşaltıp kaydedin, sonra yenisini yazın.";
+
     public const string LotNotAllowedMessage = "Bu üründe lot numarası girilmez.";
 
     public const string ReasonRequiredMessage = "İptal için bir gerekçe seçin.";

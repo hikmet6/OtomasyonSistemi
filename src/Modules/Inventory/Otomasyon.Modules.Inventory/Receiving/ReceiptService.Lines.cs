@@ -22,8 +22,8 @@ internal sealed partial class ReceiptService
     /// Adds or changes one line (K3) while the receipt waits for its control. The client makes the line id: the same body sent
     /// again is the same line; a change needs the version read, or it conflicts (another device changed it). One line per
     /// product, lot and condition; one price per product and lot (a price written for a lot fills its other lines that have
-    /// none, a price emptied on purpose empties theirs). Without the cost permission a price sent is ignored: a line keeps its own price or takes its lot's, and a move
-    /// into a lot priced otherwise is refused.
+    /// none, a price emptied on purpose empties theirs). Without the cost permission a price sent is ignored: a line keeps
+    /// its own price or takes its lot's, and a move into a lot priced otherwise is refused.
     /// </summary>
     public async Task<(ReceiptDetail? Value, OperationProblem? Problem)> SaveLineAsync(
         Guid id, Guid lineId, SaveReceiptLineRequest request, CancellationToken cancellationToken)
@@ -84,7 +84,7 @@ internal sealed partial class ReceiptService
             {
                 if (lotPrice is not null && lotPrice != sent)
                 {
-                    return (null, OperationProblem.Invalid("unitPrice", ReceiptRules.OnePriceMessage));
+                    return (null, OperationProblem.Invalid("unitPrice", ReceiptRules.OtherPriceMessage));
                 }
 
                 price = sent;
