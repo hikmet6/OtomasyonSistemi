@@ -42,3 +42,8 @@ Raf → liste satırı (paylaşımlı, işarette) ya da sayım (kapanışta) →
 - **Kalıcı biçimler:** iki tablo ve `CountTaskCloseKind` 1/2/3. Yeni `MovementKind`, `DocumentKind`, `LiveTopic`, kod serisi ya da izin yoktur. Göç `AddCountTasks` var olan satıra dokunmaz; geri alınırsa işaret geçmişi kaybolur.
 - **Canlı:** işaret ve geri alma `Picking` (lokasyonla, belge kimliği boş) ve `Counts` yayınlar. Sayım ya da pasife alma bir görevi gerçekten kapatınca ikisi de yayınlanır; toplayanın sayımları görmesi gerekmez.
 - **Ekranlar:** `/sayim` "Sayım görevleri (n)" sekmesi (miktar göstermez), Bekleyen İşler "Sayım görevi" (yalnız açık sayımı olmayan görevler), `/sayim/bulunamayanlar` raporu ve Excel'i (`Inventory.Counts.Differences`; dışa aktarım `Inventory.Bins.Export`, tek SNAPSHOT). Rapor Envanter'den okunur, Reporting view'i yoktur; tarih süzgeci 2000-2100 dışını reddeder.
+
+## T2-10 ile değişenler (ADR 0023)
+
+- **Gelenler'de de işaret konur** (toplama listesinden); görev, sona düşme ve kapanış raftaki gibidir. Başka alanda işaret yoktur.
+- Alan sayımının onayı yalnız **bitirmeden önce açılmış** görevi kapatır: alan onay beklerken açıktır ve sonradan konan işaretin malını sayım görmemiştir.

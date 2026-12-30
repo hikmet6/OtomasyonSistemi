@@ -43,3 +43,13 @@ Issue 12 raf bazlı döngüsel sayımı kurar. Bir sayım bir raftır (`inventor
 - Sayım Farkları raporu (`GET /api/counts/differences`) `CountResults`'tan okunur. Hareketin ters çevrilmesi sonucu değiştirmez: sonuç, onay anının kaydıdır.
 - Rezervasyon iptalinde önerilen dönüş rafı kilitli rafı atlar; mal Gelenler'e döner.
 - **T2:** Dönemsel tam sayım (çok raflı oturum) ile Gelenler ve Hasarlı sayımı aynı `CountSession` başlığını genişletir. Sayım Görevi genişletmez: kendi tablosu vardır ve onaylanan sayım onu kapatır (ADR 0019). `DocumentKind` sayıları saklıdır.
+
+## T2-10 ile değişenler (ADR 0023)
+
+Raf sayımı değişmez. Gelenler ve Hasarlı da aynı sayımla sayılır ve şunlar onlar için farklıdır:
+
+- **Kilit yalnız sayılırken sürer;** bitirilince, onay beklerken de kalkar.
+- **`CountResults` bitirmede yazılır** ve onay bu farkı bugünkü stoğa yazar; "hareketten sonra raf sayılanı tutuyor mu" denetimi yerine başka retler vardır. "Yeniden say" ve iptal sonucu siler; "yalnız eklenir" alanlar için geçerli değildir. "Yeniden say" satırları da siler.
+- "Kilidi bitirmede kaldırıp farkı sonra yazmak" reddi alanlar için geçerli değildir: görüntü `CountResults`'ta saklanır.
+- Hasarlı'da sistem miktarına karar bekleyen (mal kabule bağlı) mal da girer.
+- Tam sayım `CountSession` başlığını genişletmez; ayrı bir kayıttır.

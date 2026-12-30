@@ -101,7 +101,7 @@ _Avoid_: barkod, raf barkodu
 Raf olmayan ama stok tutan özel yer: **Gelenler**, **Gidecekler**, **Ayrılanlar**, **Hasarlı**, **Yoldaki**.
 
 **Gelenler** (Incoming):
-Kontrolü bitmiş, raflanmayı bekleyen malın durduğu **Alan**.
+Kontrolü bitmiş, raflanmayı bekleyen malın durduğu **Alan**. **Sayım**ı yapılabilir ve toplarken **Bulunamadı işareti** konabilir.
 _Avoid_: bekleme alanı
 
 **Gidecekler** (Outgoing):
@@ -185,7 +185,7 @@ _Avoid_: sebep, açıklama
 **Geri al**'da, **Mal Kabul** iptalinde ve uyuşmazlık kararını geri almada seçilen gerekçe: "Yanlış girildi", "Mükerrer kayıt" ya da açıklaması zorunlu "Diğer".
 
 **Sayım Kilidi** (Count lock):
-**Sayım** başlayınca **Raf**a konan, onay ya da iptale kadar (Onay bekliyorken de) süren kilit: kilitli raftan mal çıkamaz, rafa mal konamaz (ayar: `Inventory:CountLock:BlocksEntry`, varsayılan açık); raf pasife alınamaz ve silinemez. Yalnız sayımın kendi farkı kilitten geçer; onayda fark yazılırken kilit aynı anda kalkar (ADR 0010).
+**Sayım** başlayınca sayılan **Raf**a ya da **Alan**a konan kilit. Rafta onay ya da iptale kadar (Onay bekliyorken de) sürer; **Gelenler** ve **Hasarlı**'da yalnız sayılırken sürer. Kilitli yerden mal çıkamaz, oraya mal konamaz (ayar: `Inventory:CountLock:BlocksEntry`, varsayılan açık); raf pasife alınamaz ve silinemez. Yalnız sayımın kendi farkı kilitten geçer; rafta onay, farkı yazarken kilidi aynı anda kaldırır (ADR 0010, 0023).
 
 ## Belgeler ve işlemler
 
@@ -289,17 +289,21 @@ Mağazada azalan ürünlerin depodan **Transfer**le tamamlanması. Ekran lokasyo
 Teslim alan **Lokasyon**'da **Eldeki**'si min'in altında kalan ve gönderende boşta malı olan ürünlerin, gönderilecek miktarla listesi (`/ikmal`). Miktar maks'a (yoksa min'e) tamamlar ve **Gönderende boşta**'yı aşmaz; tam sayılı birimde yukarı yuvarlanır. Pasif ve seri takipli kart önerilmez. Her okumada hesaplanır ve stok yazmaz; miktarlar değiştirilebilir ve seçilen satırlar tek **Transfer** olur.
 
 **Sayım** (Count):
-Bir **Raf**ın sistem miktarı gösterilmeden sayılması; koduyla (`SAY-000001`) anılır. Sayan rafta bulduğunu girer; listede olmayan ürün 0 sayılır. Fark yoksa sayım bitirilince kapanır. Fark varsa onaya düşer; onaylanınca **Sayım Farkı** sayımın belgesiyle **Hareket**e dönüşür. T1'de yalnız raf sayılır, **Lokasyon**'un dönemsel tam sayımı T2'dedir (ADR 0010).
+Bir **Raf**ın, **Gelenler**'in ya da **Hasarlı**'nın sistem miktarı gösterilmeden sayılması; koduyla (`SAY-000001`) anılır. Sayan orada bulduğunu girer; listede olmayan ürün 0 sayılır. Fark yoksa sayım bitirilince kapanır. Fark varsa onaya düşer; onaylanınca **Sayım Farkı** sayımın belgesiyle **Hareket**e dönüşür. **Alan** sayımında fark bitirildiği ana göre saklanır ve alan onay beklerken açıktır (ADR 0010, 0023).
 _Avoid_: envanter (sayım anlamında)
+
+**Tam Sayım** (Full count, `CountRound`):
+Bir **Lokasyon**'un bütün **Raf**larının, **Gelenler** ve **Hasarlı**'sının satış sürerken sayılması; koduyla (`TS-000001`) anılır. **Sayım**ların üstünde ince bir kayıttır: kilit koymaz, stok yazmaz; lokasyonda tek açık tam sayım olur. Yer durumları (`CountRoundPlaceState`): Sayılmadı, Sayılıyor, Onay bekliyor, Eski sayım onay bekliyor, Sayıldı. Bitirilince yerler saklanır (`CountRoundShelf`); sayılmayanın stoğu değişmez. **Ayrılanlar** ve **Gidecekler** sayılmaz, gözle kontrol edilir (ADR 0023).
+_Avoid_: envanter, sayım oturumu (arayüzde)
 
 **Sayım Farkı** (Count difference):
 Bir **Sayım**da ürün ve muhafaza durumu başına sayılan ile sistem miktarı arasındaki fark (sayılan − sistem); "Eksik 2" ya da "Fazla 1" diye yazılır. Onaylanmadıkça stoğu değiştirmez. Eksik, **Parti**lerden akıllı seçim sırasıyla düşer; fazla, tedarikçisiz yeni bir **Parti** açar. Onaylanan farklar Sayım Farkları raporunda görünür.
 
 **Sayım Görevi** (Count task, `CountTask`):
-Toplamada **Bulunamadı işareti** konan bir **Raf**ın sayılması için açılan iş; rafta tek açık görev olur. Açık görevi olan **Raf** her öneride sona düşer. Kapanış türleri (`CountTaskCloseKind`): sayıldı (rafın onaylanan her **Sayım**ı), geri alındı (canlı işaret kalmadı), raf pasife alındı. Elle kapatılmaz. **Sayım** değildir: rafı kilitlemez.
+Toplamada **Bulunamadı işareti** konan bir **Raf**ın ya da **Gelenler**'in sayılması için açılan iş; rafta tek açık görev olur. Açık görevi olan **Raf** her öneride sona düşer. Kapanış türleri (`CountTaskCloseKind`): sayıldı (rafın onaylanan her **Sayım**ı; **Gelenler**'de yalnız görev sayım bitmeden açıldıysa), geri alındı (canlı işaret kalmadı), raf pasife alındı. Elle kapatılmaz. **Sayım** değildir: rafı kilitlemez.
 
 **Bulunamadı işareti** (Shelf miss, `ShelfMiss`):
-Toplarken malın **Raf**ta olmadığını söyleyen kayıt; stoğu değiştirmez. O raftan mal alındıysa **Eksik**, alınmadıysa **Bulunamadı** diye görünür.
+Toplarken malın **Raf**ta ya da **Gelenler**'de olmadığını söyleyen kayıt; stoğu değiştirmez. O raftan mal alındıysa **Eksik**, alınmadıysa **Bulunamadı** diye görünür.
 _Avoid_: eksik bildirimi, stok düzeltme
 
 ## Raporlar

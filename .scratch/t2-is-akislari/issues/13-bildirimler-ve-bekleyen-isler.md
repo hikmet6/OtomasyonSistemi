@@ -45,3 +45,5 @@ Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 **2026-12-29 — 08'den devir (ADR 0021).** "Depodan istek geldi" ve "müşterinin malı geldi" bildirimlerinin kaynakları: bağlı transferin açılışı (`OrderEventKind.Requested`) ve siparişin Gidecekler'ine giren teslim alma (`Arrived`). Yeni Bekleyen İşler sayacı eklenmedi; bağlı transfer var olan "Toplanacak" transfer sayacına girer, acil olanlar listede üsttedir.
 
 **2026-12-29 — 09'dan devir (ADR 0022).** "Rafa geri alınacak" Bekleyen İşler kaynağı hazırdır (`GET /api/put-back/summary`, belge sayar), burada yalnız denetlenir; S27'ye göre bildirim üretmez. "Teslim bekleyen" ve gecikme sayaçları yalnız hâlâ istenen malı olan siparişleri, "Araç bekleyen" iptalli siparişin transferi dışındakileri sayar. Dağıtım listeleri için sayaç yoktur; liste açılışı ve kapanışı `Reservations` sinyali yollar.
+
+**2026-12-30 — 10'dan devir (ADR 0023).** "Onay bekleyen sayım" bildirimi (S27) Gelenler ve Hasarlı sayımlarını da kapsar; bu sayımlarda yer onay beklerken kilitli değildir. Tam sayım için yeni Bekleyen İşler kaynağı eklenmedi.
