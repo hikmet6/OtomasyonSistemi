@@ -154,6 +154,52 @@ public sealed class MovementTextsTests
         Assert.Equal("/raf-icerigi", ReportTexts.StockAddress(ReportTexts.BinContentsPath, new StockReportQuery()));
     }
 
+    /// <summary>T2-11: the filters of the sales reports and of the reports beside them come back from their address, "all locations" and "no days" too.</summary>
+    [Fact]
+    public void The_addresses_of_the_new_reports_hold_every_filter()
+    {
+        var sales = new SaleReportQuery(
+            Guid.NewGuid(), new DateOnly(2026, 10, 2), new DateOnly(2026, 12, 30), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "6004 2RS");
+        var idle = new IdleStockQuery(Guid.NewGuid(), 90, Guid.NewGuid(), Guid.NewGuid(), "6004");
+        var packaging = new OpenPackagingQuery(Guid.NewGuid(), Guid.NewGuid(), 365, Guid.NewGuid(), Guid.NewGuid(), "6004");
+        var expired = new ExpiredReservationQuery(Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.Equal(sales, ReportTexts.ReadSaleAddress(ReportTexts.ParseQuery(ReportTexts.SaleAddress(ReportTexts.SalesByProductPath, sales))));
+        Assert.Equal(idle, ReportTexts.ReadIdleAddress(ReportTexts.ParseQuery(ReportTexts.IdleAddress(idle))));
+        Assert.Equal(packaging, ReportTexts.ReadPackagingAddress(ReportTexts.ParseQuery(ReportTexts.PackagingAddress(packaging))));
+        Assert.Equal(expired, ReportTexts.ReadExpiredAddress(ReportTexts.ParseQuery(ReportTexts.ExpiredAddress(expired))));
+
+        // An address without any filter opens with the defaults, so a list with none says so.
+        Assert.Equal("/musteri-urun-satislari?lokasyon=tumu", ReportTexts.SaleAddress(ReportTexts.SalesByCustomerPath, new SaleReportQuery()));
+        Assert.Equal(new SaleReportQuery(), ReportTexts.ReadSaleAddress(ReportTexts.ParseQuery("/musteri-urun-satislari?lokasyon=tumu&baslangic=dun&urun=6004")));
+    }
+
+    /// <summary>T2-11: the names the reports' API and their Excel files read.</summary>
+    [Fact]
+    public void The_new_reports_ask_with_the_api_names()
+    {
+        var id = Guid.NewGuid();
+        Assert.Equal(
+            $"branchId={id}&from=2026-10-02&to=2026-12-30&partyId={id}&productId={id}&brandId={id}&categoryId={id}&q=6004",
+            new SaleReportQuery(id, new DateOnly(2026, 10, 2), new DateOnly(2026, 12, 30), id, id, id, id, "6004").Filters());
+        Assert.Equal($"branchId={id}&days=90&brandId={id}&categoryId={id}&q=6004", new IdleStockQuery(id, 90, id, id, "6004").Filters());
+        Assert.Equal($"branchId={id}&conditionId={id}&minDays=365&brandId={id}&categoryId={id}&q=6004", new OpenPackagingQuery(id, id, 365, id, id, "6004").Filters());
+        Assert.Equal($"branchId={id}&partyId={id}", new ExpiredReservationQuery(id, id).Filters());
+        Assert.Null(new SaleReportQuery().Filters());
+    }
+
+    [Fact]
+    public void Amounts_are_written_per_currency_and_a_member_by_its_brand_as_long_as_that_tells_it_apart()
+    {
+        Assert.Equal("1.500,00 TRY · 10,50 USD", ReportTexts.Amounts([new("TRY", 1500), new("USD", 10.5m)]));
+        Assert.Equal(["—", "—"], [ReportTexts.Amounts([]), ReportTexts.Amounts(null)]);
+        Assert.Equal("12 Adet · 3,5 Metre", ReportTexts.Quantities([new("Adet", 12), new("Metre", 3.5m)]));
+
+        SaleGroupMember Member(string designation, string? brand, bool active = true) => new(Guid.NewGuid(), "RLM-1", designation, brand, active, 30);
+        SaleGroupMember[] members = [Member("6004 2RS", "SKF"), Member("6004-2RSR", "FAG", active: false), Member("6004 2RSH", "SKF"), Member("6004 DDU", null)];
+        Assert.Equal(["SKF 6004 2RS 30", "FAG 30 (pasif)", "SKF 6004 2RSH 30", "6004 DDU 30"], members.Select(m => ReportTexts.Member(m, members)));
+    }
+
     [Fact]
     public void The_address_the_browser_reports_back_is_the_one_written()
     {

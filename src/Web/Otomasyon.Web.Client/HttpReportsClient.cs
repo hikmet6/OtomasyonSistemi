@@ -39,6 +39,21 @@ internal sealed class HttpReportsClient(HttpClient http) : IReportsClient
     public Task<ApiResult<BinContentsReportList>> GetBinContentsAsync(StockReportQuery query, int skip, int take, CancellationToken cancellationToken = default) =>
         api.GetAsync<BinContentsReportList>(Url("api/reports/bin-contents", query.Filters(), skip, take), cancellationToken);
 
+    public Task<ApiResult<SaleList>> GetSalesAsync(bool byProduct, SaleReportQuery query, int skip, int take, CancellationToken cancellationToken = default) =>
+        api.GetAsync<SaleList>(Url(byProduct ? "api/reports/sales/by-product" : "api/reports/sales/by-customer", query.Filters(), skip, take), cancellationToken);
+
+    public Task<ApiResult<SaleGroupList>> GetSaleGroupsAsync(SaleReportQuery query, int skip, int take, CancellationToken cancellationToken = default) =>
+        api.GetAsync<SaleGroupList>(Url("api/reports/sales/groups", query.Filters(), skip, take), cancellationToken);
+
+    public Task<ApiResult<IdleStockList>> GetIdleStockAsync(IdleStockQuery query, int skip, int take, CancellationToken cancellationToken = default) =>
+        api.GetAsync<IdleStockList>(Url("api/reports/idle-stock", query.Filters(), skip, take), cancellationToken);
+
+    public Task<ApiResult<OpenPackagingList>> GetOpenPackagingAsync(OpenPackagingQuery query, int skip, int take, CancellationToken cancellationToken = default) =>
+        api.GetAsync<OpenPackagingList>(Url("api/reports/open-packaging", query.Filters(), skip, take), cancellationToken);
+
+    public Task<ApiResult<ExpiredReservationList>> GetExpiredReservationsAsync(ExpiredReservationQuery query, int skip, int take, CancellationToken cancellationToken = default) =>
+        api.GetAsync<ExpiredReservationList>(Url("api/reports/expired-reservations", query.Filters(), skip, take), cancellationToken);
+
     private static string Url(string path, string? filters, int skip, int take) =>
         filters is null ? $"{path}?skip={skip}&take={take}" : $"{path}?{filters}&skip={skip}&take={take}";
 }

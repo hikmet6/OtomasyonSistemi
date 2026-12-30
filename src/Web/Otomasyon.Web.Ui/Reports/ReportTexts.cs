@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Security.Claims;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Modules.Reporting.Contracts;
+using Otomasyon.SharedKernel;
 using Otomasyon.Web.Ui.Auth;
 using Otomasyon.Web.Ui.Excel;
 
@@ -20,6 +22,36 @@ public static class ReportTexts
     public const string StockStatusPath = "/stok-durumu";
 
     public const string BinContentsPath = "/raf-icerigi";
+
+    public const string SalesByCustomerPath = "/musteri-urun-satislari";
+
+    public const string SalesByProductPath = "/urun-musteri-satislari";
+
+    public const string SaleGroupsPath = "/esdeger-satislari";
+
+    public const string IdleStockPath = "/hareketsiz-stok";
+
+    public const string OpenPackagingPath = "/acik-muhafaza";
+
+    public const string ExpiredReservationsPath = "/suresi-dolan-ayirmalar";
+
+    public const string SalesByCustomerTitle = "Müşteri × Ürün Satışı";
+
+    public const string SalesByProductTitle = "Ürün × Müşteri Satışı";
+
+    public const string SaleGroupsTitle = "Eşdeğer Grup Satışı";
+
+    public const string IdleStockTitle = "Hareketsiz Stok";
+
+    public const string OpenPackagingTitle = "Açık / Eski Muhafazalı";
+
+    public const string ExpiredReservationsTitle = "Süresi Dolan Ayırmalar";
+
+    /// <summary>How many days a sales report opens with, today among them (D4).</summary>
+    private const int SaleDays = 90;
+
+    /// <summary>What the address says for "Tüm lokasyonlar" (T2-11): an address without filters opens at the remembered location.</summary>
+    private const string EveryLocation = "tumu";
 
     /// <summary>What a reversed movement's chip says.</summary>
     public const string Reversed = "Geri alındı";
@@ -56,6 +88,49 @@ public static class ReportTexts
 
     /// <summary>A quantity with its unit: "12 Adet".</summary>
     public static string Amount(decimal quantity, string? unit) => MovementTexts.Quantity(quantity, unit);
+
+    /// <summary>Quantities that cannot be added up, per unit: "12 Adet · 3 Metre".</summary>
+    public static string Quantities(IEnumerable<ReportUnitQuantity> quantities) => string.Join(" · ", quantities.Select(q => Amount(q.Quantity, q.BaseUnit)));
+
+    /// <summary>Money per currency, never converted: "1.500,00 TRY · 10,00 USD"; "—" when nothing has a price.</summary>
+    public static string Amounts(IReadOnlyList<ReportAmount>? amounts) =>
+        amounts is not { Count: > 0 } ? MovementTexts.None : string.Join(" · ", amounts.Select(a => $"{a.Amount.ToString("#,##0.00", Turkish)} {a.Currency}"));
+
+    /// <summary>"(pasif)" after the name of a card or a customer that is not in use any more; empty for one that is.</summary>
+    public static string Passive(bool isActive) => isActive ? string.Empty : " (pasif)";
+
+    /// <summary>The days a sales report opens with: the last 90 in Istanbul, today included.</summary>
+    public static (DateOnly? From, DateOnly? To) LastDays(DateTimeOffset now)
+    {
+        var today = IstanbulTime.DayOf(now);
+        return (today.AddDays(1 - SaleDays), today);
+    }
+
+    /// <summary>A number of days as the API reads it: "90,0" typed is 90.</summary>
+    public static decimal? Days(decimal? typed) => typed is { } days && decimal.Truncate(days) == days ? decimal.Truncate(days) : typed;
+
+    /// <summary>What is wrong with a number of days, before the API is asked; null when it can be asked for, or none is given.</summary>
+    public static string? DaysProblem(decimal? days, int min, int max) =>
+        days is not { } number || (decimal.Truncate(number) == number && number >= min && number <= max) ? null : $"Gün sayısı {min} ile {max} arasında bir tam sayı olmalı.";
+
+    /// <summary>A customer looked up by an address, as the customer box holds it.</summary>
+    public static PartyListItem Listed(PartySummary party) =>
+        new(party.Id, party.Code, party.Title, party.Kind, party.IsCustomer, party.IsSupplier, party.IsActive);
+
+    /// <summary>What the locations have of a card: "DEPO 5 · MAGAZA 3".</summary>
+    public static string ByBranch(IEnumerable<IdleStockBranch> shares) => string.Join(" · ", shares.Select(s => $"{s.BranchCode} {MovementTexts.Number(s.Quantity)}"));
+
+    /// <summary>
+    /// A card's part in an Eşdeğer Grup Satışı row: "SKF 30". Two cards of one brand are told apart by their full codes, and a card
+    /// without a brand has only that.
+    /// </summary>
+    public static string Member(SaleGroupMember member, IReadOnlyList<SaleGroupMember> members)
+    {
+        var name = member.BrandName is not { } brand ? member.Designation
+            : members.Count(m => m.BrandName == brand) > 1 ? $"{brand} {member.Designation}"
+            : brand;
+        return $"{name} {MovementTexts.Number(member.Quantity)}{Passive(member.IsActive)}";
+    }
 
     /// <summary>
     /// Raf İçeriği's rows by bin, in the order they came (the API sorts by location and shelf order); a page cut inside a
@@ -129,6 +204,41 @@ public static class ReportTexts
             Text(address, "satilabilir") == "true", Id(address, "raf"), Choice<BinKind>(address, "alan"), Id(address, "muhafaza"),
             Day(address, "girisBaslangic"), Day(address, "girisBitis"), Text(address, "belgesiz") == "true", Text(address, "harf"));
 
+    /// <summary>The address of one of the three sales reports (T2-11) for these filters.</summary>
+    public static string SaleAddress(string path, SaleReportQuery query) => Address(
+        path, query.BranchId, ("baslangic", query.From), ("bitis", query.To), ("cari", query.PartyId), ("urun", query.ProductId), ("marka", query.BrandId),
+        ("kategori", query.CategoryId), ("ara", query.Text));
+
+    public static SaleReportQuery ReadSaleAddress(IReadOnlyDictionary<string, string> address) =>
+        new(
+            Id(address, "lokasyon"), Day(address, "baslangic"), Day(address, "bitis"), Id(address, "cari"), Id(address, "urun"), Id(address, "marka"),
+            Id(address, "kategori"), Text(address, "ara"));
+
+    public static string IdleAddress(IdleStockQuery query) => Address(
+        IdleStockPath, query.BranchId, ("gun", query.Days), ("marka", query.BrandId), ("kategori", query.CategoryId), ("ara", query.Text));
+
+    public static IdleStockQuery ReadIdleAddress(IReadOnlyDictionary<string, string> address) =>
+        new(Id(address, "lokasyon"), Whole(address, "gun"), Id(address, "marka"), Id(address, "kategori"), Text(address, "ara"));
+
+    public static string PackagingAddress(OpenPackagingQuery query) => Address(
+        OpenPackagingPath, query.BranchId, ("muhafaza", query.ConditionId), ("enAz", query.MinDays), ("marka", query.BrandId), ("kategori", query.CategoryId),
+        ("ara", query.Text));
+
+    public static OpenPackagingQuery ReadPackagingAddress(IReadOnlyDictionary<string, string> address) =>
+        new(
+            Id(address, "lokasyon"), Id(address, "muhafaza"), Whole(address, "enAz"), Id(address, "marka"), Id(address, "kategori"), Text(address, "ara"));
+
+    public static string ExpiredAddress(ExpiredReservationQuery query) => Address(ExpiredReservationsPath, query.BranchId, ("cari", query.PartyId));
+
+    public static ExpiredReservationQuery ReadExpiredAddress(IReadOnlyDictionary<string, string> address) => new(Id(address, "lokasyon"), Id(address, "cari"));
+
+    /// <summary>
+    /// The address of a T2-11 report. It always names the location: a list whose last filter was taken away stays that list on a
+    /// reload, while the menu's address, without any filter, opens with the defaults.
+    /// </summary>
+    private static string Address(string path, Guid? branchId, params (string Name, object? Value)[] filters) =>
+        $"{path}?{ExcelQuery.Of([("lokasyon", (object?)branchId ?? EveryLocation), .. filters])}";
+
     /// <summary>
     /// Whether two addresses are the same page with the same filters, however each is escaped: the browser reports the
     /// address escaped ("6204%202RS"), <see cref="Uri.ToString"/> gives it unescaped, so a plain string comparison took the
@@ -175,6 +285,9 @@ public static class ReportTexts
 
     private static Guid? Id(IReadOnlyDictionary<string, string> address, string name) =>
         Guid.TryParse(Text(address, name), out var id) ? id : null;
+
+    private static decimal? Whole(IReadOnlyDictionary<string, string> address, string name) =>
+        int.TryParse(Text(address, name), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
 
     private static DateOnly? Day(IReadOnlyDictionary<string, string> address, string name) =>
         DateOnly.TryParseExact(Text(address, name), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;

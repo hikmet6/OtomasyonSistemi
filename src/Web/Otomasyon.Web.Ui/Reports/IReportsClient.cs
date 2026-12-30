@@ -26,6 +26,17 @@ public interface IReportsClient
     Task<ApiResult<StockBalanceList>> GetStockBalancesAsync(StockReportQuery query, int skip, int take, CancellationToken cancellationToken = default);
 
     Task<ApiResult<BinContentsReportList>> GetBinContentsAsync(StockReportQuery query, int skip, int take, CancellationToken cancellationToken = default);
+
+    /// <summary>Müşteri × Ürün, or Ürün × Müşteri with <paramref name="byProduct"/> (T2-11).</summary>
+    Task<ApiResult<SaleList>> GetSalesAsync(bool byProduct, SaleReportQuery query, int skip, int take, CancellationToken cancellationToken = default);
+
+    Task<ApiResult<SaleGroupList>> GetSaleGroupsAsync(SaleReportQuery query, int skip, int take, CancellationToken cancellationToken = default);
+
+    Task<ApiResult<IdleStockList>> GetIdleStockAsync(IdleStockQuery query, int skip, int take, CancellationToken cancellationToken = default);
+
+    Task<ApiResult<OpenPackagingList>> GetOpenPackagingAsync(OpenPackagingQuery query, int skip, int take, CancellationToken cancellationToken = default);
+
+    Task<ApiResult<ExpiredReservationList>> GetExpiredReservationsAsync(ExpiredReservationQuery query, int skip, int take, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -70,4 +81,44 @@ public sealed record StockReportQuery(
         ("branchId", BranchId), ("productId", ProductId), ("q", Text), ("brandId", BrandId), ("categoryId", CategoryId),
         ("onlyAvailable", OnlyAvailable ? true : null), ("binId", BinId), ("binKind", BinKind), ("conditionId", ConditionId),
         ("receiptFrom", ReceiptFrom), ("receiptTo", ReceiptTo), ("documentless", Documentless ? true : null), ("prefix", Prefix));
+}
+
+/// <summary>
+/// The filters of the sales reports (T2-11) as the API and the Excel export read them: customer, card and brand for the pairs of
+/// customer and card, the text for Eşdeğer Grup Satışı.
+/// </summary>
+public sealed record SaleReportQuery(
+    Guid? BranchId = null,
+    DateOnly? From = null,
+    DateOnly? To = null,
+    Guid? PartyId = null,
+    Guid? ProductId = null,
+    Guid? BrandId = null,
+    Guid? CategoryId = null,
+    string? Text = null)
+{
+    public string? Filters() => ExcelQuery.Of(
+        ("branchId", BranchId), ("from", From), ("to", To), ("partyId", PartyId), ("productId", ProductId), ("brandId", BrandId),
+        ("categoryId", CategoryId), ("q", Text));
+}
+
+/// <summary>Hareketsiz Stok's filters (T2-11). The days are what stands in the box, whole or not: the API says what it takes.</summary>
+public sealed record IdleStockQuery(Guid? BranchId = null, decimal? Days = null, Guid? BrandId = null, Guid? CategoryId = null, string? Text = null)
+{
+    public string? Filters() => ExcelQuery.Of(
+        ("branchId", BranchId), ("days", Days), ("brandId", BrandId), ("categoryId", CategoryId), ("q", Text));
+}
+
+/// <summary>Açık / Eski Muhafazalı's filters (T2-11).</summary>
+public sealed record OpenPackagingQuery(
+    Guid? BranchId = null, Guid? ConditionId = null, decimal? MinDays = null, Guid? BrandId = null, Guid? CategoryId = null, string? Text = null)
+{
+    public string? Filters() => ExcelQuery.Of(
+        ("branchId", BranchId), ("conditionId", ConditionId), ("minDays", MinDays), ("brandId", BrandId), ("categoryId", CategoryId), ("q", Text));
+}
+
+/// <summary>Süresi Dolan Ayırmalar's filters (T2-11).</summary>
+public sealed record ExpiredReservationQuery(Guid? BranchId = null, Guid? PartyId = null)
+{
+    public string? Filters() => ExcelQuery.Of(("branchId", BranchId), ("partyId", PartyId));
 }
