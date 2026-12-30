@@ -85,6 +85,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         ("min-maks-raporu", [InventoryPermissions.StockView]),
         ("hareketsiz-stok", [InventoryPermissions.StockView]),
         ("acik-muhafaza", [InventoryPermissions.StockView]),
+        ("alim-onerisi", [InventoryPermissions.PurchaseSuggestionView]),
         ("urun-kartlari", [CatalogPermissions.ProductsView]),
         ("ana-kodlar", [CatalogPermissions.ProductsView]),
         ("stok-giris", [InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.StockEntryAdjust]),
@@ -210,10 +211,10 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
     }
 
     [Fact]
-    public void The_reports_are_those_of_issue_15_and_12_the_discrepancies_of_t2_01_what_was_not_found_of_t2_05_the_levels_of_t2_07_and_the_six_of_t2_11()
+    public void The_reports_are_those_of_issue_15_and_12_the_discrepancies_of_t2_01_what_was_not_found_of_t2_05_the_levels_of_t2_07_the_six_of_t2_11_and_what_to_buy_of_t2_12()
     {
         Assert.Equal(
-            ["acik-muhafaza", "bulunamayanlar", "esdeger-satis", "hareketler", "hareketsiz-stok", "min-maks-raporu", "musteri-urun", "raf-icerigi",
+            ["acik-muhafaza", "alim-onerisi", "bulunamayanlar", "esdeger-satis", "hareketler", "hareketsiz-stok", "min-maks-raporu", "musteri-urun", "raf-icerigi",
                 "sayim-farklar", "stok-durumu", "suresi-dolan-ayirmalar", "urun-musteri", "uyusmazliklar"],
             ScreenCatalog.All.Where(e => e.Kind == ScreenKind.Report).Select(e => e.Key).Order(StringComparer.Ordinal));
     }

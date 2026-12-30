@@ -767,6 +767,28 @@ code {
     }
 }
 
+/* Alım Önerisi: a row and the line of its cards belong together, so the line between them is left out. In the card layout the
+   cards have the whole width: there is no name in front of them. */
+.purchase-row .mud-table-cell {
+    border-bottom: none !important;
+}
+
+.purchase-cards.mud-table-cell::before {
+    content: none !important;
+}
+
+/* A card's figures go under its name as a whole when they do not fit beside it. */
+.purchase-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 8px;
+}
+
+.purchase-card + .purchase-card {
+    margin-top: 4px;
+}
+
 /* The chosen row of a list is filled with the main colour: its grey code and its condition chip take the row's own text
    colour (browser check B-3). */
 .search-row.mud-theme-primary .mud-text-secondary,

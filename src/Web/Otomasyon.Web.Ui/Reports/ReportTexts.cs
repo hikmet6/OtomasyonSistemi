@@ -35,6 +35,8 @@ public static class ReportTexts
 
     public const string ExpiredReservationsPath = "/suresi-dolan-ayirmalar";
 
+    public const string PurchasePath = "/alim-onerisi";
+
     public const string SalesByCustomerTitle = "Müşteri × Ürün Satışı";
 
     public const string SalesByProductTitle = "Ürün × Müşteri Satışı";
@@ -46,6 +48,8 @@ public static class ReportTexts
     public const string OpenPackagingTitle = "Açık / Eski Muhafazalı";
 
     public const string ExpiredReservationsTitle = "Süresi Dolan Ayırmalar";
+
+    public const string PurchaseTitle = "Alım Önerisi";
 
     /// <summary>How many days a sales report opens with, today among them (D4).</summary>
     private const int SaleDays = 90;
@@ -131,6 +135,32 @@ public static class ReportTexts
             : brand;
         return $"{name}: {MovementTexts.Number(member.Quantity)}{Passive(member.IsActive)}";
     }
+
+    /// <summary>What to know of the history an Alım Önerisi rests on; null when its 90 days are full.</summary>
+    public static string? PurchaseHistory(PurchaseDataDays days) => days.Last90 switch
+    {
+        0 => "Henüz satış yok; öneri yalnız bekleyen siparişlerden gelir.",
+        < 30 => $"Öneri {days.Last90} günlük satışa dayanıyor; 90 gün dolmadı. Ortalama 30 güne bölünerek hesaplandı.",
+        < 90 => $"Öneri {days.Last90} günlük satışa dayanıyor; 90 gün dolmadı.",
+        _ => null,
+    };
+
+    /// <summary>What Alım Önerisi's on hand is made of, without the parts that are nothing: "Raf + Gelenler" 20, "Tahsisli" −4.</summary>
+    public static IEnumerable<(string Name, string Quantity)> PurchaseParts(PurchaseStockParts stock) =>
+        new (string Name, decimal Quantity)[]
+        {
+            ("Raf + Gelenler", stock.Shelf), ("Tahsisli", -stock.Allocated), ("Yolda", stock.OnTheWay), ("Gidecekler (transfer)", stock.Outgoing),
+            ("Rafa geri alınacak", stock.PutBack), ("Kontrolde", stock.InControl),
+        }
+        .Where(part => part.Quantity != 0)
+        .Select(part => (part.Name, (part.Quantity < 0 ? "−" : string.Empty) + MovementTexts.Number(Math.Abs(part.Quantity))));
+
+    /// <summary>A card's own figures under its Alım Önerisi row; what was sold of it, not an average.</summary>
+    public static IReadOnlyList<string> PurchaseFigures(PurchaseCard card) =>
+    [
+        $"Satış: 30 günde {MovementTexts.Number(card.Sales30)}", $"90 günde {MovementTexts.Number(card.Sales90)}", $"365 günde {MovementTexts.Number(card.Sales365)}",
+        $"Eldeki {MovementTexts.Number(card.Stock.OnHand)}", $"Bekleyen {MovementTexts.Number(card.Waiting)}",
+    ];
 
     /// <summary>
     /// Raf İçeriği's rows by bin, in the order they came (the API sorts by location and shelf order); a page cut inside a
@@ -231,6 +261,13 @@ public static class ReportTexts
     public static string ExpiredAddress(ExpiredReservationQuery query) => Address(ExpiredReservationsPath, query.BranchId, ("cari", query.PartyId));
 
     public static ExpiredReservationQuery ReadExpiredAddress(IReadOnlyDictionary<string, string> address) => new(Id(address, "lokasyon"), Id(address, "cari"));
+
+    /// <summary>Alım Önerisi's address. It always names the order, as the others name the location: the menu's address, without any filter, stays another one.</summary>
+    public static string PurchaseAddress(PurchaseQuery query) =>
+        $"{PurchasePath}?{ExcelQuery.Of(("ara", query.Text), ("kategori", query.CategoryId), ("hepsi", query.All ? true : null), ("siralama", query.Sort))}";
+
+    public static PurchaseQuery ReadPurchaseAddress(IReadOnlyDictionary<string, string> address) =>
+        new(Text(address, "ara"), Id(address, "kategori"), Text(address, "hepsi") == "true", Choice<PurchaseSort>(address, "siralama") ?? PurchaseSort.Suggestion);
 
     /// <summary>
     /// The address of a T2-11 report. It always names the location: a list whose last filter was taken away stays that list on a

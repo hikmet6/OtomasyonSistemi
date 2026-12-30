@@ -1,0 +1,191 @@
+@page "/alim-onerisi"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.PurchaseSuggestionView)]
+@inherits ReportListPage<PurchaseSuggestionRow, PurchaseSuggestionList>
+
+@* Alım Önerisi (T2-12): how fast the cards that are each other's equivalents sell, what the business has of them and what to buy.
+   Always all locations together, so there is no location box. The text and the category choose groups; a group is always shown
+   whole, its cards under its row. *@
+<PageTitle>@ReportTexts.PurchaseTitle</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">@ReportTexts.PurchaseTitle</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.PurchaseSuggestionExport" Query="Query.Filters" Disabled="!Opened" />
+</MudStack>
+
+<ReportFilters Opened="Opened">
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="6" lg="3">
+            <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="Ara" Placeholder="Grup, kod ya da marka" Clearable="true" MaxLength="100"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+        </MudItem>
+        @if (MayPickCards)
+        {
+            <MudItem xs="12" sm="6" lg="3">
+                <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+            </MudItem>
+        }
+        <MudItem xs="12" sm="6" lg="3">
+            <MudSelect T="PurchaseSort" Value="sort" ValueChanged="SortChangedAsync" Label="Sıralama" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="PurchaseSort" Value="PurchaseSort.Suggestion">Öneri</MudSelectItem>
+                <MudSelectItem T="PurchaseSort" Value="PurchaseSort.Speed">Satış hızı</MudSelectItem>
+                <MudSelectItem T="PurchaseSort" Value="PurchaseSort.Code">Kod</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="6" lg="3" Class="d-flex align-center">
+            <MudSwitch T="bool" Value="!all" ValueChanged="OnlySuggestedChangedAsync" Color="Color.Primary" Label="Yalnız önerilenler" />
+        </MudItem>
+    </MudGrid>
+</ReportFilters>
+
+<HiddenFilters Filters="@([("Kategori süzgeci", categoryId is not null && Categories.All(c => c.Id != categoryId), () => CategoryChangedAsync(null))])" />
+
+<MudText Typo="Typo.body2" Class="mb-2">Bütün lokasyonlar birlikte. Öneri = aylık ortalama satış (90 gün) × hedef ay + bekleyen sipariş − eldeki.</MudText>
+
+<ReportProblem Error="@Error" />
+
+@if (Answer is { } answer && ReportTexts.PurchaseHistory(answer.DataDays) is { } history)
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@history</MudAlert>
+}
+
+@if (Error is null)
+{
+    @if (!Loading)
+    {
+        <MudText Typo="Typo.body2" Class="mb-1">@ReportTexts.Total(Total, false) satır</MudText>
+    }
+
+    <MudTable Items="Rows" Loading="Loading" Dense="true" T="PurchaseSuggestionRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells"
+              RowClass="purchase-row">
+        <HeaderContent>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Birim</MudTh>
+            <MudTh>Aylık satış 30 gün</MudTh>
+            <MudTh>Aylık satış 90 gün</MudTh>
+            <MudTh>@YearHeader</MudTh>
+            <MudTh>Hedef ay</MudTh>
+            <MudTh>Bekleyen</MudTh>
+            <MudTh>Eldeki</MudTh>
+            <MudTh>Öneri</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ürün">
+                <div class="cell-value">
+                    <b>@context.Label</b>
+                    @* The same key under two root categories is two rows of one name. *@
+                    @if (context.RootCategoryName is { } root)
+                    {
+                        <div class="mud-text-secondary">@root</div>
+                    }
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Birim">@context.BaseUnit</MudTd>
+            <MudTd DataLabel="Aylık satış 30 gün">@MovementTexts.Number(context.Monthly30)</MudTd>
+            <MudTd DataLabel="Aylık satış 90 gün">@MovementTexts.Number(context.Monthly90)</MudTd>
+            <MudTd DataLabel="@YearHeader">@MovementTexts.Number(context.Monthly365)</MudTd>
+            <MudTd DataLabel="Hedef ay">@context.TargetMonths</MudTd>
+            <MudTd DataLabel="Bekleyen">@MovementTexts.Number(context.Waiting)</MudTd>
+            <MudTd DataLabel="Eldeki">
+                <div class="cell-value">
+                    @MovementTexts.Number(context.Stock.OnHand)
+                    @foreach (var (name, quantity) in ReportTexts.PurchaseParts(context.Stock))
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@name <span class="doc-code">@quantity</span></MudText>
+                    }
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Öneri"><b>@MovementTexts.Number(context.Suggestion)</b></MudTd>
+        </RowTemplate>
+        <ChildRowContent>
+            <MudTr>
+                <MudTd colspan="9" Class="purchase-cards">
+                    <div>
+                        @foreach (var card in context.Cards)
+                        {
+                            <div class="purchase-card">
+                                <span><b>@card.Designation</b>@(card.BrandName is { } brand ? $" · {brand}" : string.Empty) <span class="mud-text-secondary doc-code">@card.InternalCode</span></span>
+                                @if (!card.IsActive)
+                                {
+                                    <MudChip T="string" Size="Size.Small">Pasif</MudChip>
+                                }
+                                <span class="mud-text-secondary">
+                                    @foreach (var (at, figure) in ReportTexts.PurchaseFigures(card).Index())
+                                    {
+                                        @(at > 0 ? " · " : string.Empty)<span class="doc-code">@figure</span>
+                                    }
+                                </span>
+                            </div>
+                        }
+                    </div>
+                </MudTd>
+            </MudTr>
+        </ChildRowContent>
+        <LoadingContent>
+            <MudText>Yükleniyor…</MudText>
+        </LoadingContent>
+        <NoRecordsContent>
+            <MudText>@(all ? "Kayıt yok." : "Alım önerilen ürün yok.")</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    <ReportMore Shown="Shown" Total="Total" Loading="Loading" Error="@MoreError" OnMore="MoreAsync" />
+}
+
+@code {
+    private readonly ListSearch search = new();
+    private Guid? categoryId;
+    private bool all;
+    private PurchaseSort sort;
+
+    protected override string Path => ReportTexts.PurchasePath;
+
+    protected override string Address => ReportTexts.PurchaseAddress(Query);
+
+    private PurchaseQuery Query => new(search.Shown, categoryId, all, sort);
+
+    /// <summary>A year that is not full says how many days it has; before the 90 days are full the notice above the list says more.</summary>
+    private string YearHeader =>
+        "Aylık satış 365 gün" + (Answer?.DataDays is { Last90: 90, Last365: < 365 and var days } ? $" ({days} gün)" : string.Empty);
+
+    protected override Task ReadFiltersAsync(IReadOnlyDictionary<string, string> address, bool defaults, Func<bool> current)
+    {
+        var query = ReportTexts.ReadPurchaseAddress(address);
+        (categoryId, all, sort) = (query.CategoryId, query.All, query.Sort);
+        search.Open(query.Text);
+        return Task.CompletedTask;
+    }
+
+    protected override Task<ApiResult<PurchaseSuggestionList>> AskAsync(int skip, int take) => Reports.GetPurchaseSuggestionAsync(Query, skip, take);
+
+    protected override (IReadOnlyList<PurchaseSuggestionRow> Items, int Total) PageOf(PurchaseSuggestionList list) => (list.Items, list.Total);
+
+    /// <summary>A group whose cards are kept in two units is two rows.</summary>
+    protected override object? KeyOf(PurchaseSuggestionRow row) => (row.BucketKey, row.BaseUnitId);
+
+    private async Task TextChangedAsync(string? value)
+    {
+        search.Typed = value;
+        if (search.Take(again: Error is not null))
+        {
+            await ApplyAsync();
+        }
+    }
+
+    private Task CategoryChangedAsync(Guid? value)
+    {
+        categoryId = value;
+        return ApplyAsync();
+    }
+
+    private Task SortChangedAsync(PurchaseSort value)
+    {
+        sort = value;
+        return ApplyAsync();
+    }
+
+    private Task OnlySuggestedChangedAsync(bool only)
+    {
+        all = !only;
+        return ApplyAsync();
+    }
+}

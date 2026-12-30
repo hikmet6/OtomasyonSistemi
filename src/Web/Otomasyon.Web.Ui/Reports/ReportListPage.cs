@@ -13,9 +13,10 @@ using Otomasyon.Web.Ui.Search;
 namespace Otomasyon.Web.Ui.Reports;
 
 /// <summary>
-/// What the six report pages of T2-11 have in common: the filters live in the address, the location box starts at the remembered
-/// location, a list is read a page at a time, and an answer overtaken by another filter is dropped. A page brings its filters,
-/// its address and its question. No live refresh (decision D10): the list is read again by a filter or a reload.
+/// What the six report pages of T2-11 and Alım Önerisi (T2-12) have in common: the filters live in the address, the location
+/// box starts at the remembered location (Alım Önerisi has none and leaves <see cref="BranchId"/> alone), a list is read a page
+/// at a time, and an answer overtaken by another filter is dropped. A page brings its filters, its address and its question. No
+/// live refresh (decision D10): the list is read again by a filter or a reload.
 /// </summary>
 /// <typeparam name="TRow">A row of the list.</typeparam>
 /// <typeparam name="TList">The answer a page of rows comes in; the last one stays in <see cref="Answer"/> for its totals.</typeparam>
