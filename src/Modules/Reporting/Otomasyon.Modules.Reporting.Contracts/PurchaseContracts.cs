@@ -42,7 +42,8 @@ public sealed record PurchaseCard(
 /// units is two rows with the same <see cref="BucketKey"/>. <see cref="Suggestion"/> is the exact monthly average of the last 90
 /// days times <see cref="TargetMonths"/>, plus <see cref="Waiting"/>, less what is on hand, rounded up; the monthly figures are
 /// rounded to three decimals for reading. <see cref="RootCategoryName"/> tells two rows of one equivalence key apart, as in
-/// Eşdeğer Grup Satışı. <see cref="Cards"/> are the cards with any figure, the most sold in 90 days first.
+/// Eşdeğer Grup Satışı. <see cref="Cards"/> are the cards with any figure, the most sold in 90 days first; when none of
+/// those is active, the active cards follow them, with nothing: one of them is the card to buy.
 /// </summary>
 public sealed record PurchaseSuggestionRow(
     string BucketKey,

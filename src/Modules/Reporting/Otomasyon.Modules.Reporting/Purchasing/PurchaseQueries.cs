@@ -167,6 +167,14 @@ internal sealed class PurchaseQueries(
         var listed = cards.Where(c => figures.TryGetValue(c.ProductId, out var own) && own.Any).ToList();
         var buckets = listed.Select(c => c.Bucket).ToHashSet();
 
+        // Where only passive cards have a figure, the active ones are the cards to buy: they are listed too, with nothing.
+        var replaced = listed.GroupBy(c => (c.Bucket, c.BaseUnitId)).Where(row => !row.Any(c => c.IsActive)).Select(row => row.Key).ToHashSet();
+        foreach (var card in cards.Where(c => c.IsActive && replaced.Contains((c.Bucket, c.BaseUnitId))))
+        {
+            listed.Add(card);
+            Of(card.ProductId);
+        }
+
         var names = new Dictionary<Guid, CardNames>(listed.Count);
         IEnumerable<IQueryable<CardRecord>> reads = listed.Count > cards.Count / NameShare
             ? [db.Cards]
@@ -201,7 +209,8 @@ internal sealed class PurchaseQueries(
 
     /// <summary>
     /// The row of a bucket's cards in one unit; null when none of them is active, for nobody would buy them, and when there is
-    /// nothing to say of them. The cards with nothing count for the target months only.
+    /// nothing to say of them. The cards with nothing count for the target months only; when no card with a figure is
+    /// active, the active ones are listed too, last: one of them is the card to buy.
     /// </summary>
     private static PurchaseSuggestionRow? Row(
         EquivalenceBucket bucket, IReadOnlyList<Card> cards, Facts facts, PurchaseDataDays dataDays, IReadOnlyDictionary<Guid, string> groupNames)
@@ -212,6 +221,8 @@ internal sealed class PurchaseQueries(
         }
 
         var listed = cards.Where(c => facts.Names.ContainsKey(c.ProductId))
+            .OrderByDescending(c => facts.Figures[c.ProductId].Any).ThenByDescending(c => facts.Figures[c.ProductId].Sales90)
+            .ThenBy(c => facts.Names[c.ProductId].InternalCode, StringComparer.Ordinal).ThenBy(c => c.ProductId)
             .Select(c =>
             {
                 var (names, figures) = (facts.Names[c.ProductId], facts.Figures[c.ProductId]);
@@ -219,7 +230,6 @@ internal sealed class PurchaseQueries(
                     c.ProductId, names.InternalCode, names.Designation, names.BrandName, c.IsActive, figures.Sales30, figures.Sales90, figures.Sales365, figures.Waiting,
                     figures.Stock);
             })
-            .OrderByDescending(c => c.Sales90).ThenBy(c => c.InternalCode, StringComparer.Ordinal).ThenBy(c => c.ProductId)
             .ToList();
         var stock = new PurchaseStockParts(
             listed.Sum(c => c.Stock.Shelf), listed.Sum(c => c.Stock.Allocated), listed.Sum(c => c.Stock.OnTheWay), listed.Sum(c => c.Stock.Outgoing),

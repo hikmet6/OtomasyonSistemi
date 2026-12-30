@@ -354,16 +354,43 @@ public sealed class PurchaseSuggestionTests : IClassFixture<ClockApiFactory>
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
         var (much, little) = (await CategoryAsync(world, target: 9), await CategoryAsync(world, target: 2));
-        var (passive, active) = (await CardAsync(world, much), await CardAsync(world, little));
-        await GroupedAsync(world, passive, active);
-        await SoldAsync(world, passive.Id, 10, left: 3);
-        await PassiveAsync(world, passive.Id);
+        // The new card is made before the passive one of its category, so its internal code is the lower one.
+        var (active, held, sold) = (await CardAsync(world, little), await CardAsync(world, little), await CardAsync(world, much));
+        var (otherUnit, idle) = (await CardAsync(world, much, unit: world.Metre), await CardAsync(world, much));
+        var group = await GroupedAsync(world, sold, held, active, otherUnit, idle);
+        await SoldAsync(world, sold.Id, 10);
+        await SoldAsync(world, held.Id, 0, left: 3);
+        foreach (var passive in new[] { sold, held, idle })
+        {
+            await PassiveAsync(world, passive.Id);
+        }
 
-        var row = Assert.Single((await ListAsync(world.Admin, $"categoryId={much.Id}")).Items);
+        // The card to buy is named after those with figures, and its code and its category find the row, on the screen and in the file.
+        foreach (var filter in new[]
+        {
+            $"categoryId={much.Id}", $"categoryId={little.Id}", $"text={active.InternalCode}", $"text={active.Designation}", $"categoryId={little.Id}&text={active.InternalCode}",
+        })
+        {
+            var list = await ListAsync(world.Admin, filter);
+            Assert.True(list.Total == 1, $"{filter}: {list.Total}");
+            var row = list.Items.Single();
 
-        // The months to keep are those of the card that is still bought.
-        Assert.Equal((2, 10m, 3m, 17m), (row.TargetMonths, row.Monthly90, row.Stock.OnHand, row.Suggestion));
-        Assert.Equal([(passive.Id, false)], row.Cards.Select(c => (c.ProductId, c.IsActive)));
+            // The months to keep are those of the card that is still bought.
+            Assert.Equal((2, 10m, 3m, 17m), (row.TargetMonths, row.Monthly90, row.Stock.OnHand, row.Suggestion));
+            Assert.Equal([(sold.Id, false), (held.Id, false), (active.Id, true)], row.Cards.Select(c => (c.ProductId, c.IsActive)));
+            Assert.Equal(new PurchaseCard(active.Id, active.InternalCode, active.Designation, world.Brand.Name, true, 0, 0, 0, 0, new(0, 0, 0, 0, 0, 0)), row.Cards[^1]);
+
+            var (file, _) = await ReportExportTests.FileAsync(world.Admin, "alim-onerisi", filter);
+            Assert.Equal([group.Name, group.Name, group.Name, group.Name], ReportExportTests.Column(file, "Eşdeğer grup"));
+            Assert.Equal(["", sold.InternalCode, held.InternalCode, active.InternalCode], ReportExportTests.Column(file, "İç kod"));
+            Assert.Equal(["", "Pasif", "Pasif", "Aktif"], ReportExportTests.Column(file, "Kart durumu"));
+            Assert.Equal(["", "10", "0", "0"], ReportExportTests.Column(file, "Satış (90 gün)"));
+            Assert.Equal(["", "0", "3", "0"], ReportExportTests.Column(file, "Kart eldeki"));
+        }
+
+        // A card in another unit is not bought for this row, and a passive one with nothing not at all.
+        Assert.Equal(0, (await ListAsync(world.Admin, $"text={otherUnit.InternalCode}&all=true")).Total);
+        Assert.Equal(0, (await ListAsync(world.Admin, $"text={idle.InternalCode}&all=true")).Total);
     }
 
     // ---- Filters, order and pages --------------------------------------------------------------------------------------
