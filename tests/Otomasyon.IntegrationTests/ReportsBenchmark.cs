@@ -124,7 +124,9 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         await Measure("Restricted to a location of arrivals only: Ayrıntılı first page", $"/api/reports/movement-lines?branchId={receiving.Branch.Id}&take=50", 300, receivingReader);
         await Measure("Restricted to a location of arrivals only: the user list", "/api/reports/movements/users", 300, receivingReader);
         await Measure("Administrator: the user list", "/api/reports/movements/users", 300);
-        await Measure("Müşteri × Ürün, one year, first page (all locations)", "/api/reports/sales/by-customer?from=2026-01-01&to=2026-12-31&take=50", 500);
+        // The year may take longer than a screen should: the seed makes nearly every sale line a pair of its own, and all pairs are read and sorted.
+        await Measure("Müşteri × Ürün, 90 days (the screen's default), first page (all locations)", "/api/reports/sales/by-customer?from=2026-09-01&to=2026-11-29&take=50", 500);
+        await Measure("Müşteri × Ürün, one year, first page (all locations)", "/api/reports/sales/by-customer?from=2026-01-01&to=2026-12-31&take=50", 1500);
         var idleDefault = (await admin.ReportAsync<IdleStockList>("/reports/idle-stock?take=1")).Total;
         await Measure($"Hareketsiz Stok, 180 days, first page (all locations, {idleDefault} cards)", "/api/reports/idle-stock?take=50", 500);
         var idleRows = (await admin.ReportAsync<IdleStockList>("/reports/idle-stock?days=90&take=1")).Total;
