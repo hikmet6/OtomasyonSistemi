@@ -51,6 +51,9 @@ internal sealed class PurchaseQueries(
 {
     private const int NameChunk = 1000;
 
+    /// <summary>With more than one card in so many listed, one read of all names is quicker than many of a chunk each (measured with 50,000 cards).</summary>
+    private const int NameShare = 4;
+
     /// <summary>What puts a card in a row, for every card there is.</summary>
     private sealed record Card(
         Guid ProductId, bool IsActive, Guid CategoryId, Guid BaseUnitId, ParseStatus ParseStatus, string? EquivalenceKey, Guid? RootCategoryId, Guid? GroupId)
@@ -130,7 +133,7 @@ internal sealed class PurchaseQueries(
 
     /// <summary>
     /// The reads, in the snapshot. The cards kept are those of buckets with any figure: a card without one may still be the
-    /// active one, or the one that says how many months to keep. The names are read only of cards that are listed.
+    /// active one, or the one that says how many months to keep. The names are kept only of the cards that are listed.
     /// </summary>
     private async Task<Facts> ReadAsync(PurchaseFilter filter, IReadOnlyCollection<Guid> branchIds, CancellationToken cancellationToken)
     {
@@ -173,15 +176,22 @@ internal sealed class PurchaseQueries(
         var buckets = listed.Select(c => c.Bucket).ToHashSet();
 
         var names = new Dictionary<Guid, CardNames>(listed.Count);
-        foreach (var ids in listed.Select(c => c.ProductId).Chunk(NameChunk))
+        IEnumerable<IQueryable<CardRecord>> reads = listed.Count > cards.Count / NameShare
+            ? [db.Cards]
+            : listed.Select(c => c.ProductId).Chunk(NameChunk).Select(ids => db.Cards.Where(c => ids.Contains(c.ProductId)));
+        var known = listed.Select(c => c.ProductId).ToHashSet();
+        foreach (var read in reads)
         {
-            foreach (var card in await db.Cards.Where(c => ids.Contains(c.ProductId))
+            foreach (var card in await read
                 .Select(c => new CardNames(
                     c.ProductId, c.InternalCode, c.Designation, c.NormalizedDesignation, c.BrandName, c.CategoryId, c.BaseUnitName, c.AllowsFraction,
                     c.EquivalenceRootCategoryName))
                 .ToListAsync(cancellationToken))
             {
-                names[card.ProductId] = card;
+                if (known.Contains(card.ProductId))
+                {
+                    names[card.ProductId] = card;
+                }
             }
         }
 

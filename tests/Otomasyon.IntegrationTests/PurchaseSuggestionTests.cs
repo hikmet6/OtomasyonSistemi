@@ -203,7 +203,14 @@ public sealed class PurchaseSuggestionTests : IClassFixture<ClockApiFactory>
     {
         await using var own = Own();
         var world = await StockWorld.CreateAsync(own, true, "A-01");
-        var card = await CardAsync(world, await CategoryAsync(world, target: 4), unit: world.Metre);
+        var category = await CategoryAsync(world, target: 4);
+        var card = await CardAsync(world, category, unit: world.Metre);
+        // Most cards have no figure, as in a new shop: the names are then read of the listed ones alone.
+        for (var i = 0; i < 4; i++)
+        {
+            await CardAsync(world, category);
+        }
+
         await world.ReceiveAsync(card.Id, "A-01", 1585.35m);
         foreach (var (days, quantity) in new[] { (100, 500m), (90, 1000m), (89, 40.1m), (10, 35m) })
         {
@@ -217,6 +224,8 @@ public sealed class PurchaseSuggestionTests : IClassFixture<ClockApiFactory>
         Assert.Equal((SaleGroupKind.Single, card.Designation, 4), (row.Kind, row.Label, row.TargetMonths));
         Assert.Equal((35m, 25.033m, 467.851m), (row.Monthly30, row.Monthly90, row.Monthly365));
         Assert.Equal((10.25m, 89.884m), (row.Stock.OnHand, row.Suggestion));
+        Assert.Equal((world.Metre.Name, card.InternalCode, card.Designation, world.Brand.Name),
+            (row.BaseUnit, row.Cards.Single().InternalCode, row.Cards.Single().Designation, row.Cards.Single().BrandName));
     }
 
     /// <summary>A period is whole Istanbul days, today included: a sale after 21:00 UTC belongs to the next one.</summary>

@@ -17,7 +17,8 @@ namespace Otomasyon.Modules.Reporting;
 /// The report endpoints (issue 15, T2-11). Hareket Geçmişi and the sales reports, which add up the same facts, need
 /// <see cref="InventoryPermissions.MovementsView"/>, Stok Durumu, Raf İçeriği, Hareketsiz Stok and Açık / Eski
 /// Muhafazalı <see cref="InventoryPermissions.StockView"/>, Süresi Dolan Ayırmalar <see cref="InventoryPermissions.ReservationsView"/>;
-/// every answer keeps to the user's locations (K1). Read only: nothing here writes.
+/// every answer keeps to the user's locations (K1). Alım Önerisi (T2-12) is of every location and has
+/// <see cref="InventoryPermissions.PurchaseSuggestionView"/> to itself. Read only: nothing here writes.
 /// </summary>
 internal static class ReportEndpoints
 {
@@ -61,7 +62,7 @@ internal static class ReportEndpoints
             AnswerAsync(() => queries.ListAsync(ReportQuery.From(request), cancellationToken)))
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.ReservationsView));
 
-        // Of every location, whatever the user may see: the permission of its own stands for that (R8).
+        // Of every location, whatever the user may see (R8).
         api.MapGet("/reports/purchase-suggestion", (HttpRequest request, PurchaseQueries queries, CancellationToken cancellationToken) =>
             AnswerAsync(() => queries.ListAsync(ReportQuery.From(request), cancellationToken)))
             .RequireAuthorization(PermissionPolicy.For(InventoryPermissions.PurchaseSuggestionView));
