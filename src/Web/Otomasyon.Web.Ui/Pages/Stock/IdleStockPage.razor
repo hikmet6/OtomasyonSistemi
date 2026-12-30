@@ -11,7 +11,7 @@
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
     <MudText Typo="Typo.h4">@ReportTexts.IdleStockTitle</MudText>
     <MudSpacer />
-    <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.StockExport" Query="Query.Filters" />
+    <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.StockExport" Query="Query.Filters" Disabled="!Opened" />
 </MudStack>
 
 <ReportFilters Opened="Opened">

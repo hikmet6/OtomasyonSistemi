@@ -5,7 +5,7 @@
 @inject UnreadNumbers Unread
 
 @* "Excel'e aktar" (issue 13): hidden without the list's export permission and on a phone (the file is a computer's
-   work, fix round M5); disabled while the file is made. The file holds what the screen's filters show (Query). *@
+   work, fix round M5); disabled while the file is made and while the page says so (Disabled). The file holds what the screen's filters show (Query). *@
 <MudHidden Breakpoint="Breakpoint.Xs">
     <AuthorizeView Context="auth">
         @if (ImportKey is not null && ImportPermission is not null && auth.User.HasPermission(ImportPermission))
@@ -15,7 +15,7 @@
         @if (auth.User.HasPermission(Permission))
         {
             <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.FileDownload"
-                       Disabled="busy" OnClick="ExportAsync" Class="ml-2">
+                       Disabled="@(busy || Disabled)" OnClick="ExportAsync" Class="ml-2">
                 @if (busy)
                 {
                     <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
@@ -42,6 +42,10 @@
     /// <summary>The screen's current filters as a query string (without '?'), so the file holds what the list shows.</summary>
     [Parameter]
     public Func<string?>? Query { get; set; }
+
+    /// <summary>The screen does not know its filters yet: the file would answer another question than the list that comes.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
 
     [Parameter]
     public string Label { get; set; } = "Excel'e aktar";

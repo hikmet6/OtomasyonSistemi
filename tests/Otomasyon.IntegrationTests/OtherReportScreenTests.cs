@@ -192,7 +192,7 @@ public sealed class OtherReportScreenTests
         Assert.Equal(["6004", "6205"], desk.Screen.Parts<MudTable<ExpiredReservationRow>>().Single().Items!.Select(r => r.Designation));
     }
 
-    /// <summary>On every one of these pages the boxes, and the chips, are switched off until the page knows its filters (see the sales pages).</summary>
+    /// <summary>On every one of these pages the boxes, the chips and the Excel button are switched off until the page knows its filters (see the sales pages).</summary>
     [Fact]
     public async Task The_boxes_wait_until_the_page_knows_its_filters()
     {
@@ -204,15 +204,17 @@ public sealed class OtherReportScreenTests
             where TPage : IComponent
         {
             var waits = new TaskCompletionSource();
-            string[] rights = [InventoryPermissions.StockView, InventoryPermissions.ReservationsView, CatalogPermissions.ProductsView, PartiesPermissions.PartiesView];
+            string[] rights = [InventoryPermissions.StockView, InventoryPermissions.StockExport, InventoryPermissions.ReservationsView, InventoryPermissions.BinsExport, CatalogPermissions.ProductsView, PartiesPermissions.PartiesView];
             await using var desk = new ReportDesk(address, rights) { Answers = (_, _, _) => answer, Lookups = waits.Task };
             var opened = await desk.BeginAsync<TPage>();
             Assert.Equal((0, boxes), await desk.BoxesAsync());
             Assert.All(desk.Screen.Parts<MudChipSet<decimal?>>(), chips => Assert.True(chips.Disabled));
+            Assert.True(desk.ExportIsOff());
             waits.SetResult();
             await opened();
             Assert.Equal((boxes, 0), await desk.BoxesAsync());
             Assert.All(desk.Screen.Parts<MudChipSet<decimal?>>(), chips => Assert.False(chips.Disabled));
+            Assert.False(desk.ExportIsOff());
         }
     }
 

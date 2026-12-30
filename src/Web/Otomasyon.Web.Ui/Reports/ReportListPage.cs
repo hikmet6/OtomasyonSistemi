@@ -78,7 +78,7 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
     protected bool Loading { get; private set; } = true;
 
     /// <summary>
-    /// The filters are those of the address, or the ones the page opens with. Until then the boxes are off (ReportFilters) and a choice that
+    /// The filters are those of the address, or the ones the page opens with. Until then the boxes (ReportFilters) and the Excel button are off, and a choice that
     /// comes in all the same is left out: it would write an address over the one that is still being read.
     /// </summary>
     protected bool Opened { get; private set; }

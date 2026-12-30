@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -369,6 +370,36 @@ public sealed class SalesReportScreenTests
         Assert.Equal(new SaleReportQuery(ReportDesk.Depot.Id, Today.AddDays(-89), Today), Assert.Single(desk.Asked).Query);
         Assert.Equal((5, 0), await desk.BoxesAsync());
         Assert.DoesNotContain("6004", await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Pressed before the page knows its filters, "Excel'e aktar" would make a file without the 90 days and the remembered location.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_Excel_button_waits_until_the_page_knows_its_filters(bool lookups)
+    {
+        await WaitsAsync<CustomerSalesPage>("/musteri-urun-satislari", List(0));
+        await WaitsAsync<ProductSalesPage>("/urun-musteri-satislari", List(0));
+        await WaitsAsync<SaleGroupsPage>("/esdeger-satislari", Groups());
+
+        async Task WaitsAsync<TPage>(string address, Task<object> answer)
+            where TPage : IComponent
+        {
+            var (waits, late) = (new TaskCompletionSource(), new TaskCompletionSource<object>());
+            await using var desk = new ReportDesk(address, Seller)
+            {
+                Answers = (_, _, _) => late.Task, Remembered = ReportDesk.Depot.Id.ToString(), Lookups = lookups ? waits.Task : Task.CompletedTask, Browser = lookups ? Task.CompletedTask : waits.Task,
+            };
+            var opened = await desk.BeginAsync<TPage>();
+            Assert.True(desk.ExportIsOff());
+
+            // With the filters it is on: the file does not wait for the list on the screen.
+            waits.SetResult();
+            await desk.UntilAsync(() => desk.Asked.Count == 1);
+            Assert.False(desk.ExportIsOff());
+            late.SetResult(await answer);
+            await opened();
+        }
     }
 
     /// <summary>A card is read before the page is told of it; the user may have gone on to another page by then.</summary>

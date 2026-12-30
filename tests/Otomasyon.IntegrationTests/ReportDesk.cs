@@ -39,6 +39,7 @@ internal sealed partial class ReportDesk : IAsyncDisposable
         Screen = ComponentRenderer.CreateFor(permissions, services =>
         {
             services.AddSingleton<NavigationManager>(navigation);
+            services.AddCascadingValue(_ => Breakpoint.Lg); // A computer: a phone does not draw the Excel button.
             services.AddSingleton<IJSRuntime>(new Storage(this));
             services.AddSingleton(Fake.Of<IReportsClient>((name, args) => name == nameof(IReportsClient.GetBranchesAsync) ? BranchesAsync() : AnswerAsync(name, args)));
             services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => Task.FromResult<object>(name == nameof(ICatalogClient.GetBrandsAsync)
@@ -100,6 +101,9 @@ internal sealed partial class ReportDesk : IAsyncDisposable
         var off = boxes.Count(i => Regex.IsMatch(i, @"\sdisabled[\s=>/]"));
         return (boxes.Count - off, off);
     }
+
+    /// <summary>Whether "Excel'e aktar" is drawn and cannot be pressed.</summary>
+    public bool ExportIsOff() => Screen.Parts<MudButton>().Single(b => b.StartIcon == Icons.Material.Filled.FileDownload).Disabled;
 
     /// <summary>Whether the box a label names is drawn as wrong, with this sentence as its own message.</summary>
     public async Task<bool> SaysWrongAsync(string label, string sentence)
