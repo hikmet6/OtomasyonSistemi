@@ -199,6 +199,10 @@ public sealed class CountAreaScreenTests
         var missing = office.Screen.Parts<BinPicker>().Single(p => p != differences);
         Assert.Equal([BinKind.Shelf, BinKind.Incoming], missing.Kinds);
         Assert.Equal(("AA01 ya da gelenler", "AA01 ya da gelenler"), (differences.Placeholder, missing.Placeholder));
+
+        // A sixth of a 1024 px screen beside the menu left no room for a shelf's code between the box's two buttons;
+        // half of it shows the whole hint.
+        Assert.Single(office.Screen.Parts<MudItem>(), i => (i.xs, i.sm, i.md, i.lg) == (12, 6, 6, 4));
     }
 
     private sealed class Office : IAsyncDisposable
