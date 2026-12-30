@@ -1,10 +1,14 @@
 using System.Net;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Reporting;
 using Otomasyon.Modules.Reporting.Contracts;
+using Otomasyon.Modules.Reporting.Reservations;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -16,6 +20,10 @@ public sealed class OtherReportsTests(ClockApiFactory factory) : IClassFixture<C
 {
     private const string Idle = "/reports/idle-stock";
 
+    private const string Packaging = "/reports/open-packaging";
+
+    private const string Expired = "/reports/expired-reservations";
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly DateOnly today = OrderTestData.Today;
@@ -23,6 +31,10 @@ public sealed class OtherReportsTests(ClockApiFactory factory) : IClassFixture<C
     private DateOnly Ago(int days) => today.AddDays(-days);
 
     private static Task<IdleStockList> IdleAsync(HttpClient client, string query) => client.ReportAsync<IdleStockList>($"{Idle}?{query}");
+
+    private static Task<OpenPackagingList> PackagingAsync(HttpClient client, string query) => client.ReportAsync<OpenPackagingList>($"{Packaging}?{query}");
+
+    private static Task<ExpiredReservationList> ExpiredAsync(HttpClient client, string query) => client.ReportAsync<ExpiredReservationList>($"{Expired}?{query}");
 
     private async Task<T> AtAsync<T>(DateTimeOffset moment, Func<Task<T>> work)
     {
@@ -325,5 +337,245 @@ public sealed class OtherReportsTests(ClockApiFactory factory) : IClassFixture<C
             Assert.Contains("\"quantity\":7", text, StringComparison.Ordinal);
             Assert.DoesNotContain(money, word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
         }
+    }
+
+    // ---- Açık / Eski Muhafazalı ----------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Open_packaging_leaves_out_default_and_unspecified_and_filters_by_age()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA03");
+        var (product, grease) = (await world.BearingAsync(), await world.GreaseAsync());
+        var retired = await world.Admin.PostAsync<StorageConditionInfo>("/api/stock/conditions", new SaveStorageConditionRequest(CatalogTestData.NewName("Ezik"), 40));
+        await ReceivedAsync(world, product.Id, "AA03", 5, 320, world.Boxed);
+        await ReceivedAsync(world, product.Id, "AA03", 6, 320, world.Unspecified);
+        await ReceivedAsync(world, grease.Id, "AA03", 7, 320);
+        await ReceivedAsync(world, product.Id, "AA03", 2, 304, world.Open, lot: "L-7");
+        await ReceivedAsync(world, product.Id, "AA03", 3, 100, retired.Id);
+        await world.ReceiveIncomingAsync(product.Id, 4, world.Open);
+        using (var inactive = await world.Admin.PutAsJsonAsync($"/api/stock/conditions/{retired.Id}", new SaveStorageConditionRequest(retired.Name, 40, IsActive: false), Ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, inactive.StatusCode);
+        }
+
+        // Out of reach of a sale: damaged goods are not on the list, whatever their packaging.
+        await ReceivedAsync(world, product.Id, "AA03", 9, 310, world.Condition("Açık"), lot: "HASAR");
+        await world.PostedAsync(new PostingRequest(MovementKind.MarkDamaged,
+            [new PostingLine(product.Id, 9, From: new StockSource(BinId: world.Bin("AA03").Id, BatchId: await BatchAsync(world, product.Id, "HASAR")), To: new StockTarget(world.Area(BinKind.Damaged).Id))]));
+        var filter = $"branchId={world.Branch.Id}";
+
+        var list = await PackagingAsync(world.Admin, filter);
+
+        Assert.Equal(3, list.Total);
+        Assert.Equal(
+            new OpenPackagingRow(
+                product.Id, product.InternalCode, product.Designation, world.Brand.Name, true, world.Branch.Code, "AA03", "Açık", Ago(304), 304, "L-7", 2, world.Piece.Name),
+            list.Items[0]);
+        Assert.Equal(
+            [("AA03", retired.Name, 100, 3m), ("Gelenler", "Açık", 0, 4m)],
+            list.Items.Skip(1).Select(r => (r.Place, r.Condition, r.AgeDays, r.Quantity)));
+
+        async Task<IEnumerable<decimal>> Listed(string query) => (await PackagingAsync(world.Admin, $"{filter}&{query}")).Items.Select(r => r.Quantity);
+        Assert.Equal([2m, 3m, 4m], await Listed("minDays=0"));
+        Assert.Equal([2m, 3m], await Listed("minDays=100"));
+        Assert.Equal([2m], await Listed("minDays=304"));
+        Assert.Empty(await Listed("minDays=305"));
+        Assert.Equal([2m, 4m], await Listed($"conditionId={world.Open}"));
+        Assert.Equal([3m], await Listed($"conditionId={retired.Id}"));
+        Assert.Empty(await Listed($"conditionId={world.Boxed}"));
+        Assert.Empty(await Listed($"conditionId={world.Unspecified}"));
+        Assert.Equal([2m, 3m, 4m], await Listed($"categoryId={world.Bearings.Id}&brandId={world.Brand.Id}&q={product.InternalCode}"));
+        Assert.Empty(await Listed($"categoryId={world.Grease.Id}"));
+        foreach (var days in new[] { "-1", "3651", "abc" })
+        {
+            var refused = await world.Admin.RefusedAsync($"{Packaging}?minDays={days}");
+            Assert.Equal((HttpStatusCode.BadRequest, "minDays"), (refused.Status, refused.Field));
+        }
+    }
+
+    private static async Task<Guid> BatchAsync(StockWorld world, Guid productId, string lot) =>
+        await world.InventoryAsync(db => db.Batches.Where(b => b.ProductId == productId && b.LotNo == lot).Select(b => b.Id).SingleAsync(Ct));
+
+    [Fact]
+    public async Task Open_packaging_is_paged_stably_the_oldest_first()
+    {
+        var first = await StockWorld.CreateAsync(factory, true, "A2", "A10");
+        var second = await StockWorld.CreateAsync(factory, first.Admin, true, "A1");
+        var (one, two) = (await first.BearingAsync(), await first.BearingAsync());
+        // All of one day, but the last: code, location, shelf order (A2 before A10), then the balance.
+        await ReceivedAsync(first, two.Id, "A2", 1, 50, first.Open);
+        await ReceivedAsync(first, one.Id, "A10", 2, 50, first.Open);
+        await ReceivedAsync(first, one.Id, "A2", 3, 50, first.Open, lot: "A");
+        await ReceivedAsync(first, one.Id, "A2", 3, 50, first.Open, lot: "B");
+        await ReceivedAsync(second, one.Id, "A1", 4, 50, first.Open);
+        await ReceivedAsync(first, two.Id, "A10", 5, 60, first.Open);
+        var filter = $"categoryId={first.Bearings.Id}";
+
+        var pages = new List<OpenPackagingRow>();
+        for (var skip = 0; skip < 6; skip++)
+        {
+            var page = await PackagingAsync(first.Admin, $"{filter}&skip={skip}&take=1");
+            Assert.Equal(6, page.Total);
+            pages.Add(Assert.Single(page.Items));
+        }
+
+        var whole = (await PackagingAsync(first.Admin, filter)).Items;
+        Assert.Equal(whole, pages);
+        Assert.Equal(["A", "B"], pages.Where(p => p.LotNo is not null).Select(p => p.LotNo).Order());
+        (string Code, string Place)[] here = [(first.Branch.Code, "A2"), (first.Branch.Code, "A2"), (first.Branch.Code, "A10")];
+        (string Code, string Place)[] there = [(second.Branch.Code, "A1")];
+        Assert.Equal(string.CompareOrdinal(first.Branch.Code, second.Branch.Code) < 0 ? [.. here, .. there] : [.. there, .. here],
+            pages.Where(p => p.ProductId == one.Id).Select(p => (p.BranchCode, p.Place)));
+        Assert.Equal((two.Id, "A10", 60), (pages[0].ProductId, pages[0].Place, pages[0].AgeDays));
+        var last = pages[string.CompareOrdinal(one.InternalCode, two.InternalCode) < 0 ? 5 : 1];
+        Assert.Equal((two.Id, "A2", 50), (last.ProductId, last.Place, last.AgeDays));
+    }
+
+    // ---- Süresi Dolan Ayırmalar ----------------------------------------------------------------------------------------
+
+    /// <summary>Holds goods for the customer until a day; the API takes no day that is gone, so it is written in the table.</summary>
+    private static async Task<OrderListItem> HeldAsync(StockWorld world, Guid customerId, DateOnly lastDay, params (Guid ProductId, decimal Quantity)[] goods)
+    {
+        var order = (await world.Admin.ReservedAsync(
+            StockOperationTestData.Reservation(world, customerId, [.. goods.Select(g => new OperationLine(g.ProductId, g.Quantity))]))).Order.Header;
+        await ExpiresAsync(world, order.Id, lastDay);
+        return order;
+    }
+
+    private static Task<int> ExpiresAsync(StockWorld world, Guid id, DateOnly lastDay) =>
+        world.InventoryAsync(db => db.CustomerOrders.Where(o => o.Id == id).ExecuteUpdateAsync(set => set.SetProperty(o => o.ExpiresAt, lastDay), Ct));
+
+    [Fact]
+    public async Task Expired_reservations_list_their_held_goods_and_not_the_last_day_itself()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var (one, two) = (await world.BearingAsync(), await world.BearingAsync());
+        var (ayse, veli) = (await world.Admin.CreatePartyAsync(isSupplier: false), await world.Admin.CreatePartyAsync(isSupplier: false));
+        // Two batches of the first card: one row all the same.
+        await world.ReceiveAsync(one.Id, "AA01", 2, Ago(40));
+        await world.ReceiveAsync(one.Id, "AA02", 50, Ago(30));
+        await world.ReceiveAsync(two.Id, "AA01", 50);
+        var expired = await HeldAsync(world, ayse.Id, Ago(10), (one.Id, 3), (two.Id, 1));
+        var yesterday = await HeldAsync(world, veli.Id, Ago(1), (two.Id, 2));
+        await HeldAsync(world, veli.Id, today, (one.Id, 4));
+        await HeldAsync(world, veli.Id, Ago(-5), (one.Id, 5));
+        var old = await world.OldReservationAsync(
+            StockOperationTestData.Reservation(world, veli.Id, new OperationLine(one.Id, 6)), "AYR-" + Random.Shared.Next(100_000, 999_999));
+        await ExpiresAsync(world, old, Ago(20));
+        Assert.True((await world.QuantsAsync(one.Id)).Count(q => q.DocumentId == expired.Id && q.Quantity > 0) > 1);
+        var filter = $"branchId={world.Branch.Id}";
+
+        var list = await ExpiredAsync(world.Admin, filter);
+
+        ProductSummary[] cards = [.. new[] { one, two }.OrderBy(p => p.InternalCode, StringComparer.Ordinal)];
+        Assert.Equal(4, list.Total);
+        Assert.Equal(
+            [(old, one.Id, 6m, 20), (expired.Id, cards[0].Id, cards[0] == one ? 3m : 1m, 10), (expired.Id, cards[1].Id, cards[1] == one ? 3m : 1m, 10), (yesterday.Id, two.Id, 2m, 1)],
+            list.Items.Select(r => (r.OrderId, r.ProductId, r.Quantity, r.DaysOverdue)));
+        Assert.Equal(
+            new ExpiredReservationRow(
+                expired.Id, expired.Code, world.Branch.Code, ayse.Title, Ago(10), 10, one.Id, one.InternalCode, one.Designation, world.Brand.Name, true, 3, world.Piece.Name),
+            list.Items.Single(r => r.OrderId == expired.Id && r.ProductId == one.Id));
+        Assert.Equal([expired.Id, expired.Id], (await ExpiredAsync(world.Admin, $"{filter}&partyId={ayse.Id}")).Items.Select(r => r.OrderId));
+        var pages = new List<ExpiredReservationRow>();
+        for (var skip = 0; skip < 4; skip++)
+        {
+            var page = await ExpiredAsync(world.Admin, $"{filter}&skip={skip}&take=1");
+            Assert.Equal(4, page.Total);
+            pages.Add(Assert.Single(page.Items));
+        }
+
+        Assert.Equal(list.Items, pages);
+    }
+
+    [Fact]
+    public async Task A_reservation_expires_at_midnight_in_Istanbul()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "AA01", 5);
+        var lastDay = Ago(-3);
+        await HeldAsync(world, (await world.Admin.CreatePartyAsync(isSupplier: false)).Id, lastDay, (product.Id, 2));
+        var midnight = ReportRules.StartOf(lastDay.AddDays(1));
+        // Asked below the endpoint: a session does not outlive the days the clock is moved by.
+        Task<ExpiredReservationList> Read() => AsUser.RunAsync(factory, world.AdminId, services => services.GetRequiredService<ExpiredReservationQueries>()
+            .ListAsync(new ReportQuery(new Dictionary<string, string> { ["branchId"] = world.Branch.Id.ToString() }), Ct));
+
+        var before = await AtAsync(midnight.AddSeconds(-30), Read);
+        var after = await AtAsync(midnight, Read);
+
+        Assert.Empty(before.Items);
+        Assert.Equal((lastDay, 1), (Assert.Single(after.Items).ExpiresAt, after.Items[0].DaysOverdue));
+    }
+
+    [Fact]
+    public async Task A_converted_or_emptied_reservation_is_not_listed()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 50);
+        var filter = $"branchId={world.Branch.Id}";
+        var (converted, delivered, returned, partly) = (
+            await HeldAsync(world, customer.Id, Ago(5), (product.Id, 1)), await HeldAsync(world, customer.Id, Ago(5), (product.Id, 2)),
+            await HeldAsync(world, customer.Id, Ago(5), (product.Id, 3)), await HeldAsync(world, customer.Id, Ago(5), (product.Id, 4)));
+        Assert.Equal([1m, 2m, 3m, 4m], (await ExpiredAsync(world.Admin, filter)).Items.Select(r => r.Quantity));
+        var version = (await world.Admin.ReservationAsync(converted.Id)).Header.Version;
+
+        await world.Admin.ActedAsync(converted.Id, "convert", new ConvertOrderRequest(StockOperationTestData.NewKey(), version));
+        var delivery = (await world.Admin.ActedAsync(delivered.Id, "deliver", new DeliverOrderRequest(StockOperationTestData.NewKey()))).Operation!.MovementId;
+        await world.Admin.ActedAsync(returned.Id, "return", new ReturnOrderRequest(StockOperationTestData.NewKey(), [new ReturnLine(product.Id, 3)]));
+        await world.Admin.ActedAsync(partly.Id, "deliver", new DeliverOrderRequest(StockOperationTestData.NewKey(), [new DeliverLine(product.Id, 1)]));
+
+        var left = Assert.Single((await ExpiredAsync(world.Admin, filter)).Items);
+        Assert.Equal((partly.Id, 3m), (left.OrderId, left.Quantity));
+
+        // The goods of an undone delivery are held again, under a document that is still closed; the report repairs nothing.
+        await UndoneAsync(world, delivery);
+        var closed = await world.OrderRowAsync(delivered.Id);
+        Assert.NotNull(closed.ClosedAt);
+        var again = await ExpiredAsync(world.Admin, filter);
+        Assert.Equal(new[] { (delivered.Id, 2m), (partly.Id, 3m) }, again.Items.Select(r => (r.OrderId, r.Quantity)));
+        var untouched = await world.OrderRowAsync(delivered.Id);
+        Assert.Equal((closed.ClosedAt, Convert.ToHexString(closed.RowVersion)), (untouched.ClosedAt, Convert.ToHexString(untouched.RowVersion)));
+    }
+
+    // ---- All three -----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task The_three_keep_to_locations_and_permissions()
+    {
+        var mine = await StockWorld.CreateAsync(factory, true, "AA01");
+        var other = await StockWorld.CreateAsync(factory, mine.Admin, true, "AA01");
+        var product = await mine.BearingAsync();
+        var customer = await mine.Admin.CreatePartyAsync(isSupplier: false);
+        foreach (var (world, quantity) in new[] { (mine, 10m), (other, 8888m) })
+        {
+            await ReceivedAsync(world, product.Id, "AA01", quantity, 300, world.Open);
+            await HeldAsync(world, customer.Id, Ago(3), (product.Id, quantity / 2));
+        }
+
+        using var stock = await ReaderAsync(mine, InventoryPermissions.StockView);
+        using var orders = await ReaderAsync(mine, InventoryPermissions.ReservationsView);
+        using var neither = await ReaderAsync(mine, InventoryPermissions.MovementsView, InventoryPermissions.StockExport, InventoryPermissions.BinsExport);
+        using var nowhere = await NowhereAsync(mine, InventoryPermissions.StockView, InventoryPermissions.ReservationsView);
+
+        Assert.Equal((1, 5m), ((await IdleAsync(stock, "")).Total, (await IdleAsync(stock, "")).Items.Single().Quantity));
+        Assert.Equal((1, 5m), ((await PackagingAsync(stock, "")).Total, (await PackagingAsync(stock, "")).Items.Single().Quantity));
+        Assert.Equal((1, 5m), ((await ExpiredAsync(orders, "")).Total, (await ExpiredAsync(orders, "")).Items.Single().Quantity));
+        foreach (var (url, allowed, refused) in new[] { (Idle, stock, orders), (Packaging, stock, orders), (Expired, orders, stock) })
+        {
+            var text = await allowed.TextAsync(url);
+            Assert.DoesNotContain(other.Branch.Code, text, StringComparison.Ordinal);
+            Assert.DoesNotContain("4444", text, StringComparison.Ordinal);
+            Assert.Contains("\"items\":[],\"total\":0", await nowhere.TextAsync(url), StringComparison.Ordinal);
+            Assert.Equal((HttpStatusCode.Forbidden, null, ReportRules.NoStockAccessMessage), await allowed.RefusedAsync($"{url}?branchId={other.Branch.Id}"));
+            Assert.Equal(HttpStatusCode.Forbidden, (await refused.RefusedAsync(url)).Status);
+            Assert.Equal(HttpStatusCode.Forbidden, (await neither.RefusedAsync(url)).Status);
+            Assert.Equal((HttpStatusCode.BadRequest, "branchId"), ((await allowed.RefusedAsync($"{url}?branchId=abc")).Status, (await allowed.RefusedAsync($"{url}?branchId=abc")).Field));
+            Assert.Equal(HttpStatusCode.BadRequest, (await allowed.RefusedAsync($"{url}?skip=-1")).Status);
+        }
+
+        Assert.Equal((HttpStatusCode.BadRequest, "partyId"), ((await orders.RefusedAsync($"{Expired}?partyId=abc")).Status, (await orders.RefusedAsync($"{Expired}?partyId=abc")).Field));
     }
 }

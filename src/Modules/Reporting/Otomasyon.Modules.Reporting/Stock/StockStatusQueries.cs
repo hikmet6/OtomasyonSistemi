@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -44,7 +43,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         var page = await groups
             .OrderBy(g => g.InternalCode)
             .ThenBy(g => g.ProductId)
-            .ThenBy(await BranchRankAsync<StatusGroup>(g => g.BranchId, cancellationToken))
+            .ThenBy(await access.BranchRankAsync<StatusGroup>(g => g.BranchId, cancellationToken))
             .Skip(skip)
             .Take(take)
             .ToListAsync(cancellationToken);
@@ -122,7 +121,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         var ids = await balances
             .OrderBy(b => b.InternalCode)
             .ThenBy(b => b.ProductId)
-            .ThenBy(await BranchRankAsync<StockBalanceRecord>(b => b.BranchId, cancellationToken))
+            .ThenBy(await access.BranchRankAsync<StockBalanceRecord>(b => b.BranchId, cancellationToken))
             .ThenBy(b => b.SortKey)
             .ThenBy(b => b.ReceiptDate)
             .ThenBy(b => b.QuantId)
@@ -189,7 +188,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         var balances = Balances(filter, scope);
         var total = counted ? await balances.CountAsync(cancellationToken) : 0;
         var ids = await balances
-            .OrderBy(await BranchRankAsync<StockBalanceRecord>(b => b.BranchId, cancellationToken))
+            .OrderBy(await access.BranchRankAsync<StockBalanceRecord>(b => b.BranchId, cancellationToken))
             .ThenBy(b => b.SortKey)
             .ThenBy(b => b.BinId)
             .ThenBy(b => b.InternalCode)
@@ -476,22 +475,6 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         }
 
         return cards;
-    }
-
-    /// <summary>
-    /// A location's place in location-code order, as an expression the database evaluates (the codes live in another
-    /// module, so the order is handed over as a CASE over the few location ids).
-    /// </summary>
-    private async Task<Expression<Func<T, int>>> BranchRankAsync<T>(Expression<Func<T, Guid>> branch, CancellationToken cancellationToken)
-    {
-        var ordered = (await access.BranchesAsync(cancellationToken)).Select(b => b.Id).ToList();
-        Expression body = Expression.Constant(ordered.Count);
-        for (var i = ordered.Count - 1; i >= 0; i--)
-        {
-            body = Expression.Condition(Expression.Equal(branch.Body, Expression.Constant(ordered[i])), Expression.Constant(i), body);
-        }
-
-        return Expression.Lambda<Func<T, int>>(body, branch.Parameters);
     }
 
     /// <summary>

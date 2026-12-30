@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Http;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
@@ -62,6 +63,22 @@ internal sealed class ReportAccess(IBranchAccess access, ICurrentUser user, IBra
     /// <summary>Every location, in code order.</summary>
     public async Task<IReadOnlyList<BranchInfo>> BranchesAsync(CancellationToken cancellationToken) =>
         all ??= [.. (await branches.ListAsync(cancellationToken)).OrderBy(b => b.Code, StringComparer.Ordinal)];
+
+    /// <summary>
+    /// A location's place in location-code order, as an expression the database evaluates (the codes live in another
+    /// module, so the order is handed over as a CASE over the few location ids).
+    /// </summary>
+    public async Task<Expression<Func<T, int>>> BranchRankAsync<T>(Expression<Func<T, Guid>> branch, CancellationToken cancellationToken)
+    {
+        var ordered = (await BranchesAsync(cancellationToken)).Select(b => b.Id).ToList();
+        Expression body = Expression.Constant(ordered.Count);
+        for (var i = ordered.Count - 1; i >= 0; i--)
+        {
+            body = Expression.Condition(Expression.Equal(branch.Body, Expression.Constant(ordered[i])), Expression.Constant(i), body);
+        }
+
+        return Expression.Lambda<Func<T, int>>(body, branch.Parameters);
+    }
 
     private async Task<IReadOnlyList<UserBranchAccessEntry>> EntriesAsync(CancellationToken cancellationToken) =>
         entries ??= user.UserId is { } id ? await access.ListAsync(id, cancellationToken) : [];
