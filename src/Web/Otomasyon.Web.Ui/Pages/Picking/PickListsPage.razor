@@ -49,7 +49,7 @@
     <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
     @if (detailed)
     {
-        <MudTable Items="lines" Loading="loading" Hover="true" Dense="true" T="PickListLineRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+        <MudTable Items="lines" Loading="loading" Hover="true" Dense="true" T="PickListLineRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells"
                   OnRowClick="args => Open(args.Item!.ListId)" RowClass="search-stock">
             <HeaderContent>
                 <MudTh>Liste</MudTh>
@@ -93,7 +93,7 @@
     }
     else
     {
-        <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="PickListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+        <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="PickListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells"
                   OnRowClick="args => Open(args.Item!.Id)" RowClass="search-stock">
             <HeaderContent>
                 <MudTh>Liste</MudTh>
@@ -106,10 +106,15 @@
                 <MudTh>Planlanan</MudTh>
                 <MudTh>Toplanan</MudTh>
                 <MudTh>Kalan</MudTh>
-                <MudTh>Açılış</MudTh>
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="Liste"><b class="doc-code">@context.Code</b></MudTd>
+                @* Who opened it and when stands under the number: with a column of its own the table is wider than a 1024 px screen. *@
+                <MudTd DataLabel="Liste">
+                    <div class="cell-value">
+                        <b class="doc-code">@context.Code</b>
+                        <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">Açılış @OperationTexts.Time(context.CreatedAt) @context.CreatedByName</MudText>
+                    </div>
+                </MudTd>
                 <MudTd DataLabel="Belge">
                     <div class="cell-value">
                         <DocumentCodeLink Code="@context.SourceCode" Document="context.SourceDocument" />
@@ -135,7 +140,6 @@
                 <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned)</MudTd>
                 <MudTd DataLabel="Toplanan">@SearchNames.Number(context.Picked)</MudTd>
                 <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining)</b></MudTd>
-                <MudTd DataLabel="Açılış"><div class="cell-value">@OperationTexts.Time(context.CreatedAt) @context.CreatedByName</div></MudTd>
             </RowTemplate>
             <NoRecordsContent>
                 <MudText>Bu süzgece uyan toplama listesi yok. Liste, siparişin ya da transferin ekranından açılır.</MudText>

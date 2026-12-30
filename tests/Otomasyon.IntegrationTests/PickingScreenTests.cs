@@ -6,6 +6,7 @@ using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Picking;
 using Otomasyon.Web.Ui.Reports;
 using Otomasyon.Web.Ui.Search;
@@ -321,8 +322,16 @@ public sealed class PickingScreenTests
         var overview = await screen.HtmlAsync(page);
         Assert.Contains("data-label=\"Kime\"", overview, StringComparison.Ordinal);
         Assert.DoesNotContain("Müşteri", overview, StringComparison.Ordinal);
+
+        // At 1024 px beside the menu the table fits with close cells and without a column for who opened the list: that stands under its number.
+        Assert.Equal("close-cells", Assert.Single(screen.Parts<MudTable<PickListItem>>()).Class);
+        Assert.Equal(["Liste", "Belge", "Kime", "Lokasyon", "Teslim tarihi", "Durum", "Satır", "Planlanan", "Toplanan", "Kalan"],
+            screen.Parts<MudTd>().Select(cell => cell.DataLabel).Distinct());
+        Assert.Contains($"Açılış {OperationTexts.Time(order.CreatedAt)} {order.CreatedByName}", overview, StringComparison.Ordinal);
+
         await AssertLinksAsync();
         await screen.RunAsync(() => screen.Parts<ListModeSwitch>().Single().DetailedChanged.InvokeAsync(true));
+        Assert.Equal("close-cells", Assert.Single(screen.Parts<MudTable<PickListLineRow>>()).Class);
         await AssertLinksAsync();
 
         async Task AssertLinksAsync()
