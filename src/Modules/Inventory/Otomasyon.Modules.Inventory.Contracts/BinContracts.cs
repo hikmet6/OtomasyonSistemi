@@ -250,4 +250,13 @@ public static class InventoryPermissions
 
     /// <summary>Mal Kabul › Excel'e aktar; with <see cref="ReceivingView"/>.</summary>
     public const string ReceivingExport = "Inventory.Receiving.Export";
+
+    /// <summary>
+    /// Alım Önerisi › Görüntüle (T2-12): sales speed, stock and the suggestion over all locations, whichever the user may see; no
+    /// other permission gives it.
+    /// </summary>
+    public const string PurchaseSuggestionView = "Inventory.PurchaseSuggestion.View";
+
+    /// <summary>Alım Önerisi › Excel'e aktar; with <see cref="PurchaseSuggestionView"/>.</summary>
+    public const string PurchaseSuggestionExport = "Inventory.PurchaseSuggestion.Export";
 }

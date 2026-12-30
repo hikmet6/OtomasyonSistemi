@@ -150,6 +150,27 @@ public sealed class InventoryDefaultRoleTests(OtomasyonApiFactory factory) : ICl
         Assert.Contains((await RoleAsync(admin, StartingRoles.Administrator)).Permissions, g => g.Key == key && g.Channels == Channels.All);
     }
 
+    /// <summary>T2-12: a pair of its own, because the figures are those of every location whatever the user may see.</summary>
+    [Fact]
+    public async Task The_purchase_suggestion_permissions_reach_the_branch_manager_and_the_administrator_only()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        foreach (var (key, action) in new[] { ("Inventory.PurchaseSuggestion.View", "Görüntüle"), ("Inventory.PurchaseSuggestion.Export", "Excel'e aktar") })
+        {
+            var definition = Assert.Single(factory.Services.GetServices<PermissionDefinition>(), d => d.Key == key);
+            Assert.Equal(("Stok", "Alım Önerisi", action), (definition.Module, definition.Feature, definition.Action));
+            foreach (var name in StartingRoles.NonAdministrators.Append(StartingRoles.Administrator))
+            {
+                var held = (await RoleAsync(admin, name)).Permissions.Any(g => g.Key == key && g.Channels == Channels.All);
+                Assert.Equal(name is StartingRoles.BranchManager or StartingRoles.Administrator, held);
+            }
+        }
+
+        Assert.Equal(
+            ("Inventory.PurchaseSuggestion.View", "Inventory.PurchaseSuggestion.Export"),
+            (InventoryPermissions.PurchaseSuggestionView, InventoryPermissions.PurchaseSuggestionExport));
+    }
+
     [Fact]
     public async Task Going_past_the_allocation_reaches_only_its_role_in_a_database_that_was_there_before_it()
     {

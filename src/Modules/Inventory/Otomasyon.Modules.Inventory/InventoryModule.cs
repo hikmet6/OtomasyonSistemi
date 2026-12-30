@@ -162,6 +162,10 @@ public static class InventoryModule
             "Uyuşmazlık kararlarını verir, iadeyi tedarikçiye verilmiş yazar, kararı geri alır, kontrolü bitmiş mal kabulü iptal eder", manager);
         Define(services, InventoryPermissions.ReceivingExport, "Mal Kabul", "Excel'e aktar",
             "Mal kabul ve uyuşmazlık listelerini Excel dosyası olarak indirir", manager);
+        // T2-12: a pair of its own; the figures are those of every location, so no permission bound to the user's locations gives it.
+        Define(services, InventoryPermissions.PurchaseSuggestionView, "Alım Önerisi", "Görüntüle",
+            "Bütün lokasyonların satış hızını, stokunu ve alım önerisini görür (lokasyon erişimine bakılmaz)", manager);
+        Define(services, InventoryPermissions.PurchaseSuggestionExport, "Alım Önerisi", "Excel'e aktar", "Alım Önerisi'ni Excel dosyası olarak indirir", manager);
         services.AddScoped<IImportTemplate, BinImportTemplate>();
         services.AddScoped<IImportTemplate, OpeningStockImportTemplate>();
         services.AddScoped<SnapshotReads<InventoryDbContext>>();
