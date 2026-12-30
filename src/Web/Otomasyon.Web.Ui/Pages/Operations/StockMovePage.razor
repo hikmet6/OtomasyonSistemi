@@ -47,11 +47,11 @@ else
                     <ProductPicker Value="line.Product" ValueChanged="ProductChosen" BranchId="session.Branch?.BranchId" AutoFocus="true"
                                    Placeholder="Ürün (isteğe bağlı: raftaki satırları süzer)" Error="@OperationTexts.LineError(failure, 0, "productId")" />
                 </MudItem>
-                <MudItem xs="12" sm="6" md="3">
+                <MudItem xs="12" sm="6" md="6" lg="3">
                     <BinPicker Value="line.FromBin" ValueChanged="FromChosen" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code"
                                Label="Kaynak raf" AllowInactive="true" Error="@OperationTexts.LineError(failure, 0, "fromBinId")" />
                 </MudItem>
-                <MudItem xs="12" sm="6" md="3">
+                <MudItem xs="12" sm="6" md="6" lg="3">
                     <BinPicker @bind-Value="line.ToBin" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Hedef raf"
                                Error="@OperationTexts.LineError(failure, 0, "toBinId")" />
                 </MudItem>

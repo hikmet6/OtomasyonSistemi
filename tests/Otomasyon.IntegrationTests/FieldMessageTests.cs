@@ -184,6 +184,27 @@ public sealed partial class FieldMessageTests
         Assert.Equal("xs=\"12\" sm=\"6\" md=\"4\" lg=\"3\"", Assert.Single(DayInGrid().Matches(page)).Groups[1].Value);
     }
 
+    /// <summary>
+    /// The shelf box of a stock form has two buttons beside the code: a quarter of the row left 36 px for it at 1024 px, less than
+    /// "AA01" needs. It has half a row until the page is 1280 px wide.
+    /// </summary>
+    [Theory]
+    [InlineData("StockEntryPage.razor", 1)]
+    [InlineData("StockMovePage.razor", 2)]
+    [InlineData("ConditionChangePage.razor", 1)]
+    [InlineData("DamagedPage.razor", 1)]
+    public void The_shelf_box_of_a_stock_form_has_room_for_a_code(string page, int boxes)
+    {
+        var text = File.ReadAllText(Assert.Single(Directory.EnumerateFiles(RepoFiles.WebUi, page, SearchOption.AllDirectories)));
+
+        var sizes = ShelfInGrid().Matches(text).Select(m => m.Groups[1].Value).Where(s => s.Contains("md=")).ToList();
+
+        Assert.Equal(Enumerable.Repeat("xs=\"12\" sm=\"6\" md=\"6\" lg=\"3\"", boxes), sizes);
+    }
+
+    [GeneratedRegex("<MudItem ([^>]*)>\\s*<BinPicker ")]
+    private static partial Regex ShelfInGrid();
+
     [GeneratedRegex("<MudItem ([^>]*)>\\s*<ProductPicker [^>]*Placeholder=\"Ürün \\(isteğe bağlı\\)\"")]
     private static partial Regex ProductFilterInGrid();
 
