@@ -12,7 +12,9 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Replenishment;
 using Otomasyon.Modules.Inventory.Transfers;
+using Otomasyon.Modules.Reporting;
 using Otomasyon.Modules.Reporting.Persistence;
+using Otomasyon.Modules.Reporting.Purchasing;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -34,6 +36,9 @@ public sealed class SnapshotIsolationTests(SnapshotApiFactory factory) : IClassF
         InventoryExport = 2,
 
         ReportingExport = 3,
+
+        /// <summary>One answer that another module's context reads a part of, on the same connection (Alım Önerisi, T2-12).</summary>
+        Purchase = 4,
     }
 
     public enum Ending
@@ -58,6 +63,9 @@ public sealed class SnapshotIsolationTests(SnapshotApiFactory factory) : IClassF
     [InlineData(Reading.ReportingExport, Ending.Cancelled)]
     [InlineData(Reading.ReportingExport, Ending.Failed)]
     [InlineData(Reading.ReportingExport, Ending.Left)]
+    [InlineData(Reading.Purchase, Ending.Done)]
+    [InlineData(Reading.Purchase, Ending.Cancelled)]
+    [InlineData(Reading.Purchase, Ending.Failed)]
     public async Task A_snapshot_leaves_no_connection_behind_in_it(Reading reading, Ending ending)
     {
         var route = await RouteAsync();
@@ -65,7 +73,7 @@ public sealed class SnapshotIsolationTests(SnapshotApiFactory factory) : IClassF
         var inside = 0;
         if (ending is Ending.Cancelled or Ending.Failed)
         {
-            // The second query, so that the transaction has begun.
+            // The second query, so that the transaction has begun; Alım Önerisi asks for these two after the other module has read.
             factory.Sql.BeforeSecond(
                 async () =>
                 {
@@ -77,7 +85,12 @@ public sealed class SnapshotIsolationTests(SnapshotApiFactory factory) : IClassF
 
                     await user.CancelAsync();
                 },
-                reading == Reading.ReportingExport ? "[reporting]" : "[inventory].[Transfer", "[StockQuants]");
+                reading switch
+                {
+                    Reading.ReportingExport => ["[reporting]", "[StockQuants]"],
+                    Reading.Purchase => ["[PendingReceipts]", "[reporting].[Cards]"],
+                    _ => ["[inventory].[Transfer", "[StockQuants]"],
+                });
         }
 
         var read = ReadAsync(route, reading, ending == Ending.Left, user.Token);
@@ -219,10 +232,17 @@ public sealed class SnapshotIsolationTests(SnapshotApiFactory factory) : IClassF
     private Task<int> ReadAsync(TransferRoute route, Reading reading, bool firstPageOnly, CancellationToken cancellationToken) =>
         AsUser.RunAsync(factory, route.Source.AdminId, async services =>
         {
-            if (reading == Reading.Suggestion)
+            if (reading is Reading.Suggestion or Reading.Purchase)
             {
                 try
                 {
+                    if (reading == Reading.Purchase)
+                    {
+                        var purchase = await services.GetRequiredService<PurchaseQueries>().ListAsync(new ReportQuery(new Dictionary<string, string> { ["all"] = "true" }), cancellationToken);
+                        Assert.NotEqual(0, purchase.Total);
+                        return purchase.Total;
+                    }
+
                     var (list, _) = await services.GetRequiredService<ReplenishmentService>().SuggestAsync(route.Source.Branch.Id, route.Target.Branch.Id, null, cancellationToken);
                     return list!.Items.Count;
                 }

@@ -522,13 +522,20 @@ public sealed class PurchaseSuggestionTests : IClassFixture<ClockApiFactory>
         var card = await CardAsync(depot, category);
         await SoldAsync(depot, card.Id, 10, left: 2);
         await SoldAsync(shop, card.Id, 5, left: 1);
-        using var manager = await shop.OperatorAsync([InventoryPermissions.PurchaseSuggestionView], BranchAccessLevel.View);
-        var (_, nowhere) = await factory.SignedInWithAsync(depot.Admin, "yersiz." + Guid.NewGuid().ToString("N")[..8], [InventoryPermissions.PurchaseSuggestionView]);
+        string[] buyer = [InventoryPermissions.PurchaseSuggestionView, InventoryPermissions.PurchaseSuggestionExport];
+        using var manager = await shop.OperatorAsync(buyer, BranchAccessLevel.View);
+        var (_, nowhere) = await factory.SignedInWithAsync(depot.Admin, "yersiz." + Guid.NewGuid().ToString("N")[..8], buyer);
 
         foreach (var client in new[] { depot.Admin, manager, nowhere })
         {
             var row = Assert.Single((await ListAsync(client, $"categoryId={category.Id}")).Items);
             Assert.Equal((15m, 3m, 42m), (row.Monthly90, row.Stock.OnHand, row.Suggestion));
+
+            var (file, _) = await ReportExportTests.FileAsync(client, "alim-onerisi", $"categoryId={category.Id}");
+            foreach (var (header, group, own) in new[] { ("Aylık ort. (90 gün)", "15", ""), ("Eldeki", "3", ""), ("Önerilen alım", "42", ""), ("Satış (90 gün)", "", "15"), ("Kart eldeki", "", "3") })
+            {
+                Assert.Equal([group, own], ReportExportTests.Column(file, header));
+            }
         }
     }
 
@@ -590,7 +597,10 @@ public sealed class PurchaseSuggestionTests : IClassFixture<ClockApiFactory>
         Assert.Equal((12m, 12m, 35m), (Sum("Aylık ort. (90 gün)"), Sum("Satış (90 gün)"), Sum("Önerilen alım")));
     }
 
-    /// <summary>The sales are read by this module and the stock by another: goods sold between the two reads are not missed by both.</summary>
+    /// <summary>
+    /// The sales are read by this module, then the stock by another, then the receipts in control by this one: goods sold or brought
+    /// between two of the reads are in none of them.
+    /// </summary>
     [Fact]
     public async Task The_sales_and_the_stock_are_of_one_moment()
     {
@@ -599,22 +609,26 @@ public sealed class PurchaseSuggestionTests : IClassFixture<ClockApiFactory>
         var card = await CardAsync(world, category);
         await SoldAsync(world, card.Id, 10, left: 6);
         await using var scope = factory.Services.CreateAsyncScope();
-        var stock = new BusyStock(scope.ServiceProvider.GetRequiredService<IPurchaseStock>(), () => world.SellAsync(card.Id, "A-01", 4));
+        var stock = new BusyStock(scope.ServiceProvider.GetRequiredService<IPurchaseStock>(), async () =>
+        {
+            await world.SellAsync(card.Id, "A-01", 4);
+            await world.Admin.ReceiptWithAsync(world, ReceiptTestData.Line(card.Id, 5));
+        });
         var queries = ActivatorUtilities.CreateInstance<PurchaseQueries>(scope.ServiceProvider, stock);
 
         var before = Assert.Single((await queries.ListAsync(new ReportQuery(new Dictionary<string, string> { ["categoryId"] = $"{category.Id}" }), Ct)).Items);
         var after = Assert.Single((await ListAsync(world.Admin, $"categoryId={category.Id}")).Items);
 
-        Assert.Equal((10m, 6m, 24m), (before.Monthly90, before.Stock.OnHand, before.Suggestion));
-        Assert.Equal((14m, 2m, 40m), (after.Monthly90, after.Stock.OnHand, after.Suggestion));
+        Assert.Equal((10m, 6m, 0m, 24m), (before.Monthly90, before.Stock.Shelf, before.Stock.InControl, before.Suggestion));
+        Assert.Equal((14m, 2m, 5m, 35m), (after.Monthly90, after.Stock.Shelf, after.Stock.InControl, after.Suggestion));
     }
 
-    /// <summary>The stock figures of a business that sells while they are being read: once before them and once after.</summary>
-    private sealed class BusyStock(IPurchaseStock stock, Func<Task> sell) : IPurchaseStock
+    /// <summary>The stock figures of a business that goes on working between the reading of its sales and that of its stock.</summary>
+    private sealed class BusyStock(IPurchaseStock stock, Func<Task> work) : IPurchaseStock
     {
         public async Task<IReadOnlyList<ProductPurchaseStock>> ReadAsync(DbTransaction transaction, CancellationToken cancellationToken = default)
         {
-            await sell();
+            await work();
             return await stock.ReadAsync(transaction, cancellationToken);
         }
     }
