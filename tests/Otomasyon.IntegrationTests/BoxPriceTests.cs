@@ -199,6 +199,45 @@ public sealed class BoxPriceTests(OtomasyonApiFactory factory) : IClassFixture<O
         Assert.Equal(0, (await WrittenAsync(world, sale.MovementId, product.Id, new SetSalePriceRequest(0, 100, box))).Sequence);
     }
 
+    /// <summary>
+    /// One sale by a large unit and by many of a small one, whose price was rounded when it was typed: the two are not one price,
+    /// because the large unit's would change what the small ones cost. Every reader counts the lines, and one price may be written.
+    /// </summary>
+    [Theory]
+    [InlineData(12, "100", 100_000, "8.3333", "833430", "833433.33")]
+    [InlineData(1000, "1.349", 100_000, "0.0013", "131.35", "136.25")]
+    public async Task Many_pieces_beside_a_box_keep_their_own_price_until_one_is_written(
+        int factor, string boxPrice, int pieces, string piecePrice, string asSold, string asWritten)
+    {
+        static decimal Number(string text) => decimal.Parse(text, CultureInfo.InvariantCulture);
+        var (world, product, box, customer) = await BoxesAsync(factor, (pieces / factor) + 2);
+        var sale = await SellAsync(world, customer,
+            new OperationLine(product.Id, 1, box, UnitPrice: Number(boxPrice)), new OperationLine(product.Id, pieces, UnitPrice: Number(piecePrice)));
+
+        await AssertCountedAsync(Number(asSold));
+        var slip = await SlipAsync();
+        Assert.Equal((true, (decimal?)null), (slip.HasMixedPrices, slip.UnitPrice));
+
+        var written = await WrittenAsync(world, sale.MovementId, product.Id, new SetSalePriceRequest(0, Number(boxPrice), box));
+
+        Assert.Equal(1, written.Sequence);
+        await AssertCountedAsync(Number(asWritten));
+        slip = await SlipAsync();
+        Assert.Equal((false, Number(asWritten)), (slip.HasMixedPrices, Money(slip.UnitPrice!.Value * slip.Quantity)));
+
+        async Task<DeliveryNoteLine> SlipAsync() =>
+            Assert.Single((await world.Admin.GetFromJsonAsync<DeliveryNoteDetail>($"/api/delivery-notes/{sale.DeliveryNoteId}", Ct))!.Lines);
+
+        // The reports and the history.
+        async Task AssertCountedAsync(decimal amount)
+        {
+            var report = await world.Admin.ReportAsync<SaleList>($"/reports/sales/by-customer?branchId={world.Branch.Id}");
+            Assert.Equal([new ReportAmount("TRY", amount)], report.Totals.Amounts);
+            var lines = (await world.Admin.MovementAsync(sale.MovementId)).Lines;
+            Assert.Equal(amount, Money(lines.Sum(l => l.SalePrice!.Amount * (l.EnteredQuantity ?? l.Quantity))));
+        }
+    }
+
     /// <summary>10.000 mm of a belt at 1,25 a metre is 12,50: the price per base unit is a fraction of a kuruş.</summary>
     [Theory]
     [InlineData(true)]

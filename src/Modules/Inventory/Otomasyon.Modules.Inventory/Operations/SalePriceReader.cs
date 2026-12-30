@@ -51,7 +51,7 @@ internal static class SalePriceReader
                 g =>
                 {
                     var written = g.Select(l => new SaleLinePrice(
-                        l.UnitPrice, l.PriceCurrency, l.PriceRate, Factor(l.ProductId, l.Quantity, l.EnteredQuantity, l.EnteredUnitId))).ToList();
+                        l.UnitPrice, l.PriceCurrency, l.PriceRate, Factor(l.ProductId, l.Quantity, l.EnteredQuantity, l.EnteredUnitId), l.Quantity)).ToList();
                     var corrected = corrections[g.Key].ToList();
                     return new SaleProductPrice(
                         SalePriceRules.Current(written, [.. corrected.Select(c => new SalePrice(c.UnitPrice, c.Currency, c.Rate, c.Sequence))]),

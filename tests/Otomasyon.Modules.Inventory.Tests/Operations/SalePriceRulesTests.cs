@@ -38,14 +38,14 @@ public sealed class SalePriceRulesTests
     [Fact]
     public void The_current_price_is_the_latest_correction_else_the_one_the_lines_agree_on()
     {
-        SaleLinePrice[] same = [new(100, "TRY", null, 12), new(100, "TRY", null, 12)];
-        SaleLinePrice[] mixed = [new(100, "TRY", null, 1), new(90, "TRY", null, 1)];
-        SaleLinePrice[] sameInBase = [new(24, "TRY", null, 12), new(2, "TRY", null, 1)];
+        SaleLinePrice[] same = [new(100, "TRY", null, 12, 12), new(100, "TRY", null, 12, 12)];
+        SaleLinePrice[] mixed = [new(100, "TRY", null, 1, 1), new(90, "TRY", null, 1, 1)];
+        SaleLinePrice[] sameInBase = [new(24, "TRY", null, 12, 12), new(2, "TRY", null, 1, 1)];
 
         Assert.Equal(new SalePrice(8.33333333m, "TRY", null, 0), SalePriceRules.Current(same, []));
         Assert.Equal(new SalePrice(2, "TRY", null, 0), SalePriceRules.Current(sameInBase, []));
         Assert.Equal(new SalePrice(null, null, null, 0), SalePriceRules.Current(mixed, []));
-        Assert.Equal(new SalePrice(null, null, null, 0), SalePriceRules.Current([new(null, null, null, 1)], []));
+        Assert.Equal(new SalePrice(null, null, null, 0), SalePriceRules.Current([new(null, null, null, 1, 1)], []));
         Assert.Equal(new SalePrice(7, "USD", 41, 2), SalePriceRules.Current(mixed, [new(9, "TRY", null, 1), new(7, "USD", 41, 2)]));
     }
 
@@ -55,12 +55,34 @@ public sealed class SalePriceRulesTests
     {
         SalePrice exact = new(8.33333333m, "TRY", null, 0), none = new(null, null, null, 0);
 
-        Assert.Equal(exact, SalePriceRules.Current([new(8.3333m, "TRY", null, 1), new(100, "TRY", null, 12), new(41.6667m, "TRY", null, 5)], []));
-        Assert.Equal(none, SalePriceRules.Current([new(8.3334m, "TRY", null, 1), new(100, "TRY", null, 12)], []));
-        Assert.Equal(none, SalePriceRules.Current([new(8.3333m, "USD", null, 1), new(100, "TRY", null, 12)], []));
-        Assert.Equal(none, SalePriceRules.Current([new(null, null, null, 1), new(100, "TRY", null, 12)], []));
-        Assert.Equal(none, SalePriceRules.Current([new(8.3333m, "TRY", null, 1), new(null, null, null, 12)], []));
-        Assert.Equal(none, SalePriceRules.Current([new(1.25m, "TRY", null, 1000), new(1.26m, "TRY", null, 1000)], [])); // both 0,0013 a millimetre
+        Assert.Equal(exact, SalePriceRules.Current([new(8.3333m, "TRY", null, 1, 1), new(100, "TRY", null, 12, 12), new(41.6667m, "TRY", null, 5, 5)], []));
+        Assert.Equal(none, SalePriceRules.Current([new(8.3334m, "TRY", null, 1, 1), new(100, "TRY", null, 12, 12)], []));
+        Assert.Equal(none, SalePriceRules.Current([new(8.3333m, "USD", null, 1, 1), new(100, "TRY", null, 12, 12)], []));
+        Assert.Equal(none, SalePriceRules.Current([new(null, null, null, 1, 1), new(100, "TRY", null, 12, 12)], []));
+        Assert.Equal(none, SalePriceRules.Current([new(8.3333m, "TRY", null, 1, 1), new(null, null, null, 12, 12)], []));
+        Assert.Equal(none, SalePriceRules.Current([new(1.25m, "TRY", null, 1000, 1000), new(1.26m, "TRY", null, 1000, 1000)], [])); // both 0,0013 a millimetre
+    }
+
+    /// <summary>
+    /// A small unit sold in large numbers does not get another unit's price: no line may lose or gain half a kuruş by it, or a
+    /// slip would show a price the reports do not count with.
+    /// </summary>
+    [Theory]
+    [InlineData("100", "12", "8.3333", "6", true)]
+    [InlineData("100", "12", "8.3333", "149", true)]
+    [InlineData("100", "12", "8.3333", "151", false)]
+    [InlineData("100", "12", "8.3333", "100000", false)]
+    [InlineData("1.349", "1000", "0.0013", "100000", false)]
+    [InlineData("1.25", "1000", "0.0013", "10", true)]
+    [InlineData("24", "12", "2", "1000000000", true)]
+    public void A_large_quantity_in_a_small_unit_agrees_only_at_its_own_money(string price, string factor, string small, string quantity, bool agrees)
+    {
+        static decimal Number(string text) => decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+        var (perLarge, large) = (Number(price), Number(factor));
+
+        var stands = SalePriceRules.Current([new(perLarge, "TRY", null, large, large), new(Number(small), "TRY", null, 1, Number(quantity))], []);
+
+        Assert.Equal(agrees ? new SalePrice(SalePriceRules.ToBase(perLarge, large), "TRY", null, 0) : new SalePrice(null, null, null, 0), stands);
     }
 
     /// <summary>What a window read and sends back is the price that stands; any other price is a new one.</summary>
@@ -81,11 +103,11 @@ public sealed class SalePriceRulesTests
     [Fact]
     public void Lines_sold_at_two_prices_have_a_price_although_none_is_the_current_one()
     {
-        Assert.True(SalePriceRules.HasPrice([new(100, "TRY", null, 1), new(90, "TRY", null, 1)], []));
-        Assert.True(SalePriceRules.HasPrice([new(100, "TRY", null, 1), new(null, null, null, 1)], []));
-        Assert.False(SalePriceRules.HasPrice([new(null, null, null, 1)], []));
-        Assert.True(SalePriceRules.HasPrice([new(null, null, null, 1)], [new(0, "TRY", null, 1)]));
-        Assert.True(SalePriceRules.HasPrice([new(0, "TRY", null, 1)], [])); // Given away is a price.
+        Assert.True(SalePriceRules.HasPrice([new(100, "TRY", null, 1, 1), new(90, "TRY", null, 1, 1)], []));
+        Assert.True(SalePriceRules.HasPrice([new(100, "TRY", null, 1, 1), new(null, null, null, 1, 1)], []));
+        Assert.False(SalePriceRules.HasPrice([new(null, null, null, 1, 1)], []));
+        Assert.True(SalePriceRules.HasPrice([new(null, null, null, 1, 1)], [new(0, "TRY", null, 1)]));
+        Assert.True(SalePriceRules.HasPrice([new(0, "TRY", null, 1, 1)], [])); // Given away is a price.
     }
 
     [Fact]

@@ -6,8 +6,8 @@ namespace Otomasyon.Modules.Inventory.Operations;
 /// <summary>A sale price with the number of corrections behind it (0: the one the lines were written with).</summary>
 internal sealed record SalePrice(decimal? UnitPrice, string? Currency, decimal? Rate, int Sequence);
 
-/// <summary>The price a ledger line was written with, per entered unit, and how many base units that unit is.</summary>
-internal sealed record SaleLinePrice(decimal? UnitPrice, string? Currency, decimal? Rate, decimal Factor);
+/// <summary>The price a ledger line was written with, per entered unit, how many base units that unit is, and how many base units were sold.</summary>
+internal sealed record SaleLinePrice(decimal? UnitPrice, string? Currency, decimal? Rate, decimal Factor, decimal Quantity);
 
 /// <summary>
 /// The sale price of an order line and of a written sale (T2-04, K16, K25, K26, owner answer S29). Pure: who may write it,
@@ -50,7 +50,9 @@ internal static class SalePriceRules
     /// <summary>
     /// The price that stands, per base unit: the latest correction, else the one the lines agree on (empty when they do not).
     /// Lines in different units agree when the largest unit's price is the other line's to the four decimals a price is typed
-    /// with (a box of 12 at 100 and a piece at 8,3333); the largest unit then says the price most exactly.
+    /// with (a box of 12 at 100 and a piece at 8,3333); the largest unit then says the price most exactly. They do not when so
+    /// much was sold that this price would change the other line's money by half a kuruş (100.000 pieces): the price that stands
+    /// times the quantity is what the reports count.
     /// </summary>
     public static SalePrice Current(IReadOnlyCollection<SaleLinePrice> lines, IReadOnlyCollection<SalePrice> corrections)
     {
@@ -67,7 +69,10 @@ internal static class SalePriceRules
     private static bool Agree(SaleLinePrice largest, decimal price, SaleLinePrice line) =>
         (line.Currency, line.Rate) == (largest.Currency, largest.Rate)
         && line.UnitPrice is { } own
-        && (line.Factor == largest.Factor ? own == price : Typed(own) == Typed(price * line.Factor / largest.Factor));
+        && (line.Factor == largest.Factor
+            ? own == price
+            : Typed(own) == Typed(price * line.Factor / largest.Factor)
+                && Math.Abs((own / line.Factor - price / largest.Factor) * line.Quantity) < 0.005m);
 
     private static decimal Typed(decimal price) => Math.Round(price, 4, MidpointRounding.AwayFromZero);
 
