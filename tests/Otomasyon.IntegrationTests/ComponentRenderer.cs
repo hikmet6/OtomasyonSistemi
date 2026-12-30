@@ -70,7 +70,7 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     public Task<HtmlRootComponent> BeginAsync<T>() where T : IComponent => Dispatcher.InvokeAsync(() => BeginRenderingComponent(typeof(T), ParameterView.Empty));
 
     /// <summary>The drawn page itself, to give it other parameters as the router does.</summary>
-    public T Root<T>() where T : IComponent => (T)GetComponentState(IdOf<T>()).Component;
+    public T Root<T>() where T : IComponent => Read(() => (T)GetComponentState(IdOf<T>()).Component);
 
     /// <summary>The page is left: it is taken away and disposed, whatever it still waits for.</summary>
     public Task LeaveAsync<T>() where T : IComponent => RunAsync(() =>
@@ -88,6 +88,12 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     /// <summary>Runs on the renderer's own thread, as every call into a drawn component must.</summary>
     public Task RunAsync(Func<Task> work) => Dispatcher.InvokeAsync(work);
 
+    /// <summary>
+    /// What a test reads of the drawn page is read on the renderer's own thread too, between two drawings: read beside one, a component
+    /// is still listed that the renderer has taken away, or the list changes while it is gone through. From that thread it reads at once.
+    /// </summary>
+    private T Read<T>(Func<T> read) => Dispatcher.InvokeAsync(read).GetAwaiter().GetResult();
+
     /// <summary>Sends an event to every input box that listens for it.</summary>
     public Task SendAsync(string name, EventArgs args) => Dispatcher.InvokeAsync(async () =>
     {
@@ -98,7 +104,7 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     });
 
     /// <summary>The drawn components of one type in the order they were drawn: a test raises what the user would (a customer chosen, a tab opened).</summary>
-    public IReadOnlyList<T> Parts<T>() where T : IComponent
+    public IReadOnlyList<T> Parts<T>() where T : IComponent => Read(() =>
     {
         var found = new List<T>();
         foreach (var id in components.Order())
@@ -114,7 +120,7 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         }
 
         return found;
-    }
+    });
 
     /// <summary>The first button that says exactly <paramref name="text"/>, or the last (a form above a list has the first).</summary>
     public MudButton Button(string text, bool first = true)
@@ -124,20 +130,21 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     }
 
     /// <summary>Every button that says exactly <paramref name="text"/>, in the order they were drawn.</summary>
-    public IReadOnlyList<MudButton> Buttons(string text) => [.. Parts<MudButton>().Where(b => TextOf(b.ChildContent).Trim() == text)];
+    public IReadOnlyList<MudButton> Buttons(string text) =>
+        Read(() => Parts<MudButton>().Where(b => TextOf(b.ChildContent).Trim() == text).ToList());
 
     /// <summary>Whether a tap on this part stays with it: an element around it, in the same markup, keeps clicks from the row that opens on one.</summary>
-    public bool KeepsItsTaps(IComponent part) => components.Any(id =>
+    public bool KeepsItsTaps(IComponent part) => Read(() => components.Any(id =>
     {
         var frames = Frames(id);
         return Enumerable.Range(0, frames.Count).Any(i => frames[i].FrameType == RenderTreeFrameType.Element
             && frames.Skip(i).Take(frames[i].ElementSubtreeLength).Any(f => f.FrameType == RenderTreeFrameType.Component && ReferenceEquals(f.Component, part))
             && frames.Skip(i + 1).TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute)
                 .Any(f => f.AttributeName == "__internal_stopPropagation_onclick" && f.AttributeValue is true));
-    });
+    }));
 
     /// <summary>Whether every link to <paramref name="address"/>, one at least, keeps its own click from the row around it.</summary>
-    public bool LinksKeepTheirTaps(string address)
+    public bool LinksKeepTheirTaps(string address) => Read(() =>
     {
         var links = components.SelectMany(id =>
         {
@@ -146,12 +153,12 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
                 .Select(i => frames.Skip(i + 1).TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute).ToList());
         }).Where(link => link.Any(a => a.AttributeName == "href" && a.AttributeValue as string == address)).ToList();
         return links.Count > 0 && links.All(link => link.Any(a => a.AttributeName == "__internal_stopPropagation_onclick" && a.AttributeValue is true));
-    }
+    });
 
     /// <summary>Taps the one row (a paper the page listens to) that names <paramref name="text"/>.</summary>
     public Task TapAsync(string text)
     {
-        var row = Parts<MudPaper>().Single(p => p.UserAttributes.ContainsKey("onclick") && TextOf(p.ChildContent).Contains(text, StringComparison.Ordinal));
+        var row = Read(() => Parts<MudPaper>().Single(p => p.UserAttributes.ContainsKey("onclick") && TextOf(p.ChildContent).Contains(text, StringComparison.Ordinal)));
         return RunAsync(() => ((EventCallback<MouseEventArgs>)row.UserAttributes["onclick"]!).InvokeAsync(new MouseEventArgs()));
     }
 
