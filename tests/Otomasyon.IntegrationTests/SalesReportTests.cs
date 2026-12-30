@@ -804,7 +804,7 @@ public sealed class SalesReportTests(ClockApiFactory factory) : IClassFixture<Cl
         var list = await GroupsAsync(world.Admin, $"branchId={world.Branch.Id}");
 
         Assert.Equal([(world.Metre.Name, 12.5m, 1), (world.Piece.Name, 6m, 2)], list.Items.Select(g => (g.BaseUnit, g.Quantity, g.Members.Count)));
-        Assert.All(list.Items, g => Assert.Equal(($"G:{group.Id}", group.Name, SaleGroupKind.Group), (g.GroupKey, g.Label, g.Kind)));
+        Assert.All(list.Items, g => Assert.Equal(($"G:{group.Id}", group.Name, SaleGroupKind.Group, (string?)null), (g.GroupKey, g.Label, g.Kind, g.RootCategoryName)));
         Assert.Equal([125m, 60m], list.Items.Select(g => g.Amounts!.Single().Amount));
         Assert.Equal([new(world.Metre.Name, 12.5m), new(world.Piece.Name, 6)], list.Totals.Quantities);
     }
@@ -862,6 +862,14 @@ public sealed class SalesReportTests(ClockApiFactory factory) : IClassFixture<Cl
         Assert.Equal([("6006 · MUHUR-2", 3m), ("6006 · KAPAK-2", 2m), ("6006 · MUHUR-2", 1m)], list.Items.Select(g => (g.Label, g.Quantity)));
         Assert.Equal(3, list.Items.Select(g => g.GroupKey).Distinct().Count());
         Assert.All(list.Items, g => Assert.Single(g.Members));
+
+        // Two rows of one label are told apart by the root category of their key, on the screen and in the file.
+        var categories = (await world.Admin.GetFromJsonAsync<List<CategorySummary>>("/api/categories", Ct))!.ToDictionary(c => c.Id);
+        var (rootHere, rootThere) = (categories[here.Setup.Category.ParentId!.Value].Name, categories[there.Setup.Category.ParentId!.Value].Name);
+        Assert.NotEqual(rootHere, rootThere);
+        Assert.Equal([rootHere, rootHere, rootThere], list.Items.Select(g => g.RootCategoryName));
+        var (file, _) = await ReportExportTests.FileAsync(world.Admin, "esdeger-satislari", $"branchId={world.Branch.Id}");
+        Assert.Equal([rootHere, rootHere, rootThere], ReportExportTests.Column(file, "Ana kategori"));
     }
 
     [Fact]
@@ -882,6 +890,7 @@ public sealed class SalesReportTests(ClockApiFactory factory) : IClassFixture<Cl
         var pairs = await PairsAsync(world.Admin, $"branchId={world.Branch.Id}");
 
         var single = Assert.Single(groups.Items, g => g.Kind == SaleGroupKind.Single);
+        Assert.Null(single.RootCategoryName);
         Assert.Equal(($"P:{alone.Id}", "ISO VG 68", 8.5m, 2, alone.Id), (single.GroupKey, single.Label, single.Quantity, single.SaleCount, single.Members.Single().ProductId));
         Assert.Equal((2, 4), (groups.Total, pairs.Total));
         Assert.Equal(pairs.Totals.Quantities, groups.Totals.Quantities);

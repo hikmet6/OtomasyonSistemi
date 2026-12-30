@@ -17,7 +17,7 @@ public sealed class SalesReportExportTests(OtomasyonApiFactory factory) : IClass
 
     private static readonly string[] PairColumns = ["Cari kodu", "Cari", "İç kod", "Tam kod", "Marka", "Miktar", "Birim", "Satış sayısı", "Son satış"];
 
-    private static readonly string[] GroupColumns = ["Eşdeğer grup", "Grup miktarı", "Birim", "İç kod", "Tam kod", "Marka", "Miktar"];
+    private static readonly string[] GroupColumns = ["Eşdeğer grup", "Ana kategori", "Grup miktarı", "Birim", "İç kod", "Tam kod", "Marka", "Miktar"];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -48,6 +48,7 @@ public sealed class SalesReportExportTests(OtomasyonApiFactory factory) : IClass
         await SellAsync(world, fag.Id, 3, customers[1].Id);
         await SellAsync(world, grease.Id, 20, null, new LinePrice(1.5m));
         var (query, unit) = ($"branchId={world.Branch.Id}", bearings.Setup.Unit.Name);
+        var root = (await world.Admin.GetFromJsonAsync<List<CategorySummary>>("/api/categories", Ct))!.Single(c => c.Id == bearings.Setup.Category.ParentId).Name;
 
         foreach (var (key, endpoint, title) in new[]
         {
@@ -84,11 +85,11 @@ public sealed class SalesReportExportTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal([.. GroupColumns, .. MoneyColumns], groups[0]);
         Assert.Equal(
             [
-                [grease.Designation, "20", world.Piece.Name, grease.InternalCode, grease.Designation, world.Brand.Name, "20", "30", "", "", "0"],
-                ["6004 · MUHUR-2", "11", unit, skf.InternalCode, "6004 2RS", "SKF", "8", "500", "6", "2", "0"],
-                ["6004 · MUHUR-2", "11", unit, fag.InternalCode, "6004-2RSR", "FAG", "3", "", "", "", "1"],
+                [grease.Designation, "", "20", world.Piece.Name, grease.InternalCode, grease.Designation, world.Brand.Name, "20", "30", "", "", "0"],
+                ["6004 · MUHUR-2", root, "11", unit, skf.InternalCode, "6004 2RS", "SKF", "8", "500", "6", "2", "0"],
+                ["6004 · MUHUR-2", root, "11", unit, fag.InternalCode, "6004-2RSR", "FAG", "3", "", "", "", "1"],
             ],
-            groups.Skip(1).Select(r => r.Select((cell, i) => i is 1 or >= 6 ? Point(cell) : cell).ToArray()));
+            groups.Skip(1).Select(r => r.Select((cell, i) => i is 2 or >= 7 ? Point(cell) : cell).ToArray()));
 
         // The screen's filters are the file's.
         Assert.Equal([skf.InternalCode], Column((await FileAsync(world.Admin, Keys[0], $"{query}&productId={skf.Id}&partyId={customers[0].Id}")).Rows, "İç kod"));

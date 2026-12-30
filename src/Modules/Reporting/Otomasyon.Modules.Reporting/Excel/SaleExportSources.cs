@@ -71,7 +71,7 @@ internal sealed class GroupSaleExportSource(SaleQueries queries) : SaleExportSou
     public override Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
         Task.FromResult(ReportExport.Columns(
         [
-            new ExcelColumn("Eşdeğer grup"), new ExcelColumn("Grup miktarı", ExcelColumnKind.Number), new ExcelColumn("Birim"),
+            new ExcelColumn("Eşdeğer grup"), new ExcelColumn("Ana kategori"), new ExcelColumn("Grup miktarı", ExcelColumnKind.Number), new ExcelColumn("Birim"),
             new ExcelColumn("İç kod", ExcelColumnKind.Code), new ExcelColumn("Tam kod", ExcelColumnKind.Code), new ExcelColumn("Marka"),
             new ExcelColumn("Miktar", ExcelColumnKind.Number),
             .. MoneyColumns(),
@@ -81,7 +81,7 @@ internal sealed class GroupSaleExportSource(SaleQueries queries) : SaleExportSou
         ReportExport.CheckedAsync<IReadOnlyList<IReadOnlyList<object?>>>(async () =>
             [.. (await queries.GroupsAsync(SaleFilter.ReadGroups(ReportExport.Query(context)), cancellationToken)).SelectMany(g => g.Cards, (g, c) => (IReadOnlyList<object?>)
             [
-                g.Label, g.Quantity, g.BaseUnit, c.InternalCode, c.Designation, c.BrandName, c.Quantity,
+                g.Label, g.RootCategoryName, g.Quantity, g.BaseUnit, c.InternalCode, c.Designation, c.BrandName, c.Quantity,
                 .. MoneyCells(c.Money, c.UnpricedLines),
             ])]);
 }

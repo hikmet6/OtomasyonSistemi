@@ -23,7 +23,7 @@ internal sealed record SaleGroupCard(
 
 /// <summary>The sales of a bucket's cards kept in one base unit, the most sold card first; a sale of several of the cards is one sale.</summary>
 internal sealed record SaleGroup(
-    EquivalenceBucket Bucket, string Label, Guid BaseUnitId, string BaseUnit, decimal Quantity, int SaleCount, IReadOnlyList<SaleGroupCard> Cards,
+    EquivalenceBucket Bucket, string Label, string? RootCategoryName, Guid BaseUnitId, string BaseUnit, decimal Quantity, int SaleCount, IReadOnlyList<SaleGroupCard> Cards,
     SaleMoney? Money, int? UnpricedLines);
 
 /// <summary>How much of a card was sold, in its base unit (T2-12 reads its demand from this).</summary>
@@ -139,6 +139,7 @@ internal sealed class SaleQueries(
             g.Bucket.Id, g.Label, Kind(g.Bucket.Kind), g.BaseUnit, g.Quantity, g.SaleCount,
             [.. g.Cards.Select(c => new SaleGroupMember(c.ProductId, c.InternalCode, c.Designation, c.BrandName, c.IsActive, c.Quantity))])
         {
+            RootCategoryName = g.RootCategoryName,
             Amounts = g.Money?.Amounts(),
             UnpricedLines = g.UnpricedLines,
         };
@@ -162,7 +163,7 @@ internal sealed class SaleQueries(
             .GroupBy(l => new
             {
                 l.ProductId, l.InternalCode, l.Designation, l.NormalizedDesignation, l.BrandName, l.ProductIsActive, l.CategoryId, l.BaseUnitId, l.BaseUnitName,
-                l.ParseStatus, l.EquivalenceKey, l.EquivalenceRootCategoryId, l.EquivalenceGroupId,
+                l.ParseStatus, l.EquivalenceKey, l.EquivalenceRootCategoryId, l.EquivalenceRootCategoryName, l.EquivalenceGroupId,
                 l.MovementId, Currency = seesPrice ? l.Currency : null,
             })
             .Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity), Amount = seesPrice ? g.Sum(l => l.Amount) : null });
@@ -209,7 +210,7 @@ internal sealed class SaleQueries(
                     _ => first.Designation,
                 };
                 return new SaleGroup(
-                    b.Key, label, unit.Key.BaseUnitId, unit.Key.BaseUnitName ?? string.Empty, cards.Sum(c => c.Quantity),
+                    b.Key, label, b.Key.Kind == EquivalenceBucketKind.Key ? first.EquivalenceRootCategoryName : null, unit.Key.BaseUnitId, unit.Key.BaseUnitName ?? string.Empty, cards.Sum(c => c.Quantity),
                     unit.SelectMany(s => s.Sales).Select(l => l.Key.MovementId).Distinct().Count(), cards,
                     seesPrice ? Together(cards.Select(c => c.Money)) : null, seesPrice ? cards.Sum(c => c.UnpricedLines) : null);
             })

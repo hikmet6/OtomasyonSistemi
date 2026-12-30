@@ -418,6 +418,9 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                     b.Property<Guid?>("EquivalenceRootCategoryId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("EquivalenceRootCategoryName")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("InternalCode")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");

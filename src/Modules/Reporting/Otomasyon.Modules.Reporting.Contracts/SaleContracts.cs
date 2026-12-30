@@ -68,7 +68,8 @@ public sealed record SaleGroupMember(Guid ProductId, string InternalCode, string
 /// <summary>
 /// Eşdeğer Grup Satışı (T2-11): the sales of the cards that are each other's equivalents, in one base unit; a group whose
 /// cards are kept in two units is two rows with the same <see cref="GroupKey"/>. <see cref="Members"/> are the cards that
-/// were sold, the most first. The money fields follow <see cref="SaleTotals"/>.
+/// were sold, the most first. The same key under two root categories is two rows with one <see cref="Label"/>, which
+/// <see cref="RootCategoryName"/> tells apart. The money fields follow <see cref="SaleTotals"/>.
 /// </summary>
 public sealed record SaleGroupRow(
     string GroupKey,
@@ -79,6 +80,9 @@ public sealed record SaleGroupRow(
     int SaleCount,
     IReadOnlyList<SaleGroupMember> Members)
 {
+    /// <summary>The name of the root category the key belongs to; null for a group kept by hand and for a card alone.</summary>
+    public string? RootCategoryName { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ReportAmount>? Amounts { get; init; }
 

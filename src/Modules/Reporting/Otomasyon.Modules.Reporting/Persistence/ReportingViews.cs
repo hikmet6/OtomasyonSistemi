@@ -321,6 +321,8 @@ internal sealed class SaleLineRecord
 
     public Guid? EquivalenceRootCategoryId { get; set; }
 
+    public string? EquivalenceRootCategoryName { get; set; }
+
     public Guid? EquivalenceGroupId { get; set; }
 }
 

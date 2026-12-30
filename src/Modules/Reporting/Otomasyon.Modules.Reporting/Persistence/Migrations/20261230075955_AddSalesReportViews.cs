@@ -26,7 +26,7 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                 x.[LineId], x.[MovementId], x.[CreatedAt], x.[BranchId], x.[PartyId], x.[ProductId], x.[Quantity], x.[Amount],
                 CASE WHEN x.[Amount] IS NULL THEN NULL ELSE COALESCE(NULLIF(x.[PriceCurrency], ''), 'TRY') END AS [Currency],
                 x.[InternalCode], x.[Designation], x.[NormalizedDesignation], x.[ProductIsActive], x.[BrandId], x.[BrandName], x.[CategoryId],
-                x.[BaseUnitId], x.[BaseUnitName], x.[ParseStatus], x.[EquivalenceKey], x.[EquivalenceRootCategoryId], x.[EquivalenceGroupId]
+                x.[BaseUnitId], x.[BaseUnitName], x.[ParseStatus], x.[EquivalenceKey], x.[EquivalenceRootCategoryId], x.[EquivalenceRootCategoryName], x.[EquivalenceGroupId]
             FROM (
                 SELECT
                     l.[Id] AS [LineId], l.[MovementId], m.[CreatedAt], m.[BranchId], m.[PartyId], l.[ProductId], l.[Quantity],
@@ -42,12 +42,13 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
                     END AS [Amount],
                     p.[InternalCode], p.[Designation], p.[NormalizedDesignation], p.[IsActive] AS [ProductIsActive],
                     p.[BrandId], br.[Name] AS [BrandName], p.[CategoryId], p.[UnitId] AS [BaseUnitId], un.[Name] AS [BaseUnitName],
-                    p.[ParseStatus], p.[EquivalenceKey], p.[EquivalenceRootCategoryId], p.[EquivalenceGroupId]
+                    p.[ParseStatus], p.[EquivalenceKey], p.[EquivalenceRootCategoryId], rc.[Name] AS [EquivalenceRootCategoryName], p.[EquivalenceGroupId]
                 FROM [inventory].[StockMovements] AS m
                 INNER JOIN [inventory].[StockMovementLines] AS l ON l.[MovementId] = m.[Id]
                 INNER JOIN [catalog].[Products] AS p ON p.[Id] = l.[ProductId]
                 LEFT JOIN [catalog].[Brands] AS br ON br.[Id] = p.[BrandId]
                 LEFT JOIN [catalog].[Units] AS un ON un.[Id] = p.[UnitId]
+                LEFT JOIN [catalog].[Categories] AS rc ON rc.[Id] = p.[EquivalenceRootCategoryId]
                 LEFT JOIN [catalog].[ProductUnitLink] AS u ON u.[ProductId] = l.[ProductId] AND u.[UnitId] = l.[EnteredUnitId]
                 OUTER APPLY (
                     SELECT TOP (1) s.[UnitPrice], s.[Currency]
