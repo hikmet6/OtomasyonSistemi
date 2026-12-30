@@ -65,6 +65,7 @@ public sealed class OtherReportScreenTests
         await desk.Screen.TypeAsync("Gün", "101");
         Assert.Contains(warning, await desk.TextAsync(), StringComparison.Ordinal);
         Assert.Contains("gun=101", desk.Address, StringComparison.Ordinal);
+        Assert.Equal(("hareketsiz-stok", InventoryPermissions.StockExport, "days=101"), Export(desk));
     }
 
     /// <summary>A number of days the report cannot use is said and asks nothing, on the screen and in the file; a chip puts it right, an emptied box is 180.</summary>
@@ -121,8 +122,9 @@ public sealed class OtherReportScreenTests
             Assert.Contains("6004 2RS · SKF RLM-6004 2RS (pasif) 8 Adet DEPO 5 · MAGAZA 3 01.02.2026 16.05.2026 332", await desk.TextAsync(), StringComparison.Ordinal);
             Assert.Contains("01.02.2026 — 332", await desk.TextAsync(), StringComparison.Ordinal);
 
-            // At every location: the last sale may have been at another one.
+            // At every location: the last sale may have been at another one. The row does not hear the link's click too.
             var movements = $"/hareketler?urun={row.ProductId}";
+            Assert.Equal(may, desk.Screen.LinksKeepTheirTaps(movements));
             Assert.Equal(may, (await desk.HtmlAsync()).Contains($"href=\"{movements}\"", StringComparison.Ordinal));
             await desk.ClickRowAsync(row);
             Assert.Equal(may ? movements : $"/hareketsiz-stok?lokasyon={ReportDesk.Depot.Id}", desk.Address);
@@ -165,7 +167,7 @@ public sealed class OtherReportScreenTests
     public async Task Expired_reservation_row_links_to_the_document()
     {
         var order = Guid.NewGuid();
-        await using var desk = new ReportDesk($"/suresi-dolan-ayirmalar?cari={ReportDesk.Ayse.Id}", InventoryPermissions.ReservationsView, PartiesPermissions.PartiesView)
+        await using var desk = new ReportDesk($"/suresi-dolan-ayirmalar?cari={ReportDesk.Ayse.Id}", InventoryPermissions.ReservationsView, InventoryPermissions.BinsExport, PartiesPermissions.PartiesView)
         {
             Answers = (_, _, _) => Expired(new ExpiredReservationRow(
                 order, "AYR-000004", "DEPO", "Ayşe Makina", new DateOnly(2026, 12, 20), 10, Guid.NewGuid(), "RLM-1", "6004 2RS", "SKF", true, 3, "Adet")),
@@ -174,6 +176,20 @@ public sealed class OtherReportScreenTests
         Assert.Equal(new ExpiredReservationQuery(PartyId: ReportDesk.Ayse.Id), desk.Last<ExpiredReservationQuery>());
         Assert.Contains("AYR-000004 DEPO Ayşe Makina 20.12.2026 10 gün 6004 2RS · SKF RLM-1 3 Adet", await desk.TextAsync(), StringComparison.Ordinal);
         Assert.Contains($"href=\"/siparisler/{order}\"", await desk.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Equal(("suresi-dolan-ayirmalar", InventoryPermissions.BinsExport, new ExpiredReservationQuery(PartyId: ReportDesk.Ayse.Id).Filters()), Export(desk));
+    }
+
+    /// <summary>A reservation of two cards is two rows, also when the second one stands on the next page.</summary>
+    [Fact]
+    public async Task A_reservation_of_two_cards_keeps_both_rows_over_two_pages()
+    {
+        var order = Guid.NewGuid();
+        ExpiredReservationRow[] rows = [.. new[] { "6004", "6205" }.Select(card => new ExpiredReservationRow(
+            order, "AYR-000004", "DEPO", "Ayşe Makina", new DateOnly(2026, 12, 20), 10, Guid.NewGuid(), "RLM-" + card, card, "SKF", true, 3, "Adet"))];
+        await using var desk = new ReportDesk("/suresi-dolan-ayirmalar", InventoryPermissions.ReservationsView) { Answers = (_, _, skip) => skip == 0 ? ExpiredPage(2, rows[0]) : ExpiredPage(2, rows) };
+        await desk.OpenAsync<ExpiredReservationsPage>();
+        await desk.Screen.ClickAsync("Daha fazla göster (1 / 2)");
+        Assert.Equal(["6004", "6205"], desk.Screen.Parts<MudTable<ExpiredReservationRow>>().Single().Items!.Select(r => r.Designation));
     }
 
     /// <summary>On every one of these pages the boxes, and the chips, are switched off until the page knows its filters (see the sales pages).</summary>

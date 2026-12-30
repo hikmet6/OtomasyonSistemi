@@ -224,7 +224,10 @@ public sealed class SalesReportScreenTests
         foreach (var byProduct in new[] { false, true })
         {
             SaleRow[] sorted = byProduct ? [rows[0], rows[2], rows[1]] : rows;
-            await using var desk = new ReportDesk(byProduct ? "/urun-musteri-satislari" : "/musteri-urun-satislari", Seller) { Answers = (_, _, _) => List(3, sorted) };
+            await using var desk = new ReportDesk(byProduct ? "/urun-musteri-satislari" : "/musteri-urun-satislari", Seller)
+            {
+                Answers = (_, _, _) => List(3, sorted), Remembered = ReportDesk.Store.Id.ToString(),
+            };
             await (byProduct ? desk.OpenAsync<ProductSalesPage>() : desk.OpenAsync<CustomerSalesPage>());
             Assert.Equal(byProduct ? ByProduct : ByCustomer, desk.Asked.Single().Name);
             var text = await desk.TextAsync();
@@ -237,9 +240,9 @@ public sealed class SalesReportScreenTests
             var html = await desk.HtmlAsync();
             Assert.Equal(1, html.Split("repeated-name").Length - 1);
 
-            // A row opens the movements behind it, by a click and by the link of its second name.
-            var behind = ReportTexts.MovementAddress(new MovementQuery(From: Today.AddDays(-89), To: Today, ProductId: card, PartyId: ayse));
-            Assert.Contains($"href=\"{behind}\"", html, StringComparison.Ordinal);
+            // A row opens the movements behind it at the same location, by a click and by the link of its second name, whose click the row does not hear too.
+            var behind = ReportTexts.MovementAddress(new MovementQuery(ReportDesk.Store.Id, Today.AddDays(-89), Today, card, PartyId: ayse));
+            Assert.True(desk.Screen.LinksKeepTheirTaps(behind));
             await desk.ClickRowAsync(rows[0]);
             Assert.Equal(behind, desk.Address);
         }
@@ -298,6 +301,12 @@ public sealed class SalesReportScreenTests
             ReportTexts.SalesByProductPath, new SaleReportQuery(ReportDesk.Store.Id, new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 28), ProductId: Bearing));
         Assert.Contains($"href=\"{customers}\"", html, StringComparison.Ordinal);
 
+        // The file is asked for with the same filters.
+        var export = desk.Screen.Parts<ExcelExportButton>().Single();
+        Assert.Equal(
+            ("esdeger-satislari", InventoryPermissions.MovementsExport, new SaleReportQuery(ReportDesk.Store.Id, new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 28)).Filters()),
+            (export.Key, export.Permission, export.Query?.Invoke()));
+
         // Ürün × Müşteri opens with them; a card this user cannot look up is a chip that drops the filter.
         await using var opened = new ReportDesk(customers, Seller) { Answers = (_, _, _) => List(0) };
         await opened.OpenAsync<ProductSalesPage>();
@@ -322,6 +331,17 @@ public sealed class SalesReportScreenTests
         Assert.Contains("6004 · MUHUR-2 Kayış SKF 5", text, StringComparison.Ordinal);
         Assert.Contains("6004 · MUHUR-2 SKF 5", text, StringComparison.Ordinal);
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(await desk.HtmlAsync(), "<div class=\"mud-text-secondary\">(Rulman|Kayış)</div>"));
+    }
+
+    /// <summary>A group whose cards are kept in two units is two rows, also when the second one stands on the next page.</summary>
+    [Fact]
+    public async Task A_group_in_two_units_keeps_both_rows_over_two_pages()
+    {
+        SaleGroupRow[] rows = [.. new[] { "Kg", "Adet" }.Select(unit => new SaleGroupRow("G:gres", "Gres EP2", SaleGroupKind.Group, unit, 5, 1, []))];
+        await using var desk = new ReportDesk("/esdeger-satislari", Seller) { Answers = (_, _, skip) => skip == 0 ? GroupPage(2, rows[0]) : GroupPage(2, rows) };
+        await desk.OpenAsync<SaleGroupsPage>();
+        await desk.Screen.ClickAsync("Daha fazla göster (1 / 2)");
+        Assert.Equal(["Kg", "Adet"], desk.Screen.Parts<MudTable<SaleGroupRow>>().Single().Items!.Select(r => r.BaseUnit));
     }
 
     /// <summary>
