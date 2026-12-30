@@ -18,7 +18,7 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("catalog")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -502,7 +502,7 @@ namespace Otomasyon.Modules.Catalog.Persistence.Migrations
                     b.Property<Guid?>("ParentId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<int>("TargetMonths")
+                    b.Property<int?>("TargetMonths")
                         .HasColumnType("int");
 
                     b.Property<bool>("TracksStorageCondition")

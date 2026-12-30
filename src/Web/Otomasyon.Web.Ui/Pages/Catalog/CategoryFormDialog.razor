@@ -1,4 +1,5 @@
 @inject ICatalogClient Client
+@inject UnreadNumbers Unread
 
 <MudDialog>
     <DialogContent>
@@ -23,8 +24,10 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="6" sm="3">
-                    <MudNumericField T="int" Culture="CatalogNames.Culture" @bind-Value="targetMonths" Label="Hedef ay" Min="1" Max="120"
-                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    @* No Min and Max: the box would turn 150 into 120 without a word. *@
+                    <NumberBox @bind-Value="targetMonths" Label="Hedef ay" WholeNumber="true" HideSpinButtons="true" HelperText="@TargetHelp"
+                               Error="@(TargetProblem is not null)" ErrorText="@TargetProblem" Validation="@FieldMessage.Keep(() => TargetProblem)"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </MudItem>
                 <MudItem xs="6" sm="3">
                     <MudSelect T="EquivalenceMode" @bind-Value="equivalenceMode" Label="Eşdeğerlik modu"
@@ -139,7 +142,8 @@
     private string name = string.Empty;
     private string codePrefix = string.Empty;
     private Guid? parentId;
-    private int targetMonths = 3;
+    private decimal? targetMonths;
+    private IReadOnlyDictionary<Guid, (Guid? ParentId, int? Own)> targets = CatalogNames.TargetsOf([]);
     private EquivalenceMode equivalenceMode = EquivalenceMode.Automatic;
     private bool tracksStorageCondition;
     private bool allowsLotNumber;
@@ -156,8 +160,23 @@
         ? "Ana kodu olan kategorinin kod şeması değiştirilemez"
         : codeScheme == CodeScheme.Belt ? "Ana kod profil ve uzunluktan okunur (SPC 5300 Lw, 6PK1200, 1200-8M-30)" : "Ana kod yazıldığı gibi normalize edilir";
 
+    /// <summary>What an empty box means under the parent chosen now.</summary>
+    private string TargetHelp =>
+        $"Boş bırakılırsa üst kategoriden alınır (şu an {(parentId is { } parent ? CategoryTargetMonths.Of(parent, targets) : CategoryTargetMonths.Default)}). 0: stok tutulmaz.";
+
+    /// <summary>Why the typed target cannot be saved; null when it can. An empty box is no problem: the category takes the number from above.</summary>
+    private string? TargetProblem => targetMonths switch
+    {
+        null => null,
+        { } months when months != decimal.Truncate(months) => TypedNumber.NotAWholeNumberMessage,
+        < CategoryTargetMonths.Min or > CategoryTargetMonths.Max => CategoryTargetMonths.RangeMessage,
+        _ => null,
+    };
+
     protected override void OnInitialized()
     {
+        targets = CatalogNames.TargetsOf(Categories);
+
         // A category cannot move under itself or one of its own descendants.
         var blocked = new HashSet<Guid>();
         if (Category is not null)
@@ -230,7 +249,12 @@
     private async Task SaveAsync()
     {
         submitted = true;
-        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(codePrefix))
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(codePrefix) || TargetProblem is not null)
         {
             return;
         }
@@ -238,7 +262,7 @@
         busy = true;
         error = null;
         var request = new SaveCategoryRequest(
-            name.Trim(), codePrefix.Trim(), parentId, tracksStorageCondition, targetMonths, equivalenceMode,
+            name.Trim(), codePrefix.Trim(), parentId, tracksStorageCondition, (int?)targetMonths, equivalenceMode,
             [.. attributes.Select(a => new SaveAttributeRequest(
                 a.Id, a.Name.Trim(), string.IsNullOrWhiteSpace(a.Unit) ? null : a.Unit.Trim(), a.ValueType, a.IncludedInBaseCode, a.IsSearchable,
                 a.ValueType == AttributeValueType.Number ? a.SizeRole : AttributeSizeRole.None))],

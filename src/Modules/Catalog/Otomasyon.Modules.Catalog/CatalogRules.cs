@@ -8,8 +8,6 @@ internal static partial class CategoryRules
     public const int PrefixMinLength = 2;
     public const int PrefixMaxLength = 6;
     public const int MaxAttributes = 30;
-    public const int MinTargetMonths = 1;
-    public const int MaxTargetMonths = 120;
 
     [GeneratedRegex(@"^[A-Z][A-Z0-9]*$", RegexOptions.CultureInvariant)]
     public static partial Regex PrefixFormat();

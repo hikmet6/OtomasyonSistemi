@@ -57,7 +57,7 @@
             </MudTd>
             <MudTd DataLabel="Muhafaza takibi">@(context.Category.TracksStorageCondition ? "Var" : "Yok")</MudTd>
             <MudTd DataLabel="Lot no">@(context.Category.AllowsLotNumber ? "Yazılabilir" : "Yok")</MudTd>
-            <MudTd DataLabel="Hedef ay">@context.Category.TargetMonths</MudTd>
+            <MudTd DataLabel="Hedef ay">@CatalogNames.TargetMonths(context.Category, targets)</MudTd>
             <MudTd DataLabel="Eşdeğerlik">@CatalogNames.Of(context.Category.EquivalenceMode)</MudTd>
             <MudTd DataLabel="Kod şeması">@CatalogNames.Of(context.Category.CodeScheme)</MudTd>
             @if (canManage(auth.User))
@@ -80,6 +80,7 @@
 
     private List<CategorySummary> categories = [];
     private List<(CategorySummary Category, int Depth)> rows = [];
+    private IReadOnlyDictionary<Guid, (Guid? ParentId, int? Own)> targets = CatalogNames.TargetsOf([]);
     private bool loading = true;
     private string? error;
 
@@ -92,6 +93,7 @@
         error = result.Succeeded ? null : result.ErrorText;
         categories = result.Succeeded ? [.. result.Value!] : [];
         rows = [.. CatalogNames.InTreeOrder(categories)];
+        targets = CatalogNames.TargetsOf(categories);
         loading = false;
     }
 

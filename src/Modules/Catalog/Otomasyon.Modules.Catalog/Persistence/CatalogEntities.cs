@@ -116,7 +116,8 @@ internal sealed class Category : IAuditable
     /// <summary>Whether stock entries of the category's cards may carry an (always optional) lot number.</summary>
     public bool AllowsLotNumber { get; set; }
 
-    public int TargetMonths { get; set; } = 3;
+    /// <summary>How many months of sales to keep in stock; null when the category takes it from above (<see cref="CategoryTargetMonths"/>).</summary>
+    public int? TargetMonths { get; set; }
 
     public EquivalenceMode EquivalenceMode { get; set; } = EquivalenceMode.Automatic;
 

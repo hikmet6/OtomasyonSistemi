@@ -83,10 +83,9 @@ internal sealed class CategoryWriter(CatalogDbContext db, ICompanyDirectory comp
             return WriteError.Invalid("codePrefix", "Kategoride stok kartı varken kod öneki değiştirilemez.");
         }
 
-        if (request.TargetMonths is < CategoryRules.MinTargetMonths or > CategoryRules.MaxTargetMonths)
+        if (request.TargetMonths is < CategoryTargetMonths.Min or > CategoryTargetMonths.Max)
         {
-            return WriteError.Invalid(
-                "targetMonths", $"Hedef ay {CategoryRules.MinTargetMonths} ile {CategoryRules.MaxTargetMonths} arasında olmalı.");
+            return WriteError.Invalid("targetMonths", CategoryTargetMonths.RangeMessage);
         }
 
         if (!Enum.IsDefined(request.EquivalenceMode))

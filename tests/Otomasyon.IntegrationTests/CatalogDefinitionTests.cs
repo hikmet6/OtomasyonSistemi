@@ -72,7 +72,7 @@ public sealed class CatalogDefinitionTests(OtomasyonApiFactory factory) : IClass
         ]);
 
         Assert.Equal(prefix, category.CodePrefix);
-        Assert.Equal(3, category.TargetMonths);
+        Assert.Null(category.TargetMonths);
         Assert.Equal(EquivalenceMode.Automatic, category.EquivalenceMode);
         Assert.False(category.TracksStorageCondition);
         Assert.Equal(["İç çap", "Dış çap", "Kafes"], category.Attributes.Select(a => a.Name));
@@ -119,7 +119,7 @@ public sealed class CatalogDefinitionTests(OtomasyonApiFactory factory) : IClass
         using var admin = await factory.SignedInAsAdministratorAsync();
 
         using var noName = await admin.PostAsJsonAsync("/api/categories", new SaveCategoryRequest(" ", CatalogTestData.NewPrefix()), Ct);
-        using var months = await admin.PostAsJsonAsync("/api/categories", new SaveCategoryRequest("Ay", CatalogTestData.NewPrefix(), TargetMonths: 0), Ct);
+        using var months = await admin.PostAsJsonAsync("/api/categories", new SaveCategoryRequest("Ay", CatalogTestData.NewPrefix(), TargetMonths: -1), Ct);
         using var mode = await admin.PostAsJsonAsync("/api/categories", new SaveCategoryRequest("Mod", CatalogTestData.NewPrefix(), EquivalenceMode: (EquivalenceMode)9), Ct);
         using var parent = await admin.PostAsJsonAsync("/api/categories", new SaveCategoryRequest("Ebeveyn", CatalogTestData.NewPrefix(), Guid.NewGuid()), Ct);
         using var twice = await admin.PostAsJsonAsync("/api/categories", new SaveCategoryRequest("Çift", CatalogTestData.NewPrefix(), Attributes: [

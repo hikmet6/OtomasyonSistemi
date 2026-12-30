@@ -157,6 +157,16 @@ public static class CatalogNames
         _ => string.Empty,
     };
 
+    /// <summary>The categories as <see cref="CategoryTargetMonths"/> reads them.</summary>
+    public static IReadOnlyDictionary<Guid, (Guid? ParentId, int? Own)> TargetsOf(IReadOnlyList<CategorySummary> categories) =>
+        categories.ToDictionary(c => c.Id, c => (c.ParentId, c.TargetMonths));
+
+    /// <summary>The target months of a category, saying where the number comes from when it is not its own.</summary>
+    public static string TargetMonths(CategorySummary category, IReadOnlyDictionary<Guid, (Guid? ParentId, int? Own)> targets) =>
+        category.TargetMonths is { } own ? $"{own}"
+        : CategoryTargetMonths.Nearest(category.Id, targets) is { } inherited ? $"{inherited} (devralınan)"
+        : $"{CategoryTargetMonths.Default} (varsayılan)";
+
     /// <summary>The categories in tree order (parents before their children, siblings by name) with their depth.</summary>
     public static IReadOnlyList<(CategorySummary Category, int Depth)> InTreeOrder(IReadOnlyList<CategorySummary> categories)
     {

@@ -163,13 +163,14 @@ public sealed record SaveAttributeRequest(
     bool IsSearchable,
     AttributeSizeRole SizeRole = AttributeSizeRole.None);
 
+/// <remarks><paramref name="TargetMonths"/> is the category's own value; null when it takes it from above (<see cref="CategoryTargetMonths"/>).</remarks>
 public sealed record CategorySummary(
     Guid Id,
     Guid? ParentId,
     string Name,
     string CodePrefix,
     bool TracksStorageCondition,
-    int TargetMonths,
+    int? TargetMonths,
     EquivalenceMode EquivalenceMode,
     IReadOnlyList<AttributeDefinitionInfo> Attributes,
     CodeScheme CodeScheme = CodeScheme.Standard,
@@ -181,17 +182,58 @@ public sealed record CategorySummary(
 /// the code scheme cannot change once it has base codes.
 /// </summary>
 /// <remarks><paramref name="AllowsLotNumber"/>: stock entries of the category's cards may carry an optional lot number (owner ruling S3: bearings). Like every field of
-/// the request it is the whole state: left out, it is false and clears the switch.</remarks>
+/// the request it is the whole state: left out, it is false and clears the switch. <paramref name="TargetMonths"/> (0 to 120)
+/// works the same way: left out, the category has none of its own and takes it from above (<see cref="CategoryTargetMonths"/>). 0 keeps no stock.</remarks>
 public sealed record SaveCategoryRequest(
     string Name,
     string CodePrefix,
     Guid? ParentId = null,
     bool TracksStorageCondition = false,
-    int TargetMonths = 3,
+    int? TargetMonths = null,
     EquivalenceMode EquivalenceMode = EquivalenceMode.Automatic,
     IReadOnlyList<SaveAttributeRequest>? Attributes = null,
     CodeScheme CodeScheme = CodeScheme.Standard,
     bool AllowsLotNumber = false);
+
+/// <summary>
+/// How many months of sales a category keeps in stock (Hedef ay): its own value, or the one of the nearest category above it that
+/// has one. One place for the purchase suggestion, the category list and its form.
+/// </summary>
+public static class CategoryTargetMonths
+{
+    /// <summary>What counts when neither the category nor one above it has a value.</summary>
+    public const int Default = 3;
+
+    /// <summary>The smallest value a category can have: keep no stock, buy only what orders wait for.</summary>
+    public const int Min = 0;
+
+    public const int Max = 120;
+
+    /// <summary>What the API and the form answer to a value outside the limits.</summary>
+    public static readonly string RangeMessage = $"Hedef ay {Min} ile {Max} arasında olmalı.";
+
+    /// <summary>The nearest value from the category up its parents, else <see cref="Default"/>.</summary>
+    public static int Of(Guid categoryId, IReadOnlyDictionary<Guid, (Guid? ParentId, int? Own)> categories) =>
+        Nearest(categoryId, categories) ?? Default;
+
+    /// <summary>The same without the default, for a screen that says where the number comes from: null when nobody on the way up has a value.</summary>
+    public static int? Nearest(Guid categoryId, IReadOnlyDictionary<Guid, (Guid? ParentId, int? Own)> categories)
+    {
+        // No way up is longer than the tree has categories: a circular one ends there instead of going round for ever.
+        Guid? current = categoryId;
+        for (var step = 0; step < categories.Count && current is { } id && categories.TryGetValue(id, out var category); step++)
+        {
+            if (category.Own is { } own)
+            {
+                return own;
+            }
+
+            current = category.ParentId;
+        }
+
+        return null;
+    }
+}
 
 /// <summary>One attribute value of a base code; a number attribute uses <paramref name="NumberValue"/>, a text one <paramref name="TextValue"/>.</summary>
 public sealed record AttributeValue(Guid AttributeId, decimal? NumberValue, string? TextValue);
