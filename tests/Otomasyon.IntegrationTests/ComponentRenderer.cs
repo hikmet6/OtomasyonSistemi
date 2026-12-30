@@ -66,6 +66,9 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         return root;
     });
 
+    /// <summary>Begins to draw and does not wait for what the component still reads; <see cref="HtmlRootComponent.QuiescenceTask"/> ends with it.</summary>
+    public Task<HtmlRootComponent> BeginAsync<T>() where T : IComponent => Dispatcher.InvokeAsync(() => BeginRenderingComponent(typeof(T), ParameterView.Empty));
+
     /// <summary>The drawn page itself, to give it other parameters as the router does.</summary>
     public T Root<T>() where T : IComponent => (T)GetComponentState(IdOf<T>()).Component;
 
@@ -132,6 +135,18 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
             && frames.Skip(i + 1).TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute)
                 .Any(f => f.AttributeName == "__internal_stopPropagation_onclick" && f.AttributeValue is true));
     });
+
+    /// <summary>Whether every link to <paramref name="address"/>, one at least, keeps its own click from the row around it.</summary>
+    public bool LinksKeepTheirTaps(string address)
+    {
+        var links = components.SelectMany(id =>
+        {
+            var frames = Frames(id);
+            return Enumerable.Range(0, frames.Count).Where(i => frames[i] is { FrameType: RenderTreeFrameType.Element, ElementName: "a" })
+                .Select(i => frames.Skip(i + 1).TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute).ToList());
+        }).Where(link => link.Any(a => a.AttributeName == "href" && a.AttributeValue as string == address)).ToList();
+        return links.Count > 0 && links.All(link => link.Any(a => a.AttributeName == "__internal_stopPropagation_onclick" && a.AttributeValue is true));
+    }
 
     /// <summary>Taps the one row (a paper the page listens to) that names <paramref name="text"/>.</summary>
     public Task TapAsync(string text)

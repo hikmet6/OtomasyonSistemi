@@ -3,13 +3,17 @@
 @* The chips that filter a list, or choose one of a few things (T2-06, B-1): the chosen one is filled in the main colour, every
    other one only has an outline, in its attention colour when it has one. The library alone fills the others and leaves the
    chosen one pale, which reads the other way round, so every single choice of chips is drawn here. *@
-<MudChipSet T="T" SelectedValue="Selected" SelectedValueChanged="SelectedChanged" SelectionMode="SelectionMode.SingleSelection" CheckMark="false" Class="@Class">
+<MudChipSet T="T" SelectedValue="Selected" SelectedValueChanged="SelectedChanged" SelectionMode="SelectionMode.SingleSelection" CheckMark="false" Disabled="ParentDisabled" Class="@Class">
     <CascadingValue Value="this">
         @ChildContent
     </CascadingValue>
 </MudChipSet>
 
 @code {
+    /// <summary>What a form around them, or the boxes of a report (ReportFilters), switches off; the library's chips do not look at it themselves.</summary>
+    [CascadingParameter(Name = "ParentDisabled")]
+    private bool ParentDisabled { get; set; }
+
     [Parameter]
     public T? Selected { get; set; }
 

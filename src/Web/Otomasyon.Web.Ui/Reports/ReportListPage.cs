@@ -77,6 +77,12 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
 
     protected bool Loading { get; private set; } = true;
 
+    /// <summary>
+    /// The filters are those of the address, or the ones the page opens with. Until then the boxes are off (ReportFilters) and a choice that
+    /// comes in all the same is left out: it would write an address over the one that is still being read.
+    /// </summary>
+    protected bool Opened { get; private set; }
+
     /// <summary>Why there is no list.</summary>
     protected string? Error { get; private set; }
 
@@ -175,25 +181,29 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
     {
         var mine = ++generation;
         Clear();
-        Loading = true;
+        (Loading, Opened) = (true, false);
         AddressTurn++;
         Unread.Forget(null);
 
         var address = ReportTexts.ParseQuery(uri);
         var branch = address.TryGetValue("lokasyon", out var said) && Guid.TryParse(said, out var id) && Branches.Any(b => b.Id == id) ? id : (Guid?)null;
-        BranchId = branch;
-        var filters = ReadFiltersAsync(address, address.Count == 0, () => mine == generation);
         if (address.Count == 0)
         {
+            // The browser is asked: meanwhile the old list is gone and the page says that it loads.
+            StateHasChanged();
             branch = await Location.InitialAsync([.. Branches.Select(b => b.Id)]);
             if (mine != generation)
             {
                 return;
             }
-
-            BranchId = branch;
         }
 
+        BranchId = branch;
+        var filters = ReadFiltersAsync(address, address.Count == 0, () => mine == generation);
+        Opened = true;
+
+        // The boxes show what the list is asked with before the answer is in.
+        StateHasChanged();
         await filters;
         if (mine == generation)
         {
@@ -211,6 +221,12 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
     /// <summary>Writes the filters into the address (no new history entry) and reads the list again.</summary>
     protected async Task ApplyAsync()
     {
+        if (disposed || !Opened)
+        {
+            // A choice made on a page that was left meanwhile would bring that page back.
+            return;
+        }
+
         if (!Unread.Any(null) && Problem is null)
         {
             written = Navigation.ToAbsoluteUri(Address).AbsoluteUri;
@@ -239,6 +255,9 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
             return;
         }
 
+        // After an await (the location is remembered first) nothing else draws the emptied list before the answer.
+        Loading = true;
+        StateHasChanged();
         await FetchAsync(mine);
     }
 

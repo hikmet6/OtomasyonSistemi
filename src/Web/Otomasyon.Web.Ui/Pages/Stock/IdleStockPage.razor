@@ -14,36 +14,38 @@
     <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.StockExport" Query="Query.Filters" />
 </MudStack>
 
-<MudGrid Spacing="2" Class="mb-1">
-    <MudItem xs="12" sm="4" md="3">
-        <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
-    </MudItem>
-    <MudItem xs="12" sm="4" md="3">
-        <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
-                      Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
-    </MudItem>
-    @if (MayPickCards)
-    {
-        <MudItem xs="6" sm="4" md="3">
-            <ReportBrand Brands="Brands" Value="brandId" ValueChanged="BrandChangedAsync" />
+<ReportFilters Opened="Opened">
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4" md="3">
+            <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
         </MudItem>
-        <MudItem xs="6" sm="4" md="3">
-            <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+        <MudItem xs="12" sm="4" md="3">
+            <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
         </MudItem>
-    }
-</MudGrid>
-
-<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2" Wrap="Wrap.Wrap">
-    <MudText Typo="Typo.body2">En az şu süredir hareketsiz:</MudText>
-    <FacetChips T="decimal?" Selected="Asked" SelectedChanged="ChipChangedAsync">
-        @foreach (var choice in choices)
+        @if (MayPickCards)
         {
-            <FacetChip T="decimal?" Value="choice">@choice gün</FacetChip>
+            <MudItem xs="6" sm="4" md="3">
+                <ReportBrand Brands="Brands" Value="brandId" ValueChanged="BrandChangedAsync" />
+            </MudItem>
+            <MudItem xs="6" sm="4" md="3">
+                <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+            </MudItem>
         }
-    </FacetChips>
-    <NumberBox @key="AddressTurn" Value="days" ValueChanged="DaysChangedAsync" ReadabilityChanged="ApplyAsync" Label="Gün" Placeholder="@($"{DefaultDays}")" HideSpinButtons="true"
-               Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
-</MudStack>
+    </MudGrid>
+
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2" Wrap="Wrap.Wrap">
+        <MudText Typo="Typo.body2">En az şu süredir hareketsiz:</MudText>
+        <FacetChips T="decimal?" Selected="Asked" SelectedChanged="ChipChangedAsync">
+            @foreach (var choice in choices)
+            {
+                <FacetChip T="decimal?" Value="choice">@choice gün</FacetChip>
+            }
+        </FacetChips>
+        <NumberBox @key="AddressTurn" Value="days" ValueChanged="DaysChangedAsync" ReadabilityChanged="ApplyAsync" Label="Gün" Placeholder="@($"{DefaultDays}")" HideSpinButtons="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
+    </MudStack>
+</ReportFilters>
 
 <HiddenFilters Filters="@([
     ("Marka süzgeci", brandId is not null && Brands.All(b => b.Id != brandId), () => BrandChangedAsync(null)),

@@ -13,31 +13,33 @@
     <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.MovementsExport" Query="Query.Filters" />
 </MudStack>
 
-<MudGrid Spacing="2" Class="mb-1">
-    <MudItem xs="12" sm="4" md="3">
-        <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
-    </MudItem>
-    <ReportPeriod @key="AddressTurn" From="from" To="to" Changed="PeriodChangedAsync" />
-    @if (MayPickParty)
-    {
-        <MudItem xs="12" sm="6" md="3">
-            @* Every party, passive ones too: a report looks back at customers that may be none any more. *@
-            <PartyPicker Value="party" ValueChanged="PartyChangedAsync" Role="@null" IncludeInactive="true" Label="Müşteri" />
+<ReportFilters Opened="Opened">
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4" md="3">
+            <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
         </MudItem>
-    }
-    @if (MayPickCards)
-    {
-        <MudItem xs="12" sm="6" md="3">
-            <ProductPicker Value="product" ValueChanged="ProductChangedAsync" BranchId="BranchId" Placeholder="Ürün (isteğe bağlı)" />
-        </MudItem>
-        <MudItem xs="6" sm="4" md="2">
-            <ReportBrand Brands="Brands" Value="brandId" ValueChanged="BrandChangedAsync" />
-        </MudItem>
-        <MudItem xs="6" sm="4" md="2">
-            <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
-        </MudItem>
-    }
-</MudGrid>
+        <ReportPeriod @key="AddressTurn" From="from" To="to" Changed="PeriodChangedAsync" />
+        @if (MayPickParty)
+        {
+            <MudItem xs="12" sm="6" md="3">
+                @* Every party, passive ones too: a report looks back at customers that may be none any more. *@
+                <PartyPicker Value="party" ValueChanged="PartyChangedAsync" Role="@null" IncludeInactive="true" Label="Müşteri" />
+            </MudItem>
+        }
+        @if (MayPickCards)
+        {
+            <MudItem xs="12" sm="6" md="3">
+                <ProductPicker Value="product" ValueChanged="ProductChangedAsync" BranchId="BranchId" Placeholder="Ürün (isteğe bağlı)" />
+            </MudItem>
+            <MudItem xs="6" sm="4" md="2">
+                <ReportBrand Brands="Brands" Value="brandId" ValueChanged="BrandChangedAsync" />
+            </MudItem>
+            <MudItem xs="6" sm="4" md="2">
+                <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+            </MudItem>
+        }
+    </MudGrid>
+</ReportFilters>
 
 <HiddenFilters Filters="@([
     ("Müşteri süzgeci", partyId is not null && party is null, () => PartyChangedAsync(null)),

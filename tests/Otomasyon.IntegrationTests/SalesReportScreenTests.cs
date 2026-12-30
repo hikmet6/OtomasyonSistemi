@@ -35,8 +35,10 @@ public sealed class SalesReportScreenTests
     private static Task<object> List(int total, params SaleRow[] rows) =>
         Task.FromResult<object>(ApiResult<SaleList>.Success(new(rows, total, total == 0 ? new([]) : Totals(new("Adet", 12), new("Metre", 3.5m)))));
 
-    private static Task<object> Groups(params SaleGroupRow[] rows) =>
-        Task.FromResult<object>(ApiResult<SaleGroupList>.Success(new(rows, rows.Length, rows.Length == 0 ? new([]) : Totals(new ReportUnitQuantity("Adet", 50)))));
+    private static Task<object> Groups(params SaleGroupRow[] rows) => GroupPage(rows.Length, rows);
+
+    private static Task<object> GroupPage(int total, params SaleGroupRow[] rows) =>
+        Task.FromResult<object>(ApiResult<SaleGroupList>.Success(new(rows, total, rows.Length == 0 ? new([]) : Totals(new ReportUnitQuantity("Adet", 50)))));
 
     [Fact]
     public async Task Sales_page_defaults_to_90_days_and_writes_filters_to_the_address()
@@ -218,6 +220,118 @@ public sealed class SalesReportScreenTests
         Assert.Equal(new SaleReportQuery(ReportDesk.Store.Id, new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 28), ProductId: Bearing), opened.Last<SaleReportQuery>());
         await opened.Screen.RunAsync(() => opened.Screen.Parts<MudChip<string>>().Single().OnClose.InvokeAsync());
         Assert.Null(opened.Last<SaleReportQuery>().ProductId);
+    }
+
+    /// <summary>
+    /// The boxes are switched off until the page knows its filters: used before that, they would write an address of their own, and the
+    /// 90 days and the remembered location would be lost. A choice that comes in all the same (typed before a menu click) is left out.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_boxes_wait_until_the_page_knows_its_filters(bool lookups)
+    {
+        var waits = new TaskCompletionSource();
+        await using var desk = new ReportDesk("/esdeger-satislari", [.. Seller, CatalogPermissions.ProductsView])
+        {
+            Answers = (_, _, _) => Groups(), Remembered = ReportDesk.Depot.Id.ToString(), Lookups = lookups ? waits.Task : Task.CompletedTask, Browser = lookups ? Task.CompletedTask : waits.Task,
+        };
+        var opened = await desk.BeginAsync<SaleGroupsPage>();
+        Assert.Equal((0, 5), await desk.BoxesAsync());
+        await desk.PickDayAsync("Başlangıç", new DateTime(2026, 1, 5));
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<MudTextField<string>>().Single(b => b.Label == "İç kod ya da tam kod içinde").ValueChanged.InvokeAsync("6004"));
+        Assert.Equal((0, "/esdeger-satislari"), (desk.Asked.Count, desk.Address));
+
+        waits.SetResult();
+        await opened();
+        Assert.Equal(new SaleReportQuery(ReportDesk.Depot.Id, Today.AddDays(-89), Today), Assert.Single(desk.Asked).Query);
+        Assert.Equal((5, 0), await desk.BoxesAsync());
+        Assert.DoesNotContain("6004", await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A card is read before the page is told of it; the user may have gone on to another page by then.</summary>
+    [Fact]
+    public async Task A_choice_that_comes_in_after_the_page_was_left_does_not_bring_it_back()
+    {
+        await using var desk = new ReportDesk("/musteri-urun-satislari", [.. Seller, CatalogPermissions.ProductsView, InventoryPermissions.StockView]) { Answers = (_, _, _) => List(0) };
+        await desk.OpenAsync<CustomerSalesPage>();
+        var chosen = desk.Screen.Parts<ProductPicker>().Single().ValueChanged;
+        await desk.Screen.LeaveAsync<CustomerSalesPage>();
+        await desk.GoAsync("/stok-durumu");
+        await desk.Screen.RunAsync(() => chosen.InvokeAsync(null));
+        Assert.Equal((1, "/stok-durumu"), (desk.Asked.Count, desk.Address));
+    }
+
+    /// <summary>While the first list is read the boxes already show what it was asked with, and a change of one keeps the others.</summary>
+    [Fact]
+    public async Task The_filters_are_shown_while_the_first_list_loads()
+    {
+        var (lookups, late) = (new TaskCompletionSource(), new TaskCompletionSource<object>());
+        await using var desk = new ReportDesk("/musteri-urun-satislari", Seller) { Answers = (_, _, _) => late.Task, Remembered = ReportDesk.Depot.Id.ToString(), Lookups = lookups.Task };
+        var opened = await desk.BeginAsync<CustomerSalesPage>();
+        lookups.SetResult();
+        await desk.UntilAsync(() => desk.Asked.Count == 1);
+        var (location, period) = (desk.Screen.Parts<ReportLocation>().Single(), desk.Screen.Parts<ReportPeriod>().Single());
+        Assert.Equal((ReportDesk.Depot.Id, 2, Today.AddDays(-89), Today), (location.Value, location.Branches.Count, period.From, period.To));
+        Assert.True(desk.Screen.Parts<MudTable<SaleRow>>().Single().Loading);
+
+        desk.Answers = (_, _, _) => List(0);
+        await desk.PickDayAsync("Başlangıç", new DateTime(2026, 5, 1));
+        Assert.Equal(new SaleReportQuery(ReportDesk.Depot.Id, new DateOnly(2026, 5, 1), Today), desk.Last<SaleReportQuery>());
+        late.SetResult(ApiResult<SaleList>.Success(new([], 0, new([]))));
+        await opened();
+    }
+
+    /// <summary>Nor do the other boxes wait for the name of a customer the address asks for.</summary>
+    [Fact]
+    public async Task The_filters_are_shown_while_a_name_is_read()
+    {
+        var name = new TaskCompletionSource();
+        await using var desk = new ReportDesk("/musteri-urun-satislari", [.. Seller, PartiesPermissions.PartiesView]) { Answers = (_, _, _) => List(1, Row("Ayşe", "6004")) };
+        await desk.OpenAsync<CustomerSalesPage>();
+        desk.Names = name.Task;
+        await desk.GoAsync($"/musteri-urun-satislari?lokasyon={ReportDesk.Store.Id}&bitis=2026-02-28&cari={ReportDesk.Ayse.Id}");
+        Assert.Equal((ReportDesk.Store.Id, new DateOnly(2026, 2, 28)), (desk.Screen.Parts<ReportLocation>().Single().Value, desk.Screen.Parts<ReportPeriod>().Single().To));
+        Assert.True(desk.Screen.Parts<MudTable<SaleRow>>().Single().Loading);
+        Assert.Single(desk.Asked);
+        name.SetResult();
+        await desk.UntilAsync(() => desk.Screen.Parts<PartyPicker>().Single().Value?.Title == "Ayşe Makina");
+        Assert.Equal(new SaleReportQuery(ReportDesk.Store.Id, To: new DateOnly(2026, 2, 28), PartyId: ReportDesk.Ayse.Id), desk.Last<SaleReportQuery>());
+    }
+
+    /// <summary>The menu's click over a filtered list, or another location: the old rows are gone at once and the table says that it loads.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_old_list_is_gone_while_the_new_one_loads(bool menu)
+    {
+        var (late, remembers) = (new TaskCompletionSource<object>(), new TaskCompletionSource());
+        await using var desk = new ReportDesk($"/musteri-urun-satislari?lokasyon={ReportDesk.Store.Id}", Seller) { Answers = (_, _, _) => List(1, Row("Ayşe", "6004")) };
+        await desk.OpenAsync<CustomerSalesPage>();
+        Assert.Contains("6004", await desk.TextAsync(), StringComparison.Ordinal);
+
+        (desk.Answers, desk.Browser) = ((_, _, _) => late.Task, remembers.Task);
+        var going = menu ? desk.GoAsync("/musteri-urun-satislari") : desk.PickBranchAsync(ReportDesk.Depot);
+        if (menu)
+        {
+            // Not even while the browser is asked for its location.
+            await LoadsAsync();
+        }
+
+        remembers.SetResult();
+        await desk.UntilAsync(() => desk.Asked.Count == 2);
+        await LoadsAsync();
+        Assert.Equal(menu ? Today : null, desk.Screen.Parts<ReportPeriod>().Single().To);
+        late.SetResult(ApiResult<SaleList>.Success(new([Row("Berk", "6205")], 1, new([]))));
+        await going;
+        await desk.UntilAsync(() => !desk.Screen.Parts<MudTable<SaleRow>>().Single().Loading);
+        Assert.Contains("6205", await desk.TextAsync(), StringComparison.Ordinal);
+
+        async Task LoadsAsync()
+        {
+            Assert.True(desk.Screen.Parts<MudTable<SaleRow>>().Single().Loading);
+            Assert.DoesNotContain("6004", await desk.TextAsync(), StringComparison.Ordinal);
+        }
     }
 
     [Fact]

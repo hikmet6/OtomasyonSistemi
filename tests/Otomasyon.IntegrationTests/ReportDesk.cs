@@ -40,18 +40,12 @@ internal sealed partial class ReportDesk : IAsyncDisposable
         {
             services.AddSingleton<NavigationManager>(navigation);
             services.AddSingleton<IJSRuntime>(new Storage(this));
-            services.AddSingleton(Fake.Of<IReportsClient>((name, args) => name == nameof(IReportsClient.GetBranchesAsync)
-                ? Task.FromResult<object>(BranchFailure is { } failure
-                    ? ApiResult<IReadOnlyList<ReportBranchInfo>>.Failed([failure])
-                    : ApiResult<IReadOnlyList<ReportBranchInfo>>.Success([Depot, Store]))
-                : AnswerAsync(name, args)));
+            services.AddSingleton(Fake.Of<IReportsClient>((name, args) => name == nameof(IReportsClient.GetBranchesAsync) ? BranchesAsync() : AnswerAsync(name, args)));
             services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => Task.FromResult<object>(name == nameof(ICatalogClient.GetBrandsAsync)
                 ? ApiResult<IReadOnlyList<BrandSummary>>.Success([Skf])
                 : ApiResult<IReadOnlyList<CategorySummary>>.Success([]))));
             services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<StorageConditionInfo>>.Success(Conditions))));
-            services.AddSingleton(Fake.Of<IPartiesClient>((_, args) => Task.FromResult<object>((Guid)args[0]! == Ayse.Id
-                ? ApiResult<PartySummary>.Success(Ayse)
-                : ApiResult<PartySummary>.Failed(["Cari kart bulunamadı."]))));
+            services.AddSingleton(Fake.Of<IPartiesClient>((_, args) => PartyAsync((Guid)args[0]!)));
             services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(ApiResult<ProductStockForm>.Failed(["Ürün bulunamadı."]))));
             services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
             services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
@@ -73,6 +67,15 @@ internal sealed partial class ReportDesk : IAsyncDisposable
     /// <summary>The location the browser remembers.</summary>
     public string? Remembered { get; set; }
 
+    /// <summary>The locations are read once this is done.</summary>
+    public Task Lookups { get; set; } = Task.CompletedTask;
+
+    /// <summary>A customer's name is read once this is done.</summary>
+    public Task Names { get; set; } = Task.CompletedTask;
+
+    /// <summary>The browser answers what it remembers, and remembers, once this is done.</summary>
+    public Task Browser { get; set; } = Task.CompletedTask;
+
     public string Address => new Uri(navigation.Uri).PathAndQuery;
 
     public T Last<T>() => (T)Asked[^1].Query;
@@ -81,6 +84,31 @@ internal sealed partial class ReportDesk : IAsyncDisposable
     {
         root = await Screen.ShowAsync<TPage>([]);
         return this;
+    }
+
+    /// <summary>Opens the page without waiting for what it reads; the answer is done when it has read everything.</summary>
+    public async Task<Func<Task>> BeginAsync<TPage>() where TPage : IComponent
+    {
+        root = await Screen.BeginAsync<TPage>();
+        return () => root.QuiescenceTask;
+    }
+
+    /// <summary>How many boxes the user can type in or open, and how many are switched off.</summary>
+    public async Task<(int On, int Off)> BoxesAsync()
+    {
+        var boxes = Inputs().Matches(await HtmlAsync()).Select(m => m.Value).ToList();
+        var off = boxes.Count(i => Regex.IsMatch(i, @"\sdisabled[\s=>/]"));
+        return (boxes.Count - off, off);
+    }
+
+    /// <summary>Whether the box a label names is drawn as wrong, with this sentence as its own message.</summary>
+    public async Task<bool> SaysWrongAsync(string label, string sentence)
+    {
+        var html = await HtmlAsync();
+        var id = Regex.Match(html, $"<label[^>]*for=\"([^\"]+)\"[^>]*>{Regex.Escape(label)}</label>").Groups[1].Value;
+        var box = Inputs().Matches(html).Select(m => m.Value).Single(i => i.Contains($"id=\"{id}\"", StringComparison.Ordinal));
+        var message = Regex.Match(box, "aria-describedby=\"([^\"]+)\"").Groups[1].Value;
+        return box.Contains("aria-invalid=\"true\"", StringComparison.Ordinal) && html.Contains($"id=\"{message}\">{sentence}<", StringComparison.Ordinal);
     }
 
     public Task GoAsync(string address) => Screen.RunAsync(() =>
@@ -116,6 +144,18 @@ internal sealed partial class ReportDesk : IAsyncDisposable
 
     public ValueTask DisposeAsync() => Screen.DisposeAsync();
 
+    private async Task<object> BranchesAsync()
+    {
+        await Lookups;
+        return BranchFailure is { } failure ? ApiResult<IReadOnlyList<ReportBranchInfo>>.Failed([failure]) : ApiResult<IReadOnlyList<ReportBranchInfo>>.Success([Depot, Store]);
+    }
+
+    private async Task<object> PartyAsync(Guid id)
+    {
+        await Names;
+        return id == Ayse.Id ? ApiResult<PartySummary>.Success(Ayse) : ApiResult<PartySummary>.Failed(["Cari kart bulunamadı."]);
+    }
+
     private Task<object> AnswerAsync(string name, object?[] args)
     {
         // Müşteri × Ürün and Ürün × Müşteri are one method, told apart by its first argument.
@@ -128,19 +168,27 @@ internal sealed partial class ReportDesk : IAsyncDisposable
     [GeneratedRegex("<[^>]*>")]
     private static partial Regex Tags();
 
+    [GeneratedRegex("<input[^>]*>")]
+    private static partial Regex Inputs();
+
     [GeneratedRegex(@"\s+")]
     private static partial Regex Spaces();
 
     private sealed class Storage(ReportDesk desk) : IJSRuntime
     {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
+            if (identifier.StartsWith("localStorage.", StringComparison.Ordinal))
+            {
+                await desk.Browser;
+            }
+
             if (identifier == "localStorage.setItem")
             {
                 desk.Remembered = (string?)args![1];
             }
 
-            return ValueTask.FromResult(identifier == "localStorage.getItem" ? (TValue)(object?)desk.Remembered! : default!);
+            return identifier == "localStorage.getItem" ? (TValue)(object?)desk.Remembered! : default!;
         }
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);

@@ -13,17 +13,19 @@
     <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.BinsExport" Query="Query.Filters" />
 </MudStack>
 
-<MudGrid Spacing="2" Class="mb-1">
-    <MudItem xs="12" sm="4" md="3">
-        <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
-    </MudItem>
-    @if (MayPickParty)
-    {
-        <MudItem xs="12" sm="8" md="4">
-            <PartyPicker Value="party" ValueChanged="PartyChangedAsync" Role="@null" IncludeInactive="true" Label="Müşteri" />
+<ReportFilters Opened="Opened">
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4" md="3">
+            <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
         </MudItem>
-    }
-</MudGrid>
+        @if (MayPickParty)
+        {
+            <MudItem xs="12" sm="8" md="4">
+                <PartyPicker Value="party" ValueChanged="PartyChangedAsync" Role="@null" IncludeInactive="true" Label="Müşteri" />
+            </MudItem>
+        }
+    </MudGrid>
+</ReportFilters>
 
 <HiddenFilters Filters="@([("Müşteri süzgeci", partyId is not null && party is null, () => PartyChangedAsync(null))])" />
 

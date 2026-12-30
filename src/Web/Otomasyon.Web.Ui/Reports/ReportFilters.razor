@@ -1,0 +1,14 @@
+@* The filter boxes of a report (T2-11), switched off until the page knows its filters: a box used before that would write an address
+   of its own, and the days and the location the page opens with would be lost. The library's boxes, pickers and buttons, and
+   FacetChips, follow this cascading value. *@
+<CascadingValue Name="ParentDisabled" Value="!Opened">
+    @ChildContent
+</CascadingValue>
+
+@code {
+    [Parameter, EditorRequired]
+    public bool Opened { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

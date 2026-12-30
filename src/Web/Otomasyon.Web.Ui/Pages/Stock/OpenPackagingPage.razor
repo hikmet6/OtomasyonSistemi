@@ -14,36 +14,38 @@
     <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.StockExport" Query="Query.Filters" />
 </MudStack>
 
-<MudGrid Spacing="2" Class="mb-1">
-    <MudItem xs="12" sm="4" md="3">
-        <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
-    </MudItem>
-    <MudItem xs="12" sm="4" md="3">
-        <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
-                      Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
-    </MudItem>
-    @if (MayPickCards)
-    {
-        <MudItem xs="6" sm="4" md="3">
-            <ReportBrand Brands="Brands" Value="brandId" ValueChanged="BrandChangedAsync" />
+<ReportFilters Opened="Opened">
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4" md="3">
+            <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
         </MudItem>
-        <MudItem xs="6" sm="4" md="3">
-            <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+        <MudItem xs="12" sm="4" md="3">
+            <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
         </MudItem>
-    }
-    <MudItem xs="12" sm="4" md="3">
-        <MudSelect T="Guid?" Value="@(conditions.Any(c => c.Id == conditionId) ? conditionId : null)" ValueChanged="ConditionChangedAsync" Label="Muhafaza" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-            @foreach (var condition in conditions)
-            {
-                <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name@ReportTexts.Passive(condition.IsActive)</MudSelectItem>
-            }
-        </MudSelect>
-    </MudItem>
-    <MudItem xs="12" sm="4" md="3">
-        <NumberBox @key="AddressTurn" Value="days" ValueChanged="DaysChangedAsync" ReadabilityChanged="ApplyAsync" Label="En az kaç gündür stokta" HideSpinButtons="true"
-                   Variant="Variant.Outlined" Margin="Margin.Dense" />
-    </MudItem>
-</MudGrid>
+        @if (MayPickCards)
+        {
+            <MudItem xs="6" sm="4" md="3">
+                <ReportBrand Brands="Brands" Value="brandId" ValueChanged="BrandChangedAsync" />
+            </MudItem>
+            <MudItem xs="6" sm="4" md="3">
+                <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+            </MudItem>
+        }
+        <MudItem xs="12" sm="4" md="3">
+            <MudSelect T="Guid?" Value="@(conditions.Any(c => c.Id == conditionId) ? conditionId : null)" ValueChanged="ConditionChangedAsync" Label="Muhafaza" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var condition in conditions)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name@ReportTexts.Passive(condition.IsActive)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="4" md="3">
+            <NumberBox @key="AddressTurn" Value="days" ValueChanged="DaysChangedAsync" ReadabilityChanged="ApplyAsync" Label="En az kaç gündür stokta" HideSpinButtons="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+    </MudGrid>
+</ReportFilters>
 
 <HiddenFilters Filters="@([
     ("Muhafaza süzgeci", conditionId is not null && conditions.All(c => c.Id != conditionId), () => ConditionChangedAsync(null)),

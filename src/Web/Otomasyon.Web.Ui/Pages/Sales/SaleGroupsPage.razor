@@ -13,22 +13,24 @@
     <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.MovementsExport" Query="Query.Filters" />
 </MudStack>
 
-<MudGrid Spacing="2" Class="mb-1">
-    <MudItem xs="12" sm="4" md="3">
-        <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
-    </MudItem>
-    <ReportPeriod @key="AddressTurn" From="from" To="to" Changed="PeriodChangedAsync" />
-    <MudItem xs="12" sm="4" md="3">
-        <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
-                      Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
-    </MudItem>
-    @if (MayPickCards)
-    {
-        <MudItem xs="12" sm="4" md="2">
-            <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+<ReportFilters Opened="Opened">
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="4" md="3">
+            <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
         </MudItem>
-    }
-</MudGrid>
+        <ReportPeriod @key="AddressTurn" From="from" To="to" Changed="PeriodChangedAsync" />
+        <MudItem xs="12" sm="4" md="3">
+            <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+        </MudItem>
+        @if (MayPickCards)
+        {
+            <MudItem xs="12" sm="4" md="2">
+                <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+            </MudItem>
+        }
+    </MudGrid>
+</ReportFilters>
 
 <HiddenFilters Filters="@([("Kategori süzgeci", categoryId is not null && Categories.All(c => c.Id != categoryId), () => CategoryChangedAsync(null))])" />
 

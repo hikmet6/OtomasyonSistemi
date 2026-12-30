@@ -1,9 +1,12 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.SharedKernel;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Pages.Operations;
 using Otomasyon.Web.Ui.Pages.Stock;
@@ -16,6 +19,8 @@ public sealed class OtherReportScreenTests
 {
     private static readonly DateOnly Today = IstanbulTime.DayOf(DateTimeOffset.UtcNow);
 
+    private static readonly Guid Bearing = Guid.NewGuid();
+
     private static IdleStockRow Idle(string designation, DateTimeOffset? last = null) =>
         new(Guid.NewGuid(), "RLM-" + designation, designation, "SKF", false, "Adet", 8, [new("DEPO", 5), new("MAGAZA", 3)], new DateOnly(2026, 2, 1), last, 332);
 
@@ -25,8 +30,10 @@ public sealed class OtherReportScreenTests
     private static Task<object> Opened(params OpenPackagingRow[] rows) =>
         Task.FromResult<object>(ApiResult<OpenPackagingList>.Success(new(rows, rows.Length)));
 
-    private static Task<object> Expired(params ExpiredReservationRow[] rows) =>
-        Task.FromResult<object>(ApiResult<ExpiredReservationList>.Success(new(rows, rows.Length)));
+    private static Task<object> Expired(params ExpiredReservationRow[] rows) => ExpiredPage(rows.Length, rows);
+
+    private static Task<object> ExpiredPage(int total, params ExpiredReservationRow[] rows) =>
+        Task.FromResult<object>(ApiResult<ExpiredReservationList>.Success(new(rows, total)));
 
     [Fact]
     public async Task Idle_page_warns_when_history_is_shorter_than_the_period()
@@ -139,6 +146,30 @@ public sealed class OtherReportScreenTests
         Assert.Equal(new ExpiredReservationQuery(PartyId: ReportDesk.Ayse.Id), desk.Last<ExpiredReservationQuery>());
         Assert.Contains("AYR-000004 DEPO Ayşe Makina 20.12.2026 10 gün 6004 2RS · SKF RLM-1 3 Adet", await desk.TextAsync(), StringComparison.Ordinal);
         Assert.Contains($"href=\"/siparisler/{order}\"", await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>On every one of these pages the boxes, and the chips, are switched off until the page knows its filters (see the sales pages).</summary>
+    [Fact]
+    public async Task The_boxes_wait_until_the_page_knows_its_filters()
+    {
+        await WaitsAsync<IdleStockPage>("/hareketsiz-stok", 5, IdleList(0, null, true));
+        await WaitsAsync<OpenPackagingPage>("/acik-muhafaza", 6, Opened());
+        await WaitsAsync<ExpiredReservationsPage>("/suresi-dolan-ayirmalar", 2, Expired());
+
+        static async Task WaitsAsync<TPage>(string address, int boxes, Task<object> answer)
+            where TPage : IComponent
+        {
+            var waits = new TaskCompletionSource();
+            string[] rights = [InventoryPermissions.StockView, InventoryPermissions.ReservationsView, CatalogPermissions.ProductsView, PartiesPermissions.PartiesView];
+            await using var desk = new ReportDesk(address, rights) { Answers = (_, _, _) => answer, Lookups = waits.Task };
+            var opened = await desk.BeginAsync<TPage>();
+            Assert.Equal((0, boxes), await desk.BoxesAsync());
+            Assert.All(desk.Screen.Parts<MudChipSet<decimal?>>(), chips => Assert.True(chips.Disabled));
+            waits.SetResult();
+            await opened();
+            Assert.Equal((boxes, 0), await desk.BoxesAsync());
+            Assert.All(desk.Screen.Parts<MudChipSet<decimal?>>(), chips => Assert.False(chips.Disabled));
+        }
     }
 
     [Fact]
