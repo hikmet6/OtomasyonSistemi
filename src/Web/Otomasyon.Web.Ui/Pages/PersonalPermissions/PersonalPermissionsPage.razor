@@ -21,7 +21,7 @@
 else
 {
     <MudSelect @key="boxTurn" T="Guid?" Value="userId" ValueChanged="UserChangedAsync" Label="Kullanıcı"
-               Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" Style="max-width: 420px;">
+               Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" Style="max-width: 420px;" Disabled="saving">
         @foreach (var user in users)
         {
             <MudSelectItem T="Guid?" Value="user.Id">@user.FullName (@user.UserName)</MudSelectItem>
@@ -58,7 +58,7 @@ else
                 <PermissionTreeTable Tree="tree">
                     <Cell>
                         <MudSelect T="UserPermissionEffect?" Value="EffectOf(context)" ValueChanged="@(effect => SetEffect(context, effect))"
-                                   Variant="Variant.Text" Margin="Margin.Dense" Dense="true" Disabled="@(!canManage)" Style="min-width: 110px;">
+                                   Variant="Variant.Text" Margin="Margin.Dense" Dense="true" Disabled="@(!canManage || saving)" Style="min-width: 110px;">
                             <MudSelectItem T="UserPermissionEffect?" Value="@((UserPermissionEffect?)null)">—</MudSelectItem>
                             <MudSelectItem T="UserPermissionEffect?" Value="@((UserPermissionEffect?)UserPermissionEffect.Grant)">Ver</MudSelectItem>
                             <MudSelectItem T="UserPermissionEffect?" Value="@((UserPermissionEffect?)UserPermissionEffect.Deny)" Disabled="isAdministrator">Engelle</MudSelectItem>
@@ -262,10 +262,9 @@ else
                 group.Key.Key, group.Aggregate(Channels.None, (all, entry) => all | entry.Key.Channel), group.Key.Value))
             .ToList();
 
+        // Until the permissions are read anew nothing can be set or chosen: it would go without a word.
         saving = true;
         var result = await Client.SetUserPermissionsAsync(id, grants);
-        saving = false;
-
         if (result.Succeeded)
         {
             Snackbar.Add("Kişisel izinler kaydedildi.", Severity.Success);
@@ -275,6 +274,8 @@ else
         {
             Snackbar.Add(result.ErrorText, Severity.Error);
         }
+
+        saving = false;
     }
 
     private string NameOf(string key) => described.TryGetValue(key, out var p) ? $"{p.Module} › {p.Feature} › {p.Action}" : key;
