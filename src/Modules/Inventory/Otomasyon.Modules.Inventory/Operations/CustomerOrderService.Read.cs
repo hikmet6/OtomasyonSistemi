@@ -29,12 +29,6 @@ internal sealed partial class CustomerOrderService
     public async Task<(OrderList? Value, OperationProblem? Problem)> ListAsync(
         Guid? branchId, Guid? partyId, string? state, string? q, int? skip, int? take, CancellationToken cancellationToken, CustomerOrderType? type = null)
     {
-        var wanted = string.IsNullOrWhiteSpace(state) ? "open" : state.Trim().ToLowerInvariant();
-        if (!States.Contains(wanted))
-        {
-            return (null, OperationProblem.Invalid("state", "Durum open, expired, overdue, arrived, topick, closed ya da all olmalı."));
-        }
-
         if (skip < 0)
         {
             return (null, OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz."));
@@ -45,38 +39,24 @@ internal sealed partial class CustomerOrderService
             return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
         }
 
-        var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
-        if (branchId is { } only && !visible.Contains(only))
+        var (scope, wanted, problem) = await FilteredAsync(branchId, partyId, state, q, type, cancellationToken);
+        if (scope is null)
         {
-            return (null, new OperationProblem(403, NoAccessMessage));
+            return (null, problem);
         }
 
         var today = IstanbulDate.Today(clock);
-        var query = db.CustomerOrders.AsNoTracking().Where(r => visible.Contains(r.BranchId));
-        if (branchId is { } branch)
-        {
-            query = query.Where(r => r.BranchId == branch);
-        }
-
-        if (partyId is { } party)
-        {
-            query = query.Where(r => r.PartyId == party);
-        }
-
-        if (type is { } kind)
-        {
-            query = query.Where(r => r.Type == kind);
-        }
-
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            var code = q.Trim().ToUpperInvariant();
-            query = query.Where(r => r.Code.Contains(code));
-        }
+        var query = scope;
 
         // Open rows are closed when empty across the whole filter, so the Açık list and its count are right; a closed row
         // whose goods came back (a reversal, issue 15) opens again when it is read: on its page here or in its detail.
-        await CloseEmptyAsync(query, cancellationToken);
+        // An export repairs before its snapshot (RepairFilteredAsync); a write in it would hold the rows until the file is done.
+        var repairs = db.Database.CurrentTransaction is null;
+        if (repairs)
+        {
+            await CloseEmptyAsync(query, cancellationToken);
+        }
+
         var arrived = wanted == "arrived"
             ? (await OrderWaiting.ReadAsync(db, query, arrivedOnly: true, cancellationToken)).Select(w => w.OrderId).Distinct().ToList()
             : [];
@@ -103,7 +83,7 @@ internal sealed partial class CustomerOrderService
             .Take(take ?? DefaultTake)
             .ToListAsync(cancellationToken);
         var ids = page.Select(r => r.Id).ToList();
-        if (ids.Count > 0 && await RepairAsync(db.CustomerOrders.Where(r => ids.Contains(r.Id)), cancellationToken) > 0)
+        if (repairs && ids.Count > 0 && await RepairAsync(db.CustomerOrders.Where(r => ids.Contains(r.Id)), cancellationToken) > 0)
         {
             var repaired = await db.CustomerOrders.AsNoTracking().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, cancellationToken);
             page = [.. ids.Select(id => repaired[id])];
@@ -111,6 +91,60 @@ internal sealed partial class CustomerOrderService
 
         var items = await HeadersAsync(page, today, standing, cancellationToken);
         return (new OrderList(total, items), null);
+    }
+
+    /// <summary>Puts the states of the filtered documents right, both ways, for an export that reads them in a snapshot afterwards.</summary>
+    internal async Task<OperationProblem?> RepairFilteredAsync(
+        Guid? branchId, Guid? partyId, string? state, string? q, CustomerOrderType? type, CancellationToken cancellationToken)
+    {
+        var (query, _, problem) = await FilteredAsync(branchId, partyId, state, q, type, cancellationToken);
+        if (query is not null && db.Database.CurrentTransaction is null)
+        {
+            await RepairAsync(query, cancellationToken);
+        }
+
+        return problem;
+    }
+
+    /// <summary>The checked filter of the list without its state, and the state asked for.</summary>
+    private async Task<(IQueryable<CustomerOrder>? Query, string State, OperationProblem? Problem)> FilteredAsync(
+        Guid? branchId, Guid? partyId, string? state, string? q, CustomerOrderType? type, CancellationToken cancellationToken)
+    {
+        var wanted = string.IsNullOrWhiteSpace(state) ? "open" : state.Trim().ToLowerInvariant();
+        if (!States.Contains(wanted))
+        {
+            return (null, wanted, OperationProblem.Invalid("state", "Durum open, expired, overdue, arrived, topick, closed ya da all olmalı."));
+        }
+
+        var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
+        if (branchId is { } only && !visible.Contains(only))
+        {
+            return (null, wanted, new OperationProblem(403, NoAccessMessage));
+        }
+
+        var query = db.CustomerOrders.AsNoTracking().Where(r => visible.Contains(r.BranchId));
+        if (branchId is { } branch)
+        {
+            query = query.Where(r => r.BranchId == branch);
+        }
+
+        if (partyId is { } party)
+        {
+            query = query.Where(r => r.PartyId == party);
+        }
+
+        if (type is { } kind)
+        {
+            query = query.Where(r => r.Type == kind);
+        }
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var code = q.Trim().ToUpperInvariant();
+            query = query.Where(r => r.Code.Contains(code));
+        }
+
+        return (query, wanted, null);
     }
 
     /// <summary>A reservation with its products, read from the ledger; 403 at a location the caller may not see.</summary>

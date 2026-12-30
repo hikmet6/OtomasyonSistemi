@@ -48,9 +48,9 @@ internal sealed class PickListExportSource(PickListService lists, InventoryExpor
     /// <summary>The states are put right before the first page: the snapshot itself writes nothing, so it can hold nobody up.</summary>
     internal static async Task RepairAsync(PickListService lists, ExportContext context, int skip, int take, CancellationToken cancellationToken)
     {
-        if (skip == 0 && await lists.RepairFilteredAsync(Filter(context, skip, take), cancellationToken) is { } problem)
+        if (skip == 0)
         {
-            throw new ExportRefusedException(problem.Status, problem.Message, problem.Field ?? "filter");
+            InventoryExport.Allowed(await lists.RepairFilteredAsync(Filter(context, skip, take), cancellationToken));
         }
     }
 

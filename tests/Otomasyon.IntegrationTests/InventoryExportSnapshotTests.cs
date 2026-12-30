@@ -1,8 +1,11 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Inventory;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -130,6 +133,78 @@ public sealed class InventoryExportSnapshotTests(OtomasyonApiFactory factory) : 
         Assert.Equal(3, before.Count);
         Assert.Equal(Texts(before), Texts(paged));
         Assert.Equal(4, (await ReadAsync(world, key, 100)).Count);
+    }
+
+    /// <summary>
+    /// A document whose state is stale (its goods left another way) is put right before the file is begun, not in its snapshot: nobody
+    /// else at the location waits for the file, and the file does not show the document as open.
+    /// </summary>
+    [Theory]
+    [InlineData("siparisler", "/api/orders")]
+    [InlineData("raflama-listeleri", "/api/putaway")]
+    [InlineData("raflama-satirlari", "/api/putaway")]
+    public async Task A_colleague_does_not_wait_for_a_file_that_found_a_stale_state(string key, string url)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var fresh = new[] { await OpenAsync(world, key), await OpenAsync(world, key) };
+        var stale = await OpenAsync(world, key);
+        await stale.EmptyAsync();
+
+        var open = 0;
+        var rows = await ReadAsync(world, key, 1, async () =>
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(8)); // a wait would last as long as the file
+            using var answer = await world.Admin.GetAsync($"{url}?branchId={world.Branch.Id}", limit.Token);
+            Assert.Equal(System.Net.HttpStatusCode.OK, answer.StatusCode);
+            open = System.Text.Json.JsonDocument.Parse(await answer.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("total").GetInt32();
+        });
+
+        Assert.Equal(2, open);
+        Assert.Equal(fresh.Select(f => f.Code).Order(), rows.Select(r => (string)r[0]!).Order());
+    }
+
+    /// <summary>A colleague puts the state right after the file's snapshot has begun: the file has nothing to write, so nothing to conflict with (error 3960).</summary>
+    [Theory]
+    [InlineData("siparisler", "/api/orders")]
+    [InlineData("raflama-listeleri", "/api/putaway")]
+    [InlineData("raflama-satirlari", "/api/putaway")]
+    public async Task A_state_somebody_else_puts_right_meanwhile_does_not_fail_the_file(string key, string url)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var stale = await OpenAsync(world, key);
+
+        var rows = await AsUser.RunAsync(factory, world.AdminId, async s => await s.GetRequiredService<InventoryExportSnapshot>().ReadAsync(
+            async () =>
+            {
+                await stale.EmptyAsync();
+                var (source, context) = Source(world, s, key);
+                _ = await s.GetRequiredService<InventoryDbContext>().Bins.CountAsync(Ct); // the snapshot begins with its first read
+                (await world.Admin.GetAsync($"{url}?branchId={world.Branch.Id}", Ct)).Dispose();
+                return await source.ReadPageAsync(context, 0, 100, Ct);
+            },
+            Ct));
+
+        Assert.Equal(stale.Code, Assert.Single(rows)[0]); // as it stood when the file was begun
+    }
+
+    /// <summary>An open document of the list, and how its goods leave without the list hearing of it.</summary>
+    private static async Task<(string Code, Func<Task> EmptyAsync)> OpenAsync(StockWorld world, string key)
+    {
+        var product = (await world.BearingAsync()).Id;
+        if (key == "siparisler")
+        {
+            await world.ReceiveAsync(product, "A-01", 1);
+            var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+            var order = (await world.Admin.ReservedAsync(StockOperationTestData.Reservation(world, customer.Id, new OperationLine(product, 1)))).Order.Header;
+            var document = new DocumentRef(DocumentKind.CustomerOrder, order.Id);
+            return (order.Code, () => world.PostedAsync(new PostingRequest(
+                MovementKind.Deliver, [new PostingLine(product, 1, From: new StockSource(world.Branch.Id, Document: document))], PartyId: customer.Id, Document: document)));
+        }
+
+        await world.ReceiveIntoIncomingAsync(product, 1);
+        var list = await world.Admin.OpenedAsync(PutawayTestData.Open(world));
+        return (list.Header.Code, () => world.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product, 1, world.Incoming())])));
     }
 
     /// <summary>Teslim fişleri and Gidecekler page their documents inside one read, through this helper.</summary>

@@ -141,6 +141,10 @@ internal sealed partial class PutawayService
         return (await BuildAsync([list], detailed: true, cancellationToken))[0];
     }
 
+    /// <summary>Puts the states of the filtered lists right, for an export that reads them in a snapshot afterwards.</summary>
+    internal async Task<OperationProblem?> RepairFilteredAsync(Guid? branchId, string? state, Guid? productId, string? q, CancellationToken cancellationToken) =>
+        (await FilteredAsync(branchId, state, productId, q, skip: null, take: null, cancellationToken)).Problem;
+
     /// <summary>The checked filter of the list and its lines, the open lists in it repaired.</summary>
     private async Task<(IQueryable<PutawayList>? Query, OperationProblem? Problem)> FilteredAsync(
         Guid? branchId, string? state, Guid? productId, string? q, int? skip, int? take, CancellationToken cancellationToken)
@@ -185,7 +189,12 @@ internal sealed partial class PutawayService
             query = query.Where(l => l.Code.Contains(code));
         }
 
-        await RepairAsync(query, cancellationToken);
+        // An export repairs before its snapshot (RepairFilteredAsync); a write in it would hold the lists until the file is done.
+        if (db.Database.CurrentTransaction is null)
+        {
+            await RepairAsync(query, cancellationToken);
+        }
+
         query = wanted switch
         {
             "open" => query.Where(l => l.ClosedAt == null),

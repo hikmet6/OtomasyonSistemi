@@ -24,8 +24,20 @@ internal static class InventoryExport
     public static T Value<T>(IResult result) => (T)((IValueHttpResult)result).Value!;
 
     public static T Checked<T>((T? Value, OperationProblem? Problem) answer)
-        where T : class =>
-        answer.Problem is { } problem ? throw new ExportRefusedException(problem.Status, problem.Message, problem.Field ?? "filter") : answer.Value!;
+        where T : class
+    {
+        Allowed(answer.Problem);
+        return answer.Value!;
+    }
+
+    /// <summary>A refusal of the service is the export's.</summary>
+    public static void Allowed(OperationProblem? refusal)
+    {
+        if (refusal is { } problem)
+        {
+            throw new ExportRefusedException(problem.Status, problem.Message, problem.Field ?? "filter");
+        }
+    }
 
     public static string StatusText(CountStatus status) => status switch
     {
@@ -208,18 +220,27 @@ internal sealed class OrderExportSource(CustomerOrderService orders, InventoryEx
             new ExcelColumn("Ürün sayısı", ExcelColumnKind.Integer), new ExcelColumn("Bekleyen ürün", ExcelColumnKind.Integer), new ExcelColumn("Not"),
         ]);
 
-    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
-        snapshot.PageAsync(take, async () =>
+    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    {
+        CustomerOrderType? type = Enum.TryParse<CustomerOrderType>(context.Text("type"), ignoreCase: true, out var one) ? one : null;
+        if (skip == 0)
+        {
+            // The states are put right before the first page: the snapshot itself writes nothing, so it can hold nobody up.
+            InventoryExport.Allowed(await orders.RepairFilteredAsync(
+                context.Id("branchId"), context.Id("partyId"), context.Text("state"), context.Text("q"), type, cancellationToken));
+        }
+
+        return await snapshot.PageAsync(take, async () =>
         {
             var list = InventoryExport.Checked(await orders.ListAsync(
-                context.Id("branchId"), context.Id("partyId"), context.Text("state"), context.Text("q"), skip, take, cancellationToken,
-                Enum.TryParse<CustomerOrderType>(context.Text("type"), ignoreCase: true, out var type) ? type : null));
+                context.Id("branchId"), context.Id("partyId"), context.Text("state"), context.Text("q"), skip, take, cancellationToken, type));
             return [.. list.Items.Select(r => (IReadOnlyList<object?>)
             [
                 r.Code, OrderTexts.TypeName(r.Type), OrderTexts.PriorityName(r.Priority), r.BranchCode, r.PartyCode, r.PartyName, r.CreatedAt, r.ExpiresAt, r.DeliveryDate,
                 OrderTexts.State(r), r.ProductCount, r.WaitingCount, r.Note,
             ])];
         }, cancellationToken);
+    }
 }
 
 internal sealed class CountExportSource(CountService counts, InventoryExportSnapshot snapshot) : IExportSource

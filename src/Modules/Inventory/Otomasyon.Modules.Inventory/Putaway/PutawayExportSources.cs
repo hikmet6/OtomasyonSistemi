@@ -30,8 +30,10 @@ internal sealed class PutawayListExportSource(PutawayService putaway, InventoryE
             new ExcelColumn("Raflanan", ExcelColumnKind.Number), new ExcelColumn("Kalan", ExcelColumnKind.Number), new ExcelColumn("Not"),
         ]);
 
-    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
-        snapshot.PageAsync(take, async () =>
+    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    {
+        await RepairAsync(putaway, context, skip, cancellationToken);
+        return await snapshot.PageAsync(take, async () =>
         {
             var page = InventoryExport.Checked(await putaway.ListAsync(
                 context.Id("branchId"), context.Text("state"), context.Id("productId"), context.Text("q"), skip, take, cancellationToken));
@@ -41,6 +43,17 @@ internal sealed class PutawayListExportSource(PutawayService putaway, InventoryE
                 l.LineCount, l.Planned, l.Shelved, l.Remaining, l.Note,
             ])];
         }, cancellationToken);
+    }
+
+    /// <summary>The states are put right before the first page: the snapshot itself writes nothing, so it can hold nobody up.</summary>
+    internal static async Task RepairAsync(PutawayService putaway, ExportContext context, int skip, CancellationToken cancellationToken)
+    {
+        if (skip == 0)
+        {
+            InventoryExport.Allowed(await putaway.RepairFilteredAsync(
+                context.Id("branchId"), context.Text("state"), context.Id("productId"), context.Text("q"), cancellationToken));
+        }
+    }
 }
 
 /// <summary>Raflama Listeleri, Ayrıntılı Liste: one row per list line.</summary>
@@ -66,8 +79,10 @@ internal sealed class PutawayLineExportSource(PutawayService putaway, InventoryE
             new ExcelColumn("Raflanan", ExcelColumnKind.Number), new ExcelColumn("Kalan", ExcelColumnKind.Number),
         ]);
 
-    public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
-        snapshot.PageAsync(take, async () =>
+    public async Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken)
+    {
+        await PutawayListExportSource.RepairAsync(putaway, context, skip, cancellationToken);
+        return await snapshot.PageAsync(take, async () =>
         {
             var page = InventoryExport.Checked(await putaway.LinesAsync(
                 context.Id("branchId"), context.Text("state"), context.Id("productId"), context.Text("q"), skip, take, cancellationToken));
@@ -77,4 +92,5 @@ internal sealed class PutawayLineExportSource(PutawayService putaway, InventoryE
                 l.Planned, l.Shelved, l.Remaining,
             ])];
         }, cancellationToken);
+    }
 }
