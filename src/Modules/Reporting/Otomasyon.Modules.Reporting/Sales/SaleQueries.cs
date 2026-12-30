@@ -210,7 +210,8 @@ internal sealed class SaleQueries(
                     _ => first.Designation,
                 };
                 return new SaleGroup(
-                    b.Key, label, b.Key.Kind == EquivalenceBucketKind.Key ? first.EquivalenceRootCategoryName : null, unit.Key.BaseUnitId, unit.Key.BaseUnitName ?? string.Empty, cards.Sum(c => c.Quantity),
+                    b.Key, label, b.Key.Kind == EquivalenceBucketKind.Key ? first.EquivalenceRootCategoryName : null,
+                    unit.Key.BaseUnitId, unit.Key.BaseUnitName ?? string.Empty, cards.Sum(c => c.Quantity),
                     unit.SelectMany(s => s.Sales).Select(l => l.Key.MovementId).Distinct().Count(), cards,
                     seesPrice ? Together(cards.Select(c => c.Money)) : null, seesPrice ? cards.Sum(c => c.UnpricedLines) : null);
             })
