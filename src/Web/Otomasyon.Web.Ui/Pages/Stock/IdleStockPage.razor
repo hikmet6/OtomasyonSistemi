@@ -1,0 +1,192 @@
+@page "/hareketsiz-stok"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.StockView)]
+@using Otomasyon.Web.Ui.Operations
+@inherits ReportListPage<IdleStockRow, IdleStockList>
+
+@* Hareketsiz Stok (T2-11): the cards with goods to sell that nobody asked for in so many days. The location narrows the stock only;
+   the sales are those of every location the user may see, and the page says so when there are others. A row opens the card's
+   movements at every location, for who may see them. *@
+<PageTitle>@ReportTexts.IdleStockTitle</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">@ReportTexts.IdleStockTitle</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.StockExport" Query="Query.Filters" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
+    </MudItem>
+    <MudItem xs="12" sm="4" md="3">
+        <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+    </MudItem>
+    @if (MayPickCards)
+    {
+        <MudItem xs="6" sm="4" md="3">
+            <ReportBrand Brands="Brands" Value="brandId" ValueChanged="BrandChangedAsync" />
+        </MudItem>
+        <MudItem xs="6" sm="4" md="3">
+            <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+        </MudItem>
+    }
+</MudGrid>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.body2">En az şu süredir hareketsiz:</MudText>
+    <FacetChips T="decimal?" Selected="Asked" SelectedChanged="ChipChangedAsync">
+        @foreach (var choice in choices)
+        {
+            <FacetChip T="decimal?" Value="choice">@choice gün</FacetChip>
+        }
+    </FacetChips>
+    <NumberBox @key="AddressTurn" Value="days" ValueChanged="DaysChangedAsync" ReadabilityChanged="ApplyAsync" Label="Gün" Placeholder="@($"{DefaultDays}")" HideSpinButtons="true"
+               Variant="Variant.Outlined" Margin="Margin.Dense" Style="width: 110px" />
+</MudStack>
+
+<HiddenFilters Filters="@([
+    ("Marka süzgeci", brandId is not null && Brands.All(b => b.Id != brandId), () => BrandChangedAsync(null)),
+    ("Kategori süzgeci", categoryId is not null && Categories.All(c => c.Id != categoryId), () => CategoryChangedAsync(null))])" />
+
+<ReportProblem BranchError="@BranchError" Error="@Error" />
+
+@if (Answer is { } answer)
+{
+    @if (!answer.AllLocations)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Satışlar yalnız erişebildiğiniz lokasyonlardan sayılır.</MudAlert>
+    }
+    @if (answer.RecordedSince is { } since && since > IstanbulTime.DayOf(DateTimeOffset.UtcNow).AddDays(-(int)Asked))
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">Stok hareketleri @OperationTexts.Date(since) tarihinden beri kayıtlı; seçtiğiniz süreden kısa.</MudAlert>
+    }
+}
+
+@if (Error is null)
+{
+    @if (!Loading)
+    {
+        <MudText Typo="Typo.body2" Class="mb-1">@ReportTexts.Total(Total, false) satır</MudText>
+    }
+
+    <MudTable Items="Rows" Loading="Loading" Hover="true" Dense="true" T="IdleStockRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells"
+              OnRowClick="args => Open(args.Item!)" RowClass="@(mayOpenMovements ? "search-stock" : string.Empty)">
+        <HeaderContent>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Miktar</MudTh>
+            <MudTh>Lokasyonlar</MudTh>
+            <MudTh>En eski giriş</MudTh>
+            <MudTh>Son satış / kullanım</MudTh>
+            <MudTh>Gün</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ürün">
+                <CardCell Designation="@context.Designation" BrandName="@context.BrandName" InternalCode="@context.InternalCode" IsActive="context.ProductIsActive"
+                          Href="@(mayOpenMovements ? Movements(context) : null)" />
+            </MudTd>
+            <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>
+            <MudTd DataLabel="Lokasyonlar"><div class="cell-value">@ReportTexts.ByBranch(context.ByBranch)</div></MudTd>
+            <MudTd DataLabel="En eski giriş">@OperationTexts.Date(context.OldestReceipt)</MudTd>
+            <MudTd DataLabel="Son satış / kullanım">@(context.LastDemandAt is { } at ? OperationTexts.Date(IstanbulTime.DayOf(at)) : MovementTexts.None)</MudTd>
+            <MudTd DataLabel="Gün">@context.IdleDays</MudTd>
+        </RowTemplate>
+        <LoadingContent>
+            <MudText>Yükleniyor…</MudText>
+        </LoadingContent>
+        <NoRecordsContent>
+            <MudText>Bu süzgece uyan hareketsiz stok yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    <ReportMore Shown="Shown" Total="Total" Loading="Loading" Error="@MoreError" OnMore="MoreAsync" />
+}
+
+@code {
+    /// <summary>What the API takes when no days are asked for: an empty box is this one.</summary>
+    private const int DefaultDays = 180;
+
+    private const int MaxDays = 3650;
+
+    private static readonly decimal?[] choices = [90, DefaultDays, 365];
+
+    private readonly ListSearch search = new();
+    private decimal? days;
+    private Guid? brandId;
+    private Guid? categoryId;
+    private bool mayOpenMovements;
+
+    protected override string Path => ReportTexts.IdleStockPath;
+
+    protected override string Address => ReportTexts.IdleAddress(Query);
+
+    protected override string? Problem => ReportTexts.DaysProblem(days, 1, MaxDays);
+
+    private IdleStockQuery Query => new(BranchId, days, brandId, categoryId, search.Shown);
+
+    private decimal Asked => days ?? DefaultDays;
+
+    protected override Task PrepareAsync()
+    {
+        mayOpenMovements = Viewer.HasPermission(InventoryPermissions.MovementsView);
+        return Task.CompletedTask;
+    }
+
+    protected override Task ReadFiltersAsync(IReadOnlyDictionary<string, string> address, bool defaults, Func<bool> current)
+    {
+        var query = ReportTexts.ReadIdleAddress(address);
+        (days, brandId, categoryId) = (query.Days ?? DefaultDays, query.BrandId, query.CategoryId);
+        search.Open(query.Text);
+        return Task.CompletedTask;
+    }
+
+    protected override Task<ApiResult<IdleStockList>> AskAsync(int skip, int take) => Reports.GetIdleStockAsync(Query, skip, take);
+
+    protected override (IReadOnlyList<IdleStockRow> Items, int Total) PageOf(IdleStockList list) => (list.Items, list.Total);
+
+    protected override object? KeyOf(IdleStockRow row) => row.ProductId;
+
+    /// <summary>The card's movements at every location: the last sale may have been at another one than the goods.</summary>
+    private static string Movements(IdleStockRow row) => ReportTexts.MovementAddress(new MovementQuery(ProductId: row.ProductId));
+
+    private void Open(IdleStockRow row)
+    {
+        if (mayOpenMovements)
+        {
+            Navigation.NavigateTo(Movements(row));
+        }
+    }
+
+    private async Task TextChangedAsync(string? value)
+    {
+        search.Typed = value;
+        if (search.Take(again: Error is not null))
+        {
+            await ApplyAsync();
+        }
+    }
+
+    private Task ChipChangedAsync(decimal? value)
+    {
+        // The box takes the chip's number, whatever nobody could read in it.
+        Unread.Forget(null);
+        return DaysChangedAsync(value);
+    }
+
+    private Task DaysChangedAsync(decimal? value)
+    {
+        days = ReportTexts.Days(value);
+        return ApplyAsync();
+    }
+
+    private Task BrandChangedAsync(Guid? value)
+    {
+        brandId = value;
+        return ApplyAsync();
+    }
+
+    private Task CategoryChangedAsync(Guid? value)
+    {
+        categoryId = value;
+        return ApplyAsync();
+    }
+}

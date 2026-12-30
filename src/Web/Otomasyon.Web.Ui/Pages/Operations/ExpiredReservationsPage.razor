@@ -1,0 +1,101 @@
+@page "/suresi-dolan-ayirmalar"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.ReservationsView)]
+@inherits ReportListPage<ExpiredReservationRow, ExpiredReservationList>
+@inject IPartiesClient Parties
+
+@* Süresi Dolan Ayırmalar (T2-11): the goods that reservations past their last day still hold, the longest over first. Extending or
+   cancelling one stays on its own page, which its code opens. *@
+<PageTitle>@ReportTexts.ExpiredReservationsTitle</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">@ReportTexts.ExpiredReservationsTitle</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.BinsExport" Query="Query.Filters" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
+    </MudItem>
+    @if (MayPickParty)
+    {
+        <MudItem xs="12" sm="8" md="4">
+            <PartyPicker Value="party" ValueChanged="PartyChangedAsync" Role="@null" IncludeInactive="true" Label="Müşteri" />
+        </MudItem>
+    }
+</MudGrid>
+
+<HiddenFilters Filters="@([("Müşteri süzgeci", partyId is not null && party is null, () => PartyChangedAsync(null))])" />
+
+<ReportProblem BranchError="@BranchError" Error="@Error" />
+
+@if (Error is null)
+{
+    @if (!Loading)
+    {
+        <MudText Typo="Typo.body2" Class="mb-1">@ReportTexts.Total(Total, false) satır</MudText>
+    }
+
+    <MudTable Items="Rows" Loading="Loading" Hover="true" Dense="true" T="ExpiredReservationRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells">
+        <HeaderContent>
+            <MudTh>Belge</MudTh>
+            <MudTh>Lokasyon</MudTh>
+            <MudTh>Müşteri</MudTh>
+            <MudTh>Son gün</MudTh>
+            <MudTh>Gecikme</MudTh>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Miktar</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Belge"><a href="@MovementTexts.DocumentLink(DocumentKind.Reservation, context.OrderId)" class="doc-code touch-link">@context.Code</a></MudTd>
+            <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+            <MudTd DataLabel="Müşteri"><div class="cell-value">@context.PartyName</div></MudTd>
+            <MudTd DataLabel="Son gün">@OperationTexts.Date(context.ExpiresAt)</MudTd>
+            <MudTd DataLabel="Gecikme">@context.DaysOverdue gün</MudTd>
+            <MudTd DataLabel="Ürün">
+                <CardCell Designation="@context.Designation" BrandName="@context.BrandName" InternalCode="@context.InternalCode" IsActive="context.ProductIsActive" />
+            </MudTd>
+            <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>
+        </RowTemplate>
+        <LoadingContent>
+            <MudText>Yükleniyor…</MudText>
+        </LoadingContent>
+        <NoRecordsContent>
+            <MudText>Süresi dolan ayırma yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    <ReportMore Shown="Shown" Total="Total" Loading="Loading" Error="@MoreError" OnMore="MoreAsync" />
+}
+
+@code {
+    private Guid? partyId;
+    private PartyListItem? party;
+
+    protected override string Path => ReportTexts.ExpiredReservationsPath;
+
+    protected override string Address => ReportTexts.ExpiredAddress(Query);
+
+    private ExpiredReservationQuery Query => new(BranchId, partyId);
+
+    protected override async Task ReadFiltersAsync(IReadOnlyDictionary<string, string> address, bool defaults, Func<bool> current)
+    {
+        partyId = ReportTexts.ReadExpiredAddress(address).PartyId;
+        party = null;
+        if (partyId is { } customer && MayPickParty && await Parties.GetAsync(customer) is { Succeeded: true, Value: { } found } && current())
+        {
+            party = ReportTexts.Listed(found);
+        }
+    }
+
+    protected override Task<ApiResult<ExpiredReservationList>> AskAsync(int skip, int take) => Reports.GetExpiredReservationsAsync(Query, skip, take);
+
+    protected override (IReadOnlyList<ExpiredReservationRow> Items, int Total) PageOf(ExpiredReservationList list) => (list.Items, list.Total);
+
+    protected override object? KeyOf(ExpiredReservationRow row) => (row.OrderId, row.ProductId);
+
+    private Task PartyChangedAsync(PartyListItem? value)
+    {
+        (party, partyId) = (value, value?.Id);
+        return ApplyAsync();
+    }
+}

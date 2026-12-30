@@ -1,0 +1,163 @@
+@page "/acik-muhafaza"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.StockView)]
+@using Otomasyon.Web.Ui.Operations
+@inherits ReportListPage<OpenPackagingRow, OpenPackagingList>
+@inject IInventoryClient Inventory
+
+@* Açık / Eski Muhafazalı (T2-11): the goods whose packaging is neither the usual one nor "Belirtilmemiş", the oldest receipt first.
+   The days count from the receipt: the day a packaging was opened is not recorded. *@
+<PageTitle>@ReportTexts.OpenPackagingTitle</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h4">@ReportTexts.OpenPackagingTitle</MudText>
+    <MudSpacer />
+    <ExcelExportButton Key="@Path[1..]" Permission="@InventoryPermissions.StockExport" Query="Query.Filters" />
+</MudStack>
+
+<MudGrid Spacing="2" Class="mb-1">
+    <MudItem xs="12" sm="4" md="3">
+        <ReportLocation Branches="Branches" Value="BranchId" ValueChanged="BranchChangedAsync" />
+    </MudItem>
+    <MudItem xs="12" sm="4" md="3">
+        <MudTextField T="string" Value="search.Typed" ValueChanged="TextChangedAsync" Label="İç kod ya da tam kod içinde" Clearable="true" MaxLength="100"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+    </MudItem>
+    @if (MayPickCards)
+    {
+        <MudItem xs="6" sm="4" md="3">
+            <ReportBrand Brands="Brands" Value="brandId" ValueChanged="BrandChangedAsync" />
+        </MudItem>
+        <MudItem xs="6" sm="4" md="3">
+            <Otomasyon.Web.Ui.Pages.Equivalence.CategorySelect Categories="Categories" Value="categoryId" ValueChanged="CategoryChangedAsync" Clearable="true" />
+        </MudItem>
+    }
+    <MudItem xs="12" sm="4" md="3">
+        <MudSelect T="Guid?" Value="@(conditions.Any(c => c.Id == conditionId) ? conditionId : null)" ValueChanged="ConditionChangedAsync" Label="Muhafaza" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            @foreach (var condition in conditions)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name@ReportTexts.Passive(condition.IsActive)</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="4" md="3">
+        <NumberBox @key="AddressTurn" Value="days" ValueChanged="DaysChangedAsync" ReadabilityChanged="ApplyAsync" Label="En az kaç gündür stokta" HideSpinButtons="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </MudItem>
+</MudGrid>
+
+<HiddenFilters Filters="@([
+    ("Muhafaza süzgeci", conditionId is not null && conditions.All(c => c.Id != conditionId), () => ConditionChangedAsync(null)),
+    ("Marka süzgeci", brandId is not null && Brands.All(b => b.Id != brandId), () => BrandChangedAsync(null)),
+    ("Kategori süzgeci", categoryId is not null && Categories.All(c => c.Id != categoryId), () => CategoryChangedAsync(null))])" />
+
+<ReportProblem BranchError="@BranchError" Error="@Error" />
+
+@if (Error is null)
+{
+    @if (!Loading)
+    {
+        <MudText Typo="Typo.body2" Class="mb-1">@ReportTexts.Total(Total, false) satır</MudText>
+    }
+
+    <MudTable Items="Rows" Loading="Loading" Hover="true" Dense="true" T="OpenPackagingRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells">
+        <HeaderContent>
+            <MudTh>Ürün</MudTh>
+            <MudTh>Lokasyon</MudTh>
+            <MudTh>Yer</MudTh>
+            <MudTh>Muhafaza</MudTh>
+            <MudTh>Giriş tarihi</MudTh>
+            <MudTh>Gün</MudTh>
+            <MudTh>Miktar</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ürün">
+                <CardCell Designation="@context.Designation" BrandName="@context.BrandName" InternalCode="@context.InternalCode" IsActive="context.ProductIsActive" />
+            </MudTd>
+            <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
+            <MudTd DataLabel="Yer">@context.Place</MudTd>
+            <MudTd DataLabel="Muhafaza">@context.Condition</MudTd>
+            <MudTd DataLabel="Giriş tarihi">@OperationTexts.Date(context.ReceiptDate)</MudTd>
+            <MudTd DataLabel="Gün">@context.AgeDays</MudTd>
+            <MudTd DataLabel="Miktar">@ReportTexts.Amount(context.Quantity, context.BaseUnit)</MudTd>
+        </RowTemplate>
+        <LoadingContent>
+            <MudText>Yükleniyor…</MudText>
+        </LoadingContent>
+        <NoRecordsContent>
+            <MudText>Açık ya da farklı muhafazalı ürün yok.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    <ReportMore Shown="Shown" Total="Total" Loading="Loading" Error="@MoreError" OnMore="MoreAsync" />
+}
+
+@code {
+    private const int MaxDays = 3650;
+
+    /// <summary>The conditions the report is about: not the default, not "Belirtilmemiş"; one that is not in use any more may still have goods.</summary>
+    private IReadOnlyList<StorageConditionInfo> conditions = [];
+
+    private readonly ListSearch search = new();
+    private Guid? conditionId;
+    private decimal? days;
+    private Guid? brandId;
+    private Guid? categoryId;
+
+    protected override string Path => ReportTexts.OpenPackagingPath;
+
+    protected override string Address => ReportTexts.PackagingAddress(Query);
+
+    protected override string? Problem => ReportTexts.DaysProblem(days, 0, MaxDays);
+
+    private OpenPackagingQuery Query => new(BranchId, conditionId, days, brandId, categoryId, search.Shown);
+
+    protected override async Task PrepareAsync()
+    {
+        var list = await Inventory.GetStorageConditionsAsync();
+        conditions = list.Succeeded ? [.. list.Value!.Where(c => !c.IsDefault && !c.IsUnspecified).OrderBy(c => c.Priority)] : [];
+    }
+
+    protected override Task ReadFiltersAsync(IReadOnlyDictionary<string, string> address, bool defaults, Func<bool> current)
+    {
+        var query = ReportTexts.ReadPackagingAddress(address);
+        (conditionId, days, brandId, categoryId) = (query.ConditionId, query.MinDays, query.BrandId, query.CategoryId);
+        search.Open(query.Text);
+        return Task.CompletedTask;
+    }
+
+    protected override Task<ApiResult<OpenPackagingList>> AskAsync(int skip, int take) => Reports.GetOpenPackagingAsync(Query, skip, take);
+
+    protected override (IReadOnlyList<OpenPackagingRow> Items, int Total) PageOf(OpenPackagingList list) => (list.Items, list.Total);
+
+    private async Task TextChangedAsync(string? value)
+    {
+        search.Typed = value;
+        if (search.Take(again: Error is not null))
+        {
+            await ApplyAsync();
+        }
+    }
+
+    private Task ConditionChangedAsync(Guid? value)
+    {
+        conditionId = value;
+        return ApplyAsync();
+    }
+
+    private Task DaysChangedAsync(decimal? value)
+    {
+        days = ReportTexts.Days(value);
+        return ApplyAsync();
+    }
+
+    private Task BrandChangedAsync(Guid? value)
+    {
+        brandId = value;
+        return ApplyAsync();
+    }
+
+    private Task CategoryChangedAsync(Guid? value)
+    {
+        categoryId = value;
+        return ApplyAsync();
+    }
+}
