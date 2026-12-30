@@ -125,7 +125,16 @@ public sealed class CountAreaScreenTests
 
         var html = await office.HtmlAsync();
         Assert.All([CountTexts.StampChanged(BinKind.Incoming), "MK-000012", CountTexts.InDocument(office.InDocuments[0])], text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.Contains(CountTexts.StampChanged(BinKind.Incoming), html[html.IndexOf("class=\"count-bar", StringComparison.Ordinal)..], StringComparison.Ordinal); // where it was pressed
         Assert.Equal(2, office.Reviews.Count);
+
+        Assert.DoesNotContain("bar-silent", html, StringComparison.Ordinal); // the bar makes room for it
+
+        // The next try has its own answer.
+        await office.Screen.ClickAsync("İptal et");
+        html = await office.HtmlAsync();
+        Assert.Contains("Bağlantı yok.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(CountTexts.StampChanged(BinKind.Incoming), html, StringComparison.Ordinal);
     }
 
     [Theory]

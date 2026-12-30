@@ -102,10 +102,6 @@
                                    OnEnter="AddAsync" />
                 </MudItem>
             </MudGrid>
-            @if (notAdded)
-            {
-                <MudText Typo="Typo.body2" Color="Color.Error" Class="mt-1">@CountTexts.NotAdded</MudText>
-            }
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-save mt-2" StartIcon="@Icons.Material.Filled.Add"
                        Disabled="@(!CountFlow.CanAdd(product, quantity))" OnClick="AddAsync">Ekle</MudButton>
         </MudPaper>
@@ -164,6 +160,12 @@
     @if (Counting)
     {
         <div class="count-bar">
+            <BarSaid Any="@(notAdded || refused is not null)">
+                @if ((notAdded ? CountTexts.NotAdded : refused) is { } why)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@why</MudAlert>
+                }
+            </BarSaid>
             <MudButton Variant="Variant.Filled" Color="Color.Success" Class="op-action" StartIcon="@Icons.Material.Filled.Done" Disabled="@(busy || sheet.Unsent.Count > 0)"
                        OnClick="SubmitAsync">Sayımı bitir (@sheet.StoredCount)</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" Disabled="busy" OnClick="CancelAsync">İptal et</MudButton>
@@ -211,6 +213,9 @@
 
     // "Sayımı bitir" was stopped for a product not added, and it still stands there.
     private bool notAdded;
+
+    // Why it was not cancelled, until the next try.
+    private string? refused;
     private Guid? me;
     private ProductStockForm? product;
     private Guid? conditionId;
@@ -290,6 +295,7 @@
         {
             loaded = Id;
             finished = null;
+            refused = null;
             decided = false;
             (openRound, roundAsked, strangeRound, declined) = (null, false, false, null);
             shownTam = Tam;
@@ -406,6 +412,7 @@
             {
                 // Sent back later it is counted with an empty box (review of 10b, M2).
                 NewEntry();
+                refused = null;
             }
 
             detail = value;
@@ -568,6 +575,7 @@
             return;
         }
 
+        refused = null;
         if (StopsUnadded())
         {
             return;
@@ -599,6 +607,8 @@
         }
 
         busy = true;
+        (refused, notAdded) = (null, false);
+        var asked = Id;
         var turn = sheet.Begin();
         var result = await Counts.CancelAsync(Id, new CancelCountRequest());
         busy = false;
@@ -610,7 +620,13 @@
         }
         else
         {
+            // Said for a moment too: the bar is gone when the count moved on meanwhile.
             Snackbar.Add(result.ErrorText, Severity.Error);
+            if (!Left(asked))
+            {
+                refused = result.ErrorText;
+            }
+
             await LoadAsync();
         }
     }

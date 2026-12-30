@@ -1,0 +1,14 @@
+@* What a press came to, first in the bar that is always in view (.count-bar): the page above it may be long. The place is always
+   there, so that a screen reader hears what comes into it; a long message scrolls in its own box (app.css). *@
+<div class="@(Any ? "bar-said" : "bar-silent")">
+    <div class="bar-said-text" role="status">@ChildContent</div>
+</div>
+
+@code {
+    /// <summary>There is something to say; else the buttons make no room for it.</summary>
+    [Parameter, EditorRequired]
+    public bool Any { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

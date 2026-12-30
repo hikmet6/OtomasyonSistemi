@@ -6,13 +6,11 @@
 
 @* The approval view of a waiting count (issue 12, Counts.Approve): counted, the system's quantity and the difference per
    product and condition, the differing ones first; the reason, then "Onayla ve düzelt", "Yeniden say" or "İptal et".
-   A shelf or count that changed under the screen (the stamp) reloads it; an engine refusal leaves the count waiting. *@
-@if (stale)
-{
-    <MudAlert Severity="Severity.Warning" Class="mb-2">@CountTexts.StampChanged(Place)</MudAlert>
-}
+   A shelf or count that changed under the screen (the stamp) reloads it; an engine refusal leaves the count waiting. Both are said
+   in the bar, where the button was pressed. *@
 @if (review is null)
 {
+    @Answer
     @if (failure is null)
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
@@ -124,8 +122,6 @@ else
     </MudGrid>
 }
 
-<OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
-
 @if (review is not null && !CanAct)
 {
     <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Bu lokasyonda yalnız görüntüleme erişiminiz var; onaylayamaz, geri gönderemez ve iptal edemezsiniz.</MudAlert>
@@ -133,6 +129,7 @@ else
 else if (review is not null)
 {
     <div class="count-bar">
+        <BarSaid Any="@(stale || failure is not null)">@Answer</BarSaid>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.FactCheck" Disabled="@(busy || reasonId is null)"
                    OnClick="ApproveAsync">Onayla ve düzelt</MudButton>
         <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Replay" Disabled="busy" OnClick="ReturnAsync">Yeniden say</MudButton>
@@ -141,7 +138,14 @@ else if (review is not null)
 }
 
 @code {
-    private static readonly string[] shownElsewhere = ["reasonId", "note"];
+    /// <summary>What the last press came to. A refusal about the reason or the note is said here too: their boxes may be behind the bar.</summary>
+    private RenderFragment Answer => @<text>
+        @if (stale)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@CountTexts.StampChanged(Place)</MudAlert>
+        }
+        <OperationErrorBand Failure="failure" />
+    </text>;
 
     [Parameter, EditorRequired]
     public Guid CountId { get; set; }
@@ -217,7 +221,6 @@ else if (review is not null)
         }
 
         await DecidingAsync(true);
-        stale = false;
         var request = new ApproveCountRequest(null, shown.Stamp, reason, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
         var result = await Counts.ApproveAsync(CountId, request with { IdempotencyKey = keys.KeyFor(request) });
         await DecidingAsync(false);
@@ -260,6 +263,12 @@ else if (review is not null)
     private Task DecidingAsync(bool value)
     {
         busy = value;
+        if (value)
+        {
+            // What the last try came to is over.
+            (failure, stale) = (null, false);
+        }
+
         return OnDeciding.InvokeAsync(value);
     }
 

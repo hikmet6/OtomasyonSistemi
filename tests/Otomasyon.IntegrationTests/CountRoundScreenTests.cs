@@ -1190,21 +1190,79 @@ public sealed class CountRoundScreenTests
         Assert.Empty(office.Navigation.Went);
     }
 
-    /// <summary>At its own count a refusal stands on the page, and the way on is open again.</summary>
+    /// <summary>
+    /// At its own count a refusal stands in the bar that is always in view, whichever box it is about, until the next try; and the way
+    /// on is open again. Under the table it was behind the bar (browser check of 10b).
+    /// </summary>
     [Theory]
-    [InlineData("İptal et")]
-    [InlineData("Onayla ve düzelt")]
-    public async Task A_refused_decision_says_so_at_its_count(string button)
+    [InlineData("İptal et", null)]
+    [InlineData("İptal et", "note")]
+    [InlineData("Onayla ve düzelt", null)]
+    [InlineData("Onayla ve düzelt", "note")]
+    [InlineData("Onayla ve düzelt", "reasonId")]
+    public async Task A_refused_decision_says_so_where_it_was_pressed(string button, string? field)
     {
-        await using var office = new Office(Approver) { Places = Each(), DecisionRefused = "Sunucuya ulaşılamadı." };
+        const string Why = "Bu maldan sayımdan sonra MK-000001 ile giriş yapılmış.";
+        await using var office = new Office(Approver) { Places = Each(), DecisionRefused = Why, DecisionField = field };
         await office.OpenCountAsync(office.Places[2].BinId, CountStatus.PendingApproval);
+        Assert.Contains("bar-silent", await office.BarAsync(), StringComparison.Ordinal);
 
         await office.Screen.ClickAsync(button);
 
-        Assert.Contains("Sunucuya ulaşılamadı.", await office.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Contains(Why, await office.BarAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("bar-silent", await office.BarAsync(), StringComparison.Ordinal);
+        Assert.Equal(field is null ? 1 : 2, (await office.HtmlAsync()).Split(Why).Length - 1); // at its box, too
         Assert.Empty(office.Said);
         Assert.False(office.Screen.Button("Sonraki raf").Disabled);
         Assert.False(office.Screen.Button("Sonraki onay").Disabled);
+
+        // Sent again it is gone, so that the same words coming back are seen to be new.
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        office.DecisionHeld = gate.Task;
+        var pressed = office.Screen.ClickAsync(button);
+        Assert.DoesNotContain(Why, await office.HtmlAsync(), StringComparison.Ordinal);
+        gate.SetResult();
+        await pressed;
+        Assert.Contains(Why, await office.BarAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The counter's bar says it as well: the list above it may be long, and a snackbar is gone after a moment.</summary>
+    [Fact]
+    public async Task What_kept_a_count_from_being_finished_or_cancelled_stands_in_the_bar()
+    {
+        await using var office = new Office(Counter) { Open = false, DecisionRefused = "Sunucuya ulaşılamadı." };
+        await office.OpenCountAsync(Guid.NewGuid(), CountStatus.Counting);
+        Assert.Contains("bar-silent", await office.BarAsync(), StringComparison.Ordinal);
+        await office.Screen.ClickAsync("İptal et");
+        Assert.Contains("Sunucuya ulaşılamadı.", await office.BarAsync(), StringComparison.Ordinal);
+
+        await office.TypeProductAsync("6204");
+        await office.Screen.ClickAsync("Sayımı bitir (0)");
+        Assert.Contains(CountTexts.NotAdded, await office.BarAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Sunucuya ulaşılamadı.", await office.BarAsync(), StringComparison.Ordinal); // the next try
+
+        await office.TypeProductAsync(string.Empty);
+        Assert.Contains("bar-silent", await office.BarAsync(), StringComparison.Ordinal);
+
+        // It is said of this count only, and of this counting of it.
+        await office.Screen.ClickAsync("İptal et");
+        office.Becomes(CountStatus.PendingApproval);
+        await office.UntilAsync(CountTexts.ReadOnlyNote(CountStatus.PendingApproval, BinKind.Shelf));
+        office.Becomes(CountStatus.Counting);
+        await office.UntilAsync("Sayımı bitir (0)");
+        Assert.Contains("bar-silent", await office.BarAsync(), StringComparison.Ordinal);
+        await office.Screen.ClickAsync("İptal et");
+        await office.GoOnAsync(Guid.NewGuid(), CountStatus.Counting);
+        Assert.Contains("bar-silent", await office.BarAsync(), StringComparison.Ordinal);
+
+        // Nor of the next one when it comes late.
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        office.DecisionHeld = gate.Task;
+        var pressed = office.Screen.ClickAsync("İptal et");
+        await office.GoOnAsync(Guid.NewGuid(), CountStatus.Counting);
+        gate.SetResult();
+        await pressed;
+        Assert.Contains("bar-silent", await office.BarAsync(), StringComparison.Ordinal);
     }
 
     /// <summary>What there is to decide comes first; decided, the way on does.</summary>
@@ -1565,8 +1623,10 @@ public sealed class CountRoundScreenTests
 
         public bool CancelledElsewhere { get; set; }
 
-        /// <summary>An approval or a cancelling is refused, without a field.</summary>
+        /// <summary>An approval or a cancelling is refused, about <see cref="DecisionField"/>.</summary>
         public string? DecisionRefused { get; init; }
+
+        public string? DecisionField { get; init; }
 
         /// <summary>An approval or a cancelling is answered after this.</summary>
         public Task DecisionHeld { get; set; } = Task.CompletedTask;
@@ -1716,8 +1776,14 @@ public sealed class CountRoundScreenTests
         }
 
         private object Decide(string name) => name == nameof(ICountsClient.ApproveAsync)
-            ? DecisionRefused is { } not ? ApiResult<ApproveCountResult>.Failed([not]) : Approve()
-            : DecisionRefused is { } why ? ApiResult<CountDetail>.Failed([why]) : ApiResult<CountDetail>.Success(Count(counted, status = CountStatus.Cancelled));
+            ? DecisionRefused is { } not ? ApiResult<ApproveCountResult>.Failed(Refusal(not)) : Approve()
+            : DecisionRefused is { } why ? ApiResult<CountDetail>.Failed(Refusal(why)) : ApiResult<CountDetail>.Success(Count(counted, status = CountStatus.Cancelled));
+
+        private ApiResult Refusal(string why) => new()
+        {
+            Errors = [why],
+            Fields = DecisionField is { } field ? new Dictionary<string, IReadOnlyList<string>> { [field] = [why] } : [],
+        };
 
         private CountDetail Added(AddCountLinesRequest request)
         {
@@ -1840,6 +1906,13 @@ public sealed class CountRoundScreenTests
         }
 
         public Task<string> HtmlAsync() => Screen.HtmlAsync(root);
+
+        /// <summary>The bar that stays at the bottom of the screen, the last of the page, with all that stands in it.</summary>
+        public async Task<string> BarAsync()
+        {
+            var html = await HtmlAsync();
+            return html[html.IndexOf("class=\"count-bar", StringComparison.Ordinal)..];
+        }
 
         public Task FilterAsync(CountRoundFilter filter) => Screen.RunAsync(() => Screen.Parts<FacetChips<CountRoundFilter>>().Single().SelectedChanged.InvokeAsync(filter));
 
