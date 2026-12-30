@@ -1,5 +1,4 @@
 @inherits LayoutComponentBase
-@inject IAuthClient Auth
 @inject NavigationManager Navigation
 @inject ShellLocation Shell
 @inject PendingWork Pending
@@ -76,7 +75,7 @@
                                 <MudText Typo="Typo.caption" Class="px-4 pb-1 d-block mud-text-secondary">@device</MudText>
                             }
                             <MudDivider Class="my-1" />
-                            <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="SignOutAsync">Çıkış</MudMenuItem>
+                            <SignOutItem />
                         </ChildContent>
                     </MudMenu>
                 }
@@ -153,12 +152,6 @@
         }
 
         _ = Pending.RefreshIfOlderAsync(TimeSpan.FromMinutes(1), DateTimeOffset.UtcNow);
-    }
-
-    private async Task SignOutAsync()
-    {
-        await Auth.LogoutAsync();
-        Navigation.NavigateTo("giris");
     }
 
     public void Dispose()

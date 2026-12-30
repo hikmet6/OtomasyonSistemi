@@ -1,0 +1,20 @@
+@inject IAuthClient Auth
+@inject NavigationManager Navigation
+@inject UnsavedChanges Changes
+
+@* "Çıkış" of the user menu. A page with changes nobody saved yet asks first; a session that ended by itself goes to the sign-in
+   page without it. *@
+<MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="SignOutAsync">Çıkış</MudMenuItem>
+
+@code {
+    private async Task SignOutAsync()
+    {
+        if (!await Changes.MayLeaveAsync())
+        {
+            return;
+        }
+
+        await Auth.LogoutAsync();
+        Navigation.NavigateTo("giris");
+    }
+}

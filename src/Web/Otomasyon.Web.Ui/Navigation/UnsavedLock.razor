@@ -1,7 +1,9 @@
 @inject NavigationManager Navigation
+@inject UnsavedChanges Changes
+@implements IDisposable
 
 @* A page with changes nobody saved yet asks before it is left: by a link of the program with the page's own question, by closing
-   the tab or going to another site with the browser's. *@
+   the tab or going to another site with the browser's, by signing out through UnsavedChanges. *@
 <NavigationLock ConfirmExternalNavigation="Unsaved" OnBeforeInternalNavigation="BeforeNavigationAsync" />
 
 @code {
@@ -12,13 +14,29 @@
     [Parameter, EditorRequired]
     public Func<Task<bool>> MayLeave { get; set; } = null!;
 
+    protected override void OnInitialized() => Changes.Question = AskAsync;
+
+    private async Task<bool> AskAsync() => !Unsaved || await MayLeave();
+
     private async Task BeforeNavigationAsync(LocationChangingContext context)
     {
         // A session that ended or was signed out goes to the sign-in page: there is nothing left to save with, and staying would show an empty page.
-        var target = Navigation.ToBaseRelativePath(Navigation.ToAbsoluteUri(context.TargetLocation).ToString());
-        if (Unsaved && target.Split('?')[0] != "giris" && !await MayLeave())
+        // The link of the page itself changes nothing on it.
+        var target = PathOf(Navigation.ToAbsoluteUri(context.TargetLocation).ToString());
+        if (target != "giris" && target != PathOf(Navigation.Uri) && !await AskAsync())
         {
             context.PreventNavigation();
+        }
+    }
+
+    private string PathOf(string address) => Navigation.ToBaseRelativePath(address).Split('?', '#')[0];
+
+    public void Dispose()
+    {
+        // The next page may have put its own question here already.
+        if (Changes.Question == AskAsync)
+        {
+            Changes.Question = null;
         }
     }
 }

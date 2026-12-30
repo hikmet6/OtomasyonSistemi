@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Web.Ui.Auth;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Layout;
 using MudBlazor.Extensions;
 using Otomasyon.Web.Ui.Pages.PersonalPermissions;
 using Otomasyon.Web.Ui.Pages.Roles;
@@ -138,6 +140,77 @@ public sealed class AdministrationScreenTests
         Assert.Equal(2, office.Questions.Count);
     }
 
+    /// <summary>The save is on its way and the page is read anew after it: what would be ticked meanwhile would go without a word, so nothing can be.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Nothing_is_ticked_or_chosen_while_a_save_is_on_its_way(bool roles, bool saved)
+    {
+        await using var office = new Office();
+        if (roles)
+        {
+            await office.Screen.ShowAsync<RolesPage>([]);
+            await office.TickAsync();
+        }
+        else
+        {
+            await office.Screen.ShowAsync<PersonalPermissionsPage>([]);
+            await office.ChooseUserAsync(Ayse);
+            await office.GrantAsync();
+        }
+
+        Assert.All(office.Doors(roles), open => Assert.True(open));
+
+        var press = office.Screen.ClickAsync("Kaydet");
+        Assert.All(office.Doors(roles), open => Assert.False(open));
+
+        office.Fails = !saved;
+        office.Save.SetResult(saved ? ApiResult.Ok : ApiResult.Failed(["Bağlantı yok."]));
+        await press;
+
+        // Kaydet itself waits for the next tick once the save went well.
+        Assert.All(office.Doors(roles), open => Assert.True(open));
+        Assert.Equal(saved, office.Screen.Button("Kaydet").Disabled);
+    }
+
+    /// <summary>The menu's link of the page itself leaves everything as it is: there is nothing to ask.</summary>
+    [Fact]
+    public async Task The_link_of_the_page_itself_asks_nothing()
+    {
+        await using var office = new Office();
+        await office.Screen.ShowAsync<RolesPage>([]);
+        Assert.Equal("roller", await office.GoAsync("roller"));
+        await office.TickAsync();
+
+        Assert.Equal("roller?x=1", await office.GoAsync("roller?x=1"));
+
+        Assert.Empty(office.Questions);
+        Assert.True(office.Ticked);
+    }
+
+    /// <summary>Signing out drops the unsaved ticks as well: only with a yes. Without any, and once the page is left, nothing is asked.</summary>
+    [Fact]
+    public async Task Signing_out_asks_for_the_unsaved_ticks()
+    {
+        await using var office = new Office();
+        await office.Screen.ShowAsync<SignOutItem>([]);
+        await office.Screen.ShowAsync<RolesPage>([]);
+        await office.TickAsync();
+
+        await office.SignOutAsync();
+        Assert.Equal((1, 0, true), (office.Questions.Count, office.SignOuts, office.Ticked));
+
+        office.Answer = true;
+        await office.SignOutAsync();
+        Assert.Equal((2, 1, "giris"), (office.Questions.Count, office.SignOuts, office.Page));
+
+        await office.Screen.LeaveAsync<RolesPage>();
+        await office.SignOutAsync();
+        Assert.Equal((2, 2), (office.Questions.Count, office.SignOuts));
+    }
+
     [Fact]
     public async Task A_user_is_shut_out_only_after_a_yes_that_names_them_and_let_in_at_once()
     {
@@ -172,15 +245,17 @@ public sealed class AdministrationScreenTests
         public Office() => Screen = ComponentRenderer.CreateFor([IdentityPermissions.UsersView, IdentityPermissions.UsersManage, IdentityPermissions.RolesManage], services =>
         {
             services.AddSingleton<NavigationManager>(address);
-            services.AddSingleton(Fake.Of<IIdentityAdminClient>((name, args) => Task.FromResult<object>(name switch
+            services.AddSingleton<IAuthClient>(session);
+            services.AddSingleton(Fake.Of<IIdentityAdminClient>(async (name, args) => name switch
             {
+                nameof(IIdentityAdminClient.SetRolePermissionsAsync) or nameof(IIdentityAdminClient.SetUserPermissionsAsync) => await Save.Task,
                 nameof(IIdentityAdminClient.GetUsersAsync) => Read<IReadOnlyList<UserSummary>>(Users),
                 nameof(IIdentityAdminClient.GetRolesAsync) => Read<IReadOnlyList<RoleSummary>>([Sales, Store]),
                 nameof(IIdentityAdminClient.GetPermissionCatalogAsync) => Read<IReadOnlyList<PermissionDefinition>>([new(Key, "Test", "Kart", "Görüntüle", string.Empty)]),
                 nameof(IIdentityAdminClient.GetEffectivePermissionsAsync) => Read<IReadOnlyList<EffectivePermission>>([new(Key, false, [])]),
                 nameof(IIdentityAdminClient.SetUserStatusAsync) => Status((Guid)args[0]!, (bool)args[1]!),
                 _ => throw new NotSupportedException(name),
-            })));
+            }));
             services.AddSingleton(Fake.Of<IDialogService>((name, args) =>
             {
                 if (name == nameof(IDialogService.ShowMessageBoxAsync))
@@ -196,14 +271,30 @@ public sealed class AdministrationScreenTests
 
         private readonly AskingNavigation address = new();
 
+        private readonly Session session = new();
+
         public ComponentRenderer Screen { get; }
 
         /// <summary>Follows a link to another page; answers with the page the user is on then.</summary>
         public async Task<string> GoAsync(string page)
         {
             await Screen.RunAsync(() => address.GoAsync(page));
-            return address.ToBaseRelativePath(address.Uri);
+            return Page;
         }
+
+        public string Page => address.ToBaseRelativePath(address.Uri);
+
+        /// <summary>The answer to a save, given when the test says so.</summary>
+        public TaskCompletionSource<ApiResult> Save { get; } = new();
+
+        public int SignOuts => session.Ended;
+
+        public Task SignOutAsync() => Screen.RunAsync(() => Screen.Parts<MudMenuItem>().Single().OnClick.InvokeAsync(new()));
+
+        /// <summary>What a user could change on the page: the ticks and the choice of the role (with the button of a new one) or the user; true is open.</summary>
+        public IReadOnlyList<bool> Doors(bool roles) => roles
+            ? [!Screen.Parts<MudCheckBox<bool>>()[0].Disabled, !Screen.Parts<MudList<Guid>>().Single().Disabled, !Screen.Button("Yeni rol").Disabled]
+            : [!Screen.Parts<MudSelect<UserPermissionEffect?>>()[0].Disabled, !UserBox.Disabled];
 
         /// <summary>What the user says to a question; null is "Vazgeç".</summary>
         public bool? Answer { get; set; }
@@ -252,6 +343,19 @@ public sealed class AdministrationScreenTests
         public ValueTask DisposeAsync() => Screen.DisposeAsync();
     }
 
+    private sealed class Session : IAuthClient
+    {
+        public int Ended { get; private set; }
+
+        public Task<LoginOutcome> LoginAsync(string userName, string password) => throw new NotSupportedException();
+
+        public Task LogoutAsync()
+        {
+            Ended++;
+            return Task.CompletedTask;
+        }
+    }
+
     /// <summary>Asks the page before it goes, as the browser's navigation does.</summary>
     private sealed class AskingNavigation : NavigationManager
     {
@@ -265,6 +369,8 @@ public sealed class AdministrationScreenTests
                 Uri = target;
             }
         }
+
+        protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).ToString();
 
         protected override void SetNavigationLockState(bool value)
         {

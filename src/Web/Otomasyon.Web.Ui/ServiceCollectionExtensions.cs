@@ -16,6 +16,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Inventory.LabelPrintSelection>();
         services.AddScoped<Search.LocationPreference>();
         services.AddScoped<Operations.UnreadNumbers>();
+        services.AddScoped<Navigation.UnsavedChanges>();
         services.AddScoped<Favorites.FavoritesState>();
         services.AddScoped<Pending.PendingWork>();
         services.TryAddScoped<Live.ILiveTransport, Live.NullLiveTransport>();
