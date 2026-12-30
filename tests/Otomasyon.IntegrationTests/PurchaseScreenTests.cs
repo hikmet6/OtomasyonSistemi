@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
+using MudBlazor.Extensions;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Reporting.Contracts;
@@ -37,6 +38,13 @@ public sealed class PurchaseScreenTests
         desk.Screen.RunAsync(() => desk.Screen.Parts<MudSwitch<bool>>().Single(s => s.Label == "Yalnız önerilenler").ValueChanged.InvokeAsync(only));
 
     private static async Task<bool> IsOnAsync(ReportDesk desk) => Regex.Match(await desk.HtmlAsync(), "<input[^>]*role=\"switch\"[^>]*>").Value.Contains("aria-checked=\"true\"", StringComparison.Ordinal);
+
+    /// <summary>What stands in the text box and in the two selects.</summary>
+    private static (string? Text, Guid? Category, PurchaseSort Sort) Boxes(ReportDesk desk) => (
+        desk.Screen.Parts<MudTextField<string>>().Single(t => t.Label == "Ara").GetState(t => t.Value), desk.Screen.Parts<CategorySelect>().Single().Value,
+        desk.Screen.Parts<MudSelect<PurchaseSort>>().Single(s => s.Label == "Sıralama").GetState(s => s.Value));
+
+    private static Task<object> Refused() => Task.FromResult<object>(ApiResult<PurchaseSuggestionList>.Failed(["Sunucu yanıt vermedi."]));
 
     private static Task SortAsync(ReportDesk desk, PurchaseSort sort) =>
         desk.Screen.RunAsync(() => desk.Screen.Parts<MudSelect<PurchaseSort>>().Single(s => s.Label == "Sıralama").ValueChanged.InvokeAsync(sort));
@@ -87,6 +95,16 @@ public sealed class PurchaseScreenTests
         Assert.Empty(again.Screen.Parts<CategorySelect>());
         await again.Screen.RunAsync(() => again.Screen.Parts<MudChip<string>>().Single().OnClose.InvokeAsync());
         Assert.Equal(filters with { CategoryId = null }, again.Last<PurchaseQuery>());
+
+        // The boxes say what the list was asked by.
+        await using var boxes = new ReportDesk(desk.Address, [.. Buyer, CatalogPermissions.ProductsView]) { Answers = (_, _, _) => List(0) };
+        await boxes.OpenAsync<PurchaseSuggestionPage>();
+        Assert.Equal(("60 04", category, PurchaseSort.Speed), Boxes(boxes));
+        Assert.False(await IsOnAsync(boxes));
+        await boxes.GoAsync(Page);
+        await boxes.UntilAsync(() => boxes.Asked.Count == 2);
+        Assert.Equal((null, null, PurchaseSort.Suggestion), Boxes(boxes));
+        Assert.True(await IsOnAsync(boxes));
     }
 
     /// <summary>The menu's address has no filter: it opens the page anew, also over a list whose filters were all put back by hand.</summary>
@@ -105,6 +123,9 @@ public sealed class PurchaseScreenTests
     [Theory]
     [InlineData(41, "Öneri 41 günlük satışa dayanıyor; 90 gün dolmadı.")]
     [InlineData(12, "Öneri 12 günlük satışa dayanıyor; 90 gün dolmadı. Ortalama 30 güne bölünerek hesaplandı.")]
+    [InlineData(29, "Öneri 29 günlük satışa dayanıyor; 90 gün dolmadı. Ortalama 30 güne bölünerek hesaplandı.")]
+    [InlineData(30, "Öneri 30 günlük satışa dayanıyor; 90 gün dolmadı.")]
+    [InlineData(89, "Öneri 89 günlük satışa dayanıyor; 90 gün dolmadı.")]
     [InlineData(0, "Henüz satış yok; öneri yalnız bekleyen siparişlerden gelir.")]
     [InlineData(90, null)]
     public async Task The_page_says_how_many_days_the_suggestion_rests_on(int days, string? notice)
@@ -148,11 +169,11 @@ public sealed class PurchaseScreenTests
     }
 
     /// <summary>
-    /// Beside the menu a window of 1024 px has some 740 px: half of it for a box, and close cells for the nine columns. The cards
-    /// stand in a line of their own under the row, as wide as the table.
+    /// The settings that a narrow window beside the menu needs; no room is measured here. The cards stand in a line of their own
+    /// under the row, as wide as the table.
     /// </summary>
     [Fact]
-    public async Task The_boxes_and_the_nine_columns_have_room_at_1024_px()
+    public async Task The_boxes_stand_two_in_a_line_and_the_nine_columns_have_close_cells()
     {
         await using var desk = new ReportDesk(Page, [.. Buyer, CatalogPermissions.ProductsView]) { Answers = (_, _, _) => List(1, Row("6004", cards: Card("6004"))) };
         await desk.OpenAsync<PurchaseSuggestionPage>();
@@ -200,6 +221,48 @@ public sealed class PurchaseScreenTests
         Assert.DoesNotContain("Daha fazla göster", await desk.TextAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>The list stays, and why nothing came is said beside the button, which cannot be pressed twice.</summary>
+    [Fact]
+    public async Task A_failed_second_page_speaks_beside_the_button_and_keeps_the_list()
+    {
+        var late = new TaskCompletionSource<object>();
+        await using var desk = new ReportDesk(Page, Buyer) { Answers = (_, _, skip) => skip == 0 ? List(2, Row("6004")) : late.Task };
+        await desk.OpenAsync<PurchaseSuggestionPage>();
+        var pressed = desk.Screen.ClickAsync("Daha fazla göster (1 / 2)");
+        await desk.UntilAsync(() => desk.Asked.Count == 2);
+        Assert.True(desk.Screen.Button("Daha fazla göster (1 / 2)").Disabled);
+
+        late.SetResult(await Refused());
+        await pressed;
+        Assert.Contains("Sunucu yanıt vermedi. Daha fazla göster (1 / 2)", await desk.TextAsync(), StringComparison.Ordinal);
+        Assert.Equal(["6004"], desk.Screen.Parts<MudTable<PurchaseSuggestionRow>>().Single().Items!.Select(r => r.Label));
+
+        desk.Answers = (_, _, _) => List(2, Row("6205"));
+        await desk.Screen.ClickAsync("Daha fazla göster (1 / 2)");
+        Assert.Equal(["6004", "6205"], desk.Screen.Parts<MudTable<PurchaseSuggestionRow>>().Single().Items!.Select(r => r.Label));
+        Assert.DoesNotContain("Sunucu yanıt vermedi.", await desk.TextAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A search whose list is on the screen is not asked for twice; one that failed is.</summary>
+    [Fact]
+    public async Task The_same_text_is_asked_again_after_an_error()
+    {
+        await using var desk = new ReportDesk(Page, Buyer) { Answers = (_, query, _) => ((PurchaseQuery)query).Text is null ? List(0) : Refused() };
+        await desk.OpenAsync<PurchaseSuggestionPage>();
+        await desk.Screen.TypeAsync("Ara", "skf");
+        await desk.UntilAsync(() => desk.Asked.Count == 2);
+        Assert.Contains("Sunucu yanıt vermedi.", await desk.TextAsync(), StringComparison.Ordinal);
+
+        desk.Answers = (_, _, _) => List(1, Row("6004"));
+        await desk.Screen.TypeAsync("Ara", "skf ");
+        await desk.UntilAsync(() => desk.Asked.Count == 3);
+        Assert.Equal(new PurchaseQuery("skf"), desk.Last<PurchaseQuery>());
+        Assert.DoesNotContain("Sunucu yanıt vermedi.", await desk.TextAsync(), StringComparison.Ordinal);
+
+        await desk.Screen.TypeAsync("Ara", "skf");
+        Assert.Equal(3, desk.Asked.Count);
+    }
+
     [Fact]
     public async Task The_export_button_sends_the_same_filters()
     {
@@ -238,7 +301,7 @@ public sealed class PurchaseScreenTests
         await OnlySuggestedAsync(desk, false);
         Assert.Contains("Kayıt yok.", await desk.TextAsync(), StringComparison.Ordinal);
 
-        desk.Answers = (_, _, _) => Task.FromResult<object>(ApiResult<PurchaseSuggestionList>.Failed(["Sunucu yanıt vermedi."]));
+        desk.Answers = (_, _, _) => Refused();
         await OnlySuggestedAsync(desk, true);
         var text = await desk.TextAsync();
         Assert.Contains("Sunucu yanıt vermedi.", text, StringComparison.Ordinal);
