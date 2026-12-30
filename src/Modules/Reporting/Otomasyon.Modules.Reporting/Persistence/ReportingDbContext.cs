@@ -105,7 +105,7 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
         {
             line.HasNoKey().ToView("SaleLines", Schema);
             Quantity(line.Property(l => l.Quantity));
-            line.Property(l => l.Amount).HasPrecision(23, 4);
+            line.Property(l => l.Amount).HasPrecision(28, 4);
         });
 
         builder.Entity<ReservationRecord>(reservation =>

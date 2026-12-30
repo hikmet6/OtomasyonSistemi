@@ -176,7 +176,7 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
             .SqlQueryRaw<string>("SELECT OBJECT_DEFINITION(OBJECT_ID('reporting.SaleLines')) AS [Value]")
             .SingleAsync(Ct);
 
-        var kinds = System.Text.RegularExpressions.Regex.Match(definition, @"l\.\[Kind\] IN \(([0-9, ]+)\)").Groups[1].Value
+        var kinds = Assert.Single(System.Text.RegularExpressions.Regex.Matches(definition, @"\[Kind\] IN \(([0-9, ]+)\)")).Groups[1].Value
             .Split(',').Select(k => int.Parse(k.Trim(), System.Globalization.CultureInfo.InvariantCulture)).Order();
 
         Assert.Equal(Enum.GetValues<MovementKind>().Where(SalePriceRules.Corrects).Select(k => (int)k).Order(), kinds);

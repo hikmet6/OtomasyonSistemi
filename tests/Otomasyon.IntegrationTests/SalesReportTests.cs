@@ -368,6 +368,94 @@ public sealed class SalesReportTests(ClockApiFactory factory) : IClassFixture<Cl
         Assert.Equal([new ReportAmount("EUR", 16)], (await PairsAsync(world.Admin, $"branchId={world.Branch.Id}")).Totals.Amounts);
     }
 
+    /// <summary>A correction is kept per base unit, so its amount is that price times the base quantity, whatever unit the sale was entered in.</summary>
+    [Fact]
+    public async Task A_corrected_price_of_a_sale_in_a_small_unit_or_a_box_sums_the_exact_amount()
+    {
+        var world = await WorldAsync();
+        var millimetre = await world.Admin.CreateUnitAsync(CatalogTestData.NewName("Milimetre"));
+        var belt = await world.Admin.CreateProductAsync(new SaveProductRequest(
+            world.Grease.Id, null, world.Brand.Id, "KAYIS-" + Guid.NewGuid().ToString("N")[..8], null, world.Metre.Id, Units: [new ProductUnit(millimetre.Id, 0.001m)]));
+        await world.ReceiveAsync(belt.Id, "AA01", 100);
+        var expected = new Dictionary<Guid, (decimal Quantity, decimal Amount)>();
+        foreach (var (perMetre, amount) in new[] { (1.25m, 12.5m), (185.75m, 1857.5m), (0.04m, 0.4m) })
+        {
+            var customer = await CustomerAsync(world);
+            var sale = await SellAsync(world, belt.Id, 10_000, customer, unitId: millimetre.Id);
+            await CorrectAsync(world, sale.MovementId, belt.Id, new SetSalePriceRequest(0, perMetre));
+            expected[customer] = (10, amount);
+        }
+
+        // Not corrected: the price written is per entered unit.
+        var written = await CustomerAsync(world);
+        await SellAsync(world, belt.Id, 10_000, written, new LinePrice(0.0125m), millimetre.Id);
+        expected[written] = (10, 125);
+
+        var (product, box) = await BoxedAsync(world);
+        var boxes = await CustomerAsync(world);
+        await world.ReceiveAsync(product.Id, "AA01", 24);
+        await CorrectAsync(world, (await SellAsync(world, product.Id, 2, boxes, new LinePrice(100), box)).MovementId, product.Id, new SetSalePriceRequest(0, 120, box));
+        expected[boxes] = (24, 240);
+
+        Assert.Equal(expected, await AmountsAsync());
+
+        // A price nobody meant, per millimetre, on the most metres the ledger takes: the report still opens.
+        var absurd = await CustomerAsync(world);
+        await world.ReceiveAsync(belt.Id, "AA01", 999_999_999);
+        await CorrectAsync(
+            world, (await SellAsync(world, belt.Id, 999_999_999, absurd)).MovementId, belt.Id, new SetSalePriceRequest(0, 999_999_999, millimetre.Id));
+        expected[absurd] = (999_999_999, 999_999_998_000_000_001_000m);
+        Assert.Equal(expected, await AmountsAsync());
+
+        async Task<Dictionary<Guid, (decimal Quantity, decimal Amount)>> AmountsAsync() =>
+            (await PairsAsync(world.Admin, $"branchId={world.Branch.Id}")).Items.ToDictionary(r => r.PartyId!.Value, r => (r.Quantity, r.Amounts!.Single().Amount));
+    }
+
+    /// <summary>
+    /// <c>SaleLines</c> reads the ledger itself, past <c>MovementLines</c>: what a sale is, when and where it was, whose it
+    /// is, whether it has a price and in which currency must still be the same in both.
+    /// </summary>
+    [Fact]
+    public async Task The_sale_lines_are_the_movement_lines_of_the_sales_that_stand()
+    {
+        var world = await WorldAsync("AA01", "AA02");
+        var product = await world.BearingAsync();
+        var customer = await CustomerAsync(world);
+        await world.ReceiveAsync(product.Id, "AA01", 60);
+        await world.ReceiveAsync(product.Id, "AA02", 5);
+        await SellAsync(world, product.Id, 62, customer, new LinePrice(2, "USD", 41));
+        await world.ReceiveAsync(product.Id, "AA01", 60);
+        await SellAsync(world, product.Id, 1, null);
+        await SellAsync(world, product.Id, 1, customer, new LinePrice(0));
+        await DeliveredAsync(world, customer, new OperationLine(product.Id, 3, UnitPrice: 40));
+        var corrected = await SellAsync(world, product.Id, 4, customer);
+        await CorrectAsync(world, corrected.MovementId, product.Id, new SetSalePriceRequest(0, 7));
+        await CorrectAsync(world, corrected.MovementId, product.Id, new SetSalePriceRequest(1, 3, Currency: "EUR", Rate: 48));
+        var delivery = await DeliveredAsync(world, customer, new OperationLine(product.Id, 2, UnitPrice: 40));
+        await CorrectAsync(world, delivery, product.Id, new SetSalePriceRequest(0, 5, Currency: "USD", Rate: 41));
+        await ReversedAsync(world, (await SellAsync(world, product.Id, 5, customer, new LinePrice(1))).MovementId);
+        await ReversedAsync(world, await DeliveredAsync(world, customer, new OperationLine(product.Id, 6, UnitPrice: 1)));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        var ledger = (await db.MovementLines
+                .Where(l => l.ProductId == product.Id && (l.Kind == MovementKind.Sale || l.Kind == MovementKind.Deliver) && l.ReversedByMovementId == null)
+                .ToListAsync(Ct))
+            .Select(l => (l.LineId, l.MovementId, l.CreatedAt, l.BranchId, l.PartyId, l.Quantity, Currency: l.UnitPrice is null ? null : l.PriceCurrency ?? "TRY",
+                Amount: l.UnitPrice * l.Quantity))
+            .ToHashSet();
+        var sold = (await db.SaleLines.Where(l => l.ProductId == product.Id).ToListAsync(Ct))
+            .Select(l => (l.LineId, l.MovementId, l.CreatedAt, l.BranchId, l.PartyId, l.Quantity, l.Currency, l.Amount))
+            .ToHashSet();
+
+        Assert.Equal(7, sold.Count);
+        Assert.Equal(["EUR 12", "TRY 0", "TRY 120", "USD 10", "USD 124", "none"], sold
+            .GroupBy(l => (l.MovementId, l.Currency))
+            .Select(m => m.Key.Currency is { } currency ? FormattableString.Invariant($"{currency} {m.Sum(l => l.Amount):0.##}") : "none")
+            .Order(StringComparer.Ordinal));
+        Assert.Equal(ledger, sold);
+    }
+
     private static async Task CorrectAsync(StockWorld world, Guid movementId, Guid productId, SetSalePriceRequest request)
     {
         using var response = await world.Admin.PostAsJsonAsync($"/api/stock/movements/{movementId}/sale-price/{productId}", request, Ct);

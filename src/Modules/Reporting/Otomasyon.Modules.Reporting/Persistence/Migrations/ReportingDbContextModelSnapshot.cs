@@ -375,8 +375,8 @@ namespace Otomasyon.Modules.Reporting.Persistence.Migrations
             modelBuilder.Entity("Otomasyon.Modules.Reporting.Persistence.SaleLineRecord", b =>
                 {
                     b.Property<decimal?>("Amount")
-                        .HasPrecision(23, 4)
-                        .HasColumnType("decimal(23,4)");
+                        .HasPrecision(28, 4)
+                        .HasColumnType("decimal(28,4)");
 
                     b.Property<Guid>("BaseUnitId")
                         .HasColumnType("uniqueidentifier");
