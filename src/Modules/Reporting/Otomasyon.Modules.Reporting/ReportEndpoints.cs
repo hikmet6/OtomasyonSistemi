@@ -4,14 +4,15 @@ using Microsoft.AspNetCore.Routing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Reporting.Movements;
+using Otomasyon.Modules.Reporting.Sales;
 using Otomasyon.Modules.Reporting.Stock;
 
 namespace Otomasyon.Modules.Reporting;
 
 /// <summary>
-/// The report endpoints (issue 15). Hareket Geçmişi needs <see cref="InventoryPermissions.MovementsView"/>, Stok Durumu
-/// and Raf İçeriği <see cref="InventoryPermissions.StockView"/>; every answer
-/// keeps to the user's locations (K1). Read only: nothing here writes.
+/// The report endpoints (issue 15, T2-11). Hareket Geçmişi and the sales reports, which add up the same facts, need
+/// <see cref="InventoryPermissions.MovementsView"/>, Stok Durumu and Raf İçeriği <see cref="InventoryPermissions.StockView"/>;
+/// every answer keeps to the user's locations (K1). Read only: nothing here writes.
 /// </summary>
 internal static class ReportEndpoints
 {
@@ -27,6 +28,13 @@ internal static class ReportEndpoints
             AnswerAsync(() => queries.DetailAsync(id, ReportQuery.From(request), cancellationToken))).RequireAuthorization(movements);
         api.MapGet("/reports/movement-lines", (HttpRequest request, MovementQueries queries, CancellationToken cancellationToken) =>
             AnswerAsync(() => queries.LinesAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(movements);
+
+        api.MapGet("/reports/sales/by-customer", (HttpRequest request, SaleQueries queries, CancellationToken cancellationToken) =>
+            AnswerAsync(() => queries.PairsAsync(ReportQuery.From(request), byProduct: false, cancellationToken))).RequireAuthorization(movements);
+        api.MapGet("/reports/sales/by-product", (HttpRequest request, SaleQueries queries, CancellationToken cancellationToken) =>
+            AnswerAsync(() => queries.PairsAsync(ReportQuery.From(request), byProduct: true, cancellationToken))).RequireAuthorization(movements);
+        api.MapGet("/reports/sales/groups", (HttpRequest request, SaleQueries queries, CancellationToken cancellationToken) =>
+            AnswerAsync(() => queries.GroupsAsync(ReportQuery.From(request), cancellationToken))).RequireAuthorization(movements);
 
         // The locations a report may show (K1) for the screens' location box: the caller's own, so no permission beyond signing in.
         api.MapGet("/reports/branches", (ReportAccess access, CancellationToken cancellationToken) =>
