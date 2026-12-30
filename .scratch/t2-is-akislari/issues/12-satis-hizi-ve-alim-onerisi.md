@@ -35,3 +35,11 @@ Blocked by: 06, 11
 **2026-12-28 — 07'den devir.** Kartların lokasyon min/maks'ı `IProductCatalog.ListLocationLevelsAsync` ile okunur. İkmalin "Eldeki"si (`LocationHolding.OnHand`, `Inventory/Replenishment/`) tek lokasyon içindir: Satılabilir + o lokasyona gelen Yolda + İstenen; bu işin eldeki tanımından (Çelişki 6: bütün lokasyonlar, ayrıca yukarıdaki Gidecekler notu) **farklıdır**, karıştırılmaz. Gönderende boşta malı olmadığı için önerilmeyenler (`ReplenishmentList.WithoutStock`) burada satın almaya döner; eşdeğer grup toplaması da bu iştedir.
 
 **2026-12-29 — 08'den devir (ADR 0021).** Talep hesabında siparişin tahsisli ve Bağlı miktarı ayrı şeylerdir: bağlı mal gönderende `ProductAllocations` içindedir. Bağlı transferle yolda ya da toplanmış olan mal müşterinindir ve "eldeki"ye **katılmaz**. Yukarıdaki 06 notu (Yoldaki ve transfer belgeli Gidecekler sayılır) yalnız bağsız transfer ve siparişin istemediği fazla için geçerlidir; bu işte denetlenir.
+
+**2026-12-30 — 11'den devir (ADR 0024).**
+- Talep hazırdır: `SaleQueries.DemandAsync(start, end, branchIds)` (bitiş dahil değil; kart ve temel birim başına miktar) ve ilk geçerli satışın anı `FirstSaleAtAsync(branchIds)`. Lokasyonları **çağıran** seçer. İkisi de Reporting modülünün içindedir (`Sales/SaleQueries.cs`, `SalesReportTests.The_demand_of_a_period_is_read_for_the_locations_the_caller_names`). İç kullanım ve geri alınan satış yoktur.
+- Çelişki 6 eldekini ve talebi **bütün lokasyonlardan** ister. Satış raporları ise kullanıcının gördüğü lokasyonlarla sınırlıdır; öneri o sınırı kullanmaz. Bunu kimin görebileceği bu işte kararlaşır.
+- Küme kuralı `Catalog.Contracts.EquivalenceBucket.Of`'tur; grup adları `IProductCatalog.GetEquivalenceGroupNamesAsync`.
+- Bir kümede farklı temel birimler olabilir; miktarlar birimler arasında toplanmaz.
+- Kümenin stoğu olup satışı olmayan kartları `SaleLines`'ta yoktur; stoktan bulunur. Küme için gereken alanlar (grup, ayrıştırma durumu, anahtar, kök) `reporting.StockBalances`'ta yoktur.
+- Geçmiş canlıya geçişten başlar (S24).

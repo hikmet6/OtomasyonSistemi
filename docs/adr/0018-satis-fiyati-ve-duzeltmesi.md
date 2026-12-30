@@ -22,5 +22,5 @@ Satışa yazılan fiyat defterde değiştirilemez (ADR 0007) ve fiyat görme yet
 
 - **Kalıcı biçim:** düzeltme kaydındaki fiyat temel birim başınadır.
 - Fatura aşaması fişin geçerli fiyatını okur; faturalanan fiyatın dondurulması o aşamada eklenir.
-- Satış raporları (11) tutarı `reporting.MovementLines`'tan alır. Ters hareket satırı fiyat taşımaz; asıl satırın geçerli fiyatıyla düşülür.
+- Satış raporları (11) tutarı `reporting.MovementLines`'tan alır. Ters hareket satırı fiyat taşımaz; asıl satırın geçerli fiyatıyla düşülür. **Ek not (T2-11, ADR 0024):** böyle yapılmadı. Raporlar `reporting.SaleLines`'ı okur, düzeltilen satır düzeltme fiyatı × temel miktardır, geri alınan satış hiçbir toplamda yoktur; temel birim fiyatının yuvarlama kaybı orada yazılıdır.
 - Geri dönüş sırası ADR 0017'dedir; düzeltme kaydı varsa Inventory göçü geri dönmez.

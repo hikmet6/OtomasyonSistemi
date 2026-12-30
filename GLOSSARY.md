@@ -266,7 +266,7 @@ Bir müşterinin malını başka **Lokasyon**'dan **Bağlı transfer** ile istem
 Yoldaki malı tezgahta tek basışta almak ve müşteriye vermek: önce **Teslim al**, sonra siparişe giren miktarın **Teslim**'i; iki ayrı belgedir.
 
 **Perakende** (Retail customer):
-Ad vermeyen müşterinin carisi. Kurulumla açılır, sıradan bir müşteri kartıdır ve adı değiştirilebilir; pasife alınırsa tezgahtaki düğmesi görünmez. Tezgahın müşterisiz satışı bundan ayrıdır.
+Ad vermeyen müşterinin carisi. Kurulumla açılır, sıradan bir müşteri kartıdır ve adı değiştirilebilir; pasife alınırsa tezgahtaki düğmesi görünmez. Satışta ve siparişte müşteri zorunludur; müşterisiz satış yoktur.
 
 **Depoya gönder** (Send incoming, `SendIncoming`):
 **Gelenler**'deki malı tek adımda yeni bir **Transfer** açıp **Gidecekler**'e almak; **Toplama Listesi** açılmaz. Bir **Mal Kabul**'ün listesinden yalnız o kabulün malı gider.
@@ -386,3 +386,25 @@ Kullanıcının sisteme bağlandığı cihaz türü: Telefon, Bilgisayar veya Ma
 
 **Kayıtlı Cihaz** (Registered device):
 Yönetici onayıyla tanınan ve türü belirlenen cihaz; **Kanal** buradan belirlenir.
+
+## Raporlar
+
+Satış raporlarında satış, **Satış** çıkışı ile **Teslim**'dir; geri alınan satış hiçbir dönemde yoktur. Tutar para birimi başınadır ve yalnız satış fiyatını gören kullanıcıya gösterilir (ADR 0024).
+
+**Müşteri × Ürün Satışı**:
+Bir dönemde hangi müşterinin hangi **Stok Kartı**'ndan ne kadar aldığı; müşteriye göre sıralanır.
+
+**Ürün × Müşteri Satışı**:
+Aynı satırların **Stok Kartı**'na göre sıralanmışı: bir kartı kimler aldı.
+
+**Eşdeğer Grup Satışı**:
+Birbirinin **Eşdeğer**i olan kartların satışı tek satırda. Her kart bir kez sayılır: önce elle kurulan **Eşdeğer Grubu**, yoksa kök kategorisindeki **Eşdeğerlik Anahtarı**, yoksa kartın kendisi. Geçişlilik yoktur, **Koşullu Eşdeğer**ler ve kart istisnaları katılmaz. Farklı temel birimli kartlar ayrı satırdır.
+
+**Hareketsiz Stok**:
+Raflarda ya da **Gelenler**'de malı olan, en eski malı seçilen süreden (başlangıçta 180 gün) önce girmiş ve o sürede satılmamış, teslim edilmemiş, iç kullanılmamış **Stok Kartı**'ları. Transfer, taşıma, sayım ve fire kullanım sayılmaz.
+
+**Açık / Eski Muhafazalı**:
+Raflarda ve **Gelenler**'de **Muhafaza Durumu** varsayılan ya da "Belirtilmemiş" olmayan bakiyeler, en eski **Giriş Tarihi** önce. Gün sayısı giriş tarihinden sayılır; paketin ne zaman açıldığı tutulmaz.
+
+**Süresi Dolan Ayırmalar**:
+Son günü geçmiş **Ayırma**'ların **Ayrılanlar** ve **Gidecekler**'de hâlâ tuttuğu mal, belge ve kart başına bir satır. Son günün kendisinde süre dolmamıştır.
