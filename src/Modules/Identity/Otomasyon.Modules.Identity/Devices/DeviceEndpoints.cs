@@ -97,8 +97,9 @@ internal static class DeviceEndpoints
         IdentityModuleDbContext db,
         IBranchDirectory branches,
         EscalationGuard guard,
+        PermissionEvaluator permissions,
         CancellationToken cancellationToken) =>
-        db.OfDeviceAsync(id, () => ApproveHeldAsync(id, request, principal, cookie, db, branches, guard, cancellationToken), cancellationToken);
+        db.OfDeviceAsync(id, () => ApproveHeldAsync(id, request, principal, cookie, db, branches, guard, permissions, cancellationToken), cancellationToken);
 
     private static async Task<IResult> ApproveHeldAsync(
         Guid id,
