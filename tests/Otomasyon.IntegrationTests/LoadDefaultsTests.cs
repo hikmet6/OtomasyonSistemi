@@ -47,6 +47,29 @@ public sealed class LoadDefaultsTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Equal("NSK", Assert.Single(affixes!, a => a.Token == "VV").BrandName);
     }
 
+    /// <summary>Pairs are never followed twice, so a chained one would find nothing and the screen would refuse to save it again.</summary>
+    [Theory]
+    [InlineData("X3206", "3206", "3206 → 5206")]
+    [InlineData("5206", "X5206", "3206 → 5206")]
+    [InlineData("YAR205", "X205", "UC205 → YAR205")]
+    public async Task A_default_pair_that_would_chain_with_a_pair_of_the_owner_is_skipped_and_said_so(string from, string to, string item)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var bearing = await admin.CreateCategoryAsync();
+        var own = await admin.PostAsync<BaseCodeAliasSummary>("/api/equivalence/base-aliases", new SaveBaseCodeAliasRequest(bearing.Id, from, to, BaseCodeAliasKind.Full));
+
+        var loaded = await admin.LoadDefaultsAsync(new(new Dictionary<string, Guid> { ["Rulman"] = bearing.Id }));
+        var aliases = (await admin.GetFromJsonAsync<List<BaseCodeAliasSummary>>($"/api/equivalence/base-aliases?categoryId={bearing.Id}", Ct))!;
+        using var edited = await admin.PutAsJsonAsync(
+            $"/api/equivalence/base-aliases/{own.Id}", new SaveBaseCodeAliasRequest(bearing.Id, from, to, BaseCodeAliasKind.Full, "Not", own.RowVersion), Ct);
+
+        Assert.Equal((2, 3), (loaded.BaseAliasesAdded, aliases.Count));
+        Assert.DoesNotContain(aliases, a => $"{a.FromCode} → {a.ToCode}" == item);
+        Assert.Equal(("Rulman", $"Eşler zincirlenemez: bu kategoride zaten {from} → {to} var."),
+            Assert.Single(loaded.Skipped, s => s.Item == item).Then(s => (s.Group, s.Reason)));
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+    }
+
     [Fact]
     public async Task Without_a_mapping_every_group_is_skipped_unless_the_roots_are_opened()
     {
