@@ -110,6 +110,37 @@ public sealed class DocumentAnswerScreenTests
         await place.ShowsAsync("ILK-3", not: "ILK-1");
     }
 
+    /// <summary>
+    /// The live read begun during the write saw the document before it and is answered before the read after the write, which may fail:
+    /// what the write said stays.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task A_live_read_begun_during_a_write_does_not_come_before_the_read_after_it(string page)
+    {
+        foreach (var fails in new[] { false, true })
+        {
+            await using var place = new Place(page);
+            await place.OpenAsync("ILK");
+            var write = place.WriteAsync();
+            var late = place.Hold();
+            place.Signal();
+            await place.UntilAsync(() => place.Reads == 2);
+
+            place.State = 2;
+            var again = place.Hold();
+            place.Fails = fails;
+            place.Written(2);
+            await place.UntilAsync(() => place.Reads == 3);
+            late.SetResult();
+            await place.ShowsAsync("ILK-2", not: "ILK-1");
+
+            again.SetResult();
+            await write;
+            await place.ShowsAsync("ILK-2", not: "ILK-1");
+        }
+    }
+
     /// <summary>A write of the document before, answered when another one is open, is not shown over it.</summary>
     [Theory]
     [MemberData(nameof(Pages))]
@@ -146,6 +177,18 @@ public sealed class DocumentAnswerScreenTests
         Assert.False(readAgain);
         Assert.False(answers.Takes(read));
         Assert.True(answers.Takes(answers.Ask()));
+    }
+
+    [Fact]
+    public void A_read_begun_during_a_write_is_dropped_and_the_one_after_it_is_shown()
+    {
+        var answers = new DocumentAnswers();
+        var (write, during) = (answers.Ask(), answers.Ask());
+        Assert.True(answers.TakesWritten(write, out var readAgain));
+        Assert.True(readAgain);
+        var after = answers.Ask();
+        Assert.False(answers.Takes(during));
+        Assert.True(answers.Takes(after));
     }
 
     /// <summary>One of the pages: a document says its name and its state in its code, and the write is one that a window sends.</summary>
@@ -195,6 +238,9 @@ public sealed class DocumentAnswerScreenTests
         public int State { get; set; } = 1;
 
         public int Reads { get; private set; }
+
+        /// <summary>A read asked from now on is refused.</summary>
+        public bool Fails { get; set; }
 
         public async Task OpenAsync(string document) => root = page switch
         {
@@ -273,9 +319,9 @@ public sealed class DocumentAnswerScreenTests
         private async Task<object> ReadAsync<T>(Guid id)
         {
             Reads++;
-            var asIs = (T)Document(id, State);
+            var answer = Fails ? ApiResult<T>.Failed(["Okunamadı."]) : ApiResult<T>.Success((T)Document(id, State));
             await answers;
-            return ApiResult<T>.Success(asIs);
+            return answer;
         }
 
         private object Document(Guid id, int state)

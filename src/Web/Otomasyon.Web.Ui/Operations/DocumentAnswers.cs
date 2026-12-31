@@ -28,7 +28,8 @@ public sealed class DocumentAnswers
     /// <summary>
     /// The document as a write left it is in: whether the page shows it. Not when a read asked after the write is shown, which may
     /// know more. With <paramref name="readAgain"/> a read was asked during the write: nobody can say on which side of it that one
-    /// saw the document, so its answer is dropped and the document is read once more.
+    /// saw the document, so its answer is dropped and the document is read once more. What the write says has
+    /// a number of its own, above every read asked so far.
     /// </summary>
     public bool TakesWritten(int write, out bool readAgain)
     {
@@ -38,7 +39,7 @@ public sealed class DocumentAnswers
             return false;
         }
 
-        shown = asked;
+        shown = ++asked;
         return true;
     }
 }
