@@ -13,6 +13,7 @@ using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Notifications;
@@ -637,6 +638,7 @@ public sealed partial class NotificationScreenTests
                 services.AddSingleton(NotAsked<IPutawayClient>());
                 services.AddSingleton(NotAsked<ITransfersClient>());
                 services.AddSingleton(NotAsked<IPutBackClient>());
+                services.AddSingleton(NotAsked<IJobsClient>());
             });
         }
 

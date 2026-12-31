@@ -9,6 +9,7 @@ using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Deliveries;
@@ -956,6 +957,7 @@ public sealed class PutBackScreenTests
                 services.AddSingleton<NavigationManager>(navigation);
                 services.AddSingleton<ILiveTransport>(Live);
                 services.AddSupplyValueFromQueryProvider();
+                services.AddSingleton(Fake.Of<IJobsClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<IPutBackClient>(async (name, args) =>
                 {
                     Assert.Equal(nameof(IPutBackClient.ListAsync), name);

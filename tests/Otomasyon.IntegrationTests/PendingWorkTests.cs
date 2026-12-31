@@ -3,9 +3,11 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Pending;
 
@@ -66,6 +68,7 @@ public sealed class PendingWorkTests
         { "sayim-acik", [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView], "counts" },
         { "sayim-bayat", [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView], "counts" },
         { "cihaz-onay", [IdentityPermissions.DevicesView], "devices" },
+        { "is-hatasi", [JobsPermissions.Manage], "jobs" },
         { "tanimsiz-ek", [CatalogPermissions.EquivalenceView], "affixes" },
         { "mal-kabul-kontrol", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform], "receipts" },
         { "uyusmazlik-acik", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingApprove], "receipts" },
@@ -78,7 +81,7 @@ public sealed class PendingWorkTests
     {
         Assert.Equal(permissions.Order(), PendingWork.Sources.Single(s => s.Key == key).Permissions.Order());
 
-        var world = new World { Reservations = new(1, 1, 1, 1, 1, 1), Counts = new(2, 1, 1, OpenTasks: 1, TasksToCount: 1), PendingDevices = 1, UndefinedAffixes = 1 };
+        var world = new World { Reservations = new(1, 1, 1, 1, 1, 1), Counts = new(2, 1, 1, OpenTasks: 1, TasksToCount: 1), PendingDevices = 1, UndefinedAffixes = 1, Jobs = [Job(failing: true)] };
         var pending = world.Pending();
         await pending.UseAsync(permissions.Contains, Depo);
 
@@ -622,6 +625,28 @@ public sealed class PendingWorkTests
         }
     }
 
+    /// <summary>T2-14, R9: whoever manages the jobs sees in the badge that one failed; the server says which jobs those are.</summary>
+    [Fact]
+    public async Task A_failing_enabled_job_is_a_row_in_the_badge_of_who_manages_jobs()
+    {
+        var world = new World { Jobs = [Job(failing: true), Job(failing: false), Job(failing: true)] };
+        var pending = world.Pending();
+
+        await pending.UseAsync(JobsPermissions.Manage.Equals, Depo);
+
+        var row = Assert.Single(pending.Rows);
+        Assert.Equal(("Hata alan zamanlanmış iş", 2, "/zamanlanmis-isler"), (row.Source.Title, row.Count, row.Source.Route));
+        Assert.True(row.Source.BranchIndependent);
+        Assert.Equal(2, pending.Total);
+
+        world.Jobs = [Job(failing: false)];
+        await pending.RefreshAsync();
+        Assert.Empty(pending.Rows);
+    }
+
+    private static JobSummary Job(bool failing) =>
+        new("test", "Eski kayıtları sil", "Siler.", null, true, JobFrequency.Daily, null, null, new TimeOnly(3, 0), null, null, [1], null, failing);
+
     /// <summary>The fake endpoints, counting every call.</summary>
     private sealed class World
     {
@@ -646,6 +671,8 @@ public sealed class PendingWorkTests
         public int ToPutBack { get; set; } = 1;
 
         public List<Guid?> PutBackBranches { get; } = [];
+
+        public IReadOnlyList<JobSummary> Jobs { get; set; } = [];
 
         public int PendingDevices { get; set; }
 
@@ -676,12 +703,12 @@ public sealed class PendingWorkTests
         public PendingReads Reads() =>
             new(Fake.Of<IOrdersClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
                 Fake.Of<IEquivalenceClient>(Affixes), Fake.Of<IReceiptsClient>(Receipt), Fake.Of<IPutawayClient>(Putaway),
-                Fake.Of<ITransfersClient>(Transfer), Fake.Of<IPutBackClient>(PutBack), Depo);
+                Fake.Of<ITransfersClient>(Transfer), Fake.Of<IPutBackClient>(PutBack), Fake.Of<IJobsClient>(JobList), Depo);
 
         public PendingWork Pending() =>
             new(Fake.Of<IOrdersClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
                 Fake.Of<IEquivalenceClient>(Affixes), Fake.Of<IReceiptsClient>(Receipt), Fake.Of<IPutawayClient>(Putaway),
-                Fake.Of<ITransfersClient>(Transfer), Fake.Of<IPutBackClient>(PutBack));
+                Fake.Of<ITransfersClient>(Transfer), Fake.Of<IPutBackClient>(PutBack), Fake.Of<IJobsClient>(JobList));
 
         private async Task<object> PutBack(string method, object?[] args)
         {
@@ -724,6 +751,15 @@ public sealed class PendingWorkTests
             }
 
             return CountsForbidden ? Forbidden<CountSummary>() : ApiResult<CountSummary>.Success(CountsFor?.Invoke(branch) ?? Counts);
+        }
+
+        private async Task<object> JobList(string method, object?[] args)
+        {
+            Assert.Equal(nameof(IJobsClient.GetJobsAsync), method);
+            Endpoints.Add("jobs");
+            Calls++;
+            await Task.Yield();
+            return ApiResult<IReadOnlyList<JobSummary>>.Success(Jobs);
         }
 
         private async Task<object> Devices(string method, object?[] args)

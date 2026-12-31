@@ -6,6 +6,7 @@ using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Pending;
 
 namespace Otomasyon.IntegrationTests;
@@ -41,7 +42,7 @@ public sealed class PendingRepeatedTests(OtomasyonApiFactory factory) : IClassFi
             Fake.Of<IOrdersClient>(async (_, _) => ApiResult<OrderSummary>.Success((await client.GetFromJsonAsync<OrderSummary>("/api/orders/summary", Ct))!)),
             Fake.Of<ICountsClient>(Never), Fake.Of<IIdentityAdminClient>(Never), Fake.Of<IEquivalenceClient>(Never), Fake.Of<IReceiptsClient>(Never),
             Fake.Of<IPutawayClient>(Never), Fake.Of<ITransfersClient>(async (_, _) => ApiResult<TransferSummary>.Success(await client.TransferSummaryAsync())),
-            Fake.Of<IPutBackClient>(Never));
+            Fake.Of<IPutBackClient>(Never), Fake.Of<IJobsClient>(Never));
         await pending.UseAsync(permissions.Contains, null);
         Assert.All(pending.Rows, r => Assert.Null(r.Error));
         return (pending.Rows.ToDictionary(r => r.Source.Key, r => r.Count), pending.Total);

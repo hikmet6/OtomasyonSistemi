@@ -9,6 +9,7 @@ using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Operations;
@@ -1572,6 +1573,7 @@ public sealed class CountRoundScreenTests
                     _ => throw new NotSupportedException(name),
                 };
             }));
+            services.AddSingleton(Fake.Of<IJobsClient>((name, _) => throw new NotSupportedException(name)));
             services.AddSingleton(Fake.Of<IPutBackClient>((_, args) =>
             {
                 PutBacksAsked.Add((Guid?)args[0]);

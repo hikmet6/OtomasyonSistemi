@@ -9,6 +9,7 @@ using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Organization;
 using Otomasyon.Web.Ui.Parties;
 using Otomasyon.Web.Ui.Reports;
@@ -52,6 +53,7 @@ builder.Services.AddScoped<IDistributionListsClient, HttpDistributionListsClient
 builder.Services.AddScoped<ISearchClient, HttpSearchClient>();
 builder.Services.AddScoped<IReportsClient, HttpReportsClient>();
 builder.Services.AddScoped<Otomasyon.Web.Ui.Notifications.INotificationsClient, HttpNotificationsClient>();
+builder.Services.AddScoped<IJobsClient, HttpJobsClient>();
 builder.Services.AddScoped<Otomasyon.Web.Ui.Favorites.IFavoritesClient, HttpFavoritesClient>();
 // Excel uploads and exports get their own client: a 50,000-card write can outlast the default 100 s timeout.
 builder.Services.AddScoped<Otomasyon.Web.Ui.Excel.IExcelClient>(sp => new HttpExcelClient(

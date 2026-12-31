@@ -7,6 +7,7 @@ using Otomasyon.Web.Ui.Auth;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Notifications;
@@ -243,7 +244,8 @@ public sealed class ShellLocationTests
                 Fake.Of<IReceiptsClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
                 Fake.Of<IPutawayClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
                 Fake.Of<ITransfersClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
-                Fake.Of<IPutBackClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")));
+                Fake.Of<IPutBackClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
+                Fake.Of<IJobsClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")));
             Location = new LocationPreference(new NoStorage(), new DeviceOnly(this));
             Feed = new NotificationFeed(Notifications);
         }

@@ -2,9 +2,11 @@ using System.Globalization;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Search;
@@ -76,7 +78,7 @@ public static class PendingTexts
 /// may see needs it. <see cref="BranchId"/> is the top bar's location; null asks every location the user can see.
 /// </summary>
 public sealed class PendingReads(IOrdersClient reservations, ICountsClient counts, IIdentityAdminClient identity,
-    IEquivalenceClient equivalence, IReceiptsClient receipts, IPutawayClient putaway, ITransfersClient transfers, IPutBackClient putBacks, Guid? branchId)
+    IEquivalenceClient equivalence, IReceiptsClient receipts, IPutawayClient putaway, ITransfersClient transfers, IPutBackClient putBacks, IJobsClient jobs, Guid? branchId)
 {
     private Task<ApiResult<OrderSummary>>? reservationSummary;
     private Task<ApiResult<CountSummary>>? countSummary;
@@ -86,6 +88,7 @@ public sealed class PendingReads(IOrdersClient reservations, ICountsClient count
     private Task<ApiResult<PutawaySummary>>? putawaySummary;
     private Task<ApiResult<TransferSummary>>? transferSummary;
     private Task<ApiResult<PutBackSummary>>? putBackSummary;
+    private Task<ApiResult<IReadOnlyList<JobSummary>>>? jobList;
 
     public Guid? BranchId => branchId;
 
@@ -104,6 +107,8 @@ public sealed class PendingReads(IOrdersClient reservations, ICountsClient count
     public Task<ApiResult<TransferSummary>> TransferSummary() => transferSummary ??= transfers.GetSummaryAsync(branchId);
 
     public Task<ApiResult<PutBackSummary>> PutBackSummary() => putBackSummary ??= putBacks.GetSummaryAsync(branchId);
+
+    public Task<ApiResult<IReadOnlyList<JobSummary>>> Jobs() => jobList ??= jobs.GetJobsAsync();
 }
 
 /// <summary>
@@ -127,6 +132,7 @@ public sealed class PendingWork
     private readonly IPutawayClient putaway;
     private readonly ITransfersClient transfers;
     private readonly IPutBackClient putBacks;
+    private readonly IJobsClient jobs;
     private readonly LatestRead latest = new();
     private Func<string, bool>? has;
     private Task? running;
@@ -134,8 +140,9 @@ public sealed class PendingWork
 
     public PendingWork(
         IOrdersClient reservations, ICountsClient counts, IIdentityAdminClient identity, IEquivalenceClient equivalence, IReceiptsClient receipts,
-        IPutawayClient putaway, ITransfersClient transfers, IPutBackClient putBacks)
+        IPutawayClient putaway, ITransfersClient transfers, IPutBackClient putBacks, IJobsClient jobs)
     {
+        this.jobs = jobs;
         this.putBacks = putBacks;
         this.transfers = transfers;
         this.receipts = receipts;
@@ -193,6 +200,9 @@ public sealed class PendingWork
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.Stale, Note: PendingTexts.AmongOpen)), PartOfTotal: false),
         new("cihaz-onay", "Onay bekleyen cihaz", [IdentityPermissions.DevicesView], PendingRoutes.Devices,
             true, async reads => Map(await reads.Devices(), list => new PendingCount(list.Count(d => d.Status == DeviceStatus.Pending)))),
+        // Whether a job fails is the server's to say: one that is switched off does not (T2-14, R9).
+        new("is-hatasi", "Hata alan zamanlanmış iş", [JobsPermissions.Manage], PendingRoutes.Jobs,
+            true, async reads => Map(await reads.Jobs(), list => new PendingCount(list.Count(j => j.Failing)))),
         new("tanimsiz-ek", "Tanımsız ek", [CatalogPermissions.EquivalenceView], PendingRoutes.UndefinedAffixes,
             true, async reads => Map(await reads.UndefinedAffixes(), list => new PendingCount(list.Count, Capped: list.Count >= UndefinedAffixCap))),
     ];
@@ -295,7 +305,7 @@ public sealed class PendingWork
 
     private async Task ReadAsync(int turn, Guid? branchId, Func<string, bool> permissions)
     {
-        var reads = new PendingReads(reservations, counts, identity, equivalence, receipts, putaway, transfers, putBacks, branchId);
+        var reads = new PendingReads(reservations, counts, identity, equivalence, receipts, putaway, transfers, putBacks, jobs, branchId);
         var visible = Sources.Where(source => source.IsFor(permissions)).ToList();
         var answers = await Task.WhenAll(visible.Select(source => FetchAsync(source, reads)));
         if (!latest.IsLatest(turn))
@@ -389,6 +399,8 @@ public static class PendingRoutes
     public const string PutBack = "/rafa-geri-al";
 
     public const string Devices = "/cihazlar";
+
+    public const string Jobs = "/zamanlanmis-isler";
 
     public const string UndefinedAffixes = "/tanimsiz-ekler";
 

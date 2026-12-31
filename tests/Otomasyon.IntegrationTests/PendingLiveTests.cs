@@ -1,10 +1,12 @@
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Pending;
@@ -23,7 +25,7 @@ public sealed class PendingLiveTests
     [
         InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.CountsApprove,
         IdentityPermissions.DevicesView, CatalogPermissions.EquivalenceView, InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform,
-        PutawayPermissions.View, PutawayPermissions.Perform, TransferPermissions.View, TransferPermissions.Receive,
+        PutawayPermissions.View, PutawayPermissions.Perform, TransferPermissions.View, TransferPermissions.Receive, JobsPermissions.Manage,
     ];
 
     private readonly ManualTimeProvider clock = new();
@@ -46,7 +48,8 @@ public sealed class PendingLiveTests
             Fake.Of<IReceiptsClient>((_, _) => Answer("receipts", ApiResult<ReceiptSummary>.Success(new(1, 1)))),
             Fake.Of<IPutawayClient>((_, _) => Answer("putaway", ApiResult<PutawaySummary>.Success(new(1)))),
             Fake.Of<ITransfersClient>((_, _) => Answer("transfers", ApiResult<TransferSummary>.Success(new(1, 1, 1, 1)))),
-            Fake.Of<IPutBackClient>((_, _) => throw new InvalidOperationException("Not asked without the right to put back.")));
+            Fake.Of<IPutBackClient>((_, _) => throw new InvalidOperationException("Not asked without the right to put back.")),
+            Fake.Of<IJobsClient>((_, _) => Answer("jobs", ApiResult<IReadOnlyList<JobSummary>>.Success([]))));
         feed = new NotificationFeed(desk);
         pendingLive = new PendingLive(live, pending, feed, clock);
     }
@@ -75,10 +78,10 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(1));
         await pending.Idle();
 
-        Assert.Equal(["affixes", "counts", "devices", "putaway", "receipts", "reservations", "transfers"], endpoints.Order());
+        Assert.Equal(["affixes", "counts", "devices", "jobs", "putaway", "receipts", "reservations", "transfers"], endpoints.Order());
         clock.Advance(TimeSpan.FromSeconds(5));
         await pending.Idle();
-        Assert.Equal(7, endpoints.Count);
+        Assert.Equal(8, endpoints.Count);
     }
 
     [Fact]
@@ -90,7 +93,7 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(3));
         await pending.Idle();
 
-        Assert.Equal(["affixes", "counts", "devices", "putaway", "receipts", "reservations", "transfers"], endpoints.Order());
+        Assert.Equal(["affixes", "counts", "devices", "jobs", "putaway", "receipts", "reservations", "transfers"], endpoints.Order());
     }
 
     /// <summary>T2-06: a transfer opened, sent or taken over by somebody else changes the rows without a stock signal of its own.</summary>
@@ -104,6 +107,19 @@ public sealed class PendingLiveTests
         await pending.Idle();
 
         Assert.Equal(["transfers"], endpoints);
+    }
+
+    /// <summary>T2-14: a job that failed, or ran well again, is on the bell without going to another screen.</summary>
+    [Fact]
+    public async Task A_jobs_signal_reads_the_jobs_once()
+    {
+        await UsedAsync(JobsPermissions.Manage.Equals);
+
+        transport.Send(LiveSignal.Everything(LiveTopic.Jobs));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await pending.Idle();
+
+        Assert.Equal(["jobs"], endpoints);
     }
 
     /// <summary>
@@ -144,7 +160,7 @@ public sealed class PendingLiveTests
 
         Assert.Equal(0, feed.Unread);
         Assert.Equal(["summary", "list"], desk.Calls);
-        Assert.Equal(7, endpoints.Count);
+        Assert.Equal(8, endpoints.Count);
     }
 
     [Fact]
@@ -175,7 +191,7 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(1));
         await pending.Idle();
 
-        Assert.Equal(7, endpoints.Count);
+        Assert.Equal(8, endpoints.Count);
         Assert.Equal(["summary", "list"], desk.Calls);
     }
 
@@ -205,7 +221,7 @@ public sealed class PendingLiveTests
 
         Assert.Equal(
             [LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog, LiveTopic.Receiving, LiveTopic.Putaway, LiveTopic.Stock,
-                LiveTopic.Transfers],
+                LiveTopic.Transfers, LiveTopic.Jobs],
             PendingLive.Topics);
     }
 
