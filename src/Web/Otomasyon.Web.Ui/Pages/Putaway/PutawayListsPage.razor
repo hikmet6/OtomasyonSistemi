@@ -351,7 +351,7 @@
         }
 
         loading = false;
-        error = result.Succeeded ? error : result.ErrorText;
+        error = result.Succeeded ? null : result.ErrorText;
         ReadAgainIfAsked();
     }
 }

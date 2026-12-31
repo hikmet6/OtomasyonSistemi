@@ -197,6 +197,7 @@ public sealed class BinQuery(
                 return;
             }
 
+            Error = null;
             Rows.AddRange(page.Value!.Rows);
             Total = page.Value.Total;
         }

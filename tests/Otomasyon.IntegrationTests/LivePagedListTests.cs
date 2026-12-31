@@ -172,13 +172,11 @@ public sealed class LivePagedListTests
         Assert.Equal(["a1,a2,a3", null, "b1"], server.Taken);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_good_daha_fazla_takes_the_old_error_away_only_where_the_page_asks_for_it(bool clears)
+    [Fact]
+    public async Task A_good_daha_fazla_takes_the_old_error_away()
     {
         var server = new Server();
-        var list = await server.LoadedAsync(clears);
+        var list = await server.LoadedAsync();
         var failed = list.MoreAsync();
         server.Refuse(1);
         await failed;
@@ -189,7 +187,7 @@ public sealed class LivePagedListTests
         server.Answer(2, "a4");
         await more;
         Assert.Equal(4, list.Items.Count);
-        Assert.Equal(clears ? null : Server.Refused, list.Error);
+        Assert.Null(list.Error);
         Assert.Equal(["a1,a2,a3", "a4"], server.Taken);
     }
 
@@ -208,7 +206,7 @@ public sealed class LivePagedListTests
 
         public int Drawn { get; private set; }
 
-        public LivePagedList<string, Page> List(bool moreClearsError = false) => new(
+        public LivePagedList<string, Page> List() => new(
             PageSize,
             skip =>
             {
@@ -218,12 +216,11 @@ public sealed class LivePagedListTests
             },
             page => (page.Items, page.Total),
             () => Drawn++,
-            page => Taken.Add(page is null ? null : string.Join(',', page.Items)),
-            moreClearsError);
+            page => Taken.Add(page is null ? null : string.Join(',', page.Items)));
 
-        public async Task<LivePagedList<string, Page>> LoadedAsync(bool moreClearsError = false)
+        public async Task<LivePagedList<string, Page>> LoadedAsync()
         {
-            var list = List(moreClearsError);
+            var list = List();
             var load = list.LoadAsync();
             Answer(0, "a1", "a2", "a3");
             await load;

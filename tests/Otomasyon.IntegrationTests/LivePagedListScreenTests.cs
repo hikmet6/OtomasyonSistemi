@@ -22,8 +22,8 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// The pages that show a list by pages and follow the live signals (issue 17, K12), drawn whole: what a filter, "Daha fazla
-/// göster", a signal and a failed read leave on the screen. The rule is the same on every one of them, but for the old error
-/// after "Daha fazla göster". How a page asks is its own.
+/// göster", a signal and a failed read leave on the screen. The rule is the same on every one of them. How a page
+/// asks is its own.
 /// </summary>
 public sealed class LivePagedListScreenTests
 {
@@ -181,7 +181,7 @@ public sealed class LivePagedListScreenTests
         await place.ShowsAsync("yeni-0", not: Refused);
     }
 
-    /// <summary>What a failed "Daha fazla göster" said goes on Uyuşmazlıklar with the next good one; elsewhere it stays until the list is read again.</summary>
+    /// <summary>What a failed "Daha fazla göster" said goes with the next good one.</summary>
     [Theory]
     [MemberData(nameof(Pages))]
     public async Task A_failed_daha_fazla_keeps_the_rows_and_is_said(string page)
@@ -196,9 +196,6 @@ public sealed class LivePagedListScreenTests
         place.Fails = false;
         await place.MoreAsync();
         Assert.Equal(2 * place.PageSize, place.Shown);
-        Assert.Equal(page != nameof(DiscrepanciesPage), (await place.HtmlAsync()).Contains(Refused, StringComparison.Ordinal));
-
-        await place.FilterAsync(Shop);
         await place.ShowsAsync("ilk-0", not: Refused);
     }
 

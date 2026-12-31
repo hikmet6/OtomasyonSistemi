@@ -14,16 +14,12 @@ namespace Otomasyon.Web.Ui.Live;
 /// <param name="rows">The rows of an answer and how many there are in all.</param>
 /// <param name="stateHasChanged">Draws the page: only after what no event of its own brought, which is the quiet read.</param>
 /// <param name="taken">Hears of every answer that went into the list, once it is in; null after a failed load.</param>
-/// <param name="moreClearsError">
-/// Whether a good "Daha fazla göster" takes away the error said before. The pages differ, and which is right is not decided.
-/// </param>
 public sealed class LivePagedList<T, TPage>(
     int pageSize,
     Func<int, Task<ApiResult<TPage>>> read,
     Func<TPage, (IReadOnlyList<T> Items, int Total)> rows,
     Action stateHasChanged,
-    Action<TPage?>? taken = null,
-    bool moreClearsError = false)
+    Action<TPage?>? taken = null)
     where TPage : class
 {
     private readonly LiveListReload reload = new(pageSize);
@@ -92,7 +88,7 @@ public sealed class LivePagedList<T, TPage>(
         ReadAgainIfAsked();
     }
 
-    /// <summary>"Daha fazla göster": the next page goes under the rows shown; a failed one leaves them and says why.</summary>
+    /// <summary>"Daha fazla göster": the next page goes under the rows shown; a failed one leaves them and says why, and a good one takes away what was said.</summary>
     public async Task MoreAsync()
     {
         var mine = generation;
@@ -109,7 +105,7 @@ public sealed class LivePagedList<T, TPage>(
             var (next, total) = rows(page.Value!);
             items.AddRange(next);
             Total = total;
-            Error = moreClearsError ? null : Error;
+            Error = null;
             taken?.Invoke(page.Value);
         }
         else

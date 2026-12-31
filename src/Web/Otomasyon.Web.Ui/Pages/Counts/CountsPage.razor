@@ -372,6 +372,7 @@
         loading = false;
         if (page.Succeeded)
         {
+            error = null;
             items.AddRange(page.Value!.Items);
             total = page.Value.Total;
         }

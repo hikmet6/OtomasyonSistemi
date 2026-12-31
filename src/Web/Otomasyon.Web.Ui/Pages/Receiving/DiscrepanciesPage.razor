@@ -129,7 +129,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        paged = new(PageSize, skip => Receipts.GetDiscrepanciesAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged, moreClearsError: true);
+        paged = new(PageSize, skip => Receipts.GetDiscrepanciesAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged);
         live = new LiveRefresher(Live, [LiveTopic.Receiving], _ => true, () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];

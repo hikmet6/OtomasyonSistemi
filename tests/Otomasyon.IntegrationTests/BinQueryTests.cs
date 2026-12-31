@@ -92,6 +92,7 @@ public sealed class BinQueryTests
         await more;
         Assert.Equal(["RLM-000001", "RLM-000002", "RLM-000003"], query.Rows.Select(r => r.InternalCode));
         Assert.False(query.HasMore);
+        Assert.Null(query.Error); // the rows are there
     });
 
     [Fact]
