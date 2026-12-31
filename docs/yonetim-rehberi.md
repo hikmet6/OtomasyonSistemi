@@ -1,4 +1,4 @@
-# Yönetim rehberi
+# Sunucu kurulum ve yönetim kılavuzu
 
 > **KAYBEDİLMEMESİ GEREKEN ÜÇ ŞEY**
 >
@@ -10,7 +10,7 @@
 >
 > Yedek hedefinin (FTP) adresini, kullanıcısını ve parolasını da yazın. Bunlar hiçbir yedeğin içinde yoktur.
 
-Bu rehberde `stok.firma.com.tr` yerine kendi adresinizi, `SUNUCU_IP` yerine sunucunun IP adresini (sayılı adresini) yazın.
+Bu kılavuzda `stok.firma.com.tr` yerine kendi adresinizi, `SUNUCU_IP` yerine sunucunun IP adresini (sayılı adresini) yazın.
 Komutlarda iki yer vardır: **Git Bash** (bilgisayarınızdaki komut penceresi) ve **sunucu** (SSH ile bağlandıktan sonraki pencere).
 Git Bash'te yapıştırma: sağ tık › Paste. Parola yazarken ekranda hiçbir şey görünmez; bu normaldir.
 ## 1. Başlamadan önce
@@ -19,7 +19,7 @@ Git Bash'te yapıştırma: sağ tık › Paste. Parola yazarken ekranda hiçbir 
 - [ ] DNS'te (alan adının adres defteri) bir **A kaydı**: ad `stok`, değer `SUNUCU_IP`.
 - [ ] Sunucu dışı yedek yeri: FTP yedek alanı ya da SFTP. Adres, kullanıcı ve parola.
 - [ ] Firma adı. Teslim fişinde basılır. **İlk yayından sonra değiştiren ekran yoktur**; provada da gerçek adı yazın.
-- [ ] İşyerinin sabit IP adresi var mı? İnternet sağlayıcınıza sorun. Yoksa da kurulur.
+- [ ] İşyerlerinin ve deponun **sabit IP adresleri**. Her yerde, oranın internetine bağlı bir bilgisayarda Google'a "ip adresim" yazıp not edin; sabit olduğunu internet sağlayıcınızın kaydıyla karşılaştırın.
 - [ ] Bilgisayarda Git for Windows (Git Bash onunla gelir) ve .NET 10 SDK (uygulamayı derleyen araç).
 - [ ] Proje klasörü bilgisayarda, güncel ve GitHub'a gönderilmiş.
 ## 2. SSH anahtarı ve ilk giriş
@@ -81,7 +81,7 @@ Görmeniz gereken: `== Bilgiler ==` gibi başlıklar ve sorular. İlk kurulum uz
 | `Firma adı` | Gerçek firma adı. Tırnak, `\`, `$` kullanmayın. |
 | `İlk yöneticinin kullanıcı adı` | 3-50 harf/rakam, Türkçe harf ve boşluk yok |
 | `İlk yöneticinin adı soyadı` | Adınız |
-| `İşyerinin sabit IP adresi` | **İlk çalıştırmada boş bırakın** (Enter). Adresi ikinci çalıştırmada yazarsınız. |
+| `İşyerlerinin ve deponun sabit IP adresleri` | **İlk çalıştırmada boş bırakın** (Enter). Adresleri ikinci çalıştırmada yazarsınız. |
 | `Hazır bir açık anahtarınız varsa yazın (age1...)` | İlk kurulumda Enter. Yeni anahtar üretilir. |
 | `YEDEĞİN ÖZEL ANAHTARI` gösterilir | `AGE-SECRET-KEY-1...` satırını parola yöneticisine **ve** kağıda yazın. Sonra son 6 karakterini yazın. Bir daha gösterilmez. |
 | SQL Server lisansı | Koşulları okuyun. Kabul ediyorsanız `KABUL EDİYORUM` yazın. |
@@ -121,17 +121,19 @@ sudo ss -Hltnp
 Görmeniz gereken: `ssh` geçen satırda aynı numara; `1433` yalnız `127.0.0.1` ile başlar (veritabanı dışarıya kapalı).
 ### İkinci çalıştırma
 Eksikleri tamamlar; ayarları, anahtarları ve veritabanını ezmez. Lisans sorulmaz.
-Sabit IP'niz varsa **işyerinden** yapın ve IP sorusuna onu yazın. Yoksa Enter.
+Bunu **sabit IP'li yerlerden birinden** (mağaza ya da depo) yapın. IP sorusuna bütün adresleri aralarında boşlukla yazın, örneğin `203.0.113.10 203.0.113.20 203.0.113.30`.
+Sonrasında sunucuya **yalnız bu yerlerden** girilir ve yayın yapılır; evden girilemez. Site ise her yerden açılır.
+Yeni bir yer açılırsa betiği yeniden çalıştırın: izinli adresleri gösterir, `Eklenecek yeni sabit IP adresleri` sorusuna yalnız yenisini yazarsınız.
 ```bash
 sudo bash /root/deploy/server-setup.sh
 ```
 Görmeniz gereken: `Ayar dosyası zaten var, değiştirilmeyecek`, sonunda `KURULUM TAMAM`.
-IP yazdıysanız `SSH artık yalnız ... adresine açık.` görünür.
+IP yazdıysanız `SSH artık yalnız şu adreslere açık: ...` görünür. Listede bütün yerleriniz olmalı.
 `bağlantınız ... adresinden gelmiyor` uyarısı çıkarsa **Enter** ile atlayın ve IP'yi kontrol edin.
 ```bash
 sudo ufw show added
 ```
-Görmeniz gereken (ufw: güvenlik duvarı): 80 ve 443 kuralları; IP yazdıysanız `ufw allow from IP to any port 22 proto tcp ...` ve herkese açık 22 kuralı yok.
+Görmeniz gereken (ufw: güvenlik duvarı): 80 ve 443 kuralları; her sabit adres için bir `ufw allow from IP to any port 22 proto tcp ...` satırı ve herkese açık 22 kuralı yok.
 Kapatmadan önce yeni bir pencereden girmeyi yine deneyin.
 ## 4. İlk yayın ve ilk giriş
 Yayın: uygulamanın derlenip sunucuya konması. Git Bash'te, proje klasöründe:
@@ -261,6 +263,11 @@ Görmeniz gereken: `Yedek tamamlandı.`
 Açılış bir kart ve raf için **bir kez** yazılır. Yanlışı Raf Sayımı ile (gerekçe "Açılış stoğundaki hata"), eksiği **Stok Giriş** › Düzeltme girişi ile düzeltin.
 Açık ayırma, sipariş ve yoldaki mal açılıştan sonra belge olarak girilir.
 **Roller**'de: hareket geri alma yetkisi kimde olacak; depodan mal isteyecek satışçıya depoda **Görüntüle**.
+### Personelin yalnız işyerinden girmesi (isteğe bağlı)
+1. **Lokasyonlar** ekranında her mağaza ve deponun **İzinli IP aralıkları** kutusuna kendi sabit IP adresini yazın.
+2. **Kullanıcılar** ekranında yalnız işyerinden girecek kişiyi düzenleyip "Yalnızca işyeri ağından giriş yapabilir" kutusunu işaretleyin.
+3. O kişi bütün işyerlerinden girebilir; mobil internetten giremez. Telefonu işyerinin Wi-Fi'ına bağlı olmalı.
+4. **Kendinizi ve ikinci yöneticiyi işaretlemeyin.** Yanlış bir adres sizi dışarıda bırakabilir (çözümü 10. bölümde).
 ### Cihazlar ve iPhone
 - Yeni cihazda kullanıcı girer, `Cihaz onay bekliyor` görür. Siz **Cihazlar** › **Onayla**: ad, tür (Telefon/Bilgisayar), kimler kullanacak.
 - Sonra o cihazda **Onaylandı, tekrar dene**.
@@ -402,7 +409,8 @@ Görmeniz gereken: `GERİ YÜKLENDİ. Bu sunucuda henüz yayın yok`.
 
 5. Yayınlayın (`deploy/publish.sh`). Eski ayar dosyaları kendiliğinden geri gelmez; yedeğin içinde durur.
 ## 13. SSH bana kapandı
-En sık neden: işyerinin IP adresi değişti. Sağlayıcının **konsolundan** kullanıcı adı ve parolayla girin.
+Önce öteki yerlerden birinden deneyin: bir mağazanın adresi değiştiyse depodan girebilirsiniz.
+En sık neden: IP adresi değişti. Hiçbir yerden girilemiyorsa sağlayıcının **konsolundan** kullanıcı adı ve parolayla girin.
 ```bash
 sudo ufw disable
 ```
