@@ -5,6 +5,7 @@
    batch, condition and place they came from (T2-09, K6). An emptied quantity leaves its goods where they are. *@
 <MudDialog>
     <DialogContent>
+        <ListNotRead Error="@(rows.Any(r => r.Row.TracksCondition) ? conditionsNotRead : null)" />
         @foreach (var row in rows)
         {
             <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
@@ -27,6 +28,7 @@
 
     private List<PutBackEntry> rows = [];
     private IReadOnlyList<StorageConditionInfo> conditions = [];
+    private string? conditionsNotRead;
 
     /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>
     private List<PutBackEntry> sent = [];
@@ -40,7 +42,9 @@
     protected override async Task OnInitializedAsync()
     {
         rows = [.. Transfer.Held.Select(h => new PutBackEntry(h))];
-        conditions = (await Inventory.GetStorageConditionsAsync()).Value ?? [];
+        var read = await Inventory.GetStorageConditionsAsync();
+        conditions = read.Value ?? [];
+        conditionsNotRead = OperationTexts.ConditionsNotRead(read);
     }
 
     private string? LineError(PutBackEntry row, string field) => Failure is null ? null : OperationTexts.LineError(Failure, sent.IndexOf(row), field);

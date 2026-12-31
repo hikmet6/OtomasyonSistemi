@@ -145,6 +145,15 @@ public static partial class OperationTexts
     /// <summary>The first message of a line field (<c>lines[0].toBinId</c>).</summary>
     public static string? LineError(ApiResult? result, int line, string field) => FieldError(result, $"lines[{line}].{field}");
 
+    /// <summary>Why a form has no storage conditions to choose from; null when they were read.</summary>
+    public static string? ConditionsNotRead(ApiResult read) => read.Succeeded ? null : $"Muhafaza durumları okunamadı: {read.ErrorText}";
+
+    /// <summary>Why a form has no reasons to choose from; null when they were read.</summary>
+    public static string? ReasonsNotRead(ApiResult read) => read.Succeeded ? null : $"Gerekçeler okunamadı: {read.ErrorText}";
+
+    /// <summary>The same for goods that have no condition yet: sent without one, the server gives them the default.</summary>
+    public static string? DefaultGiven(string? notRead) => notRead is null ? null : $"{notRead} Mal varsayılan durumla kaydedilir.";
+
     /// <summary>The messages of a failure for one line.</summary>
     public static IReadOnlyList<string> LineErrors(ApiResult? result, int line) => result?.ErrorsOf($"lines[{line}]") ?? [];
 

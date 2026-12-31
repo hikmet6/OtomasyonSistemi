@@ -128,6 +128,8 @@ else
             </MudPaper>
         }
 
+        <ListNotRead Error="@(tab == ExitTab.Waste ? session.ReasonsNotRead(StockReasonScope.Waste) : null)" />
+        <ListNotRead Error="@session.ConditionsNotRead" />
         <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="@ShortLine?.BaseQuantity" Unit="@ShortLine?.BaseUnitName" LineFields="lineFields" NumberLines="true" OnOverride="() => SaveAsync(true)" />
 
         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">

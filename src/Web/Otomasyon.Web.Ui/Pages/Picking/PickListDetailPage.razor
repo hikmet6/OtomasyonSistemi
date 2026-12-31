@@ -88,6 +88,7 @@
         <MudAlert Severity="Severity.Warning" Class="mb-3">@over</MudAlert>
     }
 
+    <ListNotRead Error="@(MayPick ? conditionsNotRead : null)" />
     @if (MayPick && fromPaper)
     {
         <PickFromPaper List="shown" OnPicked="PickedFromPaperAsync" OnRefused="RefusedAsync" OnCancel="() => fromPaper = false" Lookups="lookups" />
@@ -167,6 +168,7 @@
     private LiveRefresher? live;
     private readonly DocumentAnswers answers = new();
     private StockLookups lookups = StockLookups.Empty;
+    private string? conditionsNotRead;
 
     private bool fromPaper;
     private int paperWrite;
@@ -232,6 +234,7 @@
         }
 
         var conditions = await Inventory.GetStorageConditionsAsync();
+        conditionsNotRead = OperationTexts.ConditionsNotRead(conditions);
         lookups = StockLookups.Empty with { Conditions = (conditions.Value ?? []).ToDictionary(c => c.Id) };
         var (asked, read) = (Id, answers.Ask());
         var result = await Picking.GetAsync(asked);

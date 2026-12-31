@@ -12,11 +12,16 @@
             {
                 <MudSelect T="Guid?" @bind-Value="conditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2"
                            Error="@(OperationTexts.FieldError(failure, "conditionId") is not null)" ErrorText="@OperationTexts.FieldError(failure, "conditionId")">
+                    @if (ConditionsNotRead is not null)
+                    {
+                        <MudSelectItem T="Guid?" Value="@((Guid?)Line.ConditionId)">@Line.ConditionName</MudSelectItem>
+                    }
                     @foreach (var condition in CountFlow.Conditions(Conditions))
                     {
                         <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>
                     }
                 </MudSelect>
+                <ListNotRead Error="@ConditionsNotRead" />
             }
             <QuantityField Form="form" @bind-Quantity="quantity" @bind-UnitId="unitId" Label="Sayılan miktar" Large="true"
                            Error="@OperationTexts.FieldError(failure, "quantity")" />
@@ -41,6 +46,10 @@
 
     [Parameter]
     public IReadOnlyList<StorageConditionInfo> Conditions { get; set; } = [];
+
+    /// <summary>Why <see cref="Conditions"/> is empty, when it could not be read.</summary>
+    [Parameter]
+    public string? ConditionsNotRead { get; set; }
 
     private ProductStockForm? form;
     private decimal? quantity;

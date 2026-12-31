@@ -856,6 +856,16 @@ public sealed class PickingFormTests
         Assert.Single(shop.Marks);
     }
 
+    /// <summary>Without their names every row of the shelf would be "Belirtilmemiş".</summary>
+    [Fact]
+    public async Task Conditions_that_could_not_be_read_are_said_beside_the_form()
+    {
+        await using var shop = new Shop { ConditionsFail = true };
+        await shop.OpenAsync();
+
+        Assert.Equal(2, (await shop.HtmlAsync()).Split("Muhafaza durumları okunamadı: Bağlantı yok.").Length);
+    }
+
     private static Refusal Refused(string text) => new(text);
 
     /// <summary>A cut connection, or a gateway that answered for the server.</summary>
@@ -891,7 +901,7 @@ public sealed class PickingFormTests
                 services.AddSingleton(Fake.Of<IPickingClient>(PickingAsync));
                 services.AddSingleton(Fake.Of<IInventoryClient>((name, args) => Task.FromResult<object>(name switch
                 {
-                    nameof(IInventoryClient.GetStorageConditionsAsync) => ApiResult<IReadOnlyList<StorageConditionInfo>>.Success(
+                    nameof(IInventoryClient.GetStorageConditionsAsync) => ConditionsFail ? ApiResult<IReadOnlyList<StorageConditionInfo>>.Failed(["Bağlantı yok."]) : ApiResult<IReadOnlyList<StorageConditionInfo>>.Success(
                         [new(Boxed, "Kutulu", 1, true, false, true), new(Open, "Açık", 2, false, false, true)]),
                     nameof(IInventoryClient.ResolveBinAsync) => ApiResult<BinInfo>.Success(
                         (((string)args[0]!).EndsWith("AC05", StringComparison.Ordinal) ? Other : Listed) with { RowVersion = [1, 2, 3, 4, 5, 6, 7, 8] }),
@@ -918,6 +928,8 @@ public sealed class PickingFormTests
         }
 
         public ComponentRenderer Screen { get; }
+
+        public bool ConditionsFail { get; init; }
 
         public PickListLineInfo Line { get; set; }
 

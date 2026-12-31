@@ -48,6 +48,7 @@ else if (!loading && cards.Count == 0)
     <MudAlert Severity="Severity.Success" Variant="Variant.Text">@PutBackScreen.Nothing</MudAlert>
 }
 
+<ListNotRead Error="@(cards.Any(c => c.Goods.Row.TracksCondition) ? conditionsNotRead : null)" />
 @foreach (var group in cards.GroupBy(c => c.Document.Id))
 {
     var document = group.First().Document;
@@ -89,6 +90,7 @@ else if (!loading && cards.Count == 0)
     private bool refused;
     private List<BinBranchSummary> branches = [];
     private IReadOnlyList<StorageConditionInfo> conditions = [];
+    private string? conditionsNotRead;
     private Guid? branchId;
     private List<Card> cards = [];
     private Card? sending;
@@ -152,7 +154,9 @@ else if (!loading && cards.Count == 0)
             s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(() => ReadAsync(live: true)));
         var (places, states) = (Inventory.GetBinBranchesAsync(), Inventory.GetStorageConditionsAsync());
         branches = [.. (await places).Value?.Where(b => b.CanOperate) ?? []];
-        conditions = (await states).Value ?? [];
+        var read = await states;
+        conditions = read.Value ?? [];
+        conditionsNotRead = OperationTexts.ConditionsNotRead(read);
         branchId = branches.Any(b => b.BranchId == Lokasyon) ? Lokasyon : await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await ReadAsync();
     }

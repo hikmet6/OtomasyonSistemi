@@ -24,6 +24,7 @@ else
 {
     <MudStack Spacing="2" Class="op-quick">
         <OperationLocationSelect Session="session" OnChanged="LocationChanged" Disabled="busy" />
+        <ListNotRead Error="@session.ConditionsNotRead" />
 
         <MudText Typo="Typo.h6">1) Raf</MudText>
         <div class="scan-field">
@@ -131,6 +132,7 @@ else
                                 <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
                             }
                         </MudSelect>
+                        <ListNotRead Error="@session.ReasonsNotRead(StockReasonScope.Waste)" />
                         @if (NoteAsked)
                         {
                             <MudTextField T="string" @bind-Value="note" Label="Açıklama (bu gerekçede zorunlu)" MaxLength="500" Variant="Variant.Outlined"

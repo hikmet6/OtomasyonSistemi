@@ -16,6 +16,7 @@
                 }
             </MudAlert>
         }
+        <ListNotRead Error="@(rows.Any(r => r.Row.TracksCondition) ? conditionsNotRead : null)" />
         @foreach (var row in rows)
         {
             <MudPaper @key="row" Outlined="true" Class="pa-2 mb-2">
@@ -51,6 +52,7 @@
     private List<PutBackEntry> rows = [];
     private bool split;
     private IReadOnlyList<StorageConditionInfo> conditions = [];
+    private string? conditionsNotRead;
     private string? note;
     private ApiResult? failure;
     private bool busy;
@@ -58,7 +60,9 @@
     protected override async Task OnInitializedAsync()
     {
         (rows, split) = (PutBackScreen.RowsOf(Order), PutBackScreen.IsSplit(Order));
-        conditions = (await Inventory.GetStorageConditionsAsync()).Value ?? [];
+        var read = await Inventory.GetStorageConditionsAsync();
+        conditions = read.Value ?? [];
+        conditionsNotRead = OperationTexts.ConditionsNotRead(read);
     }
 
     /// <summary>The rows the last send carried, in the order the API counts its line errors.</summary>

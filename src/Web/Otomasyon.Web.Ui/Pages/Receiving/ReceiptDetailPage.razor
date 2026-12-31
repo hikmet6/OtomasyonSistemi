@@ -236,6 +236,7 @@
 
     private ReceiptDetail? detail;
     private IReadOnlyList<StorageConditionInfo> conditions = [];
+    private string? conditionsNotRead;
 
     /// <summary>Where the user may operate: a putaway list can be opened only there. Nowhere until it is read; everywhere when it could not be.</summary>
     private OperableBranches operable = new([]);
@@ -270,6 +271,7 @@
     {
         var list = await Inventory.GetStorageConditionsAsync();
         conditions = list.Succeeded ? list.Value! : [];
+        conditionsNotRead = OperationTexts.ConditionsNotRead(list);
         var branches = await Inventory.GetBinBranchesAsync();
         operable = OperableBranches.Of(branches);
         operableError = branches.Succeeded ? null : branches.ErrorText;
@@ -390,7 +392,7 @@
     {
         var (asked, write) = (Id, answers.Ask());
         var dialog = await Dialogs.ShowAsync<ReceiptLineDialog>(line is null ? "Satır ekle" : $"{line.LineNo}. satır",
-            new DialogParameters { ["Receipt"] = detail, ["Line"] = line, ["Conditions"] = conditions },
+            new DialogParameters { ["Receipt"] = detail, ["Line"] = line, ["Conditions"] = conditions, ["ConditionsNotRead"] = conditionsNotRead },
             new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true });
         if (await dialog.Result is { Canceled: false, Data: ReceiptDetail saved } && asked == Id)
         {

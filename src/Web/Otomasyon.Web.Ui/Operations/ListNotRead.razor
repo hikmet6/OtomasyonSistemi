@@ -1,0 +1,11 @@
+@* A list a form chooses from (conditions, reasons) that could not be read: without a word its box would only be empty. *@
+@if (Error is not null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@Error</MudAlert>
+}
+
+@code {
+    /// <summary>What could not be read and why; null when it was read or this form does not need it.</summary>
+    [Parameter, EditorRequired]
+    public string? Error { get; set; }
+}

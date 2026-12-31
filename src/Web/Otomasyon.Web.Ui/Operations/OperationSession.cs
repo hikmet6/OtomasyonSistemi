@@ -13,6 +13,7 @@ namespace Otomasyon.Web.Ui.Operations;
 public sealed class OperationSession(IInventoryClient inventory, IStockOperationsClient operations, LocationPreference location)
 {
     private readonly Dictionary<StockReasonScope, IReadOnlyList<StockReasonInfo>> reasons = [];
+    private readonly Dictionary<StockReasonScope, string?> reasonsNotRead = [];
 
     /// <summary>Every location whose bins the user may see; the ones they may operate at are <see cref="Branches"/>.</summary>
     public IReadOnlyList<BinBranchSummary> Visible { get; private set; } = [];
@@ -22,6 +23,9 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
     public BinBranchSummary? Branch { get; private set; }
 
     public IReadOnlyList<StorageConditionInfo> Conditions { get; private set; } = [];
+
+    /// <summary>Why <see cref="Conditions"/> is empty, when it could not be read.</summary>
+    public string? ConditionsNotRead { get; private set; }
 
     public StockLookups Lookups { get; private set; } = StockLookups.Empty;
 
@@ -57,6 +61,7 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
         Branches = [.. Visible.Where(b => b.CanOperate)];
         Error = branchList.Succeeded ? null : branchList.ErrorText;
         Conditions = conditions.Succeeded ? conditions.Value! : [];
+        ConditionsNotRead = OperationTexts.ConditionsNotRead(conditions);
         Lookups = new StockLookups(
             Visible.ToDictionary(b => b.BranchId, b => new StockBranchSummary(b.BranchId, b.Code, b.Name)),
             Conditions.ToDictionary(c => c.Id),
@@ -82,8 +87,12 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
         }
 
         var result = await operations.GetReasonsAsync(scope);
+        reasonsNotRead[scope] = OperationTexts.ReasonsNotRead(result);
         return reasons[scope] = result.Succeeded ? result.Value! : [];
     }
+
+    /// <summary>Why the reasons of a scope are empty, when they were asked for and could not be read.</summary>
+    public string? ReasonsNotRead(StockReasonScope scope) => reasonsNotRead.GetValueOrDefault(scope);
 
     /// <summary>The bins again, after something may have changed them (a Hasarlı list, a shelf made passive).</summary>
     public Task RefreshBinsAsync() => SetBranchAsync(Branch?.BranchId);

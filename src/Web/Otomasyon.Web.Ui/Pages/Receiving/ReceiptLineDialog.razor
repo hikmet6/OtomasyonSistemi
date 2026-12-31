@@ -54,11 +54,16 @@
                 <MudItem xs="12" sm="6">
                     <MudSelect T="Guid?" @bind-Value="conditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense"
                                Error="@(Field("conditionId") is not null)" ErrorText="@Field("conditionId")">
+                        @if (ConditionsNotRead is not null && Line is { ConditionId: not null })
+                        {
+                            <MudSelectItem T="Guid?" Value="Line.ConditionId">@Line.ConditionName</MudSelectItem>
+                        }
                         @foreach (var condition in Conditions.Where(c => c.IsActive || c.Id == conditionId))
                         {
                             <MudSelectItem T="Guid?" Value="@((Guid?)condition.Id)">@condition.Name</MudSelectItem>
                         }
                     </MudSelect>
+                    <ListNotRead Error="@(conditionId is null ? OperationTexts.DefaultGiven(ConditionsNotRead) : ConditionsNotRead)" />
                 </MudItem>
             }
             @if (form is { AllowsLotNumber: true })
@@ -122,6 +127,10 @@
 
     [Parameter]
     public IReadOnlyList<StorageConditionInfo> Conditions { get; set; } = [];
+
+    /// <summary>Why <see cref="Conditions"/> is empty, when it could not be read.</summary>
+    [Parameter]
+    public string? ConditionsNotRead { get; set; }
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;

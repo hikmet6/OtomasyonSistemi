@@ -148,6 +148,8 @@ else
             </MudPaper>
         }
 
+        <ListNotRead Error="@(kind == StockOperationKind.Adjustment ? session.ReasonsNotRead(StockReasonScope.Adjustment) : null)" />
+        <ListNotRead Error="@(lines.Any(l => l.Product is { TracksStorageCondition: true }) ? OperationTexts.DefaultGiven(session.ConditionsNotRead) : null)" />
         <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" LineFields="lineFields" NoBox="NoBox" NumberLines="true" />
 
         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">

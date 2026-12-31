@@ -105,6 +105,7 @@ else
         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@CountTexts.SystemAtFinish</MudText>
     }
 
+    <ListNotRead Error="@reasonsNotRead" />
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="6">
             <MudSelect T="Guid?" @bind-Value="reasonId" Label="Gerekçe" Variant="Variant.Outlined" Margin="Margin.Dense"
@@ -173,6 +174,7 @@ else if (review is not null)
     private readonly IdempotencyKeyHolder keys = new();
     private CountReview? review;
     private IReadOnlyList<StockReasonInfo> reasons = [];
+    private string? reasonsNotRead;
     private Guid? reasonId;
     private string? note;
     private ApiResult? failure;
@@ -188,7 +190,9 @@ else if (review is not null)
     {
         var reasonCall = Operations.GetReasonsAsync(StockReasonScope.CountDifference);
         await LoadAsync();
-        reasons = (await reasonCall).Value ?? [];
+        var read = await reasonCall;
+        reasons = read.Value ?? [];
+        reasonsNotRead = OperationTexts.ReasonsNotRead(read);
         reasonId = (reasons.FirstOrDefault(r => r.Name == "Sayım farkı") ?? reasons.FirstOrDefault())?.Id;
     }
 

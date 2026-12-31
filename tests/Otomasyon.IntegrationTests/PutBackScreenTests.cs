@@ -419,6 +419,50 @@ public sealed class PutBackScreenTests
         Assert.DoesNotContain("Boş bırakılırsa", window, StringComparison.Ordinal);
     }
 
+    /// <summary>Unread conditions: the page and both windows say so, once, and the goods keep the condition they have.</summary>
+    [Theory]
+    [InlineData("page")]
+    [InlineData("order")]
+    [InlineData("transfer")]
+    public async Task Conditions_that_could_not_be_read_are_said_and_the_goods_keep_theirs(string where)
+    {
+        const string unread = "Muhafaza durumları okunamadı: Bağlantı yok.";
+        PutBackRow[] rows = [Row(3, Shelf), Row(2, OtherShelf)];
+        await using var place = new Place(OfTransfer(rows)) { ConditionsFail = true, Answer = ApiResult.Failed(["Olmadı."]) };
+        place.Detail = Detail(cancelled: true, Line(5, held: 5, putBack: 5)) with { Held = rows };
+        place.Shipment = Shipped(cancelled: true) with { Held = rows };
+        await (where switch { "page" => place.OpenAsync(), "order" => place.OpenOrderAsync(), _ => place.OpenTransferAsync() });
+        if (where != "page")
+        {
+            await place.WindowAsync("Rafa geri al");
+        }
+
+        var html = where == "page" ? await place.HtmlAsync() : await place.WindowHtmlAsync();
+        Assert.Equal(2, html.Split(unread).Length);
+
+        await place.ChooseAsync(Shelf, 0);
+        if (where != "page")
+        {
+            await place.ChooseAsync(OtherShelf, 1);
+        }
+
+        await place.Screen.ClickAsync(where == "page" ? Put : "Rafa geri al", first: where == "page");
+        Assert.All(Assert.Single(place.Sent).Body switch
+        {
+            ReturnOrderRequest order => order.Lines!.Select(l => (l.FromConditionId, l.ToConditionId)),
+            var other => Assert.IsType<ReturnTransferRequest>(other).Lines!.Select(l => (l.FromConditionId, l.ToConditionId)),
+        }, line => Assert.Equal((Boxed, null), line));
+    }
+
+    [Fact]
+    public async Task Goods_whose_cards_track_no_condition_do_not_speak_of_conditions()
+    {
+        await using var place = new Place(OfTransfer(Row(3, Shelf, tracks: false))) { ConditionsFail = true };
+        await place.OpenAsync();
+
+        Assert.DoesNotContain("Muhafaza durumları", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(LiveTopic.Reservations)]
     [InlineData(LiveTopic.Transfers)]
@@ -1004,7 +1048,8 @@ public sealed class PutBackScreenTests
                 {
                     nameof(IInventoryClient.GetBinBranchesAsync) => ApiResult<IReadOnlyList<BinBranchSummary>>.Success(
                         [new(Depot, "DEPO", "Depo", true, 1, 1), new(Shop, "MGZ", "Mağaza", false, 1, 1)]),
-                    nameof(IInventoryClient.GetStorageConditionsAsync) => ApiResult<IReadOnlyList<StorageConditionInfo>>.Success(Conditions),
+                    nameof(IInventoryClient.GetStorageConditionsAsync) => ConditionsFail
+                        ? ApiResult<IReadOnlyList<StorageConditionInfo>>.Failed(["Bağlantı yok."]) : ApiResult<IReadOnlyList<StorageConditionInfo>>.Success(Conditions),
                     nameof(IInventoryClient.ResolveBinAsync) => Resolve((string)args[0]!),
                     _ => throw new NotSupportedException(name),
                 })));
@@ -1038,6 +1083,8 @@ public sealed class PutBackScreenTests
         public Task ReadGate { get; set; } = Task.CompletedTask;
 
         public IReadOnlyList<StorageConditionInfo> Conditions { get; init; } = [new(Boxed, "Kutulu", 1, true, false, true), new(Open, "Açık", 2, false, false, true)];
+
+        public bool ConditionsFail { get; init; }
 
         /// <summary>The locations the user chose and the browser keeps.</summary>
         public List<Guid?> Remembered { get; } = [];

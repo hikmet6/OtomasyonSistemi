@@ -102,6 +102,7 @@
                                    OnEnter="AddAsync" />
                 </MudItem>
             </MudGrid>
+            <ListNotRead Error="@(product is { TracksStorageCondition: true } ? OperationTexts.DefaultGiven(conditionsNotRead) : null)" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-save mt-2" StartIcon="@Icons.Material.Filled.Add"
                        Disabled="@(!CountFlow.CanAdd(product, quantity))" OnClick="AddAsync">Ekle</MudButton>
         </MudPaper>
@@ -191,6 +192,7 @@
     private CountDetail? detail;
     private readonly CountSheet sheet = new();
     private IReadOnlyList<StorageConditionInfo> conditions = [];
+    private string? conditionsNotRead;
     private OperableBranches operable = new(null);
     private bool mayPerform;
     private bool mayApprove;
@@ -285,6 +287,7 @@
         await Task.WhenAll(branchCall, conditionCall, summaryCall);
         operable = OperableBranches.Of(branchCall.Result);
         conditions = conditionCall.Result.Value ?? [];
+        conditionsNotRead = OperationTexts.ConditionsNotRead(conditionCall.Result);
         starter.LocksEntry = summaryCall.Result.Value?.LocksEntry ?? true;
     }
 
@@ -516,7 +519,7 @@
 
         var turn = sheet.Begin();
         var dialog = await Dialogs.ShowAsync<ChangeCountLineDialog>("Satırı düzenle",
-            new DialogParameters { ["CountId"] = Id, ["Line"] = line, ["Conditions"] = conditions },
+            new DialogParameters { ["CountId"] = Id, ["Line"] = line, ["Conditions"] = conditions, ["ConditionsNotRead"] = conditionsNotRead },
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         if (await dialog.Result is { Canceled: false, Data: CountDetail changed })
         {

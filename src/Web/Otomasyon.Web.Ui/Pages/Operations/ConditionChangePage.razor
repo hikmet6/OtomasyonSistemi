@@ -65,6 +65,7 @@ else
         </MudGrid>
     </MudPaper>
 
+    <ListNotRead Error="@session.ConditionsNotRead" />
     @if (cardError is not null)
     {
         <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@cardError</MudAlert>

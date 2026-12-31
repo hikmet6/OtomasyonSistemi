@@ -22,6 +22,8 @@ else
         </MudItem>
     </MudGrid>
 
+    <ListNotRead Error="@session.ConditionsNotRead" />
+
     @if (done is not null)
     {
         <OperationResultPanel Summary="@summary" AlreadyPosted="done.AlreadyPosted" OnNew="NewMark" SearchText="@searchText" />
@@ -59,6 +61,7 @@ else
             </MudGrid>
             </CascadingValue>
         </MudPaper>
+        <ListNotRead Error="@session.ReasonsNotRead(StockReasonScope.Damage)" />
         <OperationErrorBand Failure="markFailure" ShownElsewhere="shownElsewhere" Requested="mark.BaseQuantity" Unit="@mark.BaseUnitName" LineFields="markFields" />
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="MarkAsync" Disabled="@(busy || session.Branch is null)" Class="op-save mb-4">
             @(busy ? "Kaydediliyor…" : "Hasarlıya al")
@@ -137,7 +140,8 @@ else
                             <BinPicker @bind-Value="action.Line.ToBin" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Hedef raf"
                                        Error="@OperationTexts.LineError(action.Failure, 0, "toBinId")" />
                         </MudItem>
-                        @if (action.Line.Product is { TracksStorageCondition: true })
+                        @* Without the list the goods keep the condition they have, and its box would show only its id. *@
+                        @if (action.Line.Product is { TracksStorageCondition: true } && session.ConditionsNotRead is null)
                         {
                             <MudItem xs="12" sm="4">
                                 <MudSelect T="Guid?" @bind-Value="action.Line.ToConditionId" Label="Muhafaza durumu" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -150,6 +154,7 @@ else
                         }
                     }
                     <MudItem xs="12">
+                        <ListNotRead Error="@(action.Kind == AreaAction.Waste ? session.ReasonsNotRead(StockReasonScope.Waste) : null)" />
                         <OperationErrorBand Failure="action.Failure" ShownElsewhere="shownElsewhere" Requested="action.Line.BaseQuantity" Unit="@action.Line.BaseUnitName" LineFields="actionFields" />
                         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
                             <MudButton Variant="Variant.Filled" Color="@(action.Kind == AreaAction.Waste ? Color.Error : Color.Primary)" Class="op-save"
