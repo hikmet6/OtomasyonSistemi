@@ -37,7 +37,7 @@ public sealed class NameBoxTests
         Assert.Equal(["cari", PartyRoles.Customer, true], asked[^1]);
     }
 
-    /// <summary>A report looks back at parties closed since: it asks for the passive ones too.</summary>
+    /// <summary>A report looks back at parties closed since: it asks for the passive ones too, and for no mere candidates.</summary>
     [Fact]
     public async Task The_party_box_of_a_report_asks_for_passive_parties_too()
     {
@@ -45,7 +45,7 @@ public sealed class NameBoxTests
         await using var screen = Boxes(services => services.AddSingleton(Parties(1, asked)));
         await OpenAsync<PartyPicker, PartyListItem>(screen, new() { ["Role"] = null, ["IncludeInactive"] = true });
 
-        Assert.Equal(["cari", null, false], asked[^1]);
+        Assert.Equal(["cari", PartyRoles.Recorded, false], asked[^1]);
     }
 
     [Theory]

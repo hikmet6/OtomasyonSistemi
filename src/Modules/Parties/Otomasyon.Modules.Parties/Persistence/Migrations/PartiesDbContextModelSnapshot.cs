@@ -56,6 +56,11 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsCandidate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsCustomer")
                         .HasColumnType("bit");
 
@@ -99,6 +104,16 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
                     b.Property<Guid?>("UpdatedBy")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("WasCustomer")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("WasSupplier")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.HasKey("Id");
 
                     b.HasIndex("Title");
@@ -108,7 +123,10 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
                     b.HasIndex("CompanyId", "Code")
                         .IsUnique();
 
-                    b.ToTable("Parties", "parties");
+                    b.ToTable("Parties", "parties", t =>
+                        {
+                            t.HasCheckConstraint("CK_Parties_Candidate", "[IsCandidate] = 0 OR ([IsCustomer] = 0 AND [WasCustomer] = 0)");
+                        });
                 });
 #pragma warning restore 612, 618
         }

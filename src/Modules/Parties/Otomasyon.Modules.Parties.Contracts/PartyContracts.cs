@@ -28,7 +28,9 @@ public sealed record PartySummary(
     bool IsActive,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
-    byte[]? RowVersion = null)
+    byte[]? RowVersion = null,
+    bool IsCandidate = false,
+    bool WasCustomer = false)
 {
     private readonly VersionBytes version = new(RowVersion);
 
@@ -50,13 +52,21 @@ public sealed record PartyListItem(
     bool IsSupplier,
     bool IsActive,
     string? TaxNumber = null,
-    string? Phone = null);
+    string? Phone = null,
+    bool IsCandidate = false);
 
 /// <summary>
 /// Creates or changes a party card. <see cref="TaxNumber"/> is a 10-digit VKN or an 11-digit TCKN, both
 /// checked by their official check digits; a company (Firma) can only have a VKN.
 /// </summary>
-/// <remarks><see cref="RowVersion"/> is the version the editor opened; when the card has changed since, the update is refused with 409.</remarks>
+/// <remarks>
+/// <see cref="RowVersion"/> is the version the editor opened; when the card has changed since, the update is refused with 409.
+/// Without it the save overwrites whatever the card is by then, a customer made meanwhile included.
+/// </remarks>
+/// <param name="IsCandidate">
+/// "Aday müşteri": not a customer yet, so not together with <paramref name="IsCustomer"/>, which ends it. Null leaves the card as it is;
+/// a card that was ever a customer never becomes a candidate.
+/// </param>
 public sealed record SavePartyRequest(
     string Title,
     PartyKind Kind,
@@ -68,7 +78,8 @@ public sealed record SavePartyRequest(
     bool IsCustomer = false,
     bool IsSupplier = false,
     bool IsActive = true,
-    byte[]? RowVersion = null);
+    byte[]? RowVersion = null,
+    bool? IsCandidate = null);
 
 /// <summary>Permission keys owned by the Parties module.</summary>
 public static class PartiesPermissions
@@ -94,9 +105,9 @@ public static class PartySearch
 
 /// <summary>
 /// The few facts other modules may know about a party; no tax number, phone or address. <see cref="IsCustomer"/> comes
-/// last with a default (issue 11), so existing constructions keep compiling.
+/// with a default (issue 11), so existing constructions keep compiling; so does <see cref="IsCandidate"/>, "Aday müşteri".
 /// </summary>
-public sealed record PartyReference(Guid Id, string Code, string Name, bool IsSupplier, bool IsActive, bool IsCustomer = false);
+public sealed record PartyReference(Guid Id, string Code, string Name, bool IsSupplier, bool IsActive, bool IsCustomer = false, bool IsCandidate = false);
 
 /// <summary>What other modules ask about parties (ADR 0001); they never read the module's tables.</summary>
 public interface IPartyDirectory
@@ -116,9 +127,45 @@ public interface IPartyDirectory
     Task<PartyReference?> FindRetailAsync(CancellationToken cancellationToken = default);
 }
 
-/// <summary>The role filter of the party search (<c>GET /api/parties?role=customer|supplier</c>).</summary>
+/// <summary>How a candidate (Aday) becomes a customer from another module: by the first order made from a quote.</summary>
+public interface IPartyConversion
+{
+    /// <summary>
+    /// Makes a candidate a customer; nothing else of the card changes. A customer stays as it is, so the call may be repeated. A card
+    /// that is neither (the owner chose "Müşteri değil") is not touched. An edit of the card at the same moment is kept and never throws.
+    /// </summary>
+    Task<PartyConversionResult> MakeCustomerAsync(Guid id, CancellationToken cancellationToken = default);
+}
+
+/// <param name="Party">The card as it is after the call; null only when it is <see cref="PartyConversionOutcome.NotFound"/>.</param>
+public sealed record PartyConversionResult(PartyConversionOutcome Outcome, PartyReference? Party = null);
+
+public enum PartyConversionOutcome
+{
+    /// <summary>The card is a customer: made one now, or one already.</summary>
+    Customer,
+
+    /// <summary>Neither a candidate nor a customer; left as it is.</summary>
+    NotCandidate,
+
+    NotFound,
+}
+
+/// <summary>The role filter of the party search (<c>GET /api/parties?role=</c>).</summary>
 public static class PartyRoles
 {
     public const string Customer = "customer";
     public const string Supplier = "supplier";
+
+    /// <summary>"Aday müşteri" only.</summary>
+    public const string Candidate = "candidate";
+
+    /// <summary>Whom a quote may be written for: a customer or a candidate.</summary>
+    public const string Quotable = "quotable";
+
+    /// <summary>
+    /// Every card but a candidate that was never a supplier: the filter of a report, where such a card has no record. A candidate that
+    /// is or once was a supplier may have receipts, so it is among them.
+    /// </summary>
+    public const string Recorded = "recorded";
 }

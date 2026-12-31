@@ -31,6 +31,30 @@ public sealed class PartyRoleSearchTests(OtomasyonApiFactory factory) : IClassFi
         Assert.Equal(3, all.Count);
     }
 
+    /// <summary>A candidate is found as one and as somebody to quote; not as a customer, nor by a report unless it is or was a supplier.</summary>
+    [Fact]
+    public async Task Each_role_keeps_its_candidates()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var word = "Adaycari" + Guid.NewGuid().ToString("N")[..6];
+        var customer = await CreateAsync(admin, $"{word} A Müşteri", customer: true, supplier: false);
+        var candidate = await CreateAsync(admin, $"{word} B Aday", customer: false, supplier: false, candidate: true);
+        var both = await CreateAsync(admin, $"{word} C Aday Tedarikçi", customer: false, supplier: true, candidate: true);
+        var supplier = await CreateAsync(admin, $"{word} D Tedarikçi", customer: false, supplier: true);
+        var neither = await CreateAsync(admin, $"{word} E Hiçbiri", customer: false, supplier: false);
+        var former = await CreateAsync(admin, $"{word} F Eski Tedarikçi", customer: false, supplier: true);
+        using var saved = await admin.PutAsJsonAsync($"/api/parties/{former.Id}", new SavePartyRequest(former.Title, former.Kind, IsCandidate: true), Ct);
+        Assert.Equal(System.Net.HttpStatusCode.OK, saved.StatusCode);
+
+        Task<IEnumerable<Guid>> FoundAsync(string? role) => SearchAsync(admin, word, role).ContinueWith(t => t.Result.Select(p => p.Id), Ct, default, TaskScheduler.Default);
+        Assert.Equal([customer.Id], await FoundAsync("customer"));
+        Assert.Equal([candidate.Id, both.Id, former.Id], await FoundAsync("candidate"));
+        Assert.Equal([customer.Id, candidate.Id, both.Id, former.Id], await FoundAsync("quotable"));
+        Assert.Equal([both.Id, supplier.Id], await FoundAsync("supplier"));
+        Assert.Equal([customer.Id, both.Id, supplier.Id, neither.Id, former.Id], await FoundAsync("recorded"));
+        Assert.Equal([customer.Id, candidate.Id, both.Id, supplier.Id, neither.Id, former.Id], await FoundAsync(null));
+    }
+
     [Fact]
     public async Task Suppliers_never_fill_the_customer_suggestions()
     {
@@ -74,8 +98,8 @@ public sealed class PartyRoleSearchTests(OtomasyonApiFactory factory) : IClassFi
         (await client.GetFromJsonAsync<List<PartyListItem>>(
             $"/api/parties?q={Uri.EscapeDataString(text)}{(role is null ? string.Empty : "&role=" + role)}", Ct))!;
 
-    private static Task<PartySummary> CreateAsync(HttpClient admin, string title, bool customer, bool supplier) =>
-        admin.PostAsync<PartySummary>("/api/parties", new SavePartyRequest(title, PartyKind.Company, IsCustomer: customer, IsSupplier: supplier));
+    private static Task<PartySummary> CreateAsync(HttpClient admin, string title, bool customer, bool supplier, bool candidate = false) =>
+        admin.PostAsync<PartySummary>("/api/parties", new SavePartyRequest(title, PartyKind.Company, IsCustomer: customer, IsSupplier: supplier, IsCandidate: candidate));
 }
 
 /// <summary><see cref="IPartyDirectory.FindManyAsync"/> (issue 11): the parties of a list in one query, with the customer flag.</summary>

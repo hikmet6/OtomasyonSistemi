@@ -395,7 +395,7 @@ else
 
         if (partyId is { } id && mayPickParty && await Parties.GetAsync(id) is { Succeeded: true, Value: { } card2 } && current() && partyId == id)
         {
-            party = new PartyListItem(card2.Id, card2.Code, card2.Title, card2.Kind, card2.IsCustomer, card2.IsSupplier, card2.IsActive);
+            party = new PartyListItem(card2.Id, card2.Code, card2.Title, card2.Kind, card2.IsCustomer, card2.IsSupplier, card2.IsActive, IsCandidate: card2.IsCandidate);
         }
     }
 

@@ -19,7 +19,7 @@ internal sealed class PartyWriter(PartiesDbContext db, ICompanyDirectory company
     public async Task<(Party? Party, PartyProblem? Problem)> CreateAsync(SavePartyRequest request, bool save, CancellationToken cancellationToken, Guid? id = null)
     {
         var party = new Party { Id = id ?? Guid.CreateVersion7() };
-        if (Apply(request, party) is { } problem)
+        if (Update(request, party) is { } problem)
         {
             return (null, problem);
         }
@@ -36,17 +36,17 @@ internal sealed class PartyWriter(PartiesDbContext db, ICompanyDirectory company
     }
 
     /// <summary>Copies a checked request onto a tracked card; saving is the caller's.</summary>
-    public static PartyProblem? Update(SavePartyRequest request, Party party) => Apply(request, party);
+    public static PartyProblem? Update(SavePartyRequest request, Party party) => Apply(request, party, write: true);
 
-    /// <summary>Why the request cannot be a card, or null when it can.</summary>
-    public static PartyProblem? Check(SavePartyRequest request) => Apply(request, null);
+    /// <summary>Why the request cannot be a new card, or this card, or null when it can; nothing is written.</summary>
+    public static PartyProblem? Check(SavePartyRequest request, Party? party) => Apply(request, party, write: false);
 
     /// <summary>The request as the card holds it now, to merge an import row's filled cells into.</summary>
     public static SavePartyRequest RequestOf(Party p) =>
-        new(p.Title, p.Kind, p.TaxNumber, p.TaxOffice, p.Phone, p.Email, p.Address, p.IsCustomer, p.IsSupplier, p.IsActive);
+        new(p.Title, p.Kind, p.TaxNumber, p.TaxOffice, p.Phone, p.Email, p.Address, p.IsCustomer, p.IsSupplier, p.IsActive, IsCandidate: p.IsCandidate);
 
-    /// <summary>Checks the request and, when it is fine and a card is given, copies it onto the card.</summary>
-    private static PartyProblem? Apply(SavePartyRequest request, Party? party)
+    /// <summary>Checks the request against the card it is for and, when it is fine and <paramref name="write"/> is set, copies it onto the card.</summary>
+    private static PartyProblem? Apply(SavePartyRequest request, Party? party, bool write)
     {
         var title = request.Title?.Trim() ?? string.Empty;
         if (title.Length == 0 || title.Length > PartyRules.TitleLength)
@@ -94,7 +94,12 @@ internal sealed class PartyWriter(PartiesDbContext db, ICompanyDirectory company
             return new("address", $"Adres en fazla {PartyRules.AddressLength} karakter olabilir.");
         }
 
-        if (party is null)
+        if (request.IsCandidate == true && CandidateProblem(request, party) is { } candidateProblem)
+        {
+            return new("isCandidate", candidateProblem);
+        }
+
+        if (party is null || !write)
         {
             return null;
         }
@@ -107,10 +112,18 @@ internal sealed class PartyWriter(PartiesDbContext db, ICompanyDirectory company
         party.Email = email;
         party.Address = address;
         party.IsCustomer = request.IsCustomer;
+        party.IsCandidate = !request.IsCustomer && (request.IsCandidate ?? party.IsCandidate);
         party.IsSupplier = request.IsSupplier;
         party.IsActive = request.IsActive;
         return null;
     }
+
+    /// <summary>Why the card cannot be a candidate (Aday): "Perakende" never is one, nor a card that is or ever was a customer.</summary>
+    private static string? CandidateProblem(SavePartyRequest request, Party? party) =>
+        party is not null && party.Id == RetailParty.IdFor(party.CompanyId) ? $"{RetailParty.Title} carisi aday müşteri yapılamaz."
+        : party is { WasCustomer: true } ? "Müşteri olmuş bir cari yeniden aday müşteri yapılamaz."
+        : request.IsCustomer ? "Bir cari aynı anda hem müşteri hem aday müşteri olamaz."
+        : null;
 
     /// <summary>
     /// A company (Firma) has a 10-digit VKN. An individual (Şahıs) has an 11-digit TCKN, or a 10-digit VKN

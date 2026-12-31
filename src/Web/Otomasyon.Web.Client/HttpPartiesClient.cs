@@ -9,8 +9,10 @@ internal sealed class HttpPartiesClient(HttpClient http) : IPartiesClient
 {
     private readonly ApiHttp api = new(http);
 
-    public Task<ApiResult<IReadOnlyList<PartyListItem>>> ListAsync(string? query) =>
-        api.GetListAsync<PartyListItem>("api/parties?list=true" + (query is null ? string.Empty : $"&q={Uri.EscapeDataString(query)}"));
+    public Task<ApiResult<IReadOnlyList<PartyListItem>>> ListAsync(string? query, string? role = null) =>
+        api.GetListAsync<PartyListItem>("api/parties?list=true"
+            + (query is null ? string.Empty : $"&q={Uri.EscapeDataString(query)}")
+            + (role is null ? string.Empty : $"&role={Uri.EscapeDataString(role)}"));
 
     public Task<ApiResult<IReadOnlyList<PartyListItem>>> SearchAsync(string? query, string? role = null, bool activeOnly = false)
     {
@@ -42,4 +44,7 @@ internal sealed class HttpPartiesClient(HttpClient http) : IPartiesClient
 
     public Task<ApiResult<PartySummary>> UpdateAsync(Guid id, SavePartyRequest request) =>
         api.SendAsync<PartySummary>(HttpMethod.Put, $"api/parties/{id}", request);
+
+    public Task<ApiResult<PartySummary>> MakeCustomerAsync(Guid id) =>
+        api.SendAsync<PartySummary>(HttpMethod.Post, $"api/parties/{id}/make-customer", new { });
 }

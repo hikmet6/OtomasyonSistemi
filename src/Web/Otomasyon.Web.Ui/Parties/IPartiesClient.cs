@@ -1,3 +1,4 @@
+using MudBlazor;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Identity;
 
@@ -11,14 +12,14 @@ public interface IPartiesClient
 {
     /// <summary>
     /// The Cariler list: the cards by code, or those a search of at least 3 characters finds, at most <see cref="PartyLists.Parties"/>.
-    /// Tax number and phone are filled as in <see cref="SearchAsync"/>.
+    /// Tax number and phone are filled as in <see cref="SearchAsync"/>; <paramref name="role"/> is one of <see cref="PartyRoles"/>.
     /// </summary>
-    Task<ApiResult<IReadOnlyList<PartyListItem>>> ListAsync(string? query);
+    Task<ApiResult<IReadOnlyList<PartyListItem>>> ListAsync(string? query, string? role = null);
 
     /// <summary>
     /// The cards by code when <paramref name="query"/> is null, otherwise the suggestions for it (at least 3 characters).
     /// Tax number and phone are filled only for holders of the details or manage permission.
-    /// <paramref name="role"/> (<see cref="PartyRoles"/>) keeps customers or suppliers only (issue 11);
+    /// <paramref name="role"/> (<see cref="PartyRoles"/>) keeps the cards of that role only (issue 11);
     /// <paramref name="activeOnly"/> leaves out passive cards, before the suggestions are counted.
     /// </summary>
     Task<ApiResult<IReadOnlyList<PartyListItem>>> SearchAsync(string? query, string? role = null, bool activeOnly = false);
@@ -32,6 +33,21 @@ public interface IPartiesClient
     Task<ApiResult<PartySummary>> CreateAsync(SavePartyRequest request);
 
     Task<ApiResult<PartySummary>> UpdateAsync(Guid id, SavePartyRequest request);
+
+    /// <summary>"Müşteriye çevir": the candidate becomes a customer, whatever else was changed on the card meanwhile; refused when it is no candidate any more.</summary>
+    Task<ApiResult<PartySummary>> MakeCustomerAsync(Guid id);
+}
+
+/// <summary>"Müşteriye çevir" (CRM-02), as the Cariler list and the company card word it.</summary>
+public static class CandidateTexts
+{
+    public const string Candidate = "Aday";
+    public const string MakeCustomer = "Müşteriye çevir";
+    public const string Made = "Cari artık müşteri.";
+    public const string WasCustomer = "Müşteri olmuş bir cari yeniden aday yapılamaz.";
+
+    public static async Task<bool> ConfirmAsync(IDialogService dialogs, string title) =>
+        await dialogs.ShowMessageBoxAsync(MakeCustomer, $"{title} müşteri yapılsın mı? Müşteri yeniden aday yapılamaz.", yesText: MakeCustomer, cancelText: "Vazgeç") == true;
 }
 
 /// <summary>Turkish names for the party kinds.</summary>

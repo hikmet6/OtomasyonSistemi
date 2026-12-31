@@ -25,6 +25,7 @@ public static class PartiesModule
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
 
         services.AddScoped<IPartyDirectory, PartyDirectory>();
+        services.AddScoped<IPartyConversion, PartyConversion>();
         services.AddScoped<PartyWriter>();
         services.AddScoped<RetailParty>();
         services.AddScoped<IImportTemplate, PartyImportTemplate>();

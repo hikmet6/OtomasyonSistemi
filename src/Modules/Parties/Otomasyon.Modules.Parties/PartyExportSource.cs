@@ -52,7 +52,7 @@ internal sealed class PartyExportSource(PartiesDbContext db, SnapshotReads<Parti
         var page = await query.Skip(skip).Take(take).ToListAsync(cancellationToken);
         return [.. page.Select(p => (IReadOnlyList<object?>)
         [
-            p.Code, p.Title, p.Kind == PartyKind.Individual ? "Şahıs" : "Firma", p.IsCustomer, p.IsSupplier,
+            p.Code, p.Title, p.Kind == PartyKind.Individual ? "Şahıs" : "Firma", p.IsCustomer, p.IsCandidate, p.IsSupplier,
             details ? p.TaxNumber : null, details ? p.TaxOffice : null, details ? p.Phone : null, details ? p.Email : null, details ? p.Address : null,
             p.IsActive,
         ])];
