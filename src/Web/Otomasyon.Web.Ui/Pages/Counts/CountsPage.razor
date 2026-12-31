@@ -125,9 +125,9 @@
 </AuthorizeView>
 
 @code {
-    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
     private CountListQuery Query(int skip) => new(State, branchId, null, skip, PageSize);
 
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
     private string? ExportQuery() => Query(0).Filters();
 
     /// <summary>The tab to open at (<c>?sekme=onay</c>, from Bekleyen İşler); "onay" only for whoever may approve.</summary>

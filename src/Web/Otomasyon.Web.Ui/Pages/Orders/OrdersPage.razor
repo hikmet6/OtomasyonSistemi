@@ -143,9 +143,9 @@
 </AuthorizeView>
 
 @code {
-    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
     private OrderListQuery Query(int skip) => new(state, branchId, customer?.Id, code, skip, PageSize, type);
 
+    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
     private string? ExportQuery() => Query(0).Filters();
 
     /// <summary>The state to open at (<c>?durum=suresi-dolan</c>, from Bekleyen İşler); an unknown name is ignored.</summary>

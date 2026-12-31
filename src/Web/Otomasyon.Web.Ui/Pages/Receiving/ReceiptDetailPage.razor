@@ -237,7 +237,7 @@
     private ReceiptDetail? detail;
     private IReadOnlyList<StorageConditionInfo> conditions = [];
 
-    /// <summary>Where the user may operate: a putaway list can be opened only there; null when it could not be read.</summary>
+    /// <summary>Where the user may operate: a putaway list can be opened only there. Nowhere until it is read; everywhere when it could not be.</summary>
     private OperableBranches operable = new([]);
     private string? operableError;
     private string? error;

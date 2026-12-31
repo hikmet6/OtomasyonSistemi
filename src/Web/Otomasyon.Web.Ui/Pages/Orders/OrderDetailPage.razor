@@ -386,8 +386,8 @@
     private string ReturnTitle => IsOrder ? "Rafa geri al" : "İptal et ve rafa geri al";
 
     /// <summary>
-    /// The locations the user may operate at: the action buttons show only there (review 11, N8). Null when the list could
-    /// not be read; the buttons then show and the API still refuses another location.
+    /// The locations the user may operate at: the action buttons show only there (review 11, N8). While the list
+    /// is not read, or could not be, the buttons show and the API still refuses another location.
     /// </summary>
     private OperableBranches operable = new(null);
 
