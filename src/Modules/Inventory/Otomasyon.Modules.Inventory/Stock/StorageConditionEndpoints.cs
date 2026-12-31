@@ -22,7 +22,7 @@ internal static class StorageConditionEndpoints
     }
 
     /// <summary>The conditions in consumption order (priority, then "Belirtilmemiş" last among equals, then name); inactive ones too unless asked otherwise.</summary>
-    internal static async Task<IResult> ListAsync(bool? includeInactive, InventoryDbContext db, CancellationToken cancellationToken)
+    internal static async Task<List<StorageConditionInfo>> ReadAsync(bool? includeInactive, InventoryDbContext db, CancellationToken cancellationToken)
     {
         var query = db.StorageConditions.AsNoTracking();
         if (includeInactive == false)
@@ -31,8 +31,11 @@ internal static class StorageConditionEndpoints
         }
 
         var rows = await query.OrderBy(c => c.Priority).ThenBy(c => c.IsUnspecified).ThenBy(c => c.Name).ToListAsync(cancellationToken);
-        return Results.Ok(rows.Select(StorageConditionWriter.ToInfo).ToList());
+        return rows.Select(StorageConditionWriter.ToInfo).ToList();
     }
+
+    private static async Task<IResult> ListAsync(bool? includeInactive, InventoryDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await ReadAsync(includeInactive, db, cancellationToken));
 
     private static async Task<IResult> CreateAsync(
         SaveStorageConditionRequest request, StorageConditionWriter writer, CancellationToken cancellationToken)

@@ -21,7 +21,8 @@ internal static class StockReasonEndpoints
     }
 
     /// <summary>The reasons of a scope (all scopes when none), by sort order and then name; inactive ones only when asked (the forms never ask).</summary>
-    internal static async Task<IResult> ListAsync(StockReasonScope? scope, bool? includeInactive, InventoryDbContext db, CancellationToken cancellationToken)
+    internal static async Task<List<StockReasonInfo>> ReadAsync(
+        StockReasonScope? scope, bool? includeInactive, InventoryDbContext db, CancellationToken cancellationToken)
     {
         var query = db.StockReasons.AsNoTracking();
         if (scope is { } only)
@@ -35,8 +36,11 @@ internal static class StockReasonEndpoints
         }
 
         var rows = await query.OrderBy(r => r.Scope).ThenBy(r => r.SortOrder).ThenBy(r => r.Name).ToListAsync(cancellationToken);
-        return Results.Ok(rows.Select(StockReasonWriter.ToInfo).ToList());
+        return rows.Select(StockReasonWriter.ToInfo).ToList();
     }
+
+    private static async Task<IResult> ListAsync(StockReasonScope? scope, bool? includeInactive, InventoryDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await ReadAsync(scope, includeInactive, db, cancellationToken));
 
     private static async Task<IResult> CreateAsync(SaveStockReasonRequest request, StockReasonWriter writer, CancellationToken cancellationToken)
     {
