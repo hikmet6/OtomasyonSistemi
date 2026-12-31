@@ -24,10 +24,14 @@ internal static class CategoryEndpoints
     }
 
     /// <summary>Lists the categories by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
-    internal static async Task<IResult> ListAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> ListAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await ReadAsync(q, db, cancellationToken));
+
+    /// <summary>The rows of the category list (the screen and the Excel export).</summary>
+    internal static async Task<List<CategorySummary>> ReadAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken)
     {
         var categories = await DefinitionRules.NameContains(db.Categories.AsNoTracking(), q).Include(c => c.Attributes).OrderBy(c => c.Name).ToListAsync(cancellationToken);
-        return Results.Ok(categories.Select(ToSummary).ToList());
+        return categories.Select(ToSummary).ToList();
     }
 
     private static async Task<IResult> CreateAsync(SaveCategoryRequest request, CategoryWriter writer, CancellationToken cancellationToken) =>

@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Infrastructure.Persistence;
@@ -14,7 +13,7 @@ namespace Otomasyon.Modules.Catalog.Excel;
 
 /// <summary>
 /// "Excel'e aktar" for the catalog lists (issue 13). Each source reads with its list screen's own query (the endpoints'
-/// <c>QueryAsync</c> / <c>*RowsAsync</c>, the same filters as the screen's query string) and writes the columns of the
+/// <c>QueryAsync</c> / <c>*RowsAsync</c> / <c>Read*Async</c>, the same filters as the screen's query string) and writes the columns of the
 /// list's import template, so an exported file imports back as "Aynı". The sources that are read page by page read all their
 /// pages in one SNAPSHOT transaction (ADR 0013): a card written meanwhile moves no row to another page.
 /// </summary>
@@ -22,9 +21,6 @@ internal static class CatalogExport
 {
     /// <summary>No list cap: the export engine stops at 100,000 rows.</summary>
     public const int All = ExcelLimits.MaxRows + 1;
-
-    /// <summary>The value an endpoint handler answered with (the screen's own list), for the sources that call it.</summary>
-    public static T Value<T>(IResult result) => (T)((IValueHttpResult)result).Value!;
 }
 
 internal sealed class ProductExportSource(
@@ -196,7 +192,7 @@ internal sealed class CategoryExportSource(CatalogDbContext db) : ListExportSour
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken)
     {
-        var list = CatalogExport.Value<List<CategorySummary>>(await CategoryEndpoints.ListAsync(context.Text("q"), db, cancellationToken));
+        var list = await CategoryEndpoints.ReadAsync(context.Text("q"), db, cancellationToken);
         var all = (await db.Categories.AsNoTracking().Select(c => new { c.Id, c.Name }).ToListAsync(cancellationToken)).ToDictionary(c => c.Id, c => c.Name);
         return [.. list.Select(c => (IReadOnlyList<object?>)
         [
@@ -223,7 +219,7 @@ internal sealed class BrandExportSource(CatalogDbContext db) : ListExportSource
         Task.FromResult<IReadOnlyList<ExportColumn>>([new ExcelColumn("Ad"), new ExcelColumn("Aktif", ExcelColumnKind.Boolean)]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        [.. CatalogExport.Value<List<BrandSummary>>(await DefinitionEndpoints.ListBrandsAsync(context.Text("q"), db, cancellationToken))
+        [.. (await DefinitionEndpoints.ReadBrandsAsync(context.Text("q"), db, cancellationToken))
             .Select(b => (IReadOnlyList<object?>)[b.Name, b.IsActive])];
 }
 
@@ -241,7 +237,7 @@ internal sealed class UnitExportSource(CatalogDbContext db) : ListExportSource
         Task.FromResult<IReadOnlyList<ExportColumn>>([new ExcelColumn("Ad"), new ExcelColumn("Kısaltma"), new ExcelColumn("Kesirli", ExcelColumnKind.Boolean)]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        [.. CatalogExport.Value<List<UnitSummary>>(await DefinitionEndpoints.ListUnitsAsync(context.Text("q"), db, cancellationToken))
+        [.. (await DefinitionEndpoints.ReadUnitsAsync(context.Text("q"), db, cancellationToken))
             .Select(u => (IReadOnlyList<object?>)[u.Name, u.Symbol, u.AllowsFraction])];
 }
 
