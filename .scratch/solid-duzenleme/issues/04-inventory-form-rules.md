@@ -1,6 +1,6 @@
 # 04 - Inventory form rules
 
-Status: ready-for-agent
+Status: resolved
 
 See `../spec.md` for the rules that must hold. Paths are relative to `src/Modules/Inventory/Otomasyon.Modules.Inventory/`. `IT` = `tests/Otomasyon.IntegrationTests`, `UT` = `tests/Otomasyon.Modules.Inventory.Tests`.
 
@@ -30,3 +30,7 @@ Both findings go into **one** new file, `Operations/FormRules.cs` (`internal sta
 - **Harm:** a forgotten check lets `take=100000` through.
 - **Change:** `CheckPage(int? skip, int? take, int maxTake)` returning `OperationProblem?`, called **at the place where each check stands now**, because order decides which message is shown. **`StockReadEndpoints` stays as it is.** `InventoryExport.ServicePage = 200` must stay within every `MaxTake`.
 - **Tests:** IT `CountReadTests`, `CountRoundTests`, `CountTaskTests`, `MissingReportTests`, `DeliveryNoteTests`, `MinMaxReportTests`, `PutawayReadTests`, `TransferDocumentTests`, plus the new ones above.
+
+## Comments
+
+- 2026-12-31: Done: Operations/FormRules.cs; ids pinned in FormIdTests, paging refusals in ListPagingTests.

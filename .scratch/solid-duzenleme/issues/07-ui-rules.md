@@ -1,6 +1,6 @@
 # 07 - UI rules
 
-Status: ready-for-agent
+Status: resolved
 
 See `../spec.md` for the rules that must hold, the web test constraints included. Paths are relative to `src/Web/Otomasyon.Web.Ui` unless they start with `src/`.
 
@@ -51,3 +51,7 @@ See `../spec.md` for the rules that must hold, the web test constraints included
 - **Harm:** a changed format or area name is made in some places only.
 - **Change:** call `Number`; `kind == BinKind.Shelf ? "Raf" : MovementTexts.AreaName(kind)`, keeping the output for an undefined kind.
 - **Tests:** existing screen tests; add a `KindOf` theory over every kind first.
+
+## Comments
+
+- 2026-12-31: Done: a3534c5 to 3774597, 762a1d9. The Query builders of HttpCatalogClient and HttpEquivalenceClient stay: ExcelQuery would trim their text.

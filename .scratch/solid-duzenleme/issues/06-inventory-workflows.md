@@ -1,6 +1,6 @@
 # 06 - Inventory workflows
 
-Status: ready-for-agent
+Status: resolved
 
 See `../spec.md` for the rules that must hold. Paths are relative to `src/Modules/Inventory/Otomasyon.Modules.Inventory/` unless they start with `src/`. `IT` = `tests/Otomasyon.IntegrationTests`.
 
@@ -48,3 +48,7 @@ See `../spec.md` for the rules that must hold. Paths are relative to `src/Module
 - **Harm:** a new card rule would reach one of them only.
 - **Change:** `Operations/FormLineUnits.cs`, per line: product, unit id, quantity, factors in; base quantity or (field, message) out. Covers only serial, quantity, unit, conversion. **Two-step method**, so the order's shelf-field check keeps its place between "serial" and "quantity". List checks, prices and merging stay.
 - **Tests:** `TransferDocumentTests.What_is_wrong_in_the_form_is_named_and_costs_no_number`, `A_quantity_in_another_unit_is_kept_in_the_base_unit`, `OrderCreateTests`, `StockQuantityRulesTests`.
+
+## Comments
+
+- 2026-12-31: Done: 48a0089 to f4a4198; c9c31d0 gives the reversal its old signal moments back. TransferScreen.Picked in Web.Ui keeps its own formula: it cannot see the internal type.

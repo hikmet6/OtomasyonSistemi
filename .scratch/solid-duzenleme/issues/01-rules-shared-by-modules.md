@@ -1,6 +1,6 @@
 # 01 - Rules shared by modules
 
-Status: ready-for-agent
+Status: resolved
 
 See `../spec.md` for the rules that must hold.
 
@@ -31,3 +31,7 @@ See `../spec.md` for the rules that must hold.
 - **Harm:** the day border decides which movements are in a report, and nothing enforces that the two agree.
 - **Change:** add `StartOf(DateOnly)` and `At(DateOnly, TimeOnly)` to `SK/IstanbulTime.cs`; all three call them (Jobs keeps `.ToUniversalTime()`). New `SK/ReportDays.cs` with first and last day and the two texts. `CheckRange` stays in Inventory.
 - **Tests:** `MovementHistoryDayTests`, `CountDifferenceReportTests`, `ReceiptReportTests`, `JobScheduleCalculatorTests`.
+
+## Comments
+
+- 2026-12-31: Done: 6dfbdd7, a3d1d42, 3f2c780.

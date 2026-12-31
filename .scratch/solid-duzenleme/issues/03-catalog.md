@@ -1,6 +1,6 @@
 # 03 - Catalog
 
-Status: ready-for-agent
+Status: resolved
 
 See `../spec.md` for the rules that must hold. `CAT/` = `src/Modules/Catalog/Otomasyon.Modules.Catalog/`, `INF/` = `src/BuildingBlocks/Otomasyon.Infrastructure/`, `IT/` = `tests/Otomasyon.IntegrationTests/`.
 
@@ -65,3 +65,7 @@ Order: C2, C3 with C9, C7, C6, C5, C10.
 ### A7 (Catalog half)
 
 Added by the controller: `Excel/CatalogExportSources.cs:27` casts an endpoint's `IResult` to read its value (used at `:206, :233, :251`), so a changed answer fails only when someone exports. Each endpoint class gets a `ReadAsync` with today's body, `ListAsync` answers with it, the export calls it, the cast goes. Tests: `ExcelExportTests`.
+
+## Comments
+
+- 2026-12-31: Done: fd83f92 to b701670, and 3b1d161 (the party export had the same null! template). SQL differs in three places with the same answers: the Min/Maks İç kod lookup reads two columns, the base-code export reads its category once per step, an empty member list sends no UPDATE.

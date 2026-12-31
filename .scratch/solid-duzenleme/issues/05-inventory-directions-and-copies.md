@@ -1,6 +1,6 @@
 # 05 - Inventory directions and copies
 
-Status: ready-for-agent
+Status: resolved
 
 See `../spec.md` for the rules that must hold. Paths are relative to `src/Modules/Inventory/Otomasyon.Modules.Inventory/` unless they start with `src/`; `Contracts/` = `src/Modules/Inventory/Otomasyon.Modules.Inventory.Contracts/`. `IT` = `tests/Otomasyon.IntegrationTests`, `UT` = `tests/Otomasyon.Modules.Inventory.Tests`.
 
@@ -69,3 +69,7 @@ See `../spec.md` for the rules that must hold. Paths are relative to `src/Module
 - **Harm:** a new field in `OperationResultLine` misses shelving.
 - **Change:** delete the private `ToResult`, call `StockOperations.ToResult`; leave the key lookup and the `ReplayAsync` mapping.
 - **Tests:** `PutawayShelveTests`.
+
+## Comments
+
+- 2026-12-31: Done, with three guards in OneHomeTests (426fade). In CancelAsync the area is now an SQL parameter instead of a literal; the rule is the same.

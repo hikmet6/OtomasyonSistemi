@@ -1,6 +1,6 @@
 # 08 - UI live lists
 
-Status: ready-for-agent
+Status: resolved
 
 See `../spec.md` for the rules that must hold, the web test constraints included. Paths are relative to `src/Web/Otomasyon.Web.Ui`.
 
@@ -26,3 +26,7 @@ See `../spec.md` for the rules that must hold, the web test constraints included
 - **Decided:** the **nine pages above only, one commit each**. The "old error after Daha fazla" difference is kept by a constructor flag, not unified.
 - **Tests first:** screen tests for `DeliveryNotesPage` and `DiscrepanciesPage` (none today). Pure tests for the new class: overtaken load, signal during load, bar past page one, failed quiet read.
 - **Existing tests:** `LiveListReloadTests`, `CountAreaScreenTests`, `MissingReportTests`, `DistributionListScreenTests`, `DeliveryScreenTests`, `LeftPageTests`, `PutBackScreenTests`, `TransferScreenTests`, `OrderFetchScreenTests`, `ReplenishmentScreenTests`, `UnreadNumberTests`.
+
+## Comments
+
+- 2026-12-31: Done: LivePagedList on all nine pages (OutgoingPage in ddc1ce8, where the page may set Error because "Teslim et" shows its fault on the same line).

@@ -1,6 +1,6 @@
 # 02 - Host, Reporting and guard tests
 
-Status: ready-for-agent
+Status: resolved
 
 See `../spec.md` for the rules that must hold. `~X` = `src/Modules/X/Otomasyon.Modules.X/`.
 
@@ -27,3 +27,7 @@ See `../spec.md` for the rules that must hold. `~X` = `src/Modules/X/Otomasyon.M
 - **Change:** `internal interface IMovementFacts` (BranchId, ToBranchId, DocumentKind, DocumentId, CreatedBy, PartyId, Kind, CreatedAt) on both records and one private `Common<T>(IQueryable<T>, filter, scope) where T : class, IMovementFacts`. Card, bin, the two `OfDocument` and the index seek stay separate. Likewise `ICardStockRow` for the two stock records.
 - **Condition:** compare `ToQueryString()` before and after. Do it only when the SQL is identical; otherwise drop D-3 and say so.
 - **Tests:** `MovementHistoryTests.The_card_bin_document_user_party_and_kind_filters_keep_only_their_movements`, `MovementLineTests`, `MovementHistoryDayTests`, `ReportExportTests`, `StockStatusTests`, `ReportingViewsTests`; `ReportsBenchmark` for speed.
+
+## Comments
+
+- 2026-12-31: Done: 556615c, 241a5a7, 8da2b2a. D-3 taken: ToQueryString was identical for 15,488 filter combinations. ReportsBenchmark was not run.

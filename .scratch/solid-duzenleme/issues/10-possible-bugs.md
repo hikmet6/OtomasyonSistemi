@@ -2,7 +2,7 @@
 
 Status: needs-info
 
-Found by reading the code in the survey at `ae8e5f2`. **None was reproduced.** Each fix changes behaviour, so none belongs to issues 01-09. Reproduce with a failing test before fixing. The "fix" lines are proposals.
+Found by reading the code in the survey at `ae8e5f2`. **None was reproduced, except F-bug-1 at the end.** Each fix changes behaviour, so none belongs to issues 01-09. Reproduce with a failing test before fixing. The "fix" lines are proposals.
 
 `W/` = `src/Web/Otomasyon.Web.Ui/`, `INV/` = `src/Modules/Inventory/Otomasyon.Modules.Inventory/`, `CAT/` = `src/Modules/Catalog/Otomasyon.Modules.Catalog/`, `REP/` = `src/Modules/Reporting/Otomasyon.Modules.Reporting/`, `IDN/` = `src/Modules/Identity/Otomasyon.Modules.Identity/`.
 
@@ -165,3 +165,11 @@ Found by reading the code in the survey at `ae8e5f2`. **None was reproduced.** E
 - **Severity:** low, tiny window.
 - **Fix:** take the same row lock when revoking.
 - **Waiting refactoring:** none.
+
+## F-bug-1: a repeated line in a receipt is refused without a word
+
+Seen in the browser on 2026-12-31 (the only one here that was reproduced); it was so before the refactoring. In "Satır ekle" of a receipt, a second line with the same product, lot and muhafaza is refused (400, "Bu ürün aynı lot ve muhafazayla 1. satırda var."), but the window shows nothing and Kaydet seems dead.
+
+Evidence: `ProductPicker.razor` shows its `Error` only while no product is chosen, and `ReceiptLineDialog.razor` counts `productId` as a field shown there, so the message has no other place. Severity M.
+
+Fix: show the message although a product is chosen. No refactoring waits for it.
