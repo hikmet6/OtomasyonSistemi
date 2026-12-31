@@ -19,14 +19,9 @@ internal sealed partial class DistributionListService
     /// <summary>The lists of the locations the caller may see, a page of them: the open ones first, then the newest.</summary>
     public async Task<(DistributionListPage? Value, OperationProblem? Problem)> ListAsync(Filter filter, CancellationToken cancellationToken)
     {
-        if (filter.Skip < 0)
+        if (FormRules.CheckPage(filter.Skip, filter.Take, MaxTake) is { } wrongPage)
         {
-            return (null, OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz."));
-        }
-
-        if (filter.Take is < 1 or > MaxTake)
-        {
-            return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
+            return (null, wrongPage);
         }
 
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();

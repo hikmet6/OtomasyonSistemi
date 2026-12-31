@@ -4,7 +4,7 @@ using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
-/// <summary>What every form of the module asks for in the same way: its key, and the id made from it.</summary>
+/// <summary>What every form and every list of the module asks for in the same way: the key of a form, the id made from it, the page of a list.</summary>
 internal static class FormRules
 {
     public const string KeyRequiredMessage = "İşlem anahtarı gerekli.";
@@ -24,4 +24,10 @@ internal static class FormRules
     /// </summary>
     public static Guid IdOf(string prefix, Guid companyId, string key) =>
         new(SHA256.HashData(Encoding.UTF8.GetBytes($"{prefix}:{companyId:D}:{key}")).AsSpan(0, 16));
+
+    /// <summary>The paging of a list: no negative skip, 1..<paramref name="maxTake"/> rows.</summary>
+    public static OperationProblem? CheckPage(int? skip, int? take, int maxTake) =>
+        skip < 0 ? OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz.")
+        : take < 1 || take > maxTake ? OperationProblem.Invalid("take", $"Bir sayfada 1 ile {maxTake} arası satır istenebilir.")
+        : null;
 }

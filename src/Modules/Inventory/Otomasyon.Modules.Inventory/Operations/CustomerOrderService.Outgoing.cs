@@ -16,14 +16,9 @@ internal sealed partial class CustomerOrderService
     public async Task<(OutgoingOrderPage? Value, OperationProblem? Problem)> OutgoingAsync(
         Guid? branchId, Guid? partyId, bool includeReserved, string? q, int? skip, int? take, CancellationToken cancellationToken)
     {
-        if (skip < 0)
+        if (FormRules.CheckPage(skip, take, MaxTake) is { } wrongPage)
         {
-            return (null, OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz."));
-        }
-
-        if (take is < 1 or > MaxTake)
-        {
-            return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
+            return (null, wrongPage);
         }
 
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
