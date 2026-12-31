@@ -282,6 +282,35 @@ public sealed class LateAnswerTests
         Assert.DoesNotContain("okunamadı", html, StringComparison.Ordinal);
     }
 
+    /// <summary>Whether the user may work at the location of a shelf is not known before the locations came: the shelf waits for them.</summary>
+    [Theory]
+    [InlineData("B:MGZ:AA01", false)]
+    [InlineData("AA01", false)]
+    [InlineData("B:MGZ:AA01", true)]
+    public async Task A_shelf_scanned_before_the_locations_came_waits_for_them(string scanned, bool fails)
+    {
+        await using var desk = new Desk { LocationsFail = fails };
+        var locations = new TaskCompletionSource();
+        desk.Locations = locations.Task;
+        var root = await desk.BeginAsync<QuickOperationPage>();
+        var scan = ScanAsync(desk, scanned);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Null(desk.ScanError);
+
+        locations.SetResult();
+        await scan;
+        await root.QuiescenceTask;
+
+        if (fails)
+        {
+            Assert.Equal("Lokasyonlar okunamadı: Bağlantı yok.", desk.ScanError);
+            return;
+        }
+
+        Assert.Equal((scanned == "AA01" ? Depot : Shop, "AA01", null), (desk.Location, desk.Scanned, desk.ScanError));
+        Assert.Contains("1 kalem", await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     /// <summary>A shelf whose rows could not be read is not an empty one; one read and empty is.</summary>
     [Theory]
     [InlineData(typeof(StockMovePage), true)]
@@ -417,6 +446,9 @@ public sealed class LateAnswerTests
 
         /// <summary>The text of the shelf box of Hızlı İşlem.</summary>
         public string? Scanned => Screen.Parts<MudTextField<string>>().Single(b => b.Label == ShelfBox).GetState(b => b.Value);
+
+        /// <summary>What stands under that box.</summary>
+        public string? ScanError => Screen.Parts<MudTextField<string>>().Single(b => b.Label == ShelfBox).GetState(b => b.ErrorText);
 
         public Guid? Location => Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").GetState(s => s.Value);
 

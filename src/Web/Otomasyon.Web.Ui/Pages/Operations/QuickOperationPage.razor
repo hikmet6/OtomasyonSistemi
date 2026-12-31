@@ -195,6 +195,9 @@ else
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private OperationSession session = null!;
+
+    /// <summary>The first read of the locations: which shelf the user may work at is not judged before its end.</summary>
+    private Task located = Task.CompletedTask;
     private readonly IdempotencyKeyHolder keys = new();
     private readonly AllocationOverride past = new();
     private List<QuickAction> actions = [];
@@ -267,7 +270,8 @@ else
         var user = (await AuthState).User;
         canPrice = user.HasPermission(InventoryPermissions.PriceView);
         actions = [.. Enum.GetValues<QuickAction>().Where(a => user.HasPermission(PermissionOf(a)))];
-        await session.LoadAsync();
+        located = session.LoadAsync();
+        await located;
         wasteReasons = actions.Contains(QuickAction.Waste) ? await session.ReasonsAsync(StockReasonScope.Waste) : [];
     }
 
@@ -300,12 +304,23 @@ else
 
         var asked = binRead.Start();
         (saved, written) = (null, null);
-        var (label, error) = BinInput.Read(binText, session.Branch?.Code);
-        if (error == BinInput.OtherLocation && BinLabel.TryParse(binText, out var branchCode, out _)
+        var text = binText;
+        if (!located.IsCompleted)
+        {
+            loadingBin = true;
+            await located;
+            if (!binRead.IsLatest(asked))
+            {
+                return;
+            }
+        }
+
+        var (label, error) = BinInput.Read(text, session.Branch?.Code);
+        if (error == BinInput.OtherLocation && BinLabel.TryParse(text, out var branchCode, out _)
             && session.Branches.FirstOrDefault(b => b.Code == branchCode) is { } other)
         {
             await session.ChooseAsync(other.BranchId);
-            (label, error) = BinInput.Read(binText, other.Code);
+            (label, error) = BinInput.Read(text, other.Code);
         }
 
         if (label is null)
