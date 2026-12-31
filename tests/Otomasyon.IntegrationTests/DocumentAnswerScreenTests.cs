@@ -196,6 +196,36 @@ public sealed class DocumentAnswerScreenTests
         Assert.Equal("v1", place.ControlledVersion);
     }
 
+    /// <summary>
+    /// The user went to another transfer and back while the step read its own: the window opens over the transfer of the address,
+    /// not over the one still on the page.
+    /// </summary>
+    [Fact]
+    public async Task The_window_of_a_step_opens_over_the_transfer_it_was_pressed_on()
+    {
+        await using var place = new Place(nameof(TransferDetailPage));
+        await place.OpenAsync("ILK");
+        var late = place.Hold();
+        var step = place.Screen.ClickAsync(TransferTexts.Cancel);
+        await place.UntilAsync(() => place.Reads == 2);
+        place.Release();
+        await place.GoAsync("IKINCI");
+        await place.ShowsAsync("IKINCI-1");
+        var pending = place.Hold();
+        var back = place.GoAsync("ILK");
+        await place.UntilAsync(() => place.Reads == 4);
+
+        late.SetResult();
+        await place.UntilAsync(() => place.WindowTitle is not null);
+        Assert.Equal($"{TransferTexts.Cancel} · ILK-1", place.WindowTitle);
+
+        place.Written(2);
+        await step;
+        pending.SetResult();
+        await back;
+        await place.ShowsAsync("ILK-2", not: "IKINCI");
+    }
+
     /// <summary>A read that fails is no newer state: the answer of the one before it still comes in, and the one after it as well.</summary>
     [Fact]
     public void A_failed_read_takes_no_place()
@@ -270,7 +300,7 @@ public sealed class DocumentAnswerScreenTests
                     services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name == nameof(IInventoryClient.GetBinBranchesAsync)
                         ? ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", true, 2, 2)])
                         : ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]))));
-                    services.AddSingleton(Fake.Of<IDialogService>(async (name, _) =>
+                    services.AddSingleton(Fake.Of<IDialogService>(async (name, args) =>
                     {
                         if (name == nameof(IDialogService.ShowMessageBoxAsync))
                         {
@@ -278,6 +308,7 @@ public sealed class DocumentAnswerScreenTests
                         }
 
                         opened = true;
+                        WindowTitle = args[0] as string;
                         return Fake.Of<IDialogReference>(async (_, _) => DialogResult.Ok(await written.Task));
                     }));
                     services.AddSingleton(Fake.Of<ITransfersClient>((_, args) => ReadAsync<TransferDetail>((Guid)args[0]!)));
@@ -298,6 +329,9 @@ public sealed class DocumentAnswerScreenTests
         public TaskCompletionSource<object>? Question { get; init; }
 
         public string? ControlledVersion { get; private set; }
+
+        /// <summary>The title of the last window opened.</summary>
+        public string? WindowTitle { get; private set; }
 
         private static Guid Depo { get; } = Guid.NewGuid();
 

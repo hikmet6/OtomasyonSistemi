@@ -346,9 +346,11 @@
             Show(read.Value!);
         }
 
-        // A live read that overtook this one brought the newer transfer.
+        // A live read that overtook this one brought the newer transfer. After a way to another transfer and back the page may still
+        // show that other one; then the window takes the one read here.
+        var current = detail?.Header.Id == asked ? detail : read.Value!;
         var write = answers.Ask();
-        var written = await Dialogs.ShowStepAsync<TDialog>(title, detail!, surplus);
+        var written = await Dialogs.ShowStepAsync<TDialog>(title, current, surplus);
         if (Left(asked))
         {
             return;
