@@ -4,6 +4,8 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Otomasyon.SharedKernel\Otomasyon.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Otomasyon.Infrastructure\Otomasyon.Infrastructure.csproj" />
     <ProjectReference Include="..\Otomasyon.Modules.Crm.Contracts\Otomasyon.Modules.Crm.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\Otomasyon.Modules.Organization.Contracts\Otomasyon.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\Catalog\Otomasyon.Modules.Catalog.Contracts\Otomasyon.Modules.Catalog.Contracts.csproj" />
     <ProjectReference Include="..\..\Parties\Otomasyon.Modules.Parties.Contracts\Otomasyon.Modules.Parties.Contracts.csproj" />
     <ProjectReference Include="..\..\Identity\Otomasyon.Modules.Identity.Contracts\Otomasyon.Modules.Identity.Contracts.csproj" />
   </ItemGroup>
