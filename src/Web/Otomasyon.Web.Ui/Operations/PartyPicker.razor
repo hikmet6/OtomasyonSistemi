@@ -1,14 +1,21 @@
 @inject IPartiesClient Parties
 
 @* The party box of the stock forms (issue 11): the customer list or the supplier list opens after three characters;
-   passive cards are not offered. *@
+   passive cards are not offered. More matches than the list draws are said under it. *@
 <MudAutocomplete T="PartyListItem" Value="Value" ValueChanged="ValueChanged" Label="@Label" Clearable="true" Disabled="Disabled"
                  SearchFunc="SearchAsync" ToStringFunc="@(p => p is null ? string.Empty : p.Code.Length == 0 ? p.Title : $"{p.Title} ({p.Code})")"
                  MinCharacters="PartySearch.MinLength" DebounceInterval="250" Strict="false"
-                 HelperText="@Helper" Error="@(Error is not null)" ErrorText="@Error"
-                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                 HelperText="@Helper" Error="@(Error is not null)" ErrorText="@Error" MaxItems="MaxOffered"
+                 Variant="Variant.Outlined" Margin="Margin.Dense">
+    <MoreItemsTemplate>
+        <MudText Typo="Typo.caption" Class="px-4 py-1">İlk @MaxOffered cari gösteriliyor; aramayı daraltın.</MudText>
+    </MoreItemsTemplate>
+</MudAutocomplete>
 
 @code {
+    /// <summary>The most parties a box draws; the API sends more, so the box knows that there are more.</summary>
+    public const int MaxOffered = 10;
+
     [Parameter]
     public PartyListItem? Value { get; set; }
 
@@ -45,7 +52,7 @@
             return [];
         }
 
-        var result = await Parties.SearchAsync(text.Trim(), Role);
-        return result.Succeeded ? result.Value!.Where(p => IncludeInactive || p.IsActive).ToList() : [];
+        var result = await Parties.SearchAsync(text.Trim(), Role, activeOnly: !IncludeInactive);
+        return result.Value ?? [];
     }
 }

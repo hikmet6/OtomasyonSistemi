@@ -36,6 +36,23 @@ public sealed class ListCapTests(OtomasyonApiFactory factory) : IClassFixture<Ot
         await BranchTests.AssertValidationAsync(tooShort, "q");
     }
 
+    /// <summary>The boxes offer active parties: passive ones that sort before are left out before the suggestions are counted.</summary>
+    [Fact]
+    public async Task Passive_parties_do_not_fill_the_suggestions_of_a_box()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await InsertAsync(20,
+            "parties.Parties (Id, CompanyId, Code, Title, TitleSearchKey, Kind, IsCustomer, IsSupplier, IsActive, CreatedAt)",
+            "NEWID(), (SELECT TOP 1 Id FROM org.Companies), 'P-' + n, 'Pasifli ' + n, 'PASIFLI ' + n, 1, 1, 0, 0, SYSDATETIMEOFFSET()");
+        await admin.PostAsync<PartySummary>("/api/parties", new SavePartyRequest("Pasifli Z", PartyKind.Company, IsCustomer: true, IsSupplier: false));
+
+        var active = await ReadAsync<PartyListItem>(admin, "/api/parties?q=pasifli&role=customer&active=true");
+        var all = await ReadAsync<PartyListItem>(admin, "/api/parties?q=pasifli&role=customer");
+
+        Assert.Equal("Pasifli Z", Assert.Single(active).Title);
+        Assert.Equal((20, false), (all.Count, all.Any(p => p.IsActive)));
+    }
+
     [Fact]
     public async Task A_base_code_past_the_end_of_the_list_is_found_by_a_search()
     {

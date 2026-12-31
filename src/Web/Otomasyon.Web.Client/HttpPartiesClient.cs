@@ -12,7 +12,7 @@ internal sealed class HttpPartiesClient(HttpClient http) : IPartiesClient
     public Task<ApiResult<IReadOnlyList<PartyListItem>>> ListAsync(string? query) =>
         api.GetListAsync<PartyListItem>("api/parties?list=true" + (query is null ? string.Empty : $"&q={Uri.EscapeDataString(query)}"));
 
-    public Task<ApiResult<IReadOnlyList<PartyListItem>>> SearchAsync(string? query, string? role = null)
+    public Task<ApiResult<IReadOnlyList<PartyListItem>>> SearchAsync(string? query, string? role = null, bool activeOnly = false)
     {
         var parts = new List<string>();
         if (query is not null)
@@ -23,6 +23,11 @@ internal sealed class HttpPartiesClient(HttpClient http) : IPartiesClient
         if (role is not null)
         {
             parts.Add($"role={Uri.EscapeDataString(role)}");
+        }
+
+        if (activeOnly)
+        {
+            parts.Add("active=true");
         }
 
         return api.GetListAsync<PartyListItem>(parts.Count == 0 ? "api/parties" : "api/parties?" + string.Join("&", parts));

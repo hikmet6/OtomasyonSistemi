@@ -2,10 +2,17 @@
 
 <MudAutocomplete T="ProductChoice" Value="Value" ValueChanged="ValueChanged" Label="@Label" Clearable="true"
                  SearchFunc="SearchAsync" ToStringFunc="@(p => p?.Text ?? string.Empty)" MinCharacters="2" DebounceInterval="250"
-                 HelperText="Tam kod, iç kod ya da ad yazın" Error="Error" ErrorText="Kart seçin."
-                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                 HelperText="Tam kod, iç kod ya da ad yazın" Error="Error" ErrorText="Kart seçin." MaxItems="MaxOffered"
+                 Variant="Variant.Outlined" Margin="Margin.Dense">
+    <MoreItemsTemplate>
+        <MudText Typo="Typo.caption" Class="px-4 py-1">İlk @MaxOffered kart gösteriliyor; aramayı daraltın.</MudText>
+    </MoreItemsTemplate>
+</MudAutocomplete>
 
 @code {
+    /// <summary>The most cards the box draws; the API sends more, so the box knows that there are more.</summary>
+    private const int MaxOffered = 50;
+
     [Parameter]
     public ProductChoice? Value { get; set; }
 
@@ -26,6 +33,6 @@
         }
 
         var result = await Client.SearchProductsAsync(text.Trim());
-        return result.Succeeded ? result.Value!.Take(50).Select(ProductChoice.Of).ToList() : [];
+        return result.Succeeded ? result.Value!.Select(ProductChoice.Of).ToList() : [];
     }
 }

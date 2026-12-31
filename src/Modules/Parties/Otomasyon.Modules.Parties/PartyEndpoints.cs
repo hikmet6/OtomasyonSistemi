@@ -48,17 +48,23 @@ internal static class PartyEndpoints
     /// and phone; needs <see cref="PartySearch.MinLength"/> characters. Without <c>q</c> it lists the cards by
     /// code. Rows are <see cref="PartyListItem"/>s; their tax number and phone are null without the details permission.
     /// <c>role</c> (<see cref="PartyRoles"/>) keeps customers or suppliers only, in SQL before the suggestion cap, so a
-    /// stock form's customer picker is never filled with suppliers (issue 11). <c>list</c> is the Cariler list asking: its
-    /// search has the list's cap and not that of the boxes.
+    /// stock form's customer picker is never filled with suppliers (issue 11); <c>active</c>=true likewise leaves out
+    /// the passive cards, which a form does not offer. <c>list</c> is the Cariler list asking: its search has the list's cap
+    /// and not that of the boxes.
     /// </summary>
     private static async Task<IResult> SearchAsync(
-        string? q, string? role, bool? list, ClaimsPrincipal user, IAuthorizationService authorization, PartiesDbContext db, CancellationToken cancellationToken)
+        string? q, string? role, bool? list, bool? active, ClaimsPrincipal user, IAuthorizationService authorization, PartiesDbContext db, CancellationToken cancellationToken)
     {
         var showDetails = await CanSeeDetailsAsync(user, authorization);
         var (query, field, message) = Query(q, role, showDetails, db);
         if (field is not null)
         {
             return ApiProblems.Validation(field, message!);
+        }
+
+        if (active == true)
+        {
+            query = query?.Where(p => p.IsActive);
         }
 
         return query is null
