@@ -194,34 +194,17 @@
     }
 
     /// <summary>
-    /// A label is opened as written; a bare code (a shelf or an area such as "gelenler") is made into the label of the chosen
+    /// A label is opened as written; a bare code (a shelf or an area such as "Hasarlı") is made into the label of the chosen
     /// location, so it never picks a bin of another location by chance.
     /// </summary>
     private async Task QueryAsync()
     {
-        var text = code.Trim();
-        if (text.Length == 0)
+        // A whole label may name a shelf of any location, so the chosen one is not asked about it.
+        var chosen = BinLabel.TryParse(code, out _, out _) ? null : branches.FirstOrDefault(b => b.BranchId == branchId)?.Code;
+        var (label, problem) = Otomasyon.Web.Ui.Operations.BinInput.Read(code, chosen);
+        if (label is null)
         {
-            return;
-        }
-
-        string label;
-        if (BinLabel.TryParse(text, out var branchCode, out var binCode))
-        {
-            label = BinLabel.Format(branchCode, binCode);
-        }
-        else if (text.Contains(':', StringComparison.Ordinal))
-        {
-            error = "Raf etiketi okunamadı; etiket B:LOKASYON:RAF biçiminde olmalı (ör. B:MAGAZA:AB01).";
-            return;
-        }
-        else if (branches.FirstOrDefault(b => b.BranchId == branchId) is { } branch)
-        {
-            label = BinLabel.Format(branch.Code, text.ToUpperInvariant());
-        }
-        else
-        {
-            error = "Önce lokasyonu seçin ya da etiketi B:LOKASYON:RAF biçiminde yazın.";
+            error = problem ?? error;
             return;
         }
 
