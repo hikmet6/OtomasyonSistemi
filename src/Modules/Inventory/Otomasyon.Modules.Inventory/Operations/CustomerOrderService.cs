@@ -194,6 +194,11 @@ internal sealed partial class CustomerOrderService(
     /// </summary>
     public async Task<OrderOutcome> AddLinesAsync(Guid id, AddOrderLinesRequest request, CancellationToken cancellationToken)
     {
+        if (CheckKey(request.IdempotencyKey) is { } wrongKey)
+        {
+            return wrongKey;
+        }
+
         // Products added before under this key are answered from that movement, even after the reservation closed (M2).
         var keyed = await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken);
         // A key that wrote anything else (another movement kind, another document) is a conflict, as on deliver and cancel

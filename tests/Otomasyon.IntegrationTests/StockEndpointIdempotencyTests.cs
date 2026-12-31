@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.IntegrationTests;
@@ -88,6 +89,31 @@ public sealed class StockEndpointIdempotencyTests(OtomasyonApiFactory factory) :
         }
 
         await world.AssertLedgerMatchesBalancesAsync(productId);
+    }
+
+    /// <summary>Without a key a form sent twice (a lost answer, a double click) would be two movements (T1-18).</summary>
+    [Fact]
+    public async Task A_form_without_a_key_is_refused_and_writes_nothing()
+    {
+        var (world, _, routes) = await SetupAsync();
+        var before = await world.MovementCountAsync();
+        (string? Key, string Message)[] refusals =
+        [
+            (null, PickRules.KeyRequiredMessage),
+            (" ", PickRules.KeyRequiredMessage),
+            (new string('a', MovementRules.KeyLength + 1), $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir."),
+        ];
+
+        foreach (var route in routes)
+        {
+            foreach (var (key, message) in refusals)
+            {
+                using var refused = await world.Admin.PostAsJsonAsync(route.Url, route.Body(key!, 1), Ct);
+                Assert.Equal(("idempotencyKey", message), await StockOperationTestData.FieldErrorAsync(refused));
+            }
+        }
+
+        Assert.Equal(before, await world.MovementCountAsync());
     }
 
     [Fact]

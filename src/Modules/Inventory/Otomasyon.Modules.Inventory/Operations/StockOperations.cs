@@ -6,6 +6,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -89,6 +90,12 @@ internal sealed partial class StockOperations(
 
     public async Task<OperationOutcome> RunAsync(StockOperation operation, StockOperationRequest request, CancellationToken cancellationToken)
     {
+        // Without one a form sent twice, after a lost answer, would be two movements (T1-18).
+        if (PickListService.CheckKey(request.IdempotencyKey) is { } wrongKey)
+        {
+            return wrongKey;
+        }
+
         var keyed = await FindKeyedAsync(request.IdempotencyKey, cancellationToken);
         var prepared = await PrepareAsync(OperationRules.For(operation), request, default, cancellationToken, keyed is not null, keyed?.Reason);
         return prepared.Problem is { } problem ? problem : await PostAsync(prepared.Value!, cancellationToken);
