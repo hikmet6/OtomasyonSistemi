@@ -4,6 +4,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Auth;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Pending;
 using Otomasyon.Web.Ui.Search;
 
@@ -11,7 +12,7 @@ namespace Otomasyon.Web.Ui.Layout;
 
 /// <summary>
 /// The location of the top bar (issue 16b, K6 c): the locations whose stock the user may see and the one chosen, kept in
-/// <see cref="LocationPreference"/>'s store. It starts Bekleyen İşler for the signed-in user and moves its counts with
+/// <see cref="LocationPreference"/>'s store. It starts Bekleyen İşler and the notifications for the signed-in user and moves its counts with
 /// every choice of one of those locations (here or on a screen); a screen's choice outside them (a user without the stock
 /// view) leaves the counts and the caption on what the top bar shows. It is where screens start; screens already open keep
 /// their own selector (Denetleyici kararı 5).
@@ -25,6 +26,7 @@ public sealed class ShellLocation
     private readonly PendingWork pending;
     private readonly ISearchClient search;
     private readonly PendingLive pendingLive;
+    private readonly NotificationFeed notifications;
     private string? startedFor;
     private bool branchesRead;
     private Task? starting;
@@ -32,8 +34,10 @@ public sealed class ShellLocation
     // Moves on whenever the user is forgotten: a start or retry of an earlier turn changes nothing (fix round M-4).
     private int generation;
 
-    public ShellLocation(IStockClient stock, LocationPreference location, PendingWork pending, ISearchClient search, PendingLive pendingLive)
+    public ShellLocation(
+        IStockClient stock, LocationPreference location, PendingWork pending, ISearchClient search, PendingLive pendingLive, NotificationFeed notifications)
     {
+        this.notifications = notifications;
         this.pendingLive = pendingLive;
         this.stock = stock;
         this.location = location;
@@ -127,10 +131,11 @@ public sealed class ShellLocation
 
         DeviceLine = line;
         Changed?.Invoke();
-        await pending.UseAsync(user.HasPermission, Current);
+        // The notifications are of every location the person may see, whatever the top bar shows (T2-13).
+        await Task.WhenAll(pending.UseAsync(user.HasPermission, Current), notifications.UseAsync());
         if (turn == generation)
         {
-            // From now on live signals read Bekleyen İşler again (issue 17, K11).
+            // From now on live signals read Bekleyen İşler and the notifications again (issue 17, K11).
             pendingLive.Attach();
         }
     }
@@ -155,6 +160,7 @@ public sealed class ShellLocation
         DeviceLine = null;
         pendingLive.Detach();
         pending.Reset();
+        notifications.Reset();
     }
 
     private async Task<bool> ReadBranchesAsync(int turn, Task<ApiResult<CurrentDeviceResponse>>? device)

@@ -9,6 +9,7 @@ using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Live;
+using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Pending;
 using Otomasyon.Web.Ui.Search;
 
@@ -43,6 +44,50 @@ public sealed class ShellLocationTests
         Assert.Empty(world.Pending.Rows);
         Assert.Equal(0, world.Pending.Total);
         Assert.False(world.Pending.Loaded);
+    }
+
+    /// <summary>T2-13: the notifications start with the person, whatever they may see, and go with them.</summary>
+    [Fact]
+    public async Task The_notifications_start_with_the_user_and_nothing_of_them_stays_after_sign_out()
+    {
+        var world = new World();
+        world.Notifications.Items = [NotificationDesk.Item(1)];
+        var shell = world.Shell();
+        await shell.StartAsync(User("satis"));
+        Assert.Equal(1, world.Feed.Unread);
+
+        world.Transport.Send(LiveSignal.Everything(LiveTopic.Notifications));
+        world.Clock.Advance(TimeSpan.FromSeconds(1));
+        await world.Feed.Idle();
+        Assert.Equal(2, world.Notifications.Asked("summary"));
+
+        shell.Stop();
+        world.Transport.Send(LiveSignal.Everything(LiveTopic.Notifications));
+        world.Clock.Advance(TimeSpan.FromSeconds(1));
+        await world.Feed.Idle();
+
+        Assert.Equal((false, null), (world.Feed.Loaded, world.Feed.Unread));
+        Assert.Empty(world.Feed.Latest);
+        Assert.Equal(2, world.Notifications.Asked("summary"));
+    }
+
+    [Fact]
+    public async Task Another_user_never_sees_the_notifications_of_the_first()
+    {
+        var world = new World();
+        world.Notifications.Items = [NotificationDesk.Item(1)];
+        var shell = world.Shell();
+        await shell.StartAsync(User("yonetici"));
+        var gate = world.Notifications.Gates["summary"] = new TaskCompletionSource();
+        var late = world.Feed.RefreshAsync();
+        world.Notifications.Items = [];
+
+        await shell.StartAsync(User("satis"));
+        gate.SetResult();
+        await late;
+
+        Assert.Equal((true, 0), (world.Feed.Loaded, world.Feed.Unread));
+        Assert.Empty(world.Feed.Latest);
     }
 
     [Fact]
@@ -196,7 +241,12 @@ public sealed class ShellLocationTests
                 Fake.Of<ITransfersClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
                 Fake.Of<IPutBackClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")));
             Location = new LocationPreference(new NoStorage(), new DeviceOnly(this));
+            Feed = new NotificationFeed(Notifications);
         }
+
+        public NotificationDesk Notifications { get; } = new();
+
+        public NotificationFeed Feed { get; }
 
         public ManualTimeProvider Clock { get; } = new();
 
@@ -224,7 +274,7 @@ public sealed class ShellLocationTests
         public List<Guid?> CountBranches { get; } = [];
 
         public ShellLocation Shell() =>
-            new(Fake.Of<IStockClient>(Branches), Location, Pending, new DeviceOnly(this), new PendingLive(Live, Pending, Clock));
+            new(Fake.Of<IStockClient>(Branches), Location, Pending, new DeviceOnly(this), new PendingLive(Live, Pending, Feed, Clock), Feed);
 
         private async Task<object> Branches(string method, object?[] args)
         {

@@ -6,13 +6,14 @@ using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Live;
+using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Pending;
 
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// Bekleyen İşler on live signals (issue 17, K11): a shower of reservation, count, device, catalog, receiving, putaway,
-/// stock and transfer signals becomes one read (stock since T2-02: Raflanacak counts Gelenler), nothing is read after sign-out, a
+/// stock, transfer and notification signals becomes one read (stock since T2-02: Raflanacak counts Gelenler), nothing is read after sign-out, a
 /// reconnect reads once, and a source the user may not see is still never asked. Pure, with fake clients and a hand-moved
 /// clock.
 /// </summary>
@@ -30,6 +31,8 @@ public sealed class PendingLiveTests
     private readonly List<string> endpoints = [];
     private readonly LiveUpdates live;
     private readonly PendingWork pending;
+    private readonly NotificationDesk desk = new() { Items = [NotificationDesk.Item(1)] };
+    private readonly NotificationFeed feed;
     private readonly PendingLive pendingLive;
 
     public PendingLiveTests()
@@ -44,15 +47,18 @@ public sealed class PendingLiveTests
             Fake.Of<IPutawayClient>((_, _) => Answer("putaway", ApiResult<PutawaySummary>.Success(new(1)))),
             Fake.Of<ITransfersClient>((_, _) => Answer("transfers", ApiResult<TransferSummary>.Success(new(1, 1, 1, 1)))),
             Fake.Of<IPutBackClient>((_, _) => throw new InvalidOperationException("Not asked without the right to put back.")));
-        pendingLive = new PendingLive(live, pending, clock);
+        feed = new NotificationFeed(desk);
+        pendingLive = new PendingLive(live, pending, feed, clock);
     }
 
     private async Task UsedAsync(Func<string, bool> permissions)
     {
         await live.StartAsync("ayse");
         await pending.UseAsync(permissions, null);
+        await feed.UseAsync();
         pendingLive.Attach();
         endpoints.Clear();
+        desk.Calls.Clear();
     }
 
     [Fact]
@@ -100,6 +106,40 @@ public sealed class PendingLiveTests
         Assert.Equal(["transfers"], endpoints);
     }
 
+    /// <summary>
+    /// T2-13: a new notification, or one read on another device, reads the bell again; "Bekleyen ürünü gelen sipariş" too, since goods
+    /// may arrive for an order without a stock signal of the kind it hears.
+    /// </summary>
+    [Fact]
+    public async Task A_notification_signal_reads_once()
+    {
+        await UsedAsync(InventoryPermissions.ReservationsView.Equals);
+        desk.Items = [NotificationDesk.Item(2), .. desk.Items];
+
+        transport.Send(LiveSignal.Everything(LiveTopic.Notifications));
+        transport.Send(LiveSignal.Everything(LiveTopic.Notifications));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await Task.WhenAll(pending.Idle(), feed.Idle());
+
+        Assert.Equal(["reservations"], endpoints);
+        Assert.Equal(["summary", "list"], desk.Calls);
+        Assert.Equal(2, feed.Unread);
+    }
+
+    /// <summary>T2-13: work somebody finished makes its notification done, so the topics of the work read the bell too.</summary>
+    [Fact]
+    public async Task Every_work_signal_reads_the_notifications_too()
+    {
+        await UsedAsync(Everything.Contains);
+        desk.Items = [NotificationDesk.Item(1, done: "Tamamlandı")];
+
+        transport.Send(LiveSignal.Everything(LiveTopic.Counts));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await Task.WhenAll(pending.Idle(), feed.Idle());
+
+        Assert.Equal(0, feed.Unread);
+    }
+
     [Fact]
     public async Task Nothing_is_read_after_sign_out()
     {
@@ -108,11 +148,13 @@ public sealed class PendingLiveTests
         transport.Send(LiveSignal.Everything(LiveTopic.Counts));
         pendingLive.Detach();
         pending.Reset();
+        feed.Reset();
         transport.Send(LiveSignal.Everything(LiveTopic.Counts));
         clock.Advance(TimeSpan.FromSeconds(3));
         await pending.Idle();
 
         Assert.Empty(endpoints);
+        Assert.Empty(desk.Calls);
     }
 
     [Fact]
@@ -127,6 +169,7 @@ public sealed class PendingLiveTests
         await pending.Idle();
 
         Assert.Equal(7, endpoints.Count);
+        Assert.Equal(["summary", "list"], desk.Calls);
     }
 
     [Fact]
@@ -155,7 +198,7 @@ public sealed class PendingLiveTests
 
         Assert.Equal(
             [LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog, LiveTopic.Receiving, LiveTopic.Putaway, LiveTopic.Stock,
-                LiveTopic.Transfers],
+                LiveTopic.Transfers, LiveTopic.Notifications],
             PendingLive.Topics);
     }
 
