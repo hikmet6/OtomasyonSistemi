@@ -407,12 +407,13 @@
     private bool CanOperate => detail is { } shown && operable.Allows(shown.Header.BranchId);
 
     private LiveRefresher? live;
+    private readonly DocumentAnswers answers = new();
 
     // This document changed on any device, a posting trimmed its allocation, stock of its products changed at its location
     // (an order's "Mal geldi"), a pick list opened or closed at its location, a transfer that fetches for it went on, or a
     // reconnect asks to read again.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Stock, LiveTopic.Picking], Concerns, () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Stock, LiveTopic.Picking], Concerns, () => InvokeAsync(() => ReloadSilentlyAsync()));
 
     private bool Concerns(LiveSignal signal) => signal.Wide || signal.DocumentId == Id
         || (signal.DocumentId is { } named && detail?.Fetches.Any(f => f.TransferId == named) == true)
@@ -446,21 +447,62 @@
 
     private async Task LoadAsync()
     {
-        var result = await Orders.GetAsync(Id);
+        var (asked, read) = (Id, answers.Ask());
+        var result = await Orders.GetAsync(asked);
+        if (asked != Id || !answers.Takes(read, result.Succeeded))
+        {
+            return;
+        }
+
         detail = result.Value;
         error = result.Succeeded ? null : result.ErrorText;
     }
 
-    /// <summary>The live read: the reservation is replaced when the new one is in; a failed read keeps what is shown.</summary>
-    private async Task ReloadSilentlyAsync()
+    /// <summary>
+    /// Shows the document as a write asked as <paramref name="write"/> left it. When a live read crossed the write it is read once more: the newer
+    /// state stays, whichever answer came last (SOLID-10 E-bug-3).
+    /// </summary>
+    private async Task ShowWrittenAsync(int write, OrderDetail value)
+    {
+        if (value.Header.Id != Id)
+        {
+            return;
+        }
+
+        var taken = answers.TakesWritten(write, out var readAgain);
+        if (taken)
+        {
+            detail = value;
+            error = null;
+        }
+
+        if (readAgain)
+        {
+            StateHasChanged();
+            await ReloadSilentlyAsync(says: !taken);
+        }
+    }
+
+    /// <summary>The live read: the reservation is replaced when the new one is in; a failed read keeps what is shown, and speaks only when it <paramref name="says"/>.</summary>
+    private async Task ReloadSilentlyAsync(bool says = false)
     {
         var shown = Id;
+        var read = answers.Ask();
         var result = await Orders.GetAsync(shown);
-        if (result.Succeeded && shown == Id)
+        if (shown != Id)
+        {
+            return;
+        }
+
+        if (result.Succeeded && answers.Takes(read))
         {
             detail = result.Value;
             error = null;
             StateHasChanged();
+        }
+        else if (says && !result.Succeeded)
+        {
+            error = result.ErrorText;
         }
     }
 
@@ -477,7 +519,7 @@
     /// <summary>"Depodan getir" (T2-08, K9). The answer has the order with its new request; a window closed without one leaves an order to read again.</summary>
     private async Task FetchAsync()
     {
-        var asked = Id;
+        var (asked, write) = (Id, answers.Ask());
         var dialog = await Dialogs.ShowAsync<FetchOrderDialog>(OrderScreen.Fetch, new DialogParameters { ["Order"] = detail, ["Sources"] = Sources }, options);
         var answer = await dialog.Result;
         if (Left(asked))
@@ -492,9 +534,10 @@
             return;
         }
 
-        (detail, lostFetch) = (result.Order, null);
-        var opened = detail.Fetches.FirstOrDefault(f => f.TransferId == result.TransferId);
+        lostFetch = null;
+        var opened = result.Order.Fetches.FirstOrDefault(f => f.TransferId == result.TransferId);
         Snackbar.Add($"{opened?.SourceBranchCode} lokasyonundan istendi: {opened?.Code}{(result.Replayed ? " (bu işlem daha önce kaydedilmişti)" : string.Empty)}.", Severity.Success);
+        await ShowWrittenAsync(write, result.Order);
     }
 
     /// <summary>
@@ -514,6 +557,7 @@
         }
 
         busy = true;
+        var write = answers.Ask();
         var result = await Orders.WithdrawFetchAsync(
             asked, fetch.TransferId, new WithdrawFetchRequest(withdrawKeys.KeyFor(new { fetch.TransferId, shown.Header.Version }), shown.Header.Version));
         busy = false;
@@ -530,8 +574,8 @@
         }
 
         withdrawKeys.Succeeded();
-        detail = result.Value!.Order;
         Snackbar.Add($"{fetch.Code} isteği geri çekildi.", Severity.Success);
+        await ShowWrittenAsync(write, result.Value!.Order);
     }
 
     private Task DeliverAsync() => ShowAsync<DeliverOrderDialog>("Teslim et", "Teslim edildi");
@@ -562,6 +606,7 @@
             return;
         }
 
+        var write = answers.Ask();
         var outcome = new TakeOverAndDeliverDialog.HandOver();
         var dialog = await Dialogs.ShowAsync<TakeOverAndDeliverDialog>($"{OrderScreen.TakeAndGive} · {fetch.Code}", new DialogParameters<TakeOverAndDeliverDialog>
         {
@@ -575,15 +620,18 @@
 
         if (done?.Delivered is { } given)
         {
-            (detail, delivered) = (given.Order, given.Operation);
+            delivered = given.Operation;
             if (outcome.GiveAndKeep is { } apart)
             {
                 // The user has all of it in hand and gives the customer a part: the message stays until it was read.
                 Snackbar.Add(apart, Severity.Success, message => message.RequireInteraction = true);
-                return;
+            }
+            else
+            {
+                Snackbar.Add(given.Replayed ? "Teslim alındı ve teslim edildi (bu işlem daha önce kaydedilmişti)." : "Teslim alındı ve teslim edildi.", Severity.Success);
             }
 
-            Snackbar.Add(given.Replayed ? "Teslim alındı ve teslim edildi (bu işlem daha önce kaydedilmişti)." : "Teslim alındı ve teslim edildi.", Severity.Success);
+            await ShowWrittenAsync(write, given.Order);
             return;
         }
 
@@ -619,7 +667,7 @@
 
         busy = true;
         var request = new AllocateOrderRequest(null, shown.Header.Version);
-        var asked = Id;
+        var (asked, write) = (Id, answers.Ask());
         var result = await Orders.AllocateAsync(asked, request with { IdempotencyKey = allocateKeys.KeyFor(request) });
         busy = false;
         if (Left(asked))
@@ -635,8 +683,9 @@
         }
 
         allocateKeys.Succeeded();
-        detail = result.Value!.Order;
-        Snackbar.Add(detail.Header.WaitingCount == 0 ? "Tahsis edildi; bekleyen ürün kalmadı." : $"Tahsis edildi; {detail.Header.WaitingCount} ürün hâlâ bekliyor.", Severity.Success);
+        var written = result.Value!.Order;
+        Snackbar.Add(written.Header.WaitingCount == 0 ? "Tahsis edildi; bekleyen ürün kalmadı." : $"Tahsis edildi; {written.Header.WaitingCount} ürün hâlâ bekliyor.", Severity.Success);
+        await ShowWrittenAsync(write, written);
     }
 
     /// <summary>
@@ -677,12 +726,19 @@
     /// </summary>
     private async Task ShowAsync<TDialog>(string title, string done) where TDialog : IComponent
     {
+        var (asked, write) = (Id, answers.Ask());
         var dialog = await Dialogs.ShowAsync<TDialog>(title, new DialogParameters { ["Order"] = detail }, options);
-        if (await dialog.Result is { Canceled: false, Data: OrderOperationResult result })
+        var answer = await dialog.Result;
+        if (Left(asked))
         {
-            detail = result.Order;
+            return;
+        }
+
+        if (answer is { Canceled: false, Data: OrderOperationResult result })
+        {
             delivered = result.Operation;
             Snackbar.Add(result.Replayed ? $"{done} (bu işlem daha önce kaydedilmişti)." : $"{done}.", Severity.Success);
+            await ShowWrittenAsync(write, result.Order);
         }
         else
         {
@@ -692,12 +748,19 @@
 
     private async Task ExtendAsync()
     {
+        var (asked, write) = (Id, answers.Ask());
         var dialog = await Dialogs.ShowAsync<ExtendOrderDialog>("Süre uzat", new DialogParameters { ["Order"] = detail },
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
-        if (await dialog.Result is { Canceled: false, Data: OrderDetail extended })
+        var answer = await dialog.Result;
+        if (Left(asked))
         {
-            detail = extended;
+            return;
+        }
+
+        if (answer is { Canceled: false, Data: OrderDetail extended })
+        {
             Snackbar.Add($"Son gün {OperationTexts.Date(extended.Header.ExpiresAt)} oldu.", Severity.Success);
+            await ShowWrittenAsync(write, extended);
         }
         else
         {

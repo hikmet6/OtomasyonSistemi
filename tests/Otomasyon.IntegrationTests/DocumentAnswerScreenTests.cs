@@ -1,0 +1,300 @@
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web.HtmlRendering;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel;
+using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Excel;
+using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Live;
+using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Pages.Orders;
+using Otomasyon.Web.Ui.Pages.Picking;
+using Otomasyon.Web.Ui.Pages.Putaway;
+using Otomasyon.Web.Ui.Pages.Receiving;
+using Otomasyon.Web.Ui.Parties;
+using Otomasyon.Web.Ui.Search;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// The page of one document reads it when it opens, on a live signal and after a write: whichever answer comes last, the page
+/// keeps the newest state of the document it is on (SOLID-10 E-bug-3).
+/// </summary>
+public sealed class DocumentAnswerScreenTests
+{
+    public static TheoryData<string> Pages => [nameof(OrderDetailPage), nameof(ReceiptDetailPage), nameof(PutawayDetailPage), nameof(PickListDetailPage)];
+
+    /// <summary>The page stays when the address goes to another document; the first one's answer is not the second's.</summary>
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task The_late_answer_of_another_document_is_dropped(string page)
+    {
+        await using var place = new Place(page);
+        await place.OpenAsync("ILK");
+        var late = place.Hold();
+        var second = place.GoAsync("IKINCI");
+        await place.UntilAsync(() => place.Reads == 2);
+        place.Release();
+        await place.GoAsync("UCUNCU");
+        await place.ShowsAsync("UCUNCU-1");
+
+        late.SetResult();
+        await second;
+        await place.ShowsAsync("UCUNCU-1", not: "IKINCI");
+    }
+
+    /// <summary>A live read asked before the user's write brings the document as it was before it.</summary>
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task A_live_read_asked_before_a_write_does_not_bring_the_old_state_back(string page)
+    {
+        await using var place = new Place(page);
+        await place.OpenAsync("ILK");
+        var late = place.Hold();
+        place.Signal();
+        await place.UntilAsync(() => place.Reads == 2);
+        place.Release();
+
+        var write = place.WriteAsync();
+        place.State = 2;
+        place.Written(2);
+        await write;
+        await place.ShowsAsync("ILK-2");
+
+        late.SetResult();
+        await place.SettledAsync();
+        await place.ShowsAsync("ILK-2", not: "ILK-1");
+    }
+
+    /// <summary>Someone else changed the document after the write and before its answer came: the live read that showed it knew more.</summary>
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task The_answer_of_a_write_does_not_replace_a_newer_read(string page)
+    {
+        await using var place = new Place(page);
+        await place.OpenAsync("ILK");
+        var write = place.WriteAsync();
+        place.State = 3;
+        place.Signal();
+        await place.UntilAsync(() => place.Reads == 2);
+        await place.ShowsAsync("ILK-3");
+
+        place.Written(2);
+        await write;
+        await place.ShowsAsync("ILK-3", not: "ILK-2");
+    }
+
+    /// <summary>A live read begun during a write may have seen either side of it: what the write says is shown, and the document read once more.</summary>
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task A_live_read_begun_during_a_write_neither_brings_the_old_state_back_nor_is_lost(string page)
+    {
+        await using var place = new Place(page);
+        await place.OpenAsync("ILK");
+        var write = place.WriteAsync();
+        var late = place.Hold();
+        place.Signal();
+        await place.UntilAsync(() => place.Reads == 2);
+        place.Release();
+
+        place.State = 3;
+        place.Written(2);
+        await write;
+        await place.ShowsAsync("ILK-3");
+        late.SetResult();
+        await place.SettledAsync();
+        await place.ShowsAsync("ILK-3", not: "ILK-1");
+    }
+
+    /// <summary>A write of the document before, answered when another one is open, is not shown over it.</summary>
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task The_answer_of_a_write_stays_with_its_document(string page)
+    {
+        await using var place = new Place(page);
+        await place.OpenAsync("ILK");
+        var write = place.WriteAsync();
+        await place.GoAsync("IKINCI");
+        place.Written(2);
+        await write;
+        await place.ShowsAsync("IKINCI-1", not: "ILK");
+    }
+
+    /// <summary>A read that fails is no newer state: the answer of the one before it still comes in, and the one after it as well.</summary>
+    [Fact]
+    public void A_failed_read_takes_no_place()
+    {
+        var answers = new DocumentAnswers();
+        var (first, second, third) = (answers.Ask(), answers.Ask(), answers.Ask());
+        Assert.True(answers.Takes(second, succeeded: false));
+        Assert.True(answers.Takes(first));
+        Assert.True(answers.Takes(third));
+        Assert.False(answers.Takes(second, succeeded: false));
+        Assert.False(answers.Takes(first));
+    }
+
+    [Fact]
+    public void A_write_nothing_crossed_is_shown_and_ends_the_reads_before_it()
+    {
+        var answers = new DocumentAnswers();
+        var (read, write) = (answers.Ask(), answers.Ask());
+        Assert.True(answers.TakesWritten(write, out var readAgain));
+        Assert.False(readAgain);
+        Assert.False(answers.Takes(read));
+        Assert.True(answers.Takes(answers.Ask()));
+    }
+
+    /// <summary>One of the pages: a document says its name and its state in its code, and the write is one that a window sends.</summary>
+    private sealed class Place : IAsyncDisposable
+    {
+        private readonly string page;
+        private readonly Dictionary<string, Guid> documents = [];
+        private readonly FakeLiveTransport live = new();
+        private readonly TaskCompletionSource<object> written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Task answers = Task.CompletedTask;
+        private HtmlRootComponent root;
+
+        public Place(string page)
+        {
+            this.page = page;
+            Screen = ComponentRenderer.CreateFor(
+                [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate, InventoryPermissions.ReservationsDeliver,
+                 PutawayPermissions.View, PutawayPermissions.Perform, PickListPermissions.View, PickListPermissions.Execute],
+                services =>
+                {
+                    services.AddSingleton<ILiveTransport>(live);
+                    services.AddSingleton<NavigationManager>(new TransferScreenTests.Navigation());
+                    services.AddSingleton(Fake.Of<IOrdersClient>((_, args) => ReadAsync<OrderDetail>((Guid)args[0]!)));
+                    services.AddSingleton(Fake.Of<IReceiptsClient>((_, args) => ReadAsync<ReceiptDetail>((Guid)args[0]!)));
+                    services.AddSingleton(Fake.Of<IPutawayClient>((_, args) => ReadAsync<PutawayDetail>((Guid)args[0]!)));
+                    services.AddSingleton(Fake.Of<IPickingClient>((_, args) => ReadAsync<PickListDetail>((Guid)args[0]!)));
+                    services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name == nameof(IInventoryClient.GetBinBranchesAsync)
+                        ? ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", true, 2, 2)])
+                        : ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]))));
+                    services.AddSingleton(Fake.Of<IDialogService>((_, _) => Task.FromResult<object>(
+                        Fake.Of<IDialogReference>(async (_, _) => DialogResult.Ok(await written.Task)))));
+                    services.AddSingleton(Fake.Of<ITransfersClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IStockClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Aygıt yok."]))));
+                });
+        }
+
+        private static Guid Depo { get; } = Guid.NewGuid();
+
+        public ComponentRenderer Screen { get; }
+
+        /// <summary>How the document stands at the server.</summary>
+        public int State { get; set; } = 1;
+
+        public int Reads { get; private set; }
+
+        public async Task OpenAsync(string document) => root = page switch
+        {
+            nameof(OrderDetailPage) => await Screen.ShowAsync<OrderDetailPage>(new() { ["Id"] = IdOf(document) }),
+            nameof(ReceiptDetailPage) => await Screen.ShowAsync<ReceiptDetailPage>(new() { ["Id"] = IdOf(document) }),
+            nameof(PutawayDetailPage) => await Screen.ShowAsync<PutawayDetailPage>(new() { ["Id"] = IdOf(document) }),
+            _ => await Screen.ShowAsync<PickListDetailPage>(new() { ["Id"] = IdOf(document) }),
+        };
+
+        /// <summary>The address goes to another document: the router gives the same page another id.</summary>
+        public Task GoAsync(string document)
+        {
+            var given = ParameterView.FromDictionary(new Dictionary<string, object?> { ["Id"] = IdOf(document) });
+            return Screen.RunAsync(() => page switch
+            {
+                nameof(OrderDetailPage) => Screen.Root<OrderDetailPage>().SetParametersAsync(given),
+                nameof(ReceiptDetailPage) => Screen.Root<ReceiptDetailPage>().SetParametersAsync(given),
+                nameof(PutawayDetailPage) => Screen.Root<PutawayDetailPage>().SetParametersAsync(given),
+                _ => Screen.Root<PickListDetailPage>().SetParametersAsync(given),
+            });
+        }
+
+        public Task WriteAsync() => Screen.ClickAsync(page is nameof(OrderDetailPage) or nameof(ReceiptDetailPage) ? "Bilgileri düzenle" : "Listeyi kapat");
+
+        /// <summary>The write of <see cref="WriteAsync"/>, begun at the first document, is answered with this state of it.</summary>
+        public void Written(int state)
+        {
+            var document = Document(IdOf("ILK"), state);
+            written.SetResult(document is OrderDetail order ? new OrderOperationResult(order, null) : document);
+        }
+
+        public void Signal() => live.Send(new LiveSignal(page == nameof(ReceiptDetailPage) ? LiveTopic.Receiving : LiveTopic.Stock, [], [], [], Wide: true));
+
+        /// <summary>A read asked from now on is answered when the test says, with the document as it stood when it was asked.</summary>
+        public TaskCompletionSource Hold()
+        {
+            var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            answers = held.Task;
+            return held;
+        }
+
+        public void Release() => answers = Task.CompletedTask;
+
+        public async Task UntilAsync(Func<bool> seen)
+        {
+            for (var i = 0; i < 100 && !seen(); i++)
+            {
+                await Task.Delay(50, TestContext.Current.CancellationToken);
+            }
+
+            Assert.True(seen(), "It did not come.");
+        }
+
+        public async Task SettledAsync()
+        {
+            for (var i = 0; i < 5; i++)
+            {
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+                await Screen.RunAsync(() => Task.CompletedTask);
+            }
+        }
+
+        public async Task ShowsAsync(string code, string? not = null)
+        {
+            await SettledAsync();
+            var html = await Screen.HtmlAsync(root);
+            Assert.Contains($"{code}<", html, StringComparison.Ordinal);
+            if (not is not null)
+            {
+                Assert.DoesNotContain(not, html, StringComparison.Ordinal);
+            }
+        }
+
+        private Guid IdOf(string document) => documents.TryGetValue(document, out var id) ? id : documents[document] = Guid.NewGuid();
+
+        private async Task<object> ReadAsync<T>(Guid id)
+        {
+            Reads++;
+            var asIs = (T)Document(id, State);
+            await answers;
+            return ApiResult<T>.Success(asIs);
+        }
+
+        private object Document(Guid id, int state)
+        {
+            var code = $"{documents.Single(d => d.Value == id).Key}-{state}";
+            return page switch
+            {
+                nameof(OrderDetailPage) => new OrderDetail(
+                    new OrderListItem(id, code, CustomerOrderType.Order, DocumentKind.CustomerOrder, Depo, "DEPO", Guid.NewGuid(), "C-1", "Çelik Makina", default, null, false, true, 0, null) { Version = [7] }, []),
+                nameof(ReceiptDetailPage) => new ReceiptDetail(
+                    id, code, Depo, "DEPO", Guid.NewGuid(), "Rulman A.Ş.", null, default, null, ReceiptStatus.AwaitingControl, "Kontrol bekliyor", null, null, null, null, null, null, default, null,
+                    "v", true, true, false, [], []),
+                nameof(PutawayDetailPage) => new PutawayDetail(
+                    new PutawayListItem(id, code, Depo, "DEPO", DocumentRef.None, default, null, true, null, null, null, 0, 0, 0, 0, null), []),
+                _ => new PickListDetail(
+                    new PickListItem(id, code, Depo, "DEPO", DocumentRef.None, "MS-000001", "Çelik Makina", null, OrderPriority.Normal, default, null, true, null, null, null, 0, 0, 0, 0, null), [], true),
+            };
+        }
+
+        public ValueTask DisposeAsync() => Screen.DisposeAsync();
+    }
+}

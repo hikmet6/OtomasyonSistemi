@@ -43,7 +43,7 @@
         <MudButton Variant="Variant.Text" Class="touch-target" StartIcon="@Icons.Material.Filled.Print" Href="@($"/toplama/{header.Id}/yazdir")">Yazdır</MudButton>
         @if (MayPick)
         {
-            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.EditNote" Disabled="@(busy || fromPaper)" OnClick="() => fromPaper = true">Toplananları gir</MudButton>
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.EditNote" Disabled="@(busy || fromPaper)" OnClick="OpenPaper">Toplananları gir</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="touch-target" StartIcon="@Icons.Material.Filled.Close" Disabled="busy" OnClick="CloseAsync">Listeyi kapat</MudButton>
         }
     </MudStack>
@@ -90,7 +90,7 @@
 
     @if (MayPick && fromPaper)
     {
-        <PickFromPaper List="shown" OnPicked="PickedFromPaper" OnRefused="RefusedAsync" OnCancel="() => fromPaper = false" Lookups="lookups" />
+        <PickFromPaper List="shown" OnPicked="PickedFromPaperAsync" OnRefused="RefusedAsync" OnCancel="() => fromPaper = false" Lookups="lookups" />
     }
     else if (MayPick)
     {
@@ -165,9 +165,11 @@
     private PickListDetail? detail;
     private string? error;
     private LiveRefresher? live;
+    private readonly DocumentAnswers answers = new();
     private StockLookups lookups = StockLookups.Empty;
 
     private bool fromPaper;
+    private int paperWrite;
     private BinInfo? bin;
     private ProductStockForm? product;
     private List<PickListLineInfo> candidates = [];
@@ -218,7 +220,7 @@
     // This list changed on any device, its order changed, its products moved at its location, or a shelf was marked or counted.
     protected override void OnInitialized() =>
         live = new LiveRefresher(Live, [LiveTopic.Picking, LiveTopic.Stock, LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Counts], s => PickingScreen.Concerns(s, Id, detail),
-            () => InvokeAsync(ReloadSilentlyAsync));
+            () => InvokeAsync(() => ReloadSilentlyAsync()));
 
     public void Dispose() => live?.Dispose();
 
@@ -231,21 +233,81 @@
 
         var conditions = await Inventory.GetStorageConditionsAsync();
         lookups = StockLookups.Empty with { Conditions = (conditions.Value ?? []).ToDictionary(c => c.Id) };
-        var result = await Picking.GetAsync(Id);
-        Reset();
-        TakeLostMark();
-        Show(result.Value);
+        var (asked, read) = (Id, answers.Ask());
+        var result = await Picking.GetAsync(asked);
+        if (asked != Id || !answers.Takes(read, result.Succeeded))
+        {
+            return;
+        }
+
+        ShowOther(result.Value);
         error = result.Succeeded ? null : result.ErrorText;
     }
 
-    /// <summary>The live read: the list is replaced when the new one is in; what is being typed stays (ADR 0014).</summary>
-    private async Task ReloadSilentlyAsync()
+    /// <summary>Another list than the one shown: nothing typed for that one stays.</summary>
+    private void ShowOther(PickListDetail? value)
     {
-        var asked = Id;
-        var result = await Picking.GetAsync(asked);
-        if (result.Succeeded && asked == Id)
+        Reset();
+        TakeLostMark();
+        Show(value);
+    }
+
+    /// <summary>
+    /// Shows the document as a write asked as <paramref name="write"/> left it. When a live read crossed the write it is read once more: the newer
+    /// state stays, whichever answer came last (SOLID-10 E-bug-3).
+    /// </summary>
+    private async Task ShowWrittenAsync(int write, PickListDetail value)
+    {
+        if (value.Header.Id != Id)
         {
-            Show(result.Value);
+            return;
+        }
+
+        var taken = answers.TakesWritten(write, out var readAgain);
+        if (taken)
+        {
+            Show(value);
+            error = null;
+        }
+
+        if (readAgain)
+        {
+            StateHasChanged();
+            await ReloadSilentlyAsync(says: !taken);
+        }
+    }
+
+    /// <summary>
+    /// The live read: the list is replaced when the new one is in; what is being typed stays (ADR 0014). A failed one keeps what is
+    /// shown, and speaks only when it <paramref name="says"/>.
+    /// </summary>
+    private async Task ReloadSilentlyAsync(bool says = false)
+    {
+        var (asked, read) = (Id, answers.Ask());
+        var result = await Picking.GetAsync(asked);
+        if (asked != Id)
+        {
+            return;
+        }
+
+        if (!result.Succeeded)
+        {
+            error = says ? result.ErrorText : error;
+            return;
+        }
+
+        if (answers.Takes(read))
+        {
+            if (detail?.Header.Id == asked)
+            {
+                Show(result.Value);
+            }
+            else
+            {
+                // It came before the page's own first read of this list.
+                ShowOther(result.Value);
+            }
+
             error = null;
             StateHasChanged();
             if (shelf is { } picker)
@@ -428,8 +490,21 @@
             line.Id, bin.Id, quantity.Value, PickingScreen.BatchOf(goods, tapped), goods?.ConditionId ?? line.ConditionId, unitId)]);
         var request = picked with { OverrideAllocation = past.For(picked, pastAllocation) };
         (busy, failure) = (true, null);
-        var result = await Picking.PickAsync(shown.Header.Id, request with { IdempotencyKey = keys.KeyFor(request) });
+        var (asked, write) = (shown.Header.Id, answers.Ask());
+        var result = await Picking.PickAsync(asked, request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
+        if (asked != Id)
+        {
+            // Another list is open by now: what was answered is not said of that one.
+            if (result.Succeeded)
+            {
+                keys.Succeeded();
+                past.Succeeded();
+            }
+
+            return;
+        }
+
         unanswered = result.NoAnswer ? picked : null;
         if (!result.Succeeded)
         {
@@ -453,7 +528,7 @@
             bin = null;
         }
 
-        Written(written.List, picked);
+        await WrittenAsync(write, written.List, picked);
     }
 
     /// <summary>"Bulunamadı" of a line's own row.</summary>
@@ -513,8 +588,15 @@
 
         TakeLostMark();
         busy = true;
-        var result = await Picking.MarkMissingAsync(shown.Header.Id, mark.Request);
+        var (asked, write) = (shown.Header.Id, answers.Ask());
+        var result = await Picking.MarkMissingAsync(asked, mark.Request);
         busy = false;
+        if (asked != Id)
+        {
+            // Another list is open by now: what was answered is not said of that one.
+            return;
+        }
+
         if (result.NoAnswer)
         {
             // The live read may have brought the mark before its own answer failed.
@@ -546,7 +628,7 @@
             Snackbar.Add(PickingTexts.MarkGone(mark.BinCode, closed), Severity.Warning);
         }
 
-        Show(result.Value);
+        await ShowWrittenAsync(write, result.Value!);
     }
 
     private static bool Stands(ShelfMark mark, PickListDetail? list) =>
@@ -615,12 +697,19 @@
         }
 
         busy = true;
-        var result = await Picking.WithdrawMissAsync(shown.Header.Id, miss.Id);
+        var (asked, write) = (shown.Header.Id, answers.Ask());
+        var result = await Picking.WithdrawMissAsync(asked, miss.Id);
         busy = false;
+        if (asked != Id)
+        {
+            // Another list is open by now: what was answered is not said of that one.
+            return;
+        }
+
         if (result.Succeeded)
         {
-            Show(result.Value);
             Snackbar.Add($"{miss.BinCode}: işaret geri alındı.", Severity.Success);
+            await ShowWrittenAsync(write, result.Value!);
             return;
         }
 
@@ -628,22 +717,35 @@
         await (result.NoAnswer ? Task.CompletedTask : ReloadSilentlyAsync());
     }
 
-    private void PickedFromPaper((PickRequest Sent, PickResult Written) paper)
+    /// <summary>The form sends its write itself: the reads since it was opened may know more than its answer.</summary>
+    private void OpenPaper() => (fromPaper, paperWrite) = (true, answers.Ask());
+
+    private async Task PickedFromPaperAsync((PickRequest Sent, PickResult Written) paper)
     {
         var written = paper.Written;
+        if (written.List.Header.Id != Id)
+        {
+            return;
+        }
+
         fromPaper = false;
         Snackbar.Add(written.Operation.AlreadyPosted ? "Toplananlar daha önce kaydedilmişti." : "Toplananlar kaydedildi.", Severity.Success);
         Reset();
-        Written(written.List, paper.Sent);
+        await WrittenAsync(paperWrite, written.List, paper.Sent);
     }
 
     /// <summary>
     /// A picking was written. A lost mark the list shows ends as a success; one it does not show is given up when goods of its
     /// line were just taken from its shelf (P-12): they were found, so it is not asked for again.
     /// </summary>
-    private void Written(PickListDetail list, PickRequest sent)
+    private async Task WrittenAsync(int write, PickListDetail list, PickRequest sent)
     {
-        Show(list);
+        await ShowWrittenAsync(write, list);
+        if (list.Header.Id != Id)
+        {
+            return;
+        }
+
         if (lostMark?.Request is { } lost && sent.Lines!.Any(l => l.LineId == lost.LineId && l.FromBinId == lost.BinId))
         {
             TakeLostMark();
@@ -679,11 +781,18 @@
             return;
         }
 
+        var (asked, write) = (Id, answers.Ask());
         var dialog = await Dialogs.ShowAsync<ClosePickListDialog>("Listeyi kapat", new DialogParameters { ["List"] = detail }, options);
-        if (await dialog.Result is { Canceled: false, Data: PickListDetail closed })
+        var answer = await dialog.Result;
+        if (asked != Id)
         {
-            Show(closed);
+            return;
+        }
+
+        if (answer is { Canceled: false, Data: PickListDetail closed })
+        {
             Snackbar.Add("Liste kapatıldı; toplanan mal Gidecekler'de.", Severity.Success);
+            await ShowWrittenAsync(write, closed);
         }
         else
         {

@@ -244,6 +244,7 @@
     private ApiResult? failure;
     private bool busy;
     private LiveRefresher? live;
+    private readonly DocumentAnswers answers = new();
 
     private static string Counted(decimal? value) => value is { } counted ? SearchNames.Number(counted) : ReceiptPageTexts.NotCounted;
 
@@ -261,7 +262,7 @@
     // This receipt changed on any device (counted, controlled, decided, cancelled), its goods were shelved or left Gelenler
     // ("Raflandı", T2-02 K7), or a reconnect asks to read again.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Receiving, LiveTopic.Stock, LiveTopic.Reservations], s => PutawayScreen.ReceiptConcerns(s, Id, detail), () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Receiving, LiveTopic.Stock, LiveTopic.Reservations], s => PutawayScreen.ReceiptConcerns(s, Id, detail), () => InvokeAsync(() => ReloadSilentlyAsync()));
 
     public void Dispose() => live?.Dispose();
 
@@ -277,12 +278,44 @@
 
     private async Task LoadAsync()
     {
-        var result = await Receipts.GetAsync(Id);
+        var (asked, read) = (Id, answers.Ask());
+        var result = await Receipts.GetAsync(asked);
+        if (asked != Id || !answers.Takes(read, result.Succeeded))
+        {
+            return;
+        }
+
         detail = result.Value;
         error = result.Succeeded ? null : result.ErrorText;
     }
 
-    private async Task ReloadSilentlyAsync()
+    /// <summary>
+    /// Shows the document as a write asked as <paramref name="write"/> left it. When a live read crossed the write it is read once more: the newer
+    /// state stays, whichever answer came last (SOLID-10 E-bug-3).
+    /// </summary>
+    private async Task ShowWrittenAsync(int write, ReceiptDetail value)
+    {
+        if (value.Id != Id)
+        {
+            return;
+        }
+
+        var taken = answers.TakesWritten(write, out var readAgain);
+        if (taken)
+        {
+            detail = value;
+            error = null;
+        }
+
+        if (readAgain)
+        {
+            StateHasChanged();
+            await ReloadSilentlyAsync(says: !taken);
+        }
+    }
+
+    /// <summary>The live read; a failed one keeps what is shown, and speaks only when it <paramref name="says"/>.</summary>
+    private async Task ReloadSilentlyAsync(bool says = false)
     {
         if (busy)
         {
@@ -290,12 +323,22 @@
         }
 
         var shown = Id;
+        var read = answers.Ask();
         var result = await Receipts.GetAsync(shown);
-        if (result.Succeeded && shown == Id)
+        if (shown != Id)
+        {
+            return;
+        }
+
+        if (result.Succeeded && answers.Takes(read))
         {
             detail = result.Value;
             error = null;
             StateHasChanged();
+        }
+        else if (says && !result.Succeeded)
+        {
+            error = result.ErrorText;
         }
     }
 
@@ -304,12 +347,19 @@
     {
         busy = true;
         failure = null;
+        var (asked, turn) = (Id, answers.Ask());
         var result = await write();
         busy = false;
+        if (asked != Id)
+        {
+            // Another receipt is open by now: what was answered is not said of that one.
+            return;
+        }
+
         if (result.Succeeded)
         {
-            detail = result.Value;
             Snackbar.Add(done, Severity.Success);
+            await ShowWrittenAsync(turn, result.Value!);
         }
         else
         {
@@ -320,12 +370,19 @@
 
     private async Task HeaderAsync()
     {
+        var (asked, write) = (Id, answers.Ask());
         var dialog = await Dialogs.ShowAsync<ReceiptHeaderDialog>("Bilgileri düzenle", new DialogParameters { ["Receipt"] = detail }, options);
-        if (await dialog.Result is { Canceled: false, Data: ReceiptDetail saved })
+        var answer = await dialog.Result;
+        if (asked != Id)
         {
-            detail = saved;
+            return;
+        }
+
+        if (answer is { Canceled: false, Data: ReceiptDetail saved })
+        {
             failure = null;
             Snackbar.Add("Mal kabul bilgileri kaydedildi.", Severity.Success);
+            await ShowWrittenAsync(write, saved);
         }
         else
         {
@@ -336,13 +393,14 @@
 
     private async Task LineAsync(ReceiptLineDetail? line)
     {
+        var (asked, write) = (Id, answers.Ask());
         var dialog = await Dialogs.ShowAsync<ReceiptLineDialog>(line is null ? "Satır ekle" : $"{line.LineNo}. satır",
             new DialogParameters { ["Receipt"] = detail, ["Line"] = line, ["Conditions"] = conditions },
             new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true });
-        if (await dialog.Result is { Canceled: false, Data: ReceiptDetail saved })
+        if (await dialog.Result is { Canceled: false, Data: ReceiptDetail saved } && asked == Id)
         {
-            detail = saved;
             failure = null;
+            await ShowWrittenAsync(write, saved);
         }
     }
 
