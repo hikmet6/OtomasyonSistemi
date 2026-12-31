@@ -482,6 +482,24 @@ internal sealed partial class StockPosting
         return movement;
     }
 
+    /// <summary>The locations whose Gelenler the movement takes from (its own) or puts into (the receiving one of a transfer's receipt).</summary>
+    private static List<Guid> IncomingOf(StockMovement movement, PostingContext context, HeldAllocations held)
+    {
+        bool IsIncoming(Guid? binId) => binId is { } id && held.Kinds.GetValueOrDefault(id) == BinKind.Incoming;
+        var branches = new HashSet<Guid>();
+        if (movement.Lines.Any(l => IsIncoming(l.FromBinId)))
+        {
+            branches.Add(context.BranchId);
+        }
+
+        if (movement.Lines.Any(l => IsIncoming(l.ToBinId)))
+        {
+            branches.Add(context.ToBranchId ?? context.BranchId);
+        }
+
+        return [.. branches];
+    }
+
     /// <summary>
     /// Runs the after-commit hooks (17: live updates). The movement is committed by now, so a hook that fails or is
     /// cancelled (the caller went away) is logged and the posting is still answered as done.
@@ -497,6 +515,7 @@ internal sealed partial class StockPosting
             held.Changed)
         {
             OrderBranchIds = [.. held.OrderBranches],
+            IncomingBranchIds = movement.DocumentKind == DocumentKind.PutawayList ? [] : IncomingOf(movement, context, held),
         };
         notifications.Publish(movement.Kind == MovementKind.OpeningBalance ? LivePace.Bulk : LivePace.Normal);
         foreach (var handler in handlers)

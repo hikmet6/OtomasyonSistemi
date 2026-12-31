@@ -24,11 +24,15 @@ internal sealed partial class NotificationWriter(
     private readonly List<Notification> waiting = [];
     private readonly HashSet<Guid> told = [];
 
+    /// <summary>Those of them where goods arrived for an order.</summary>
+    private readonly HashSet<Guid> arrivals = [];
+
     /// <summary>Forgets what an attempt that was not committed added.</summary>
     public void Clear()
     {
         waiting.Clear();
         told.Clear();
+        arrivals.Clear();
     }
 
     /// <summary>The highest sequence each document has of the kind at the location; a document without one is not named.</summary>
@@ -86,6 +90,10 @@ internal sealed partial class NotificationWriter(
             (row.CreatedAt, row.CreatedBy) = (at, by);
             db.Notifications.Add(row);
             told.Add(row.BranchId);
+            if (row.Kind == NotificationKind.ArrivedGoods)
+            {
+                arrivals.Add(row.BranchId);
+            }
         }
 
         waiting.Clear();
@@ -94,7 +102,8 @@ internal sealed partial class NotificationWriter(
 
     /// <summary>
     /// Tells the locations of what was saved; only after the commit. One signal, which names no document: whoever hears it asks
-    /// for what is theirs. Never throws, the event stands.
+    /// for what is theirs. Goods that arrived for an order change the orders that are to be seen to, so their topic is told as well: who
+    /// sees no stock hears of nothing else that the entry changed. Never throws, the event stands.
     /// </summary>
     public void Publish(LivePace pace = LivePace.Normal)
     {
@@ -106,6 +115,10 @@ internal sealed partial class NotificationWriter(
         try
         {
             live.Publish(new LiveSignal(LiveTopic.Notifications, [], [], [.. told]), pace);
+            if (arrivals.Count > 0)
+            {
+                live.Publish(new LiveSignal(LiveTopic.Reservations, [], [], [.. arrivals]), pace);
+            }
         }
         catch (Exception exception) // A live signal never undoes a committed event.
         {
