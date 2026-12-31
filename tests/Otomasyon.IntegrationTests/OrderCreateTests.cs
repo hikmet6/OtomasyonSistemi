@@ -143,6 +143,33 @@ public sealed class OrderCreateTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(0, await world.InventoryAsync(db => db.CustomerOrders.CountAsync(o => o.PartyId == customer.Id, Ct)));
     }
 
+    /// <summary>
+    /// A line with two faults names one of them: the card, then the shelf an order does not take, the quantity, the unit,
+    /// what it makes in base units, and the price last.
+    /// </summary>
+    [Fact]
+    public async Task Of_two_faults_in_a_line_the_first_checked_is_named()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var (product, serial) = (await world.BearingAsync(), await world.BearingAsync(tracking: TrackingType.Serial));
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        var (foreign, shelf) = (Guid.NewGuid(), world.Bin("A-01").Id);
+        async Task<(string, string)> RefusedAsync(params OperationLine[] lines)
+        {
+            using var response = await world.Admin.ReserveAsync(OrderTestData.Order(world, customer.Id, lines));
+            return await StockOperationTestData.FieldErrorAsync(response);
+        }
+
+        Assert.Equal(("lines[0].productId", "Ürünü seçin."), await RefusedAsync(new OperationLine(Guid.Empty, 0, UnitId: foreign, FromBinId: shelf)));
+        Assert.Equal(("lines[0].productId", "Stok kartı bulunamadı."), await RefusedAsync(new OperationLine(Guid.NewGuid(), 0, UnitId: foreign, FromBinId: shelf)));
+        Assert.Equal(("lines[0].productId", StockPosting.SerialMessage), await RefusedAsync(new OperationLine(serial.Id, 0, UnitId: foreign, FromBinId: shelf)));
+        Assert.Equal(("lines[0].fromBinId", CustomerOrderService.NoShelfMessage), await RefusedAsync(new OperationLine(product.Id, 0, UnitId: foreign, FromBinId: shelf)));
+        Assert.Equal(("lines[0].quantity", "Miktar sıfırdan büyük olmalı."), await RefusedAsync(new OperationLine(product.Id, 0, UnitId: foreign, UnitPrice: -1)));
+        Assert.Equal(("lines[0].unitId", "Bu ürün bu birimi kullanmıyor."), await RefusedAsync(new OperationLine(product.Id, 1.5m, UnitId: foreign, UnitPrice: -1)));
+        Assert.Equal(("lines[0].quantity", StockQuantityRules.WholeMessage), await RefusedAsync(new OperationLine(product.Id, 1.5m, UnitPrice: -1)));
+        Assert.Equal("lines[0].unitPrice", (await RefusedAsync(new(product.Id, 1, UnitPrice: -1), new(Guid.Empty, 1))).Item1);
+    }
+
     [Fact]
     public async Task Of_a_passive_card_only_what_is_there_can_be_ordered()
     {
