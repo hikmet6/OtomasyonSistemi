@@ -10,7 +10,7 @@ Dövizli fiyat yazan herkes kuru başka yerden bakıp yazıyordu; aynı gün ayn
 - **Kendiliğinden kaydedilmez.** Siparişte ve satışta "Kullan"a basılmadıkça ya da kur yazılmadıkça kur boş kalır ve "Kur yok" görünür (ADR 0018).
 - Yalnız son girişin yapıldığı iki pencerede kutu dolu açılır: "Kur gir" ve kuru boş bir satışın "Fiyatı düzelt"i. Kullanıcının yazdığının ya da boşalttığının üstüne gelmez. "Kur gir" yalnız yazılmış kurları değiştirecekse kutu boş açılır; yoksa tek basış onları ezerdi.
 - Kur bugün (İstanbul günü) girilmemişse yine önerilir, ama uyarı rengiyle: "bugünün kuru değil". Hiç girilmemişse bir şey görünmez.
-- Para birimi değişince "Kullan"la gelen kur silinir, elle yazılan kalır.
+- **Para birimi değişince kur kutusu her zaman boşalır**: "Kullan"la gelen de, elle yazılan da, kayıttan okunan da. Kur tek bir para biriminindir; dolar için yazılan kur euronun kuru olamaz. Kendiliğinden dolan kutuya, kullanıcı kura dokunmadıysa, yeni para biriminin genel kuru gelir.
 
 ## Kayıt
 

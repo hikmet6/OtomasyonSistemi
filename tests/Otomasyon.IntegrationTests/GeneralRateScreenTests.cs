@@ -1,16 +1,23 @@
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Extensions;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Organization;
 using Otomasyon.Web.Ui.Pages.Deliveries;
 using Otomasyon.Web.Ui.Pages.Movements;
+using Otomasyon.Web.Ui.Pages.Operations;
 using Otomasyon.Web.Ui.Pages.Orders;
 using Otomasyon.Web.Ui.Pages.Rates;
+using Otomasyon.Web.Ui.Pages.Receiving;
+using Otomasyon.Web.Ui.Parties;
+using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -25,7 +32,9 @@ public sealed class GeneralRateScreenTests
 
     private sealed class Clock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public DateTimeOffset At { get; set; } = Now;
+
+        public override DateTimeOffset GetUtcNow() => At;
     }
 
     /// <summary>The screen of one kind of window with the general rates it is given, how often they were read, and what it sent.</summary>
@@ -33,23 +42,45 @@ public sealed class GeneralRateScreenTests
     {
         public Desk(Task<object>? rates = null)
         {
+            Answer = rates ?? Rates(Dollar, Euro);
             Screen = ComponentRenderer.CreateFor(
-                [InventoryPermissions.PriceView, InventoryPermissions.PriceChange, InventoryPermissions.ReservationsCreate, OrganizationPermissions.RatesManage], services =>
+                [InventoryPermissions.PriceView, InventoryPermissions.PriceChange, InventoryPermissions.ReservationsCreate, InventoryPermissions.CostView, InventoryPermissions.CostChange,
+                    InventoryPermissions.StockEntryCreate], services =>
                 {
-                    services.AddSingleton<TimeProvider>(new Clock());
+                    services.AddSingleton<TimeProvider>(Time);
                     services.AddSingleton(Fake.Of<IGeneralRatesClient>((_, _) =>
                     {
                         Reads++;
-                        return rates ?? Rates(Dollar, Euro);
+                        return Answer;
                     }));
+                    services.AddSingleton(Fake.Of<IStockClient>((_, _) => Task.FromResult<object>(
+                        ApiResult<BatchCostDetail>.Success(new(Guid.NewGuid(), Guid.NewGuid(), new(2026, 12, 1), null, 5, "USD", 40, 0, true, [])))));
+                    services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult(name switch
+                    {
+                        nameof(IInventoryClient.GetBinBranchesAsync) => (object)ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Guid.NewGuid(), "DEPO", "Depo", true, 1, 1)]),
+                        nameof(IInventoryClient.GetStorageConditionsAsync) => ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]),
+                        nameof(IInventoryClient.GetBinsAsync) => ApiResult<IReadOnlyList<BinInfo>>.Success([]),
+                        _ => throw new NotSupportedException(name),
+                    })));
+                    services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Cihaz yok."]))));
+                    services.AddSingleton(Fake.Of<IReceiptsClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IOrdersClient>((_, args) => Sent(args[1]!, ApiResult<OrderOperationResult>.Failed(["dur"]))));
                     services.AddSingleton(Fake.Of<IDeliveryNotesClient>((_, args) => Sent(args[1]!, ApiResult<DeliveryNoteDetail>.Failed(["dur"]))));
                     services.AddSingleton(Fake.Of<IStockOperationsClient>((name, args) =>
-                        name == nameof(IStockOperationsClient.GetSalePriceAsync) ? Task.FromResult<object>(ApiResult<SalePriceDetail>.Success(Sale!)) : Sent(args[2]!, SaleAnswer)));
+                        name == nameof(IStockOperationsClient.GetSalePriceAsync) ? Task.FromResult<object>(ApiResult<SalePriceDetail>.Success(Sale!))
+                        : name == nameof(IStockOperationsClient.GetFormAsync) ? Task.FromResult<object>(ApiResult<ProductStockForm>.Failed(["okunamadı"]))
+                        : Sent(args[2]!, SaleAnswer)));
                 });
         }
 
         public ComponentRenderer Screen { get; }
+
+        public Clock Time { get; } = new();
+
+        /// <summary>What reading the general rates answers from now on.</summary>
+        public Task<object> Answer { get; set; }
 
         public int Reads { get; private set; }
 
@@ -119,15 +150,24 @@ public sealed class GeneralRateScreenTests
         Assert.Equal(today, GeneralRateTexts.IsToday(DateTimeOffset.Parse(enteredAt, culture), DateTimeOffset.Parse(now, culture)));
     }
 
-    /// <summary>A new box for the rate of a price suggests the general one too; only the page that enters it does not.</summary>
+    /// <summary>
+    /// A rate box, whatever its label, has the general rate under it (only the page that enters it does not) and its currency changes in the one
+    /// place that empties it; and only the two windows that write the final rate may fill a box by themselves.
+    /// </summary>
     [Fact]
-    public void Every_rate_box_has_the_suggestion_under_it()
+    public void Every_rate_box_has_the_suggestion_under_it_and_empties_with_its_currency()
     {
-        var boxes = RepoFiles.UiPages().Select(f => (Name: Path.GetFileName(f), Text: File.ReadAllText(f)))
-            .Where(f => new[] { " Label=\"Kur\"", " Label=\"Kur (", " Label=\"@($\"Kur (" }.Any(label => f.Text.Contains(label, StringComparison.Ordinal))).ToList();
+        var files = RepoFiles.UiPages().Select(f => (Name: Path.GetFileName(f), Text: File.ReadAllText(f)))
+            .Select(f => (f.Name, f.Text, Boxes: Regex.Matches(f.Text, "<NumberBox .*?/>", RegexOptions.Singleline).Count(box => IsRate(box.Value)))).ToList();
+        string[] Names(Func<(string Name, string Text, int Boxes), bool> which) => [.. files.Where(which).Select(f => f.Name).Order(StringComparer.Ordinal)];
 
-        Assert.True(boxes.Count >= 7, string.Join(", ", boxes.Select(b => b.Name)));
-        Assert.Equal(["GeneralRatesPage.razor"], boxes.Where(b => !b.Text.Contains("<RateSuggestion ", StringComparison.Ordinal)).Select(b => b.Name));
+        Assert.Equal(7, files.Sum(f => f.Boxes)); // a new one is looked at here
+        Assert.Equal(["GeneralRatesPage.razor"], Names(f => f.Boxes != Regex.Count(f.Text, "<RateSuggestion ")));
+        Assert.Equal(["SalePriceDialog.razor", "SlipRatesDialog.razor"], Names(f => f.Text.Contains(" Prefills=", StringComparison.Ordinal)));
+        Assert.Equal(["GeneralRatesPage.razor", "SlipRatesDialog.razor"], Names(f => f.Boxes != Regex.Count(f.Text, "<CurrencySelect "))); // they ask for each currency
+        Assert.Equal(["CurrencySelect.razor"], Names(f => Regex.IsMatch(f.Text, "<MudSelect [^\n]*Label=\"Para birimi\"")));
+
+        static bool IsRate(string box) => Regex.IsMatch(box, "Label=\"[^\n]*\\b[Kk]ur(u|\\b)|Value=\"([A-Za-z.]*\\.)?[Rr]ate\"");
     }
 
     [Fact]
@@ -153,19 +193,125 @@ public sealed class GeneralRateScreenTests
         Assert.Equal(2, desk.Screen.Buttons("Kullan").Count); // it stands in the first box already
     }
 
-    [Fact]
-    public async Task The_general_rate_of_one_currency_does_not_stay_for_another_and_a_typed_one_does()
+    /// <summary>A rate belongs to one currency: it goes with it, whether it came by "Kullan", was typed or could not be read.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("47,9")]
+    [InlineData("47x")]
+    public async Task Another_currency_empties_the_rate_box(string? typed)
     {
         await using var desk = new Desk();
         await desk.OpenAsync<OrderPricesDialog>(new() { [nameof(OrderPricesDialog.Order)] = Order("USD") });
+        await (typed is null ? desk.Screen.ClickAsync("Kullan") : desk.Screen.TypeAsync("Kur", typed));
 
-        await desk.Screen.ClickAsync("Kullan");
         await desk.CurrencyAsync("EUR");
-        Assert.Null(desk.Box("Kur"));
 
-        await desk.Screen.TypeAsync("Kur", "47,9");
+        Assert.Null(desk.Box("Kur"));
+        await desk.Screen.ClickAsync("Fiyatları kaydet"); // nothing unread is left in the box either
+        Assert.Equal(("EUR", null), desk.Requests.Cast<ChangeOrderPricesRequest>().Select(r => (Assert.Single(r.Lines!).Currency, r.Lines![0].Rate)).Single());
+    }
+
+    /// <summary>The rate used is not the general one of this moment any more; it still was one for the dollar.</summary>
+    [Fact]
+    public async Task Another_currency_empties_the_rate_box_after_the_general_rates_moved_on()
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync<OrderPricesDialog>(new() { [nameof(OrderPricesDialog.Order)] = Order("USD") });
+        await desk.Screen.ClickAsync("Kullan");
+        (desk.Time.At, desk.Answer) = (Now.AddMinutes(6), Rates(Dollar with { Rate = 41.5m }, Euro));
+        await desk.Screen.TypeAsync("Fiyat (1 Adet)", "12"); // draws the box again
+        Assert.Contains("Genel kur: 41,50", await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        await desk.CurrencyAsync("EUR");
+
+        Assert.Null(desk.Box("Kur"));
+    }
+
+    /// <summary>A rate the record was saved with yesterday is not today's general one, and no rate of another currency either.</summary>
+    [Fact]
+    public async Task Another_currency_empties_the_written_rate_in_every_kind_of_form()
+    {
+        var order = Order("USD");
+        await ChecksAsync(d => d.OpenAsync<OrderPricesDialog>(new() { [nameof(OrderPricesDialog.Order)] = order with { Lines = [order.Lines[0] with { Rate = 40 }] } }));
+        await ChecksAsync(d => d.OpenSaleAsync(Sale(rate: 40)));
+        await ChecksAsync(d => d.OpenAsync<BatchCostDialog>(new() { [nameof(BatchCostDialog.BatchId)] = Guid.NewGuid() }));
+
+        var line = new ReceiptLineDetail(Guid.NewGuid(), 1, Guid.NewGuid(), "RLM-1", "6204", "Adet", false, null, null, null, 10, null, null, "v") { UnitPrice = 90, Currency = "USD", Rate = 40 };
+        var receipt = new ReceiptDetail(
+            Guid.NewGuid(), "MK-000001", Guid.NewGuid(), "DEPO", Guid.NewGuid(), "Tedarikçi", null, new DateOnly(2026, 12, 1), null, ReceiptStatus.AwaitingControl, "Kontrol bekliyor",
+            null, null, null, null, null, null, DateTimeOffset.UnixEpoch, null, "v", true, false, ShowsPrice: true, [line], []);
+        await ChecksAsync(d => d.OpenAsync<ReceiptLineDialog>(new() { ["Receipt"] = receipt, ["Line"] = line }));
+
+        static async Task ChecksAsync(Func<Desk, Task> open)
+        {
+            await using var desk = new Desk();
+            await open(desk);
+            Assert.Equal(40, desk.Box("Kur"));
+            await desk.CurrencyAsync("EUR");
+            Assert.Null(desk.Box("Kur"));
+            await desk.CurrencyAsync("USD");
+            Assert.Null(desk.Box("Kur")); // the user chooses again
+        }
+    }
+
+    [Fact]
+    public async Task Another_currency_empties_the_rate_of_a_new_stock_entry()
+    {
+        await using var desk = new Desk();
+        await desk.Screen.ShowAsync<StockEntryPage>([]);
         await desk.CurrencyAsync("USD");
-        Assert.Equal(47.9m, desk.Box("Kur"));
+        await desk.Screen.ClickAsync("Kullan");
+        Assert.Equal(41.2m, desk.Box("Kur"));
+
+        await desk.CurrencyAsync("EUR");
+
+        Assert.Null(desk.Box("Kur"));
+    }
+
+    [Fact]
+    public async Task Kullan_in_the_price_of_a_sale_is_the_user_s_choice()
+    {
+        await using var desk = new Desk();
+        await desk.OpenSaleAsync(Sale(rate: 40));
+        await desk.Screen.ClickAsync("Kullan");
+        desk.SaleAnswer = new() { Errors = ["değişti"], Fields = new Dictionary<string, IReadOnlyList<string>> { ["sequence"] = ["değişti"] } };
+        desk.Sale = desk.Sale! with { Rate = 40.5m, Sequence = 1 };
+
+        await desk.Screen.ClickAsync("Fiyatı kaydet");
+
+        Assert.Equal(41.2m, desk.Box("Kur"));
+    }
+
+    /// <summary>The same press found the entry of the evening before: nothing was written today, and the page says so.</summary>
+    [Fact]
+    public async Task A_rate_found_from_an_earlier_day_is_not_taken_for_today_s()
+    {
+        var (sent, evening) = (new List<EnterGeneralRateRequest>(), Now.AddHours(-15));
+        await using var screen = ComponentRenderer.CreateFor([OrganizationPermissions.RatesManage], services =>
+        {
+            services.AddSingleton<TimeProvider>(new Clock());
+            services.AddSingleton(Fake.Of<IGeneralRatesClient>((name, args) =>
+            {
+                if (name == nameof(IGeneralRatesClient.GetHistoryAsync))
+                {
+                    return Task.FromResult<object>(ApiResult<GeneralRateHistory>.Success(new GeneralRateHistory([], 0, [])));
+                }
+
+                sent.Add((EnterGeneralRateRequest)args[0]!);
+                return Task.FromResult<object>(ApiResult<GeneralRateInfo>.Success(new("USD", 41.2m, sent.Count == 1 ? evening : Now)));
+            }));
+        });
+        var root = await screen.ShowAsync<GeneralRatesPage>([]);
+        await screen.TypeAsync("Kur (1 USD", "41,2");
+
+        await screen.ClickAsync("Kaydet");
+        Assert.Contains("Bu kur 31.12.2026 21:00 tarihinde kaydedilmişti.", await screen.HtmlAsync(root), StringComparison.Ordinal);
+        await screen.ClickAsync("Kaydet"); // the box kept it
+
+        Assert.Equal([41.2m, 41.2m], sent.Select(r => r.Rate!.Value));
+        Assert.NotEqual(sent[0].IdempotencyKey, sent[1].IdempotencyKey);
+        Assert.DoesNotContain("tarihinde kaydedilmişti", await screen.HtmlAsync(root), StringComparison.Ordinal);
+        Assert.True(screen.Button("Kaydet").Disabled);
     }
 
     [Fact]

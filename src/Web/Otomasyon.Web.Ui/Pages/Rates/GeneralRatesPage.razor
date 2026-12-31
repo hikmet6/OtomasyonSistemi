@@ -38,6 +38,12 @@
                                    Error="@(form.RateError is not null)" ErrorText="@form.RateError" Validation="@FieldMessage.Keep(() => form.RateError)" />
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target mt-1" Disabled="@(form.Busy || form.Rate is null)" OnClick="() => SaveAsync(form)">Kaydet</MudButton>
                     </MudStack>
+                    @if (form.FoundFrom is { } found)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2" role="alert">
+                            Bu kur @OperationTexts.Time(found) tarihinde kaydedilmişti. Bugünün kuru olarak da yazmak için yeniden "Kaydet"e basın.
+                        </MudAlert>
+                    }
                     @if (OperationTexts.OtherErrors(form.Failure, ["rate"]) is { Count: > 0 } others)
                     {
                         <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2" role="alert">@string.Join(" ", others)</MudAlert>
@@ -103,7 +109,7 @@ else if (!history.Loading && history.Error is null)
             return;
         }
 
-        (form.Busy, form.Failure) = (true, null);
+        (form.Busy, form.Failure, form.FoundFrom) = (true, null, null);
         var request = new EnterGeneralRateRequest(null, form.Currency, form.Rate);
         var result = await Client.EnterAsync(request with { IdempotencyKey = form.Keys.KeyFor(request) });
         form.Busy = false;
@@ -114,8 +120,17 @@ else if (!history.Loading && history.Error is null)
         }
 
         form.Keys.Succeeded();
-        form.Rate = null;
-        Snackbar.Add($"{form.Currency} kuru kaydedildi.", Severity.Success);
+        if (result.Value is { } written && !GeneralRateTexts.IsToday(written.EnteredAt, Clock.GetUtcNow()))
+        {
+            // The answer of an earlier day was lost and the same press found its entry: today has no rate yet, so the box stays.
+            form.FoundFrom = written.EnteredAt;
+        }
+        else
+        {
+            form.Rate = null;
+            Snackbar.Add($"{form.Currency} kuru kaydedildi.", Severity.Success);
+        }
+
         await history.LoadAsync();
     }
 
@@ -129,6 +144,9 @@ else if (!history.Loading && history.Error is null)
         public bool Busy { get; set; }
 
         public ApiResult? Failure { get; set; }
+
+        /// <summary>When the entry was made that the last press only found again; null when it wrote one of today.</summary>
+        public DateTimeOffset? FoundFrom { get; set; }
 
         public IdempotencyKeyHolder Keys { get; } = new();
 

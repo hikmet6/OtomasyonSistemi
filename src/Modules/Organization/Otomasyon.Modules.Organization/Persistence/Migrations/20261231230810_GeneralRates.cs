@@ -46,10 +46,10 @@ namespace Otomasyon.Modules.Organization.Persistence.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_GeneralRates_Currency_Id",
+                name: "IX_GeneralRates_CompanyId_Currency_Id",
                 schema: "org",
                 table: "GeneralRates",
-                columns: new[] { "Currency", "Id" });
+                columns: new[] { "CompanyId", "Currency", "Id" });
 
             // Who entered which rate and when stays: like the price corrections the rows are only ever added.
             // CREATE TRIGGER must be the first statement of its batch, hence EXEC.

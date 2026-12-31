@@ -50,7 +50,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             rate.Property(r => r.IdempotencyKey).HasMaxLength(GeneralRateRules.KeyLength).IsRequired();
             rate.HasOne<Company>().WithMany().HasForeignKey(r => r.CompanyId).OnDelete(DeleteBehavior.Restrict);
             rate.HasIndex(r => new { r.CompanyId, r.IdempotencyKey }).IsUnique().HasDatabaseName(RateKeyIndex);
-            rate.HasIndex(r => new { r.Currency, r.Id });
+            rate.HasIndex(r => new { r.CompanyId, r.Currency, r.Id });
         });
     }
 }

@@ -144,11 +144,11 @@ namespace Otomasyon.Modules.Organization.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CompanyId", "Currency", "Id");
+
                     b.HasIndex("CompanyId", "IdempotencyKey")
                         .IsUnique()
                         .HasDatabaseName("IX_GeneralRates_CompanyId_IdempotencyKey");
-
-                    b.HasIndex("Currency", "Id");
 
                     b.ToTable("GeneralRates", "org", t =>
                         {

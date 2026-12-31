@@ -26,7 +26,7 @@
     [Parameter, EditorRequired]
     public decimal? Value { get; set; }
 
-    /// <summary>Puts the general rate in the box.</summary>
+    /// <summary>The user tapped "Kullan": the rate counts as typed.</summary>
     [Parameter, EditorRequired]
     public EventCallback<decimal> OnUse { get; set; }
 
@@ -36,6 +36,10 @@
     /// <summary>Asked once the rates are read: whether an empty box takes the general rate by itself.</summary>
     [Parameter]
     public Func<bool>? Prefills { get; set; }
+
+    /// <summary>The general rate goes into the box by itself, as <see cref="Prefills"/> allowed; not the user's choice, unlike <see cref="OnUse"/>.</summary>
+    [Parameter]
+    public EventCallback<decimal> OnPrefill { get; set; }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -47,7 +51,7 @@
         await Rates.ReadAsync();
         if (Value is null && Rates.Find(Currency) is { } general && Prefills?.Invoke() == true)
         {
-            await OnUse.InvokeAsync(general.Rate);
+            await OnPrefill.InvokeAsync(general.Rate);
         }
     }
 }

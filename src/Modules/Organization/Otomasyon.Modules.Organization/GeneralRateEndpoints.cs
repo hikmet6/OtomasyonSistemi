@@ -10,18 +10,18 @@ using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Organization;
 
-internal sealed class GeneralRateDirectory(OrganizationDbContext db) : IGeneralRateDirectory
+internal sealed class GeneralRateDirectory(OrganizationDbContext db, ICompanyDirectory company) : IGeneralRateDirectory
 {
     public async Task<IReadOnlyList<GeneralRateInfo>> GetNewestAsync(CancellationToken cancellationToken = default) =>
-        [.. (await NewestAsync(db, cancellationToken)).Select(r => new GeneralRateInfo(r.Currency, r.Rate, r.EnteredAt))];
+        [.. (await NewestAsync(db, await company.GetCompanyIdAsync(cancellationToken), cancellationToken)).Select(r => new GeneralRateInfo(r.Currency, r.Rate, r.EnteredAt))];
 
     /// <summary>The last entry of each currency by the order of writing: two of the same moment have one winner too.</summary>
-    internal static async Task<List<GeneralRate>> NewestAsync(OrganizationDbContext db, CancellationToken cancellationToken)
+    internal static async Task<List<GeneralRate>> NewestAsync(OrganizationDbContext db, Guid companyId, CancellationToken cancellationToken)
     {
         var newest = new List<GeneralRate>();
         foreach (var currency in GeneralRateCurrencies.All)
         {
-            if (await db.GeneralRates.AsNoTracking().Where(r => r.Currency == currency).OrderByDescending(r => r.Id).FirstOrDefaultAsync(cancellationToken) is { } rate)
+            if (await db.GeneralRates.AsNoTracking().Where(r => r.CompanyId == companyId && r.Currency == currency).OrderByDescending(r => r.Id).FirstOrDefaultAsync(cancellationToken) is { } rate)
             {
                 newest.Add(rate);
             }
@@ -96,7 +96,7 @@ internal static class GeneralRateEndpoints
     }
 
     private static async Task<IResult> HistoryAsync(
-        int? skip, int? take, OrganizationDbContext db, IUserDirectory users, CancellationToken cancellationToken)
+        int? skip, int? take, OrganizationDbContext db, ICompanyDirectory company, IUserDirectory users, CancellationToken cancellationToken)
     {
         if (skip < 0)
         {
@@ -108,9 +108,11 @@ internal static class GeneralRateEndpoints
             return ApiProblems.Validation("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir.");
         }
 
-        var newest = await GeneralRateDirectory.NewestAsync(db, cancellationToken);
-        var total = await db.GeneralRates.CountAsync(cancellationToken);
-        var rows = await db.GeneralRates.AsNoTracking().OrderByDescending(r => r.Id).Skip(skip ?? 0).Take(take ?? DefaultTake).ToListAsync(cancellationToken);
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        var newest = await GeneralRateDirectory.NewestAsync(db, companyId, cancellationToken);
+        var entries = db.GeneralRates.AsNoTracking().Where(r => r.CompanyId == companyId);
+        var total = await entries.CountAsync(cancellationToken);
+        var rows = await entries.OrderByDescending(r => r.Id).Skip(skip ?? 0).Take(take ?? DefaultTake).ToListAsync(cancellationToken);
         var names = await users.FindManyAsync([.. newest.Concat(rows).Select(r => r.EnteredBy).OfType<Guid>().Distinct()], cancellationToken);
         return Results.Ok(new GeneralRateHistory([.. newest.Select(Entry)], total, [.. rows.Select(Entry)]));
 

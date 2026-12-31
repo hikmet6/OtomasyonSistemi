@@ -17,9 +17,6 @@ public sealed class GeneralRateReader(IGeneralRatesClient client, TimeProvider c
 
     public GeneralRateInfo? Find(string? currency) => newest.FirstOrDefault(r => r.Currency == currency);
 
-    /// <summary>What stays of a rate when the currency of its price changes: the general rate of the one before is no rate for the next, a typed one is the user's.</summary>
-    public decimal? Keep(string currency, decimal? rate) => Find(currency)?.Rate == rate ? null : rate;
-
     public Task ReadAsync()
     {
         var now = clock.GetUtcNow();

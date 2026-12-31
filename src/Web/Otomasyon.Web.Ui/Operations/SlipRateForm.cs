@@ -65,7 +65,8 @@ public sealed class SlipRateForm(DeliveryNoteDetail note)
     /// </summary>
     public bool Prefills(string currency) => !touched.Contains(currency) && Rows.Any(r => r.Rate is { IsWritten: false } && r.Rate.Currency == currency);
 
-    public void Use(string currency, decimal rate) => rates[currency] = rate;
+    /// <summary>Puts the general rate in the box; that is not the user's choice.</summary>
+    public void Prefill(string currency, decimal rate) => rates[currency] = rate;
 
     /// <summary>What is sent: the currencies with a rate typed and their products; null when there is nothing to write.</summary>
     public SetSlipRatesRequest? Request()

@@ -18,7 +18,7 @@
                     <NumberBox Value="form[currency]" ValueChanged="value => form[currency] = value" Label="@($"Kur (1 {currency} kaç TL)")" DotIsDecimal="true" Min="0" Immediate="true"
                                HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy"
                                Error="@(Field(currency) is not null)" ErrorText="@Field(currency)" Validation="@FieldMessage.Keep(() => Field(currency))" />
-                    <RateSuggestion Rates="Rates" Currency="@currency" Value="form[currency]" OnUse="rate => form.Use(currency, rate)" Disabled="busy"
+                    <RateSuggestion Rates="Rates" Currency="@currency" Value="form[currency]" OnUse="rate => form[currency] = rate" Disabled="busy" OnPrefill="rate => form.Prefill(currency, rate)"
                                     Prefills="() => !busy && form.Prefills(currency) && !Unread.Any(MudDialog)" />
                 </MudItem>
             }
