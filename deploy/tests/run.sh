@@ -424,7 +424,7 @@ ssh_rerun_keeps_restriction() {
   run "$DEPLOY/server-setup.sh" < /dev/null
   expect_code 0
   ! grep -q '^ufw allow 22/tcp' "$FAKE/rules" || problem "second run opened SSH to all"
-  expect_output "SSH zaten yalnız 203.0.113.9 adresine açık"
+  expect_output "SSH zaten daraltılmış; yalnız şu adreslere açık: 203.0.113.9"
 }
 
 ssh_half_done_restriction() {
@@ -434,12 +434,12 @@ ssh_half_done_restriction() {
   echo "0 0 10.0.0.5:22 203.0.113.9:51000" > "$FAKE/peers"
   run "$DEPLOY/server-setup.sh" < /dev/null
   expect_code 0
-  expect_no_output "SSH zaten yalnız"
+  expect_no_output "SSH zaten daraltılmış"
   expect_output "HERKESE AÇAN"
   grep -q '^ufw allow 22/tcp' "$FAKE/rules" || problem "narrowed although the console was not tried"
-  run "$DEPLOY/server-setup.sh" <<< DENEDİM
+  run "$DEPLOY/server-setup.sh" <<< $'\nDENEDİM'
   expect_code 0
-  expect_output "SSH artık yalnız 203.0.113.9 adresine açık"
+  expect_output "SSH artık yalnız şu adreslere açık: 203.0.113.9"
   expect_equal "$(grep -cE '22/tcp|OpenSSH' "$FAKE/rules")" 0
   grep -q '^ufw allow from 203.0.113.9 to any port 22 proto tcp' "$FAKE/rules" || problem "the address lost its rule"
 }
@@ -449,11 +449,108 @@ ssh_rule_the_script_does_not_know() {
   echo "ufw allow from 203.0.113.9 to any port 22 proto tcp comment 'SSH isyeri'" > "$FAKE/rules"
   echo "ufw allow 22,2200/tcp" >> "$FAKE/rules"
   echo "0 0 10.0.0.5:22 203.0.113.9:51000" > "$FAKE/peers"
-  run "$DEPLOY/server-setup.sh" <<< DENEDİM
+  run "$DEPLOY/server-setup.sh" <<< $'\nDENEDİM'
   expect_code 0
-  expect_no_output "SSH zaten yalnız"
+  expect_no_output "SSH zaten daraltılmış"
   expect_no_output "SSH artık yalnız"
   expect_output "SSH HÂLÂ HERKESE AÇIK (allow 22,2200/tcp)"
+}
+
+allowed_addresses() { # port: of the rules, in their order
+  sed -nE "s/^ufw allow from ([0-9.]+) to any port $1 proto tcp.*/\1/p" "$FAKE/rules" | paste -sd ' '
+}
+
+ssh_several_addresses() { # connected from the second one
+  setup_server
+  echo "0 0 10.0.0.5:22 198.51.100.7:51000" > "$FAKE/peers"
+  : > "$FAKE/calls"
+  printf '%s\n' "203.0.113.9, 198.51.100.7,192.0.2.4  203.0.113.9" DENEDİM > "$FAKE/answers"
+  run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
+  expect_code 0
+  expect_output "İşyerlerinin ve deponun sabit IP adresleri, aralarında boşlukla (yoksa boş bırakın; SSH yalnız anahtarla açık kalır):"
+  expect_equal "$(allowed_addresses 22)" "203.0.113.9 198.51.100.7 192.0.2.4"
+  ! grep -q '^ufw allow 22/tcp' "$FAKE/rules" || problem "SSH still open to all"
+  expect_no_output KISITLA
+  expect_output "SSH artık yalnız şu adreslere açık: 203.0.113.9, 198.51.100.7, 192.0.2.4"
+  expect_output " - SSH yalnız şu adreslere açık: 203.0.113.9, 198.51.100.7, 192.0.2.4"
+  # Every address has its rule before the general one goes.
+  expect_equal "$(grep -E '^ufw (allow proto|delete)' "$FAKE/calls" | tail -n 1)" "ufw delete allow 22/tcp"
+}
+
+ssh_one_address_invalid() {
+  setup_server
+  echo "0 0 10.0.0.5:22 203.0.113.9:51000" > "$FAKE/peers"
+  printf '%s\n' "203.0.113.9 198.51.100.777" "203.0.113.9 198.51.100.7" DENEDİM > "$FAKE/answers"
+  run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
+  expect_code 0
+  expect_output "Geçersiz IP adresi: 198.51.100.777"
+  expect_equal "$(allowed_addresses 22)" "203.0.113.9 198.51.100.7"
+  # In the settings file, with nobody there to correct it: nothing changes.
+  echo 'WORK_IP="192.0.2.4, 192.0.2.04"' > "$FAKE/setup.env"
+  run "$DEPLOY/server-setup.sh" --settings "$FAKE/setup.env" < /dev/null
+  expect_failure
+  expect_output "Geçersiz IP adresi: 192.0.2.04"
+  expect_equal "$(allowed_addresses 22)" "203.0.113.9 198.51.100.7"
+}
+
+ssh_address_added_later() {
+  local before
+  setup_server
+  sed -i '/22\/tcp/d' "$FAKE/rules"
+  echo "ufw allow from 203.0.113.9 to any port 22 proto tcp comment 'SSH isyeri'" >> "$FAKE/rules"
+  echo "0 0 10.0.0.5:22 192.0.2.50:51000" > "$FAKE/peers"
+  : > "$FAKE/calls"
+  run "$DEPLOY/server-setup.sh" <<< 198.51.100.7
+  expect_code 0
+  expect_output "SSH izni olan adresler: 203.0.113.9"
+  expect_output "(Enter: yukarıdaki adresler aynen kalır):"
+  expect_no_output "DİKKAT"
+  expect_no_output "DENEDİM"
+  expect_no_output "KISITLA"
+  expect_equal "$(allowed_addresses 22)" "203.0.113.9 198.51.100.7"
+  expect_output "yalnız şu adreslere açık: 203.0.113.9, 198.51.100.7"
+  expect_output "sudo ufw delete allow proto tcp from 203.0.113.9 to any port 22"
+  expect_no_output "delete allow proto tcp from 198.51.100.7"
+  expect_no_call "ufw delete"
+  expect_no_call "ufw allow 22/tcp"
+  before="$(cat "$FAKE/rules")"
+  : > "$FAKE/calls"
+  run "$DEPLOY/server-setup.sh" <<< ""
+  expect_code 0
+  expect_equal "$(cat "$FAKE/rules")" "$before"
+  expect_no_call "ufw allow proto"
+  expect_no_output "sudo ufw delete allow"
+}
+
+ssh_cut_off_between_rules() {
+  setup_server
+  echo "0 0 10.0.0.5:22 203.0.113.9:51000" > "$FAKE/peers"
+  echo 198.51.100.7 > "$FAKE/cut-rule"
+  printf '%s\n' "203.0.113.9 198.51.100.7" DENEDİM > "$FAKE/answers"
+  run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
+  expect_failure
+  expect_equal "$(allowed_addresses 22)" "203.0.113.9"
+  grep -q '^ufw allow 22/tcp' "$FAKE/rules" || problem "the general rule went before every address had its own"
+  run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
+  expect_code 0
+  expect_output "DİKKAT: Daraltma tamamlanmamış"
+  expect_equal "$(allowed_addresses 22)" "203.0.113.9 198.51.100.7"
+  ! grep -q '^ufw allow 22/tcp' "$FAKE/rules" || problem "SSH still open to all"
+}
+
+ssh_cut_off_between_ports() { # Enter finishes the second port with the addresses of the first
+  setup_server
+  printf 'LISTEN 0 1 0.0.0.0:2022 0.0.0.0:*\n' > "$FAKE/listening"
+  echo '0 0 10.0.0.5:2022 198.51.100.7:51000 users:(("sshd",pid=1,fd=4))' > "$FAKE/connections"
+  echo "0 0 10.0.0.5:2022 198.51.100.7:51000" > "$FAKE/peers"
+  sed -i '/22\/tcp/d' "$FAKE/rules"
+  printf "ufw allow from %s to any port 22 proto tcp comment 'SSH isyeri'\n" 203.0.113.9 198.51.100.7 >> "$FAKE/rules"
+  echo "ufw allow 2022/tcp comment 'SSH'" >> "$FAKE/rules"
+  run "$DEPLOY/server-setup.sh" <<< $'\nDENEDİM'
+  expect_code 0
+  expect_equal "$(allowed_addresses 22)" "203.0.113.9 198.51.100.7"
+  expect_equal "$(allowed_addresses 2022)" "203.0.113.9 198.51.100.7"
+  ! grep -q '22/tcp' "$FAKE/rules" || problem "SSH still open to all"
 }
 
 ssh_other_ports() {
@@ -1114,6 +1211,11 @@ check "ssh: work address, connected from elsewhere" ssh_address_from_elsewhere
 check "ssh: second run keeps the restriction" ssh_rerun_keeps_restriction
 check "ssh: half-done restriction is finished" ssh_half_done_restriction
 check "ssh: an open rule the script cannot delete" ssh_rule_the_script_does_not_know
+check "ssh: several addresses, connected from the second" ssh_several_addresses
+check "ssh: one of the addresses is invalid" ssh_one_address_invalid
+check "ssh: an address added to a restriction" ssh_address_added_later
+check "ssh: cut off between the rules of two addresses" ssh_cut_off_between_rules
+check "ssh: cut off between two ports" ssh_cut_off_between_ports
 check "ssh: other ports than sshd's settings name" ssh_other_ports
 check "ssh: no password for the console" ssh_no_console_password
 check "backup: no remote" backup_without_remote

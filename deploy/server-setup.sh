@@ -68,7 +68,8 @@ answer() {
 # in an environment file.
 SAFE_TEXT='^[^"\\$`]{1,100}$'
 DOMAIN_PATTERN='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$'
-IPV4_PATTERN='^((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])$'
+# Without leading zeros, which ufw refuses.
+IPV4_PATTERN='^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$'
 
 new_password() {
   local raw password=""
@@ -182,6 +183,23 @@ ssh_addresses() { # port -> the addresses that have a rule of their own
   firewall_rules | sed -nE "s/^ufw allow from ([0-9.]+) to any port $1 proto tcp.*$/\1/p"
 }
 
+# Lists of addresses are held with a space between them.
+unique() { # address...: each once, in the order given
+  local address list=""
+  for address in "$@"; do
+    if [[ " $list " != *" $address "* ]]; then list+="${list:+ }$address"; fi
+  done
+  printf '%s' "$list"
+}
+
+for_reader() { printf '%s' "${1// /, }"; } # list
+
+ssh_known_addresses() { # the addresses that have a rule on any of the SSH ports
+  local port
+  # shellcheck disable=SC2046
+  unique $(for port in $SSH_PORTS; do ssh_addresses "$port"; done)
+}
+
 ssh_open_rules() { # port -> the rules that let everybody in, without 'ufw' and the comment
   local names="$1(/tcp)?"
   if [[ "$1" == 22 ]]; then names+="|ssh|OpenSSH"; fi
@@ -189,12 +207,12 @@ ssh_open_rules() { # port -> the rules that let everybody in, without 'ufw' and 
     | { grep -v ' from ' || true; } | { grep -E "[ ,]($names)([ ,]|\$)" || true; }
 }
 
-# Whether the owner's present SSH connection comes from this address.
-connected_from() { # address
+# Whether the owner's present SSH connection comes from one of these addresses.
+connected_from() { # address...
   local port
   for port in $SSH_PORTS; do
     if ss -Htn state established "( sport = :$port )" | awk '{ print $4 }' \
-      | sed -E 's/^\[?(::ffff:)?([0-9.]+)\]?:[0-9]+$/\2/' | grep -Fx "$1" > /dev/null; then return 0; fi
+      | sed -E 's/^\[?(::ffff:)?([0-9.]+)\]?:[0-9]+$/\2/' | grep -Fxf <(printf '%s\n' "$@") > /dev/null; then return 0; fi
   done
   return 1
 }
@@ -229,36 +247,54 @@ console_is_ready() {
   [[ "$CONSOLE" == yes ]]
 }
 
+allow_ssh_from() { # port address...: a rule for each that has none on this port
+  local port="$1" address existing
+  existing="$(ssh_addresses "$port" | paste -sd ' ')"
+  for address in "${@:2}"; do
+    if [[ " $existing " != *" $address "* ]]; then
+      ufw allow proto tcp from "$address" to any port "$port" comment 'SSH isyeri'
+      say "SSH izni eklendi: $address (kapı $port)"
+    fi
+  done
+}
+
+SSH_ALLOWED="" # the addresses given now and those that have a rule already
 RESTRICTION_CONFIRMED=0
 restrict_ssh() { # port
-  local port="$1" address="$WORK_IP" existing open rule reply
+  local port="$1" existing open rule reply addresses
+  # Without a new address: a restriction that was cut off half way is finished with the addresses it has.
+  [[ -n "$SSH_ALLOWED" ]] || return 0
+  addresses="$(for_reader "$SSH_ALLOWED")"
   existing="$(ssh_addresses "$port" | paste -sd ' ')"
   open="$(ssh_open_rules "$port")"
-  # Without a new address: a restriction that was cut off half way is finished with the address it has.
-  if [[ -z "$address" ]]; then address="${existing%% *}"; fi
-  [[ -n "$address" ]] || return 0
   if [[ -n "$existing" && -z "$open" ]]; then
-    say "SSH zaten yalnız $existing adresine açık."
+    # One more address locks nobody out, so nothing is asked.
+    # shellcheck disable=SC2086
+    allow_ssh_from "$port" $SSH_ALLOWED
+    say "SSH zaten daraltılmış; yalnız şu adreslere açık: $addresses"
     return 0
   fi
-  if [[ -n "$existing" ]]; then warn "SSH için $existing adresine özel kural var, ama HERKESE AÇAN bir kural da duruyor: ${open//$'\n'/, }"; fi
+  if [[ -n "$existing" ]]; then
+    warn "SSH için şu adreslere özel kural var: $(for_reader "$existing"). Ama HERKESE AÇAN bir kural da duruyor: ${open//$'\n'/, }"
+  fi
   if ! console_is_ready; then
     note "SSH bütün adreslere açık kaldı."
     return 0
   fi
-  if ((!RESTRICTION_CONFIRMED)) && ! connected_from "$address"; then
-    warn "Şu anki SSH bağlantınız $address adresinden gelmiyor. Kısıtlarsanız bu yerden yeniden bağlanamazsınız."
-    say "Yine de yalnız $address adresine açmak için KISITLA yazın; atlamak için Enter:"
+  # shellcheck disable=SC2086
+  if ((!RESTRICTION_CONFIRMED)) && ! connected_from $SSH_ALLOWED; then
+    warn "Şu anki SSH bağlantınız şu adreslerin hiçbirinden gelmiyor: $addresses. Kısıtlarsanız bu yerden yeniden bağlanamazsınız."
+    say "Yine de SSH'yi yalnız bu adreslere açmak için KISITLA yazın; atlamak için Enter:"
     IFS= read -r reply || reply=""
     if [[ "$reply" != KISITLA ]]; then
-      note "SSH bütün adreslere açık kaldı. İşyerinden bağlanınca bu betiği yeniden çalıştırın."
+      note "SSH bütün adreslere açık kaldı. İşyerlerinizin ya da deponuzun birinden bağlanınca bu betiği yeniden çalıştırın."
       return 0
     fi
   fi
   RESTRICTION_CONFIRMED=1
-  if [[ " $existing " != *" $address "* ]]; then
-    ufw allow proto tcp from "$address" to any port "$port" comment 'SSH isyeri'
-  fi
+  # Every address has its rule before the one for everybody goes.
+  # shellcheck disable=SC2086
+  allow_ssh_from "$port" $SSH_ALLOWED
   while IFS= read -r rule; do
     if [[ "$rule" =~ ^(allow|limit)\ ($port|$port/tcp|ssh|OpenSSH)$ ]]; then
       ufw delete "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
@@ -269,24 +305,41 @@ restrict_ssh() { # port
     warn "SSH'yi herkese açan başka bir kural daha var: ${open//$'\n'/, }"
     note "SSH HÂLÂ HERKESE AÇIK (${open//$'\n'/, }). Numarasını bulup silin: sudo ufw status numbered ; sudo ufw delete NUMARA"
   else
-    say "SSH artık yalnız $address adresine açık."
+    say "SSH artık yalnız şu adreslere açık: $addresses"
   fi
 }
 
+# What the owner should know at the end: who may come in, and the addresses that were not given this time.
+report_ssh_addresses() {
+  local port address commands open=""
+  [[ -n "$SSH_ALLOWED" ]] || return 0
+  for port in $SSH_PORTS; do open+="$(ssh_open_rules "$port")"; done
+  if [[ -z "$open" ]]; then
+    note "SSH yalnız şu adreslere açık: $(for_reader "$SSH_ALLOWED"). Yeni bir işyeri eklemek için bu betiği yeniden çalıştırın."
+  fi
+  [[ -n "$WORK_IP" ]] || return 0
+  for address in $SSH_ALLOWED; do
+    if [[ " $WORK_IP " == *" $address "* ]]; then continue; fi
+    commands=""
+    for port in $SSH_PORTS; do
+      if ssh_addresses "$port" | grep -Fx "$address" > /dev/null; then
+        commands+="${commands:+ ; }sudo ufw delete allow proto tcp from $address to any port $port"
+      fi
+    done
+    note "Bu kez yazmadığınız $address adresinin SSH izni duruyor; kendiliğinden silinmez. Hâlâ kullanıyorsanız dokunmayın. Artık kullanmıyorsanız: $commands"
+  done
+}
+
 configure_firewall() {
-  local port existing
+  local port
   step "Güvenlik duvarı"
+  # shellcheck disable=SC2046,SC2086
+  SSH_ALLOWED="$(unique $(ssh_known_addresses) $WORK_IP)"
   if [[ "$SSH_PORTS" == *$'\n'* ]]; then warn "SSH birden çok kapıda (port) görünüyor, hepsi açılıyor: ${SSH_PORTS//$'\n'/, }"; fi
   # https://manpages.debian.org/bookworm/ufw/ufw.8.en.html
   # Enabling can cut SSH off, so its rule comes first.
   for port in $SSH_PORTS; do
-    existing="$(ssh_addresses "$port" | paste -sd ' ')"
-    if [[ -z "$existing" ]]; then
-      ufw allow "$port/tcp" comment 'SSH'
-    elif [[ -n "$WORK_IP" && " $existing " != *" $WORK_IP "* ]]; then
-      warn "İşyeri adresi değişmiş görünüyor ($WORK_IP). Eski adresin kuralı kendiliğinden silinmez."
-      note "SSH adresini değiştirmek için: sudo ufw allow proto tcp from $WORK_IP to any port $port ; sonra: sudo ufw delete allow proto tcp from ${existing%% *} to any port $port"
-    fi
+    if [[ -z "$(ssh_addresses "$port")" ]]; then ufw allow "$port/tcp" comment 'SSH'; fi
   done
   ufw allow 80/tcp comment 'Caddy http'
   ufw allow 443/tcp comment 'Caddy https'
@@ -298,6 +351,7 @@ configure_firewall() {
   fi
 
   for port in $SSH_PORTS; do restrict_ssh "$port"; done
+  report_ssh_addresses
 }
 
 # Password sign-in is switched off only when a key is known to WORK for this person: it is in the file and
@@ -560,10 +614,52 @@ create_folders() {
   chmod 750 "$STATE_DIR" "$KEYS_DIR"
 }
 
-ask_settings() {
-  local port restricted=1
-  step "Bilgiler"
+# Any number of addresses with spaces or commas between them, from the settings file or else asked. Also asked
+# when SSH is restricted already, so that a new shop can be added.
+ask_work_addresses() {
+  local value="" known port address valid refused=0 given open=0
+  local question="İşyerlerinin ve deponun sabit IP adresleri, aralarında boşlukla (yoksa boş bırakın; SSH yalnız anahtarla açık kalır):"
   WORK_IP=""
+  known="$(ssh_known_addresses)"
+  if [[ -n "$SETTINGS" ]]; then value="$(env_value "$SETTINGS" WORK_IP)" || value=""; fi
+  if [[ -n "$known" ]]; then
+    question="Eklenecek yeni sabit IP adresleri, aralarında boşlukla (Enter: yukarıdaki adresler aynen kalır):"
+    say "SSH izni olan adresler: $(for_reader "$known")"
+    for port in $SSH_PORTS; do
+      if [[ -z "$(ssh_addresses "$port")" || -n "$(ssh_open_rules "$port")" ]]; then open=1; fi
+    done
+    if ((open)); then
+      say "DİKKAT: Daraltma tamamlanmamış, SSH hâlâ her adrese açık. Bu adımda izinli adreslere daraltılacak; yukarıda eksik adres varsa şimdi yazın."
+    fi
+  fi
+  while :; do
+    IFS=$' \t\r' read -ra given <<< "${value//,/ }"
+    if ((${#given[@]})); then
+      valid=1
+      for address in "${given[@]}"; do
+        if [[ ! "$address" =~ $IPV4_PATTERN ]]; then
+          warn "Geçersiz IP adresi: $address (listenin tamamını yeniden yazın)"
+          valid=0
+          refused=1
+        fi
+      done
+      if ((valid)); then
+        WORK_IP="$(unique "${given[@]}")"
+        return 0
+      fi
+    fi
+    printf '%s ' "$question"
+    if ! IFS= read -r value; then
+      # Nobody answers: what is there stays, but an address that was refused is not passed over.
+      if [[ -n "$known" ]] && ((!refused)); then return 0; fi
+      die "Yanıt okunamadı (WORK_IP)."
+    fi
+    if [[ -z "${value//[[:space:],]/}" ]]; then return 0; fi
+  done
+}
+
+ask_settings() {
+  step "Bilgiler"
   if [[ -e "$APP_ENV" ]]; then
     DOMAIN="$(site_domain)" || die "$APP_ENV içinde AllowedHosts yok."
     say "Ayar dosyası zaten var, değiştirilmeyecek: $APP_ENV ($DOMAIN)"
@@ -573,12 +669,7 @@ ask_settings() {
     answer ADMIN_USER ADMIN_USER "İlk yöneticinin kullanıcı adı:" '^[A-Za-z0-9._-]{3,50}$'
     answer ADMIN_FULL_NAME ADMIN_FULL_NAME "İlk yöneticinin adı soyadı:" "$SAFE_TEXT"
   fi
-  for port in $SSH_PORTS; do
-    if [[ -z "$(ssh_addresses "$port")" ]]; then restricted=0; fi
-  done
-  if ((!restricted)) || { [[ -n "$SETTINGS" ]] && [[ -n "$(env_value "$SETTINGS" WORK_IP || true)" ]]; }; then
-    answer WORK_IP WORK_IP "İşyerinin sabit IP adresi (yoksa boş bırakın; SSH yalnız anahtarla açık kalır):" "$IPV4_PATTERN" optional
-  fi
+  ask_work_addresses
 }
 
 write_settings() {

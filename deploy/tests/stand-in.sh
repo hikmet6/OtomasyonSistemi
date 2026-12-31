@@ -255,6 +255,7 @@ case "$name" in
         mv "$rules.new" "$rules"
         ;;
       "allow proto tcp from"*) # allow proto tcp from A to any port P comment C; ufw lists it in another order
+        if [[ "$(cat "$FAKE/cut-rule" 2>/dev/null)" == "$5" ]]; then rm "$FAKE/cut-rule"; exit 1; fi
         rule="ufw allow from $5 to any port $9 proto tcp comment '${11}'"
         grep -Fqx "$rule" "$rules" || echo "$rule" >> "$rules"
         ;;
