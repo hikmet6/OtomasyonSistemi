@@ -12,7 +12,17 @@ using Otomasyon.Web.Ui.Search;
 namespace Otomasyon.Web.Ui.Pending;
 
 /// <summary>What one source counts: how many, and whether the row stands out with a note.</summary>
-public sealed record PendingCount(int Count, bool Highlight = false, string? Note = null, bool Capped = false);
+public sealed record PendingCount(int Count, bool Highlight = false, string? Note = null, bool Capped = false)
+{
+    /// <summary>Set by the sources of a summary whose documents may stand in several of its rows.</summary>
+    public PendingRepeats? Repeats { get; init; }
+}
+
+/// <summary>
+/// How often the documents of one summary repeat over the rows this user sees (T2-13, R9), as the server counted it with the
+/// summary. The rows that carry the same summary are added up, less this once.
+/// </summary>
+public sealed record PendingRepeats(string Summary, int Count);
 
 /// <summary>
 /// One kind of waiting work of Bekleyen İşler (issue 16b, K5): shown to whoever holds all of
@@ -32,7 +42,11 @@ public sealed record PendingSource(
 }
 
 /// <summary>A row of the panel, the bell and Görevler; <see cref="Error"/> is set when its source could not be read.</summary>
-public sealed record PendingRow(PendingSource Source, int Count, string CountText, bool Highlight, string? Note, string? Error);
+public sealed record PendingRow(PendingSource Source, int Count, string CountText, bool Highlight, string? Note, string? Error)
+{
+    /// <summary>What <see cref="PendingWork.Total"/> takes off the rows of this summary together; null when nothing repeats among them.</summary>
+    public PendingRepeats? Repeats { get; init; }
+}
 
 /// <summary>The texts of Bekleyen İşler.</summary>
 public static class PendingTexts
@@ -142,11 +156,11 @@ public sealed class PendingWork
         new("sayim-gorevi", "Sayım görevi", [InventoryPermissions.CountsView, InventoryPermissions.CountsPerform], PendingRoutes.CountTasks,
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.TasksToCount))),
         new("ayirma-suresi-dolan", "Süresi dolan ayırma", [InventoryPermissions.ReservationsView], PendingRoutes.ExpiredReservations,
-            false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.Expired))),
+            false, async reads => Map(await reads.OrderSummary(), s => Of(s, s.Expired))),
         new("siparis-teslim-gecikti", "Teslim tarihi geçen sipariş", [InventoryPermissions.ReservationsView], PendingRoutes.OverdueOrders,
-            false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.DeliveryOverdue))),
+            false, async reads => Map(await reads.OrderSummary(), s => Of(s, s.DeliveryOverdue))),
         new("siparis-mal-geldi", "Bekleyen ürünü gelen sipariş", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate],
-            PendingRoutes.ArrivedOrders, false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.ArrivedWaiting))),
+            PendingRoutes.ArrivedOrders, false, async reads => Map(await reads.OrderSummary(), s => Of(s, s.ArrivedWaiting))),
         new("mal-kabul-kontrol", "Kontrol bekleyen mal kabul", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform],
             PendingRoutes.AwaitingReceipts, false, async reads => Map(await reads.ReceiptSummary(), s => new PendingCount(s.AwaitingControl))),
         new("uyusmazlik-acik", "Açık uyuşmazlık", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingApprove],
@@ -159,17 +173,17 @@ public sealed class PendingWork
             Opens = has => ScreenCatalog.CanPutBack(has),
         },
         new("toplanacak", "Toplanacak", [InventoryPermissions.ReservationsView, PickListPermissions.Execute],
-            PendingRoutes.ToPick, false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.ToPick))),
+            PendingRoutes.ToPick, false, async reads => Map(await reads.OrderSummary(), s => Of(s, s.ToPick))),
         new("teslim-bekleyen", "Teslim bekleyen", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver],
-            PendingRoutes.Outgoing, false, async reads => Map(await reads.OrderSummary(), s => new PendingCount(s.AwaitingDelivery))),
+            PendingRoutes.Outgoing, false, async reads => Map(await reads.OrderSummary(), s => Of(s, s.AwaitingDelivery))),
         new("transfer-toplanacak", "Toplanacak transfer", [TransferPermissions.View, PickListPermissions.Execute],
-            PendingRoutes.TransfersToPick, false, async reads => Map(await reads.TransferSummary(), s => new PendingCount(s.ToPick))),
+            PendingRoutes.TransfersToPick, false, async reads => Map(await reads.TransferSummary(), s => Of(s, s.ToPick))),
         new("transfer-arac-bekleyen", "Araç bekleyen transfer", [TransferPermissions.View, TransferPermissions.Create],
-            PendingRoutes.TransfersAwaitingVehicle, false, async reads => Map(await reads.TransferSummary(), s => new PendingCount(s.AwaitingVehicle))),
+            PendingRoutes.TransfersAwaitingVehicle, false, async reads => Map(await reads.TransferSummary(), s => Of(s, s.AwaitingVehicle))),
         new("transfer-gelecek", "Gelecek transfer", [TransferPermissions.View, TransferPermissions.Receive],
-            PendingRoutes.TransfersIncoming, false, async reads => Map(await reads.TransferSummary(), s => new PendingCount(s.Incoming))),
+            PendingRoutes.TransfersIncoming, false, async reads => Map(await reads.TransferSummary(), s => Of(s, s.Incoming))),
         new("transfer-fark", "Transfer farkı", [TransferPermissions.View, TransferPermissions.Resolve],
-            PendingRoutes.TransferDifferences, false, async reads => Map(await reads.TransferSummary(), s => new PendingCount(s.Differences))),
+            PendingRoutes.TransferDifferences, false, async reads => Map(await reads.TransferSummary(), s => Of(s, s.Differences))),
         new("sayim-acik", "Açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(Math.Max(0, s.Open - s.PendingApproval)))),
         new("sayim-bayat", "24 saati geçen açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
@@ -187,11 +201,19 @@ public sealed class PendingWork
     public IReadOnlyList<PendingRow> Rows { get; private set; } = [];
 
     /// <summary>
-    /// The bell's badge: the sum of the rows that were read, each piece of work once. "Açık sayım" counts the counts still
+    /// The bell's badge: the sum of the rows that were read, each piece of work once. A document in several rows of one summary (a
+    /// late order that is to be picked) keeps its place in each and is counted once here; whatever the server takes off, the rows of
+    /// a summary count for no less than the largest of them. "Açık sayım" counts the counts still
     /// being counted (the ones waiting for approval have their own row) and the 24-hour row is among those two, so it stays
     /// out (browser check B-6).
     /// </summary>
-    public int Total => Rows.Where(r => r.Error is null && r.Source.PartOfTotal).Sum(r => r.Count);
+    public int Total => Rows.Where(r => r.Error is null && r.Source.PartOfTotal).GroupBy(r => r.Repeats).Sum(OfOneSummary);
+
+    private static int OfOneSummary(IGrouping<PendingRepeats?, PendingRow> rows)
+    {
+        var sum = rows.Sum(r => r.Count);
+        return rows.Key is { } repeats ? Math.Max(sum - Math.Max(0, repeats.Count), rows.Max(r => r.Count)) : sum;
+    }
 
     /// <summary>Set when sources were left out because the chosen location refused them.</summary>
     public string? RefusedNote { get; private set; }
@@ -296,7 +318,7 @@ public sealed class PendingWork
             }
             else if (answer.Value is { Count: > 0 } count)
             {
-                rows.Add(new PendingRow(source, count.Count, PendingTexts.CountText(count), count.Highlight, count.Note, null));
+                rows.Add(new PendingRow(source, count.Count, PendingTexts.CountText(count), count.Highlight, count.Note, null) { Repeats = count.Repeats });
             }
         }
 
@@ -306,6 +328,10 @@ public sealed class PendingWork
         ReadAt = DateTimeOffset.UtcNow;
         Changed?.Invoke();
     }
+
+    private static PendingCount Of(OrderSummary summary, int count) => new(count) { Repeats = new("orders", summary.Repeated) };
+
+    private static PendingCount Of(TransferSummary summary, int count) => new(count) { Repeats = new("transfers", summary.Repeated) };
 
     private static async Task<ApiResult<PendingCount>> FetchAsync(PendingSource source, PendingReads reads)
     {

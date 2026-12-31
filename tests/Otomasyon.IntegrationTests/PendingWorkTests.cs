@@ -2,6 +2,7 @@ using System.Reflection;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
@@ -22,6 +23,15 @@ public sealed class PendingWorkTests
         InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove,
         IdentityPermissions.DevicesView, CatalogPermissions.EquivalenceView,
     ];
+
+    private static readonly string[] OrdersAndTransfers =
+    [
+        InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate, InventoryPermissions.ReservationsDeliver, PickListPermissions.Execute,
+        TransferPermissions.View, TransferPermissions.Create, TransferPermissions.Receive, TransferPermissions.Resolve,
+    ];
+
+    /// <summary>What a page's own rule (<see cref="PendingSource.Opens"/>) may ask for beside the permissions of its row.</summary>
+    private static readonly string[] ScreenPermissions = [InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.ReservationsCancel];
 
     [Fact]
     public async Task No_source_is_asked_without_its_permission()
@@ -110,6 +120,85 @@ public sealed class PendingWorkTests
         Assert.Equal(["reservations"], world.Endpoints);
         Assert.Equal([("Toplanacak", 4, "/siparisler?durum=toplanacak"), ("Teslim bekleyen", 2, "/gidecekler")],
             pending.Rows.Select(r => (r.Source.Title, r.Count, r.Source.Route)));
+    }
+
+    /// <summary>T2-13, R9: the server says how often its documents repeat; every row keeps its number and the badge has each once.</summary>
+    [Fact]
+    public async Task What_repeats_among_the_rows_of_a_summary_is_taken_off_the_badge_once()
+    {
+        var world = new World
+        {
+            Reservations = new(9, 1, 2, 3, 4, 2, Repeated: 5), Transfers = new(4, 3, 2, 1, Repeated: 2), Counts = new(Open: 2, 0, 0),
+        };
+        var pending = world.Pending();
+
+        await pending.UseAsync(OrdersAndTransfers.Append(InventoryPermissions.CountsView).Contains, Depo);
+
+        Assert.Equal([1, 2, 3, 4, 2, 4, 3, 2, 1, 2], pending.Rows.Select(r => r.Count));
+        Assert.Equal((12 - 5) + (10 - 2) + 2, pending.Total);
+    }
+
+    /// <summary>A summary that was not read has no rows in the sum, so nothing is taken off for it, not even what the read before said.</summary>
+    [Fact]
+    public async Task Nothing_is_taken_off_for_a_summary_that_could_not_be_read()
+    {
+        var world = new World { Reservations = new(9, 0, 2, 0, 2, 0, Repeated: 2), Transfers = new(4, 3, 0, 0, Repeated: 3) };
+        var pending = world.Pending();
+        await pending.UseAsync(OrdersAndTransfers.Contains, Depo);
+        Assert.Equal(2 + 4, pending.Total);
+
+        world.ReservationError = "Sunucuya ulaşılamadı.";
+        await pending.RefreshAsync();
+        Assert.Equal(4, pending.Total);
+
+        (world.ReservationError, world.ReservationForbidden) = (null, true);
+        await pending.RefreshAsync();
+        Assert.Equal(4, pending.Total);
+    }
+
+    [Theory]
+    [InlineData(100, 3 + 4)]
+    [InlineData(-5, 5 + 4)]
+    public async Task The_rows_of_a_summary_never_count_for_less_than_the_largest_nor_for_more_than_their_sum(int repeated, int total)
+    {
+        var world = new World { Reservations = new(9, 0, 3, 0, 2, 0, repeated), Transfers = new(4, 0, 0, 0) };
+        var pending = world.Pending();
+
+        await pending.UseAsync(OrdersAndTransfers.Contains, Depo);
+
+        Assert.Equal(total, pending.Total);
+    }
+
+    /// <summary>
+    /// The server counts repeats over the rows it takes the user to see. Its rules are held against the sources here, for every set of
+    /// the permissions either side names: a source that changes, comes or goes must change on the server too.
+    /// </summary>
+    [Fact]
+    public async Task The_server_knows_which_rows_of_its_summaries_are_shown()
+    {
+        var filled = new Dictionary<string, List<PendingSource>>();
+        foreach (var source in PendingWork.Sources.Where(s => s.PartOfTotal))
+        {
+            var world = new World();
+            await source.Fetch(world.Reads());
+            var endpoint = Assert.Single(world.Endpoints);
+            filled[endpoint] = [.. filled.GetValueOrDefault(endpoint) ?? [], source];
+        }
+
+        foreach (var (endpoint, rules) in new[] { ("reservations", PendingRows.Orders), ("transfers", PendingRows.Transfers) })
+        {
+            var sources = filled[endpoint].ToDictionary(s => s.Key);
+            Assert.Equal(sources.Keys.Order(), rules.Select(r => r.Key).Order());
+            string[] permissions = [.. ScreenPermissions.Union(rules.SelectMany(r => r.Permissions)).Union(sources.Values.SelectMany(s => s.Permissions))];
+            for (var set = 0; set < 1 << permissions.Length; set++)
+            {
+                var held = permissions.Where((_, i) => (set >> i & 1) == 1).ToHashSet();
+                foreach (var rule in rules)
+                {
+                    Assert.True(rule.Permissions.All(held.Contains) == sources[rule.Key].IsFor(held.Contains), $"{rule.Key}: {string.Join(", ", held)}");
+                }
+            }
+        }
     }
 
     [Fact]
@@ -550,6 +639,11 @@ public sealed class PendingWorkTests
         public void ReleaseFirst() => held?.SetResult();
 
         public bool DevicesForbidden { get; set; }
+
+        public PendingReads Reads() =>
+            new(Fake.Of<IOrdersClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
+                Fake.Of<IEquivalenceClient>(Affixes), Fake.Of<IReceiptsClient>(Receipt), Fake.Of<IPutawayClient>(Putaway),
+                Fake.Of<ITransfersClient>(Transfer), Fake.Of<IPutBackClient>(PutBack), Depo);
 
         public PendingWork Pending() =>
             new(Fake.Of<IOrdersClient>(Reservation), Fake.Of<ICountsClient>(Count), Fake.Of<IIdentityAdminClient>(Devices),
