@@ -11,6 +11,7 @@ using Otomasyon.Modules.Inventory.Notifications;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Inventory.Stock;
 
@@ -48,8 +49,6 @@ internal sealed partial class StockPosting(
     public const string KeyReusedMessage = "Bu işlem anahtarı başka bir işlem için kullanıldı.";
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
-
-    private static readonly TimeZoneInfo Istanbul = FindIstanbul();
 
     public async Task<PostingOutcome> PostAsync(PostingRequest request, PostingActor actor, CancellationToken cancellationToken = default)
     {
@@ -178,20 +177,7 @@ internal sealed partial class StockPosting(
     }
 
     /// <summary>Today in Istanbul: the server runs in UTC, and goods received between midnight and 03:00 belong to the new day.</summary>
-    private DateOnly Today() => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Istanbul).DateTime);
-
-    private static TimeZoneInfo FindIstanbul()
-    {
-        foreach (var id in new[] { "Europe/Istanbul", "Turkey Standard Time" })
-        {
-            if (TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone))
-            {
-                return zone;
-            }
-        }
-
-        return TimeZoneInfo.CreateCustomTimeZone("Europe/Istanbul", TimeSpan.FromHours(3), "Istanbul", "Istanbul");
-    }
+    private DateOnly Today() => IstanbulTime.DayOf(clock.GetUtcNow());
 
     private static string Amount(decimal quantity) => quantity.ToString("0.###", Turkish);
 
