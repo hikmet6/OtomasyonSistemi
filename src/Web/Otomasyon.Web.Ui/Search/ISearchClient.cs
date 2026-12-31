@@ -125,7 +125,7 @@ public static class SearchNames
     }
 
     /// <summary>A quantity without trailing zeros, in Turkish (2,5).</summary>
-    public static string Number(decimal value) => value.ToString("0.###", CultureInfo.GetCultureInfo("tr-TR"));
+    public static string Number(decimal value) => MovementTexts.Number(value);
 
     /// <summary>
     /// The color band of a storage condition, from its priority (consumed first = warm): 1–3 warm, 4–5 blue, 6 and up

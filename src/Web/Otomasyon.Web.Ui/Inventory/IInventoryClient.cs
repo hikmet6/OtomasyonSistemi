@@ -40,16 +40,8 @@ public interface IInventoryClient
 /// <summary>Turkish names and small rules of bins and areas for the screens.</summary>
 public static class BinNames
 {
-    public static string KindOf(BinKind kind) => kind switch
-    {
-        BinKind.Shelf => "Raf",
-        BinKind.Incoming => "Gelenler",
-        BinKind.Outgoing => "Gidecekler",
-        BinKind.Reserved => "Ayrılanlar",
-        BinKind.Damaged => "Hasarlı",
-        BinKind.InTransit => "Yoldaki",
-        _ => string.Empty,
-    };
+    /// <summary>"Raf" for a shelf, an area by its own name (<see cref="MovementTexts.AreaName"/>).</summary>
+    public static string KindOf(BinKind kind) => kind == BinKind.Shelf ? "Raf" : MovementTexts.AreaName(kind);
 
     /// <summary>A place as the screens name it by its code: "Gelenler" for GELENLER, a shelf's code as it is.</summary>
     public static string Place(string code) => BinAreas.Kinds.Where(k => BinAreas.CodeOf(k) == code).Select(KindOf).FirstOrDefault(code);
