@@ -52,15 +52,15 @@ public sealed class PendingRepeatedTests(OtomasyonApiFactory factory) : IClassFi
     private Task<StockWorld> WorldAsync() => StockWorld.CreateAsync(factory, true, "A-01");
 
     /// <summary>An order of five on the shelf, of which <paramref name="picked"/> lie in Gidecekler.</summary>
-    private static async Task<Guid> OrderAsync(StockWorld world, bool late, decimal picked = 0)
+    private static async Task<Guid> OrderAsync(StockWorld world, bool late, decimal picked = 0, string shelf = "A-01")
     {
         var product = (await world.BearingAsync()).Id;
-        await world.ReceiveAsync(product, "A-01", 5);
+        await world.ReceiveAsync(product, shelf, 5);
         var order = (await world.OrderedAsync((product, 5))).Header.Id;
         if (picked > 0)
         {
             var list = await world.Admin.PickListOpenedAsync(order);
-            await world.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, world.Bin("A-01").Id, picked));
+            await world.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, world.Bin(shelf).Id, picked));
         }
 
         if (late)
@@ -182,6 +182,34 @@ public sealed class PendingRepeatedTests(OtomasyonApiFactory factory) : IClassFi
         await route.OpenedAsync(new TransferProduct(product, 1));
         (shown, badge) = await PendingAsync(route.Source, Transfers);
         Assert.Equal((2, 1, 2), (shown["transfer-toplanacak"], shown["transfer-arac-bekleyen"], badge));
+    }
+
+    /// <summary>Overlaps at two locations: the number of each takes off its own alone.</summary>
+    [Fact]
+    public async Task With_a_location_chosen_only_its_own_repeats_are_subtracted()
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var (depot, shop) = (route.Source, route.Target);
+        await OrderAsync(depot, late: true, picked: 2);
+        await OrderAsync(depot, late: true);
+        await OrderAsync(shop, late: true, shelf: "B-01");
+        var (there, back) = ((await depot.BearingAsync()).Id, (await depot.BearingAsync()).Id);
+        await depot.ReceiveAsync(there, "A-01", 20);
+        await route.For(await route.OpenedAsync(new TransferProduct(there, 10))).PickedAsync(there, 4);
+        await route.For(await route.OpenedAsync(new TransferProduct(there, 9))).PickedAsync(there, 3);
+        await shop.ReceiveAsync(back, "B-01", 20);
+        var other = new TransferRoute(shop, depot, route.Document);
+        var opened = await other.OpenedAsync(new TransferProduct(back, 10));
+        var list = await shop.Admin.TransferListOpenedAsync(opened.Header.Id);
+        await shop.Admin.PickedAsync(list.Header.Id, new PickLineRequest(list.Lines[0].Id, shop.Bin("B-01").Id, 4));
+
+        async Task<(int Orders, int Transfers)> RepeatedAsync(Guid branchId) => (
+            (await depot.Admin.GetFromJsonAsync<OrderSummary>($"/api/orders/summary?branchId={branchId}", Ct))!.Repeated,
+            (await depot.Admin.TransferSummaryAsync(branchId)).Repeated);
+
+        // Late, to pick and in Gidecekler repeats twice; late and to pick once.
+        var (atDepot, atShop) = (await RepeatedAsync(depot.Branch.Id), await RepeatedAsync(shop.Branch.Id));
+        Assert.Equal(((3, 2), (1, 1)), (atDepot, atShop));
     }
 
     private static async Task<(Guid Id, Guid Product)> ExpiredAsync(StockWorld world, string shelf = "A-01")

@@ -30,6 +30,9 @@ internal sealed class CommandCounter : IObserver<DiagnosticListener>, IObserver<
         all = DiagnosticListener.AllListeners.Subscribe(this);
     }
 
+    /// <summary>Runs before each of the commands is sent, on its thread: a test does there what somebody else does at that moment.</summary>
+    public Action<string>? Before { get; set; }
+
     public int Count => Volatile.Read(ref count);
 
     /// <summary>The commands themselves, in the order they were sent.</summary>
@@ -55,6 +58,7 @@ internal sealed class CommandCounter : IObserver<DiagnosticListener>, IObserver<
         {
             texts.Enqueue(sent.Command.CommandText);
             Interlocked.Increment(ref count);
+            Before?.Invoke(sent.Command.CommandText);
         }
         else if (value.Key == RelationalEventId.DataReaderDisposing.Name && value.Value is DataReaderDisposingEventData { Context: { } reader } read && IsWatched(reader))
         {

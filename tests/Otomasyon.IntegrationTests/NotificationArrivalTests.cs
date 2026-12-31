@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
@@ -279,6 +281,147 @@ public sealed class NotificationArrivalTests(NotificationApiFactory factory) : I
         Assert.Equal(0m, await world.AllocatedAsync(loser, first));
         Assert.Equal([(loser, 1, null)], await ArrivalsAsync(world));
         await world.AssertAllocationsAsync(first, second);
+    }
+
+    /// <summary>
+    /// The depot loses goods the shop's order fetches: the order waits again at the shop, where free goods lie that nobody was told of.
+    /// Another order at the depot whose goods are cut too has none there.
+    /// </summary>
+    [Theory]
+    [InlineData("waste")]
+    [InlineData("count")]
+    [InlineData("damage")]
+    [InlineData("reversal")]
+    [InlineData("override")]
+    public async Task A_fetch_cut_by_the_depots_loss_writes_the_arrival_at_the_order(string loss)
+    {
+        var route = await TransferRoute.CreateAsync(factory);
+        var (depot, product) = (route.Source, (await route.Source.BearingAsync()).Id);
+        var entry = await depot.ReceiveAsync(product, "A-01", 5);
+        var order = await route.Target.OrderedAsync((product, 3));
+        (_, route) = await route.FetchedAsync(order, (product, 3));
+        await route.Target.ReceiveAsync(product, "B-01", 4);
+        var taker = new DocumentRef(DocumentKind.CustomerOrder, (await depot.OrderedAsync((product, 5))).Header.Id);
+        Assert.Empty(await route.Target.NotificationsAsync());
+
+        var all = StockWorld.Out(product, 5, depot.Bin("A-01").Id);
+        switch (loss)
+        {
+            case "waste":
+                await depot.PostedAsync(new PostingRequest(MovementKind.Waste, [all], Reason: "Kırık"));
+                break;
+            case "count":
+                await depot.PostedAsync(new PostingRequest(
+                    MovementKind.CountAdjustment, [all], Reason: "Sayım farkı", Document: new DocumentRef(DocumentKind.CountSession, Guid.NewGuid())));
+                break;
+            case "damage":
+                await depot.PostedAsync(new PostingRequest(
+                    MovementKind.MarkDamaged, [all with { To = new StockTarget(depot.Area(BinKind.Damaged).Id) }], Reason: "Kırık"));
+                break;
+            case "reversal":
+                var undone = await depot.ReverseAsync(entry.MovementId, "Yanlış giriş");
+                Assert.True(undone.Succeeded, undone.Failure?.Message);
+                break;
+            default:
+                await depot.PostedAsync(
+                    new PostingRequest(
+                        MovementKind.Pick, [all with { To = new StockTarget(depot.Area(BinKind.Outgoing).Id, Document: taker) }], Document: taker, OverrideAllocation: true),
+                    depot.Actor with { MayOverrideAllocation = true });
+                break;
+        }
+
+        Assert.Equal([(order.Header.Id, 1, null)], await ArrivalsAsync(route.Target));
+        Assert.Equal([order.Header.Id], await ListedAsync(route.Target));
+        Assert.Empty(await ArrivalsAsync(depot));
+        await route.AssertAllocationsAsync(product);
+    }
+
+    /// <summary>
+    /// Another entry brings the goods and tells of them between the two readings of this one's look. The sequences are read first, so it
+    /// either finds the order arrived already or uses the other's number and starts over; the other way round it would tell twice.
+    /// </summary>
+    [Fact]
+    public async Task An_arrival_told_between_the_two_readings_is_not_told_twice()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        var product = (await world.BearingAsync()).Id;
+        var order = (await world.OrderedAsync((product, 9))).Header.Id;
+        var (sequences, state, done) = (false, false, false);
+        using (var commands = new CommandCounter(factory, "InventoryDbContext"))
+        {
+            commands.Before = text =>
+            {
+                var sequence = text.Contains("[Notifications]", StringComparison.Ordinal) && text.Contains("MAX(", StringComparison.Ordinal);
+                var reads = text.Contains("[ProductAllocations]", StringComparison.Ordinal) && text.Contains("[CustomerOrderLines]", StringComparison.Ordinal);
+                if (!done && ((sequence && state) || (reads && sequences)))
+                {
+                    done = true;
+                    Task.Run(() => world.ReceiveAsync(product, "A-01", 2), Ct).GetAwaiter().GetResult();
+                }
+
+                (sequences, state) = (sequences || sequence, state || reads);
+            };
+            await world.ReceiveAsync(product, "A-01", 3);
+        }
+
+        Assert.True(done);
+        Assert.Equal([(order, 1, null)], await ArrivalsAsync(world));
+        Assert.Equal(5m, await world.QuantityAsync(product, "A-01"));
+    }
+
+    /// <summary>
+    /// Others tell of the same order again and again just before this one does. Every such conflict is somebody else's commit and no
+    /// deadlock, so it does not use up the few attempts meant for those; without end it does not go on either.
+    /// </summary>
+    [Theory]
+    [InlineData("order", 10)]
+    [InlineData("transfer", 10)]
+    [InlineData("order", int.MaxValue)]
+    [InlineData("transfer", int.MaxValue)]
+    public async Task Sequences_taken_many_times_do_not_make_an_order_operation_busy(string by, int times)
+    {
+        var (order, route, product) = await (await TransferRoute.CreateAsync(factory)).BoundAsync(5, 3);
+        var world = route.Source;
+        var waits = (await world.OrderedAsync((product, 9))).Header.Id;
+        var version = await route.Target.VersionAsync(order.Header.Id);
+        var (taken, inserting) = (0, 0);
+        HttpStatusCode answer;
+        using (var commands = new CommandCounter(factory, "InventoryDbContext"))
+        {
+            commands.Before = text =>
+            {
+                if (text.Contains("INSERT INTO [inventory].[Notifications]", StringComparison.Ordinal) && inserting++ < times)
+                {
+                    TakeNext();
+                    taken++;
+                }
+            };
+            using var response = by == "order"
+                ? await route.Target.Admin.OrderActionAsync(order.Header.Id, "cancel", new CancelOrderRequest(Key, version))
+                : await world.Admin.CancelTransferAsync(route.Document.Id, "Mal hasarlı");
+            answer = response.StatusCode;
+        }
+
+        Assert.Equal(times == int.MaxValue ? (HttpStatusCode.Conflict, StockPosting.MaxMovedAttempts) : (HttpStatusCode.OK, times), (answer, taken));
+        Assert.Equal(times == int.MaxValue ? taken : times + 1, (await ArrivalsAsync(world)).Count(a => a.Order == waits));
+        await route.AssertAllocationsAsync(product);
+
+        void TakeNext()
+        {
+            using var connection = new SqlConnection(factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon"));
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO inventory.Notifications (Kind, BranchId, DocumentKind, DocumentId, Sequence, CreatedAt)
+                SELECT @kind, @branch, @document, @order, COALESCE(MAX(Sequence), 0) + 1, SYSDATETIMEOFFSET()
+                FROM inventory.Notifications WHERE Kind = @kind AND BranchId = @branch AND DocumentId = @order
+                """;
+            command.Parameters.AddWithValue("@kind", (int)NotificationKind.ArrivedGoods);
+            command.Parameters.AddWithValue("@document", (int)DocumentKind.CustomerOrder);
+            command.Parameters.AddWithValue("@branch", world.Branch.Id);
+            command.Parameters.AddWithValue("@order", waits);
+            command.ExecuteNonQuery();
+        }
     }
 
     /// <summary>Somebody else told of the same order between this one's look and its row: the attempt starts over and nothing is lost or written twice.</summary>

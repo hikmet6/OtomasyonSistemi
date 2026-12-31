@@ -651,7 +651,8 @@ internal sealed partial class CustomerOrderService
     /// <summary>
     /// One transaction of an order operation without a movement, in the lock order of every posting (K9): the allocation
     /// <paramref name="rows"/>, then whatever <paramref name="write"/> locks, and its notifications (T2-13) last. A deadlock or an order that moved
-    /// meanwhile starts it over, with the posting engine's limit. What it frees may be what other orders wait for, and
+    /// meanwhile starts it over, with the posting engine's limit, and so do notifications others wrote meanwhile
+    /// (<see cref="ArrivalNotifications.StartsOver"/>), counted apart like its moved stock. What it frees may be what other orders wait for, and
     /// <paramref name="orderId"/> itself may wait again; one it opens (<paramref name="isNew"/>) tells of no arrival.
     /// </summary>
     private async Task<OperationProblem?> WriteAsync(
@@ -659,7 +660,8 @@ internal sealed partial class CustomerOrderService
         Func<HashSet<(Guid BranchId, Guid ProductId)>, CancellationToken, Task<OperationProblem?>> write, Guid orderId, bool isNew,
         CancellationToken cancellationToken)
     {
-        for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
+        var (attempts, overtaken) = (0, 0);
+        while (attempts < StockPosting.MaxAttempts && overtaken < StockPosting.MaxMovedAttempts)
         {
             db.ChangeTracker.Clear();
             notifications.Clear();
@@ -684,6 +686,7 @@ internal sealed partial class CustomerOrderService
                 }
                 catch (OrderMoved)
                 {
+                    attempts++;
                 }
                 catch (DbUpdateException exception) when (
                     ApiProblems.IsUniqueViolation(exception, OrderModel.EventKeyIndex) || ApiProblems.IsUniqueViolation(exception, OrderModel.PrimaryKey)
@@ -693,13 +696,18 @@ internal sealed partial class CustomerOrderService
                     db.ChangeTracker.Clear();
                     return Busy();
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception) || ArrivalNotifications.StartsOver(exception))
+                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
                 {
+                    attempts++;
+                }
+                catch (Exception exception) when (ArrivalNotifications.StartsOver(exception))
+                {
+                    overtaken++;
                 }
             }
 
             db.ChangeTracker.Clear();
-            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * attempt), cancellationToken);
+            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * Math.Min(attempts + overtaken, StockPosting.MaxAttempts)), cancellationToken);
         }
 
         return Busy();

@@ -243,11 +243,12 @@ internal sealed partial class TransferService(
 
     /// <summary>
     /// One transaction of a step without a movement, its notifications (T2-13) last; refused, it writes nothing; a deadlock starts
-    /// it over, with the posting engine's limit.
+    /// it over, with the posting engine's limit, and so do notifications others wrote meanwhile, counted apart like its moved stock.
     /// </summary>
     private async Task<OperationProblem?> WriteAsync(Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
     {
-        for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
+        var (deadlocks, overtaken) = (0, 0);
+        while (deadlocks < StockPosting.MaxAttempts && overtaken < StockPosting.MaxMovedAttempts)
         {
             db.ChangeTracker.Clear();
             notifications.Clear();
@@ -265,12 +266,17 @@ internal sealed partial class TransferService(
 
                     return refused;
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception) || ArrivalNotifications.StartsOver(exception))
+                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
                 {
+                    deadlocks++;
+                }
+                catch (Exception exception) when (ArrivalNotifications.StartsOver(exception))
+                {
+                    overtaken++;
                 }
             }
 
-            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * attempt), cancellationToken);
+            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * Math.Min(deadlocks + overtaken, StockPosting.MaxAttempts)), cancellationToken);
         }
 
         return Conflict(StockPosting.BusyMessage);
