@@ -110,6 +110,26 @@ public sealed class LastSalePriceTests(OtomasyonApiFactory factory) : IClassFixt
     }
 
     [Fact]
+    public async Task Only_what_was_sold_at_the_shown_rate_counts_beside_it()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var product = await world.BearingAsync();
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        await world.ReceiveAsync(product.Id, "AA01", 20);
+        OperationLine Line(decimal quantity, decimal? rate) => new(product.Id, quantity, UnitPrice: 125, Currency: "USD", Rate: rate);
+
+        await world.Admin.OperatedAsync("/stock/sales", new StockOperationRequest(
+            StockOperationTestData.NewKey(), [Line(3, 35), Line(4, null), Line(2, 36)], world.Branch.Id, customer.Id));
+        var rated = (await LastAsync(world.Admin, customer.Id, product.Id))!;
+        await world.Admin.OperatedAsync("/stock/sales", new StockOperationRequest(
+            StockOperationTestData.NewKey(), [Line(3, 35), Line(1, null)], world.Branch.Id, customer.Id));
+        var unrated = (await LastAsync(world.Admin, customer.Id, product.Id))!;
+
+        Assert.Equal((125m, (decimal?)36m, 2m), (rated.UnitPrice, rated.Rate, rated.Quantity));
+        Assert.Equal((125m, (decimal?)null, 1m), (unrated.UnitPrice, unrated.Rate, unrated.Quantity));
+    }
+
+    [Fact]
     public async Task A_sale_at_a_location_the_caller_may_not_see_is_not_the_answer()
     {
         var seen = await StockWorld.CreateAsync(factory, true, "AA01");

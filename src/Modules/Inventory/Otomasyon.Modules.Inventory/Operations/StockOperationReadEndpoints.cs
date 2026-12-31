@@ -47,7 +47,7 @@ internal static class StockOperationReadEndpoints
     /// The newest priced line of a sale or a delivery of the product to the customer, leaving out a movement that was
     /// reversed and one made at a location the caller may not see (review 11, M3: the brief scopes every read to the
     /// caller's locations). The price is per the unit the line was entered in; the quantity adds up the movement's lines
-    /// of that price and unit (the smart pick may split one form line) in base units and turns them into that unit. A sale
+    /// of that price, rate and unit (the smart pick may split one form line) in base units and turns them into that unit. A sale
     /// whose price was written or corrected later (T2-04, K25) answers with the price that stands, for all its lines of the
     /// product: per the unit they were entered in, per base unit when they were entered in different ones.
     /// </summary>
@@ -79,7 +79,8 @@ internal static class StockOperationReadEndpoints
             .FirstOrDefaultAsync(cancellationToken);
         var lines = await db.StockMovementLines.AsNoTracking()
             .Where(l => l.MovementId == last.MovementId && l.ProductId == productId
-                && (corrected != null || (l.UnitPrice == last.UnitPrice && l.PriceCurrency == last.PriceCurrency && l.EnteredUnitId == last.EnteredUnitId)))
+                && (corrected != null || (l.UnitPrice == last.UnitPrice && l.PriceCurrency == last.PriceCurrency && l.PriceRate == last.PriceRate
+                    && l.EnteredUnitId == last.EnteredUnitId)))
             .Select(l => new { l.Quantity, l.EnteredUnitId })
             .ToListAsync(cancellationToken);
         var baseUnitId = (await catalog.FindAsync(productId, cancellationToken))?.BaseUnitId;
