@@ -223,8 +223,7 @@ internal sealed partial class TransferService(
             }
 
             await PickSources.CloseListsAsync(db, new DocumentRef(DocumentKind.Transfer, id), now, ct);
-            if (await db.StockQuants.AnyAsync(
-                q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.BinKind == BinKind.Outgoing && q.Quantity > 0, ct))
+            if (await BoundTransfers.HoldsAsync(db, id, BinKind.Outgoing, ct))
             {
                 return Conflict(ReturnFirstMessage);
             }
