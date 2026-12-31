@@ -53,6 +53,7 @@ internal sealed partial class TransferService(
     ICurrentUser user,
     IOptionsMonitor<CountLockOptions> countLock,
     NotificationWriter notifications,
+    ArrivalNotifications arrivals,
     TimeProvider clock)
 {
     public const string NotFoundMessage = "Transfer bulunamadı.";
@@ -199,8 +200,11 @@ internal sealed partial class TransferService(
             var now = clock.GetUtcNow();
             if (transfer!.OrderId is not null)
             {
-                await AllocationStore.LockAsync(
-                    db, transfer.SourceBranchId, await db.TransferLines.Where(l => l.TransferId == id).Select(l => l.ProductId).ToListAsync(ct), ct);
+                var products = await db.TransferLines.Where(l => l.TransferId == id).Select(l => l.ProductId).ToListAsync(ct);
+                await AllocationStore.LockAsync(db, transfer.SourceBranchId, products, ct);
+                // Free at the sender again, and waited for again where the order is (T2-13).
+                await arrivals.BeforeAsync(
+                    [.. products.SelectMany(p => new[] { (transfer.SourceBranchId, p), (transfer.TargetBranchId, p) })], mayRelease: true, transfer.OrderId, ct);
             }
 
             if (await SetCancelledAsync(db, id, user.UserId, reason, now, ct) == 0)
@@ -219,22 +223,34 @@ internal sealed partial class TransferService(
             }
 
             await PickSources.CloseListsAsync(db, new DocumentRef(DocumentKind.Transfer, id), now, ct);
-            return await db.StockQuants.AnyAsync(
-                q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.BinKind == BinKind.Outgoing && q.Quantity > 0, ct)
-                ? Conflict(ReturnFirstMessage)
-                : null;
+            if (await db.StockQuants.AnyAsync(
+                q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.BinKind == BinKind.Outgoing && q.Quantity > 0, ct))
+            {
+                return Conflict(ReturnFirstMessage);
+            }
+
+            if (transfer.OrderId is not null)
+            {
+                await arrivals.AfterAsync(ct);
+            }
+
+            return null;
         }, cancellationToken);
         return refused is null ? new TransferOutcome(await ReadDetailAsync(id, cancellationToken), null) : refused;
     }
 
     private static OperationProblem Conflict(string message) => new(StatusCodes.Status409Conflict, message);
 
-    /// <summary>One transaction of a step without a movement; refused, it writes nothing; a deadlock starts it over, with the posting engine's limit.</summary>
+    /// <summary>
+    /// One transaction of a step without a movement, its notifications (T2-13) last; refused, it writes nothing; a deadlock starts
+    /// it over, with the posting engine's limit.
+    /// </summary>
     private async Task<OperationProblem?> WriteAsync(Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
     {
         for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
         {
             db.ChangeTracker.Clear();
+            notifications.Clear();
             await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken))
             {
                 try
@@ -242,12 +258,14 @@ internal sealed partial class TransferService(
                     var refused = await write(cancellationToken);
                     if (refused is null)
                     {
+                        await notifications.SaveAsync(cancellationToken);
                         await transaction.CommitAsync(cancellationToken);
+                        notifications.Publish();
                     }
 
                     return refused;
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
+                catch (Exception exception) when (StockPosting.IsDeadlock(exception) || ArrivalNotifications.StartsOver(exception))
                 {
                 }
             }

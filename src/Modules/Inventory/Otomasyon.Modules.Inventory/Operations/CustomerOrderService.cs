@@ -48,6 +48,7 @@ internal sealed partial class CustomerOrderService(
     ICurrentUser user,
     IOptionsMonitor<CountLockOptions> countLock,
     NotificationWriter notifications,
+    ArrivalNotifications arrivals,
     TimeProvider clock,
     ILogger<CustomerOrderService> logger)
 {

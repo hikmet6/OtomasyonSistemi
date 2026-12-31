@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Notifications;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
@@ -165,7 +166,7 @@ internal sealed partial class CustomerOrderService
 
                 return null;
             },
-            cancellationToken);
+            id, isNew: true, cancellationToken);
         // Once written, a caller who hangs up stops nothing: the sender's list is opened and the live signals of the answer go out.
         return refused is null
             ? await FetchedAsync(await AnsweredAsync(id, null, created: true, CancellationToken.None))
@@ -645,16 +646,18 @@ internal sealed partial class CustomerOrderService
 
                 return null;
             },
-            cancellationToken);
+            order.Id, isNew: false, cancellationToken);
 
     /// <summary>
     /// One transaction of an order operation without a movement, in the lock order of every posting (K9): the allocation
     /// <paramref name="rows"/>, then whatever <paramref name="write"/> locks, and its notifications (T2-13) last. A deadlock or an order that moved
-    /// meanwhile starts it over, with the posting engine's limit.
+    /// meanwhile starts it over, with the posting engine's limit. What it frees may be what other orders wait for, and
+    /// <paramref name="orderId"/> itself may wait again; one it opens (<paramref name="isNew"/>) tells of no arrival.
     /// </summary>
     private async Task<OperationProblem?> WriteAsync(
         Func<CancellationToken, Task<IEnumerable<(Guid BranchId, Guid ProductId)>>> rows,
-        Func<HashSet<(Guid BranchId, Guid ProductId)>, CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
+        Func<HashSet<(Guid BranchId, Guid ProductId)>, CancellationToken, Task<OperationProblem?>> write, Guid orderId, bool isNew,
+        CancellationToken cancellationToken)
     {
         for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
         {
@@ -665,12 +668,14 @@ internal sealed partial class CustomerOrderService
                 try
                 {
                     var locked = await AllocationStore.LockAsync(db, await rows(cancellationToken), cancellationToken);
+                    await arrivals.BeforeAsync(locked, mayRelease: true, isNew ? null : orderId, cancellationToken);
                     if (await write(locked, cancellationToken) is { } refused)
                     {
                         db.ChangeTracker.Clear();
                         return refused;
                     }
 
+                    await arrivals.AfterAsync(cancellationToken, opened: isNew ? orderId : null);
                     await notifications.SaveAsync(cancellationToken);
                     await transaction.CommitAsync(cancellationToken);
                     notifications.Publish();
@@ -688,7 +693,7 @@ internal sealed partial class CustomerOrderService
                     db.ChangeTracker.Clear();
                     return Busy();
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
+                catch (Exception exception) when (StockPosting.IsDeadlock(exception) || ArrivalNotifications.StartsOver(exception))
                 {
                 }
             }

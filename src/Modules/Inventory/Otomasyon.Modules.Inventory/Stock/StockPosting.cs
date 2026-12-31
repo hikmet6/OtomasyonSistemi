@@ -34,6 +34,7 @@ internal sealed partial class StockPosting(
     IEnumerable<IPostingProbe> probes,
     IOptionsMonitor<CountLockOptions> countLock,
     NotificationWriter notifications,
+    ArrivalNotifications arrivals,
     ILogger<StockPosting> logger) : IStockPosting
 {
     /// <summary>Attempts in all when the posting keeps losing deadlocks.</summary>

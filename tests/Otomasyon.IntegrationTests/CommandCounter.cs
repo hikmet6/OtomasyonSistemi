@@ -18,6 +18,7 @@ internal sealed class CommandCounter : IObserver<DiagnosticListener>, IObserver<
     private readonly string contextName;
     private readonly IDisposable all;
     private readonly List<IDisposable> listeners = [];
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> texts = new();
     private int count;
     private int rows;
 
@@ -30,6 +31,9 @@ internal sealed class CommandCounter : IObserver<DiagnosticListener>, IObserver<
     }
 
     public int Count => Volatile.Read(ref count);
+
+    /// <summary>The commands themselves, in the order they were sent.</summary>
+    public IReadOnlyList<string> Texts => [.. texts];
 
     /// <summary>The rows read; an answer that is read to its end counts one more, the read that found the end.</summary>
     public int Rows => Volatile.Read(ref rows);
@@ -47,8 +51,9 @@ internal sealed class CommandCounter : IObserver<DiagnosticListener>, IObserver<
 
     public void OnNext(KeyValuePair<string, object?> value)
     {
-        if (value.Key == RelationalEventId.CommandExecuting.Name && value.Value is CommandEventData { Context: { } sender } && IsWatched(sender))
+        if (value.Key == RelationalEventId.CommandExecuting.Name && value.Value is CommandEventData { Context: { } sender } sent && IsWatched(sender))
         {
+            texts.Enqueue(sent.Command.CommandText);
             Interlocked.Increment(ref count);
         }
         else if (value.Key == RelationalEventId.DataReaderDisposing.Name && value.Value is DataReaderDisposingEventData { Context: { } reader } read && IsWatched(reader))

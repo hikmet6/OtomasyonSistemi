@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Notifications;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.SharedKernel.Live;
 
@@ -29,7 +30,8 @@ internal sealed partial class StockPosting
     /// Writes a movement in one transaction, attempt by attempt: lock the allocation rows of the products it may
     /// lower (<paramref name="products"/>), plan (resolve sources), share-lock the bins and re-check them, find or open
     /// batches, change the balances in key order, add the movement and its lines, hold them against what is allocated to
-    /// orders (T2-03), add the document that takes a number (T2-04) and the notifications (T2-13), commit, then run the hooks. When an exit finds less than planned, <paramref name="shortfall"/> says what to answer; when it gives null,
+    /// orders (T2-03), add the document that takes a number (T2-04) and the notifications (T2-13; the orders that wait are looked at
+    /// right after the plan), commit, then run the hooks. When an exit finds less than planned, <paramref name="shortfall"/> says what to answer; when it gives null,
     /// the attempt starts over. A deadlock is retried at most <see cref="MaxAttempts"/> times in all; stock that moved
     /// meanwhile is retried up to <see cref="MaxMovedAttempts"/> times, since each such retry means another posting
     /// committed (racers aiming at the same first balance pick again while stock is left instead of answering "busy").
@@ -62,12 +64,13 @@ internal sealed partial class StockPosting
                 }
 
                 var lines = planned.Lines!;
+                await MeasureAsync(held, context, lines, cancellationToken);
+                await WatchArrivalsAsync(held, header, context, lines, cancellationToken);
                 foreach (var probe in probes)
                 {
                     await probe.AfterPlanAsync(cancellationToken);
                 }
 
-                await MeasureAsync(held, context, lines, cancellationToken);
                 if (await CheckLockedBinsAsync(context, lines, cancellationToken) is { } binFailure)
                 {
                     return binFailure;
@@ -111,6 +114,7 @@ internal sealed partial class StockPosting
                     await db.SaveChangesAsync(cancellationToken);
                 }
 
+                await arrivals.AfterAsync(cancellationToken, fetched: Fetched(held, movement));
                 await notifications.SaveAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
 
@@ -118,7 +122,7 @@ internal sealed partial class StockPosting
                 return new PostedMovement(
                     movement.Id, AlreadyPosted: false, [.. movement.Lines.Select((l, i) => ToPosted(l, lines[i].RequestIndex))]);
             }
-            catch (RetryAttempt)
+            catch (Exception exception) when (exception is RetryAttempt || ArrivalNotifications.StartsOver(exception))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 moved++;
