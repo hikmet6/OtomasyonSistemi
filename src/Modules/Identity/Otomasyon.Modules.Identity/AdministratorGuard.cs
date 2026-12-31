@@ -12,6 +12,7 @@ internal static class AdministratorGuard
     public static Task<bool> IsAdministratorAsync(UserManager<AppUser> users, AppUser user) =>
         users.IsInRoleAsync(user, IdentitySetup.AdministratorRole);
 
+    /// <summary>Only sure under <see cref="AccessEdits.OfAdministratorsAsync"/>: otherwise the other administrators may be stepping down right now.</summary>
     public static async Task<bool> IsLastActiveAdministratorAsync(UserManager<AppUser> users, AppUser user)
     {
         var activeAdministrators = (await users.GetUsersInRoleAsync(IdentitySetup.AdministratorRole)).Where(u => u.IsActive).ToList();

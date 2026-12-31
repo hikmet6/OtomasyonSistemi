@@ -117,7 +117,7 @@ internal static class UserEndpoints
         IdentityModuleDbContext db,
         EscalationGuard guard,
         CancellationToken cancellationToken) =>
-        EditUserAsync(id, users, db, cancellationToken, async user =>
+        EditAdministratorsAsync(id, users, db, cancellationToken, async user =>
         {
             if (await guard.ProtectAdministratorAsync(user) is { } refused)
             {
@@ -232,8 +232,14 @@ internal static class UserEndpoints
     private static IResult UnknownRole() => ApiProblems.Validation("roleIds", "Böyle bir rol yok.");
 
     private static Task<IResult> UpdateAsync(
-        Guid id, UpdateUserRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken) =>
-        EditUserAsync(id, users, db, cancellationToken, async user =>
+        Guid id, UpdateUserRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken)
+    {
+        // Only the restriction asks who else is an administrator.
+        return request.WorkNetworkOnly is true
+            ? EditAdministratorsAsync(id, users, db, cancellationToken, EditAsync)
+            : EditUserAsync(id, users, db, cancellationToken, EditAsync);
+
+        async Task<IResult> EditAsync(AppUser user)
         {
             if (await guard.ProtectAdministratorAsync(user) is { } refused)
             {
@@ -263,11 +269,12 @@ internal static class UserEndpoints
 
             var result = await users.UpdateAsync(user);
             return result.Succeeded ? Results.Ok((await ToSummariesAsync([user], db, cancellationToken))[0]) : ApiProblems.From(result);
-        });
+        }
+    }
 
     private static Task<IResult> SetStatusAsync(
         Guid id, SetUserStatusRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken) =>
-        WithUserAsync(id, users, async user =>
+        EditAdministratorsAsync(id, users, db, cancellationToken, async user =>
         {
             if (await guard.ProtectAdministratorAsync(user) is { } refused)
             {
@@ -313,6 +320,11 @@ internal static class UserEndpoints
     private static Task<IResult> EditUserAsync(
         Guid id, UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken, Func<AppUser, Task<IResult>> edit) =>
         db.OfUserAsync(id, () => WithUserAsync(id, users, edit), cancellationToken);
+
+    /// <summary>As <see cref="EditUserAsync"/>, for an edit that asks for the last active administrator (<see cref="AccessEdits.OfAdministratorsAsync"/>).</summary>
+    private static Task<IResult> EditAdministratorsAsync(
+        Guid id, UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken, Func<AppUser, Task<IResult>> edit) =>
+        db.OfAdministratorsAsync(id, () => WithUserAsync(id, users, edit), cancellationToken);
 
     private static async Task<IResult> WithUserAsync(Guid id, UserManager<AppUser> users, Func<AppUser, Task<IResult>> action)
     {
