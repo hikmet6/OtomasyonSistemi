@@ -56,7 +56,7 @@ public static class BinInput
     private static string CodeOf(string text)
     {
         var areas = BinAreas.Kinds.Where(k => Folded(BinNames.KindOf(k)) == Folded(text)).ToList();
-        return areas is [var area] ? BinAreas.CodeOf(area) : text.ToUpperInvariant();
+        return areas is [var area] ? BinAreas.CodeOf(area) : CodeNormalizer.UpperTrimmed(text);
     }
 
     /// <summary>Small letters with one kind of i, so that ı, İ and I read as the i they were typed for.</summary>

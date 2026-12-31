@@ -4,6 +4,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Inventory;
 
@@ -29,8 +30,8 @@ internal sealed class BinDirectory(
 
     public async Task<BinInfo?> FindByCodeAsync(string branchCode, string binCode, CancellationToken cancellationToken = default)
     {
-        var branchKey = branchCode.Trim().ToUpperInvariant();
-        var binKey = binCode.Trim().ToUpperInvariant();
+        var branchKey = CodeNormalizer.UpperTrimmed(branchCode);
+        var binKey = CodeNormalizer.UpperTrimmed(binCode);
         var branch = (await branches.ListAsync(cancellationToken)).SingleOrDefault(b => b.Code == branchKey);
         if (branch is null)
         {

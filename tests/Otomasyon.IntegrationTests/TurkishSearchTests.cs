@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Parties;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Modules.Reporting.Contracts;
@@ -120,6 +121,48 @@ public sealed class TurkishSearchTests(OtomasyonApiFactory factory) : IClassFixt
         var found = await world.Admin.BinContentsReportAsync($"?branchId={world.Branch.Id}&prefix={Uri.EscapeDataString(letter)}");
 
         Assert.Equal("I01", Assert.Single(found.Items).BinCode);
+    }
+
+    /// <summary>The shelves of a location, their Excel file, a typed label and the counts of a shelf: a shelf code may hold an I too.</summary>
+    [Theory]
+    [InlineData("i")]
+    [InlineData("ı")]
+    [InlineData("İ")]
+    public async Task A_shelf_is_found_by_its_letter_code_and_label_whatever_i_is_typed(string letter)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "I01", "A01");
+        await world.Admin.StartedAsync(world.Bin("I01").Id);
+        await world.Admin.StartedAsync(world.Bin("A01").Id);
+        var typed = Uri.EscapeDataString(letter);
+        var bins = $"/api/branches/{world.Branch.Id}/bins?kind=Shelf";
+
+        var byLetter = await world.Admin.GetFromJsonAsync<List<BinInfo>>($"{bins}&prefix={typed}", Ct);
+        var byCode = await world.Admin.GetFromJsonAsync<List<BinInfo>>($"{bins}&q={typed}01", Ct);
+        var (fileByLetter, _) = await ReportExportTests.FileAsync(world.Admin, "raflar", $"branchId={world.Branch.Id}&prefix={typed}");
+        var (fileByCode, _) = await ReportExportTests.FileAsync(world.Admin, "raflar", $"branchId={world.Branch.Id}&q={typed}01");
+        var byLabel = await world.Admin.GetFromJsonAsync<BinInfo>($"/api/bins/resolve?label=B:{world.Branch.Code}:{typed}01", Ct);
+        var counts = await world.Admin.GetFromJsonAsync<CountList>($"/api/counts?branchId={world.Branch.Id}&q={typed}01", Ct);
+
+        Assert.Equal("I01", Assert.Single(byLetter!).Code);
+        Assert.Equal("I01", Assert.Single(byCode!).Code);
+        Assert.Contains("I01", Assert.Single(fileByLetter.Skip(1)));
+        Assert.Contains("I01", Assert.Single(fileByCode.Skip(1)));
+        Assert.Equal("I01", byLabel!.Code);
+        Assert.Equal("I01", Assert.Single(counts!.Items).BinCode);
+    }
+
+    /// <summary>Other modules ask the directory with the codes as they were typed.</summary>
+    [Fact]
+    public async Task The_shelf_directory_reads_a_turkish_i_as_the_plain_one()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var branch = await InventoryTestData.CreateBranchAsync(admin, "IST-1");
+        var shelf = await InventoryTestData.CreateBinAsync(admin, branch.Id, "PI01");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var found = await scope.ServiceProvider.GetRequiredService<IBinDirectory>().FindByCodeAsync("ıst-1", "pı01", Ct);
+
+        Assert.Equal(shelf.Id, found?.Id);
     }
 
     /// <summary>The product picker folds these letters; the product list, its Excel file and the reports must find the same card.</summary>

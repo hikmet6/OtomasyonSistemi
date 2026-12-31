@@ -27,6 +27,8 @@ public sealed class BinLabelTests
     [InlineData("  B:MAGAZA:AB01 \n", "MAGAZA", "AB01")]
     [InlineData("B:DEPO-1:PALET-10", "DEPO-1", "PALET-10")]
     [InlineData("B:MAGAZA:GELENLER", "MAGAZA", "GELENLER")]
+    [InlineData("b:ızmır:aı01", "IZMIR", "AI01")]
+    [InlineData("B:İZMİR:Aİ01", "IZMIR", "AI01")]
     public void Reads_a_label_and_returns_its_codes_in_capitals(string text, string branch, string bin)
     {
         Assert.True(BinLabel.TryParse(text, out var branchCode, out var binCode));

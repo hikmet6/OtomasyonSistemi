@@ -185,7 +185,7 @@
     {
         get
         {
-            var text = query.Trim().ToUpperInvariant();
+            var text = CodeNormalizer.UpperTrimmed(query);
             return shelves.Where(b =>
                 (showInactive || b.IsActive)
                 && (text.Length == 0 || b.Code.Contains(text, StringComparison.Ordinal))

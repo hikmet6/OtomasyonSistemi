@@ -172,6 +172,19 @@ public sealed class ListCutScreenTests
             (html.Contains("<b>ZZ99</b>", StringComparison.Ordinal), html.Contains("<b>AA01</b>", StringComparison.Ordinal), html.Contains(Shown, StringComparison.Ordinal)));
     }
 
+    [Theory]
+    [InlineData("ı01")]
+    [InlineData("İ01")]
+    public async Task The_shelves_of_a_whole_list_are_found_with_a_turkish_i(string typed)
+    {
+        await using var screen = Shelves([Bin(BinKind.Shelf, "AA01"), Bin(BinKind.Shelf, "BI01")], (_, _, _) => throw new InvalidOperationException("Not asked."));
+        var page = await screen.ShowAsync<BinsPage>([]);
+        await SearchAsync(screen, typed);
+
+        var html = await screen.HtmlAsync(page);
+        Assert.Equal((true, false), (html.Contains("<b>BI01</b>", StringComparison.Ordinal), html.Contains("<b>AA01</b>", StringComparison.Ordinal)));
+    }
+
     /// <summary>A shelf with more rows than one page: the forms offer them all, each once.</summary>
     [Fact]
     public async Task A_bin_is_read_whole()

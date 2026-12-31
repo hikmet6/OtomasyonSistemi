@@ -22,7 +22,7 @@ public static class BinLabel
 
     /// <summary>
     /// Reads a label: surrounding blanks are ignored, the <c>B:</c> prefix may be in either case, and there must be
-    /// exactly three non-empty parts. The codes come back in capitals (invariant culture, so an i stays an I).
+    /// exactly three non-empty parts. The codes come back in capitals (an i stays an I, however it was typed: i, ı or İ).
     /// </summary>
     public static bool TryParse(string? text, out string branchCode, out string binCode)
     {
@@ -40,10 +40,12 @@ public static class BinLabel
             return false;
         }
 
-        branchCode = parts[1].ToUpperInvariant();
-        binCode = parts[2].ToUpperInvariant();
+        branchCode = Upper(parts[1]);
+        binCode = Upper(parts[2]);
         return true;
     }
+
+    private static string Upper(string code) => string.Concat(code.Select(CodeNormalizer.Upper));
 
     private static void Check(string code, string name)
     {

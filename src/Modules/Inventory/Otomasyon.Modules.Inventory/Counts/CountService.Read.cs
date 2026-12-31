@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Inventory.Counts;
 
@@ -55,7 +56,7 @@ internal sealed partial class CountService
 
         if (!string.IsNullOrWhiteSpace(q))
         {
-            var text = q.Trim().ToUpperInvariant();
+            var text = CodeNormalizer.UpperTrimmed(q);
             query = query.Where(c => c.Code.Contains(text) || db.Bins.Any(b => b.Id == c.BinId && b.Code.Contains(text)));
         }
 

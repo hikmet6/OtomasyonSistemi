@@ -6,6 +6,7 @@ using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Inventory;
 
@@ -56,7 +57,7 @@ internal static class BinEndpoints
     private static async Task<IResult> ResolveAsync(
         string? label, IBranchDirectory branches, IBinDirectory bins, BinAccess access, CancellationToken cancellationToken)
     {
-        if (!SharedKernel.BinLabel.TryParse(label, out var branchCode, out var binCode))
+        if (!BinLabel.TryParse(label, out var branchCode, out var binCode))
         {
             return ApiProblems.Validation("label", "Raf etiketi okunamadı; etiket B:LOKASYON:RAF biçiminde olmalı (ör. B:MAGAZA:AB01).");
         }
@@ -125,7 +126,7 @@ internal static class BinEndpoints
 
         if (!string.IsNullOrWhiteSpace(q))
         {
-            var text = q.Trim().ToUpperInvariant();
+            var text = CodeNormalizer.UpperTrimmed(q);
             query = query.Where(b => b.Code.Contains(text));
         }
 
@@ -146,7 +147,7 @@ internal static class BinEndpoints
     /// <summary>The letters of "Raf harfi" in capitals, null when none are given; false for anything else than a few letters.</summary>
     internal static bool TryPrefix(string? text, out string? prefix)
     {
-        prefix = string.IsNullOrWhiteSpace(text) ? null : text.Trim().ToUpperInvariant();
+        prefix = string.IsNullOrWhiteSpace(text) ? null : CodeNormalizer.UpperTrimmed(text);
         return prefix is null || (prefix.Length <= 10 && prefix.All(char.IsAsciiLetter));
     }
 

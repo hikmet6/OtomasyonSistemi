@@ -23,10 +23,14 @@ public sealed class OperationTextsTests
         Assert.Equal((label, error), BinInput.Read(text, branchCode));
     }
 
-    [Fact]
-    public void A_code_with_an_i_is_uppercased_without_the_Turkish_dotted_capital()
+    [Theory]
+    [InlineData("bi01")]
+    [InlineData("bı01")]
+    [InlineData("Bİ01")]
+    [InlineData("b:ızmır:bı01")]
+    public void A_code_with_an_i_is_uppercased_without_the_Turkish_dotted_capital(string typed)
     {
-        Assert.Equal("B:DEPO1:BI01", BinInput.Read("bi01", "DEPO1").Label);
+        Assert.Equal("B:IZMIR:BI01", BinInput.Read(typed, "IZMIR").Label);
     }
 
     /// <summary>The box shows an area by its Turkish name (Hasarlı, not HASARLI), so it reads the name too, however its i and ı were typed.</summary>
