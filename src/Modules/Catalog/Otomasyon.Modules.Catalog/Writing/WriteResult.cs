@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Http;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 
 namespace Otomasyon.Modules.Catalog.Writing;
 
@@ -70,10 +70,9 @@ internal static class WriterSaves
             await db.SaveChangesAsync(cancellationToken);
             return null;
         }
-        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 } sql
-            && indexes.Any(i => sql.Message.Contains(i.Name, StringComparison.Ordinal)))
+        catch (DbUpdateException exception) when (indexes.Any(i => SqlErrors.IsUniqueViolation(exception, i.Name)))
         {
-            var index = indexes.First(i => ((SqlException)exception.InnerException).Message.Contains(i.Name, StringComparison.Ordinal));
+            var index = indexes.First(i => SqlErrors.IsUniqueViolation(exception, i.Name));
             return WriteError.Invalid(index.Field, index.Message);
         }
     }

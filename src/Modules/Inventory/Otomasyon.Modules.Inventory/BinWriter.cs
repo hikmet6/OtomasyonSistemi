@@ -1,4 +1,3 @@
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -304,7 +303,7 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
                 return WriteError.Conflict(ChangedWhileDeletingMessage);
             }
         }
-        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 547 })
+        catch (DbUpdateException exception) when (SqlErrors.IsForeignKeyViolation(exception))
         {
             // Goods came in or went out meanwhile: the ledger and the balances keep the bin.
             db.Entry(bin).State = EntityState.Detached;

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
@@ -487,7 +488,7 @@ internal sealed partial class PickListService
                         .SetProperty(l => l.UpdatedAt, now).SetProperty(l => l.UpdatedBy, (Guid?)null),
                     cancellationToken);
         }
-        catch (SqlException exception) when (exception.Number is 2601 or 2627)
+        catch (SqlException exception) when (SqlErrors.IsUniqueViolation(exception))
         {
             // Another list of the source opened meanwhile: this one stays closed.
         }

@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Http;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 
 namespace Otomasyon.Modules.Inventory;
 
@@ -26,5 +26,5 @@ internal static class ApiProblems
 
     /// <summary>Whether the save broke the named unique index.</summary>
     public static bool IsUniqueViolation(DbUpdateException exception, string index) =>
-        exception.InnerException is SqlException { Number: 2601 or 2627 } sql && sql.Message.Contains(index, StringComparison.Ordinal);
+        SqlErrors.IsUniqueViolation(exception, index);
 }

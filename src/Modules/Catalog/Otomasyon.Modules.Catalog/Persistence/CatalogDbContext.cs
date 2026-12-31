@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Equivalence;
 
@@ -122,7 +123,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
         {
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
-        catch (SqlException exception) when (exception.Number is 2601 or 2627)
+        catch (SqlException exception) when (SqlErrors.IsUniqueViolation(exception))
         {
             // Another request opened the counter row between the check and the insert: it is there now.
         }

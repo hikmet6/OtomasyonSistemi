@@ -1,9 +1,9 @@
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Modules.Jobs.Persistence;
 using Otomasyon.SharedKernel.Live;
@@ -164,7 +164,7 @@ internal sealed partial class JobEngine : IDisposable
                 Setting = definition.Setting is null ? null : schedule is null ? definition.Setting.Default : schedule.Setting,
             }, cancellationToken) ?? new(JobStartOutcome.Changed);
         }
-        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
+        catch (DbUpdateException exception) when (SqlErrors.IsUniqueViolation(exception))
         {
             return new(JobStartOutcome.Running);
         }

@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Notifications;
 using Otomasyon.Modules.Inventory.Persistence;
@@ -401,7 +402,7 @@ internal sealed partial class StockPosting
                 ],
                 cancellationToken);
         }
-        catch (SqlException exception) when (IsDuplicateKey(exception))
+        catch (SqlException exception) when (SqlErrors.IsUniqueViolation(exception))
         {
             // A concurrent posting created the same balance first; add to it.
             await db.Database.ExecuteSqlRawAsync(update, [.. KeyParameters(key), QuantityParameter(quantity)], cancellationToken);

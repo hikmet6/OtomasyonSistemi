@@ -131,7 +131,7 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
         {
             return await WriterSaves.SaveUniqueAsync(db, cancellationToken, DuplicateCode) is { } problem ? problem : baseCode;
         }
-        catch (DbUpdateException exception) when (ApiProblems.IsForeignKeyViolation(exception, ProfileForeignKey))
+        catch (DbUpdateException exception) when (SqlErrors.IsForeignKeyViolation(exception, ProfileForeignKey))
         {
             return WriteError.Conflict(ProfileGoneMessage);
         }
